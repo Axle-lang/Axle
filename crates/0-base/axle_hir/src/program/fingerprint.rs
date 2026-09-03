@@ -323,6 +323,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         carried_body,
         type_params,
         closure_env,
+        expanded_size,
     } = function;
 
     debug_hash(id, h);
@@ -371,6 +372,10 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(carried_body, h);
     ordered(type_params, h);
     debug_hash(closure_env, h);
+    // The expanded statement count. It steers no emission — only how a
+    // program is split across codegen units — but it is a stamp a pass
+    // writes, so a run that changes it is a run that changed the program.
+    debug_hash(expanded_size, h);
 }
 
 /// The same for a lambda: everything but the body, which the walk takes.

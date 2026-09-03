@@ -133,72 +133,6 @@ pub struct HirParameter {
     pub abi_attrs: ParamAbiAttrs,
 }
 
-impl HirParameter {
-    /// Build the implicit `self` parameter for an instance method
-    /// on `class`. Uses [`ParamId::new(0)`] (always the first slot),
-    /// the canonical `SELF_PARAM_NAME`, and `OwnershipKind::Borrowed`.
-    /// Mirrors the spelling sema's HIR builder emits, so call sites
-    /// that need the same shape (the preregister-signatures pass, the
-    /// stdlib synthesiser, ad-hoc tests) reach for one constructor
-    /// instead of redeclaring every field. The `ty` is the by-value
-    /// `User(class)`; the emission sites that pass `self` as a pointer
-    /// (instance-method / constructor / destructor bodies) use
-    /// [`Self::self_ptr`] instead.
-    pub fn self_param(class: crate::ids::TypeId, span: Span) -> Self {
-        Self {
-            id: ParamId::new(0),
-            name: crate::naming::SELF_PARAM_NAME.to_string(),
-            ty: HirType::User(class),
-            ownership: OwnershipKind::Borrowed,
-            span,
-            ..Default::default()
-        }
-    }
-
-    /// [`Self::self_param`] in its pointer shape —
-    /// `HeapOwned<User(class)>`. The single source of the form every
-    /// emitted instance-method / constructor / destructor body carries:
-    /// the receiver crosses the ABI as a pointer and its field
-    /// accesses GEP through it. The by-value [`Self::self_param`]
-    /// remains only for the pre-registration placeholder (rewritten in
-    /// pass 3) and for stdlib handle-class ctors, whose synthetic
-    /// `self` is stripped from the native stub's signature.
-    pub fn self_ptr(class: crate::ids::TypeId, span: Span) -> Self {
-        Self {
-            ty: HirType::HeapOwned(Box::new(HirType::User(class))),
-            ..Self::self_param(class, span)
-        }
-    }
-
-    /// A parameter carrying its identity, type and ownership, with every ABI
-    /// attribute at the type-derived default (`param_abi_attrs::run` stamps
-    /// the rest). Chain [`with_noalias`](Self::with_noalias) for the one
-    /// attribute that comes from a source annotation rather than the type.
-    pub fn new(
-        id: ParamId,
-        name: String,
-        ty: HirType,
-        ownership: OwnershipKind,
-        span: Span,
-    ) -> Self {
-        Self {
-            id,
-            name,
-            ty,
-            ownership,
-            span,
-            ..Default::default()
-        }
-    }
-
-    /// Carry the source `@noalias` annotation — the sole ABI attribute set
-    /// from syntax, not derived from the type by `param_abi_attrs::run`.
-    pub fn with_noalias(mut self, noalias: bool) -> Self {
-        self.abi_attrs.noalias = noalias;
-        self
-    }
-}
-
 /// LLVM-ABI parameter attribute summary. Sema computes the values
 /// from the type + ownership rules and stamps them on every
 /// `HirParameter`; codegen lowers the booleans directly to LLVM
@@ -338,23 +272,6 @@ impl Default for HirLocal {
             frame_reclaims_owned_graph: false,
             static_buf_count: None,
             load_nonnull: false,
-        }
-    }
-}
-
-impl HirLocal {
-    /// A binding with real `(id, name, ty, span)` and every analysis-phase
-    /// field (`slot_class`, `owns_ffi_string`, `frame_reclaims_owned_graph`,
-    /// `static_buf_count`, `load_nonnull`) at its `Default` — the shape every lowering site builds
-    /// before the slot-class / ffi-string / static-buffer passes stamp the
-    /// rest. Mirrors [`crate::HirParameter::new`].
-    pub fn new(id: LocalId, name: String, ty: HirType, span: Span) -> Self {
-        Self {
-            id,
-            name,
-            ty,
-            span,
-            ..Default::default()
         }
     }
 }

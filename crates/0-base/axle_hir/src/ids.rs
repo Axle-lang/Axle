@@ -149,6 +149,15 @@ impl FunctionId {
     pub const fn new(id: u32) -> Self {
         Self(id)
     }
+
+    /// This id as a position in `HirProgram::functions`, which is what it is:
+    /// `push_function` mints the id from the vector's length. Written as a
+    /// method so a consumer indexing a parallel table — a codegen unit's body
+    /// roles, a per-function side vector — says which table it means rather
+    /// than spelling `id.0 as usize` at the site.
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
 }
 
 /// Identifier of a method declared on a class/trait. Scoped to

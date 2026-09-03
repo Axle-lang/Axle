@@ -307,6 +307,22 @@ pub const CLOSEABLE_TRAIT_NAME: &str = "Closeable";
 /// release. See that constant for why the pair is reserved and what pins it.
 pub const CLOSEABLE_RELEASE_METHOD: &str = "close";
 
+/// The method name a stdlib **handle class** reserves for handing its
+/// registry slot back — the `Box` address the instance *is*.
+///
+/// Distinct from [`CLOSEABLE_RELEASE_METHOD`] because the two release
+/// different things and are owned by different parties. `close()` releases
+/// the *resource* (the fd, the socket, the child process); the contract
+/// promises it is idempotent, and source calls it. This one releases the
+/// *registration*, is not idempotent — `handles::release` reconstructs a
+/// `Box`, so a second call is a double-free — and is stamped exactly once,
+/// on the sole owner, by `hir_passes::drop_insertion`. The `__` prefix
+/// keeps it off the surface a program can name.
+///
+/// Collapsing the two is what made a double `close()` heap corruption: the
+/// call the contract promised was safe was the call that freed the `Box`.
+pub const HANDLE_RELEASE_METHOD: &str = "__release";
+
 /// Names of the types declared by `runtime/lang` and `std::lang::lang`
 /// whose declaration may not be visible while a *stdlib* module lowers,
 /// because it lives across the stdlib / runtime crate boundary.

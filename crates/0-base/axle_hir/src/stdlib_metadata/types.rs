@@ -50,7 +50,7 @@ where
 /// mis-decode would have cost — lives beside this file in
 /// `METADATA_VERSIONS.md`. **Read it before bumping, and add an entry when you
 /// do**: the number alone says a blob is stale, not which shape moved under it.
-pub const CURRENT_SCHEMA_VERSION: u32 = 37;
+pub const CURRENT_SCHEMA_VERSION: u32 = 38;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
@@ -210,6 +210,25 @@ pub struct HirClassExport {
     /// field deserialise as "no names".
     #[serde(default)]
     pub ctor_param_names: Vec<String>,
+    /// Exception class names the explicit constructor declares after its
+    /// `!`, index-free — the error set a `new C(...)` propagates.
+    ///
+    /// Carried here rather than read back from the module function exports
+    /// because a constructor is not one of them: they are filtered to names
+    /// the AST declares at top level, and `Class::__ctor` is not. Carried as
+    /// **names** for the reason [`HirFunctionExport::throws`] is: a stdlib
+    /// module is compiled alone, so a cross-module exception degrades to
+    /// `HirType::Error` in the HIR and only the name survives the trip.
+    ///
+    /// Empty means the constructor declares nothing — and it must only mean
+    /// that. Read as "nothing" when it is really "not carried", the
+    /// user-side ctor is synthesised as infallible, its call site compiles
+    /// with no landing pad, and a `throw` in the body is swallowed.
+    ///
+    /// `#[serde(default)]` so an older blob deserialises as "declares
+    /// nothing".
+    #[serde(default)]
+    pub ctor_throws: Vec<String>,
     /// Raw `/** … */` doc text of the explicit `constructor(...)`
     /// declaration. Backs the LSP's `new ClassName(` popup: its
     /// description becomes the signature-level documentation and each

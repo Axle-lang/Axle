@@ -140,8 +140,8 @@ Two discriminators are wrong, in the two opposite dangerous directions:
   class may itself carry a lone `handle : i64` — `FileInputStream` holds its
   libc `FILE*` there — while every method is a compiled Axle body.
 
-A `static extern "C" fn` (`HttpClient::getAsync`) is not evidence either: it
-carries no receiver, so it says nothing about how an instance crosses the FFI.
+A `static extern "C" fn` (`Async::sleep`) is not evidence either: it carries
+no receiver, so it says nothing about how an instance crosses the FFI.
 
 What it still misses: a handle class whose *entire* instance surface is
 Axle façades (no `extern "C" fn` left to key on) reads as regular. Nothing in

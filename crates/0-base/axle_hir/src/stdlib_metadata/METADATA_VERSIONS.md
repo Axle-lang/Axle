@@ -376,3 +376,28 @@ qualification, and the two are separable in exactly this direction: a size move
 with no format move. The opposite — a format move with no size move, a variant
 inserted into an enum — is the case the log's other entries describe, and it is
 the one the canary cannot see at all.
+
+## v38 — `HirClassExport::ctor_throws`
+
+The constructor was the one declaration whose error set never crossed the
+boundary. `HirClassExport` carried `ctor_params`, `ctor_param_names` and
+`ctor_doc` — everything the LSP popup needed — and not the `throws`. It could
+not be read back from the module function exports either: those are filtered
+to names the AST declares at top level, and `Class::__ctor` is not one.
+`collect_throws_names` compounded it by walking `ClassMember::Method` only, so
+a `ClassMember::Constructor` was never read in the first place.
+
+**What it cost:** `register_external_ctor` built the user-side ctor with an
+empty `throws`, its own comment calling that "its real (empty) `throws`". So
+`may_throw::compute` saw a constructor that cannot fail, the call site was
+compiled with no landing pad, and a `throw` in the body went nowhere —
+`new C(bad)` returned a **zero-initialised object** where the caller had asked
+for a refusal, with no diagnostic at either end. `E0005` did not fire either:
+a caller was never told it had an error set to handle.
+
+It looked like it worked whenever the same `try` held another throwing call —
+the landing pad that call needed caught the constructor too. That is why
+`FileInputStream` appeared correct: every use of it closes the stream.
+
+**Snapshot:** `HirClassExport` 296 → 320, one `Vec<String>`. Visible, unlike
+the enum-variant cases above.

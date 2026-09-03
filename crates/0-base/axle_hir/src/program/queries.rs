@@ -81,6 +81,17 @@ impl HirProgram {
             .1
     }
 
+    /// The mutable half of [`Self::type_def`], for a pass that rewrites a
+    /// definition in place. Same discipline: ids are minted from the program,
+    /// so an out-of-range one is a programming error, not a lookup miss.
+    pub fn type_def_mut(&mut self, id: TypeId) -> &mut HirTypeDef {
+        &mut self
+            .types
+            .get_mut(id.0 as usize)
+            .expect("TypeId is always minted from this program's push_type")
+            .1
+    }
+
     /// Look up a lambda body by id. Panics on out-of-range ids because
     /// ids are always minted from the program itself.
     pub fn lambda(&self, id: LambdaId) -> &HirLambda {

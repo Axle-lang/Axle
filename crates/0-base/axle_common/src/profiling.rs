@@ -98,6 +98,34 @@ impl Profiler {
         out
     }
 
+    /// Record a duration a caller measured itself.
+    ///
+    /// [`Profiler::time`] covers a phase that runs as one contiguous
+    /// block. A phase that is *interleaved* — the workspace driver lexes
+    /// and parses each crate in turn, so `lex` and `parse` alternate N
+    /// times — has no such block to wrap: timing each visit yields N
+    /// rows of the same name, and wrapping the loop fuses two phases
+    /// into one number. The caller accumulates instead and files one row
+    /// per phase, which is the shape the single-source driver reports.
+    ///
+    /// The RSS columns read `0` (rendered `—`): a delta across
+    /// non-contiguous intervals would not describe any one phase.
+    pub fn record(&self, name: &'static str, depth: u8, dur: Duration) {
+        if !self.enabled {
+            return;
+        }
+        let start_seq = self.next_seq.get();
+        self.next_seq.set(start_seq + 1);
+        self.samples.borrow_mut().push(PassSample {
+            start_seq,
+            name,
+            depth,
+            dur,
+            rss_after: 0,
+            rss_delta: 0,
+        });
+    }
+
     /// The recorded samples in execution order.
     pub fn samples(&self) -> Vec<PassSample> {
         self.samples.borrow().clone()
@@ -151,6 +179,41 @@ mod tests {
     }
 
     #[test]
+    fn test_record_files_the_caller_measured_duration_as_one_sample() {
+        let prof = Profiler::new(None);
+        prof.record("lex", 0, Duration::from_millis(3));
+        let samples = prof.samples();
+        assert_eq!(samples.len(), 1);
+        assert_eq!(samples[0].name, "lex");
+        assert_eq!(samples[0].depth, 0);
+        assert_eq!(samples[0].dur, Duration::from_millis(3));
+        assert_eq!(samples[0].rss_after, 0, "no interval to sample RSS over");
+    }
+
+    #[test]
+    fn test_record_on_a_disabled_profiler_records_nothing() {
+        let prof = Profiler::disabled();
+        prof.record("lex", 0, Duration::from_millis(3));
+        assert!(prof.samples().is_empty());
+    }
+
+    #[test]
+    fn test_record_and_time_share_one_entry_order() {
+        // An accumulated phase filed with `record` must sort among the
+        // timed phases by when it was filed, or the renderer draws it
+        // outside the tree it belongs to.
+        let prof = Profiler::new(None);
+        prof.record("lex", 0, Duration::from_millis(1));
+        prof.time("sema", 0, || {});
+        let mut samples = prof.samples();
+        samples.sort_by_key(|s| s.start_seq);
+        assert_eq!(
+            samples.iter().map(|s| s.name).collect::<Vec<_>>(),
+            ["lex", "sema"]
+        );
+    }
+
+    #[test]
     fn test_nested_time_stamps_the_parent_before_its_children() {
         // Samples are pushed on completion (children first), but
         // `start_seq` is stamped on entry, so sorting by it yields the
@@ -176,7 +239,7 @@ mod tests {
     fn test_rss_delta_goes_negative_when_the_probe_reports_a_shrink() {
         use std::sync::atomic::{AtomicU64, Ordering};
         // The probe is a bare `fn` pointer, so the shrinking sequence
-        // rides a static: 100 bytes before the pass, 40 after.
+        // rides a static: the probe reports a shrink across the pass.
         static NEXT_RSS: AtomicU64 = AtomicU64::new(100);
         fn shrinking_probe() -> u64 {
             NEXT_RSS.swap(40, Ordering::SeqCst)

@@ -518,12 +518,16 @@ const _: () = assert!(SIMD_BASELINE_LANE_BITS >= 64);
 /// and sized on another would answer neither question.
 pub const CODEGEN_UNIT_MIN_WEIGHT: u64 = 10_000;
 
-/// Hard ceiling on codegen units, whatever the machine reports.
+/// Hard ceiling on codegen units, whatever the machine reports and whatever
+/// `--codegen-units` asks for.
 ///
 /// The wall clock of a split build is bounded below by its single largest
 /// function, so past a handful of units the extra ones buy nothing and each
-/// still pays the per-unit stdlib merge, its own object file, and a longer
-/// linker command line.
+/// still pays the per-unit stdlib merge, its own LLVM context on its own
+/// thread, its own object file, and a longer linker command line. Applied in
+/// `axle_codegen::units::plan`, the one door both the derived count and an
+/// explicit request go through, so an explicit request cannot open an
+/// unbounded number of threads.
 pub const CODEGEN_UNITS_MAX: usize = 8;
 
 const _: () = assert!(SIMD_AVX2_LANE_BITS.count_ones() == 1);

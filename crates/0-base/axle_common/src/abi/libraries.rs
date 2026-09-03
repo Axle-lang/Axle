@@ -15,6 +15,15 @@ pub const STDLIB_STEM: &str = "axle_stdlib";
 /// mutex, exception, FFI surface — see `crates/4-runtime/axle_runtime`).
 pub const RUNTIME_STEM: &str = "axle_runtime";
 
+/// Stem name for the TLS staticlib (`crates/5-stdlib/axle_tls`), which
+/// backs `https://`.
+///
+/// A third archive rather than objects inside the stdlib's, because the
+/// linker includes objects and not functions: passed on the line but
+/// referenced by nothing, it costs a program that speaks only `http://`
+/// exactly zero bytes.
+pub const TLS_STEM: &str = "axle_tls";
+
 /// Env-var override pointing at a full path to a custom
 /// `libaxle_stdlib.a` / `axle_stdlib.lib`. Read by
 /// `axle_codegen::binary::lib_lookup` ahead of the relocatable
@@ -25,9 +34,13 @@ pub const STDLIB_PATH_ENV: &str = "AXLE_STDLIB";
 /// [`STDLIB_PATH_ENV`].
 pub const RUNTIME_PATH_ENV: &str = "AXLE_RUNTIME";
 
-/// Env-var override for the directory holding both staticlibs.
-/// Used as a fallback when [`STDLIB_PATH_ENV`] /
-/// [`RUNTIME_PATH_ENV`] aren't set; the resolver appends the
+/// Env-var override for the TLS staticlib. Same role as
+/// [`STDLIB_PATH_ENV`].
+pub const TLS_PATH_ENV: &str = "AXLE_TLS";
+
+/// Env-var override for the directory holding the three staticlibs.
+/// Used as a fallback when [`STDLIB_PATH_ENV`] / [`RUNTIME_PATH_ENV`] /
+/// [`TLS_PATH_ENV`] aren't set; the resolver appends the
 /// platform-specific filename.
 pub const LIB_DIR_ENV: &str = "AXLE_LIB_DIR";
 

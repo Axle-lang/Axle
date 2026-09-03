@@ -687,6 +687,52 @@ impl HirType {
     /// Distinct from a static `T[N]` (inline, no header). Read where
     /// codegen must single out the header-bearing buffers: the
     /// header-base recovery on `free`, the runtime bounds guard.
+    /// `true` when a binding of this type **names heap storage** somebody has
+    /// to release: an owned object, a string, or a dynamic array's buffer.
+    ///
+    /// Read through `Nullable`, since a nullable owner still owns what it
+    /// holds. A borrow and an arena reference own nothing by construction; a
+    /// share is balanced rather than released once, so its discipline is
+    /// refcounting and not a release; a static `T[N]` and every scalar are
+    /// the frame's. Whether a *particular binding's* dynamic array was
+    /// promoted to inline storage is a stamp on the binding, not a property
+    /// of the type — [`crate::HirLocal::owns_heap_storage`] is the answer
+    /// that folds the two.
+    pub fn names_heap_storage(&self) -> bool {
+        match self {
+            HirType::Nullable(inner) => inner.names_heap_storage(),
+            HirType::HeapOwned(_) | HirType::String => true,
+            HirType::Array { .. } => self.is_dynamic_array(),
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::ArenaRef(..)
+            | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
+            | HirType::Borrow(_)
+            | HirType::Ptr(_)
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Task(_)
+            | HirType::Future(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::User(_)
+            | HirType::TypeParam(_)
+            | HirType::Error => false,
+        }
+    }
+
     pub fn is_dynamic_array(&self) -> bool {
         match self {
             HirType::Array { size, .. } => {
