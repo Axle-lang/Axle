@@ -102,6 +102,12 @@ subcommand notably accepts
 `header` are the pair that make a library something C can link against —
 see [Exporting to C](../interop/exporting.md).
 
+A binary build lowers the program into several object files and builds them
+concurrently, sized from the program and the machine's core count. `--codegen-units
+N` pins that number; `1` is the single-module build, which is what to compile at
+when the question is whether the split is responsible for something. Only the
+binary path splits — every other `--emit` produces one file and one module.
+
 The optimisation levels are not a single LLVM dial: `-O 0` runs nothing
 at all — neither the HIR transforms nor the LLVM pipeline — and is the
 level to compile at when the question is whether an optimisation is
