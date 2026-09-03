@@ -72,7 +72,7 @@ allocation pops it.
 | Property | Value / rule |
 |---|---|
 | Depth cap | `DEPTH_CAP` = 64 per class per thread — bounds a *live* thread's resident set |
-| Thread exit | `drain`, run from the `thread_local!`'s own `Drop` — bounds a *dead* thread's |
+| Thread exit | `drain`, called from each tier's `teardown` — a `thread_teardown::run` participant, and the last two — bounds a *dead* thread's |
 | OOM policy | `alloc` aborts; `try_alloc` returns null |
 | `ALIGN` / `STEP` | per-instance (a property of what is stored), checked at monomorphisation by `_PARAMS_ARE_SOUND` |
 
@@ -136,9 +136,10 @@ silent otherwise. See
   allocated with an exact total and freed into a rounding class hands the next
   caller fewer bytes than the class promises. Both ends go through the cache, or
   neither; nothing in the type system checks this.
-- **`drain` bounds a thread that exits normally.** A process that ends while
-  threads are live releases nothing, which is harmless at exit but means the cap
-  is the only live bound.
+- **`drain` bounds a thread the runtime spawned.** It runs from
+  `thread_teardown::run`, which the main thread and any thread this runtime did
+  not spawn never call, so for those the cap is the only live bound. Harmless at
+  exit, since the process reclaims the same memory.
 
 ## See also
 

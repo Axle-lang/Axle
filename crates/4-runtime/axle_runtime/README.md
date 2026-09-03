@@ -22,9 +22,10 @@ hand-typed strings).
 | `mem/arena.rs` | `axle_arena_alloc_slow`, `axle_arena_mark`, `axle_arena_reset_to_mark` — bump + freelist, 64 KiB chunks                                                                                                                                                                                                                                                                                                              |
 | `mem/memory.rs` | `__axle_runtime_huge_alloc`, `__axle_runtime_huge_calloc`, `__axle_runtime_huge_free` — THP-friendly ≥ 2 MiB alloc (Linux fast path: mmap naturally 2 MiB-aligned; slow path: over-alloc + trim)                                                                                                                                                                                        |
 | `mem/refcount.rs` | `axle_shared_alloc`, `axle_shared_free`, `axle_refcount_increment`, `axle_refcount_decrement`, `axle_shared_downgrade`, `axle_weak_decrement`, `axle_weak_upgrade` — 16-byte header (`strong : AtomicU32` \| `weak : AtomicU32` \| payload-size `u64`) preceding the user data; the `u32` counts keep the header 16-byte aligned at zero ABI cost (the `Weak` half is wired, Arc-style) |
-| `concurrency/mutex.rs` | `axle_mutex_lock`, `axle_mutex_unlock`, `axle_mutex_destroy` — parking_lot-backed re-entrant per-key mutex over a 16-shard registry                                                                                                                                                                                                                                                                                                                             |
-| `exception/` | `__axle_throw`, `axle_has_exception`, `axle_take_exception`, `axle_current_exception_class_id` (`slot.rs` — the thread-local `(payload, class_id)` pair the polling protocol reads); `axle_native_throw`, `axle_raise_timeout` (`native_throw.rs`); `axle_register_exception_class` (`registry.rs`, parking_lot::Mutex); `axle_unhandled_exception`, `axle_panic_msg`, `axle_panic_oob` (`panic.rs`); `axle_exception_free` (`free.rs`) |
-| `concurrency/thread.rs` | `axle_thread_spawn`, `axle_thread_await`, `axle_spawn_args_alloc`, `axle_spawn_args_free`, `axle_task_is_alive` — i64-handle spawn/join over the per-thread task registry (`TASKS`, a `thread_local!` `RefCell<TaskTable>`; the handle counter `NEXT_HANDLE` is the one process-global piece); composite args/results cross as boxed heap blocks |
+| `concurrency/mutex.rs` | `axle_mutex_lock`, `axle_mutex_unlock`, `axle_mutex_destroy` — re-entrant per-key mutex over a 16-shard registry, on the crate's own `concurrency/sync/`                                                                                                                                                                                                                                                                                                                             |
+| `exception/` | `__axle_throw`, `axle_has_exception`, `axle_take_exception`, `axle_current_exception_class_id` (`slot.rs` — the thread-local `(payload, class_id)` pair the polling protocol reads); `axle_native_throw`, `axle_raise_timeout` (`native_throw.rs`); `axle_register_exception_class` (`registry.rs`, a const-built `sync::RwLock`); `axle_unhandled_exception`, `axle_panic_msg`, `axle_panic_oob` (`panic.rs`); `axle_exception_free` (`free.rs`) |
+| `concurrency/sync/` | *(no `#[no_mangle]`)* — `Mutex`, `RwLock`, `Condvar`, all `const`-constructible so a registry can be a `static` with no first-use gate; two `sys` seams (`SRWLOCK` + `CONDITION_VARIABLE` on Windows, `futex(2)` on unix) |
+| `concurrency/thread.rs` | `axle_thread_spawn`, `axle_thread_await`, `axle_spawn_args_alloc`, `axle_spawn_args_free`, `axle_task_is_alive` — i64-handle spawn/join over the per-thread task registry (`TASKS`, a `thread_local!` `LazySlot<TaskTable>`; the handle counter `NEXT_HANDLE` is the one process-global piece); composite args/results cross as boxed heap blocks |
 | `concurrency/coro/` | `axle_coro_create`, `axle_coro_await`, `axle_timer_create`, `axle_future_is_done`, `axle_future_wait_for`, `axle_future_cancel`, `axle_join_begin`, `axle_join_step`, `axle_join_take_raw`, `axle_join_finish` — the coroutine world (`Future<T>`, `await`, `.timeout(ms)`, `await all`) over the same handle space |
 | `ffi/marshal/` | *(no `#[no_mangle]`)* — pure Rust API: `StringStruct`, `AxleString`, `AxleException::raise` + named factories (`io_exception`, `file_not_found`, `parse_exception`, `index_out_of_bounds`, `no_such_element`), plus the string byte / length / concat / free helpers. The thread-local exception slot itself lives in `exception/slot.rs`. |
 | `ffi/ffi.rs`   | `__axle_exit`, `__axle_sleep`, `__axle_now`, `axle_printf_s`/`d`/`ld`/`f`/`0` — process-global I/O + string formatting                                                                                                                                                  |
@@ -95,11 +96,14 @@ Linked by `axle_cli` into the final binary via `lld`. The `.axle` modules ship a
 
 ## Dependencies
 
-`libc`, `parking_lot`, `polling`. Two concurrency worlds: real OS threads
+`libc`, `polling`. Two concurrency worlds: real OS threads
 (`concurrency/thread.rs`) and a cooperative coroutine event loop per thread
 (`concurrency/coro/` + `coro_round` + `coro_scheduler` + `io_poller`, the
 last riding `polling` for epoll / kqueue / event ports / IOCP). No
-third-party async runtime is linked — the loop is this crate's own.
+third-party async runtime is linked — the loop is this crate's own, and
+neither is a locking crate: `concurrency/sync/` builds the mutex, the
+reader/writer lock and the condition variable on the platform's own
+primitives, which is what lets every registry here be a `static`.
 
 ## See also
 

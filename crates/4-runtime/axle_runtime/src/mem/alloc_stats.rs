@@ -13,7 +13,7 @@
 //! These shims are never called by an ordinary build. `axle build
 //! --alloc-stats` redirects the module's allocator declarations onto them
 //! (`axle_codegen_kernel::redirect::redirect_allocators`, whose
-//! `ALLOCATOR_REDIRECTS` table is where the pairing with these names lives),
+//! `ALLOC_STATS_REDIRECTS` table is where the pairing with these names lives),
 //! which is what makes the counting free when it is off: the emitted code calls
 //! `malloc` exactly as before, and the linker drops everything here. Because
 //! the redirect covers the *linked* module, the count includes stdlib and
@@ -358,18 +358,32 @@ pub unsafe extern "C" fn __axle_stats_string_pool_free(base: *mut c_void, total:
 
 /// Write the tally to stderr, or nothing at all when no shim ever ran.
 ///
-/// Called from `__axle_exit`, the single point every compiled program leaves
-/// through. Two lines, `key=value` throughout, so a bench harness can parse it
-/// without the format becoming a negotiation. The histogram prints only its
-/// non-empty buckets: a line of thirty zeroes says less than the six numbers
-/// that are not.
+/// Called from `__axle_stats_exit`, which the same redirect table swaps in for
+/// `__axle_exit` — so a build that did not ask to be measured never names this
+/// function and the linker drops it, with the `eprintln!` formatting and the
+/// panic-with-backtrace path behind it.
+///
+/// The `calls == 0` early return stays, and is a different guarantee: it is
+/// what makes a *measured* build print nothing when the redirect reached no
+/// allocator. It is not what keeps the cost off an unmeasured one — a runtime
+/// guard cannot, which is why the decision moved to codegen.
+///
+/// Two lines, `key=value` throughout, so a bench harness can parse it without
+/// the format becoming a negotiation. The histogram prints only its non-empty
+/// buckets: a line of thirty zeroes says less than the six numbers that are
+/// not.
 pub fn report() {
     let calls = ALLOC_CALLS.load(Ordering::Relaxed);
     if calls == 0 {
         return;
     }
     let bytes = ALLOC_BYTES.load(Ordering::Relaxed);
-    eprintln!(
+    // Through libc's stderr, not `eprintln!`. The codegen redirect keeps this
+    // function out of an unmeasured build's *call* graph, and the link graph is
+    // a different graph: `__axle_stats_exit` names `report` whether or not
+    // anything calls it, so an `std::io::stderr` here is an undefined `std`
+    // symbol in every program's link.
+    crate::diag::diag_eprint(format_args!(
         "axle-alloc-stats: allocs={} bytes={} frees={} reallocs={} mean_bytes={} \
          sized_freed_bytes={}",
         calls,
@@ -378,28 +392,43 @@ pub fn report() {
         REALLOC_CALLS.load(Ordering::Relaxed),
         bytes / calls,
         FREED_BYTES.load(Ordering::Relaxed),
-    );
+    ));
     let foreign = FOREIGN_FREES.load(Ordering::Relaxed);
     if foreign > 0 {
         // Named rather than folded into `frees`: a block returned through a
         // counted shim having never been handed out by one is a fact about
         // *coverage*, not about the program's balance, and reading it as a
         // double free is exactly the mistake this counter exists to prevent.
-        eprintln!("axle-alloc-stats: foreign_frees={foreign}");
+        crate::diag::diag_eprint(format_args!("axle-alloc-stats: foreign_frees={foreign}"));
     }
-    let mut line = String::from("axle-alloc-stats: hist");
-    for (i, slot) in HISTOGRAM.iter().enumerate() {
-        let n = slot.load(Ordering::Relaxed);
-        if n == 0 {
-            continue;
+    // Built by `Display`, not by pushing onto a `String`: the histogram line
+    // travels the same non-allocating path as the one above, and a `String`
+    // here would restore the link edge to the allocator that the first line
+    // just left.
+    crate::diag::diag_eprint(format_args!("axle-alloc-stats: hist{}", Histogram));
+}
+
+/// The non-empty buckets of [`HISTOGRAM`], rendered on demand.
+///
+/// A line of thirty zeroes says less than the six numbers that are not, so
+/// only the occupied bands print.
+struct Histogram;
+
+impl core::fmt::Display for Histogram {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        for (i, slot) in HISTOGRAM.iter().enumerate() {
+            let n = slot.load(Ordering::Relaxed);
+            if n == 0 {
+                continue;
+            }
+            // The power of two the band starts at, not the bucket index:
+            // `16=1000` says a thousand allocations of 16..31 bytes, which is a
+            // fact about the program; `5=1000` is a fact about this array.
+            let band_start = if i == 0 { 0u64 } else { 1u64 << (i - 1) };
+            write!(f, " {}={}", band_start, n)?;
         }
-        // The power of two the band starts at, not the bucket index: `16=1000`
-        // says a thousand allocations of 16..31 bytes, which is a fact about
-        // the program; `5=1000` is a fact about this array.
-        let band_start = if i == 0 { 0u64 } else { 1u64 << (i - 1) };
-        line.push_str(&format!(" {}={}", band_start, n));
+        Ok(())
     }
-    eprintln!("{line}");
 }
 
 #[cfg(test)]

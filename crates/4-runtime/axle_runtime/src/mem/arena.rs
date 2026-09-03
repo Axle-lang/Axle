@@ -84,7 +84,6 @@ use axle_common::limits::{
     ARENA_MARK_BIGS_SHIFT, ARENA_MARK_CHUNKS_SHIFT, ARENA_MARK_COUNT_MASK, ARENA_MARK_CURSOR_MASK,
 };
 use std::alloc::{alloc, dealloc, Layout};
-use std::cell::UnsafeCell;
 use std::ptr;
 
 /// Size of a single arena chunk in bytes (64 KiB).
@@ -222,16 +221,34 @@ struct ArenaState {
 /// thunk, [`crate::coro::types::ResultDrop`]'s class destructors).
 pub type ArenaFinalizer = extern "C" fn(*mut u8);
 
+impl ArenaState {
+    /// The state a thread starts from: no chunks, nothing to reclaim.
+    /// Four empty vectors, so a thread that never allocates in the arena
+    /// pays one `Box` for the slot and no heap beyond it.
+    const fn empty() -> Self {
+        Self {
+            chunks: Vec::new(),
+            freelist: Vec::new(),
+            big_allocs: Vec::new(),
+            finalizers: Vec::new(),
+        }
+    }
+}
+
 thread_local! {
-    /// Per-thread arena bookkeeping. `UnsafeCell` rather than
-    /// `RefCell`: TLS is single-mutator, so the runtime borrow
-    /// check is dead weight on every alloc.
-    static ARENA: UnsafeCell<ArenaState> = const { UnsafeCell::new(ArenaState {
-        chunks: Vec::new(),
-        freelist: Vec::new(),
-        big_allocs: Vec::new(),
-        finalizers: Vec::new(),
-    }) };
+    /// Per-thread arena bookkeeping.
+    ///
+    /// In a [`LazySlot`](crate::lazy_slot::LazySlot), and not held
+    /// directly: the state owns its chunk vectors, so it has a destructor,
+    /// and a thread-local that must be dropped costs every binary its
+    /// floor (see [`crate::lazy_slot`]). [`teardown`] gives the chunks
+    /// back at the end of the thread body.
+    ///
+    /// The slot hands out a `&mut` with no borrow flag, which is what the
+    /// old `UnsafeCell` bought: TLS is single-mutator, so a runtime borrow
+    /// check would be dead weight on every alloc.
+    static ARENA: crate::lazy_slot::LazySlot<ArenaState> =
+        const { crate::lazy_slot::LazySlot::new() };
 }
 
 #[cfg(debug_assertions)]
@@ -265,12 +282,18 @@ thread_local! {
 unsafe fn with_state<R>(f: impl FnOnce(&mut ArenaState) -> R) -> R {
     #[cfg(debug_assertions)]
     let _guard = ArenaBorrowGuard::new();
-    ARENA.with(|cell| {
-        // SAFETY: see fn doc — single-mutator TLS, no reentrancy.
-        // The debug guard above asserts no nested borrow.
-        let state = unsafe { &mut *cell.get() };
-        f(state)
-    })
+    // The slot's own no-reentrancy invariant is the one this fn doc
+    // states, and the debug guard above is what asserts it.
+    ARENA.with(|slot| slot.with(ArenaState::empty, f))
+}
+
+/// Release every chunk this thread's arena still holds.
+///
+/// Called by [`crate::thread_teardown::run`] — the explicit stand-in for
+/// the destructor the thread-local deliberately does not have. A thread
+/// that never allocated in the arena has nothing to give back.
+pub(crate) fn teardown() {
+    ARENA.with(|slot| slot.clear());
 }
 
 /// RAII bump for `ARENA_BORROW`. Increments on construction, asserts

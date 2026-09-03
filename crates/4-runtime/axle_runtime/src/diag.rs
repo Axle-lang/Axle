@@ -1,17 +1,134 @@
 //! Shared runtime-diagnostic primitives for `extern "C"` entry points, where a
 //! panicking `eprintln!` on a broken stderr would unwind across the C-ABI
 //! boundary (UB, CONV-023).
-use std::fmt;
-use std::io::Write;
+//!
+//! **Nothing here allocates**, and that is a link-time property rather than a
+//! runtime nicety. A diagnostic path that builds a `String` names the
+//! allocator, the allocator's module carries a thread-local whose destructor
+//! the linker keeps as a root, and that root reaches `std`'s panic hook, its
+//! backtrace printer and the symbol demangler — in *every* binary, because the
+//! edge is followed at link time whether or not the diagnostic is ever
+//! written. Formatting into [`crate::stackfmt::StackStr`] ends the chain at
+//! `core::fmt`.
+//!
+//! The second reason is the one the module was written for: this is the path an
+//! unrecoverable failure takes, and a report that itself needs the heap is a
+//! report that may not be deliverable when it is most needed.
 
-/// Best-effort stderr write that never panics/unwinds.
+use core::fmt;
+use core::fmt::Write as _;
+
+use crate::printf::axle_libc_stderr;
+use crate::stackfmt::StackStr;
+
+/// How much of one diagnostic line is kept.
+///
+/// A design bound, not a measurement: it is what one line of an `extern "C"`
+/// entry point's failure report may occupy on the stack, and the longest such
+/// line the runtime writes — the `--alloc-stats` histogram — is well inside it.
+/// Overflow truncates rather than growing, because growing means allocating.
+const DIAG_LINE_BYTES: usize = 1024;
+
+/// One diagnostic line, on the stack.
+type DiagLine = StackStr<DIAG_LINE_BYTES>;
+
+/// Stamped over the tail of a line that did not fit.
+const TRUNCATION_MARKER: &str = " …";
+
+/// Best-effort stderr write that never panics, unwinds or allocates.
 pub(crate) fn diag_eprint(args: fmt::Arguments<'_>) {
-    let _ = writeln!(std::io::stderr(), "{}", args);
+    let mut line = DiagLine::new();
+    // `write_str` is infallible, so the only `Err` a formatter can produce
+    // here comes from a `Display` impl the runtime does not use. Dropped
+    // rather than reported: a diagnostic path has nowhere to report to.
+    let _ = line.write_fmt(args);
+    // Stamped, not appended: a line that overran is full, so an appended
+    // marker is the first thing dropped and the clipped line would read as
+    // complete.
+    line.mark_truncated(TRUNCATION_MARKER);
+    write_stderr(line.as_bytes());
+    // The terminator goes to the stream rather than into the buffer, for the
+    // same reason: it must not be what the overrun eats. Without it the next
+    // diagnostic — or the shell prompt — continues this line.
+    write_stderr(b"\n");
+}
+
+/// Write `bytes` to libc's stderr and flush.
+///
+/// libc's stream rather than `std::io::stderr()`: std's is reached through a
+/// thread-local with a destructor, which the linker keeps as a root reaching
+/// the panic printer — in every binary.
+fn write_stderr(bytes: &[u8]) {
+    // A short or refused write is not reported: this is the path a failure
+    // already on its way to `abort` takes, and there is nowhere left to report
+    // to. The direction it runs is losing the message, never blocking or
+    // faulting on it.
+    // SAFETY: `axle_libc_stderr` answers libc's own `stderr`, which that
+    // module's own guard holds to be non-null, and `bytes` is live for the
+    // call.
+    unsafe {
+        let handle = axle_libc_stderr();
+        libc::fwrite(bytes.as_ptr().cast(), 1, bytes.len(), handle);
+        libc::fflush(handle);
+    }
 }
 
 /// [`diag_eprint`] followed by an unconditional abort — the shape for an
 /// unrecoverable runtime failure reached off a C-ABI entry point.
 pub(crate) fn abort_with_diag(args: fmt::Arguments<'_>) -> ! {
     diag_eprint(args);
-    std::process::abort();
+    // SAFETY: libc's `abort`, which does not return. Not
+    // `std::process::abort`: same link edge as the stderr choice above.
+    unsafe { libc::abort() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What [`diag_eprint`] hands [`write_stderr`], without the stream.
+    fn composed(args: fmt::Arguments<'_>) -> Vec<u8> {
+        let mut line = DiagLine::new();
+        let _ = line.write_fmt(args);
+        line.mark_truncated(TRUNCATION_MARKER);
+        let mut out = line.as_bytes().to_vec();
+        out.push(b'\n');
+        out
+    }
+
+    /// A line that fits is written whole, terminated, with no marker.
+    #[test]
+    fn test_diag_eprint_writes_a_short_line_whole_and_terminated() {
+        let out = composed(format_args!("axle-alloc-stats: allocs={} bytes={}", 7, 42));
+        assert_eq!(out, b"axle-alloc-stats: allocs=7 bytes=42\n");
+    }
+
+    /// The terminator survives an overrun. It is written to the stream rather
+    /// than into the bounded buffer, so a line that filled the buffer cannot
+    /// be what eats it — without that, an over-long diagnostic runs into
+    /// whatever is printed next and reads as one line.
+    #[test]
+    fn test_diag_eprint_terminates_a_line_that_overran() {
+        let long = "x".repeat(DIAG_LINE_BYTES * 2);
+        let out = composed(format_args!("{long}"));
+        assert_eq!(out.len(), DIAG_LINE_BYTES + 1, "the bound still holds");
+        assert_eq!(
+            out.last(),
+            Some(&b'\n'),
+            "an overrun line lost its terminator"
+        );
+    }
+
+    /// And it says it was clipped, in the text — a reader of the log has no
+    /// other channel.
+    #[test]
+    fn test_diag_eprint_marks_a_line_that_overran() {
+        let long = "x".repeat(DIAG_LINE_BYTES * 2);
+        let out = composed(format_args!("{long}"));
+        let text = core::str::from_utf8(&out).expect("the marker keeps it decodable");
+        assert!(
+            text.ends_with(&format!("{TRUNCATION_MARKER}\n")),
+            "a clipped line must read as clipped"
+        );
+    }
 }

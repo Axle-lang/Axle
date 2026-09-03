@@ -17,22 +17,13 @@ use std::ffi::CStr;
 use std::os::raw::c_char;
 use std::ptr;
 
-use std::sync::OnceLock;
-
 use axle_common::abi::{EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID};
 
 use crate::diag::diag_eprint;
 
 use super::registry;
 use super::slot::__axle_throw;
-
-/// `true` when `AXLE_VERBOSE` is set. Cached on first throw so the
-/// per-throw path is a single atomic load, not a process-wide
-/// environment-lock acquisition.
-fn verbose_enabled() -> bool {
-    static VERBOSE: OnceLock<bool> = OnceLock::new();
-    *VERBOSE.get_or_init(|| std::env::var_os("AXLE_VERBOSE").is_some())
-}
+use super::verbose;
 
 /// Resolve `class_name` to a registered class id, emitting the
 /// "unregistered exception class" stderr diagnostic on a miss so the
@@ -136,7 +127,7 @@ pub unsafe extern "C" fn axle_native_throw(
     // throw stays silent; the unhandled path still
     // prints unconditionally, so a genuinely-uncaught exception always
     // surfaces.
-    if verbose_enabled() {
+    if verbose::enabled() {
         let class = if class_name_ptr.is_null() {
             "<unknown>"
         } else {
@@ -171,7 +162,7 @@ pub unsafe extern "C" fn axle_native_throw(
 /// exception slot, placeholder and message buffer.
 pub(crate) unsafe fn throw_native_str(class_name: &str, message: &str) {
     let class_id = resolve_class_id(class_name);
-    if verbose_enabled() {
+    if verbose::enabled() {
         diag_eprint(format_args!("axle: [{}] {}", class_name, message));
     }
     stash_native_throw(class_id, message.as_bytes());
@@ -240,6 +231,14 @@ thread_local! {
     /// the existing capacity; the thread-local's own drop frees the last
     /// buffer at thread exit, so at most one heap-allocated message lives
     /// per thread and none leaks.
+    ///
+    /// No `Drop` on [`MsgBuf`], deliberately: a thread-local whose value
+    /// must be dropped makes the compiler emit a TLS teardown callback the
+    /// linker keeps as a root, and that root costs every binary its floor
+    /// (see [`crate::lazy_slot`]). [`teardown`] releases the buffer at the
+    /// end of the thread body instead. The struct is two words, so it
+    /// stays in the slot rather than behind a pointer — the throw path
+    /// pays no indirection for this.
     static MESSAGE_BUF: RefCell<MsgBuf> = const { RefCell::new(MsgBuf::EMPTY) };
 }
 
@@ -324,15 +323,12 @@ impl MsgBuf {
             // `cap + STRING_ALLOC_OVERHEAD` — verbatim the total the
             // allocation asked the pool for.
             //
-            // This runs from a thread-local's own drop at thread exit, where
-            // the recycler's thread-local may already be gone: it has a
-            // destructor of its own (it returns what it still holds), and the
-            // teardown order between two thread-locals is not ours to choose.
-            // The pool's entry point is what makes that sound — it reaches its
-            // cache through `try_with` and falls back to the global allocator,
-            // which releases at the same class layout because both sides round
-            // through one `class_bytes`. Removing that fallback would make
-            // this call unsound, and nothing here would say so.
+            // This runs from `teardown`, whose position in the thread's
+            // shutdown `thread_teardown::run` fixes — so the recycler this
+            // hands the block back to is still there. The pool's entry point
+            // reaches its cache through `try_with` and falls back to the
+            // global allocator anyway, which releases at the same class
+            // layout because both sides round through one `class_bytes`.
             unsafe {
                 crate::string_cache::axle_string_pool_free(
                     self.ptr.sub(STRING_HEADER),
@@ -345,10 +341,13 @@ impl MsgBuf {
     }
 }
 
-impl Drop for MsgBuf {
-    fn drop(&mut self) {
-        self.release();
-    }
+/// Return this thread's recycled message buffer to the string pool.
+///
+/// Called by [`crate::thread_teardown::run`] — the explicit stand-in for
+/// the `Drop` [`MsgBuf`] deliberately does not have. A thread that never
+/// raised has an empty buffer and this is a no-op.
+pub(crate) fn teardown() {
+    MESSAGE_BUF.with(|cell| cell.borrow_mut().release());
 }
 
 /// Byte size of the string length header (`marshal::alloc_string_raw`).

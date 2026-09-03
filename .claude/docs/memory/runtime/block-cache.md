@@ -46,16 +46,26 @@ The cap bounds one **live** thread. It says nothing about a thread that **ends**
 and that is the other half: whatever a dying thread still holds is reachable from
 nothing afterwards. In a language whose `spawn` is an OS thread, a loop that
 spawns is then a loop that retains — bounded per thread, unbounded over a
-program's life. `BlockCache::drain` closes it, run from the thread-local's own
-`Drop`. It is idempotent (heads nulled and depths zeroed as the walk goes), which
-is what lets it be both a destructor and something a test can call.
+program's life. `BlockCache::drain` closes it. It is idempotent (heads nulled
+and depths zeroed as the walk goes), so a teardown may run twice and a thread
+may keep allocating after one.
 
-Having a destructor has a consequence: a `thread_local!` whose type needs
-dropping cannot be reached with `with` during or after its own teardown, and the
-string pool *is* reached there — the native-throw message buffer releases from
-its own drop. Both entry points therefore go through `try_with` and fall back to
-the global allocator. The fallback is sound because it rounds the size exactly as
-the cache does: a block is the same layout whichever side hands it out.
+**The drain is called, never a destructor.** `BlockCache` has no `Drop`: a
+`thread_local!` whose value must be dropped emits a TLS teardown callback the
+linker keeps as a root, and that root reaches std's panic printer in every
+binary the compiler produces
+([`.claude/roadmap/perf.md`](../../../roadmap/perf.md) §6.9). It would also have
+nowhere to run from — the string pool is reached *during* teardown, since the
+native-throw message buffer releases into it, and a thread-local being dropped
+cannot be reached with `with`.
+
+So each tier exposes a `teardown()` and both are participants of
+`thread_teardown::run`, which every runtime-spawned thread calls at the end of
+its body. They come **last** in that list, after the message buffer that
+releases into the string pool — drained before it, a recycler would retain again
+on the way out. A thread this runtime did not spawn (the main thread, an
+embedder's) keeps what it last held until process exit, the same bargain
+`thread_teardown` makes for every other per-thread cache.
 
 ## Two out-of-memory policies, one mechanism
 

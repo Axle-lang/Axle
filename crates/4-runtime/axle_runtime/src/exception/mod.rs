@@ -29,12 +29,14 @@
 //!   `free_exception` for the runtime discard paths).
 //! - [`panic`] — the terminal abort paths (`axle_unhandled_exception`,
 //!   `axle_panic_msg`, `axle_panic_oob`).
+//! - [`verbose`] — the `AXLE_VERBOSE` gate the throw diagnostics read.
 
 mod free;
-mod native_throw;
+pub(crate) mod native_throw;
 mod panic;
 mod registry;
 mod slot;
+pub(crate) mod verbose;
 
 // Public C-ABI surface. The `#[no_mangle]` symbols are exported by the
 // linker regardless of module path; these re-exports keep the

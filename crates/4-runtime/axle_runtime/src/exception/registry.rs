@@ -12,18 +12,29 @@
 //! a read on every native throw and every unhandled-exception
 //! diagnostic.
 
+use crate::hash::FxBuildHasher;
 use std::collections::HashMap;
 use std::ffi::CStr;
 use std::os::raw::c_char;
-use std::sync::OnceLock;
 
-use parking_lot::RwLock;
+use crate::sync::RwLock;
 
-static EXCEPTION_REGISTRY: OnceLock<RwLock<HashMap<String, u32>>> = OnceLock::new();
+/// The table, on the crate's seedless hasher rather than on `RandomState`:
+/// the keys are the class names the compiled program registers in `main`'s
+/// prologue — fixed at compile time, never reached by a program's input — and
+/// the seeded default costs an entropy read at the first registration in
+/// every binary. The condition under which that trade stops holding is in
+/// [`crate::hash`].
+type ClassMap = HashMap<String, u32, FxBuildHasher>;
 
-fn registry() -> &'static RwLock<HashMap<String, u32>> {
-    EXCEPTION_REGISTRY.get_or_init(|| RwLock::new(HashMap::new()))
-}
+/// Built at compile time rather than behind a `OnceLock`, which would name
+/// `std::sys::sync::once::futex::Once::call` — an undefined symbol in the
+/// object holding this crate's `extern "C"` entry points, followed by the
+/// linker into `std` in every program (`.claude/roadmap/perf.md` §6.9). An
+/// empty `HashMap` allocates nothing until its first insertion, so the static
+/// costs a lock word and an empty table.
+static EXCEPTION_REGISTRY: RwLock<ClassMap> =
+    RwLock::new(HashMap::with_hasher(FxBuildHasher::new()));
 
 /// Bind `class_name` (a NUL-terminated `.rodata` string) to `class_id`
 /// (the compile-time `TypeId.0`). Codegen emits one call per
@@ -42,7 +53,7 @@ pub unsafe extern "C" fn axle_register_exception_class(name_ptr: *const c_char, 
         Ok(s) => s.to_string(),
         Err(_) => return,
     };
-    registry().write().insert(name, class_id);
+    EXCEPTION_REGISTRY.write().insert(name, class_id);
 }
 
 /// Look up the class id for a (possibly module-qualified) class name.
@@ -52,19 +63,18 @@ pub unsafe extern "C" fn axle_register_exception_class(name_ptr: *const c_char, 
 /// `::` before the lookup. Returns `None` on a registry miss.
 pub(crate) fn id_for_name(name: &str) -> Option<u32> {
     let short = name.rsplit_once("::").map_or(name, |(_, s)| s);
-    registry().read().get(short).copied()
+    EXCEPTION_REGISTRY.read().get(short).copied()
 }
 
 /// Reverse-lookup the registered class name for `id` — used by the
 /// unhandled-exception diagnostic so the user sees `class=IOException`
 /// instead of a bare id. `None` when the id was never registered.
 pub(crate) fn name_for_id(id: u32) -> Option<String> {
-    EXCEPTION_REGISTRY.get().and_then(|m| {
-        m.read()
-            .iter()
-            .find(|(_, &v)| v == id)
-            .map(|(n, _)| n.clone())
-    })
+    EXCEPTION_REGISTRY
+        .read()
+        .iter()
+        .find(|(_, &v)| v == id)
+        .map(|(n, _)| n.clone())
 }
 
 #[cfg(test)]
