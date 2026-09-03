@@ -144,9 +144,8 @@ p.shift(10);                            // `mut self` — the write is visible o
   the site — a module binding `g` in one function and a local `g` in another,
   with the declaration saying neither — and a default that calls runs once per
   construction, resolving the callee in the site's scope. An array literal —
-  `[e, …]` or `T[N](v)` — is refused under the same code for a different
-  reason: it *is* settled by its spelling, and each construction allocates a
-  buffer nothing frees, since a struct has no destructor (ledger §64).
+  `[e, …]` or `T[N](v)` — is accepted: it is settled by its spelling, each
+  construction allocates its own buffer, and the struct's teardown releases it.
 
   Whatever a default is, it is built in the shape the field's slot asks for,
   through the same function a *written* field's value goes through. That is
@@ -158,6 +157,27 @@ p.shift(10);                            // `mut self` — the write is visible o
   rather than an inconsistency: a class is built by its constructor, so its
   default is lowered *there* — one place, one scope, the class's own. `px :
   i32[] = malloc<i32>(8)` is legal on a class and E0760 on a struct.
+
+  ### A struct field may own heap storage
+
+  A struct is a value — no header, no counter — and yet a field of it can hold
+  a buffer. What releases that buffer is a destructor synthesised for the
+  struct, the same one a class with owning fields gets, run over the value's
+  address when the local holding it goes out of scope (`StackDtor`).
+
+  Because a struct value copies, the question of *who* releases is decided by
+  where the value was built, not by which name reaches it. A literal whose
+  owning fields were all allocated at that literal is storage this body
+  obtained; anything else — a copy of another value, a field read, a call
+  nothing proves fresh, a literal handed a buffer from elsewhere — states no
+  origin, and the release ledger refuses the claim rather than freeing what
+  another owner frees. Two names on one value collapse onto one backing, so
+  exactly one release is filed.
+
+  A field holding a **value** whose own type owns storage is released the same
+  way, one level down: it has no binding of its own, so the outer teardown is
+  the only thing that reaches it. That closure is transitive — `A { b: B }`,
+  `B { c: C }`, `C { buf: i32[] }` all release.
 
   A struct all of whose fields carry one is written `S { }`, the literal that
   names nothing. What decides that those braces are a literal and not a block

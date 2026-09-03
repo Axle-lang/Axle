@@ -201,6 +201,49 @@ ctor-throw sont en place — voir
 
 ### 2. Open runtime bugs
 
+- 🟠 **Un store qui remplace une valeur de struct fuit ce qu'il déplace.**
+  `let b : Buf = …; b = Buf { … };` libère la valeur finale (le teardown de
+  portée passe sur l'adresse du local) mais pas celle que l'affectation a
+  écrasée. **Mesure** : `allocs=2 frees=1`. Même chose pour `y = x`, où le
+  tampon d'origine de `y` est perdu — pas de double-free, le ledger fusionne
+  les deux noms, mais l'ancien contenu de `y` n'a plus de nom.
+
+  C'est la moitié « reclaim » du problème, pas la moitié « teardown » :
+  `hir_passes::drop_insertion::local_reclaim` la traite pour un local
+  possédant et `field_reclaim` pour un champ, en libérant la valeur
+  *superseded* juste avant le store. Aucun des deux ne connaît une valeur de
+  struct. Le correctif est de leur ajouter cette forme, avec la garde que ces
+  deux passes portent déjà : ne libérer que si le store fait entrer un
+  propriétaire frais et unique.
+
+  **Le garde qui manquera** : un sample `ALLOC_BALANCED` avec une liaison
+  réassignée. Il est délibérément absent de
+  `tests/samples/compile_pass/structs/struct_ownership_stress_shapes.axle`,
+  qui le dit dans son en-tête — l'y mettre épinglerait une fuite comme
+  équilibrée.
+
+- 🟠 **Un champ `string` de classe n'est jamais libéré.**
+  `owned_field_cleanup` ne classe que `T[]`, `Shared<T>`, `HeapOwned<T>`,
+  `Weak<T>` et — depuis la clôture des propriétaires imbriqués — une valeur
+  `User` dont le type a un teardown. Un `string` nu n'y est pas : le type ne
+  dit pas s'il porte un littéral (stockage statique, le libérer est un crash)
+  ou une allocation fraîche (ne pas le libérer est une fuite).
+
+  **Mesure** : 2 000 000 constructions de `class C { t : string; }` avec
+  `self.t = "a" + "b"` → 67 MiB de pic ; la même concaténation dans un local
+  → 4 MiB. Le rapport suit le nombre d'itérations.
+
+  Ce qu'il faut : le fait par champ. `produces_owned_string` existe déjà et
+  `ffi_string_ownership` s'en sert pour les locaux ; il manque la version
+  « tous les stores vers ce champ produisent une string fraîche, et rien ne
+  l'alias vers l'extérieur ». L'arm `HirType::String` de `owned_field_cleanup`
+  est nommé et renvoie `None` en attendant, avec un commentaire qui pointe
+  ici, pour que le prochain lecteur rencontre la question au lieu d'un arm qui
+  a l'air réglé.
+
+  **Le garde qui manquera** : un sample `ALLOC_BALANCED` avec un champ
+  `string` de classe. Il faut le fait avant, sinon il épingle une fuite.
+
 - 🟠 **`axle_rt_remove_recursive` garde la course symlink que
   `std::fs::remove_dir_all` a fermée en amont.** Le walk classe avec
   `sys::link_kind` (un `lstat`, qui ne suit pas) puis ouvre le répertoire avec

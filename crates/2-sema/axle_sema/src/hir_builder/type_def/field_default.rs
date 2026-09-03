@@ -34,9 +34,9 @@
 //! Everything else is refused where it is declared rather than misread at
 //! every site.
 //!
-//! An **array** literal is the one shape refused for a different reason: it is
-//! settled by its writing, but each construction allocates a buffer nothing
-//! frees, and a struct has no destructor to free it in.
+//! An **array** literal is admitted on the same terms: it is settled by its
+//! writing, each construction allocates its own buffer, and the struct's
+//! synthesised destructor releases it when the value dies.
 //!
 //! # A class field is a different question, and keeps its freedom
 //!
@@ -123,14 +123,14 @@ fn is_constant(expr: &Expression) -> bool {
         // whole check exists for.
         ExpressionKind::Identifier(_) | ExpressionKind::SelfExpr => false,
 
-        // An array literal *is* settled by its writing, and it is refused for
-        // a second reason: each construction allocates a buffer, and nothing
-        // frees it. A struct has no destructor, so a `T[]` field's storage
-        // outlives every value that held it — which is true of a written
-        // field too, and is the open ledger entry this refusal waits on.
-        // Admitting the default would put a second, quieter way to reach a
-        // leak behind a declaration that reads as a constant.
-        ExpressionKind::ArrayInit(_) | ExpressionKind::ArrayRepeat { .. } => false,
+        // An array the construction site builds, and settled by its writing
+        // like any other literal. Each construction allocates its own buffer —
+        // a default is evaluated once per literal, so two values never share
+        // one — and the struct's synthesised destructor releases it when the
+        // value dies. `ArrayRepeat` is `T[N]` / `T[N](v)`, whose count sema
+        // already requires to be a literal.
+        ExpressionKind::ArrayInit(elems) => elems.iter().all(is_constant),
+        ExpressionKind::ArrayRepeat { value, count } => is_constant(value) && is_constant(count),
 
         // A spread reads a value the site supplies, and an interpolation
         // evaluates what it interpolates — both are the site's, not the
@@ -351,11 +351,25 @@ mod tests {
         assert!(!is_constant(&call));
     }
 
+    /// An array literal is a constant: it is settled by its writing, each
+    /// construction allocates its own buffer, and the struct's synthesised
+    /// destructor releases it. The refusal it used to take was about
+    /// ownership, and ownership now has an answer.
     #[test]
-    fn test_is_constant_array_literal_is_refused() {
-        assert!(!is_constant(&at(ExpressionKind::ArrayInit(vec![
+    fn test_is_constant_array_literal_of_constants_is_accepted() {
+        assert!(is_constant(&at(ExpressionKind::ArrayInit(vec![
             int(1),
             int(2)
+        ]))));
+    }
+
+    /// And the elements are asked, so a name inside one is refused on the
+    /// name — the same rule an operator's operand takes.
+    #[test]
+    fn test_is_constant_array_literal_of_a_name_is_refused() {
+        assert!(!is_constant(&at(ExpressionKind::ArrayInit(vec![
+            int(1),
+            name("g")
         ]))));
     }
 }

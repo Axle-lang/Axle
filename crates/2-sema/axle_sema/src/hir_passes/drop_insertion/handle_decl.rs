@@ -67,6 +67,20 @@ impl Walker<'_> {
             out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
             return;
         }
+        // A struct value whose fields own heap storage. Same `StackDtor` as a
+        // stack-promoted class, and the same reason: the frame reclaims the
+        // value itself, the fields' buffers are what needs releasing. Filed
+        // through the one door, so a copy of another struct lands on that
+        // backing and comes back `Held` rather than freeing it twice.
+        if let Some(struct_id) = self.struct_value_with_dtor(&decl) {
+            self.file_release(
+                decl.local,
+                decl.init.as_ref(),
+                ReleasePlan::StackDtor(struct_id),
+            );
+            out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
+            return;
+        }
         // `let g = make(...)` where `make` returns a fresh heap-env closure:
         // this binding is the environment's sole owner, so it frees it once
         // at scope exit via `DropClosureEnv`. The stamped layout names each

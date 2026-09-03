@@ -50,6 +50,45 @@ impl Walker<'_> {
         }
     }
 
+    /// The struct `TypeId` if `decl` binds a **struct value** whose type owns
+    /// heap fields, so the same `StackDtor` releases them before the frame
+    /// pops.
+    ///
+    /// A struct has no header and no counter: nothing about the value says who
+    /// frees the buffers its fields hold. So this answers only **which**
+    /// cleanup shape the binding would take, and leaves *whether* it owes one
+    /// to the release door — which asks `acquisition_of` for a stated origin
+    /// and refuses the claim otherwise, without this function having to list
+    /// the ways a binding can fail to own what it names. A copy of another
+    /// local aliases onto its backing, a field read is the container's, a call
+    /// nothing proves fresh is unproven, and a literal handed a buffer from
+    /// elsewhere states no origin at all.
+    ///
+    /// Keying on the binding's **type** rather than on the shape of its
+    /// initialiser is what lets a struct returned by value out of a call be
+    /// released: the caller's binding is the value's only name, and
+    /// `returns_fresh` is what proved it.
+    ///
+    /// A rebound local keeps its teardown here, where a class local loses
+    /// one — and the difference is what a local of each *is*. A class local
+    /// holds a **pointer**, so rebinding points it at storage this
+    /// declaration never allocated and the teardown would run over somebody
+    /// else's object. A struct local **is** the storage: rebinding overwrites
+    /// its fields in place, so a teardown over its address releases whatever
+    /// they hold at that moment, which is exactly what is owed.
+    ///
+    /// What the rebinding displaced is a separate release, owed at the store
+    /// rather than at scope exit, and it is not this function's.
+    pub(super) fn struct_value_with_dtor(
+        &self,
+        decl: &axle_hir::HirVariableDecl,
+    ) -> Option<TypeId> {
+        let HirType::User(tid) = &decl.ty else {
+            return None;
+        };
+        (self.struct_values.contains(tid) && self.destructors.contains(tid)).then_some(*tid)
+    }
+
     /// Per-slot cleanup for a local `T[]`'s element type, resolved
     /// against this walker's destructor registry via the shared
     /// [`axle_hir::ArrayElementCleanup::classify`].

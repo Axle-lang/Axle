@@ -195,6 +195,30 @@ under **Breaking**.
 
 ### Fixed
 
+- **A struct field may hold a buffer, and the buffer is released.** A `T[]`,
+  an owned object or a `Shared<T>` on a **struct** field was allocated at
+  every construction and freed at none: end-of-scope cleanup released local
+  bindings and class fields, and a struct had no teardown at all. A loop
+  building two million values of a struct with one `i32[]` field held 99 MiB;
+  it holds 3.6 MiB now, which is what the same loop over a class costs.
+
+  A struct with owning fields gets a destructor like a class with owning
+  fields, run over the value's address when its local goes out of scope. Which
+  binding owes it is decided by where the value was built, so a copy, a field
+  read and a literal handed a buffer from elsewhere all keep their hands off
+  it — one release per buffer, never two. A field holding a struct that owns
+  something is released too, at any depth.
+
+  Two shapes still leak and are not fixed by this: the value a re-assignment
+  supersedes (`s = other` frees the final value, not the one it displaced),
+  and a `string` field on a class or struct, whose type does not say whether
+  it holds a literal or an allocation.
+
+- **A struct field default may be an array again.** `a : i32[] = [1, 2, 3]`
+  and `a : i32[] = i32[4](7)` were E0760 because nothing freed what each
+  construction allocated. Something does, so they compile — each value gets
+  its own buffer, released with it.
+
 - **A struct field's declared type reaches its default, not only its written
   value.** A field left to its default was lowered without the slot it was
   going into, so two shapes that have no type of their own arrived wrong. A

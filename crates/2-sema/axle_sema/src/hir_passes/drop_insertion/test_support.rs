@@ -24,6 +24,7 @@ pub(super) fn with_walker(body: impl FnOnce(&mut Walker<'_>)) -> Vec<SemanticErr
     let mut errors = Vec::new();
     let destructors = HashSet::new();
     let owning_enums = HashSet::new();
+    let struct_values = HashSet::new();
     let facts = OwnershipFacts::from_tables(Vec::new(), Vec::new());
     let returns_owned_fresh: Vec<ReturnedStorage> = Vec::new();
     let returns_owned_closure: Vec<Option<crate::hir_passes::drop_insertion::ClosureEnvDrop>> =
@@ -52,6 +53,7 @@ pub(super) fn with_walker(body: impl FnOnce(&mut Walker<'_>)) -> Vec<SemanticErr
         minter: crate::hir_passes::LocalMinter::from_seed(0),
         releases: axle_sema_kernel::ownership::ReleaseLedger::new(),
         owning_enums: &owning_enums,
+        struct_values: &struct_values,
         facts: &facts,
         returns_owned_fresh: &returns_owned_fresh,
         returns_owned_closure: &returns_owned_closure,

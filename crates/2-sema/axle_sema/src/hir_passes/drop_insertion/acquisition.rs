@@ -125,6 +125,14 @@ impl Walker<'_> {
                     None
                 }
             }
+            // A struct literal written here. `is_fresh_owned_alloc` is what
+            // decides: a literal whose owning fields were all allocated at it
+            // is storage this body obtained, and one handed a buffer from
+            // elsewhere is not — the same question a return path and a store
+            // ask, answered in one place.
+            HirExprKind::StructInit(_) => {
+                is_fresh_owned_alloc(leaf).then_some(Acquisition::Allocated)
+            }
             _ => None,
         }
     }

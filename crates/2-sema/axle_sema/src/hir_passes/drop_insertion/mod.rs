@@ -360,6 +360,16 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // `DropEnumPayload` at scope exit to free the active variant's owned
     // fields. A payload-free / scalar-only enum has nothing to drop.
     let owning_enums = collect_owning_enums(program);
+    // Every `TypeId` that names a **struct**. A struct local's teardown takes
+    // the local's *address*: the value is the storage, where a class local
+    // holds a pointer to it, and a destructor's `self` always crosses as a
+    // pointer.
+    let struct_values: HashSet<TypeId> = program
+        .types
+        .iter()
+        .filter(|(_, def)| matches!(def, axle_hir::HirTypeDef::Struct { .. }))
+        .map(|(tid, _)| *tid)
+        .collect();
     // The `close` teardown FunctionId of every handle class — read here
     // (a disjoint field from the `&mut program.functions` loop below) so a
     // handle local's scope-exit `CloseStdlibHandle` carries the resolved id.
@@ -367,6 +377,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     let tables = ProgramTables {
         destructors: &destructors,
         owning_enums: &owning_enums,
+        struct_values: &struct_values,
         facts: &facts,
         returns_owned_fresh: &returns_owned_fresh,
         native_fns: &native_fns,
@@ -440,6 +451,8 @@ impl axle_hir::visitor::HirVisitMut for UnwindStamper<'_> {
 struct ProgramTables<'a> {
     destructors: &'a HashSet<TypeId>,
     owning_enums: &'a HashSet<TypeId>,
+    /// Every `TypeId` that names a struct — see [`Walker::struct_values`].
+    struct_values: &'a HashSet<TypeId>,
     facts: &'a OwnershipFacts,
     returns_owned_fresh: &'a [ReturnedStorage],
     /// `returns_owned_closure[fid.0]` — see [`compute_returns_owned_closure`].
@@ -594,6 +607,7 @@ fn rewrite_function(
         // `Return` arm of `handle_stmt`) can't collide with a binding the
         // body already uses.
         owning_enums: tables.owning_enums,
+        struct_values: tables.struct_values,
         minter: LocalMinter::for_function(f),
         releases: withheld_ledger(f, &released_by_name),
         facts: tables.facts,
@@ -705,6 +719,10 @@ pub(super) struct Walker<'a> {
     /// Enum `TypeId`s with at least one owning (`string`) payload field. A
     /// local of such an enum owes a scope-exit `DropEnumPayload`.
     pub(super) owning_enums: &'a HashSet<TypeId>,
+    /// Every `TypeId` that names a struct. A struct local *is* its storage, so
+    /// its `StackDtor` is handed the local's address; a class local already
+    /// holds a pointer and its read is the operand.
+    pub(super) struct_values: &'a HashSet<TypeId>,
     /// Mints hoisted return-value temps — checked, seeded past every existing
     /// local in [`rewrite_function`] — and buffers them until the walk ends,
     /// when they are appended to the function's `locals`.

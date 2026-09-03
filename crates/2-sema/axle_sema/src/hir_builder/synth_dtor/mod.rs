@@ -109,15 +109,71 @@ pub(crate) fn run(program: &mut HirProgram) {
     let mut fields_len: HashMap<TypeId, usize> = HashMap::new();
     let mut owns_heap: HashSet<TypeId> = HashSet::new();
     for (tid, def) in &program.types {
-        if let HirTypeDef::Class { base, fields, .. } | HirTypeDef::Exception { base, fields, .. } =
-            def
-        {
-            bases.insert(*tid, *base);
-            fields_len.insert(*tid, fields.len());
-            if fields.iter().any(|f| is_owned_heap_field(&f.ty)) {
-                owns_heap.insert(*tid);
+        // A struct joins on the same terms and with no base: it is a value,
+        // but a field of it can still hold an allocation, and the value going
+        // out of scope is the only moment that allocation stops being
+        // reachable. Left out, its fields are storage no pass ever decides
+        // about — which is a leak with nothing to say so.
+        let (base, fields) = match def {
+            HirTypeDef::Class { base, fields, .. } | HirTypeDef::Exception { base, fields, .. } => {
+                (*base, fields)
             }
+            HirTypeDef::Struct { fields, .. } => (None, fields),
+            HirTypeDef::Trait { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => {
+                continue
+            }
+        };
+        bases.insert(*tid, base);
+        fields_len.insert(*tid, fields.len());
+        if fields.iter().any(|f| is_owned_heap_field(&f.ty)) {
+            owns_heap.insert(*tid);
         }
+    }
+
+    // A field holding a **value** whose own type owns heap storage makes this
+    // type own it too, one level up: the inner value has no binding of its
+    // own, so nothing but the outer teardown can reach it. Closed to a
+    // fixpoint because the chain has no bound — `A { b: B }`, `B { c: C }`,
+    // `C { buf: i32[] }` — and asking the question one level deep would leave
+    // `A` walking past `b`.
+    //
+    // Separate from `is_owned_heap_field`, which answers from the type alone:
+    // this answer depends on the set being built, so it is built here rather
+    // than asked circularly there.
+    let value_fields: HashMap<TypeId, Vec<TypeId>> = program
+        .types
+        .iter()
+        .filter_map(|(tid, def)| {
+            let fields = match def {
+                HirTypeDef::Struct { fields, .. }
+                | HirTypeDef::Class { fields, .. }
+                | HirTypeDef::Exception { fields, .. } => fields,
+                HirTypeDef::Trait { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => {
+                    return None
+                }
+            };
+            let held: Vec<TypeId> = fields
+                .iter()
+                .filter_map(|f| match &f.ty {
+                    HirType::User(inner) => Some(*inner),
+                    _ => None,
+                })
+                .collect();
+            (!held.is_empty()).then_some((*tid, held))
+        })
+        .collect();
+    loop {
+        let grew: Vec<TypeId> = value_fields
+            .iter()
+            .filter(|(tid, held)| {
+                !owns_heap.contains(tid) && held.iter().any(|h| owns_heap.contains(h))
+            })
+            .map(|(tid, _)| *tid)
+            .collect();
+        if grew.is_empty() {
+            break;
+        }
+        owns_heap.extend(grew);
     }
 
     // Every class this run leaves with a destructor: the explicit set,
@@ -289,6 +345,14 @@ fn plan_for_class(
     // that can own heap fields (`exception E { items: i32[] }`), so it needs
     // the same field-cleanup + base-chain teardown. It is non-generic, so it
     // never hits the template skip below.
+    //
+    // **Exhaustive, deliberately.** A `_ =>` here answers "no teardown" for
+    // every variant nobody thought about, and that answer is indistinguishable
+    // from "this one owns nothing" at the only place it is read. A struct sat
+    // on the wrong side of exactly such an arm: its fields' allocations were
+    // never released and nothing was red. A new `HirTypeDef` must break this
+    // match and be classified, which is what makes the omission impossible
+    // rather than merely absent.
     let (name, fields, span, is_generic_template) = match def {
         HirTypeDef::Class {
             name,
@@ -300,7 +364,24 @@ fn plan_for_class(
         HirTypeDef::Exception {
             name, fields, span, ..
         } => (name, fields, span, false),
-        _ => return None,
+        // A struct is a value with no base and no header, and its fields can
+        // own. The teardown runs where the value dies — a local's scope exit —
+        // through the same `StackDtor` a stack-promoted class uses.
+        HirTypeDef::Struct {
+            name,
+            fields,
+            span,
+            type_params,
+            ..
+        } => (name, fields, span, !type_params.is_empty()),
+        // An enum's payload is released by `DropEnumPayload`, keyed on the
+        // variant a value actually holds — a per-type destructor could not
+        // know which. A trait names no storage: a value is always some
+        // implementor, and that type's own teardown runs. An alias is a second
+        // name for a type that answers this question itself.
+        HirTypeDef::Enum { .. } | HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => {
+            return None
+        }
     };
     if explicit.contains(&tid) {
         return None;
