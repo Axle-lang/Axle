@@ -207,15 +207,21 @@ ctor-throw sont en place — voir
   `opendir`, **qui suit**. Un attaquant ayant le droit d'écrire dans un
   répertoire de l'arbre peut, entre les deux, remplacer un sous-répertoire réel
   par un lien symbolique et faire énumérer puis `unlink` le contenu de la
-  cible. La doc du module (`abi.rs`, « A symlink is removed, never followed »)
-  affirme l'impossibilité : elle est vraie contre un arbre statique et fausse
-  contre un arbre concurrent. Le correctif est la descente par descripteur —
+  cible. La doc de `abi.rs` ne l'affirme plus impossible : elle borne la
+  garantie à un arbre qui ne change pas sous le walk et renvoie ici, donc
+  personne ne lit ce bord comme une défense contre un écrivain hostile. Reste
+  le mécanisme, qui est la descente par descripteur —
   `open(O_DIRECTORY|O_NOFOLLOW)` + `fdopendir` + `unlinkat`/`openat` — ce que
   Rust a fait en 1.63 (unix) / 1.72 (Windows) ; elle dissout aussi le plafond
   `MAX_PATH_BYTES` sur la profondeur et rend `MAX_REMOVE_DEPTH` mesurable en
-  descripteurs. À défaut, réduire la revendication de la doc à ce que le code
-  livre. Sur Windows : `FILE_FLAG_OPEN_REPARSE_POINT` sur une descente par
-  handle.
+  descripteurs. Sur Windows : `FILE_FLAG_OPEN_REPARSE_POINT` sur une descente
+  par handle.
+
+  **Le garde qui manquera** : un test qui gagne la course — un walk mis en
+  pause entre la classification et l'ouverture, un lien substitué, et une
+  cible hors de l'arbre qui doit survivre. Il ne tient que sur une matrice où
+  l'unix s'exécute : le correctif change la forme du descente sur les deux
+  plateformes et ne se vérifie pas par un `cargo check` croisé.
 
 - 🟡 **Trois refus distincts de `fs_shims` sur Windows arrivent au programme
   comme un seul.** `fill_from_units` répond `false`, donc `-1`, dans trois cas

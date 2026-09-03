@@ -78,9 +78,19 @@ pub extern "C" fn axle_rt_mkdirs(path: *const c_char) -> i32 {
 ///
 /// Two bounds, both refusals:
 ///
-/// * **A symlink is removed, never followed** — the classification does not
-///   follow links, so a link planted in the tree cannot make the walk delete
-///   outside it.
+/// * **A symlink already in the tree is removed, never followed** — the
+///   classification is an `lstat`, so a link that was there when the walk
+///   reached it is deleted as the link it is.
+///
+///   The guarantee is against a tree that does not change under the walk, and
+///   only that. The classification does not follow, but the listing that comes
+///   next opens the directory **by path**, and that call does follow: someone
+///   able to write in the tree between the two calls can replace a real
+///   subdirectory with a link and have its target enumerated and unlinked.
+///   Closing that needs the descent to carry a descriptor rather than a path
+///   — `O_DIRECTORY | O_NOFOLLOW` and `unlinkat` — which is
+///   `.claude/roadmap/bugs.md`'s open entry. Do not read this bound as a
+///   defence against a hostile writer.
 /// * **The descent stops at [`MAX_REMOVE_DEPTH`]**, reporting failure. What
 ///   was already removed stays removed: the failure means "this tree is not
 ///   gone", not "nothing happened".
