@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: unhandled exception
+// An exception that reaches `main` with no enclosing catch leaves through the
+// runtime's terminal abort path: it names the class on stderr, releases the
+// arena, and exits non-zero.
+//
+// The exit code alone would not identify this path — several runtime guards
+// exit 1 — so the stderr line is what pins it to the unhandled-exception
+// reporter rather than to a neighbouring abort. And both halves are needed:
+// the diagnostic proves the reporter ran, the code proves it *terminated*
+// afterwards instead of returning into a program whose exception slot is
+// still set.
+//
+// The class is named only here, so the sample also keeps the reverse
+// registry lookup honest — a class the registry cannot name back degrades
+// the line to a bare id, which the assertion above still accepts, but a
+// reporter that faulted on the lookup does not reach the exit at all.
+
+fn boom() : i32 ! ArithmeticException {
+    throw ArithmeticException("nothing catches this");
+}
+
+fn main() : i32 ! ArithmeticException {
+    return boom();
+}

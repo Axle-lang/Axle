@@ -14,9 +14,11 @@
 //! 3. the field's value is never *aliased-out* anywhere in the program —
 //!    never read into a binding, a return, another aggregate/lvalue, or a
 //!    move (`own`/unresolved) call argument;
-//! 4. every store into it moves in a **unique fresh owner** — a fresh
-//!    allocation, or a clean single-owner temp local — never a bare alias,
-//!    a self-reference, or an opaque call result.
+//! 4. every store into it moves in a **unique owner** — a fresh allocation,
+//!    a clean single-owner temp local, or the result of a call whose callee
+//!    hands it over ([`ReturnedStorage::caller_solely_owns`]) — never a bare
+//!    alias, a self-reference, or a call whose result may be one the callee
+//!    still owns.
 //!
 //! Under 1–4 the field is the sole reference to every value it holds, so
 //! the reclaim (run before `drop_insertion`, which frees the *final* value)
@@ -25,6 +27,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::hir_builder::synth_dtor::field_cleanup::{owned_field_cleanup, FieldCleanup};
+use crate::hir_passes::drop_insertion::returns_fresh::{self, ReturnedStorage};
 use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
@@ -63,6 +66,12 @@ impl FieldPlan {
 
     /// Solve eligibility across the whole program.
     pub(super) fn build(program: &HirProgram, ownership: &OwnershipFacts) -> Self {
+        // What each callee leaves its caller holding. A store of a call
+        // result is a unique move-in exactly when the callee hands the
+        // result over — the same verdict `drop_insertion` registers the
+        // scope-exit release on, computed here because this transform runs
+        // before it.
+        let returns_owned_fresh = returns_fresh::compute(program, ownership);
         let dtor_classes = destructor_classes(program);
         let base_of: HashMap<TypeId, Option<TypeId>> = program
             .types
@@ -82,6 +91,7 @@ impl FieldPlan {
             let clean = clean_move_in_locals(f, ownership);
             let mut d = FieldDisqualifier {
                 ownership,
+                returns_owned_fresh: &returns_owned_fresh,
                 clean: &clean,
                 disqualified: &mut disqualified,
                 stored: &mut stored,
@@ -177,12 +187,34 @@ fn field_key(expr: &HirExpr) -> Option<(TypeId, u32)> {
 /// in a non-unique value.
 struct FieldDisqualifier<'a> {
     ownership: &'a OwnershipFacts,
+    /// Per-`FunctionId` verdict on what a call's result leaves its caller
+    /// holding.
+    returns_owned_fresh: &'a [ReturnedStorage],
     clean: &'a HashSet<u32>,
     disqualified: &'a mut HashSet<(TypeId, u32)>,
     stored: &'a mut HashSet<(TypeId, u32)>,
 }
 
 impl FieldDisqualifier<'_> {
+    /// `true` when storing `value` into the field moves in a value nothing
+    /// else owns: what `is_safe_move_in` accepts, plus a call whose callee
+    /// hands its result over. Without the second half, a field re-bound from
+    /// a helper that *builds* its value — the shape a parser's buffer field
+    /// takes — leaked every superseded allocation.
+    fn moves_in_unique_owner(&self, value: &HirExpr) -> bool {
+        if is_safe_move_in(value, self.clean) {
+            return true;
+        }
+        let HirExprKind::Call(call) = &value.kind else {
+            return false;
+        };
+        self.ownership.resolve(&call.target).is_some_and(|fid| {
+            self.returns_owned_fresh
+                .get(fid as usize)
+                .is_some_and(|s| s.caller_solely_owns())
+        })
+    }
+
     /// A field whose whole value escapes to `expr` (peeling casts) — an
     /// alias the reclaim must not free out from under.
     fn disqualify_escaping(&mut self, expr: &HirExpr) {
@@ -225,7 +257,7 @@ impl HirVisit for FieldDisqualifier<'_> {
                     // the field's `FreeArray` cleanup reads the buffer header
                     // at runtime and dispatches libc/`munmap` per value, so a
                     // huge (mmap) reassignment is reclaimed correctly.
-                    if !is_safe_move_in(&a.value, self.clean) {
+                    if !self.moves_in_unique_owner(&a.value) {
                         self.disqualified.insert(key);
                     }
                 }

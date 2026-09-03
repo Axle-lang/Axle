@@ -107,7 +107,7 @@ mod local_reclaim;
 mod own_params;
 mod realias;
 mod release;
-mod returns_fresh;
+pub(in crate::hir_passes) mod returns_fresh;
 mod terminates;
 #[cfg(test)]
 mod test_support;
@@ -122,8 +122,8 @@ pub(crate) use walker_ops::collect_throwing_site_ids;
 use std::collections::{HashMap, HashSet};
 
 use collectors::{
-    collect_explicit_freed, collect_explicit_handle_closes, collect_locals, collect_moved_out,
-    collect_owning_enums, collect_transition_consumed, PlaceRoot, TeardownFacts,
+    collect_explicit_freed, collect_locals, collect_moved_out, collect_owning_enums,
+    collect_transition_consumed, PlaceRoot, TeardownFacts,
 };
 
 use crate::hir_analyses::alloc_routing::classify_array_buffer_init;
@@ -140,8 +140,7 @@ use axle_hir::visitor::{HirStmtRewrite, HirVisit};
 use axle_hir::NodeBuilder;
 use axle_hir::{
     FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirNodeId,
-    HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId, MethodId, NodeIdAllocator,
-    TypeId, TypeIndices,
+    HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, TypeId, TypeIndices,
 };
 
 /// The environment-teardown layout a caller's `DropClosureEnv` needs: the
@@ -365,13 +364,6 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // (a disjoint field from the `&mut program.functions` loop below) so a
     // handle local's scope-exit `CloseStdlibHandle` carries the resolved id.
     let handle_teardowns = &program.stdlib_handle_teardowns;
-    // The `(class, method)` identity of every handle class's `close`,
-    // resolved once here from `stdlib_handle_teardowns` (a `TypeId → close
-    // FunctionId` map). A user's explicit `h.close()` is a `Method` call, not
-    // a `HirStmtKind::Free`, so `collect_explicit_freed` cannot see it; this
-    // set lets `collect_explicit_handle_closes` mark the receiver so the
-    // scope-exit auto-close is skipped and the handle is `close`d once.
-    let handle_teardown_methods = resolve_handle_teardown_methods(program);
     let tables = ProgramTables {
         destructors: &destructors,
         owning_enums: &owning_enums,
@@ -381,7 +373,6 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         opaque_returns: &opaque_returns,
         returns_owned_closure: &returns_owned_closure,
         handle_teardowns,
-        handle_teardown_methods: &handle_teardown_methods,
     };
     // Per-call-site owned-local cleanup snapshots, collected across the
     // function loop and handed to the program once the (mutable) loop
@@ -465,36 +456,6 @@ struct ProgramTables<'a> {
     /// ([`HirProgram::stdlib_handle_teardowns`]). Gates the scope-exit
     /// `CloseStdlibHandle` a handle local receives.
     handle_teardowns: &'a HashMap<TypeId, FunctionId>,
-    /// The `(class, method)` identity of every handle class's `close`
-    /// teardown, resolved from [`Self::handle_teardowns`]. Lets
-    /// `collect_explicit_handle_closes` recognise a user's `h.close()`
-    /// method call so the receiver skips its scope-exit auto-close.
-    handle_teardown_methods: &'a HashSet<(TypeId, MethodId)>,
-}
-
-/// Resolve each handle class's `close` teardown `FunctionId`
-/// ([`HirProgram::stdlib_handle_teardowns`]) to its `(class, MethodId)`
-/// identity by locating the method slot that holds that id
-/// (`MethodId.0` indexes `HirTypeDef::Class.methods` directly). A handle
-/// class carries its `close` as a method, so a user-written `h.close()`
-/// surfaces as `HirCallTarget::Method`; this set is what makes that call
-/// recognisable to `collect_explicit_handle_closes`.
-fn resolve_handle_teardown_methods(program: &HirProgram) -> HashSet<(TypeId, MethodId)> {
-    program
-        .stdlib_handle_teardowns
-        .iter()
-        .filter_map(|(&class, &close_fid)| {
-            // Indexed lookup (`MethodId.0` indexes `Class.methods`; `types`
-            // is `TypeId`-indexed) — the fallible form the panicking
-            // `type_def` would abort on for a synthetic class id.
-            let (_, def) = program.types.get(class.0 as usize)?;
-            let HirTypeDef::Class { methods, .. } = def else {
-                return None;
-            };
-            let idx = methods.iter().position(|&fid| fid == close_fid)?;
-            Some((class, MethodId::new(idx as u32)))
-        })
-        .collect()
 }
 
 /// The locals whose release this body performs somewhere other than a scope
@@ -505,18 +466,8 @@ fn resolve_handle_teardown_methods(program: &HirProgram) -> HashSet<(TypeId, Met
 /// that keeps both indexes of the fact (the storage it closes, and the name it
 /// was written against), so nothing here holds a second copy that could
 /// disagree with it.
-fn withheld_by_name(
-    f: &HirFunction,
-    moved_out: &HashSet<LocalId>,
-    handle_teardown_methods: &HashSet<(TypeId, MethodId)>,
-) -> Vec<(LocalId, Withheld)> {
-    let by_hand =
-        collect_explicit_freed(&f.body)
-            .into_iter()
-            .chain(collect_explicit_handle_closes(
-                &f.body,
-                handle_teardown_methods,
-            ));
+fn withheld_by_name(f: &HirFunction, moved_out: &HashSet<LocalId>) -> Vec<(LocalId, Withheld)> {
+    let by_hand = collect_explicit_freed(&f.body).into_iter();
     moved_out
         .iter()
         .copied()
@@ -541,8 +492,8 @@ fn withheld_by_name(
 /// * **moved out** — passed as an `own` argument, stored into an outliving
 ///   place, spawned. The new holder releases it;
 /// * **explicitly released** — `free(local)`, or a handle the author
-///   `close()`s by hand. A second `handles::release` on the same `i64`
-///   reconstructs a `Box`, so it is a double free rather than a no-op;
+///   `free(local)`. A `close()` is not one of them: it releases the
+///   resource, never the registration, which the compiler owns and stamps;
 /// * **consumed by a transition** — `Shared::wrap(x)` / `Shared::try_unwrap(s)`
 ///   reclaim the operand's storage in their own lowering;
 /// * **held by the caller** — every parameter whose convention is not `own`.
@@ -606,13 +557,19 @@ fn rewrite_function(
             rebound_locals: &rebound_locals,
         },
     );
-    let reclaim_locals = local_reclaim::eligible_reassigned_locals(f, tables.facts, &moved_out);
-    let reclaim_flow_sites = local_reclaim::flow_extra_sites(f, tables.facts, &moved_out);
+    let reclaim_locals = local_reclaim::eligible_reassigned_locals(
+        f,
+        tables.facts,
+        tables.returns_owned_fresh,
+        &moved_out,
+    );
+    let reclaim_flow_sites =
+        local_reclaim::flow_extra_sites(f, tables.facts, tables.returns_owned_fresh, &moved_out);
     // Read off the source, before the entry bindings below exist — which is
     // what makes "the body hands this parameter on" a statement about what the
     // author wrote.
     let owned_params = own_params::owned_param_verdicts(f);
-    let released_by_name = withheld_by_name(f, &moved_out, tables.handle_teardown_methods);
+    let released_by_name = withheld_by_name(f, &moved_out);
     let mut walker = Walker {
         ids,
         scopes: Vec::new(),

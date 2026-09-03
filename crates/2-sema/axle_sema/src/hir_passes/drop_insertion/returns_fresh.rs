@@ -77,7 +77,10 @@ use axle_hir_facts::place::alias::peel_transparent;
 /// reads its callee's current verdict, so a chain of hand-backs is proven
 /// link by link and a cycle nobody breaks stays at the bottom. Verdicts only
 /// strengthen, so the loop terminates.
-pub(super) fn compute(program: &HirProgram, facts: &OwnershipFacts) -> Vec<ReturnedStorage> {
+pub(in crate::hir_passes) fn compute(
+    program: &HirProgram,
+    facts: &OwnershipFacts,
+) -> Vec<ReturnedStorage> {
     let mut verdicts = vec![ReturnedStorage::Unproven; program.functions.len()];
     let resolve = |target: &HirCallTarget| facts.resolve(target);
     loop {
@@ -127,7 +130,7 @@ pub(in crate::hir_passes) enum ReturnedStorage {
 
 impl ReturnedStorage {
     /// `true` when the caller is the result's only owner and owes its release.
-    pub(super) fn caller_solely_owns(self) -> bool {
+    pub(in crate::hir_passes) fn caller_solely_owns(self) -> bool {
         !matches!(self, ReturnedStorage::Unproven)
     }
 

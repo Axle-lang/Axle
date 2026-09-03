@@ -21,11 +21,14 @@
 //!    `own`/unresolved call argument (reads of values *out of* it —
 //!    `s[i]`, a borrow argument — do not disqualify);
 //! 3. **every** value assigned to it (its initialiser and every
-//!    reassignment) is a **direct fresh allocation**. Unlike a field store
-//!    (where a moved-in temp becomes the field's sole owner), a
-//!    local-to-local `s = c` makes `s` *alias* `c` (drop-insertion's defuse
-//!    keeps `c` as the owner), so a later reclaim of `s` would double-free
-//!    `c` — only a fresh allocation guarantees `s` uniquely owns its value.
+//!    reassignment) is a value the local **uniquely owns**: a direct fresh
+//!    allocation, or a call whose callee hands its result over
+//!    ([`ReturnedStorage::caller_solely_owns`] — the same verdict the
+//!    `Call`-init teardown registers a scope-exit release on, so the two
+//!    cannot disagree about who owns it). Unlike a field store (where a
+//!    moved-in temp becomes the field's sole owner), a local-to-local
+//!    `s = c` makes `s` *alias* `c` (drop-insertion's defuse keeps `c` as
+//!    the owner), so a later reclaim of `s` would double-free `c`.
 //!
 //! Under 1–3 the local is the sole reference to every value it holds; the
 //! reclaim releases each superseded buffer and scope-exit releases the
@@ -42,6 +45,8 @@ use axle_hir_facts::ownership::reclaim::{
     arg_is_moved, ctor_alloc_args, is_fresh_owned_alloc, is_huge_tier_alloc,
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+
+use super::returns_fresh::ReturnedStorage;
 
 /// `true` for a local type whose teardown frees a single-owner allocation
 /// outright — the shapes `mk_dec_stmt` releases with `DropArray` /
@@ -60,7 +65,11 @@ fn is_reclaimable_local_ty(ty: &HirType) -> bool {
 /// Run the per-local scan over `f`'s body (empty when nothing is
 /// reclaimable-typed), returning the reclaimable-typed local ids and the
 /// gathered facts.
-fn run_scan<'a>(f: &HirFunction, facts: &'a OwnershipFacts) -> (HashSet<u32>, Scan<'a>) {
+fn run_scan<'a>(
+    f: &HirFunction,
+    facts: &'a OwnershipFacts,
+    returns_owned_fresh: &'a [ReturnedStorage],
+) -> (HashSet<u32>, Scan<'a>) {
     let reclaimable: HashSet<u32> = f
         .locals
         .iter()
@@ -69,6 +78,7 @@ fn run_scan<'a>(f: &HirFunction, facts: &'a OwnershipFacts) -> (HashSet<u32>, Sc
         .collect();
     let mut scan = Scan {
         facts,
+        returns_owned_fresh,
         reassigned: HashSet::new(),
         fresh_init: HashSet::new(),
         non_fresh_def: HashSet::new(),
@@ -88,9 +98,10 @@ fn run_scan<'a>(f: &HirFunction, facts: &'a OwnershipFacts) -> (HashSet<u32>, Sc
 pub(super) fn eligible_reassigned_locals(
     f: &HirFunction,
     facts: &OwnershipFacts,
+    returns_owned_fresh: &[ReturnedStorage],
     moved_out: &HashSet<LocalId>,
 ) -> HashSet<LocalId> {
-    let (reclaimable, scan) = run_scan(f, facts);
+    let (reclaimable, scan) = run_scan(f, facts, returns_owned_fresh);
     reclaimable
         .iter()
         .filter(|id| {
@@ -129,9 +140,10 @@ pub(super) fn eligible_reassigned_locals(
 pub(super) fn flow_extra_sites(
     f: &HirFunction,
     facts: &OwnershipFacts,
+    returns_owned_fresh: &[ReturnedStorage],
     moved_out: &HashSet<LocalId>,
 ) -> HashSet<HirNodeId> {
-    let (reclaimable, scan) = run_scan(f, facts);
+    let (reclaimable, scan) = run_scan(f, facts, returns_owned_fresh);
     let candidates: HashSet<u32> = reclaimable
         .into_iter()
         .filter(|id| {
@@ -149,6 +161,9 @@ pub(super) fn flow_extra_sites(
 /// moved or aliased out (`escaped`).
 struct Scan<'a> {
     facts: &'a OwnershipFacts,
+    /// Per-`FunctionId` verdict on what a call's result leaves the caller
+    /// holding — the same slice the `Call`-init teardown reads.
+    returns_owned_fresh: &'a [ReturnedStorage],
     reassigned: HashSet<u32>,
     fresh_init: HashSet<u32>,
     non_fresh_def: HashSet<u32>,
@@ -162,6 +177,30 @@ struct Scan<'a> {
 }
 
 impl Scan<'_> {
+    /// `true` when `value` leaves this local the sole owner of what it holds:
+    /// a direct allocation, or a call whose callee hands its result over.
+    ///
+    /// The second half is what makes a helper that *builds* a buffer —
+    /// `copyOf(src, n)`, a reader's `spillFrom` — as reclaimable as the
+    /// `malloc` it wraps. Without it, re-binding a local from such a call
+    /// leaked every superseded value, which on the shape a byte-stream reader
+    /// is written in is a leak per loop iteration.
+    ///
+    /// [`ReturnedStorage::caller_solely_owns`] rather than the stricter
+    /// freshness: it is the verdict the walker already registers this
+    /// binding's scope-exit release on, so the release the reclaim performs
+    /// and the one it anticipates are the same claim about the same value.
+    fn owns_result(&self, value: &HirExpr) -> bool {
+        let HirExprKind::Call(call) = &value.kind else {
+            return false;
+        };
+        self.facts.resolve(&call.target).is_some_and(|fid| {
+            self.returns_owned_fresh
+                .get(fid as usize)
+                .is_some_and(|s| s.caller_solely_owns())
+        })
+    }
+
     fn note_assigned(&mut self, local: u32, value: &HirExpr) {
         // Not a unique fresh owner, OR a huge-tier (mmap) allocation the
         // reclaim's libc-tier free would corrupt: either disqualifies the
@@ -169,7 +208,7 @@ impl Scan<'_> {
         // the tier plan the ledger holds for the declaration, so a reassignment
         // that crosses the huge boundary would be freed with the wrong
         // allocator.
-        if !is_fresh_owned_alloc(value) || is_huge_tier_alloc(value) {
+        if !(is_fresh_owned_alloc(value) || self.owns_result(value)) || is_huge_tier_alloc(value) {
             self.non_fresh_def.insert(local);
         }
     }
@@ -191,7 +230,7 @@ impl HirVisit for Scan<'_> {
         match &stmt.kind {
             HirStmtKind::VariableDecl(decl) => {
                 if let Some(init) = decl.init.as_ref() {
-                    if is_fresh_owned_alloc(init) {
+                    if is_fresh_owned_alloc(init) || self.owns_result(init) {
                         self.fresh_init.insert(decl.local.0);
                     }
                     self.note_assigned(decl.local.0, init);
@@ -376,7 +415,17 @@ mod tests {
             p.push_function(o);
         }
         let facts = OwnershipFacts::build(&p);
-        eligible_reassigned_locals(&p.functions[0], &facts, &HashSet::new())
+        // The real verdicts, not an empty slice: a callee that hands its
+        // result over is a unique move-in, and a test running without them
+        // would exercise a gate the pass never uses.
+        let returns_owned_fresh =
+            crate::hir_passes::drop_insertion::returns_fresh::compute(&p, &facts);
+        eligible_reassigned_locals(
+            &p.functions[0],
+            &facts,
+            &returns_owned_fresh,
+            &HashSet::new(),
+        )
     }
 
     /// A callee that *borrows* its single array parameter, so
@@ -395,6 +444,32 @@ mod tests {
             }],
             ..Default::default()
         }
+    }
+
+    /// A callee that allocates and returns — every return path yields an
+    /// allocation made on that path, so its caller solely owns the result.
+    fn owning_callee() -> HirFunction {
+        HirFunction {
+            return_type: arr_ty(),
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(fresh())), sp())],
+                sp(),
+            ),
+            ..Default::default()
+        }
+    }
+
+    /// `owning_callee()()` — typed as the array it hands back.
+    fn owning_call() -> HirExpr {
+        expr(
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(1)),
+                args: vec![],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+            arr_ty(),
+        )
     }
 
     /// `borrowing_callee()(local(0))` — resolvable, non-retaining.
@@ -436,6 +511,35 @@ mod tests {
             vec![decl(0, fresh()), reassign(0, fresh())],
         );
         assert_eq!(eligible(f), HashSet::from([LocalId::new(0)]));
+    }
+
+    #[test]
+    fn test_eligible_locals_reassigned_from_an_owning_call_is_reclaimed() {
+        // `let s = build(); s = build();` where `build` hands its result over.
+        // The value is as uniquely owned as a direct allocation — the callee
+        // proves it — so the superseded buffer is reclaimed. Without this the
+        // same slot leaked once per store, which is what a reader that fills
+        // its buffer through a helper does every chunk.
+        let f = func(
+            &[(0, arr_ty())],
+            vec![decl(0, owning_call()), reassign(0, owning_call())],
+        );
+        assert_eq!(
+            eligible_in_program(f, vec![owning_callee()]),
+            HashSet::from([LocalId::new(0)])
+        );
+    }
+
+    #[test]
+    fn test_eligible_locals_reassigned_from_an_unproven_call_is_not_reclaimed() {
+        // The mirror: a callee whose result may be storage it still owns —
+        // here a body with no return at all — proves nothing, so the local may
+        // be holding an alias and its superseded value stays untouched.
+        let f = func(
+            &[(0, arr_ty())],
+            vec![decl(0, owning_call()), reassign(0, owning_call())],
+        );
+        assert!(eligible_in_program(f, vec![borrowing_callee()]).is_empty());
     }
 
     #[test]
