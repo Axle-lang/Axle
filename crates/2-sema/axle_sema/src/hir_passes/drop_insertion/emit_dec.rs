@@ -294,6 +294,7 @@ mod tests {
                 releases: axle_sema_kernel::ownership::ReleaseLedger::new(),
                 owning_enums: &self.owning_enums,
                 struct_values: &self.struct_values,
+                sole_use_temps: Default::default(),
                 facts: &self.facts,
                 returns_owned_fresh: &self.returns_owned_fresh,
                 returns_owned_closure: &self.returns_owned_closure,

@@ -65,7 +65,7 @@
 mod array_elems;
 mod facts;
 
-use axle_hir::visitor::{
+pub(crate) use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
 use axle_hir::{
@@ -73,7 +73,7 @@ use axle_hir::{
     HirStmtKind, HirType, LocalId,
 };
 use axle_hir_facts::place::addr_taken;
-use facts::OwnedStringFacts;
+pub(crate) use facts::OwnedStringFacts;
 use std::collections::HashSet;
 
 /// Collect every candidate `Local` read anywhere in `expr`'s subtree
@@ -228,7 +228,7 @@ fn collect_candidates(body: &axle_hir::HirBlock, facts: &OwnedStringFacts, out: 
 /// settles ownership: without flagging it the awaited request/response
 /// string never enters the frame teardown descriptor and leaks one buffer
 /// per suspension.
-fn produces_owned_string(expr: &HirExpr, facts: &OwnedStringFacts) -> bool {
+pub(crate) fn produces_owned_string(expr: &HirExpr, facts: &OwnedStringFacts) -> bool {
     match &expr.kind {
         HirExprKind::StringConcat { .. } => true,
         HirExprKind::Call(call) => facts

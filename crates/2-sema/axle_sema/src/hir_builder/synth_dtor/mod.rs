@@ -43,6 +43,7 @@ use axle_hir::{
 };
 
 pub(crate) mod field_cleanup;
+mod owned_string_fields;
 mod stamp;
 
 use field_cleanup::{field_cleanup_stmt, is_owned_heap_field, owned_field_cleanup, OwnedField};
@@ -102,6 +103,13 @@ pub(crate) fn run(program: &mut HirProgram) {
         })
         .collect();
 
+    // Which `string` fields hold an allocation this object owes a release for
+    // — the one owning shape a field's *type* cannot answer. Computed before
+    // the own-heap-field flag below, which has to count them: a class whose
+    // only owning field is a string owes a teardown exactly as one holding a
+    // buffer does.
+    let owned_strings = owned_string_fields::owned_string_fields(program);
+
     // Per-class base edge, flattened-layout length, and own-heap-field
     // flag, snapshotted so the chain walks below never re-borrow
     // `program.types`.
@@ -125,7 +133,11 @@ pub(crate) fn run(program: &mut HirProgram) {
         };
         bases.insert(*tid, base);
         fields_len.insert(*tid, fields.len());
-        if fields.iter().any(|f| is_owned_heap_field(&f.ty)) {
+        let owns = fields
+            .iter()
+            .enumerate()
+            .any(|(i, f)| is_owned_heap_field(&f.ty) || owned_strings.contains(&(*tid, i as u32)));
+        if owns {
             owns_heap.insert(*tid);
         }
     }
@@ -242,6 +254,7 @@ pub(crate) fn run(program: &mut HirProgram) {
                 &explicit,
                 &all_dtors,
                 &owned_string,
+                &owned_strings,
                 own_from,
                 chain_base,
             )?;
@@ -338,6 +351,7 @@ fn plan_for_class(
     explicit: &HashSet<TypeId>,
     all_dtors: &HashSet<TypeId>,
     owned_string: &HashSet<(TypeId, u32)>,
+    owned_strings: &HashSet<(TypeId, u32)>,
     own_from: usize,
     chain_base: Option<TypeId>,
 ) -> Option<DtorPlan> {
@@ -411,10 +425,13 @@ fn plan_for_class(
             } else {
                 StringElemOwnership::Borrowed
             };
-            owned_field_cleanup(&f.ty, all_dtors, string_elems).map(|cleanup| OwnedField {
-                index: i as u32,
-                ty: f.ty.clone(),
-                cleanup,
+            let owns_string = owned_strings.contains(&(tid, i as u32));
+            owned_field_cleanup(&f.ty, all_dtors, string_elems, owns_string).map(|cleanup| {
+                OwnedField {
+                    index: i as u32,
+                    ty: f.ty.clone(),
+                    cleanup,
+                }
             })
         })
         .collect();

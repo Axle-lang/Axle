@@ -209,6 +209,21 @@ under **Breaking**.
 
 ### Fixed
 
+- **A class's `string` field is released.** A field holding a string the
+  object allocated — `self.name = "user-" + id.toString()` — was never freed:
+  every other owning field shape is settled by its type, and a `string` is
+  not. The same type holds a literal, which is static storage a release would
+  crash on. The answer now comes from what the program stores: a field every
+  store writes a produced string into is owned and released with the object; a
+  field written from a literal, from a parameter, or from anything unproven is
+  left alone. Two million objects holding one concatenated string held 67 MiB;
+  they hold 3.6 MiB, which is what the same string in a local costs.
+
+  A struct's `string` field is covered too. It needed one thing more: lowering
+  parks a produced string in a temp before a literal takes it over, so the
+  field reads a local and the expression alone no longer says the buffer was
+  fresh. A temp the body reads exactly once is followed to what it holds.
+
 - **A struct field may hold a buffer, and the buffer is released.** A `T[]`,
   an owned object or a `Shared<T>` on a **struct** field was allocated at
   every construction and freed at none: end-of-scope cleanup released local
@@ -223,12 +238,10 @@ under **Breaking**.
   it — one release per buffer, never two. A field holding a struct that owns
   something is released too, at any depth.
 
-  A re-assignment releases what it displaces, too: `s = S { … }` frees the
-  value it overwrote at the store and the final one at scope exit. Two shapes
-  still leak — a struct local re-assigned from *another local* (the pass
-  declines the whole binding when any assigned value is an alias, as it
-  already does for an array), and a `string` field, whose type does not say
-  whether it holds a literal or an allocation.
+  A re-assignment releases what it displaces, too — `s = S { … }` frees the
+  value it overwrote at the store and the final one at scope exit — and so
+  does one that re-binds from another value, which used to decline the whole
+  binding and leak its first buffer.
 
 - **A struct field default may be an array again.** `a : i32[] = [1, 2, 3]`
   and `a : i32[] = i32[4](7)` were E0760 because nothing freed what each

@@ -230,6 +230,13 @@ fn transfer(effect: &NodeEffect, in_state: &State) -> State {
     for &c in &effect.escapes {
         s.set(c, Slot::Aliased);
     }
+    // A slot re-bound to a value this node did not allocate. Applied with the
+    // escapes and before the definitions, so a node that both re-binds and
+    // freshly defines a slot — which no assignment does, but a future effect
+    // might — lands on the definition rather than on the alias.
+    for &c in &effect.aliases_after {
+        s.set(c, Slot::Aliased);
+    }
     for &c in &effect.defs {
         s.set(c, Slot::Unique);
     }

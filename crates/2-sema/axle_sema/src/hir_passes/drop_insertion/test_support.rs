@@ -54,6 +54,7 @@ pub(super) fn with_walker(body: impl FnOnce(&mut Walker<'_>)) -> Vec<SemanticErr
         releases: axle_sema_kernel::ownership::ReleaseLedger::new(),
         owning_enums: &owning_enums,
         struct_values: &struct_values,
+        sole_use_temps: Default::default(),
         facts: &facts,
         returns_owned_fresh: &returns_owned_fresh,
         returns_owned_closure: &returns_owned_closure,

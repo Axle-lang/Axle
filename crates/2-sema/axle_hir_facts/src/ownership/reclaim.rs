@@ -76,13 +76,50 @@ fn const_total_bytes(count: &HirExpr, elem_size: Option<u64>) -> Option<u64> {
 /// per-element refcount decrements at its teardown were ever emitted — a leak
 /// no exit code can see.
 pub fn is_fresh_owned_alloc(expr: &HirExpr) -> bool {
+    is_fresh_owned_alloc_with(expr, &NoTemps)
+}
+
+/// What a caller knows about the locals of the function it is asking about.
+///
+/// Lowering does not hand a producer straight to the place that will own it:
+/// it parks the value in a temp first (`let t = concat(a, b); S { t: t }`), so
+/// a literal's field reads a **local** and the expression alone no longer says
+/// the buffer was fresh. A caller holding the function can say; one holding
+/// only the expression cannot, and answers [`NoTemps`].
+pub trait FreshTemps {
+    /// `true` when `local` is a binding this body initialised with a fresh
+    /// owned allocation, that nothing else reads, and that owes no release of
+    /// its own — so the value it holds is free to be taken over.
+    fn is_sole_use_fresh(&self, local: u32) -> bool;
+}
+
+/// The answer of a caller that holds no function: nothing is known, so nothing
+/// is followed. Every reading through [`is_fresh_owned_alloc`] gets this, which
+/// is why adding the local arm changed no existing verdict.
+pub struct NoTemps;
+
+impl FreshTemps for NoTemps {
+    fn is_sole_use_fresh(&self, _local: u32) -> bool {
+        false
+    }
+}
+
+/// [`is_fresh_owned_alloc`], with what the caller knows about the temps a
+/// lowering introduced between a producer and the place that takes it over.
+pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool {
     match &expr.kind {
         HirExprKind::HeapAlloc(_)
         | HirExprKind::MallocArray(_)
         | HirExprKind::ArrayInit(_)
         | HirExprKind::HeapArrayInit { .. }
         | HirExprKind::ArrayRepeat { .. }
-        | HirExprKind::ArrayConcat { .. } => true,
+        | HirExprKind::ArrayConcat { .. }
+        // A concatenation mints a new `AxleString` buffer, exactly as an
+        // array concat mints a new array one. Its absence read as "not
+        // fresh", so a struct literal holding one stated no origin and the
+        // value's whole teardown was refused — the field it was written into
+        // was not the only thing that leaked.
+        | HirExprKind::StringConcat { .. } => true,
         // A struct literal is fresh only when the storage its fields hold was
         // allocated here too. The value itself is not an allocation — a struct
         // has no header and no counter — so "fresh" can only mean that every
@@ -99,7 +136,12 @@ pub fn is_fresh_owned_alloc(expr: &HirExpr) -> bool {
             .fields
             .iter()
             .filter(|f| field_can_carry_storage(&f.value.ty))
-            .all(|f| is_fresh_owned_alloc(&f.value)),
+            .all(|f| is_fresh_owned_alloc_with(&f.value, temps)),
+        // The temp between the producer and its taker. `NoTemps` answers
+        // `false`, so this arm is inert for every caller that holds only an
+        // expression — and it is the whole reason a struct literal built the
+        // ordinary way could not state an origin.
+        HirExprKind::Local(LocalId(id)) => temps.is_sole_use_fresh(*id),
         _ => false,
     }
 }
@@ -400,6 +442,29 @@ mod tests {
     /// A read of a local, at a chosen type -- the canonical *borrowed* value.
     fn read_local(ty: HirType) -> HirExpr {
         typed(HirExprKind::Local(LocalId::new(3)), ty)
+    }
+
+    #[test]
+    fn test_a_string_concat_is_a_fresh_allocation() {
+        // It mints a new `AxleString` buffer exactly as an array concat mints
+        // an array one. Read as not fresh, a value holding one stated no
+        // origin and its whole teardown was refused — not only the string's.
+        let concat = typed(
+            HirExprKind::StringConcat { parts: Vec::new() },
+            HirType::String,
+        );
+        assert!(is_fresh_owned_alloc(&concat));
+        assert!(is_fresh_owned_alloc(&struct_lit(vec![concat])));
+    }
+
+    #[test]
+    fn test_a_read_string_field_still_disqualifies_a_literal() {
+        // The other direction of the same arm: a `string` a literal was handed
+        // is somebody else's, and adding the producer must not have widened
+        // that.
+        assert!(!is_fresh_owned_alloc(&struct_lit(vec![read_local(
+            HirType::String
+        )])));
     }
 
     #[test]

@@ -14,7 +14,7 @@ use std::collections::HashSet;
 /// once per program under a shared borrow before the mutable per-function
 /// loop. They travel together through every step of this pass, so they are
 /// one named group rather than four positionals (CONV-014).
-pub(super) struct OwnedStringFacts {
+pub(crate) struct OwnedStringFacts {
     /// The owned-buffer producer sets — native shims handing back a
     /// malloc-backed `AxleString`, and user functions proven to transfer their
     /// result. Held as the shared pair rather than rebuilt here: the two are
@@ -39,7 +39,7 @@ pub(super) struct OwnedStringFacts {
 
 impl OwnedStringFacts {
     /// Snapshot every callee fact this pass reads.
-    pub(super) fn build(program: &HirProgram) -> Self {
+    pub(crate) fn build(program: &HirProgram) -> Self {
         let native_fns: HashSet<u32> = program
             .functions
             .iter()
@@ -125,7 +125,7 @@ impl OwnedStringFacts {
     ///   outright ("the borrowed `data` is freed by the caller once this shim
     ///   returns"). This is the same declared-signature trust that already
     ///   lets `let s = nativeCall()` conclude the *result* is owned.
-    pub(super) fn arg_is_moved(&self, target: &HirCallTarget, i: usize) -> bool {
+    pub(crate) fn arg_is_moved(&self, target: &HirCallTarget, i: usize) -> bool {
         // Read the per-builtin retention off the SSOT table rather than the
         // `Builtin` spelling — the append-only `BUILTINS` table means a future
         // retaining builtin must not be silently classed as non-moving (a

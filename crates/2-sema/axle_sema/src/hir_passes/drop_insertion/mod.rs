@@ -108,6 +108,7 @@ mod own_params;
 mod realias;
 mod release;
 pub(in crate::hir_passes) mod returns_fresh;
+mod sole_use_temps;
 mod terminates;
 #[cfg(test)]
 mod test_support;
@@ -622,6 +623,7 @@ fn rewrite_function(
         // body already uses.
         owning_enums: tables.owning_enums,
         struct_values: tables.struct_values,
+        sole_use_temps: sole_use_temps::SoleUseTemps::of(f),
         minter: LocalMinter::for_function(f),
         releases: withheld_ledger(f, &released_by_name),
         facts: tables.facts,
@@ -737,6 +739,9 @@ pub(super) struct Walker<'a> {
     /// its `StackDtor` is handed the local's address; a class local already
     /// holds a pointer and its read is the operand.
     pub(super) struct_values: &'a HashSet<TypeId>,
+    /// The `string` temps this function parked a producer in, whose value a
+    /// struct literal may take over — see [`sole_use_temps`].
+    pub(super) sole_use_temps: sole_use_temps::SoleUseTemps,
     /// Mints hoisted return-value temps — checked, seeded past every existing
     /// local in [`rewrite_function`] — and buffers them until the walk ends,
     /// when they are appended to the function's `locals`.

@@ -134,6 +134,7 @@ fn run_scan<'a>(
         reassigned: HashSet::new(),
         fresh_init: HashSet::new(),
         non_fresh_def: HashSet::new(),
+        wrong_tier_def: HashSet::new(),
         escaped: HashSet::new(),
         in_spawn: 0,
     };
@@ -176,6 +177,7 @@ pub(super) fn eligible_reassigned_locals(
                 && scan.reassigned.contains(id)
                 && !scan.escaped.contains(id)
                 && !scan.non_fresh_def.contains(id)
+                && !scan.wrong_tier_def.contains(id)
         })
         .map(|id| LocalId::new(*id))
         .collect()
@@ -198,12 +200,42 @@ pub(super) fn flow_extra_sites(
     value_dtors: &HashSet<TypeId>,
 ) -> HashSet<HirNodeId> {
     let (reclaimable, scan) = run_scan(f, facts, returns_owned_fresh, value_dtors);
+    // `non_fresh_def` is lifted for **struct values only**, and the narrowness
+    // is the safety argument rather than a stopping point.
+    //
+    // What the gate says is about a store's *out*-state — afterwards the slot
+    // may be an alias — and not about the value the store **displaces**, which
+    // is what a reclaim frees and what the lattice answers per store. So
+    // lifting it is right in principle for every shape. It is not lifted for
+    // every shape because the reclaim's emitted position is not uniform: a
+    // re-aliasing assign sitting in a block's **tail result** puts the release
+    // on the other side of the store, where it frees the value that arrived
+    // instead of the one that left —
+    // `test_free_array_reassign_as_block_result_freed_once` is that
+    // double free, and it is a guard, not a hypothesis.
+    //
+    // A struct local is the shape this was lifted for and the one measured
+    // against it: the local *is* its storage, so the release reads the fields
+    // wherever it lands, and `y = x` frees one buffer and leaks none.
+    // Widening past it waits on the tail-result placement.
+    //
+    // `wrong_tier_def` is consulted for every shape, because no per-store
+    // reasoning rescues it: the free shape comes from the declaration's plan,
+    // so a store that crossed the huge boundary would be freed by the wrong
+    // allocator wherever the reclaim fired.
+    let value_typed: HashSet<u32> = f
+        .locals
+        .iter()
+        .filter(|l| matches!(&l.ty, HirType::User(tid) if value_dtors.contains(tid)))
+        .map(|l| l.id.0)
+        .collect();
     let candidates: HashSet<u32> = reclaimable
         .into_iter()
         .filter(|id| {
             !moved_out.contains(&LocalId::new(*id))
                 && scan.fresh_init.contains(id)
-                && !scan.non_fresh_def.contains(id)
+                && !scan.wrong_tier_def.contains(id)
+                && (value_typed.contains(id) || !scan.non_fresh_def.contains(id))
         })
         .collect();
     super::local_flow::flow_sensitive_sites(f, facts, &candidates).unwrap_or_default()
@@ -221,6 +253,9 @@ struct Scan<'a> {
     reassigned: HashSet<u32>,
     fresh_init: HashSet<u32>,
     non_fresh_def: HashSet<u32>,
+    /// Locals one of whose assigned values allocates in a tier the reclaim's
+    /// free would not match. Disqualifying everywhere, flow or not.
+    wrong_tier_def: HashSet<u32>,
     escaped: HashSet<u32>,
     /// Nesting depth inside a `spawn` operand. Every local read at depth
     /// `> 0` escapes: the new thread holds the pointer for its whole
@@ -256,14 +291,16 @@ impl Scan<'_> {
     }
 
     fn note_assigned(&mut self, local: u32, value: &HirExpr) {
-        // Not a unique fresh owner, OR a huge-tier (mmap) allocation the
-        // reclaim's libc-tier free would corrupt: either disqualifies the
-        // local. The huge case is the load-bearing one — `mk_dec_stmt` reuses
-        // the tier plan the ledger holds for the declaration, so a reassignment
-        // that crosses the huge boundary would be freed with the wrong
-        // allocator.
-        if !(is_fresh_owned_alloc(value) || self.owns_result(value)) || is_huge_tier_alloc(value) {
+        if !(is_fresh_owned_alloc(value) || self.owns_result(value)) {
             self.non_fresh_def.insert(local);
+        }
+        // A huge-tier (mmap) allocation is disqualifying **whole-local**, and
+        // separately, because no per-store reasoning can rescue it:
+        // `mk_dec_stmt` reuses the tier plan the ledger holds for the
+        // declaration, so a reassignment that crosses the huge boundary would
+        // be freed with the wrong allocator wherever the reclaim fired.
+        if is_huge_tier_alloc(value) {
+            self.wrong_tier_def.insert(local);
         }
     }
     fn note_escape(&mut self, expr: &HirExpr) {

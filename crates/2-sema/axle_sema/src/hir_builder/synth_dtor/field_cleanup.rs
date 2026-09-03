@@ -27,6 +27,7 @@ pub(crate) fn owned_field_cleanup(
     ty: &HirType,
     has_dtor: &HashSet<TypeId>,
     string_elems: StringElemOwnership,
+    owns_string: bool,
 ) -> Option<FieldCleanup> {
     match ty {
         HirType::Array {
@@ -75,13 +76,12 @@ pub(crate) fn owned_field_cleanup(
         | HirType::ArenaRef(..)
         | HirType::Vec { .. } => None,
 
-        // A `string` field is the open one, and it is `None` **for now** on
-        // purpose: the type does not say whether the field holds a literal
-        // (static storage, freeing it is a crash) or a fresh allocation (not
-        // freeing it is a leak). Deciding needs a per-field fact nothing
-        // stamps yet — `.claude/roadmap/bugs.md` carries the measurement.
-        // Named here so the next reader meets the question instead of an
-        // arm that looks settled.
+        // A `string` field is the one shape the type cannot answer: it holds a
+        // literal — static storage, where a release is a crash — or a fresh
+        // allocation, where the absence of one is a buffer per object. The
+        // answer comes from what the program stores into the field, which is
+        // `owned_string_fields`, and it arrives here as `owns_string`.
+        HirType::String if owns_string => Some(FieldCleanup::FreeString),
         HirType::String => None,
 
         // A field holding a **value** of a type that has a teardown — a
@@ -138,7 +138,7 @@ pub(crate) fn owned_field_cleanup(
 /// type variant, never on `has_dtor` / `string_elems`, which shape the
 /// cleanup *payload*.
 pub(crate) fn is_owned_heap_field(ty: &HirType) -> bool {
-    owned_field_cleanup(ty, &HashSet::new(), StringElemOwnership::Borrowed).is_some()
+    owned_field_cleanup(ty, &HashSet::new(), StringElemOwnership::Borrowed, false).is_some()
 }
 
 /// The cleanup statement shape for one owned field.
@@ -158,6 +158,8 @@ pub(crate) enum FieldCleanup {
     DropObject(Option<TypeId>),
     /// `HeapWeak<T>` field — release one weak reference (`WeakDec`).
     WeakDec,
+    /// A `string` field this object allocated — `axle_string_free` on it.
+    FreeString,
     /// A field holding a **value** whose type has a teardown of its own — a
     /// struct with owning fields. No allocation to free: the destructor runs
     /// over the field's address, in place.
@@ -228,6 +230,7 @@ pub(crate) fn field_cleanup_stmt_with_receiver(
                 span,
             )
         }
+        FieldCleanup::FreeString => HirStmt::new(HirStmtKind::StringFree(field_expr), span),
         FieldCleanup::FreeArray(element_cleanup) => HirStmt::new(
             HirStmtKind::FreeArray {
                 ptr: field_expr,
@@ -314,7 +317,7 @@ mod tests {
 
     /// The classification, with no class carrying a destructor.
     fn cleanup(ty: &HirType) -> Option<FieldCleanup> {
-        owned_field_cleanup(ty, &no_dtors(), StringElemOwnership::Borrowed)
+        owned_field_cleanup(ty, &no_dtors(), StringElemOwnership::Borrowed, false)
     }
 
     #[test]
@@ -465,7 +468,7 @@ mod tests {
         let mut with_dtor = HashSet::new();
         with_dtor.insert(TypeId::new(4));
         let ty = HirType::User(TypeId::new(4));
-        match owned_field_cleanup(&ty, &with_dtor, StringElemOwnership::Borrowed) {
+        match owned_field_cleanup(&ty, &with_dtor, StringElemOwnership::Borrowed, false) {
             Some(FieldCleanup::NestedValue(inner)) => assert_eq!(inner, TypeId::new(4)),
             other => panic!("expected NestedValue, got {other:?}"),
         }
@@ -497,7 +500,7 @@ mod tests {
             HirType::String,
             HirType::I32,
         ] {
-            let owned = owned_field_cleanup(&ty, &with_dtor, StringElemOwnership::Owned);
+            let owned = owned_field_cleanup(&ty, &with_dtor, StringElemOwnership::Owned, false);
             assert_eq!(
                 owned.is_some(),
                 is_owned_heap_field(&ty),

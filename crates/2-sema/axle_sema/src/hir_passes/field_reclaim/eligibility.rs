@@ -115,7 +115,7 @@ impl FieldPlan {
                 continue;
             };
             let string_elems = string_elem_ownership(program, origin, index);
-            let Some(cleanup) = owned_field_cleanup(&ty, &dtor_classes, string_elems) else {
+            let Some(cleanup) = owned_field_cleanup(&ty, &dtor_classes, string_elems, false) else {
                 continue;
             };
             if !is_field_single_owner_free(&cleanup) {

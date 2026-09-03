@@ -1,0 +1,85 @@
+// EXPECTED_EXIT: 0
+// A `string` field that holds an allocation is released; one that holds a
+// literal is left alone.
+//
+// This is the one owning field shape a type cannot answer. The same `string`
+// holds static storage — where a release is not a leak avoided but a crash —
+// and a fresh buffer, where the absence of one is an allocation per object.
+// So the answer comes from what the program stores into the field, and both
+// answers are exercised here: a class whose field is always written from a
+// producer, and one whose field is always written from a literal.
+//
+// Deliberately **not** `ALLOC_BALANCED`, and for the reason that file's header
+// already names: a string is allocated through a path the counter's redirect
+// does not cover and released through one it does, so the two counters count
+// different populations and their difference means nothing. This sample reads
+// 1 allocation against 200 releases — one release per object, which is right,
+// and a marker would pin the mismatch rather than the behaviour.
+//
+// What it does assert: the exit code, and that the run does not fault. Freeing
+// the literal field would be a crash on static storage, and freeing a
+// produced field twice would be one on the second release — `Borrowed` and
+// the 200 `Produced` objects are both here so either would show.
+//
+// exit codes:
+//   1 — a produced field did not carry its text
+//   2 — a literal field did not carry its text
+//   3 — a field written on two paths read wrong
+//   4 — a field read through a borrow disturbed the object
+
+class Produced {
+    pub t : string;
+    pub n : i32;
+
+    constructor(n : i32) {
+        self.t = "value-" + n.toString();
+        self.n = n;
+    }
+}
+
+class Borrowed {
+    pub t : string;
+
+    constructor() {
+        self.t = "a literal, and static storage";
+    }
+}
+
+class TwoPaths {
+    pub t : string;
+
+    constructor(pick : bool) {
+        if (pick) {
+            self.t = "left-" + "side";
+        } else {
+            self.t = "right-" + "side";
+        }
+    }
+}
+
+fn main() : i32 {
+    // Written from a producer: the object owns the buffer and releases it.
+    let i : i32 = 0;
+    while (i < 200) {
+        let p : Produced = new Produced(i);
+        if (p.t.length < 6) { return 1; }
+        i = i + 1;
+    }
+
+    // Written from a literal: static storage, and nothing here may free it.
+    let b : Borrowed = new Borrowed();
+    if (b.t.length < 5) { return 2; }
+
+    // Every path writes a producer, so the field is owned on both.
+    let left : TwoPaths = new TwoPaths(true);
+    let right : TwoPaths = new TwoPaths(false);
+    if (left.t.length != 9 || right.t.length != 10) { return 3; }
+
+    // A borrowed read does not make a second owner: the object still holds
+    // its buffer afterwards.
+    let one : Produced = new Produced(7);
+    print(one.t);
+    if (one.n != 7) { return 4; }
+
+    return 0;
+}

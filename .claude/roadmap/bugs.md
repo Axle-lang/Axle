@@ -201,46 +201,25 @@ ctor-throw sont en place — voir
 
 ### 2. Open runtime bugs
 
-- 🟡 **Un local de struct réassigné *depuis un autre local* fuit sa valeur
-  d'origine.** `let y = Buf { … }; y = x;` libère une allocation sur deux :
-  `local_reclaim` exclut le local entier dès qu'une des valeurs qui lui sont
-  affectées n'est pas un propriétaire frais et unique — et `x` est un alias,
-  pas une allocation. Le premier tampon de `y` n'a donc plus de nom et rien ne
-  le reclaim. **Mesure** : `allocs=2 frees=1`.
+- 🟡 **Le reclaim par store n'est élargi qu'aux valeurs de struct.**
+  `local_reclaim`'s flow-sensitive refinement lifts the "every assigned value
+  is a fresh unique owner" gate for a struct local — c'est ce qui ferme
+  `y = x` — et pas pour un `T[]` ni un `HeapOwned<T>`. La raison n'est pas la
+  sûreté du raisonnement, qui vaut pour les trois : c'est que la position où
+  le reclaim est **émis** n'est pas uniforme. Un assign ré-aliasant placé en
+  **résultat de bloc** met la libération de l'autre côté du store, où elle
+  libère la valeur qui arrive au lieu de celle qui part —
+  `test_free_array_reassign_as_block_result_freed_once` est ce double-free, et
+  c'est un garde, pas une hypothèse.
 
-  C'est le plancher conservateur de la passe, pas une forme oubliée : la même
-  restriction s'applique déjà à un `T[]` et à un `HeapOwned<T>` réassignés
-  depuis un autre local, pour la raison que son en-tête donne — un
-  local-à-local fait de la cible un alias, et reclaimer sa valeur superseded
-  libérerait ce que la source lit encore. Ce qui manque est le raffinement par
-  store que `flow_extra_sites` fait déjà pour les locaux aliasés, étendu au
-  cas « ce store précis fait entrer un propriétaire frais ».
+  Ce qu'il faut : que `reclaim_reassigned_local` sache où il se place, ou que
+  le chemin tail-result passe par la même porte que le chemin statement. Le
+  jour où c'est fait, la restriction `value_typed` dans `flow_extra_sites`
+  disparaît et les trois formes gagnent le raffinement.
 
-  **Le garde qui manquera** : un sample `ALLOC_BALANCED` avec un
-  local-à-local. Il ne peut pas exister avant le correctif — il épinglerait la
-  fuite.
-
-- 🟠 **Un champ `string` de classe n'est jamais libéré.**
-  `owned_field_cleanup` ne classe que `T[]`, `Shared<T>`, `HeapOwned<T>`,
-  `Weak<T>` et — depuis la clôture des propriétaires imbriqués — une valeur
-  `User` dont le type a un teardown. Un `string` nu n'y est pas : le type ne
-  dit pas s'il porte un littéral (stockage statique, le libérer est un crash)
-  ou une allocation fraîche (ne pas le libérer est une fuite).
-
-  **Mesure** : 2 000 000 constructions de `class C { t : string; }` avec
-  `self.t = "a" + "b"` → 67 MiB de pic ; la même concaténation dans un local
-  → 4 MiB. Le rapport suit le nombre d'itérations.
-
-  Ce qu'il faut : le fait par champ. `produces_owned_string` existe déjà et
-  `ffi_string_ownership` s'en sert pour les locaux ; il manque la version
-  « tous les stores vers ce champ produisent une string fraîche, et rien ne
-  l'alias vers l'extérieur ». L'arm `HirType::String` de `owned_field_cleanup`
-  est nommé et renvoie `None` en attendant, avec un commentaire qui pointe
-  ici, pour que le prochain lecteur rencontre la question au lieu d'un arm qui
-  a l'air réglé.
-
-  **Le garde qui manquera** : un sample `ALLOC_BALANCED` avec un champ
-  `string` de classe. Il faut le fait avant, sinon il épingle une fuite.
+  **Mesure** : `let p = [10,11]; let q = [12,13]; q = p;` laisse le premier
+  tampon de `q` sans nom — `allocs=207 frees=204` sur le probe qui mélange les
+  trois formes.
 
 - 🟠 **`axle_rt_remove_recursive` garde la course symlink que
   `std::fs::remove_dir_all` a fermée en amont.** Le walk classe avec
