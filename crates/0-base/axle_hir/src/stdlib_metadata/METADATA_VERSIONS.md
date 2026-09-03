@@ -401,3 +401,32 @@ the landing pad that call needed caught the constructor too. That is why
 
 **Snapshot:** `HirClassExport` 296 → 320, one `Vec<String>`. Visible, unlike
 the enum-variant cases above.
+
+## 39 — `HirTypeExportKind::Struct` carries a field record, not a pair
+
+**What changed:** the `Struct` variant's payload went from
+`Vec<(String, HirTypeRef)>` to `Vec<HirStructFieldExport>`, a record that adds
+the field's visibility and its declared constant default (`ConstDefault`, one
+of four literal shapes). Both new fields sit *after* the two that were already
+there, and the default is `Option`.
+
+**Why the bytes move:** the payload is a sequence of structs instead of a
+sequence of pairs, so every element after the first is at a different offset —
+each one now carries a visibility tag and a `None`/`Some` discriminant that
+the old shape did not write. Nothing was inserted into an enum, so the variant
+indices of `HirTypeExportKind` are unchanged.
+
+**What the mis-decode would have cost:** nothing, and that is the whole point
+of the bump. The `Struct` variant was never *produced* before this change —
+the builders emitted enums only — so no released blob contains one and no
+consumer has read one. The version moves because the shape did, so that a
+future reader cannot conclude from a matching version number that a blob's
+struct exports are in this format when they are in the older one.
+
+The variant now has two producers, the same two every other export has: the
+AST prediscovery pass in `axle_stdlib/build.rs`, which is the only place the
+`= <literal>` default is visible at all (the lowered `HirTypeDef::Struct`
+does not carry it), and `build_modules/metadata.rs`, which re-emits what
+prediscovery built rather than deriving a second, defaultless copy. A stdlib
+struct whose default is not one of the four literal shapes fails the build
+where it is declared.

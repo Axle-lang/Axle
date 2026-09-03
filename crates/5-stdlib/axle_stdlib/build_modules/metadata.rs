@@ -219,7 +219,7 @@ pub(crate) fn build_stdlib_metadata(
         // the export is filtered to enums this module actually declares —
         // `is_own_enum` — otherwise a sibling re-exports an enum it borrows.
         let is_own_enum = |name: &str| -> bool { own.enums.contains(name) };
-        let types: Vec<HirTypeExport> = hir
+        let mut types: Vec<HirTypeExport> = hir
             .types
             .iter()
             .filter_map(|(_, def)| match def {
@@ -260,6 +260,15 @@ pub(crate) fn build_stdlib_metadata(
                 _ => None,
             })
             .collect();
+
+        // A `struct` export is carried over from the AST prediscovery pass
+        // rather than rebuilt here. The lowered `HirTypeDef::Struct` keeps a
+        // field's name, type and rung but not its `= <literal>` default —
+        // that is source, evaluated at each literal — so a second producer on
+        // this side could only emit a record whose defaults were all absent,
+        // and a struct that silently lost them is worse than one that never
+        // crossed.
+        types.extend(own.structs.iter().cloned());
 
         modules.push(StdlibModule {
             path: path.clone(),

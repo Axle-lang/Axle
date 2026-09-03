@@ -66,6 +66,17 @@ pub(crate) struct ModuleOwnNames {
     /// metadata builder must filter the `Enum` export by this set —
     /// otherwise a sibling re-exports an enum it does not own.
     pub(crate) enums: HashSet<String>,
+    /// The `struct` declarations this module owns — the exports themselves,
+    /// not just their names.
+    ///
+    /// Unlike every other entry here, this one carries the record rather than
+    /// a name filter, because a struct's field defaults are **source**
+    /// expressions and the lowered `HirTypeDef::Struct` does not keep them.
+    /// The AST pass that reads the declaration is therefore the only place
+    /// able to build the export at all, and `build_modules::metadata`
+    /// re-emits what it built instead of deriving a second copy that would be
+    /// silently defaultless.
+    pub(crate) structs: Vec<axle_hir::stdlib_metadata::HirTypeExport>,
 }
 
 #[path = "build_modules/doc_index.rs"]
@@ -755,6 +766,7 @@ fn prediscover_stdlib_classes(
         let mut classes: Vec<HirClassExport> = Vec::new();
         let mut functions: Vec<HirFunctionExport> = Vec::new();
         let mut enums: Vec<HirTypeExport> = Vec::new();
+        let mut structs: Vec<HirTypeExport> = Vec::new();
         let mut traits: Vec<HirTraitExport> = Vec::new();
         let own = own_by_module.entry(m.module_path.clone()).or_default();
 
@@ -831,6 +843,17 @@ fn prediscover_stdlib_classes(
                         kind: HirTypeExportKind::Enum { backing, variants },
                         doc: None,
                     });
+                }
+                // A `struct` is exported for the same reason an enum is: a
+                // SIBLING module names it in a signature (`opts :
+                // RequestOptions`) and constructs it with a literal, and
+                // sema's `synthesize_struct` fallback reads exactly this
+                // record — its field types, their rungs, and the default a
+                // literal falls back to for a field it omits.
+                DeclarationKind::Struct(s) => {
+                    let export = struct_export(&m.module_path, s);
+                    own.structs.push(export.clone());
+                    structs.push(export);
                 }
                 _ => {}
             }
@@ -949,22 +972,28 @@ fn prediscover_stdlib_classes(
             });
         }
 
-        if classes.is_empty() && functions.is_empty() && enums.is_empty() {
+        if classes.is_empty() && functions.is_empty() && enums.is_empty() && structs.is_empty() {
             continue;
         }
+
+        // One `types` list holds both value-type flavours, which is the shape
+        // the export schema has: a consumer asks whether a module declares a
+        // type of this name, and the `kind` says which synthesiser answers.
+        let mut types = enums;
+        types.append(&mut structs);
 
         match meta.modules.iter_mut().find(|sm| sm.path == m.module_path) {
             Some(sm) => {
                 sm.hir.classes.extend(classes);
                 sm.hir.functions.extend(functions);
-                sm.hir.types.extend(enums);
+                sm.hir.types.extend(types);
             }
             None => meta.modules.push(StdlibModule {
                 path: m.module_path.clone(),
                 hir: HirModuleExport {
                     classes,
                     functions,
-                    types: enums,
+                    types,
                     traits,
                 },
             }),
@@ -1121,6 +1150,85 @@ fn trait_export(t: &axle_ast::TraitDecl) -> axle_hir::stdlib_metadata::HirTraitE
             })
             .collect(),
         extends: t.supertraits.iter().filter_map(named).collect(),
+    }
+}
+
+/// Build the export for a `struct` declaration, read from the AST.
+///
+/// The AST is the only side that can build it: a field's `= <literal>` is
+/// source, and the lowered `HirTypeDef::Struct` keeps the field's name, type
+/// and rung but not the default. So this is the single producer, and the
+/// metadata pass re-emits what it returns.
+///
+/// A **generic** struct is refused rather than exported: the record carries
+/// concrete field types, so a `Pair<A, B>` would cross as a struct whose
+/// fields name a type parameter no consumer can resolve, and the consumer
+/// would synthesise a layout of `Error`-typed slots without saying so.
+fn struct_export(
+    module_path: &str,
+    s: &axle_ast::declaration::StructDecl,
+) -> axle_hir::stdlib_metadata::HirTypeExport {
+    use axle_hir::stdlib_metadata::{HirStructFieldExport, HirTypeExport, HirTypeExportKind};
+    assert!(
+        s.generic_params.is_empty(),
+        "axle_stdlib build: struct `{}` in `{}` is generic; a stdlib struct \
+         crossing the metadata boundary must be concrete (the export carries \
+         field types, not a substitution).",
+        s.name,
+        module_path,
+    );
+    let fields = s
+        .fields
+        .iter()
+        .map(|f| HirStructFieldExport {
+            name: f.name.clone(),
+            ty: ast_type_to_shallow_ref(&f.field_type),
+            visibility: exported_rung(Some(f.visibility)),
+            default: f.default.as_deref().map(|expr| {
+                const_default(expr).unwrap_or_else(|| {
+                    panic!(
+                        "axle_stdlib build: struct `{}` field `{}` in `{}` has a \
+                         non-literal default; a default crossing the metadata \
+                         boundary is re-materialised as a literal at each \
+                         construction site, so it must be one.",
+                        s.name, f.name, module_path,
+                    )
+                })
+            }),
+        })
+        .collect();
+    HirTypeExport {
+        name: s.name.clone(),
+        kind: HirTypeExportKind::Struct { fields },
+        doc: None,
+    }
+}
+
+/// The four literal shapes a field default may cross the boundary as.
+///
+/// `None` for anything else — a call, a name, an arithmetic expression —
+/// which the caller turns into a build-time refusal naming the field. The
+/// negative sign is folded here so `= -1` reads as the literal it plainly is
+/// rather than as the unary expression it parses to.
+fn const_default(
+    expr: &axle_ast::expression::Expression,
+) -> Option<axle_hir::stdlib_metadata::ConstDefault> {
+    use axle_ast::expression::{ExpressionKind, UnaryOp};
+    use axle_hir::stdlib_metadata::ConstDefault;
+    match &expr.kind {
+        ExpressionKind::IntLiteral(v) => Some(ConstDefault::Int(*v)),
+        ExpressionKind::FloatLiteral(v) => Some(ConstDefault::Float(*v)),
+        ExpressionKind::BoolLiteral(v) => Some(ConstDefault::Bool(*v)),
+        ExpressionKind::StringLiteral(v) => Some(ConstDefault::Text(v.clone())),
+        ExpressionKind::Unary {
+            op: UnaryOp::Negate,
+            operand,
+        } => match const_default(operand)? {
+            ConstDefault::Int(v) => Some(ConstDefault::Int(-v)),
+            ConstDefault::Float(v) => Some(ConstDefault::Float(-v)),
+            ConstDefault::Bool(_) | ConstDefault::Text(_) => None,
+        },
+        _ => None,
     }
 }
 
