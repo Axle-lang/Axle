@@ -120,6 +120,24 @@ pub(crate) fn static_identifier_call(
     None
 }
 
+/// The type parameters `class_id` declares when it is a template that was
+/// given no arguments, and `None` for anything else — an ordinary class, an
+/// instantiation (which carries `type_args`), a struct, an enum.
+fn uninstantiated_type_params(ctx: &LowerCtx, class_id: TypeId) -> Option<String> {
+    let axle_hir::HirTypeDef::Class {
+        type_params,
+        type_args,
+        ..
+    } = ctx.program.type_def(class_id)
+    else {
+        return None;
+    };
+    if type_params.is_empty() || !type_args.is_empty() {
+        return None;
+    }
+    Some(type_params.join(", "))
+}
+
 /// `ClassName::method(args)` — static-style dispatch. A resolved
 /// `static fn` takes the user args verbatim; an instance method desugars
 /// to `(new ClassName()).method(args)`, where a fresh zero-arg allocation
@@ -147,6 +165,24 @@ fn static_method_call(
         None => (args, &[][..]),
     };
     let user_hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
+
+    // A template's own methods are never emitted — only an instantiation's
+    // are — so a call that named the template would reach codegen as a call
+    // to a bodiless symbol, and LLVM's verifier would refuse the module with
+    // no span to point at. Refused here, where the type arguments are the
+    // thing that is missing.
+    if let Some(params) = uninstantiated_type_params(ctx, class_id) {
+        ctx.err(SemanticError::static_call_on_generic_template(
+            &ctx.pretty_type(&HirType::User(class_id)),
+            method,
+            &params,
+            span,
+        ));
+        // Poisoned rather than `Unit`: the call's own answer is unknown, and
+        // a `Unit` would make every use of it a second diagnostic about a
+        // type this refusal invented.
+        return ctx.make_error(span, HirType::Error);
+    }
 
     let resolution = resolve_overload(ctx, class_id, method, class_id, &user_hir_args)
         .or_else(|| resolve_method(ctx, class_id, method));

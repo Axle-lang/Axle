@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0001
+// A static method declares no receiver, so `self` names nothing in its body.
+//
+// The refusal has to be at the declaration's own terms rather than at the call
+// site: a static's call site synthesises no receiver (CONV-012), so a body
+// that reads `self` would read whatever the first argument slot happens to
+// hold — a caller's `i32` as a pointer, if the class has any static at all.
+class Counter {
+    n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+
+    pub static fn value() : i32 {
+        return self.n;
+    }
+}
+
+fn main() : i32 {
+    return Counter::value();
+}

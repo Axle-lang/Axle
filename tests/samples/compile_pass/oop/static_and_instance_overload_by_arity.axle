@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// A static verb beside an instance one, told apart by arity.
+//
+// `C::m(args)` desugars to `(new C()).m(args)` when it resolves to an
+// instance method, so a static of the *same* arity would be unreachable and is
+// refused (E0758, `compile_fail/oop/static_shadowed_by_instance_method.axle`).
+// A different arity is a different question: overload resolution reads the
+// arguments the call writes, so both bodies are reachable and each call names
+// exactly one of them.
+//
+// The two forms are checked in both directions — through `::` and through a
+// receiver — because it is resolution, not spelling, that has to separate them.
+//
+// exit codes:
+//   1 — the static body did not answer the one-argument call
+//   2 — the instance body did not answer the two-argument call
+//   3 — the receiver form reached the wrong body
+//   4 — the `::` form on the instance overload reached the wrong body
+
+class C {
+    n : i32;
+
+    constructor() {
+        self.n = 1;
+    }
+
+    /** Two user arguments, plus the receiver. */
+    pub fn m(self, a : i32, b : i32) : i32 {
+        return self.n + a + b;
+    }
+
+    /** One user argument, and no receiver at all. */
+    pub static fn m(a : i32) : i32 {
+        return 40 + a;
+    }
+}
+
+fn main() : i32 {
+    if (C::m(1) != 41) { return 1; }
+
+    let c : C = new C();
+    if (c.m(1, 2) != 4) { return 2; }
+    if (c.m(1, 0) != 2) { return 3; }
+    // The `::` form with two arguments resolves to the instance overload and
+    // builds the receiver for it: `1 + 1 + 2`.
+    if (C::m(1, 2) != 4) { return 4; }
+    return 0;
+}

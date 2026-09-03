@@ -1,0 +1,93 @@
+// EXPECTED_EXIT: 0
+// A static method's error set and its reach into mutable state.
+//
+// A static declares its own `!` set and raises through the same channel an
+// instance method does — the post-call poll is emitted at the call site, not
+// derived from the receiver, so a static with no receiver must still route its
+// raise to the enclosing handler. And a static mutates only what it was
+// handed: it has no `self`, so the object it changes is one of its arguments,
+// and the change has to be visible to the caller that owns it.
+//
+// exit codes:
+//   1 — a static's throw did not reach the enclosing catch
+//   2 — a static's throw was not caught by a `catch` expression
+//   3 — a static that must not throw threw
+//   4 — a mutation a static made through a parameter was not visible
+//   5 — a static could not reach another class declared before it
+//   6 — the counter did not survive two statics touching it
+//   7 — a static's throw crossed a call that should have absorbed it
+
+class Counter {
+    n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+
+    pub fn bump(mut self) : void {
+        self.n = self.n + 1;
+    }
+
+    pub fn value(self) : i32 {
+        return self.n;
+    }
+}
+
+class Guarded {
+    /** A static with an error set of its own. */
+    pub static fn positive(n : i32) : i32 ! IllegalArgumentException {
+        if (n <= 0) {
+            throw IllegalArgumentException("not positive: " + n.toString());
+        }
+        return n;
+    }
+
+    /** A static that raises through another static: the set is carried. */
+    pub static fn twicePositive(n : i32) : i32 ! IllegalArgumentException {
+        return Guarded::positive(n) * 2;
+    }
+
+    /** A static that catches its own callee's raise and answers a default. */
+    pub static fn positiveOr(n : i32, fallback : i32) : i32 {
+        return Guarded::positive(n) catch _ { fallback; };
+    }
+
+    /** Mutates through a parameter — a static owns no receiver to mutate. */
+    pub static fn bumpTwice(c : Counter) : void {
+        c.bump();
+        c.bump();
+    }
+
+    /** Reaches a class declared above it. */
+    pub static fn valueOf(c : Counter) : i32 {
+        return c.value();
+    }
+}
+
+fn main() : i32 {
+    let caught : bool = false;
+    try {
+        Guarded::twicePositive(-1);
+    } catch e : IllegalArgumentException {
+        caught = true;
+    }
+    if (!caught) { return 1; }
+
+    let viaExpr : i32 = Guarded::positive(-3) catch _ { -1; };
+    if (viaExpr != -1) { return 2; }
+
+    let fine : i32 = Guarded::twicePositive(21) catch _ { -1; };
+    if (fine != 42) { return 3; }
+
+    // The callee's own handler absorbs the raise: nothing reaches here.
+    if (Guarded::positiveOr(-9, 5) != 5) { return 7; }
+
+    let c : Counter = new Counter(40);
+    Guarded::bumpTwice(c);
+    if (c.value() != 42) { return 4; }
+    if (Guarded::valueOf(c) != 42) { return 5; }
+
+    Guarded::bumpTwice(c);
+    if (c.value() != 44) { return 6; }
+    return 0;
+}

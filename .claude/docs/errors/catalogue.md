@@ -155,6 +155,9 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0754` | `let (a, b) = e;` where `e` is not a tuple — destructuring reads elements by position, and only a tuple has them | live | `error/msg/tuple.rs` |
 | `E0755` | `let (a, b) = e;` where the name list and the tuple have different lengths — refused rather than filled or truncated | live | `error/msg/tuple.rs` |
 | `E0756` | `use std::a::b::name;` where neither `std/a/b` nor any module below it exports `name`. Two messages: the symbol's real home when it has one, a spelling hint when nothing declares it anywhere | live | `error/msg/name.rs` |
+| `E0757` | A `@target(…)` predicate that cannot be read — an unknown axis, a value that axis does not have, a positional argument, or a `feature` gate | live | `error/msg/target.rs` |
+| `E0758` | A class declares a `static fn` and an instance method under one name, both taking the same number of written arguments — `C::m(…)` builds a receiver and calls the instance one, so the static body is unreachable. A different arity is an ordinary overload and is accepted | live | `error/msg/oop.rs` |
+| `E0759` | `Template::method(…)` on a generic class given no type arguments — only an instantiation carries bodies, so the call named a symbol nothing defines and LLVM refused the module with no span | live | `error/msg/oop.rs` |
 
 ## Numbers that are not slots
 

@@ -1,0 +1,32 @@
+// EXPECT_ERROR: E0758
+// A `static fn` a same-named instance method of the same arity makes
+// unreachable is refused where it is written.
+//
+// Both call forms reach the instance one: `C::get(1)` desugars to
+// `(new C()).get(1)` — the form that lets `HttpClient::get(url)` be written
+// without `get` being static — and `c.get(1)` names it outright. The static
+// body below is therefore code no call can name, and a reader who wrote it
+// would read its answer (`41`) from the other method (`2`).
+//
+// A different arity is not this: overload resolution separates
+// `static m(a)` from `m(self, a, b)`, both stay reachable, and
+// `compile_pass/oop/static_and_instance_overload_by_arity.axle` holds that.
+class C {
+    n : i32;
+
+    constructor() {
+        self.n = 1;
+    }
+
+    pub fn get(self, x : i32) : i32 {
+        return self.n + x;
+    }
+
+    pub static fn get(x : i32) : i32 {
+        return 40 + x;
+    }
+}
+
+fn main() : i32 {
+    return C::get(1);
+}

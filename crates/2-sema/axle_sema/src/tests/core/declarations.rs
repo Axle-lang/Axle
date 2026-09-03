@@ -263,3 +263,137 @@ fn test_outer_locals_survive_nested_function() {
         result.err()
     );
 }
+
+// ── Class members: resolution order, and the one name clash it hides ──
+
+/// A call resolves against the program, not against the reading order. Every
+/// use below is written *above* the class it names — and each was refused
+/// with `E0015 Method not found on type \`Later\`` until
+/// `passes::preregister_method_tables` installed the tables before any body
+/// lowered.
+#[test]
+fn test_method_of_a_class_declared_later_resolves() {
+    let src = "\
+        class Early { \
+            pub static fn viaStatic(n : i32) : i32 { return Later::inc(n); } \
+            pub fn viaInstance(self, n : i32) : i32 { return Later::inc(n); } \
+            pub fn viaLaterInstance(self, n : i32) : i32 { return new Later().twice(n); } \
+        } \
+        fn viaFree(n : i32) : i32 { return Later::inc(n); } \
+        class Later { \
+            constructor() {} \
+            pub static fn inc(n : i32) : i32 { return n + 1; } \
+            pub fn twice(self, n : i32) : i32 { return n * 2; } \
+        } \
+        fn main() : void { }";
+    let result = analyze_code(src);
+    assert!(
+        result.is_ok(),
+        "a method resolves wherever its class sits: {:?}",
+        result.err()
+    );
+}
+
+/// A `static fn` an instance method of the same name **and arity** makes
+/// unreachable is refused where it is written: `C::m(x)` builds a receiver
+/// and calls the instance one, `c.m(x)` names it outright, so the static body
+/// is code no call can name.
+#[test]
+fn test_static_shadowed_by_same_arity_instance_method_is_refused() {
+    use crate::error::ErrorCode;
+    let src = "\
+        class C { \
+            n : i32; \
+            constructor() { self.n = 1; } \
+            pub fn get(self, x : i32) : i32 { return self.n + x; } \
+            pub static fn get(x : i32) : i32 { return 40 + x; } \
+        } \
+        fn main() : void { }";
+    let errs = analyze_code(src).expect_err("an unreachable static must be refused");
+    assert!(
+        errs.iter().any(|e| e.code == ErrorCode::E0758),
+        "expected E0758; got {errs:#?}"
+    );
+}
+
+/// The same two names at **different** arity are an ordinary overload:
+/// resolution reads the arguments the call writes, so both bodies stay
+/// reachable. This is how a class offers a static verb beside an instance
+/// one, and the refusal above must not reach it.
+#[test]
+fn test_static_and_instance_overload_by_arity_is_accepted() {
+    let src = "\
+        class C { \
+            n : i32; \
+            constructor() { self.n = 1; } \
+            pub fn m(self, a : i32, b : i32) : i32 { return self.n + a + b; } \
+            pub static fn m(a : i32) : i32 { return 40 + a; } \
+        } \
+        fn main() : void { }";
+    let result = analyze_code(src);
+    assert!(
+        result.is_ok(),
+        "arity separates the two, so both are callable: {:?}",
+        result.err()
+    );
+}
+
+/// Two instance overloads of one name are unaffected by the clash rule —
+/// only a static/instance pair can be made unreachable by it.
+#[test]
+fn test_two_instance_overloads_of_one_name_are_accepted() {
+    let src = "\
+        class C { \
+            pub fn f(self, a : i32) : i32 { return a; } \
+            pub fn f(self, a : i32, b : i32) : i32 { return a + b; } \
+        } \
+        fn main() : void { }";
+    let result = analyze_code(src);
+    assert!(
+        result.is_ok(),
+        "instance overloads are ordinary: {:?}",
+        result.err()
+    );
+}
+
+/// A static called on a generic class given no type arguments is refused in
+/// sema. Only an instantiation carries bodies, so the call named a symbol
+/// nothing defines and the module failed LLVM's verifier — a fault with no
+/// span, on a program sema had accepted.
+#[test]
+fn test_static_call_on_generic_template_is_refused() {
+    use crate::error::ErrorCode;
+    let src = "\
+        class Box<T> { \
+            v : T; \
+            constructor(v : T) { self.v = v; } \
+            pub fn get(self) : T { return self.v; } \
+            pub static fn kindName() : string { return \"box\"; } \
+        } \
+        fn main() : void { let n : i64 = Box::kindName().byteLength; }";
+    let errs = analyze_code(src).expect_err("a template's static has no body to call");
+    assert!(
+        errs.iter().any(|e| e.code == ErrorCode::E0759),
+        "expected E0759; got {errs:#?}"
+    );
+}
+
+/// And the refusal reports once: the call's answer is poisoned, not `Unit`,
+/// so a method read off it does not become a second diagnostic about a type
+/// no source wrote (`method not found on \`<type error>\``).
+#[test]
+fn test_a_poisoned_receiver_reports_no_second_diagnostic() {
+    use crate::error::ErrorCode;
+    let src = "\
+        class Box<T> { \
+            v : T; \
+            constructor(v : T) { self.v = v; } \
+            pub static fn kindName() : string { return \"box\"; } \
+        } \
+        fn main() : void { let b : bool = Box::kindName().equals(\"box\"); }";
+    let errs = analyze_code(src).expect_err("the template call is still refused");
+    assert!(
+        !errs.iter().any(|e| e.code == ErrorCode::E0015),
+        "no method-not-found on the poisoned answer; got {errs:#?}"
+    );
+}

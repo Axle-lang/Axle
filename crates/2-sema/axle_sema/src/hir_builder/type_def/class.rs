@@ -14,15 +14,11 @@
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
-use crate::hir_builder::visibility::{resolve_rung, MemberForm};
 use axle_ast::declaration::{ClassDecl, ClassMember};
-use axle_ast::{FunctionDecl, Visibility};
 use axle_diagnostics::Span;
-use axle_hir::naming::is_internal;
-use axle_hir::{naming, FunctionId, HirField, HirTypeDef, MethodId, TypeId};
+use axle_hir::{FunctionId, HirField, HirTypeDef, TypeId};
 
 use super::{diagnose_duplicate_fields, lower_field, record_field_layout_with_vis};
-use crate::error::msg::internal::pre_pass_label;
 
 pub(in crate::hir_builder) fn class_def(
     ctx: &mut LowerCtx,
@@ -176,27 +172,6 @@ fn lower_class_members(
 ) -> LoweredClassMembers {
     let mut fields: Vec<HirField> = Vec::new();
     let mut layout: Vec<FieldLayoutEntry> = Vec::new();
-    let mut method_ids: Vec<FunctionId> = Vec::new();
-    let mut method_table: std::collections::HashMap<String, Vec<MethodEntry>> =
-        std::collections::HashMap::new();
-
-    // Method overload disambiguation : the IdTable maps
-    // `class::method` to one fid (last write wins), so two
-    // overloads of `hash` both look up to the same id. Sema's
-    // `preregister_ids::on_class` records the per-declaration-position fid;
-    // `naming.class_method_fids` joins the class's `TypeId` to that list —
-    // the single source of truth for the positional `(method, fid)` matching,
-    // also consumed by `passes::lower_decls::lower_class_members`. Ctor / dtor
-    // stay on the IdTable lookup path: they are unique per class, so the
-    // IdTable holds the correct id by construction.
-    //
-    // Collected up front, releasing the shared borrow of `ctx.naming`, then
-    // consumed in source-member order via a method counter — so the
-    // interleaved member ordering (ctor / dtor positions included) is
-    // preserved exactly.
-    let method_fids = ctx.naming.class_method_fids(decl);
-    let mut method_pos: usize = 0;
-
     for member in &decl.members {
         match member {
             // A `static` field is class-level storage. It takes no instance
@@ -229,114 +204,19 @@ fn lower_class_members(
                 });
                 fields.push(hir_field);
             }
-            ClassMember::Method(m) => {
-                let fid = method_fids.get(method_pos).copied().flatten();
-                method_pos += 1;
-                let Some(fid) = fid else {
-                    ctx.err(SemanticError::pre_pass_missing(
-                        &pre_pass_label::method(&naming::qualify(&decl.name, &m.name)),
-                        span,
-                    ));
-                    continue;
-                };
-                let meth_id = MethodId::new(method_ids.len() as u32);
-                method_ids.push(fid);
-                method_table
-                    .entry(m.name.clone())
-                    .or_default()
-                    .push(MethodEntry {
-                        method: meth_id,
-                        function: fid,
-                        visibility: member_rung(ctx, m, span),
-                        declared_in: ctx.current_module,
-                    });
-            }
-            ClassMember::Constructor(_) => {
-                let key = axle_hir::naming::ctor_of(&decl.name);
-                let display_key = pre_pass_label::constructor(&key);
-                register_class_member_fn(
-                    ctx,
-                    &key,
-                    &display_key,
-                    naming::CTOR_NAME,
-                    span,
-                    &mut method_ids,
-                    &mut method_table,
-                );
-            }
-            ClassMember::Destructor(_) => {
-                let key = naming::dtor_of(&decl.name);
-                let display_key = pre_pass_label::destructor(&key);
-                register_class_member_fn(
-                    ctx,
-                    &key,
-                    &display_key,
-                    naming::DTOR_NAME,
-                    span,
-                    &mut method_ids,
-                    &mut method_table,
-                );
-            }
+            // The method half is `class_methods`: the same walk runs in
+            // `passes::preregister_method_tables` before any body is lowered,
+            // which is what lets a call reach a class declared further down.
+            ClassMember::Method(_) | ClassMember::Constructor(_) | ClassMember::Destructor(_) => {}
         }
     }
+
+    let methods = super::class_methods(ctx, decl, span, super::Diagnostics::Emit);
 
     LoweredClassMembers {
         fields,
         layout,
-        method_ids,
-        method_table,
+        method_ids: methods.method_ids,
+        method_table: methods.method_table,
     }
-}
-
-/// Body shared by Method / Constructor / Destructor registration
-/// — look up the pre-reserved `FunctionId`, append it to the
-/// method id list, and bind it in the method table under
-/// `table_key`. On a miss, emit `pre_pass_missing(display_key)`
-/// and skip the member.
-fn register_class_member_fn(
-    ctx: &mut LowerCtx,
-    lookup_key: &str,
-    display_key: &str,
-    table_key: &str,
-    span: Span,
-    method_ids: &mut Vec<FunctionId>,
-    method_table: &mut std::collections::HashMap<String, Vec<MethodEntry>>,
-) {
-    let Some(fn_id) = ctx.naming.ids.lookup_function(lookup_key) else {
-        ctx.err(SemanticError::pre_pass_missing(display_key, span));
-        return;
-    };
-    let meth_id = MethodId::new(method_ids.len() as u32);
-    method_ids.push(fn_id);
-    method_table
-        .entry(table_key.to_string())
-        .or_default()
-        .push(MethodEntry {
-            method: meth_id,
-            function: fn_id,
-            // A constructor / destructor is reached by `new C()` and by
-            // teardown, not through a name the ladder governs: a class you can
-            // name is a class you can build.
-            visibility: Visibility::Public,
-            declared_in: ctx.current_module,
-        });
-}
-
-/// The rung a class method sits at, refusing the one contradiction the two
-/// spellings of privacy can produce.
-///
-/// `__` names the reserved internal namespace, which carries three jobs
-/// besides privacy — collision refusal, builtin dispatch key, ABI symbol
-/// name. A widening marker on such a name would leave the method reachable
-/// while every reader of [`axle_hir::HirFunction::is_private`] still derived
-/// "private" from the prefix, and the relational discharges read that field
-/// to claim a class's own methods are the complete set of a helper's call
-/// sites. Refusing the pair keeps the two answers one answer.
-fn member_rung(ctx: &mut LowerCtx, m: &FunctionDecl, span: Span) -> Visibility {
-    let rung = resolve_rung(MemberForm::Class, m.visibility);
-    if is_internal(&m.name) && rung != Visibility::Private {
-        ctx.err(SemanticError::visibility_on_internal_method(&m.name, span));
-        return Visibility::Private;
-    }
-    rung
 }

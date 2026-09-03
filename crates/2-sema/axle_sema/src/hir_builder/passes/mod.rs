@@ -28,6 +28,7 @@ mod field_layouts;
 mod global_const_eval;
 mod inheritance_check;
 mod lower_decls;
+mod method_tables;
 mod preregister_ids;
 mod preregister_signatures;
 pub(crate) mod target_filter;
@@ -36,6 +37,7 @@ mod xcrate;
 
 pub(super) use field_layouts::preregister_field_layouts;
 pub(super) use inheritance_check::check_inheritance;
+pub(super) use method_tables::preregister_method_tables;
 pub(super) use use_tree::{classify_use_bindings, SymbolImport};
 pub(super) use xcrate::collect_use_leaves;
 

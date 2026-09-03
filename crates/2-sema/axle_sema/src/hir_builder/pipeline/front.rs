@@ -69,6 +69,11 @@ impl SemaPipeline<'_> {
         // order so a subclass declared before its base still resolves
         // inherited field access during body lowering (pass 3).
         passes::preregister_field_layouts(&mut self.ctx, ast);
+        // Install every class's method table before any body lowers, so a
+        // call reaches a method of a class declared further down the file —
+        // the same availability guarantee the field layouts above give
+        // inherited access.
+        passes::preregister_method_tables(&mut self.ctx, ast);
         // Validate the inheritance graph once every class id is
         // registered, so the extends-Exception guard (E0001) and the
         // inheritance-cycle check (E0032) see the complete base chain

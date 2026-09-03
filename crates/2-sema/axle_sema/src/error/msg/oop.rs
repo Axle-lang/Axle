@@ -215,6 +215,27 @@ impl SemanticError {
     );
 
     def_error!(
+        static_call_on_generic_template(class: &str, method: &str, params: &str) = E0759,
+        "`{class}::{method}(…)` names a generic class with no type arguments \
+         — `{class}` declares `<{params}>`, and only an instantiation has a \
+         body to call",
+        hint = "Call it through an instance of an instantiation \
+                (`new {class}<T>(…).{method}(…)`), or make `{method}` a free \
+                function if it does not depend on `<{params}>`."
+    );
+
+    def_error!(
+        static_shadowed_by_instance_method(class: &str, method: &str, arity: usize) = E0758,
+        "`{class}` declares both a `static fn {method}` and an instance \
+         method `{method}`, each taking {arity} argument(s) — the static one \
+         cannot be called",
+        hint = "`{class}::{method}(…)` builds a receiver and calls the \
+                instance method, and `x.{method}(…)` names it outright, so \
+                the static body is unreachable. Rename one, or give them \
+                different arities."
+    );
+
+    def_error!(
         trait_extends_non_trait(name: &str) = E0001,
         "trait supertype `{name}` is not a trait — a `trait` may only extend \
          other traits",
