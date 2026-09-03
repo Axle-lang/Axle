@@ -39,7 +39,7 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId, HirStmt,
-    HirStmtKind, HirType, LocalId,
+    HirStmtKind, HirType, LocalId, TypeId,
 };
 use axle_hir_facts::ownership::reclaim::{
     arg_is_moved, ctor_alloc_args, is_fresh_owned_alloc, is_huge_tier_alloc,
@@ -50,16 +50,67 @@ use super::returns_fresh::ReturnedStorage;
 
 /// `true` for a local type whose teardown frees a single-owner allocation
 /// outright — the shapes `mk_dec_stmt` releases with `DropArray` /
-/// `FreeArray` / `DropOwnedObject`. Refcounted / weak / enum locals are
-/// excluded.
-fn is_reclaimable_local_ty(ty: &HirType) -> bool {
-    matches!(
-        ty,
+/// `FreeArray` / `DropOwnedObject` / `StackDtor`. Refcounted, weak and
+/// owning-enum locals are excluded: their discipline is balance, not release.
+///
+/// **Exhaustive.** A variant swept into a `_` answers "not reclaimable", which
+/// is a leak of every value the local supersedes and reads at the one call
+/// site exactly like a variant somebody decided was not reclaimable. A new
+/// `HirType` breaks this match instead.
+///
+/// `value_dtors` names the value types that carry a teardown — a struct with
+/// owning fields. A struct local **is** its storage, so a re-assignment
+/// overwrites the fields in place and whatever they held has no name left;
+/// the reclaim releases it before the store, and scope exit releases the
+/// final value.
+fn is_reclaimable_local_ty(ty: &HirType, value_dtors: &HashSet<TypeId>) -> bool {
+    match ty {
         HirType::Array {
             size: ArraySize::Dynamic,
             ..
-        } | HirType::HeapOwned(_)
-    )
+        }
+        | HirType::HeapOwned(_) => true,
+        HirType::User(tid) => value_dtors.contains(tid),
+
+        // A static array is inline in the frame; `Borrow`, `Ptr`, `ArenaRef`
+        // and a `Vec` lane name storage somebody else releases. A `string`
+        // has its own ownership question (`returns_owned_string`), and
+        // `HeapShared` / `HeapWeak` are balanced rather than released once.
+        HirType::Array {
+            size: ArraySize::Static(_),
+            ..
+        }
+        | HirType::Borrow(_)
+        | HirType::Ptr(_)
+        | HirType::ArenaRef(..)
+        | HirType::Vec { .. }
+        | HirType::String
+        | HirType::HeapShared(_)
+        | HirType::HeapWeak(_) => false,
+
+        // Nothing below holds an allocation this local releases outright.
+        HirType::I8
+        | HirType::I16
+        | HirType::I32
+        | HirType::I64
+        | HirType::U8
+        | HirType::U16
+        | HirType::U32
+        | HirType::U64
+        | HirType::F32
+        | HirType::F64
+        | HirType::Bool
+        | HirType::Char
+        | HirType::Unit
+        | HirType::Tuple(_)
+        | HirType::Function(_)
+        | HirType::Task(_)
+        | HirType::Future(_)
+        | HirType::Nullable(_)
+        | HirType::Range(_)
+        | HirType::TypeParam(_)
+        | HirType::Error => false,
+    }
 }
 
 /// Run the per-local scan over `f`'s body (empty when nothing is
@@ -69,11 +120,12 @@ fn run_scan<'a>(
     f: &HirFunction,
     facts: &'a OwnershipFacts,
     returns_owned_fresh: &'a [ReturnedStorage],
+    value_dtors: &HashSet<TypeId>,
 ) -> (HashSet<u32>, Scan<'a>) {
     let reclaimable: HashSet<u32> = f
         .locals
         .iter()
-        .filter(|l| is_reclaimable_local_ty(&l.ty))
+        .filter(|l| is_reclaimable_local_ty(&l.ty, value_dtors))
         .map(|l| l.id.0)
         .collect();
     let mut scan = Scan {
@@ -100,8 +152,9 @@ pub(super) fn eligible_reassigned_locals(
     facts: &OwnershipFacts,
     returns_owned_fresh: &[ReturnedStorage],
     moved_out: &HashSet<LocalId>,
+    value_dtors: &HashSet<TypeId>,
 ) -> HashSet<LocalId> {
-    let (reclaimable, scan) = run_scan(f, facts, returns_owned_fresh);
+    let (reclaimable, scan) = run_scan(f, facts, returns_owned_fresh, value_dtors);
     reclaimable
         .iter()
         .filter(|id| {
@@ -142,8 +195,9 @@ pub(super) fn flow_extra_sites(
     facts: &OwnershipFacts,
     returns_owned_fresh: &[ReturnedStorage],
     moved_out: &HashSet<LocalId>,
+    value_dtors: &HashSet<TypeId>,
 ) -> HashSet<HirNodeId> {
-    let (reclaimable, scan) = run_scan(f, facts, returns_owned_fresh);
+    let (reclaimable, scan) = run_scan(f, facts, returns_owned_fresh, value_dtors);
     let candidates: HashSet<u32> = reclaimable
         .into_iter()
         .filter(|id| {
@@ -424,6 +478,9 @@ mod tests {
             &p.functions[0],
             &facts,
             &returns_owned_fresh,
+            &HashSet::new(),
+            // No value type carries a teardown in these fixtures: every local
+            // under test is an array or an owned object.
             &HashSet::new(),
         )
     }

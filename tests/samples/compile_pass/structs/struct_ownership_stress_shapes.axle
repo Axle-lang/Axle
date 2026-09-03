@@ -7,16 +7,12 @@
 // a second name comes to reach one buffer, or a way the only name disappears
 // early — the two directions a teardown gets wrong.
 //
-// A binding written again is deliberately absent: the value a store
-// supersedes is a release owed at the store, not at scope exit, and nothing
-// owes it for a struct yet — `.claude/roadmap/bugs.md` carries it with its
-// measurement. Writing it here would pin a leak as balanced.
-//
 // exit codes:
 //   1  — a value built in a nested block lost its buffer
 //   2  — an early return did not carry the value out
 //   3  — a branch-built value read wrong
 //   4  — a loop with `break` mis-read
+//   5  — a rebound binding read wrong
 //   6  — a nested owner read wrong
 //   7  — a chain of returns lost the buffer
 //   8  — a borrowed view disturbed its owner
@@ -92,6 +88,15 @@ fn main() : i32 {
         i = i + 1;
     }
     if (i != 9) { return 4; }
+
+    // A binding written again. The value the store supersedes loses its last
+    // name at that store, so it is released there; the final value is
+    // released at scope exit. Two allocations, two releases, and the teardown
+    // must not run over the first — the local is the storage, so it releases
+    // whatever the fields hold at the moment it runs.
+    let rebound : Buf = Buf { a: [10, 11], n: 12 };
+    rebound = Buf { a: [13, 14], n: 15 };
+    if (rebound.a[1] != 14) { return 5; }
 
     // A struct whose fields are themselves owning structs.
     let pair : Pair = Pair {

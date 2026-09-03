@@ -570,14 +570,28 @@ fn rewrite_function(
             rebound_locals: &rebound_locals,
         },
     );
+    // A struct whose type carries a teardown is reclaimable too: the local is
+    // the storage, so a re-assignment overwrites its fields and what they held
+    // loses its last name at that store.
+    let value_dtors: HashSet<TypeId> = tables
+        .struct_values
+        .intersection(tables.destructors)
+        .copied()
+        .collect();
     let reclaim_locals = local_reclaim::eligible_reassigned_locals(
         f,
         tables.facts,
         tables.returns_owned_fresh,
         &moved_out,
+        &value_dtors,
     );
-    let reclaim_flow_sites =
-        local_reclaim::flow_extra_sites(f, tables.facts, tables.returns_owned_fresh, &moved_out);
+    let reclaim_flow_sites = local_reclaim::flow_extra_sites(
+        f,
+        tables.facts,
+        tables.returns_owned_fresh,
+        &moved_out,
+        &value_dtors,
+    );
     // Read off the source, before the entry bindings below exist — which is
     // what makes "the body hands this parameter on" a statement about what the
     // author wrote.

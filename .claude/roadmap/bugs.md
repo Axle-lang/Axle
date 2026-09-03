@@ -201,26 +201,24 @@ ctor-throw sont en place — voir
 
 ### 2. Open runtime bugs
 
-- 🟠 **Un store qui remplace une valeur de struct fuit ce qu'il déplace.**
-  `let b : Buf = …; b = Buf { … };` libère la valeur finale (le teardown de
-  portée passe sur l'adresse du local) mais pas celle que l'affectation a
-  écrasée. **Mesure** : `allocs=2 frees=1`. Même chose pour `y = x`, où le
-  tampon d'origine de `y` est perdu — pas de double-free, le ledger fusionne
-  les deux noms, mais l'ancien contenu de `y` n'a plus de nom.
+- 🟡 **Un local de struct réassigné *depuis un autre local* fuit sa valeur
+  d'origine.** `let y = Buf { … }; y = x;` libère une allocation sur deux :
+  `local_reclaim` exclut le local entier dès qu'une des valeurs qui lui sont
+  affectées n'est pas un propriétaire frais et unique — et `x` est un alias,
+  pas une allocation. Le premier tampon de `y` n'a donc plus de nom et rien ne
+  le reclaim. **Mesure** : `allocs=2 frees=1`.
 
-  C'est la moitié « reclaim » du problème, pas la moitié « teardown » :
-  `hir_passes::drop_insertion::local_reclaim` la traite pour un local
-  possédant et `field_reclaim` pour un champ, en libérant la valeur
-  *superseded* juste avant le store. Aucun des deux ne connaît une valeur de
-  struct. Le correctif est de leur ajouter cette forme, avec la garde que ces
-  deux passes portent déjà : ne libérer que si le store fait entrer un
-  propriétaire frais et unique.
+  C'est le plancher conservateur de la passe, pas une forme oubliée : la même
+  restriction s'applique déjà à un `T[]` et à un `HeapOwned<T>` réassignés
+  depuis un autre local, pour la raison que son en-tête donne — un
+  local-à-local fait de la cible un alias, et reclaimer sa valeur superseded
+  libérerait ce que la source lit encore. Ce qui manque est le raffinement par
+  store que `flow_extra_sites` fait déjà pour les locaux aliasés, étendu au
+  cas « ce store précis fait entrer un propriétaire frais ».
 
-  **Le garde qui manquera** : un sample `ALLOC_BALANCED` avec une liaison
-  réassignée. Il est délibérément absent de
-  `tests/samples/compile_pass/structs/struct_ownership_stress_shapes.axle`,
-  qui le dit dans son en-tête — l'y mettre épinglerait une fuite comme
-  équilibrée.
+  **Le garde qui manquera** : un sample `ALLOC_BALANCED` avec un
+  local-à-local. Il ne peut pas exister avant le correctif — il épinglerait la
+  fuite.
 
 - 🟠 **Un champ `string` de classe n'est jamais libéré.**
   `owned_field_cleanup` ne classe que `T[]`, `Shared<T>`, `HeapOwned<T>`,

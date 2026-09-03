@@ -223,10 +223,12 @@ under **Breaking**.
   it — one release per buffer, never two. A field holding a struct that owns
   something is released too, at any depth.
 
-  Two shapes still leak and are not fixed by this: the value a re-assignment
-  supersedes (`s = other` frees the final value, not the one it displaced),
-  and a `string` field on a class or struct, whose type does not say whether
-  it holds a literal or an allocation.
+  A re-assignment releases what it displaces, too: `s = S { … }` frees the
+  value it overwrote at the store and the final one at scope exit. Two shapes
+  still leak — a struct local re-assigned from *another local* (the pass
+  declines the whole binding when any assigned value is an alias, as it
+  already does for an array), and a `string` field, whose type does not say
+  whether it holds a literal or an allocation.
 
 - **A struct field default may be an array again.** `a : i32[] = [1, 2, 3]`
   and `a : i32[] = i32[4](7)` were E0760 because nothing freed what each
