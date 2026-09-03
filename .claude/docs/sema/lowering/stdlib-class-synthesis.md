@@ -14,7 +14,10 @@ stdlib_class/
 ├── register.rs              — register synthesised types into the IdTable
 ├── register_methods.rs      — register each synthesised class's methods as functions
 ├── synthesize.rs            — build the HirTypeDef::Class / ::Exception from metadata
+├── synthesize_struct.rs     — build the HirTypeDef::Struct from metadata, plus the
+│                              one door (`synthesize_value_type`) an annotation uses
 ├── synthesize_trait.rs      — build the HirTypeDef::Trait from metadata
+│                              (also hosts `synthesize_enum`)
 ├── type_ref.rs              — turn `HirTypeRef` (metadata) into `HirType`
 └── instantiate/
     ├── mod.rs               — `try_instantiate` orchestrator + `mono_dimension_in`
@@ -165,7 +168,9 @@ by handle-class-ness mirrors `ctor_self_param`: a heap ctor keyed under
 
 ### Module-namespace reachability (`use std;` / `use std::concurrent;`)
 
-`synthesize_module_namespace` (in `mod.rs`) walks every function the namespace covers and pulls a function in iff **every** user-type reference in its signature is synthesisable — i.e. resolves to a stdlib class **or** a stdlib trait. Functions whose signatures bottom out in something we can't materialise (enums, type aliases) stay reachable only through an explicit `use std::module::fn;`.
+`synthesize_module_namespace` (in `mod.rs`) walks every function the namespace covers and pulls a function in iff **every** user-type reference in its signature is synthesisable — the metadata answers that as one question, `declares_type_anywhere`, over its three type namespaces: class, trait, and value type (enum or struct). A function whose signature bottoms out in something the blob does not carry as a type — a type alias — stays reachable only through an explicit `use std::module::fn;`.
+
+The question is asked of the metadata rather than spelled as a disjunction at the call site, and the reason is the one that made this paragraph wrong before: a call site listing three namespaces goes on answering "no" for the fourth, silently, on the day a fourth is added. Structs were exactly that day.
 
 ## Generic instantiation — full monomorphisation
 
@@ -221,3 +226,48 @@ string. See `crates/5-stdlib/axle_stdlib/README.md` (step 2) for FFI detail.
 - [`type-resolution.md`](type-resolution.md) — IdTable + ScopeEnv (main path)
 - `crates/5-stdlib/axle_stdlib/README.md` — FFI mangling + prelude.toml
 - `crates/0-base/axle_hir/README.md` — HirType::User + HirTypeDef::Class (step 2)
+
+## Value types: `enum` and `struct`
+
+A stdlib `enum` and a stdlib `struct` are named the same way in a signature
+(`mode : FileOpenMode`, `opts : RequestOptions`) and a site resolving a type
+annotation has no reason to know which it named. So the two synthesisers sit
+behind one door, `synthesize_value_type`, and the export's own `kind` decides
+which answers. The four sites that reach it are the annotation resolver
+(`types/mod.rs`), the metadata type-ref lowerer (`type_ref.rs`), the `use`
+directive (`synthesis.rs`), and the generic template's id remap
+(`generic_template.rs`).
+
+A struct carries one thing an enum does not: **the default a field falls back
+to** when a literal omits it. That is source, evaluated at the literal's site,
+so the layout entry holds an `axle_ast::Expression` and `synthesize_struct`
+re-materialises one from the constant the blob carried. Without it a stdlib
+option record would have to be written out in full at every call site — E0743
+on exactly the fields the author meant to leave alone — which is the whole
+reason the record exists.
+
+The default crosses as one of four literal shapes (`ConstDefault`: int, float,
+bool, text) and not as an expression. An expression would need its whole
+environment to come with it: the names it reads, the functions it calls, the
+module they live in. A stdlib struct whose default is not a literal is refused
+where it is declared, at build time, rather than exported half-way.
+
+### The layout freeze applies to a struct too
+
+`HirProgram::stdlib_classes` is named for classes and means *every type
+synthesised from the metadata whose arrangement is already frozen in
+`stdlib.bc`*. `field_layout` reads it to leave those types laid out as
+declared.
+
+A struct is where that matters most, because a struct crosses **by value**.
+The stdlib unit compiled `HttpClient.get(url, opts)` against the arrangement
+its own build chose (`is_stdlib_build` — no permutation at all), and a user
+unit that packed the same record would hand that callee its fields in an order
+the callee never agreed to: the argument arrives with a string where an `i32`
+is read. Nothing goes red until the load. `synthesize_struct` therefore
+records the type in `stdlib_classes`, and the two halves — the producer's
+`is_stdlib_build` and the consumer's `stdlib_classes` — are both required.
+
+Guards: `tests/samples/compile_pass/net/http_request_options.axle` and
+`http_request_options_deadline.axle` pass a stdlib struct by value across the
+boundary; without the freeze the first argument load faults.

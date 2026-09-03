@@ -145,7 +145,7 @@ fn build_type_map(
                 .ids
                 .lookup_type(name)
                 .or_else(|| synthesize(ctx, name, span))
-                .or_else(|| super::synthesize_enum(ctx, name, span))
+                .or_else(|| super::synthesize_value_type(ctx, name, span))
                 .or_else(|| super::synthesize_trait(ctx, name, span))
         };
         if let Some(uid) = user_id {

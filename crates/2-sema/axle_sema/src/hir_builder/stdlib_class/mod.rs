@@ -44,6 +44,7 @@ mod native_fn;
 mod register;
 mod register_methods;
 mod synthesize;
+mod synthesize_struct;
 mod synthesize_trait;
 mod type_ref;
 
@@ -58,6 +59,7 @@ pub(in crate::hir_builder) use instantiate::{
 };
 pub(super) use instantiate::{method_substitution, substitute};
 pub(in crate::hir_builder) use synthesize::synthesize;
+pub(in crate::hir_builder) use synthesize_struct::synthesize_value_type;
 pub(in crate::hir_builder) use synthesize_trait::{
     synthesize_enum, synthesize_implementors, synthesize_trait,
 };
@@ -139,11 +141,9 @@ pub(super) fn synthesize_module_namespace(
                 collect_user_class_refs(p, &mut referenced_classes);
             }
             collect_user_class_refs(&export.return_type, &mut referenced_classes);
-            let all_synthesisable = referenced_classes.iter().all(|n| {
-                ctx.stdlib_meta.find_class_any_module(n).is_some()
-                    || ctx.stdlib_meta.find_trait_any_module(n).is_some()
-                    || ctx.stdlib_meta.find_enum_any_module(n).is_some()
-            });
+            let all_synthesisable = referenced_classes
+                .iter()
+                .all(|n| ctx.stdlib_meta.declares_type_anywhere(n));
             if !all_synthesisable {
                 continue;
             }

@@ -4,7 +4,7 @@
 //! synthesis pipeline.
 
 use super::LowerCtx;
-use super::{synthesize, synthesize_enum, synthesize_trait};
+use super::{synthesize, synthesize_trait, synthesize_value_type};
 use crate::error::SemanticError;
 use axle_ast::Span;
 use axle_hir::stdlib_metadata::HirTypeRef;
@@ -127,12 +127,13 @@ fn resolve_user_type_ref(ctx: &mut LowerCtx, name: &str, span: Span) -> HirType 
             return ty;
         }
     }
-    // An enum-typed signature (`FileOutputStream(path, FileOpenMode)`).
-    if ctx.stdlib_meta.find_enum_any_module(name).is_some() {
+    // A value-typed signature — an enum (`FileOutputStream(path,
+    // FileOpenMode)`) or a struct (`get(url, RequestOptions)`).
+    if ctx.stdlib_meta.declares_value_type(name) {
         // Best-effort (see the class branch): the result is dropped; the
         // `resolve_user_type` re-check confirms success and the trailing
         // diagnostic covers a miss.
-        let _ = synthesize_enum(ctx, name, span);
+        let _ = synthesize_value_type(ctx, name, span);
         if let Some(ty) = ctx.naming.resolve_user_type(name) {
             return ty;
         }

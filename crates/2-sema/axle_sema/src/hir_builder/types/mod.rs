@@ -118,11 +118,12 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
                 ));
             }
             let _ = stdlib_class::synthesize_trait(ctx, &name, span);
-        } else if ctx.stdlib_meta.find_enum_any_module(&name).is_some() {
-            // Lazy synthesis for an enum-typed annotation (`sort(dir : Sort)`),
-            // resolved silently like a `Enum::Variant` value path so a
-            // companion enum needs no `use` beyond the class it accompanies.
-            let _ = stdlib_class::synthesize_enum(ctx, &name, span);
+        } else if ctx.stdlib_meta.declares_value_type(&name) {
+            // Lazy synthesis for a value-typed annotation (`sort(dir : Sort)`,
+            // `send(opts : RequestOptions)`), resolved silently like a
+            // `Enum::Variant` value path so a companion type needs no `use`
+            // beyond the class it accompanies.
+            let _ = stdlib_class::synthesize_value_type(ctx, &name, span);
         }
     }
     // Type parameters are resolved by the canonical `resolve_type_in` below,

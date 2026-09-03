@@ -180,13 +180,7 @@ pub(super) fn register_import_binding(
     orig: &str,
     span: Span,
 ) {
-    let is_stdlib_synth = stdlib.find_class_any_module(orig).is_some()
-        || stdlib.find_trait_any_module(orig).is_some()
-        || stdlib.find_enum_any_module(orig).is_some()
-        || stdlib
-            .modules
-            .iter()
-            .any(|m| m.hir.functions.iter().any(|f| f.name == orig));
+    let is_stdlib_synth = stdlib.declares_anywhere(orig);
     // Imports compete in the same namespace as functions, types,
     // globals, and existing imports. `is_name_taken` consolidates
     // the collision rule across all four maps.

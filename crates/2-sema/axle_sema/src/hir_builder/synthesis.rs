@@ -41,7 +41,7 @@ pub(super) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
                         stdlib_class::synthesize_trait(ctx, &import.name, decl.span);
                     }
                     Some(StdlibKind::Type) => {
-                        stdlib_class::synthesize_enum(ctx, &import.name, decl.span);
+                        stdlib_class::synthesize_value_type(ctx, &import.name, decl.span);
                     }
                     // A class under the written path, a free function, or a
                     // path this does not answer for (a dependency alias, a
