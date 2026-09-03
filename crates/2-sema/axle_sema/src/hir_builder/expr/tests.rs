@@ -251,6 +251,7 @@ fn scoped_path_routes_to_scoped_path_variant() {
         ExpressionKind::ScopedPath {
             namespace: Box::new(ns),
             name: "Red".into(),
+            generic_args: Vec::new(),
         },
         sp(),
         NodeId::new(0),

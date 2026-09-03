@@ -36,8 +36,12 @@ pub(crate) fn function_call(
                 IdentTarget::Target(target) => target,
             }
         }
-        ExpressionKind::ScopedPath { namespace, name } => {
-            return scoped_path_call(ctx, namespace, name, callee, args, span);
+        ExpressionKind::ScopedPath {
+            namespace,
+            name,
+            generic_args,
+        } => {
+            return scoped_path_call(ctx, namespace, name, generic_args, callee, args, span);
         }
         // Any other callee shape is lowered as a value; if it types as a
         // function it is called indirectly (`arr[i](x)`, `makeFn()(x)`, a
@@ -252,14 +256,47 @@ fn resolve_identifier_target(
 /// Lower `path::name(args)`. A module-qualified or cross-crate function
 /// call is resolved first; otherwise the path is an enum-variant
 /// constructor (`Enum::Variant(args)`). Anything else is not callable.
+#[allow(clippy::too_many_arguments)]
 fn scoped_path_call(
     ctx: &mut LowerCtx,
     namespace: &AstExpression,
     name: &str,
+    generic_args: &[axle_ast::AxleType],
     callee: &AstExpression,
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
+    // `Box<i32>::kindName(…)` — the namespace names an **instantiation**, and
+    // an instantiation is the only thing with bodies to call: a template's
+    // methods are never emitted, which is what E0759 refuses the argument-less
+    // form for. Resolved through the same door a `Box<i32>` annotation goes
+    // through, so the call reaches the copy whose bodies exist.
+    if !generic_args.is_empty() {
+        if let ExpressionKind::Identifier(class_name) = &namespace.kind {
+            // Peeled: a class type is `HeapOwned<User(id)>`, and the id is
+            // what a static dispatch is keyed on.
+            if let Some(instance) = crate::hir_builder::stdlib_class::try_instantiate(
+                ctx,
+                class_name,
+                generic_args,
+                span,
+            )
+            .and_then(|ty| ty.peel_class_id())
+            {
+                return crate::hir_builder::expr::dispatch::calls::static_call::static_method_call(
+                    ctx,
+                    instance,
+                    name,
+                    callee.span,
+                    args,
+                    span,
+                );
+            }
+        }
+        // The head named no generic class. Fall through: the ordinary path
+        // resolution below reports what it is instead, rather than this
+        // inventing a second diagnostic for the same name.
+    }
     // Rust-style module imports: when the leftmost identifier of the
     // chain is a registered module alias (`use std::math;` → `math`),
     // flatten to `"a::b::c::name"` and resolve against `functions_by_name`
@@ -414,7 +451,9 @@ fn flatten_scoped_path(ns: &AstExpression, leaf: &str) -> Option<Vec<String>> {
                 segments.push(n.clone());
                 break;
             }
-            ExpressionKind::ScopedPath { namespace, name } => {
+            ExpressionKind::ScopedPath {
+                namespace, name, ..
+            } => {
                 segments.push(name.clone());
                 current = namespace;
             }

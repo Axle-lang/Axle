@@ -573,6 +573,7 @@ fn test_expr_scoped_path() {
         ExpressionKind::ScopedPath {
             namespace: Box::new(namespace),
             name: "list".to_string(),
+            generic_args: Vec::new(),
         },
         Span::new(0, 9),
         NodeId::new(0),

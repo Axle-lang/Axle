@@ -77,7 +77,9 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
             let idx = lower_expr(cx, index);
             concat(vec![obj, text("["), idx, text("]")])
         }
-        ExpressionKind::ScopedPath { namespace, name } => concat(vec![
+        ExpressionKind::ScopedPath {
+            namespace, name, ..
+        } => concat(vec![
             sub(cx, namespace, 29, false),
             text(format!("::{}", name)),
         ]),

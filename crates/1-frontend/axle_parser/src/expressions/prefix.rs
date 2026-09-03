@@ -205,6 +205,21 @@ impl Parser {
         let start = self.current_span();
         let name = self.expect_identifier()?;
 
+        // `Box<i32>::kindName` — a path whose head names an instantiation.
+        // Only an instantiation has bodies, so this is the only writable form
+        // of a static on a generic class.
+        //
+        // Speculated because `<` is ambiguous with a comparison: `a < b :: c`
+        // is not a path, and the speculation rolls the cursor back when the
+        // `::` does not arrive. Requiring that `::` is what makes the
+        // ambiguity decidable — a type-argument list is only a type-argument
+        // list here when a path follows it.
+        if self.check(&Token::Less) {
+            if let Ok(path) = self.with_speculation(|p| p.try_parse_generic_path(&name, start)) {
+                return Ok(path);
+            }
+        }
+
         // Struct init: `User { name: "Alice", age: 25 }`. A `{` here is a
         // literal everywhere except a head position, where it opens the
         // construct's body instead — see `Parser::brace_opens_block`.
@@ -214,6 +229,38 @@ impl Parser {
 
         // Just an identifier
         Ok(self.make_expr(ExpressionKind::Identifier(name), start))
+    }
+
+    /// `Name<A, B>::leaf` — the head of a path, given type arguments.
+    ///
+    /// Errors (rolling the speculation back) unless the `<…>` parses as a
+    /// type-argument list **and** is followed by `::`. Both halves are
+    /// required: without the first a comparison would be eaten, without the
+    /// second `a < b` followed by anything else would be.
+    ///
+    /// Only the head takes arguments. A later link is an ordinary
+    /// `ScopedPath` built by the postfix parser, which leaves the list empty.
+    fn try_parse_generic_path(
+        &mut self,
+        name: &str,
+        start: Span,
+    ) -> Result<Expression, ParseError> {
+        let generic_args = self.maybe_parse_type_args()?;
+        if generic_args.is_empty() {
+            return Err(self.error(crate::messages::ERR_UNEXPECTED_POSTFIX));
+        }
+        self.expect(Token::ColonColon)?;
+        let leaf = self.expect_identifier()?;
+        let namespace = self.make_expr(ExpressionKind::Identifier(name.to_string()), start);
+        let span = start.merge(self.previous_span());
+        Ok(self.make_expr(
+            ExpressionKind::ScopedPath {
+                namespace: Box::new(namespace),
+                name: leaf,
+                generic_args,
+            },
+            span,
+        ))
     }
 
     /// Parse array literal: `[a, b, c]` (list of elements). An element may

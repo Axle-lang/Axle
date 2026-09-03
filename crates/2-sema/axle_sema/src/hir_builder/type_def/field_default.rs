@@ -276,12 +276,14 @@ mod tests {
         let path = at(ExpressionKind::ScopedPath {
             namespace: Box::new(name("Mode")),
             name: "On".to_string(),
+            generic_args: Vec::new(),
         });
         assert!(is_constant(&path));
 
         let nested = at(ExpressionKind::ScopedPath {
             namespace: Box::new(path),
             name: "Inner".to_string(),
+            generic_args: Vec::new(),
         });
         assert!(is_constant(&nested));
     }
@@ -295,6 +297,7 @@ mod tests {
                 generic_args: Vec::new(),
             })),
             name: "X".to_string(),
+            generic_args: Vec::new(),
         });
         assert!(!is_constant(&computed));
     }

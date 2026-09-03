@@ -145,7 +145,7 @@ fn uninstantiated_type_params(ctx: &LowerCtx, class_id: TypeId) -> Option<String
 /// Allocation is cheap (an i32 handle) and the underlying class methods
 /// (e.g. `Console`) ignore the handle since they act on process-wide
 /// stdio state.
-fn static_method_call(
+pub(crate) fn static_method_call(
     ctx: &mut LowerCtx,
     class_id: TypeId,
     method: &str,

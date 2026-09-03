@@ -14,6 +14,20 @@ under **Breaking**.
 
 ### Added
 
+- **`Template<Arg>::method(…)` — a static on a generic class.** Only an
+  instantiation carries bodies, so `Box::kindName()` names a symbol nothing
+  defines and is refused (E0759). The form that writes gives the type
+  arguments to the namespace, which is the name being given:
+
+  ```axle
+  let name : string = Box<i32>::kindName();
+  ```
+
+  Previously neither form existed — the argument-less one was refused and the
+  argument-carrying one did not parse — so a static that did not depend on the
+  type parameters had to be a free function. The `<` is speculated and the
+  `::` settles it, so an ordinary comparison still reads as one.
+
 - **`S { }` — the struct literal that names nothing.** A struct all of whose
   fields carry a default now has a value that needs no words, which is what an
   option record is for: the caller who wants nothing changed had to name a

@@ -145,6 +145,10 @@ impl Parser {
                     ExpressionKind::ScopedPath {
                         namespace: Box::new(left),
                         name,
+                        // A further `::` link names no type: only the head of
+                        // a path can be given arguments, and the prefix
+                        // parser is what reads them.
+                        generic_args: Vec::new(),
                     },
                     span,
                 ))

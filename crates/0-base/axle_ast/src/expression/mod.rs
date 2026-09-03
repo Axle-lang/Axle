@@ -128,10 +128,17 @@ pub enum ExpressionKind {
         index: Box<Expression>,
     },
 
-    /// Namespace::name (scoped path access like Color::Red)
+    /// `Namespace::name` — a scoped path (`Color::Red`, `Math::floor`).
+    ///
+    /// The namespace may carry **type arguments**: `Box<i32>::kindName()`
+    /// names a static on one instantiation, and only an instantiation has
+    /// bodies to call. They sit here rather than on the call, because they
+    /// belong to the namespace and not to the method: a path is a name, and
+    /// `Box<i32>` is the name being given.
     ScopedPath {
         namespace: Box<Expression>,
         name: String,
+        generic_args: Vec<AxleType>,
     },
 
     // === Calls ===

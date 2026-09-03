@@ -135,7 +135,11 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
                 }
             }
         }
-        ExpressionKind::ScopedPath { namespace, name: _ } => {
+        ExpressionKind::ScopedPath {
+            namespace,
+            name: _,
+            generic_args: _,
+        } => {
             walk_expression(visitor, namespace);
         }
         ExpressionKind::AsyncBlock(block) | ExpressionKind::Block(block) => {
@@ -903,6 +907,7 @@ mod tests {
             ExpressionKind::ScopedPath {
                 namespace: Box::new(ident("Color")),
                 name: "Red".to_string(),
+                generic_args: Vec::new(),
             },
             Span::new(0, 1),
             NodeId::new(0),
