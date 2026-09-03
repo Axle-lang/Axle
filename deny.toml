@@ -69,9 +69,9 @@ confidence-threshold = 0.8
 
 [bans]
 # Transitive crate dups (windows-sys 0.48/0.52/0.59, etc.) can't be
-# fixed without upstream coordination across reqwest / hyper /
-# colored. Explicit `allow` keeps the bans gate green; the broader
-# ecosystem audit lives in `cargo tree -d`, reviewed at release time.
+# fixed without upstream coordination. Explicit `allow` keeps the bans
+# gate green; the broader ecosystem audit lives in `cargo tree -d`,
+# reviewed at release time.
 multiple-versions = "allow"
 # Now that every internal axle_* crate is declared in
 # `[workspace.dependencies]` with both `path` and `version`, no path

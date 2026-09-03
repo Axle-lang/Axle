@@ -1,10 +1,11 @@
 # Build stage — produces the four artefacts the compiler ships with,
 # for both Linux and Windows targets.
 #
-# Linux (native): `axle`, `axle-lsp`, `libaxle_stdlib.a`, `libaxle_runtime.a`
+# Linux (native): `axle`, `axle-lsp`, `libaxle_stdlib.a`, `libaxle_runtime.a`,
+#                 `libaxle_tls.a`
 # Windows (cross via cargo-xwin):
 #                 `axle.exe`, `axle-lsp.exe`,
-#                 `axle_stdlib.lib`, `axle_runtime.lib`
+#                 `axle_stdlib.lib`, `axle_runtime.lib`, `axle_tls.lib`
 #
 # Tag-only — the test stage already gates non-release pushes. Building
 # the full release on every commit would chew runner minutes for no
@@ -51,13 +52,17 @@ build:linux-x64:
     # into every compiled Axle program, so LTO on them is user-facing runtime,
     # not build time — worth ~10% on the staticlib-heavy benchmarks. `release`
     # itself has no LTO, which is what makes the compiler's own link cheap.
-    - cargo build --profile release-libs --target x86_64-unknown-linux-gnu -p axle_runtime -p axle_stdlib
+    - cargo build --profile release-libs --target x86_64-unknown-linux-gnu -p axle_runtime -p axle_stdlib -p axle_tls
     - sccache --show-stats
     - mkdir -p artifacts/linux-x64
     - cp target/x86_64-unknown-linux-gnu/release/axle              artifacts/linux-x64/
     - cp target/x86_64-unknown-linux-gnu/release-lsp/axle-lsp      artifacts/linux-x64/
     - cp target/x86_64-unknown-linux-gnu/release-libs/libaxle_stdlib.a  artifacts/linux-x64/
     - cp target/x86_64-unknown-linux-gnu/release-libs/libaxle_runtime.a artifacts/linux-x64/
+    # The third archive is passed on every link line and pulled only by a
+    # program that names an `__axle_tls_*` symbol. `axle build` refuses to
+    # run without it, so a release that ships two archives compiles nothing.
+    - cp target/x86_64-unknown-linux-gnu/release-libs/libaxle_tls.a     artifacts/linux-x64/
     # Belt-and-braces: even with `strip = "symbols"` in the release
     # profile, `strip` here trims any leftover debug info that snuck in
     # via build-deps — saves a couple of MB on the staticlibs.
@@ -125,12 +130,14 @@ build:windows-x64-cross:
     # `catch_unwind` request guard is live; everything else stays `abort`.
     - cargo xwin build --profile release-lsp --target x86_64-pc-windows-msvc -p axle_lsp
     # See the Linux job: the staticlibs ship with LTO, the compiler without.
-    - cargo xwin build --profile release-libs --target x86_64-pc-windows-msvc -p axle_runtime -p axle_stdlib
+    - cargo xwin build --profile release-libs --target x86_64-pc-windows-msvc -p axle_runtime -p axle_stdlib -p axle_tls
     - mkdir -p artifacts/windows-x64
     - cp target/x86_64-pc-windows-msvc/release/axle.exe          artifacts/windows-x64/
     - cp target/x86_64-pc-windows-msvc/release-lsp/axle-lsp.exe  artifacts/windows-x64/
     - cp target/x86_64-pc-windows-msvc/release-libs/axle_stdlib.lib   artifacts/windows-x64/
     - cp target/x86_64-pc-windows-msvc/release-libs/axle_runtime.lib  artifacts/windows-x64/
+    # See the Linux job: three archives, not two.
+    - cp target/x86_64-pc-windows-msvc/release-libs/axle_tls.lib      artifacts/windows-x64/
     - ls -lh artifacts/windows-x64/
   artifacts:
     name: "axle-windows-x64-$CI_COMMIT_TAG"

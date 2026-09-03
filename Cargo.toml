@@ -17,6 +17,7 @@ members = [
     "crates/4-runtime/axle_runtime",
     "crates/5-stdlib/axle_stdlib",
     "crates/5-stdlib/axle_stdlib_macros",
+    "crates/5-stdlib/axle_tls",
     "crates/6-tools/axle_cli",
     "crates/6-tools/axle_lsp",
     "crates/6-tools/axle_bench",
@@ -59,6 +60,7 @@ axle_codegen       = { path = "crates/3-codegen/axle_codegen",       version = "
 axle_runtime       = { path = "crates/4-runtime/axle_runtime",       version = "0.12.1" }
 axle_stdlib        = { path = "crates/5-stdlib/axle_stdlib",        version = "0.12.1", default-features = false }
 axle_stdlib_macros = { path = "crates/5-stdlib/axle_stdlib_macros", version = "0.12.1" }
+axle_tls           = { path = "crates/5-stdlib/axle_tls",           version = "0.12.1" }
 axle_bench         = { path = "crates/6-tools/axle_bench",         version = "0.12.1" }
 axle_doc           = { path = "crates/6-tools/axle_doc",           version = "0.12.1" }
 axle_doccheck      = { path = "crates/6-tools/axle_doccheck",      version = "0.12.1" }
@@ -90,19 +92,23 @@ libc = "0.2"
 # (illumos) / IOCP (Windows), one API, no per-OS reactor code. Backs the
 # async runtime's IO readiness poller (`concurrency::io_poller`).
 polling = "3.11"
+# TLS for `https://` (axle_tls). `ring` rather than the default
+# `aws-lc-rs`: no CMake, and one build script instead of a vendored C
+# library — but it does compile C and assembly, so cross-*building* it
+# still wants a `cc` for the target (which is why `check_platform_cross.sh`
+# leaves `axle_tls` out and CI's real cross build covers it). `tls12`
+# stays on — a server that speaks only TLS 1.2 is still most of the web.
+rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
+rustls-pki-types = "1"
+webpki-roots = "1"
 crossbeam-channel = "0.5"
 regex = "1"
-toml = "0.9"
+toml = "1"
 # OS CSPRNG used to seed the global RNG once at startup. The same
 # seed feeds the HashMap/HashSet hash keying, so its quality is the
 # root lock on HashDoS resistance — it must come from the OS entropy
 # pool, not the wall clock.
 getrandom = "0.4"
-# `default-features = false` strips reqwest's default-tls (native-tls):
-# we don't ship HTTPS in the stdlib MVP, only HTTP. If TLS support
-# lands later, add `rustls-tls` here.
-reqwest = { version = "0.13", default-features = false, features = ["json", "blocking"] }
-
 # ── proc-macro build dependencies ───────────────────────────────────
 quote = "1"
 syn = { version = "3", features = ["full", "extra-traits"] }
@@ -234,11 +240,24 @@ lto = false
 opt-level = 0
 debug = "line-tables-only"
 
+# The TLS stack is network-bound, never hot: its protocol code waits on a
+# socket, and its crypto is hand-written assembly no opt-level touches.
+# Sizing it instead of speeding it is therefore free, and it is the
+# largest thing an `https://` binary links.
+[profile.release.package.rustls]
+opt-level = "z"
+
+[profile.release.package.rustls-webpki]
+opt-level = "z"
+
+[profile.release.package.axle_tls]
+opt-level = "z"
+
 # External dependencies are almost never stepped through — strip their
 # debug info entirely, and bump opt-level to 1 so the resulting code
 # is only marginally bigger than -O0 but compiles to less object code.
 # Massive impact on `axle_stdlib.lib` (the staticlib that pulls in
-# tokio / reqwest / parking_lot / libc / hyper / …).
+# parking_lot / libc / regex / …).
 [profile.dev.package."*"]
 debug = false
 opt-level = 1

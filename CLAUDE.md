@@ -127,8 +127,8 @@ export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)  # macOS
 
 # The compile-AND-RUN corpus — the anti-double-free tripwire
 # (a double-free shows up as a wrong exit code / SIGSEGV).
-# The two staticlibs are separate targets: nothing builds them for you.
-cargo build -p axle_stdlib -p axle_runtime
+# The three staticlibs are separate targets: nothing builds them for you.
+cargo build -p axle_stdlib -p axle_runtime -p axle_tls
 cargo test -p axle_cli --test integration
 
 # Inspect any intermediate pipeline stage
@@ -144,10 +144,12 @@ The full **definition of done** (fmt + clippy + test + every watchdog +
 suite on every push/PR.
 
 **Gotchas** — stale or missing staticlibs are the usual clean-tree failure:
-- `RuntimeLibNotFound` → the compiler passes **two** archives on every
-  link line (`axle_stdlib`, `axle_runtime`) and refuses to run without
-  either. `cargo test -p axle_cli` does not build a staticlib:
-  `cargo build -p axle_stdlib -p axle_runtime` first.
+- `RuntimeLibNotFound` → the compiler passes **three** archives on every
+  link line (`axle_stdlib`, `axle_runtime`, `axle_tls`) and refuses to run
+  without any of them. `cargo test -p axle_cli` does not build a staticlib:
+  `cargo build -p axle_stdlib -p axle_runtime -p axle_tls` first.
+  `check_staticlib_set_is_complete.sh` holds every build line that names
+  the set to the whole set.
 - `axle_rt_*` link failures → stale runtime staticlib: `cargo build -p axle_runtime` first.
 - Phantom "undefined symbol" / "declare-only" after a stdlib edit → the CLI
   embeds the stdlib bitcode at build time: rebuild `-p axle_cli`, not just
