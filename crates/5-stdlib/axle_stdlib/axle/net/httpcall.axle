@@ -270,9 +270,9 @@ class HttpRequest {
 /**
  * One exchange, following up to [`maxRedirects`] redirections.
  *
- * A 301 or 302 answering anything but GET/HEAD is re-issued as a GET with
- * the body dropped, which is what RFC 9110 codifies from what deployed
- * clients already did. A 307 or 308 keeps both.
+ * A 301, 302 or 303 answering anything but HEAD is re-issued as a GET with
+ * the body dropped: mandatory for a 303, and for the other two what RFC 9110
+ * codifies from what deployed clients already did. A 307 or 308 keeps both.
  *
  * @throws IOException on a connect failure, a malformed response, a bound
  *         exceeded, or a scheme that is neither `http` nor `https`.

@@ -352,10 +352,12 @@ under **Breaking**.
   `Future<string>`.** Migration is one verb: `await HttpClient::getAsync(u)`
   becomes `HttpClient::getAsync(u).join()`, and inside an `async fn`
   `join()` suspends exactly as the `await` did. `.timeout(ms)` was a
-  `Future<T>` method and has no `Task<T>` twin — put the deadline on the
-  client instead, with `HttpClient.timeoutMillis(ms)`, which bounds
-  the socket rather than the wait and so also covers a peer that answers
-  slowly rather than not at all.
+  `Future<T>` method and has no `Task<T>` twin — put the deadline in the
+  option record the call takes,
+  `HttpClient::getAsync(url, RequestOptions { timeoutMillis: ms })`, which
+  bounds the socket rather than the wait and so also covers a peer that
+  answers slowly rather than not at all. These two are statics and take no
+  receiver, so what an instance is configured with never reaches them.
 
   A `Future<T>` is what calling an `async fn` mints. These two are
   ordinary static functions handing work to a thread, and the stdlib

@@ -41,11 +41,11 @@ handle class's methods take the `i64`. Matching the shapes makes the
 conformance a one-word change once that seam is fixed, and stops a second
 byte-stream contract from being invented here meanwhile.
 
-The native boundary is `readInto` / `writeFrom` — `ptr` + count. It used
-to be `read(max) : string`, built with `String::from_utf8_lossy`, so every
-byte >= 0x80 became U+FFFD and a binary payload was destroyed before its
-caller saw it. The `string` forms are Axle wrappers now, and are the only
-place bytes are read as text.
+The native boundary is `readInto` / `writeFrom` — `ptr` + count, so a payload
+crosses it as the bytes it is. The `string` forms are Axle wrappers over that
+boundary and are the only place bytes are read as text: a text read is lossy
+by construction (a byte >= 0x80 that is not valid UTF-8 becomes U+FFFD), which
+is why it is a named verb a caller asks for rather than what a read does.
 
 | Class | Method | Signature | Throws |
 |---|---|---|---|
@@ -80,11 +80,12 @@ place bytes are read as text.
 
 Written in Axle over the byte stream `Socket` exposes. No native shim, and
 no HTTP library underneath: what goes on the wire is what `renderHead`
-wrote. Seven modules, split by what each one is responsible for:
+wrote. Eight modules, split by what each one is responsible for:
 
 | Module | Holds |
 |---|---|
-| `axle/net/http.axle` | `HttpClient` and the redirect policy — the surface |
+| `axle/net/http.axle` | `HttpClient` — the surface |
+| `axle/net/httpcall.axle` | `HttpRequest`, `RequestOptions`, and the redirect policy |
 | `axle/net/httpreq.axle` | `HttpResponse`, and rendering a head from values |
 | `axle/net/httpxchg.axle` | one exchange over one connection, on either transport |
 | `axle/net/httphead.axle` | `HttpHead`, reading a head, looking a field up |
@@ -102,6 +103,19 @@ wrote. Seven modules, split by what each one is responsible for:
 | `post` / `put` / `patch` | `(string, string) : HttpResponse` | `IOException` |
 | `get` / `head` / `delete` / `options` | `(string, RequestOptions) : HttpResponse` — the same, under what the record sets for this call | `IOException` |
 | `post` / `put` / `patch` | `(string, string, RequestOptions) : HttpResponse` | `IOException` |
+| `static getAsync(url)` | `(string) : Task<string>` | `IOException` |
+| `static getAsync(url, opts)` | `(string, RequestOptions) : Task<string>` | `IOException` |
+| `static postAsync(url, body)` | `(string, string) : Task<string>` | `IOException` |
+| `static postAsync(url, body, opts)` | `(string, string, RequestOptions) : Task<string>` | `IOException` |
+
+The four statics are on the **client** and take no receiver, so they read
+nothing an instance configures: a deadline for one of them is written into the
+record it takes.
+
+The verb is a method and not a value, so an unknown one is not writable and no
+run-time check against a closed set of seven exists. `exchange` does take the
+verb as a `string`, and that parameter is internal to the modules above: a
+verb outside the seven is reachable only by adding a method here.
 
 ## `class HttpRequest`
 
@@ -118,10 +132,6 @@ belongs to this request rather than to the client that made it.
 | `get` / `head` / `delete` / `options` | `() : HttpResponse` | `IOException` |
 | `post` / `put` / `patch` | `(string) : HttpResponse` | `IOException` |
 | `postJson` / `putJson` / `patchJson` | `(string) : HttpResponse` — the same send, declaring `Content-Type: application/json` | `IOException` |
-| `static getAsync(url)` | `(string) : Task<string>` | `IOException` |
-| `static postAsync(url, body)` | `(string, string) : Task<string>` | `IOException` |
-| `static getAsync(url, opts)` | `(string, RequestOptions) : Task<string>` | `IOException` |
-| `static postAsync(url, body, opts)` | `(string, string, RequestOptions) : Task<string>` | `IOException` |
 
 The verb is the method you call, and the two things a caller configures live
 on the **client**, set once and inherited by every request it makes:
@@ -153,7 +163,11 @@ let second : HttpResponse = client.request(otherUrl)
 
 What one call sets beside the URL and the body, for a caller who wants the
 whole request to stay one expression. Declared in `axle/net/httpcall.axle`,
-and every verb takes it as a trailing argument.
+imported as `use std::net::RequestOptions;` — the module-below rule reaches it
+from the group's name, the way every other `std::net` symbol is written — and
+taken as a trailing argument by every client verb and by the two `…Async`
+statics. On the chain it is `applying(opts)` rather than an argument, since
+there the verb takes only what it sends.
 
 | Field | Type | Default | Means |
 |---|---|---|---|
@@ -249,7 +263,10 @@ constant in `httpbytes.axle`: the status line's length, the header block's
 size and count, the body's size, and a chunk length that is refused unless
 it is hexadecimal. A response is read by `Content-Length`, by
 `Transfer-Encoding: chunked`, or to EOF. Redirects are followed up to
-`maxRedirects()`, and a 301/302 drops the body and becomes a `GET`.
+`maxRedirects()`, and a 301, 302 or 303 answering anything but a `HEAD` drops
+the body and becomes a `GET` — mandatory for 303, and what deployed clients
+have always done for the other two. A 307 or 308 keeps both the method and the
+body.
 
 A `1xx` is **not** an answer. RFC 9110 has the client discard an interim
 response and read the next head, and `103 Early Hints` is sent unsolicited
@@ -262,9 +279,7 @@ numbers a caller reads are wrong.
 both halves — the discard, and the refusal of a peer that only ever sends
 interim responses.
 
-**What the client refuses to send.** A `
-
-` in a header value is not a
+**What the client refuses to send.** A CR or an LF in a header value is not a
 malformed request, it is a *well-formed* one the caller never wrote,
 carrying whatever further fields — and whatever second request — the bytes
 spell. `HttpClient.header` refuses CR, LF and NUL in either half, at the point the
@@ -344,10 +359,6 @@ that same allocation would be a second owner of it.
 | `getLocalHost()` | `() : InetAddress` | handle 0 on failure |
 | `getHostName` / `getHostAddress` | `() : string` | |
 | `isReachable(timeoutMillis)` | `(i32) : bool` | TCP probe of port 7/80/443 |
-
-> Note: `method` is a free-form `string` (any HTTP verb passes through).
-> A tag-only `enum HttpMethod` is expressible today; the string is kept so
-> non-standard / future methods need no stdlib change.
 
 ## `std/net/dns`
 

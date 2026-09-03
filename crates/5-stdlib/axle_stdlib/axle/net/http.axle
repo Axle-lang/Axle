@@ -4,15 +4,17 @@
  * Entry: an [`HttpClient`], a URL, and the verb as the method you call.
  * Exit: an [`HttpResponse`], or an `IOException` that says what went wrong.
  *
- * This is what replaced a Rust HTTP/2 client the build linked for the
- * capabilities of an HTTP/1 one. The work is split across five modules and
- * this one is the surface:
+ * No Rust HTTP library underneath: what goes on the wire is what these
+ * modules wrote. The work is split across seven of them, and this one is
+ * the surface:
  *
- * * [`std::net::httpcall`]  — one request, built and sent
+ * * [`std::net::httpcall`]  — one request, built and sent, and the redirect policy
  * * [`std::net::httpreq`]   — the head rendered, the response handed back
  * * [`std::net::httpxchg`]  — one exchange over one connection
  * * [`std::net::httphead`]  — reading and looking up a head
  * * [`std::net::httpbody`]  — the three body framings
+ * * [`std::net::httpline`]  — one CRLF-terminated line, and where it left the stream
+ * * [`std::net::httpbytes`] — the byte primitives and every named bound
  *
  * Two ways in, and the short one is for a request that configures nothing:
  *
