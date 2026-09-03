@@ -26,7 +26,7 @@ use crate::error_model::ErrorInfo;
 use crate::introspect::Budget;
 use axle_codegen::attribution::{node_for_value, Lowering};
 use axle_codegen::OptLevel;
-use axle_hir::decision::{Decision, Outcome, Subject};
+use axle_hir::decision::{Blocker, Decision, Outcome, Subject};
 use serde_json::json;
 use std::collections::HashMap;
 
@@ -147,9 +147,14 @@ fn summary(log: &[Decision], budget: &Budget) -> Envelope {
 /// exist before the journal.
 fn declined(log: &[Decision], subject: &str, budget: &Budget) -> Envelope {
     let want = subject.trim();
+    // A pass that ran and changed nothing files a `PassEffect` refusal; it is
+    // not a site's missing premise, and folding it in would put `NothingToDo`
+    // at the top of the blocker histogram — the fold `summary` spends a
+    // paragraph refusing.
     let hits: Vec<&Decision> = log
         .iter()
         .filter(|d| !d.outcome.applied())
+        .filter(|d| d.subject != Subject::PassEffect)
         .filter(|d| want.is_empty() || want == "*" || d.subject.label().contains(want))
         .collect();
     if hits.is_empty() {
@@ -163,9 +168,69 @@ fn declined(log: &[Decision], subject: &str, budget: &Budget) -> Envelope {
         .take(budget.grep_max)
         .map(|d| decision_json(d))
         .collect();
-    Envelope::pass(format!("{} refusal(s) for `{want}`", hits.len()))
-        .with_data(json!({ "declined": shown, "total": hits.len() }))
-        .truncated(hits.len() > budget.grep_max)
+    Envelope::pass(format!(
+        "{} refusal(s) for `{want}` over {} site(s)",
+        hits.len(),
+        distinct_sites(&hits)
+    ))
+    .with_data(json!({
+        "declined": shown,
+        "by_blocker": by_blocker(&hits),
+        "total": hits.len(),
+        "distinct_sites": distinct_sites(&hits),
+    }))
+    .truncated(hits.len() > budget.grep_max)
+}
+
+/// How many distinct HIR nodes the refusals stand on.
+///
+/// A refusal is filed per pass *per obligation*, and several passes pose the
+/// same obligation about the same access — so the refusal count is an upper
+/// bound on the number of guarded accesses, not a count of them. Reading one as
+/// the other overstates the work by the number of passes that looked, which is
+/// the mistake the number exists to prevent. Decisions carrying no node (a
+/// whole-function verdict) contribute nothing here.
+fn distinct_sites(hits: &[&Decision]) -> usize {
+    hits.iter()
+        .filter_map(|d| d.node)
+        .collect::<std::collections::HashSet<_>>()
+        .len()
+}
+
+/// The refusals grouped by the premise that was missing, over **every** hit.
+///
+/// The list beside it is capped by the budget, so counting blockers off what
+/// was printed reports the cap's shape rather than the program's — and the
+/// first question asked of a large refusal set is which premise dominates it,
+/// which decides where the work goes. The tally is a fold over the same
+/// filtered set, so the two cannot disagree about what they cover.
+fn by_blocker(hits: &[&Decision]) -> Vec<serde_json::Value> {
+    let mut tally: HashMap<Blocker, Vec<&Decision>> = HashMap::new();
+    for d in hits {
+        if let Outcome::Declined(blocker) = d.outcome {
+            tally.entry(blocker).or_default().push(d);
+        }
+    }
+    // The name is rendered once per blocker, not once per comparison: it is
+    // both the sort key and the printed field, and building it inside the
+    // comparator would allocate two strings per compared pair.
+    let mut rows: Vec<(String, Blocker, Vec<&Decision>)> = tally
+        .into_iter()
+        .map(|(blocker, sites)| (format!("{blocker:?}"), blocker, sites))
+        .collect();
+    // Most-refused first, then by name so equal counts print in a stable order
+    // — a histogram read twice must not reshuffle.
+    rows.sort_by(|a, b| b.2.len().cmp(&a.2.len()).then_with(|| a.0.cmp(&b.0)));
+    rows.into_iter()
+        .map(|(name, blocker, refusals)| {
+            json!({
+                "blocker": name,
+                "count": refusals.len(),
+                "sites": distinct_sites(&refusals),
+                "unblocked_by": blocker.what_would_unblock(),
+            })
+        })
+        .collect()
 }
 
 /// Every decision taken inside one function, by node.

@@ -4,9 +4,10 @@
 //! never a whole-file dump. Each submodule answers a filtered query:
 //! [`hir`] the analysed HIR (summary / one function / bounded full),
 //! [`llvm`] the emitted `.ll` (summary counts / one function / grep
-//! occurrences / bounded full), and [`facts`] the sema stamps codegen
+//! occurrences / bounded full), [`facts`] the sema stamps codegen
 //! reads (may_throw, escape, inline hint, …) — where the agent learns
-//! what a function *does*.
+//! what a function *does* — and [`own`] the same view per **binding**:
+//! who aliases a variable, who is handed it, and where it is released.
 //!
 //! Entry: the introspection tools call `hir::render` / `llvm::render` /
 //! `facts::render` with the analysed [`crate::compile::Unit`] and a mode.
@@ -17,6 +18,7 @@ pub mod hir;
 pub mod llvm;
 pub mod matrix;
 mod matrix_args;
+pub mod own;
 pub mod spy;
 pub mod trace;
 pub mod verify;

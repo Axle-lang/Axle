@@ -32,11 +32,52 @@ the matching lines with line numbers.
 | `axle_llvm` | Filtered `.ll`: `summary` \| `fn:<name>` \| `grep:<pattern>` \| `full` (bounded). Never the whole module blindly. |
 | `axle_ast` | Filtered AST (lex+parse only): `summary` \| `decl:<name>` \| `full`. Single-source (inline \| file). |
 | `axle_facts` | The sema facts codegen reads: `may_throw`, `uses_arena`, `inline_hint`, `returns_owned_string`, … |
+| `axle_own` | Ownership per **binding**: who aliases it, which call / constructor sites it was handed to, and where it is released — or that it never is. `unreleased: true` is the leak list. |
 | `axle_verify` | Re-parse the emitted IR and run `module.verify()` — independent validity + round-trip check. |
 | `axle_expect_fail` | Assert the input fails with the expected `Exxxx` codes (`compile_fail` fixture authoring). |
 | `sandbox_new` / `sandbox_write` / `sandbox_list` / `sandbox_clean` | Disposable workspace under the OS temp dir (`<tmp>/axle-mcp/`). |
 | `axle_doctor` | Is the environment sound? Sema + codegen a canary, fold in stdlib freshness. |
 | `axle_stdlib_freshness` | Do the stdlib sources on disk still match this binary's embedded bitcode? Content-addressed (via `axle_stdlib::source_drift`), so a touch/checkout alone is not stale. |
+
+### Ownership (`axle_own`)
+
+Where the spy answers *where a binding is touched*, this answers *who owns it
+and where it dies*. The two are kept apart on purpose — one fact, one place.
+
+```jsonc
+{ "inline": "…", "unreleased": true }
+// → { "verdict": "pass", "summary": "1 owning binding(s) with no release, across 1 function(s)",
+//     "data": { "functions": [ { "function": "main", "locals": [
+//       { "name":"s", "type":"string", "owns_storage":true,
+//         "aliases":[], "aliased_by":[], "handed_to":[],
+//         "released":false, "released_by":[] } ] } ] } }
+```
+
+`released_by` names the statement the compiler inserted —
+`DropOwnedObject`, `FreeArray`, `DropArray`, `StringFree`, `DropEnumPayload`,
+`CloseStdlibHandle`, `StackDtor` — or `Free (written by hand)` for a `free`
+the author wrote. A compiler-decided release and an author's read the same,
+which is the point: the question "who frees this" has one answer whoever
+decided it.
+
+Not every release is a statement. An FFI-owned `string` carries its release as
+the `owns_ffi_string` stamp on its local, and codegen emits `axle_string_free`
+at scope exit by reading that field (CONV-004: the fact lives on the local, and
+codegen reads it rather than mirroring it). It is reported as
+`owns_ffi_string (scope-exit string free)`. Counting it matters: a view that
+read only the body called every owned string a leak, and a leak list that cries
+wolf is one nobody reads twice.
+
+**An unreleased owning binding is not automatically a bug.** The conservative
+default leaks rather than risk a double free: `returns_fresh` classifies
+anything it cannot prove as not-owned, so a returned allocation shows as
+unreleased in the function that made it — correctly, because its caller owns
+it. The list is *where the compiler declined to prove ownership*, which is the
+list worth reading.
+
+The opposite failure is not reported because it cannot occur: the kernel's
+`ReleaseLedger` files one release per backing and refuses a second, so this
+view can show a missing release and never a duplicated one.
 
 ### Binding spy (`axle_hir { mode: "spy" }`)
 

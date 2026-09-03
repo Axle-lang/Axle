@@ -29,8 +29,8 @@ use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 use axle_codegen::OptLevel;
 use axle_common::abi;
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirProgram};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
+use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, HirProgram};
 use axle_sema::Transform;
 use serde_json::{json, Value};
 
@@ -133,9 +133,11 @@ impl Counts {
     /// until you know whether the HIR moved.
     fn of_hir(hir: &HirProgram) -> Self {
         let mut c = HirCounts::default();
-        for f in &hir.functions {
-            c.visit_block(&f.body);
-        }
+        // The program walker rather than a loop over `functions`: a lambda's
+        // body lives in its own table and is emitted like any other function,
+        // so a walk that skips it under-counts the HIR side against an IR side
+        // that counted the same code.
+        c.visit_program(hir);
         Counts(vec![
             ("hir_nodes", c.nodes),
             ("arithmetic", c.arithmetic),
@@ -217,12 +219,42 @@ impl HirVisit for HirCounts {
                 | HirExprKind::ArrayConcat { .. }
         ));
         if let HirExprKind::Index(i) = &e.kind {
-            match i.check {
-                BoundsCheckPolicy::Elided => self.elided_indices += 1,
-                BoundsCheckPolicy::Checked => self.checked_indices += 1,
-            }
+            self.tally_index(i.check);
         }
         walk_hir_expr(self, e);
+    }
+
+    /// An index in **write** position carries the same stamped policy as one in
+    /// read position, and the IR-side `bounds_traps` counter cannot tell the two
+    /// apart — every emitted guard is one call to the same symbol. Tallying only
+    /// the read half leaves the HIR row and the IR row incomparable by exactly
+    /// the number of indexed stores, with nothing to say so.
+    ///
+    /// Exhaustive, unlike the expression tally above: an lvalue names the few
+    /// shapes a program can *address*, so enumerating them all costs one arm and
+    /// buys the guarantee that a new addressable place cannot be added without
+    /// this counter being made to classify it.
+    fn visit_lvalue(&mut self, lvalue: &HirLValue) {
+        match lvalue {
+            HirLValue::Index { check, .. } => self.tally_index(*check),
+            HirLValue::Local(_)
+            | HirLValue::Param(_)
+            | HirLValue::Field { .. }
+            | HirLValue::Deref(_)
+            | HirLValue::Error => {}
+        }
+        walk_hir_lvalue(self, lvalue);
+    }
+}
+
+impl HirCounts {
+    /// File one stamped index access under the policy sema gave it. Both index
+    /// positions route here so neither can be counted on terms of its own.
+    fn tally_index(&mut self, check: BoundsCheckPolicy) {
+        match check {
+            BoundsCheckPolicy::Elided => self.elided_indices += 1,
+            BoundsCheckPolicy::Checked => self.checked_indices += 1,
+        }
     }
 }
 
@@ -352,4 +384,122 @@ fn compile_cell(
         .compile_hir_to_ir_str(&unit.hir)
         .map_err(|e| format!("codegen failed: {} error(s)", e.len()))?;
     Ok(Counts::of_ir(&ir))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compile::compile_once;
+
+    /// An index the front end cannot fold: `now()` is opaque to sema, so the
+    /// guard survives and the access is stamped `Checked`. A literal index into
+    /// a literal array is proven at compile time and would make every assertion
+    /// below hold on a program that has no bounds check at all.
+    const PRELUDE: &str = "use std::sys::now;
+
+fn main() : i32 ! IndexOutOfBoundsException {
+    let a : i32[] = [1, 2, 3, 4];
+    let i : i64 = now() % 3;
+";
+
+    fn count(source: &str, name: &str) -> usize {
+        let unit = compile_once(source, "counter_test.axle")
+            .unwrap_or_else(|f| panic!("fixture must compile: {}", f.summary_line()));
+        let counts = Counts::of_hir(&unit.hir);
+        counts
+            .0
+            .iter()
+            .find(|(k, _)| *k == name)
+            .map(|(_, v)| *v)
+            .unwrap_or_else(|| panic!("no count `{name}`"))
+    }
+
+    /// The half that was missing: an indexed **store** is an index access, and
+    /// the IR-side trap counter counts its guard like any other. Counting it
+    /// only in read position leaves the two stages incomparable by the number of
+    /// indexed writes, with nothing in either row to say so.
+    #[test]
+    fn test_hir_counts_tallies_an_indexed_write() {
+        let source = format!(
+            "{PRELUDE}    a[i] = 9;
+    return 0;
+}}
+"
+        );
+        assert_eq!(
+            count(&source, "checked_indices"),
+            1,
+            "the store is an access"
+        );
+        assert_eq!(count(&source, "elided_indices"), 0);
+    }
+
+    #[test]
+    fn test_hir_counts_tallies_an_indexed_read() {
+        let source = format!(
+            "{PRELUDE}    return a[i];
+}}
+"
+        );
+        assert_eq!(count(&source, "checked_indices"), 1);
+        assert_eq!(count(&source, "elided_indices"), 0);
+    }
+
+    /// Both positions in one body, so the two tallies are shown to add rather
+    /// than to shadow one another. They land in different buckets: `a`'s length
+    /// is a constant, `i` is unchanged between the two, so the store's guard is
+    /// the same comparison of the same two values the load would emit and
+    /// `bounds_dom` elides it. The sum is what the property is about.
+    #[test]
+    fn test_hir_counts_tallies_a_write_and_a_read_together() {
+        let source = format!(
+            "{PRELUDE}    a[i] = 9;
+    return a[i];
+}}
+"
+        );
+        assert_eq!(count(&source, "checked_indices"), 1);
+        assert_eq!(count(&source, "elided_indices"), 1);
+    }
+
+    /// The same pair, with the index reassigned between them so no proof
+    /// carries over. Without this the case above could not tell "the read was
+    /// elided" from "the read was never counted" — one bucket reaching 1 is
+    /// consistent with both.
+    #[test]
+    fn test_hir_counts_tallies_two_checked_accesses_when_no_proof_carries() {
+        let source = format!(
+            "{PRELUDE}    a[i] = 9;
+    i = now() % 4;
+    return a[i];
+}}
+"
+        );
+        assert_eq!(count(&source, "checked_indices"), 2);
+        assert_eq!(count(&source, "elided_indices"), 0);
+    }
+
+    /// A read-modify-write addresses the element once, and the HIR carries one
+    /// stamped policy for it — so the counter reports the access, not the two
+    /// halves of the operation.
+    #[test]
+    fn test_hir_counts_tallies_a_compound_assignment_once() {
+        let source = format!(
+            "{PRELUDE}    a[i] += 9;
+    return 0;
+}}
+"
+        );
+        assert_eq!(count(&source, "checked_indices"), 1);
+    }
+
+    /// The control. Without it every assertion above would also hold on a
+    /// counter that incremented on any expression at all.
+    #[test]
+    fn test_hir_counts_report_no_index_for_a_program_without_one() {
+        let source = "fn main() : i32 { return 7; }
+";
+        assert_eq!(count(source, "checked_indices"), 0);
+        assert_eq!(count(source, "elided_indices"), 0);
+    }
 }

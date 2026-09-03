@@ -26,10 +26,9 @@ axle_hir.workspace = true
 axle_codegen.workspace = true
 axle_project.workspace = true
 axle_common.workspace = true
-# `STDLIB_BITCODE` / `STDLIB_METADATA` embedded statics, plus the `net`
-# feature so a binary this server produces links the same stdlib surface
-# the `axle` CLI would (feature unification under `--workspace`).
-axle_stdlib = { workspace = true, features = ["net"] }
+# `STDLIB_BITCODE` / `STDLIB_METADATA` embedded statics — the same stdlib
+# surface a binary produced by the `axle` CLI links.
+axle_stdlib.workspace = true
 # `RUNTIME_BITCODE` / `RUNTIME_METADATA` — merged into sema's stdlib view
 # and linked at codegen, mirroring the CLI pipeline.
 axle_runtime.workspace = true

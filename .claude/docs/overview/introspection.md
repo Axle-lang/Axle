@@ -11,7 +11,7 @@ Each tool reports conclusions and diffs, never a dump.
 | target | answers |
 |---|---|
 | `summary` | where the proofs are failing, per-site verdicts ranked most-refused first, with the schedule-wide effect rows kept apart |
-| `not:<subject>` | every refusal, each naming its `Blocker` and `what_would_unblock()` |
+| `not:<subject>` | every refusal, each naming its `Blocker` and `what_would_unblock()`, plus the whole set grouped by blocker |
 | `fn:<name>` | every verdict taken inside one function — by node, and by function for a whole-function verdict such as inlining |
 | `ir:<ssa-name>` | from an emitted value back to the node that produced it, and from there to what was decided about it |
 
@@ -25,6 +25,22 @@ relational | IndexNotProvenNonNegative
 `upper=true lower=false` is the whole answer: the guard proves `i < a.length`
 and says nothing about `i - 1 >= 0`. Changing the guard to `i >= 1` supplies
 exactly the missing premise.
+
+**A refusal set is read as a distribution first.** `not:` also returns
+`by_blocker` — every refusal in the set, grouped by the premise that was
+missing, most-refused first. It is folded over the whole set and not over the
+printed prefix, which is the point: the per-site list is capped by the request's
+budget, so a distribution counted off what was printed reports the cap's shape
+rather than the program's. On a program large enough for the question to matter,
+that cap is always biting.
+
+**A refusal is not an access.** Several passes pose the same obligation about the
+same indexed access, and each files its own verdict — so the refusal count is an
+upper bound on the number of guarded sites, not a count of them. `not:` therefore
+reports `distinct_sites` beside `total`, and each `by_blocker` row carries its
+own `sites`. A verdict with no node — a whole-function conclusion — contributes
+to `total` and to no site, which is why the two numbers can be far apart in the
+direction that flatters the refusal count.
 
 ## `axle_matrix` — N sources × M configurations, only what differs
 
@@ -70,6 +86,15 @@ so a `hir` row is identical across `-O0`…`-O3` by construction. The sema axis 
 `without`, and reading an unchanged `hir` row across opt levels as "no pass
 fired" is reading the wrong axis.
 
+**An index is an index in either position.** The HIR-stage `checked_indices` /
+`elided_indices` pair counts the stamped policy of every indexed access, in read
+**and** in write position — `a[i]`, `a[i] = v`, `a[i] += v`, `a[i]++`. The IR side
+cannot tell them apart: every guard that survives is one call to the same trap
+symbol. A HIR row that counted only reads would sit beside an IR row that counted
+both, incomparable by exactly the number of indexed stores, with nothing in
+either row to say so. For the same reason the HIR walk covers the lambda table
+as well as the function table: a lambda body is emitted like any other function.
+
 **An event counter reads call sites, not declarations.** `bounds_traps`,
 `allocations` and `exception_polls` count what the body *does*: a module declares
 every runtime symbol it might branch to, and that declaration outlives the last
@@ -103,7 +128,7 @@ libc `malloc` / `calloc` / `realloc` / `free`, the huge tier's sized trio
 (`__axle_runtime_huge_alloc` / `_huge_calloc` / `_huge_free`), and the
 string-buffer recycler's pair (`axle_string_pool_alloc` /
 `axle_string_pool_free`) — the authoritative list is
-`axle_codegen_kernel::redirect::ALLOCATOR_REDIRECTS`, which a test holds
+`axle_codegen_kernel::redirect::ALLOC_STATS_REDIRECTS`, which a test holds
 complete. Each of the last two families was added because its absence was
 *measured*, and an entry left out reads as a program that allocates less. The
 string pool counts as its own family rather than under `malloc` because it *is*

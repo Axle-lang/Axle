@@ -201,6 +201,27 @@ pub fn facts(args: &Value) -> Envelope {
     introspect::facts::render(&unit, fn_filter)
 }
 
+/// `axle_own` — the life of each binding: aliases, hand-offs, releases.
+///
+/// Reads the analysed HIR and reports; it records no decision of its own, so
+/// unlike `axle_why` / `axle_trace` it needs no journal and cannot be blocked
+/// by one already being live.
+pub fn own(args: &Value) -> Envelope {
+    let unit = match compile_input(args) {
+        Ok(u) => u,
+        Err(fail) => return fail.into_envelope(),
+    };
+    let filter = introspect::own::Filter {
+        function: args.get("fn").and_then(Value::as_str),
+        local: args.get("local").and_then(Value::as_str),
+        unreleased_only: args
+            .get("unreleased")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    };
+    introspect::own::render(&unit, &filter)
+}
+
 /// The one answer both recording tools give when the journal is busy.
 ///
 /// The journal refuses to nest rather than sharing a log, so a caller that

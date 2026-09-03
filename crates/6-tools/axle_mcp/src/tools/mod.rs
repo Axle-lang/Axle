@@ -152,6 +152,15 @@ pub fn list_json() -> Value {
             input_props(&[("fn", json!({ "type": "string", "description": "restrict to one function by name" }))]),
         ),
         tool(
+            "axle_own",
+            "The life of a VARIABLE, not of a function: for each binding, what aliases it, which call and constructor sites it was handed to, and where — if anywhere — it is released. `unreleased`: true reports only bindings that own storage and carry no release, which is the leak list. `fn` / `local` narrow it. Releases are the statements the compiler inserted (DropOwnedObject, FreeArray, DropArray, StringFree, DropEnumPayload, CloseStdlibHandle, StackDtor) plus a `free` written by hand, so a compiler-decided release and an author's read the same. An unreleased owning binding is not automatically a bug: the conservative default leaks rather than risk a double free, so this is the list of places the compiler declined to prove ownership. The opposite failure is not reported because the kernel ledger makes it impossible — one release per backing, a second refused.",
+            input_props(&[
+                ("fn", json!({ "type": "string", "description": "restrict to one function by name" })),
+                ("local", json!({ "type": "string", "description": "substring filter on the binding name" })),
+                ("unreleased", json!({ "type": "boolean", "description": "only owning bindings with no release" })),
+            ]),
+        ),
+        tool(
             "axle_verify",
             "Re-parse the emitted LLVM IR in a fresh context and run module.verify() — an independent validity check that also catches textual-IR round-trip failures.",
             input_props(&[("opt", opt)]),
@@ -216,6 +225,7 @@ pub fn call(name: &str, args: &Value) -> Envelope {
         "axle_llvm" => handlers::llvm(args),
         "axle_ast" => handlers::ast(args),
         "axle_facts" => handlers::facts(args),
+        "axle_own" => handlers::own(args),
         "axle_why" => handlers::why(args),
         "axle_matrix" => handlers::matrix(args),
         "axle_trace" => handlers::trace(args),

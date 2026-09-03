@@ -1,0 +1,313 @@
+//! Layer: L4 — Handlers.
+//!
+//! Ownership, per **binding** rather than per function.
+//!
+//! [`facts`](super::facts) answers what a *function* does, [`why`](super::why)
+//! what a *decision* concluded, [`trace`](super::trace) what a *pass* ran. None
+//! of them answers the question an author actually asks when memory goes wrong:
+//! *what happened to this variable* — who else names its storage, who was
+//! handed it, and where (if anywhere) it is released.
+//!
+//! [`spy`](super::spy) is the neighbouring view and the division is
+//! deliberate: it answers *where* a binding is touched, site by site with a
+//! line and column. This one answers *who owns it and where it dies*. Read
+//! counts are therefore not repeated here — one fact, one place.
+//!
+//! That question was answerable only by instrumenting `drop_insertion` by hand
+//! and reading the printout, which is how the gap was found. Everything below is
+//! read off the analysed HIR: the release statements the pass inserted are
+//! nodes in the body, and so is every read, alias and hand-off. Nothing here
+//! re-derives a decision — it reports the ones already taken.
+//!
+//! # What "never released" means, and does not
+//!
+//! An owned binding with no release is a **leak**, and the compiler's
+//! conservative default produces them deliberately: `returns_fresh` classifies
+//! anything it cannot prove as not-owned so the binding is left un-freed rather
+//! than freed twice. So a name in the `unreleased` list is not automatically a
+//! bug — it is the list of places where the compiler declined to prove
+//! ownership, which is exactly the list worth reading.
+//!
+//! The converse is not reported because it cannot happen: the kernel's
+//! `ReleaseLedger` files at most one release per backing and refuses a second,
+//! so this view can show a missing release and never a duplicated one.
+//!
+//! Entry: `render(unit, filter)`.
+
+use crate::compile::Unit;
+use crate::envelope::{Envelope, Verdict};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLocal, HirStmt, HirStmtKind, LocalId};
+use axle_sema::pretty::pretty_type;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// What the caller asked to see.
+pub struct Filter<'a> {
+    /// Restrict to one function by name.
+    pub function: Option<&'a str>,
+    /// Restrict to bindings whose name contains this.
+    pub local: Option<&'a str>,
+    /// Report only bindings that own storage and carry no release.
+    pub unreleased_only: bool,
+}
+
+/// One release observed on a binding, named by the statement kind that
+/// performs it.
+///
+/// A flat tag rather than a typed enum per release shape: the consumer is an
+/// agent reading JSON, and a stable string it can filter on is worth more than
+/// a structure it has to match. The tag is the `HirStmtKind` name, so it reads
+/// the same in this view and in the HIR dump beside it.
+#[derive(Clone)]
+struct Release {
+    tag: &'static str,
+}
+
+/// Everything observed about one binding in one function body.
+#[derive(Default)]
+struct Life {
+    /// Names whose declaration reads this binding — `let b = a;`.
+    aliased_by: BTreeSet<u32>,
+    /// Bindings this one was initialised from.
+    aliases: BTreeSet<u32>,
+    /// Call / constructor sites this binding was handed to.
+    handed_to: Vec<String>,
+    /// Release statements targeting it, with the statement kind.
+    released_by: Vec<Release>,
+    /// Initialised from a `StackAlloc`: the object lives in the frame, so the
+    /// binding's `HeapOwned` type names no heap storage to release.
+    frame_backed: bool,
+}
+
+/// Whether a binding owns storage a release would have to reclaim.
+///
+/// [`HirLocal::owns_heap_storage`] answers for the binding's type and its
+/// inline-promotion stamp; the walk adds the one fact only the body holds —
+/// an object the escape analysis placed on the stack (`StackAlloc`) is the
+/// frame's, whatever its type says. Listing frame storage as unreleased
+/// would be crying wolf. A binding this answers `true` for with no release
+/// is what the `unreleased` list is made of.
+fn owns_storage(l: &HirLocal, life: &Life) -> bool {
+    !life.frame_backed && l.owns_heap_storage()
+}
+
+/// The binding an expression ultimately names, peeling the shapes that do not
+/// change *which storage* is meant.
+///
+/// A cast and a parenthesised read address the same bytes as what they wrap, so
+/// a release aimed at `(x as ptr)` is a release of `x`. Anything else answers
+/// `None` — a field or an index names storage *inside* another binding, and
+/// collapsing it onto the parent would report a release the parent never got.
+fn names_local(e: &HirExpr) -> Option<LocalId> {
+    if let HirExprKind::Local(id) = &e.kind {
+        return Some(*id);
+    }
+    if let HirExprKind::Cast(c) = &e.kind {
+        return names_local(&c.expr);
+    }
+    None
+}
+
+/// Walks one function body and records what happened to each binding.
+struct LifeWalk {
+    lives: BTreeMap<u32, Life>,
+}
+
+impl LifeWalk {
+    fn life(&mut self, id: u32) -> &mut Life {
+        self.lives.entry(id).or_default()
+    }
+
+    /// Record every binding an argument list hands to a callee.
+    fn note_handoff(&mut self, args: &[HirExpr], site: &str) {
+        for a in args {
+            if let Some(id) = names_local(a) {
+                self.life(id.0).handed_to.push(site.to_string());
+            }
+        }
+    }
+}
+
+impl HirVisit for LifeWalk {
+    // The wildcard is what makes this a *view* rather than a second copy of
+    // the statement taxonomy: the arms below name the release kinds and the
+    // declaration, and every other statement is walked without comment. Its
+    // cost is real and worth stating — a release kind added to `HirStmtKind`
+    // will not appear here until it is added below, and nothing will go red.
+    // The exhaustive readers that must not miss one are the walkers in
+    // `axle_hir::visitor` and the codegen dispatchers; `check_no_hir_stmt_walk_wildcard.sh`
+    // exempts an `impl HirVisit*` for exactly that division.
+    #[allow(clippy::wildcard_enum_match_arm)]
+    fn visit_stmt(&mut self, s: &HirStmt) {
+        match &s.kind {
+            // A declaration initialised from another binding is the alias edge
+            // the ledger collapses; recorded from both ends so either name
+            // answers the question.
+            HirStmtKind::VariableDecl(d) => {
+                if let Some(init) = &d.init {
+                    if let Some(src) = names_local(init) {
+                        self.life(d.local.0).aliases.insert(src.0);
+                        self.life(src.0).aliased_by.insert(d.local.0);
+                    }
+                    if matches!(init.kind, HirExprKind::StackAlloc(_)) {
+                        self.life(d.local.0).frame_backed = true;
+                    }
+                }
+            }
+            HirStmtKind::FreeArray { ptr, .. } => self.note_release(ptr, "FreeArray"),
+            HirStmtKind::DropArray { ptr, .. } => self.note_release(ptr, "DropArray"),
+            HirStmtKind::DropOwnedObject { ptr, .. } => self.note_release(ptr, "DropOwnedObject"),
+            HirStmtKind::StringFree(e) => self.note_release(e, "StringFree"),
+            // Addressed by `LocalId` rather than an expression: the payload
+            // teardown is aimed at the binding itself, not at a value read
+            // out of it.
+            HirStmtKind::DropEnumPayload { local, .. } => {
+                self.life(local.0).released_by.push(Release {
+                    tag: "DropEnumPayload",
+                });
+            }
+            HirStmtKind::CloseStdlibHandle { handle, .. } => {
+                self.note_release(handle, "CloseStdlibHandle")
+            }
+            HirStmtKind::StackDtor { ptr, .. } => self.note_release(ptr, "StackDtor"),
+            HirStmtKind::Free(e) => self.note_release(e, "Free (written by hand)"),
+            _ => {}
+        }
+        walk_hir_stmt(self, s);
+    }
+
+    #[allow(clippy::wildcard_enum_match_arm)]
+    fn visit_expr(&mut self, e: &HirExpr) {
+        match &e.kind {
+            HirExprKind::Call(c) => self.note_handoff(&c.args, &c.target.describe()),
+            HirExprKind::HeapAlloc(a)
+            | HirExprKind::StackAlloc(a)
+            | HirExprKind::SharedAlloc(a) => self.note_handoff(&a.args, "new"),
+            _ => {}
+        }
+        walk_hir_expr(self, e);
+    }
+}
+
+impl LifeWalk {
+    fn note_release(&mut self, target: &HirExpr, tag: &'static str) {
+        if let Some(id) = names_local(target) {
+            self.life(id.0).released_by.push(Release { tag });
+        }
+    }
+}
+
+/// The tag a binding released off its stamp rather than by a statement
+/// carries, so the two are told apart in the report.
+const STAMPED_STRING_FREE: &str = "owns_ffi_string (scope-exit string free)";
+
+/// The tag of the other stamped release: the frame reclaims the whole owned
+/// graph at scope exit, so `drop_insertion` emits no `DropOwnedObject` for
+/// the binding by design.
+const STAMPED_FRAME_RECLAIM: &str = "frame_reclaims_owned_graph (frame-exit reclaim)";
+
+/// Every release a binding gets, statements **and** stamps.
+///
+/// Not every release is a statement, and reading only the body is how this
+/// view first answered "never released" for a string the compiler frees on
+/// every path. An FFI-owned `string` carries its release as
+/// [`HirLocal::owns_ffi_string`] and `emit_body` emits `axle_string_free` from
+/// that field — the same split CONV-004 names, where the fact lives on the
+/// local and codegen reads it rather than mirroring it.
+///
+/// A leak list that cried wolf on every owned string would be read once and
+/// then ignored, so the stamp counts.
+fn releases_of(l: &HirLocal, life: &Life) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = life.released_by.iter().map(|e| e.tag).collect();
+    if l.owns_ffi_string {
+        out.push(STAMPED_STRING_FREE);
+    }
+    if l.frame_reclaims_owned_graph {
+        out.push(STAMPED_FRAME_RECLAIM);
+    }
+    out
+}
+
+/// The report for one binding.
+fn local_report(unit: &Unit, l: &HirLocal, life: Option<&Life>) -> Value {
+    let types = &unit.hir.types;
+    let empty = Life::default();
+    let life = life.unwrap_or(&empty);
+    let releases = releases_of(l, life);
+    json!({
+        "name": l.name,
+        "id": l.id.0,
+        "type": pretty_type(types, &l.ty),
+        "owns_storage": owns_storage(l, life),
+        "slot_class": format!("{:?}", l.slot_class),
+        "owns_ffi_string": l.owns_ffi_string,
+        "aliases": life.aliases.iter().copied().collect::<Vec<_>>(),
+        "aliased_by": life.aliased_by.iter().copied().collect::<Vec<_>>(),
+        "handed_to": life.handed_to,
+        "released_by": releases,
+        "released": !releases.is_empty(),
+    })
+}
+
+/// Walk one function and report the bindings that pass `filter`.
+fn function_report(unit: &Unit, f: &HirFunction, filter: &Filter<'_>) -> Option<Value> {
+    let mut w = LifeWalk {
+        lives: BTreeMap::new(),
+    };
+    axle_hir::visitor::walk_hir_block(&mut w, &f.body);
+
+    let locals: Vec<Value> = f
+        .locals
+        .iter()
+        .filter(|l| filter.local.is_none_or(|n| l.name.contains(n)))
+        .filter(|l| {
+            if !filter.unreleased_only {
+                return true;
+            }
+            let empty = Life::default();
+            let life = w.lives.get(&l.id.0).unwrap_or(&empty);
+            owns_storage(l, life) && releases_of(l, life).is_empty()
+        })
+        .map(|l| local_report(unit, l, w.lives.get(&l.id.0)))
+        .collect();
+
+    if locals.is_empty() {
+        return None;
+    }
+    Some(json!({ "function": f.name, "locals": locals }))
+}
+
+/// Emit the ownership view for the whole program, or the slice `filter` names.
+pub fn render(unit: &Unit, filter: &Filter<'_>) -> Envelope {
+    let functions: Vec<Value> = unit
+        .hir
+        .functions
+        .iter()
+        .filter(|f| filter.function.is_none_or(|n| f.name == n))
+        .filter_map(|f| function_report(unit, f, filter))
+        .collect();
+
+    if functions.is_empty() {
+        let what = match (filter.function, filter.local, filter.unreleased_only) {
+            (_, _, true) => "no owning binding is left unreleased".to_string(),
+            (Some(f), None, _) => format!("no bindings in `{f}`"),
+            (_, Some(l), _) => format!("no binding matching `{l}`"),
+            _ => "no bindings".to_string(),
+        };
+        return Envelope::new(Verdict::Empty, what);
+    }
+    let total: usize = functions
+        .iter()
+        .filter_map(|f| f.get("locals").and_then(Value::as_array).map(Vec::len))
+        .sum();
+    let headline = if filter.unreleased_only {
+        format!(
+            "{total} owning binding(s) with no release, across {} function(s)",
+            functions.len()
+        )
+    } else {
+        format!("{total} binding(s) across {} function(s)", functions.len())
+    };
+    Envelope::pass(headline).with_data(json!({ "functions": functions }))
+}

@@ -754,6 +754,88 @@ fn test_why_not_names_the_loop_the_hoist_abandoned() {
     assert!(applied, "the call-free loop must hoist: {ok}");
 }
 
+/// A refusal set of any size is first read as a distribution: which premise is
+/// missing most often decides where the work goes. The per-site list is capped
+/// by the budget, so a distribution counted off *it* reports the cap's shape —
+/// which is why the histogram is folded over every hit and asserted here with
+/// the cap set to one.
+#[test]
+fn test_why_not_groups_every_refusal_by_blocker_past_the_display_cap() {
+    const SRC: &str = "fn pick(a : i32[], i : i64, j : i64) : i32 \
+                       ! IndexOutOfBoundsException {\n\
+                       \x20   return a[i] + a[j];\n\
+                       }\n\
+                       fn main() : i32 ! IndexOutOfBoundsException {\n\
+                       \x20   let a : i32[] = [1, 2, 3, 4];\n\
+                       \x20   return pick(a, 0, 1);\n\
+                       }\n";
+    let r = axle_mcp::call_tool(
+        "axle_why",
+        &json!({ "inline": SRC, "target": "not:bounds", "max": 1 }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+
+    let shown = r
+        .pointer("/data/declined")
+        .and_then(Value::as_array)
+        .map(Vec::len)
+        .unwrap_or(0);
+    let total = r
+        .pointer("/data/total")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    assert_eq!(
+        shown, 1,
+        "the cap must actually bite for this to prove anything"
+    );
+    assert!(
+        total > 1,
+        "the fixture must refuse more than it prints: {r}"
+    );
+
+    let rows = r
+        .pointer("/data/by_blocker")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    assert!(!rows.is_empty(), "a refusal set must be grouped: {r}");
+    let counted: u64 = rows
+        .iter()
+        .map(|row| row.pointer("/count").and_then(Value::as_u64).unwrap_or(0))
+        .sum();
+    assert_eq!(
+        counted, total,
+        "the histogram must cover every refusal, not the printed prefix: {r}"
+    );
+    for row in &rows {
+        assert!(
+            row.pointer("/blocker")
+                .and_then(Value::as_str)
+                .is_some_and(|b| !b.is_empty()),
+            "each row names its premise: {row}"
+        );
+        assert!(
+            row.pointer("/unblocked_by")
+                .and_then(Value::as_str)
+                .is_some_and(|u| !u.is_empty()),
+            "each row says what would supply it: {row}"
+        );
+    }
+
+    // A refusal is filed per pass per obligation, and several passes ask about
+    // the same access — so the site count is what a reader wanting "how many
+    // guarded accesses" needs, and it must not be read off the refusal count.
+    let sites = r
+        .pointer("/data/distinct_sites")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    assert!(sites >= 1, "the refusals stand on real nodes: {r}");
+    assert!(
+        sites <= total,
+        "sites cannot outnumber the refusals that name them: {r}"
+    );
+}
+
 /// The discriminating half: the same shape with a literal divisor is *applied*,
 /// so `not:` is reporting a real verdict rather than everything it sees.
 #[test]
@@ -1659,5 +1741,150 @@ fn test_matrix_counts_an_allocation_whatever_allocator_it_goes_through() {
     assert!(
         count(c, "allocations") >= 2,
         "both entries must be counted, not just the one spelled `malloc`: {c}"
+    );
+}
+
+// ─── axle_own — the life of a binding ────────────────────────────────
+
+/// A binding the compiler releases (a heap object whose scope ends here)
+/// beside one it does not (a `string` handed back to the caller), so one
+/// program exercises both answers.
+const OWN: &str = "\
+class Node {\n\
+    pub(file) v : i32;\n\
+    constructor(v : i32) { self.v = v; }\n\
+}\n\
+\n\
+fn label(n : i32) : i32 {\n\
+    let owned : Node = new Node(n);\n\
+    let alias : Node = owned;\n\
+    return alias.v;\n\
+}\n\
+\n\
+fn main() : void {\n\
+    Console::println(label(1).toString());\n\
+}\n";
+
+#[test]
+fn test_own_reports_a_binding_with_its_aliases() {
+    let r = axle_mcp::call_tool("axle_own", &json!({ "inline": OWN, "fn": "label" }));
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let locals = r
+        .pointer("/data/functions/0/locals")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    assert!(!locals.is_empty(), "expected bindings in `label`: {r}");
+    let owned = locals
+        .iter()
+        .find(|l| l.get("name").and_then(Value::as_str) == Some("owned"))
+        .unwrap_or_else(|| panic!("no binding `owned`: {r}"));
+    // `let alias = owned;` is the alias edge, reported from the source end.
+    let aliased_by = owned
+        .get("aliased_by")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        !aliased_by.is_empty(),
+        "`owned` is aliased by `alias`, which the view must show: {r}"
+    );
+    // The escape analysis places this `Node` in the frame (`StackAlloc`), so
+    // the binding's `Node*` type names no heap storage to release.
+    assert_eq!(
+        owned.get("owns_storage").and_then(Value::as_bool),
+        Some(false)
+    );
+}
+
+/// Every binding `label` declares is released by the compiler or owns no
+/// heap storage: `owned` is placed on the stack by the escape analysis (a
+/// `StackAlloc`, with no destructor to run), and `buf` is a static array in
+/// the frame. So the `unreleased` view of this program must be **empty** — a
+/// list that named either would be calling frame storage a leak, which is the
+/// wolf a leak list must not cry.
+const OWN_RELEASED: &str = "\
+class Node {\n\
+    pub(file) v : i32;\n\
+    constructor(v : i32) { self.v = v; }\n\
+}\n\
+\n\
+fn label(n : i32) : i32 {\n\
+    let owned : Node = new Node(n);\n\
+    let buf : i32[4] = [1, 2, 3, 4];\n\
+    return owned.v + buf[0];\n\
+}\n\
+\n\
+fn main() : void {\n\
+    Console::println(label(1).toString());\n\
+}\n";
+
+#[test]
+fn test_own_unreleased_filter_is_empty_when_every_release_is_stamped_or_emitted() {
+    let r = axle_mcp::call_tool(
+        "axle_own",
+        &json!({ "inline": OWN_RELEASED, "unreleased": true }),
+    );
+    assert_eq!(
+        verdict(&r),
+        "empty",
+        "every binding in `label` is released or owns no heap storage: {r}"
+    );
+}
+
+#[test]
+fn test_own_unknown_function_reports_empty_not_failure() {
+    let r = axle_mcp::call_tool("axle_own", &json!({ "inline": OWN, "fn": "nosuchfn" }));
+    assert_eq!(verdict(&r), "empty", "{r}");
+}
+
+#[test]
+fn test_own_on_a_rejected_program_fails_with_a_diagnostic() {
+    let r = axle_mcp::call_tool("axle_own", &json!({ "inline": BAD }));
+    assert_eq!(verdict(&r), "fail", "{r}");
+}
+
+/// Not every release is a statement. An FFI-owned `string` carries its
+/// release as `HirLocal::owns_ffi_string` and codegen emits the free from
+/// that field, so a view that read only the body reported every owned
+/// string as leaked — the first version of this tool did, and a leak list
+/// that cries wolf is one nobody reads twice.
+#[test]
+fn test_own_counts_the_stamped_string_free_as_a_release() {
+    const STRINGS: &str = "\
+fn main() : i32 {\n\
+    let lowered : string = \"HELLO\".toLowerCase();\n\
+    let joined : string = \"a\" + \"b\";\n\
+    return (lowered.byteAt(0) as i32) + (joined.byteAt(0) as i32);\n\
+}\n";
+
+    let all = axle_mcp::call_tool("axle_own", &json!({ "inline": STRINGS, "fn": "main" }));
+    assert_eq!(verdict(&all), "pass", "{all}");
+    let locals = all
+        .pointer("/data/functions/0/locals")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for name in ["lowered", "joined"] {
+        let l = locals
+            .iter()
+            .find(|l| l.get("name").and_then(Value::as_str) == Some(name))
+            .unwrap_or_else(|| panic!("no binding `{name}`: {all}"));
+        assert_eq!(
+            l.get("released").and_then(Value::as_bool),
+            Some(true),
+            "`{name}` is freed at scope exit off its stamp: {all}"
+        );
+    }
+
+    // And the leak list must therefore be silent about them.
+    let leaks = axle_mcp::call_tool(
+        "axle_own",
+        &json!({ "inline": STRINGS, "fn": "main", "unreleased": true }),
+    );
+    assert_eq!(
+        verdict(&leaks),
+        "empty",
+        "no owned string leaks in this program: {leaks}"
     );
 }
