@@ -14,17 +14,6 @@ under **Breaking**.
 
 ### Added
 
-- **A struct field default must be a constant (E0760).** A default is
-  evaluated at every literal that omits the field, in that literal's scope —
-  it stands in for what the author would otherwise have written there. So a
-  default that read a name read whatever that name meant at the site: a
-  module binding in one function and a local of the same name in another,
-  with the declaration saying neither and nothing reported. Accepted now:
-  literals, operators over them, a `::` path such as `Mode::On`, and a
-  literal of another struct built from those. A **class** field keeps the
-  freedom, because its default runs in the constructor — one place, one
-  scope — so `px : i32[] = malloc<i32>(8)` is still legal there.
-
 - **A stdlib `struct` can be named and written from user code.** A `struct`
   declared in the standard library now crosses into a user program the way a
   stdlib `enum` and class already did: it can be named in a signature,
@@ -363,6 +352,30 @@ under **Breaking**.
   ordinary static functions handing work to a thread, and the stdlib
   metadata carries no coroutine frame across the library boundary — so
   the joinable form is the one that exists.
+
+- **A struct field default must be a constant (E0760).** A default is
+  evaluated at every literal that omits the field, in that literal's scope —
+  it stands in for what you would otherwise have written there. So a default
+  that read a name read whatever that name meant at the *site*: a module
+  binding in one function and a local of the same name in another, with the
+  declaration saying neither and nothing reported. Those declarations no
+  longer compile.
+
+  Accepted: literals, operators over them, a `::` path such as `Mode::On`,
+  and a literal of another struct built from those. A default that reads a
+  binding, calls, allocates, or is an array literal is E0760 at the
+  declaration. Migration is to write the value at the literal instead — the
+  site is where it was being evaluated all along — or to hoist it to a `::`
+  path, which no local can shadow:
+
+  ```axle
+  struct S { a : i32 = g; }          // E0760
+  struct S { a : i32 = Cfg::A; }     // a namespace, so one meaning everywhere
+  ```
+
+  A **class** field keeps the freedom, because its default is prepended to
+  every constructor body — one place, one scope — so
+  `px : i32[] = malloc<i32>(8)` is still legal there.
 
 - **A distribution now ships three static archives, not two.**
   `libaxle_tls.a` / `axle_tls.lib` joins the stdlib and runtime archives.

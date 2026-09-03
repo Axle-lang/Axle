@@ -564,8 +564,21 @@ fn main() : i32 {
 
 The value comes from the first source that supplies it — the literal, then
 `..base`, then the default. The base is evaluated once, however many fields
-come out of it. Class fields take no default: a class is built by its
-constructor, so assign it there.
+come out of it.
+
+A struct's default must be a **constant**: a literal, operators over
+literals, a `::` path such as `Mode::On`, or a literal of another struct
+built from those. Anything else is **E0760**, reported at the declaration.
+The reason is where the default is lowered — at *each literal's site*, in
+that scope, because it stands in for what you would otherwise have typed
+there. A default reading a name would therefore read whatever that name
+means at the site, and one that calls would run once per construction,
+resolving the callee in the site's scope.
+
+A **class** field may carry a default too, and it is not restricted: a class
+is built by its constructor, so its default is prepended to every constructor
+body — one place, one scope. `px : i32[] = malloc<i32>(8)` is legal on a
+class and E0760 on a struct.
 
 And the constructor must *actually* assign the fields that need it. A field
 whose type is a reference — `Shared<T>`, `Weak<T>`, an owned object, an array,
