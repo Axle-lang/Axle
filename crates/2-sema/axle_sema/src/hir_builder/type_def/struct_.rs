@@ -6,7 +6,7 @@ use axle_ast::declaration::StructDecl;
 use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirField, HirTypeDef, MethodId, TypeId};
 
-use super::{diagnose_duplicate_fields, lower_field, record_field_layout_with_vis};
+use super::{diagnose_duplicate_fields, field_default, lower_field, record_field_layout_with_vis};
 use crate::hir_builder::visibility::{resolve_rung, MemberForm};
 use std::collections::HashMap;
 
@@ -19,6 +19,12 @@ pub(in crate::hir_builder) fn struct_def(
     // Two fields with the same name leave a phantom slot and shift later
     // offsets — diagnose before lowering (own scope only).
     diagnose_duplicate_fields(ctx, decl.fields.iter().map(|f| (f.name.as_str(), f.span)));
+    // A struct default is lowered at each literal's site, so one that reads a
+    // name means whatever that name means *there*. Refused at the declaration,
+    // where the author can still see what they wrote.
+    for field in &decl.fields {
+        field_default::diagnose_non_constant_default(ctx, &decl.name, field);
+    }
     let fields: Vec<HirField> = decl
         .fields
         .iter()

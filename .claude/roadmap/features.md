@@ -830,3 +830,69 @@ méthode d'instance de l'instanciation.
 
 **Le garde** : `tests/samples/compile_fail/generics/static_call_on_generic_template.axle`
 tient le refus ; il devient un `compile_pass` le jour où la forme s'écrit.
+
+---
+
+## §63 — Le littéral vide `S { }` est refusé par le parseur 🟡
+
+Une struct dont **tous** les champs ont une valeur par défaut ne peut pas
+s'écrire sans en nommer un :
+
+```axle
+struct Opts { timeoutMillis : i32 = 0; contentType : string = ""; }
+
+let a = Opts { timeoutMillis: 0 };   // passe
+let b = Opts { };                    // « unexpected token » — parse error
+```
+
+Ce n'est pas la règle des champs manquants (E0743 accepte l'omission dès que le
+champ a un défaut, et le corpus le tient avec
+`tests/samples/compile_pass/structs/field_defaults_and_spread.axle`). C'est le
+parseur : `is_field_shorthand_lookahead`
+(`crates/1-frontend/axle_parser/src/expressions/struct_literal.rs`) répond
+`fields > 0`, parce qu'un identifiant suivi de `{ }` est ambigu avec `if x { }`,
+`while x { }` et `match x { }` — trois formes où le `{` ouvre un bloc et non un
+littéral.
+
+Ce que ça coûte aujourd'hui : le sac d'options d'un appel doit nommer au moins
+un champ même quand l'appelant ne veut rien changer, ce qui est exactement le
+cas où il n'a rien à dire. Le contournement est d'appeler la surcharge sans
+record, qui existe pour tous les verbes HTTP — donc la gêne est bornée, et
+c'est pour ça que ce n'est pas 🔴.
+
+Ce qu'il faudrait : trancher l'ambiguïté ailleurs qu'au nombre de champs. Les
+positions où un littéral de struct est licite et un bloc ne l'est pas
+(argument d'appel, membre droit d'un `=`, `return`) sont connues du parseur au
+moment où il lit le `{` ; c'est cette information, et non le lookahead sur le
+contenu des accolades, qui doit décider. Un garde arrivera avec le correctif :
+un `compile_pass` pour `Opts { }` et un `compile_fail` — ou plutôt un
+`compile_pass` — qui vérifie que `if x { }` continue de lire un bloc.
+
+---
+
+## §64 — Un littéral de tableau en défaut de champ de struct 🟡
+
+```axle
+struct S { a : i32[] = [1, 2, 3]; need : i32; }
+```
+
+est refusé par **E0760**, et pas pour la raison que la règle porte : un
+littéral de tableau *est* déterminé par son écriture. Il est refusé parce que
+sa descente au site du littéral ne typait pas contre la case du champ —
+codegen répondait `store_at: the value is not what the address holds (the
+address holds "ptr", the value is "[3 x i32]")`, une erreur interne là où
+l'auteur attendait une valeur.
+
+Le refus en sema transforme le crash en un message qui nomme le champ. Ce qui
+reste à faire : que le littéral matérialise le tableau et stocke son pointeur,
+comme le fait un `let a : i32[] = [1,2,3];` ordinaire — c'est le même
+abaissement, il faut le brancher sur le chemin des défauts.
+
+Deux questions à trancher en même temps, parce qu'elles décident la forme :
+qui **possède** le tableau que chaque construction crée (un défaut est évalué
+une fois par littéral, donc chaque valeur a le sien), et si `ArrayRepeat`
+(`[0; 16]`) suit la même route.
+
+**Le garde** :
+`tests/samples/compile_fail/structs/field_default_is_an_array_literal.axle`
+tient le refus ; il devient un `compile_pass` le jour où la forme s'écrit.

@@ -16,6 +16,7 @@ mod class;
 mod class_inherit;
 mod class_methods;
 mod enum_;
+mod field_default;
 pub(in crate::hir_builder) mod layout;
 mod layout_decl;
 mod struct_;

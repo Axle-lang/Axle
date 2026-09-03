@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0760
+// An array literal as a struct default is refused.
+//
+// Unlike a name or a call, this one *is* settled by its spelling — and it is
+// still refused, for the second reason the rule protects: the default is
+// materialised at each literal's site, and an aggregate materialised there
+// does not store into the field's slot. Lowering it produced an IR-assembly
+// refusal from codegen (`store_at: the value is not what the address holds`),
+// which is a crash where the author expected a value.
+//
+// Refusing it in sema turns that into a message naming the field. Lifting the
+// restriction is ledger §64, and this sample becomes a `compile_pass` the day
+// it is lifted.
+
+struct S {
+    a    : i32[] = [1, 2, 3];
+    need : i32;
+}
+
+fn main() : i32 {
+    let s = S { need: 1 };
+    return s.a.length;
+}

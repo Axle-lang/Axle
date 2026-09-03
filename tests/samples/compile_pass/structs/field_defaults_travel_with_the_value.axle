@@ -1,0 +1,111 @@
+// EXPECTED_EXIT: 0
+// A defaulted struct is an ordinary value, and this checks it behaves like
+// one everywhere a value goes.
+//
+// The default is applied at the **literal**, once, and what comes out is a
+// plain struct — so passing it, returning it, storing it in an array, nesting
+// it in another struct, and calling a method on it are all the same questions
+// they would be for a struct whose literal named every field. What could go
+// wrong is that the default is applied somewhere else, or twice, or not at
+// all across a boundary: each half below is one of those.
+//
+// A struct is a value type, and the two mutation forms differ: a callee that
+// mutates a `mut` **parameter** mutates a copy, while a `mut self` method
+// writes through to the caller's storage. Both are checked here, because a
+// defaulted field is the easiest place for a stale copy to look correct.
+//
+// exit codes:
+//   1 — a default did not survive being passed to a function
+//   2 — a default did not survive being returned from one
+//   3 — mutating a `mut` parameter reached the caller's value
+//   4 — a default did not survive being stored in an array
+//   5 — a default did not survive being nested in another struct
+//   6 — a method on the struct read the wrong value
+//   7 — `..base` did not fill from the base
+//   8 — a default was applied on top of a spread that supplied the field
+
+struct Opts {
+    retries : i32    = 3;
+    tag     : string = "std";
+    id      : i32;
+
+    /** The retries, read through a method so the receiver's copy is used. */
+    fn budget(self) : i32 {
+        return self.retries * 2;
+    }
+
+    /** Mutates the receiver **in place**: a struct method's receiver is the
+     *  caller's storage, passed by pointer, which is not what an ordinary
+     *  `mut` parameter is. */
+    fn bump(mut self) : i32 {
+        self.retries = self.retries + 100;
+        return self.retries;
+    }
+}
+
+struct Job {
+    opts : Opts = Opts { id: 0 };
+    name : string;
+}
+
+/** Reads a defaulted field out of a parameter. */
+fn readRetries(o : Opts) : i32 {
+    return o.retries;
+}
+
+/** Mutates its parameter, which is a copy of the caller's value. */
+fn clobber(mut o : Opts) : i32 {
+    o.retries = 999;
+    return o.retries;
+}
+
+/** Builds one, so the literal is inside the callee rather than at the site. */
+fn make(id : i32) : Opts {
+    return Opts { id: id };
+}
+
+fn main() : i32 {
+    let o = Opts { id: 1 };
+
+    // Across a call boundary, in both directions.
+    if (readRetries(o) != 3) { return 1; }
+    if (make(2).retries != 3) { return 2; }
+    if (!make(2).tag.equals("std")) { return 2; }
+
+    // The callee mutated a copy.
+    if (clobber(o) != 999) { return 3; }
+    if (o.retries != 3) { return 3; }
+
+    // In an array, each element carrying its own defaults.
+    let many : Opts[] = [Opts { id: 10 }, Opts { id: 11, retries: 5 }];
+    if (many[0].retries != 3) { return 4; }
+    if (many[1].retries != 5) { return 4; }
+    if (!many[0].tag.equals("std")) { return 4; }
+
+    // Nested one level down, where the outer literal names neither field of
+    // the inner one.
+    let j = Job { name: "build" };
+    if (j.opts.retries != 3) { return 5; }
+    if (j.opts.id != 0) { return 5; }
+    if (!j.opts.tag.equals("std")) { return 5; }
+
+    // Through a method. The receiver is the caller's storage rather than a
+    // copy — the asymmetry with `clobber` above is the language's, not this
+    // sample's: a `mut` parameter is a copy and a `mut self` is not. So the
+    // default that `o` was built with is what `budget` reads, and `bump`
+    // leaves the caller's value changed.
+    if (o.budget() != 6) { return 6; }
+    if (o.bump() != 103) { return 6; }
+    if (o.retries != 103) { return 6; }
+
+    // `..base` fills what the literal did not, and the declaration's default
+    // does not then overwrite it: the base's value is what a field the
+    // literal omitted holds.
+    let base = Opts { id: 7, retries: 42, tag: "base" };
+    let derived = Opts { id: 8, ..base };
+    if (derived.retries != 42) { return 7; }
+    if (!derived.tag.equals("base")) { return 8; }
+    if (derived.id != 8) { return 7; }
+
+    return 0;
+}

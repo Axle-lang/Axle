@@ -14,6 +14,24 @@ under **Breaking**.
 
 ### Added
 
+- **A struct field default must be a constant (E0760).** A default is
+  evaluated at every literal that omits the field, in that literal's scope —
+  it stands in for what the author would otherwise have written there. So a
+  default that read a name read whatever that name meant at the site: a
+  module binding in one function and a local of the same name in another,
+  with the declaration saying neither and nothing reported. Accepted now:
+  literals, operators over them, a `::` path such as `Mode::On`, and a
+  literal of another struct built from those. A **class** field keeps the
+  freedom, because its default runs in the constructor — one place, one
+  scope — so `px : i32[] = malloc<i32>(8)` is still legal there.
+
+- **A stdlib `struct` can be named and written from user code.** A `struct`
+  declared in the standard library now crosses into a user program the way a
+  stdlib `enum` and class already did: it can be named in a signature,
+  imported with `use`, and written as a literal — including its field
+  defaults, so a literal names only the fields it means to set and the rest
+  take the values the declaration gives them.
+
 - **HTTP is written in Axle, and `https://` works.** `std::net`'s client no
   longer wraps a Rust HTTP library: `HttpClient` and `HttpResponse` are Axle
   source over the byte stream `Socket` exposes, and

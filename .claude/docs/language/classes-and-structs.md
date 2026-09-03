@@ -135,6 +135,23 @@ p.shift(10);                            // `mut self` — the write is visible o
   computed expression, re-read in place when it is already a binding, which is
   also what keeps the author's binding from being moved out of.
 
+  A struct default must be a **constant** — a literal, operators over
+  literals, a `::` path such as `Mode::On`, or a literal of another struct
+  built from those. Anything else is **E0760**, reported at the declaration.
+  The reason is where the default is lowered: at *each literal's site*, in
+  that scope, because it stands in for what the author would otherwise have
+  typed there. So a default reading a name reads whatever that name means at
+  the site — a module binding `g` in one function and a local `g` in another,
+  with the declaration saying neither — and a default that calls runs once per
+  construction, resolving the callee in the site's scope. An array literal is
+  refused under the same rule for a second reason: materialised at a site, it
+  does not store into the field's slot (ledger §64).
+
+  A **class** field is not restricted, and that asymmetry is the mechanism
+  rather than an inconsistency: a class is built by its constructor, so its
+  default is lowered *there* — one place, one scope, the class's own. `px :
+  i32[] = malloc<i32>(8)` is legal on a class and E0760 on a struct.
+
   A **class** field may declare one too, and it runs at the class's own
   construction site: the initialiser is prepended to every constructor body, in
   declaration order, after a leading `super(…)`. The constructor may then

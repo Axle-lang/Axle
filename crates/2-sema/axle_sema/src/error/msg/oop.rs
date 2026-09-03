@@ -198,6 +198,22 @@ impl SemanticError {
     );
 
     def_error!(
+        struct_field_default_not_constant(name: &str, field: &str) = E0760,
+        "the default for `{name}.{field}` is not a constant — a struct \
+         default is evaluated at every literal that omits the field, in \
+         that literal's scope, so one that reads a name or calls a \
+         function means whatever it means *there* rather than what the \
+         declaration says",
+        hint = "Write a value the expression alone settles: a literal, \
+                operators over literals, a `::` path such as \
+                `Mode::On`, or a literal of another struct built from \
+                those. If the value has to be computed, compute it in the \
+                literal instead — `{name} {{ {field}: … }}`. A class field \
+                keeps the freedom, because its default runs in the \
+                constructor rather than at each site."
+    );
+
+    def_error!(
         struct_literal_duplicate_field(name: &str, field: &str) = E0744,
         "`{name} {{ ... }}` sets `{field}` twice — both writes reach the same \
          slot, so one value is discarded and which one survives is decided by \

@@ -127,6 +127,15 @@ pub enum ErrorCode {
     /// span. Raised by
     /// `hir_builder::expr::dispatch::calls::static_call`.
     E0759,
+    /// A `struct` field's `= <expr>` default reads something the expression
+    /// alone does not settle — a name, a call, an aggregate the site would
+    /// have to build. A struct default is lowered at **each literal's site**,
+    /// so a default naming `g` takes whatever `g` means there: a local of
+    /// that name in one function and a module binding in another, with the
+    /// declaration saying neither. A class field is unaffected — its default
+    /// is lowered in the constructor, which is one place. Raised by
+    /// `hir_builder::type_def::field_default`.
+    E0760,
     // E0295 (unprovable index) is unused: sema's `range_check` accepts
     // silently when the bound can't be proven. The slot is reserved
     // for a future opt-in strict-mode bounds check.
@@ -549,7 +558,7 @@ error_code_wire!(
     E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728, E0729, E0730, E0731, E0732,
     E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741, E0742, E0743, E0744, E0745,
     E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753, E0754, E0755, E0756, E0757, E0758,
-    E0759,
+    E0759, E0760,
 );
 
 impl fmt::Display for ErrorCode {
