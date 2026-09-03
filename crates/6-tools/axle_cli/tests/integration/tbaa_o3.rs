@@ -46,6 +46,7 @@ const FIELD_SAMPLES: &[&str] = &[
     // `LineRead` to the next across loop iterations: a lost dependence
     // there is content, not a crash, which is what the body assertion
     // reads.
+    "net/http_loopback_chunked.axle",
 ];
 
 /// Compile `sample` at `-O3` and return its exit code, or a descriptive

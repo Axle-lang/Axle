@@ -20,6 +20,7 @@ use axle_hir::{HirFunction, HirType};
 /// the same position `HirProgram.functions` uses.
 pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
+    index: usize,
     f: &'hir HirFunction,
 ) -> Result<(), CodegenError> {
     let effective_return = effective_return_type(f);
@@ -51,13 +52,19 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     // symbol the linker cannot see is not one. `main` is the same case by a
     // different name, and an `extern "C"` declaration has no definition here at
     // all.
-    let linkage =
-        if cg.opts.internal_linkage_default && !f.is_native && !f.c_export && !f.is_program_entry()
-        {
-            Some(inkwell::module::Linkage::Internal)
-        } else {
-            None
-        };
+    // A replicated body is defined in every codegen unit, so `internal` is what
+    // keeps K copies from being K definitions of one symbol.
+    let replicated = cg.opts.unit.bodies.role(index) == crate::units::BodyRole::Replicated;
+    let linkage = if replicated
+        || (cg.opts.internal_linkage_default
+            && !f.is_native
+            && !f.c_export
+            && !f.is_program_entry())
+    {
+        Some(inkwell::module::Linkage::Internal)
+    } else {
+        None
+    };
     // `@link_name("X")` overrides the LLVM symbol name with `X` — the
     // function is resolved by the system linker against an external
     // (libc / libm) export instead of through the standard

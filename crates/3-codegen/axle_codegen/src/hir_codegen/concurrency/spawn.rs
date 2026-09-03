@@ -12,11 +12,12 @@ use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
 use crate::hir_codegen::concurrency::spawn_args_layout::SpawnArgsLayout;
 use crate::hir_codegen::concurrency::thunk;
+use crate::hir_codegen::exceptions::emit_post_call_unwind_check;
 use crate::hir_codegen::read;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::symbol;
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirType};
 use inkwell::types::StructType;
 use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
 use inkwell::AddressSpace;
@@ -67,6 +68,7 @@ pub(super) struct SpawnArgsPlan<'a, 'ctx> {
 pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inner: &HirExpr,
+    node_id: HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let (kind, fut_ty, args_plan) = resolve_target(cg, inner)?;
 
@@ -112,7 +114,16 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
         &[thunk_ptr.into(), args_ptr.into()],
         labels::LL_SPAWN_CALL,
     )?;
-    cg.call_basic_value(site, "axle_thread_spawn must return an i64")
+    let handle = cg.call_basic_value(site, "axle_thread_spawn must return an i64")?;
+    // `axle_thread_spawn` raises `IllegalStateException` when the platform
+    // refuses the thread, and a raise only arms the slot: without a poll
+    // here it would fire at whatever call carries the next one — outside the
+    // `try` that lexically holds the spawn, or at a `join()` that then
+    // re-raises over it with "unknown handle". The spawn node carries no
+    // cleanup stamp of its own, so the edge is bare.
+    let cleanups = read::program::unwind_cleanups(cg, node_id);
+    emit_post_call_unwind_check(cg, cleanups)?;
+    Ok(handle)
 }
 
 /// Validate `inner` as a spawnable call and collect the target,

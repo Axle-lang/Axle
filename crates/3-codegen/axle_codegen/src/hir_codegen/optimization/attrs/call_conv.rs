@@ -26,25 +26,40 @@
 //! `expr/calls.rs`, so its decl↔call convention stays symmetric.
 
 use crate::hir_codegen::{read, ProgramCodegen};
+use crate::units::BodyRole;
 use axle_codegen_kernel::{set_call_conv, set_call_site_conv};
 use axle_common::abi::LLVM_CALLCONV_FAST;
 use axle_hir::{FunctionId, HirFunction, HirFunctionKind};
 use inkwell::values::{CallSiteValue, FunctionValue};
 
 /// `true` when `f` may carry the LLVM `fastcc` convention: an
-/// `Internal`-linkage (the `internal_linkage_default` build knob is on,
-/// and `f` is neither native nor `main`), non-address-taken free
-/// function. Both the declaration and every direct call site gate on
-/// this identical predicate so the convention stays symmetric.
+/// `Internal`-linkage, non-address-taken free function that is neither
+/// native nor `main`. Internal for either of the two reasons a body is: the
+/// `internal_linkage_default` build knob (a whole-program module), or a
+/// replicated role in a split build, where the body is a definition in every
+/// unit. An owned body of a split build stays `ccc` — it is called across
+/// object files through a declaration. Both the declaration and every direct
+/// call site gate on this identical predicate so the convention stays
+/// symmetric.
 pub(in crate::hir_codegen) fn is_fastcc_eligible(
     cg: &ProgramCodegen<'_, '_>,
     f: &HirFunction,
 ) -> bool {
-    cg.opts.internal_linkage_default
+    has_internal_linkage(cg, f)
         && !f.is_native
         && !f.is_program_entry()
         && matches!(f.kind, HirFunctionKind::Free)
         && !read::function::address_taken(cg, f.id)
+}
+
+/// The two ways a body ends up `internal` in the module being emitted: the
+/// whole-program build knob, and a replicated role in a split build, where
+/// the body is a definition in every unit. An owned body of a split build is
+/// reached from another object file through a declaration and stays external,
+/// which is why the unit's plan is asked rather than the knob alone.
+fn has_internal_linkage(cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> bool {
+    cg.opts.internal_linkage_default
+        || cg.opts.unit.bodies.role(f.id.index()) == BodyRole::Replicated
 }
 
 /// Stamp `fastcc` on an eligible function *definition*. No-op otherwise

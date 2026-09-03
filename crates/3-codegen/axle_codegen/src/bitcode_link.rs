@@ -33,6 +33,7 @@
 //! intermediate. Each blob is verified by `compile_hir_to_bitcode`
 //! before it is folded, so the linked output starts from valid IR.
 
+use crate::units::UnitPlan;
 use inkwell::context::Context;
 
 use crate::compiler::{module_link_error, Compiler};
@@ -55,7 +56,7 @@ impl Compiler {
         stdlib_bitcode: &[u8],
     ) -> Result<Vec<u8>, Vec<CodegenError>> {
         let context = Context::create();
-        let user_module = self.compile_module(user_hir, &context)?;
+        let user_module = self.compile_module(user_hir, &context, &UnitPlan::whole_program())?;
 
         axle_codegen_kernel::link_bitcode_module(
             &user_module,

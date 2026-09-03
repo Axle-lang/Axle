@@ -15,6 +15,7 @@
 //! `super::linker`.
 
 mod emit;
+mod parallel;
 mod pipeline;
 
 pub(crate) use pipeline::module_link_error;
@@ -104,6 +105,14 @@ pub struct Compiler {
     /// that has never heard of the flag — the redirect is the whole mechanism,
     /// so there is nothing to pay for when it does not run.
     alloc_stats: bool,
+    /// How many object files the binary path emits, when the caller pinned a
+    /// number. `None` — the default — lets [`Compiler::unit_plans`] size the
+    /// split from the program's own weight and the machine's parallelism, and
+    /// a small program stays at one unit either way.
+    ///
+    /// `Some(1)` is not merely "one unit": it is the pre-split path, the same
+    /// single module and the same code every non-binary emit takes.
+    codegen_units: Option<usize>,
 }
 
 impl Compiler {
@@ -129,6 +138,7 @@ impl Compiler {
             target_cpu: None,
             target_features: None,
             alloc_stats: false,
+            codegen_units: None,
         }
     }
 
@@ -145,6 +155,17 @@ impl Compiler {
     /// Whether the allocator redirect runs on the linked module.
     pub(crate) fn alloc_stats(&self) -> bool {
         self.alloc_stats
+    }
+
+    /// Pin the number of codegen units the binary path emits.
+    ///
+    /// `Some(1)` forces the single-module build; `None` restores the size- and
+    /// parallelism-derived default. Only the binary path splits — every other
+    /// emit (`llvm`, `asm`, `object`, `bitcode`) is one module by definition,
+    /// because its artefact is one file.
+    pub fn with_codegen_units(mut self, units: Option<usize>) -> Self {
+        self.codegen_units = units;
+        self
     }
 
     /// Add an external library to link (e.g. `SDL2`), decorated per

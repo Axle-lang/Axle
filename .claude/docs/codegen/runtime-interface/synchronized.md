@@ -24,9 +24,9 @@ store i32 %c.inc, ptr %counter
 call void @axle_mutex_unlock(ptr %m_ptr)
 ```
 
-`axle_mutex_lock` / `_unlock` come from `axle_runtime::mutex` (parking_lot wrappers).
+`axle_mutex_lock` / `_unlock` come from `axle_runtime::mutex`, which layers re-entrance over the runtime's own `sync::RawMutex`.
 
-The runtime mutex is **re-entrant**: a thread that already owns the lock can re-acquire it without deadlocking against itself. Ownership is tracked through a per-key counter (`PerKey::owner_tid` + `reentries`) — `lock` bumps the counter, `unlock` decrements it, and the underlying `parking_lot::RawMutex` is only released when the counter drops back to zero. The Rust-side test `reentrant_from_same_thread_does_not_deadlock` pins this contract.
+The runtime mutex is **re-entrant**: a thread that already owns the lock can re-acquire it without deadlocking against itself. Ownership is tracked through a per-key counter (`PerKey::owner_tid` + `reentries`) — `lock` bumps the counter, `unlock` decrements it, and the underlying `sync::RawMutex` is only released when the counter drops back to zero. The Rust-side test `reentrant_from_same_thread_does_not_deadlock` pins this contract.
 
 A third FFI symbol — `axle_mutex_destroy(lock_ptr)` — is a defensive, idempotent removal of a registry entry (unknown/evicted keys are silent no-ops). Codegen carries the lowerer (`HirStmtKind::MutexDestroy` → `lower_mutex_destroy`), but no sema drop-insertion synthesises it, so it is never emitted at scope-exit.
 

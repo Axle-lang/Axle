@@ -11,20 +11,33 @@ unzipping a release archive anywhere on disk works.
 Relocatable layouts around the running executable first, then env
 overrides:
 
+The three archives are resolved **as a set**: the first directory below that
+holds all of them answers for all of them. Resolved one at a time, a tree
+predating the TLS archive — any dev or install tree built before it — has two
+of three beside the executable and takes the third from `AXLE_LIB_DIR`,
+linking a stdlib and a runtime from one build against a TLS from another, with
+nothing downstream able to tell. The per-archive search below is the fallback
+when no directory holds the set, and it is what produces the diagnostic; a
+full-path override (`AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS`) is a
+deliberate mix and stands the set rule down.
+
 1. `<exe_dir>/<lib_name>` — standard `rustc` / `clang` layout
 2. `<exe_dir>/lib/<lib_name>` — `bin/` + `lib/` split
 3. `<exe_dir>/../<lib_name>` — `cargo test` layout (test bin in
    `target/{profile}/deps/`, staticlib in `target/{profile}/`)
 4. `<exe_dir>/../lib/axle/<lib_name>` — Debian FHS / prefix install
    (binary at `<prefix>/bin/axle`, libs under `<prefix>/lib/axle/`)
-5. `AXLE_STDLIB` / `AXLE_RUNTIME` env — explicit full-path override
+5. `AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS` env — explicit full-path
+   override, one per archive
 6. `AXLE_LIB_DIR` env — directory override
 7. Typed `CodegenError::RuntimeLibNotFound { lib_name, searched }` —
    the error lists every path tried
 
 Env var names and the stems come from `axle_common::abi::libraries`
-(`STDLIB_STEM` / `RUNTIME_STEM` / `STDLIB_PATH_ENV` /
-`RUNTIME_PATH_ENV` / `LIB_DIR_ENV`).
+(`STDLIB_STEM` / `RUNTIME_STEM` / `TLS_STEM` / `STDLIB_PATH_ENV` /
+`RUNTIME_PATH_ENV` / `TLS_PATH_ENV` / `LIB_DIR_ENV`). The same lookup is
+exported as `runtime_lib_paths(target)` so the driver's build cache can fold
+the archives it will link against into its key.
 
 `verify_runtime_libs_available(target)` runs the same lookup as a
 pre-flight from `compile_hir_to_binary`, so a missing staticlib

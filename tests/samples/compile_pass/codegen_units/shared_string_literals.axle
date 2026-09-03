@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 0
+// Global duplication across codegen units. Every unit that references a string
+// literal emits its own `private constant unnamed_addr` copy, so the same text
+// exists at several addresses in a split binary. That is only sound because
+// Axle compares strings by content — `==` routes to the stdlib
+// `__stringEquals` — and never by address.
+//
+// The literal below is used from four functions that a fine split puts in
+// different units, and every comparison crosses that boundary: an equality that
+// silently became a pointer compare would answer `false` here and exit 101.
+
+const TAG : string = "axle-codegen-unit-marker";
+
+fn tag_from_one() : string {
+    return "axle-codegen-unit-marker";
+}
+
+fn tag_from_two() : string {
+    let s : string = "axle-codegen-unit-marker";
+    return s;
+}
+
+fn tag_from_three() : string {
+    let parts : string[] = ["axle", "-codegen", "-unit", "-marker"];
+    let joined : string = "";
+    for (p of parts) {
+        joined = joined + p;
+    }
+    return joined;
+}
+
+fn matches(a : string, b : string) : bool {
+    return a == b;
+}
+
+fn main() : i32 {
+    let one : string = tag_from_one();
+    let two : string = tag_from_two();
+    let built : string = tag_from_three();
+
+    if (!matches(one, two)) { exit(101); }
+    if (!matches(one, TAG)) { exit(102); }
+    if (!matches(two, TAG)) { exit(103); }
+    // A runtime-built string is equal by content and cannot be equal by
+    // address — the case a pointer compare gets wrong in the other direction.
+    if (!matches(built, TAG)) { exit(104); }
+    if (matches(one, "axle-codegen-unit-marker!")) { exit(105); }
+
+    println(one);
+    println(built);
+    return 0;
+}

@@ -1,14 +1,16 @@
 # Linker — `lld-link` / `ld.lld` subprocess
 
 `crates/3-codegen/axle_codegen/src/binary/linker.rs` — invokes the linker as a
-subprocess to turn the object file into an executable. The linker is
+subprocess to turn the object files into an executable. The linker is
 selected by **target** (not host), so cross-compiling to Windows uses
 `lld-link.exe` even from a Linux runner.
 
 ## Inputs
 
-Both platform paths share `LinkInputs { obj_file, output, axle_stdlib,
-axle_runtime }` — the staticlib paths come from
+Both platform paths share `LinkInputs { objects, output, axle_stdlib,
+axle_runtime, axle_tls }`. `objects` is a slice: one user object normally, and
+one per codegen unit when the program was split
+([`codegen-units.md`](codegen-units.md)). The staticlib paths come from
 [`lib-lookup.md`](lib-lookup.md). User libraries arrive as `LinkConfig
 { libs, paths }`, populated from `Compiler::with_link_lib` /
 `with_lib_path` (which the CLI fills from `--link-lib` / `--lib-path`
@@ -18,7 +20,8 @@ and the project manifest's `[link]` table); empty by default.
 
 Command anatomy, in order:
 
-1. `<obj> <libaxle_stdlib.lib> <libaxle_runtime.lib>`
+1. `<obj…> <libaxle_stdlib.lib> <libaxle_runtime.lib>` — every user object, in
+   unit order, ahead of the archives
 2. `/out:<exe>` `/ENTRY:main` `/SUBSYSTEM:console` `/OPT:REF,ICF`
    (drop dead sections + fold identical COFF sections — the lld-link
    analogue of Unix `--gc-sections` + `--icf`)

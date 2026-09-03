@@ -88,7 +88,7 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels::{self, LL_HASH_SEED_HI, LL_HASH_SEED_LO};
-use axle_codegen_kernel::{expect_int, expect_ptr, get_or_create_internal_global};
+use axle_codegen_kernel::{expect_int, expect_ptr, get_or_create_global};
 use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
 use axle_common::hashing::{
     SPLITMIX64_MUL1, SPLITMIX64_MUL2, SPLITMIX64_SHIFT1, SPLITMIX64_SHIFT2, SPLITMIX64_SHIFT3,
@@ -152,23 +152,50 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
 /// Get-or-create one `@axle_hash_seed_* : i64` global, zero-initialised
 /// at module load. The actual process-random value is written by
 /// [`emit_hash_seed_init`] from `main`'s prologue.
+///
+/// **One key per binary, not per module.** `main` writes the key once and every
+/// `hash_key` reads it; two modules each holding an `internal` copy would leave
+/// one of them hashing against zero — the HashDoS guard gone, and worse, a key
+/// inserted in one module unfindable from the other. The linkage therefore
+/// follows the unit's [`GlobalScope`](axle_codegen_kernel::GlobalScope): a
+/// single-module binary keeps `internal`, a split one gets one definition and N
+/// declarations.
 fn hash_seed_global<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     name: &str,
 ) -> Result<GlobalValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
+    let scope = cg.opts.unit.shared_state;
     // The kernel refuses to hand back a same-named global of a divergent type
     // (a drift guard mirroring `get_or_declare_fn`); the `?` surfaces that as
     // a typed `CodegenError` via `From<IrError>` rather than a mistyped load.
-    let g = get_or_create_internal_global(&cg.mcg.module, name, i64_ty.into())?;
+    let g = get_or_create_global(&cg.mcg.module, name, i64_ty.into(), scope)?;
     // The kernel leaves a freshly-created global without an initializer (an
     // external declaration); install the zero initializer on that first
     // creation so the seed lands in `.bss` and is set from `main`'s prologue.
-    // A pre-existing global already carries it — leave it untouched.
-    if g.get_initializer().is_none() {
+    // A pre-existing global already carries it — leave it untouched, and an
+    // importing unit must stay a declaration.
+    if scope.defines_storage() && g.get_initializer().is_none() {
         g.set_initializer(&i64_ty.const_zero());
     }
     Ok(g)
+}
+
+/// Materialise both seed words in the unit that owns the binary's shared state,
+/// whether or not this unit hashes anything.
+///
+/// Same reason as the arena's [`define_shared_state`]: the owner is fixed
+/// before the partition is known, and an importing unit's declaration has to
+/// resolve against a definition that exists.
+///
+/// [`define_shared_state`]: crate::hir_codegen::alloc::arena_inline::define_shared_state
+pub(in crate::hir_codegen) fn define_shared_seed(
+    cg: &ProgramCodegen<'_, '_>,
+) -> Result<(), CodegenError> {
+    for name in [LL_HASH_SEED_LO, LL_HASH_SEED_HI] {
+        hash_seed_global(cg, name)?;
+    }
+    Ok(())
 }
 
 /// Load the 128-bit hash key `(k0, k1)` from the seed globals.

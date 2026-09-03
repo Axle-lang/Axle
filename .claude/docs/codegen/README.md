@@ -25,6 +25,7 @@ Compiler::new(module_name: impl Into<String>) -> Self
     .with_reloc_mode(reloc: RelocMode)      -> Self   // pin the reloc model, wins over with_final_exe
     .with_final_exe(on: bool)               -> Self   // final linked ELF/Linux exe → RelocMode::Static (`-no-pie`)
     .with_target_cpu_attrs(cpu, features)  -> Self   // explicit `--target-cpu`/`--target-features` override
+    .with_codegen_units(units: Option<usize>) -> Self // pin how many object files the binary path emits
     .opt_level(&self)                      -> OptLevel  // accessor
 
 // Terminal emitters (compiler/emit.rs)
@@ -73,7 +74,7 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
   - [`lowering/memory.md`](lowering/memory.md) → [`lowering/memory/allocation.md`](lowering/memory/allocation.md) + [`lowering/memory/addressing.md`](lowering/memory/addressing.md) + [`lowering/memory/lifecycle.md`](lowering/memory/lifecycle.md)
 - [`optimization/`](optimization/) — attrs-fn, attrs-param, metadata, lifetime, const-div (strength reduction + guard elision)
 - [`runtime-interface/`](runtime-interface/) — RuntimeCall builder, ffi-resolver, synchronized
-- [`binary/`](binary/) — target-spec, object emit, linker, lib lookup
+- [`binary/`](binary/) — target-spec, object emit, [codegen units](binary/codegen-units.md), linker, lib lookup
 - [`introspection.md`](introspection.md) — lowering attribution: which HIR node produced which SSA value, observed without emitting anything (the byte-identity guard)
 - `hir_codegen/read/` — the reading surface onto the HIR (see below)
 
@@ -115,6 +116,7 @@ bounds-checked table lookup decides nothing.
 10. **All value & type downcasts through `expect_*` / `expect_*_type`** — inkwell's panicking `into_*_value()` and `into_*_type()` are banned in production (`tools/watchdogs/check_no_into_value_panic.sh`).
 11. **The HIR is read only through `hir_codegen/read/`** — a lowerer that cannot reach `cg.hir` cannot re-derive a fact from it (`tools/watchdogs/check_hir_read_is_confined.sh`).
 12. **All allocas in the entry block** — via `ProgramCodegen::build_entry_alloca` over the kernel's `alloca_in_entry` (`tools/watchdogs/check_alloca_in_entry.sh`).
+13. **LLVM's backend is invoked through one door, which verifies first** — `axle_codegen_kernel::verify_and_write`, reached from `binary::write_module` (`tools/watchdogs/check_object_emit_is_confined.sh`). A module written without verification produces an object the linker accepts.
 
 ## IR-shape policies
 

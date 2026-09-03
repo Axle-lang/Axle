@@ -5,14 +5,21 @@
 //! `crate::binary`.
 
 use super::Compiler;
-use crate::binary::{module_to_binary_with_cpu, TargetCpu};
+use crate::binary::{
+    module_to_binary_with_cpu, module_to_binary_with_machine, object_path, objects_to_binary,
+    BinaryEmitPlan, MachineSource, ObjectEmit, TargetCpu,
+};
 use crate::error::llvm_err_vec as codegen_err_vec;
 use crate::error::CodegenError;
 use crate::target::TargetSpec;
+use crate::timings::{EMIT_LINK, IR_BUILD, LLVM_OPT, REACH_PROBE, STAGE_DEPTH};
+use crate::units::{self, EmittedSet, UnitPlan};
 use axle_common::{timed, Profiler};
 use inkwell::context::Context;
+use inkwell::module::Module;
 use inkwell::targets::{FileType, RelocMode};
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 impl Compiler {
     /// Compile a [`HirProgram`](axle_hir::HirProgram) to LLVM IR text.
@@ -24,7 +31,7 @@ impl Compiler {
         hir: &axle_hir::HirProgram,
     ) -> Result<String, Vec<CodegenError>> {
         let context = Context::create();
-        let module = self.prepare_user_module(hir, &context)?;
+        let module = self.prepare_user_module(hir, &context, &UnitPlan::whole_program())?;
         self.run_passes(&module, self.pass_target_machine()?.as_ref())?;
         Ok(module.print_to_string().to_string())
     }
@@ -53,7 +60,7 @@ impl Compiler {
         hir: &axle_hir::HirProgram,
     ) -> Result<String, Vec<CodegenError>> {
         let context = Context::create();
-        let module = self.prepare_user_module(hir, &context)?;
+        let module = self.prepare_user_module(hir, &context, &UnitPlan::whole_program())?;
         Ok(module.print_to_string().to_string())
     }
 
@@ -61,12 +68,14 @@ impl Compiler {
     /// native binary.
     ///
     /// At `-O ≥ 1` the host-tuned target machine is built once and
-    /// shared between the pipeline and the object emit so the
-    /// expensive `create_target_machine` (~5-15 ms with host CPU +
-    /// features) runs once per compile, not twice.
-    /// `prof` records the three codegen sub-phases (HIR→IR build, LLVM
-    /// optimisation, object emit + link) under `axle build --verbose`;
-    /// pass `None` on every non-verbose path for zero overhead.
+    /// shared between the pipeline and the object emit, so the
+    /// `create_target_machine` scrape of the host CPU name and feature
+    /// string runs once per compile rather than twice.
+    /// `prof` records codegen's stages under `axle build --verbose` — the
+    /// HIR→IR build, the LLVM pipeline, and object emit + link, plus the
+    /// reachability probe when the program is split across units
+    /// ([`crate::timings`] holds every row name and depth). Pass `None` on
+    /// every non-verbose path for zero overhead.
     pub fn compile_hir_to_binary(
         &self,
         hir: &axle_hir::HirProgram,
@@ -84,35 +93,133 @@ impl Compiler {
         // `failed_to_create_dir`, an inconsistency across emit modes.
         ensure_parent_dir(output)?;
 
-        let context = Context::create();
-        let module = timed(prof, "ir-build", 1, || {
-            self.prepare_user_module(hir, &context)
-        })?;
-        let machine = self.pass_target_machine()?;
-        timed(prof, "llvm-opt", 1, || {
-            self.run_passes(&module, machine.as_ref())
-        })?;
         let link = self.link_config();
-        let result = timed(prof, "emit+link", 1, || match machine {
-            Some(m) => crate::binary::module_to_binary_with_machine(
-                &module,
-                &target,
-                &m,
-                self.reloc_mode(),
-                output,
-                &link,
-            ),
+        let plan = BinaryEmitPlan {
+            target: &target,
+            output,
+            link: &link,
+            reloc: self.reloc_mode(),
+            prof,
+        };
+        // The whole-program module is built first whatever the unit count, and
+        // it plays two parts. It is the single-module build, unchanged; and it
+        // is the reachability probe a split build needs, because only a module
+        // that has been through `internalize_post_link` + `globaldce` can say
+        // which bodies the program actually reaches. A split build cannot
+        // internalise a body another unit may call, so that question has to be
+        // answered before the partition rather than after each unit's lowering.
+        //
+        // Which row it is filed under is decided *before* it is built, from
+        // the HIR alone (`may_split`), so the stage carries the same memory
+        // reading every other stage does — a duration filed after the fact
+        // cannot.
+        let context = Context::create();
+        let row = if self.may_split(hir) {
+            REACH_PROBE
+        } else {
+            IR_BUILD
+        };
+        let module = timed(prof, row, STAGE_DEPTH, || {
+            self.prepare_user_module(hir, &context, &UnitPlan::whole_program())
+        })?;
+        let units = self.unit_plans(hir, &module);
+        if units.len() <= 1 {
+            return self.finish_single_module(&module, &plan);
+        }
+        // Nothing from the probe survives into the split build but the
+        // partition: each unit lowers its own module in its own context.
+        drop(module);
+        drop(context);
+        self.emit_split_binary(hir, &units, &plan)
+    }
+
+    /// Optimise and emit the whole-program module the binary path already
+    /// built. This is the single-module build from `run_passes` onwards.
+    fn finish_single_module(
+        &self,
+        module: &Module<'_>,
+        plan: &BinaryEmitPlan<'_>,
+    ) -> Result<(), Vec<CodegenError>> {
+        let prof = plan.prof;
+        let machine = self.pass_target_machine()?;
+        timed(prof, LLVM_OPT, STAGE_DEPTH, || {
+            self.run_passes(module, machine.as_ref())
+        })?;
+        let result = timed(prof, EMIT_LINK, STAGE_DEPTH, || match machine {
+            Some(m) => module_to_binary_with_machine(module, &m, plan),
             None => module_to_binary_with_cpu(
-                &module,
-                &target,
+                module,
                 TargetCpu::Generic,
                 self.opt_level.to_inkwell(),
-                self.reloc_mode(),
-                output,
-                &link,
+                plan,
             ),
         });
         result.map_err(|e| codegen_err_vec(crate::error::msg::failed_to_emit_binary(e)))
+    }
+
+    /// The split binary path: one object per unit, built concurrently, then a
+    /// single link over all of them.
+    ///
+    /// The link stays serial: it is one process over the whole program, and
+    /// what it costs is a function of the archives on its command line rather
+    /// than of how many objects precede them.
+    fn emit_split_binary(
+        &self,
+        hir: &axle_hir::HirProgram,
+        units: &[UnitPlan],
+        plan: &BinaryEmitPlan<'_>,
+    ) -> Result<(), Vec<CodegenError>> {
+        let prof = plan.prof;
+        timed(prof, EMIT_LINK, STAGE_DEPTH, || {
+            objects_to_binary(plan, |scratch| {
+                let objects: Vec<PathBuf> = (0..units.len())
+                    .map(|index| object_path(scratch, plan.target, index))
+                    .collect();
+                super::parallel::emit_units(self, hir, units, &objects, prof)?;
+                Ok(objects)
+            })
+        })
+    }
+
+    /// Whether this build can end up with more than one unit, decided from
+    /// the HIR before any module exists.
+    ///
+    /// Only ever *over*-estimates: the weight is taken over every emittable
+    /// body, and asking the built module for reachability can only remove
+    /// some. So a `false` here is final — which is what lets the
+    /// whole-program module be timed under its real name from the start
+    /// instead of being named once its duration is already measured.
+    fn may_split(&self, hir: &axle_hir::HirProgram) -> bool {
+        match self.codegen_units {
+            Some(n) => n > 1,
+            None => {
+                let all = EmittedSet::whole_program(hir);
+                units::unit_count_for(units::total_weight(hir, &all), host_parallelism()) > 1
+            }
+        }
+    }
+
+    /// The codegen units this build emits, in unit order.
+    ///
+    /// An explicit `--codegen-units` wins; otherwise the count follows the
+    /// program's stamped weight and the machine's parallelism
+    /// ([`crate::units::unit_count_for`]). A cross-compile is not special here:
+    /// the split is in how the program is lowered, not in what it is lowered
+    /// to.
+    fn unit_plans(&self, hir: &axle_hir::HirProgram, probe: &Module<'_>) -> Vec<UnitPlan> {
+        // `Some(1)` is the pin, and it is answered without reading the probe at
+        // all: the caller asked for the single-module build and gets it.
+        if self.codegen_units == Some(1) {
+            return vec![UnitPlan::whole_program()];
+        }
+        let emitted = EmittedSet::from_defined_symbols(hir, &defined_symbols(probe));
+        // An explicit count is handed over as asked: `units::plan` holds the
+        // ceiling for both paths, so it is not restated here.
+        let requested = match self.codegen_units {
+            Some(n) => n,
+            None => units::unit_count_for(units::total_weight(hir, &emitted), host_parallelism()),
+        };
+        units::plan(hir, requested, &emitted)
     }
 
     /// Compile a [`HirProgram`](axle_hir::HirProgram) straight to LLVM
@@ -125,7 +232,7 @@ impl Compiler {
     ) -> Result<Vec<u8>, Vec<CodegenError>> {
         let blob = self.blob_compiler();
         let context = Context::create();
-        let module = blob.compile_module(hir, &context)?;
+        let module = blob.compile_module(hir, &context, &UnitPlan::whole_program())?;
         // `compile_hir_to_bitcode` bypasses `prepare_user_module` (it
         // builds the very blobs user compiles later link against), so it
         // verifies through the same shared helper directly.
@@ -194,7 +301,7 @@ impl Compiler {
         file_type: FileType,
     ) -> Result<(), Vec<CodegenError>> {
         let context = Context::create();
-        let module = self.prepare_user_module(hir, &context)?;
+        let module = self.prepare_user_module(hir, &context, &UnitPlan::whole_program())?;
         self.run_passes(&module, self.pass_target_machine()?.as_ref())?;
         ensure_parent_dir(output)?;
         // `TargetCpu::Native` resolves to the *host* CPU name +
@@ -209,16 +316,26 @@ impl Compiler {
         } else {
             TargetCpu::Generic
         };
-        crate::binary::write_module_to_file(
-            &module,
-            output,
+        let emit = ObjectEmit {
             file_type,
-            cpu,
-            self.opt_level.to_inkwell(),
-            self.reloc_mode(),
-        )
-        .map_err(|e| vec![e])
+            machine: MachineSource::Build {
+                cpu,
+                opt: self.opt_level.to_inkwell(),
+                reloc: self.reloc_mode(),
+            },
+            prof: None,
+        };
+        crate::binary::write_module(&module, output, &emit).map_err(|e| vec![e])
     }
+}
+
+/// How many units the machine can build at once. One when the platform will
+/// not say, which keeps a build that cannot ask from splitting into work it
+/// has no threads for.
+fn host_parallelism() -> usize {
+    std::thread::available_parallelism()
+        .map(std::num::NonZeroUsize::get)
+        .unwrap_or(1)
 }
 
 /// `mkdir -p` for an output path's parent — shared by every entry
@@ -233,6 +350,21 @@ fn ensure_parent_dir(output: &Path) -> Result<(), Vec<CodegenError>> {
     }
     std::fs::create_dir_all(parent)
         .map_err(|e| codegen_err_vec(crate::error::msg::failed_to_create_dir(parent.display(), e)))
+}
+
+/// The LLVM symbol of every function `module` **defines**.
+///
+/// Read after the module has been internalised and dead-stripped, so it is the
+/// set the program actually reaches — the whole point of asking a built module
+/// rather than the HIR. A bodyless declaration is not a definition and is
+/// excluded; a name that is not valid UTF-8 cannot match an Axle symbol and is
+/// dropped rather than lossily converted.
+fn defined_symbols(module: &Module<'_>) -> HashSet<String> {
+    module
+        .get_functions()
+        .filter(|f| f.count_basic_blocks() > 0)
+        .filter_map(|f| f.get_name().to_str().ok().map(str::to_string))
+        .collect()
 }
 
 #[cfg(test)]

@@ -1,0 +1,62 @@
+// EXPECTED_EXIT: 0
+// Bin packing, and the arena and hash state that ride on it. One function
+// dominates the program's weight and a dozen tiny ones follow it — the shape
+// where a size-blind assignment puts the giant beside half the small ones and
+// splitting buys nothing.
+//
+// The giant also allocates in a loop and hashes into a map, so the two globals
+// a split binary must share are exercised from a unit that is not necessarily
+// the one that owns them: two arena cursors over one chunk pool would hand out
+// overlapping memory, and two hash keys would make an inserted key unfindable.
+
+use std::collections::hashmap::HashMap;
+
+class Point {
+    x : i32;
+    y : i32;
+    constructor(x : i32, y : i32) {
+        self.x = x;
+        self.y = y;
+    }
+    pub fn sum(self) : i32 { return self.x + self.y; }
+}
+
+fn t0(n : i32) : i32 { return n + 1; }
+fn t1(n : i32) : i32 { return n * 2; }
+fn t2(n : i32) : i32 { return n - 3; }
+fn t3(n : i32) : i32 { return n % 7; }
+fn t4(n : i32) : i32 { return n + 11; }
+fn t5(n : i32) : i32 { return n * 3; }
+fn t6(n : i32) : i32 { return n - 5; }
+fn t7(n : i32) : i32 { return n % 13; }
+fn t8(n : i32) : i32 { return n + 17; }
+fn t9(n : i32) : i32 { return n * 5; }
+
+fn giant(n : i32) : i32 {
+    let acc : i32 = 0;
+    let seen : HashMap<i32, i32> = new HashMap<i32, i32>();
+    for (i of 0..n) {
+        let p = new Point(i % 31, i % 17);
+        acc = acc + p.sum();
+        acc = acc + t0(i) + t1(i) + t2(i) + t3(i) + t4(i);
+        acc = acc + t5(i) + t6(i) + t7(i) + t8(i) + t9(i);
+        seen.put(i % 64, acc % 1000);
+        let q = new Point(acc % 23, acc % 29);
+        acc = acc + q.sum();
+        acc = acc % 100000;
+    }
+    let found : i32 = 0;
+    for (k of 0..64) {
+        if (seen.containsKey(k)) { found = found + 1; }
+    }
+    if (found != 64) { exit(101); }
+    return acc;
+}
+
+fn main() : i32 {
+    let a = giant(256);
+    let b = giant(256);
+    println(a);
+    if (a != b) { exit(102); }
+    return 0;
+}

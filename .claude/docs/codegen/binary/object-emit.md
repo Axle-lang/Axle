@@ -1,28 +1,114 @@
 # Object emit — `TargetMachine::write_to_file`
 
-`crates/3-codegen/axle_codegen/src/binary/object.rs` — converts the LLVM module
+`crates/3-codegen/axle_codegen/src/binary/object/` — converts the LLVM module
 to an object file (`.o` / `.obj`), assembly, or a full binary via
-`TargetMachine`.
+`TargetMachine`. Split by step:
+
+| File | What it owns |
+|---|---|
+| `plan.rs` | what an emit site asked for: `TargetCpu`, `MachineSource`, `ObjectEmit`, `BinaryEmitPlan` |
+| `machine.rs` | one module → one file, and the stage timings around it |
+| `scratch.rs` | the per-build directory, its RAII removal, and `object_path` |
+| `compose.rs` | the entry points that put emission and the link together |
 
 ## Entry points
 
 ```rust
 // Public surface (re-exported from axle_codegen::binary)
 pub fn module_to_binary(context, module, target, output) -> Result<(), CodegenError>
-pub fn module_to_binary_with_cpu(module, target, cpu: TargetCpu, opt, reloc, output, link) -> Result<(), CodegenError>
-pub fn module_to_binary_with_machine(module, target, machine, reloc, output, link) -> Result<(), CodegenError>
+pub fn module_to_binary_with_cpu(module, cpu: TargetCpu, opt, plan: &BinaryEmitPlan) -> Result<(), CodegenError>
+pub fn module_to_binary_with_machine(module, machine, plan: &BinaryEmitPlan) -> Result<(), CodegenError>
 pub fn ir_to_binary(ir: &str, target, output) -> Result<(), CodegenError>
 
-// Crate-internal worker behind --emit=asm / --emit=object
-pub(crate) fn write_module_to_file(module, output, file_type, cpu, opt, reloc) -> Result<(), CodegenError>
+// Everything the object → executable half needs, other than the
+// module and how to codegen it.
+pub struct BinaryEmitPlan<'a> { target, output, link, reloc, prof }
+
+// The crate's single door onto LLVM's backend: --emit=asm, --emit=object,
+// the linked binary, and each worker of a split build.
+pub(crate) fn write_module(module, output, emit: &ObjectEmit) -> Result<(), CodegenError>
+
+// Where that call's TargetMachine comes from. An enum, not an optional
+// machine beside a cpu/opt/reloc trio: in each shape the other fields
+// would mean nothing.
+pub(crate) enum MachineSource<'a> {
+    Shared(&'a TargetMachine),                       // the pass pipeline's
+    Build { cpu: TargetCpu, opt, reloc },            // built for this call
+}
+pub(crate) struct ObjectEmit<'a> { file_type, machine: MachineSource<'a>, prof }
 ```
 
 `module_to_binary*` emits the object into a scratch dir then drives the
-linker ([`linker.md`](linker.md)). `module_to_binary_with_machine`
+linker ([`linker.md`](linker.md)). Both go through `objects_to_binary`, which
+owns the scratch dir and links whatever object files were written into it — one
+here, one per unit on the split path ([`codegen-units.md`](codegen-units.md)). `BinaryEmitPlan` groups the five
+values both halves need; `reloc` is the reason it is a plan rather than
+five positionals — a built `TargetMachine` exposes no getter for its
+relocation model, yet the linker needs it to decide `-no-pie`, so both
+ends must read one field rather than two arguments that can drift.
+
+`module_to_binary_with_machine`
 reuses the pass pipeline's host-tuned machine so the pass run and the
 emit agree on CPU/features. The fresh-machine paths build their
 `TargetMachine` through the one kernel constructor
 `axle_codegen_kernel::build_machine` (see *Reloc / code model*).
+
+### The backend is reached through one door, and that door verifies
+
+`machine.rs::write_module` is the only Axle-side caller of
+`axle_codegen_kernel::verify_and_write`, which is the only place in either
+crate that names `TargetMachine::write_to_file`. The kernel function verifies
+the module and *then* writes it, and returns the two durations rather than
+letting a caller run one without the other.
+
+The pairing is the point. `write_to_file` accepts an invalid module: it writes
+an object, the linker accepts that object, the build is green, and the first
+sign is the produced program misbehaving — or, as the kernel's own guard shows,
+LLVM's backend faulting inside the write. A rule spelled "every emit path must
+verify" has nothing to check, because a path that reached inkwell on its own is
+exactly the path with no `verify` line to find. So the gate is on the call:
+`tools/watchdogs/check_object_emit_is_confined.sh` rejects
+`.write_to_file(` anywhere but the kernel's `emit.rs`, in both the inline and
+the rustfmt-split shape.
+
+That is a fix, not a description: the split-binary path reused the pass
+pipeline's machine and called `write_to_file` on it inline, so every `-O ≥ 1`
+build of two or more codegen units skipped the verification a single-module
+build does — on the one path where every module is freshly lowered.
+
+## What `axle build --verbose` reports
+
+`emit+link` is the codegen row; under it,
+
+```
+emit+link
+├── obj-emit          LLVM turning the module into machine code
+│   ├── machine       build_machine — skipped on the machine-sharing path
+│   ├── verify        Module::verify at the shared choke point
+│   └── backend       TargetMachine::write_to_file
+└── link              the linker subprocess
+```
+
+`verify` and `backend` are the two halves the kernel's door reports back
+(`EmitTimings`), so they are filed with `Profiler::record` and their memory
+columns read `—`: the block they wrap is on the far side of the crate boundary.
+That is the price of the two being inseparable, and `obj-emit` above them still
+carries the working-set delta for the pair.
+
+They are reported apart because they answer different questions and
+respond to different work, and one fused number is what let the shape of
+the cost stay unattributed. On `netaudit` (65 functions, ~90 k lines of
+IR, ~11.7 k basic blocks) the reading is `backend` 769 ms, `link` 78 ms,
+`verify` 6.5 ms, `machine` 30 µs — so the belief that a build waits on
+the linker was wrong by an order of magnitude, and nothing in the
+instrumentation could have said so.
+
+`backend` dominates because the module is large, not because any pass
+misbehaves: `llc -time-passes` over the same module attributes 30 % to
+X86 DAG→DAG instruction selection, 13 % to the machine scheduler, 9 % to
+the greedy register allocator, 5 % to the coalescer — the passes whose
+cost follows instruction and block count. See the ledger's perf entry for
+what makes the module that large.
 
 ## CPU selection
 
@@ -119,12 +205,18 @@ defect, which is why the layout half had to be asserted separately.
 > COFF (no `--gc-sections`) and Mach-O (already subsection-granular
 > `-dead_strip`) are left untouched.
 
-## Scratch dir — `TempBuildDir`
+## Scratch dir — `TempBuildDir` (`scratch.rs`)
 
 Object + linker artefacts land in a per-build scratch directory whose
 leaf name combines PID + thread id + a monotonic sequence + a
 nanosecond timestamp, so concurrent compiles in one process (parallel
-test harnesses) never collide. RAII `Drop` removes it.
+test harnesses) never collide. RAII `Drop` removes it — including on the `?`
+out of a failed emit, so a build that lost one unit leaves no partial object
+set behind for anything to link.
+
+`object_path(scratch, target, index)` names the files inside it: `module.obj` /
+`module.o` at index 0 — the name a one-object build has always used — and
+`module.<index>.<ext>` after that.
 
 ## File type
 

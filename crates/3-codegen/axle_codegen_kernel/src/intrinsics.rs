@@ -12,29 +12,30 @@
 //! `module.verify()` / link time, with no diagnostic naming the cause.
 //! [`get_or_declare_fn`] closes that channel by checking the pre-existing
 //! declaration's type against the requested one and surfacing a mismatch as
-//! a typed error the caller can phrase; [`get_or_create_internal_global`]
-//! applies the same guard to the internal-global case.
+//! a typed error the caller can phrase; [`get_or_create_global`]
+//! applies the same guard to the module-global case.
 //!
 //! Pure inkwell mechanism — the key is a canonical LLVM symbol name plus an
 //! inkwell [`FunctionType`] / [`BasicTypeEnum`], never an Axle / HIR type
 //! (R-09). The module is the single source of truth (LLVM interns functions
 //! and globals by name); this module adds the guard, not a competing cache.
 
-use inkwell::module::{Linkage, Module};
+use inkwell::module::Module;
 use inkwell::types::{AnyType, BasicTypeEnum, FunctionType};
 use inkwell::values::{FunctionValue, GlobalValue};
 
 use crate::builder::{IrError, IrResult};
+use crate::globals::GlobalScope;
 
 /// Two sites spelled the same intrinsic with different signatures. The
 /// refusal's `detail` names the symbol and both signatures.
 const FN_SIGNATURE_DRIFT: &str =
     "get_or_declare_fn: intrinsic already declared with a different signature (drift)";
 
-/// Two sites spelled the same internal global with different value types.
+/// Two sites spelled the same module global with different value types.
 /// The refusal's `detail` names the symbol and both types.
 const GLOBAL_TYPE_DRIFT: &str =
-    "get_or_create_internal_global: global already created with a different type (drift)";
+    "get_or_create_global: global already created with a different type (drift)";
 
 /// Get-or-declare the function named `name` on `module` with signature
 /// `ty`, keyed by its canonical LLVM symbol name.
@@ -84,13 +85,12 @@ pub fn get_or_declare_fn<'ctx>(
 /// Get-or-create the `internal`-linkage global named `name` of type `ty`
 /// on `module`, keyed by its symbol name.
 ///
-/// Idempotent: the first call adds the global and stamps `internal`
-/// linkage (private to the module, so it never collides with a like-named
-/// global in another translation unit); every later call with the **same**
-/// value type returns that same [`GlobalValue`]. The caller installs the
-/// initializer — inkwell leaves a global without one as an external
-/// declaration, so the internal-linkage contract is completed only once the
-/// caller sets it (the same division of labour as
+/// Idempotent: the first call adds the global and stamps the linkage
+/// [`GlobalScope`] asks for; every later call with the **same** value type
+/// returns that same [`GlobalValue`]. The caller installs the initializer —
+/// inkwell leaves a global without one as an external declaration, which is
+/// exactly what [`GlobalScope::BinaryImport`] wants and what the other two
+/// scopes complete (the same division of labour as
 /// [`get_or_define_tls_global`](crate::get_or_define_tls_global)).
 ///
 /// A later call naming an already-created symbol with a **different** value
@@ -103,10 +103,11 @@ pub fn get_or_declare_fn<'ctx>(
 /// # Errors
 /// [`IrError::Shape`] when `name` is already created with a value type
 /// other than `ty`.
-pub fn get_or_create_internal_global<'ctx>(
+pub fn get_or_create_global<'ctx>(
     module: &Module<'ctx>,
     name: &str,
     ty: BasicTypeEnum<'ctx>,
+    scope: GlobalScope,
 ) -> IrResult<GlobalValue<'ctx>> {
     if let Some(g) = module.get_global(name) {
         let existing_ty = g.get_value_type();
@@ -119,7 +120,7 @@ pub fn get_or_create_internal_global<'ctx>(
         return Ok(g);
     }
     let g = module.add_global(ty, None, name);
-    g.set_linkage(Linkage::Internal);
+    g.set_linkage(scope.linkage());
     Ok(g)
 }
 
@@ -127,6 +128,7 @@ pub fn get_or_create_internal_global<'ctx>(
 mod tests {
     use super::*;
     use inkwell::context::Context;
+    use inkwell::module::Linkage;
 
     /// Declaring the same `(name, type)` twice must return the identical
     /// [`FunctionValue`] and leave exactly one declaration on the module —
@@ -191,19 +193,29 @@ mod tests {
         );
     }
 
-    /// Creating the same internal global twice must return the identical
+    /// Creating the same module-scoped global twice must return the identical
     /// [`GlobalValue`] stamped `internal` — the get-or-create the twice-
     /// duplicated hash-seed-global sites collapse into.
     #[test]
-    fn test_get_or_create_internal_global_is_idempotent_and_internal() {
+    fn test_get_or_create_global_module_scope_is_idempotent_and_internal() {
         let ctx = Context::create();
         let module = ctx.create_module("intrinsics_global");
         let i64t = ctx.i64_type();
 
-        let first = get_or_create_internal_global(&module, "axle_hash_seed_lo", i64t.into())
-            .expect("first create must succeed");
-        let second = get_or_create_internal_global(&module, "axle_hash_seed_lo", i64t.into())
-            .expect("second create with the same type must succeed");
+        let first = get_or_create_global(
+            &module,
+            "axle_hash_seed_lo",
+            i64t.into(),
+            GlobalScope::Module,
+        )
+        .expect("first create must succeed");
+        let second = get_or_create_global(
+            &module,
+            "axle_hash_seed_lo",
+            i64t.into(),
+            GlobalScope::Module,
+        )
+        .expect("second create with the same type must succeed");
 
         assert_eq!(
             first, second,
@@ -226,16 +238,16 @@ mod tests {
     /// both types, not a wrong-typed [`GlobalValue`] a later GEP / load
     /// would address at the wrong type.
     #[test]
-    fn test_get_or_create_internal_global_conflicting_type_names_the_global() {
+    fn test_get_or_create_global_conflicting_type_names_the_global() {
         let ctx = Context::create();
         let module = ctx.create_module("intrinsics_global_drift");
         let i64t = ctx.i64_type();
         let i32t = ctx.i32_type();
 
-        get_or_create_internal_global(&module, "axle_seed", i64t.into())
+        get_or_create_global(&module, "axle_seed", i64t.into(), GlobalScope::Module)
             .expect("first create must succeed");
 
-        let err = get_or_create_internal_global(&module, "axle_seed", i32t.into())
+        let err = get_or_create_global(&module, "axle_seed", i32t.into(), GlobalScope::Module)
             .expect_err("a conflicting value type must not be accepted");
         let IrError::Shape { invariant, detail } = err else {
             panic!("type drift must surface as IrError::Shape");

@@ -81,6 +81,7 @@ pub mod builtins;
 pub mod counted_loop;
 pub mod dense_map;
 pub mod diamond;
+pub mod emit;
 pub mod globals;
 pub mod intrinsics;
 pub mod layout;
@@ -91,6 +92,7 @@ pub mod redirect;
 pub mod scoped_cache;
 pub mod strength_reduce;
 pub mod target;
+pub mod units;
 
 #[cfg(test)]
 mod tests;
@@ -118,8 +120,9 @@ pub use builtins::{Arity, BuiltinDispatcher};
 pub use counted_loop::{CountedLoop, CountedLoopLabels};
 pub use dense_map::DenseMap;
 pub use diamond::{Diamond, NullGuard, NullGuardLabels};
-pub use globals::get_or_define_tls_global;
-pub use intrinsics::{get_or_create_internal_global, get_or_declare_fn};
+pub use emit::{verify_and_write, BackendError, EmitTimings};
+pub use globals::{get_or_define_tls_global, GlobalScope};
+pub use intrinsics::{get_or_create_global, get_or_declare_fn};
 pub use layout::AbiLayout;
 pub use link::{
     import_ir_as_available_externally, import_ir_as_linkonce_odr, link_bitcode_module,
@@ -133,3 +136,4 @@ pub use target::{
     build_machine, build_machine_for_key, MachineCache, MachineKey, TargetMachineError,
     DEFAULT_CODE_MODEL, DEFAULT_RELOC,
 };
+pub use units::{emit_units, UnitEmitError};

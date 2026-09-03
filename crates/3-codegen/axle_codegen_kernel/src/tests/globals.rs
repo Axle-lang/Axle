@@ -14,7 +14,7 @@
 //! slots where the caller means one.
 
 use crate::builder::IrError;
-use crate::get_or_define_tls_global;
+use crate::{get_or_define_tls_global, GlobalScope};
 use inkwell::context::Context;
 use inkwell::module::Linkage;
 
@@ -23,7 +23,8 @@ fn test_get_or_define_tls_global_stamps_internal_linkage_and_thread_local() {
     let ctx = Context::create();
     let module = ctx.create_module("t");
 
-    let g = get_or_define_tls_global(&module, "slot", ctx.i64_type().into()).expect("first define");
+    let g = get_or_define_tls_global(&module, "slot", ctx.i64_type().into(), GlobalScope::Module)
+        .expect("first define");
 
     assert_eq!(
         g.get_linkage(),
@@ -46,7 +47,8 @@ fn test_get_or_define_tls_global_leaves_the_initializer_to_the_caller() {
     let ctx = Context::create();
     let module = ctx.create_module("t");
 
-    let g = get_or_define_tls_global(&module, "slot", ctx.i64_type().into()).expect("first define");
+    let g = get_or_define_tls_global(&module, "slot", ctx.i64_type().into(), GlobalScope::Module)
+        .expect("first define");
 
     // The doc's caveat, pinned: no initializer means this is still only a
     // declaration. A caller that stops here ships an undefined symbol.
@@ -59,7 +61,8 @@ fn test_get_or_define_tls_global_with_an_initializer_is_a_valid_definition() {
     let module = ctx.create_module("t");
     let i64t = ctx.i64_type();
 
-    let g = get_or_define_tls_global(&module, "slot", i64t.into()).expect("first define");
+    let g = get_or_define_tls_global(&module, "slot", i64t.into(), GlobalScope::Module)
+        .expect("first define");
     g.set_initializer(&i64t.const_zero());
 
     assert!(g.get_initializer().is_some());
@@ -80,7 +83,8 @@ fn test_get_or_define_tls_global_honours_the_requested_type() {
     let i64t = ctx.i64_type();
     let ty = ctx.struct_type(&[i64t.into(), i64t.into()], false);
 
-    let g = get_or_define_tls_global(&module, "pair", ty.into()).expect("first define");
+    let g = get_or_define_tls_global(&module, "pair", ty.into(), GlobalScope::Module)
+        .expect("first define");
     g.set_initializer(&ty.const_zero());
 
     assert_eq!(
@@ -101,9 +105,10 @@ fn test_get_or_define_tls_global_second_call_returns_the_first_global() {
     let module = ctx.create_module("t");
     let i64t = ctx.i64_type();
 
-    let first = get_or_define_tls_global(&module, "slot", i64t.into()).expect("first define");
-    let second =
-        get_or_define_tls_global(&module, "slot", i64t.into()).expect("second define is a get");
+    let first = get_or_define_tls_global(&module, "slot", i64t.into(), GlobalScope::Module)
+        .expect("first define");
+    let second = get_or_define_tls_global(&module, "slot", i64t.into(), GlobalScope::Module)
+        .expect("second define is a get");
     first.set_initializer(&i64t.const_zero());
 
     assert_eq!(
@@ -131,8 +136,9 @@ fn test_get_or_define_tls_global_conflicting_type_is_a_drift_error() {
     let ctx = Context::create();
     let module = ctx.create_module("t");
 
-    get_or_define_tls_global(&module, "slot", ctx.i64_type().into()).expect("first define");
-    let err = get_or_define_tls_global(&module, "slot", ctx.i32_type().into())
+    get_or_define_tls_global(&module, "slot", ctx.i64_type().into(), GlobalScope::Module)
+        .expect("first define");
+    let err = get_or_define_tls_global(&module, "slot", ctx.i32_type().into(), GlobalScope::Module)
         .expect_err("a conflicting value type must not be accepted");
 
     assert!(
@@ -152,11 +158,84 @@ fn test_get_or_define_tls_global_non_tls_existing_global_is_a_drift_error() {
     let plain = module.add_global(i64t, None, "slot");
     plain.set_initializer(&i64t.const_zero());
 
-    let err = get_or_define_tls_global(&module, "slot", i64t.into())
+    let err = get_or_define_tls_global(&module, "slot", i64t.into(), GlobalScope::Module)
         .expect_err("a non-thread-local global must not be adopted as a TLS slot");
 
     assert!(
         matches!(err, IrError::Shape { .. }),
         "storage-class drift must surface as IrError::Shape; got {err:?}"
     );
+}
+
+/// The owning module of a split binary defines the global `external`, so every
+/// other module's declaration resolves against it. `internal` here would give
+/// each module its own slot — one cursor written, another read, valid IR and no
+/// diagnostic.
+#[test]
+fn test_get_or_define_tls_global_binary_owner_is_external_and_local_exec() {
+    use inkwell::ThreadLocalMode;
+
+    let ctx = Context::create();
+    let module = ctx.create_module("t");
+
+    let g = get_or_define_tls_global(
+        &module,
+        "slot",
+        ctx.i64_type().into(),
+        GlobalScope::BinaryOwner,
+    )
+    .expect("first define");
+
+    assert_eq!(
+        g.get_linkage(),
+        Linkage::External,
+        "the owning module must export the symbol the importers resolve against"
+    );
+    assert!(g.is_thread_local());
+    assert!(
+        matches!(
+            g.get_thread_local_mode(),
+            Some(ThreadLocalMode::LocalExecTLSModel)
+        ),
+        "an external thread-local otherwise gets a __tls_get_addr call per access"
+    );
+    assert!(
+        GlobalScope::BinaryOwner.defines_storage(),
+        "the owner installs the initializer"
+    );
+}
+
+/// An importing module leaves the global a declaration: `external`, and its
+/// scope reports that it carries no storage, so the caller installs no
+/// initializer. One with an initializer would be a second definition.
+#[test]
+fn test_get_or_define_tls_global_binary_import_is_a_declaration() {
+    let ctx = Context::create();
+    let module = ctx.create_module("t");
+
+    let g = get_or_define_tls_global(
+        &module,
+        "slot",
+        ctx.i64_type().into(),
+        GlobalScope::BinaryImport,
+    )
+    .expect("first define");
+
+    assert_eq!(g.get_linkage(), Linkage::External);
+    assert!(
+        g.get_initializer().is_none(),
+        "an importing module must leave the symbol undefined"
+    );
+    assert!(
+        !GlobalScope::BinaryImport.defines_storage(),
+        "an importer that installed an initializer would define the symbol twice"
+    );
+}
+
+/// The default is the single-module answer, so every existing caller keeps the
+/// `internal` linkage it had.
+#[test]
+fn test_global_scope_default_is_module_private() {
+    assert_eq!(GlobalScope::default(), GlobalScope::Module);
+    assert!(GlobalScope::Module.defines_storage());
 }
