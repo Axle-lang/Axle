@@ -43,6 +43,21 @@ pub enum InlineHint {
 }
 ```
 
+### The expanded size, kept
+
+The `Hint` tier is decided on a body's size **after** its `alwaysinline` callees
+have been folded into it — a statement calling an `Always` callee does not stay
+one statement, and the two counts diverge without limit. That table
+(`inline_expansion::expanded_sizes`) is also stamped, as
+`HirFunction.expanded_size: u32`.
+
+One reader: `axle_codegen::units::plan`, which charges each function that weight
+when it packs the program's bodies into codegen units — no other pass computes
+an expanded count, and a codegen-side one would be a shape derived in codegen
+(CONV-001). A wrong value costs a worse-balanced partition and a longer build,
+never a different program. Never serialised: a generic stdlib body is
+monomorphised in the consuming compilation, which runs this pass itself.
+
 ## Why sema decides rather than LLVM alone
 
 LLVM has its own inliner and inline-hint heuristics, but its decisions are IR-based (LoC, callee complexity). Sema computes the hint at HIR level — recognising the trivial Axle-specific shapes (single-return-leaf, thin wrapper, branch-then-return; e.g. trivial stdlib ctors) — so codegen stamps `alwaysinline` / `inlinehint` without re-deriving the shape.
@@ -52,6 +67,7 @@ LLVM has its own inliner and inline-hint heuristics, but its decisions are IR-ba
 - [`effects.md`](effects.md) — may_throw + purity (consumed by inline_decision)
 - [`../transforms/structural.md`](../transforms/structural.md) — `inline_trivial` transform (different: body substitution, not attribute)
 - [`../../codegen/optimization/attrs-fn.md`](../../codegen/optimization/attrs-fn.md) — attr emission
+- [`../../codegen/binary/codegen-units.md`](../../codegen/binary/codegen-units.md) — the one consumer of `expanded_size`, and why `Always` bodies are replicated into every unit rather than partitioned
 
 ## Why there is no `Never` tier
 

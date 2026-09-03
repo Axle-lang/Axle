@@ -49,6 +49,12 @@ pub(crate) fn run(program: &mut HirProgram) {
     let sizes = inline_expansion::expanded_sizes(program, &recursive);
     for f in program.functions.iter_mut() {
         f.inline_hint = decide(f, &recursive, &sizes);
+        // The same table, kept rather than dropped: codegen weighs a function's
+        // share of backend work by it when it splits a program across codegen
+        // units, and no other pass computes an expanded count. Saturating,
+        // because a partition weight only needs an ordering — a body past
+        // `u32::MAX` statements is the largest either way.
+        f.expanded_size = expanded_size(f, &sizes).try_into().unwrap_or(u32::MAX);
     }
 }
 

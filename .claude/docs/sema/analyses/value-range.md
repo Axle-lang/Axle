@@ -28,7 +28,7 @@ anything; codegen reads a field and either emits the guard or does not.
 The bounds-elision tiers run in sequence, each pass only upgrading `Checked → Elided`:
 
 ```
-index_signedness ──▶ scalar_signedness ──▶ div_guard ──▶ range ──▶ bounds_dom
+field_len ──▶ index_signedness ──▶ scalar_signedness ──▶ div_guard ──▶ range ──▶ bounds_dom
       ▲                                                                    │
       │                                                                    ▼
       │                                              loop_bounds_hoist ◀── bounds_redundancy
@@ -38,6 +38,12 @@ index_signedness ──▶ scalar_signedness ──▶ div_guard ──▶ range
 
 positive_range (interprocedural) ──▶ follows relational tier
 ```
+
+`field_len` heads the chain because it supplies a length the two eliders behind
+it need a *number* for: it folds a class field's element count into the access
+(see [lowering-stamps/bounds-and-length.md](lowering-stamps/bounds-and-length.md)),
+which is what lets `bounds_dom` key a signature on the constant rather than on
+the base.
 
 `div_guard` runs before `range` because `range` is what fills the intervals
 `positive_range` (`hir_analyses/positive_range.rs`) then reads to recover the

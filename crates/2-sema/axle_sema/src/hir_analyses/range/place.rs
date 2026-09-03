@@ -16,11 +16,11 @@
 //! in place, so an un-run pass costs guards and never safety.
 
 use crate::hir_analyses::nonneg_facts::{interval_fits_index, SRC_RANGE};
-use crate::hir_analyses::range::env::{receiver_static_len, Env};
+use crate::hir_analyses::range::env::Env;
 use crate::hir_analyses::range::eval::eval;
 use crate::hir_analyses::range::RangeCtx;
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::{BoundsCheckPolicy, HirExpr, HirLValue, HirNodeId, Reason};
+use axle_hir::{BoundsCheckPolicy, HirExpr, HirLValue, HirLenSource, HirNodeId, Reason};
 use axle_sema_kernel::interval::Interval;
 
 /// Descend an assignment target: stamp nested index write sites and apply
@@ -35,12 +35,13 @@ pub(crate) fn stamp_lvalue(ctx: &RangeCtx, env: &mut Env, lv: &mut HirLValue, st
             receiver,
             idx,
             check,
+            len_source,
             ..
         } => {
             eval(ctx, env, receiver, stamp);
             let idx_iv = eval(ctx, env, idx, stamp);
             if stamp {
-                maybe_elide(ctx, receiver, idx_iv, check);
+                maybe_elide(receiver, idx_iv, *len_source, check);
             }
         }
         HirLValue::Deref(inner) => {
@@ -49,27 +50,33 @@ pub(crate) fn stamp_lvalue(ctx: &RangeCtx, env: &mut Env, lv: &mut HirLValue, st
     }
 }
 
-/// Elide the bounds check when `idx` is provably contained in `[0, N)` of
-/// the receiver's static length `N`. Only ever writes `Elided` (never
-/// `Checked`) — a missed proof leaves the conservative default in place.
+/// Elide the bounds check when `idx` is provably contained in `[0, N)` of the
+/// constant length `N` sema stamped on the access. Only ever writes `Elided`
+/// (never `Checked`) — a missed proof leaves the conservative default in place.
 /// Discharged as the obligation it is, off `idx` deposited into the single
 /// reader: an empty `idx` sits inside every `[0, N)` as a lattice reading, and a
 /// write unguarded on that reading is not a trade this can take.
+///
+/// `N` comes from [`HirLenSource`], the field codegen dispatches its guard on,
+/// so proving `idx < N` bounds the very allocation the `inbounds` GEP is built
+/// against — read, not re-derived from the receiver's shape (CONV-001). A
+/// `Header` length is a runtime value this engine has no numeral for, and an
+/// `Unknown` one is no length at all; both decline.
 pub(crate) fn maybe_elide(
-    ctx: &RangeCtx,
     receiver: &HirExpr,
     idx: Interval,
+    len_source: HirLenSource,
     check: &mut BoundsCheckPolicy,
 ) {
     // Recorded on every path, and the two refusals are deliberately distinct:
     // an unknown length and an index too wide send a reader to opposite ends of
     // their program. Without them a surviving check says only that the interval
     // engine did not conclude, which is what the check already said.
-    let Some(n) = receiver_static_len(ctx, receiver) else {
+    let HirLenSource::Const(n) = len_source else {
         note(
             receiver.id,
             Outcome::Declined(Blocker::NoRecognisedLengthAccessor),
-            "the receiver has no length this engine can read".to_string(),
+            "the receiver has no constant length this engine can read".to_string(),
         );
         return;
     };

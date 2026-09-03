@@ -10,15 +10,35 @@ parameter.
 ## The rule
 
 A later access `A` drops its guard when an earlier access `D` in the same
-**region** named the same base place and the same index expression. Same
-expression means codegen would emit the identical predicate on the identical
-value, so `D`'s surviving `icmp uge idx, N` is literally `A`'s. That is why
-no lower-bound premise appears: the guard is **unsigned**, so it discharges
-`idx < 0` and `idx >= N` in one compare. (This is the whole difference from
-its schedule neighbour `bounds_redundancy`, whose rule compares *different*
-offsets `v + kD` / `v + kA` and therefore does need an independent `v >= 0`
-— a premise `index_signedness` cannot supply for an index loaded out of an
-array.)
+**region** would have emitted the identical predicate. Same predicate means
+`D`'s surviving `icmp uge idx, len` is literally `A`'s, so if `D` ran and did
+not trap, `A` cannot. That is why no lower-bound premise appears: the guard is
+**unsigned**, so it discharges `idx < 0` and `idx >= len` in one compare.
+(This is the whole difference from its schedule neighbour
+`bounds_redundancy`, whose rule compares *different* offsets `v + kD` /
+`v + kA` and therefore does need an independent `v >= 0` — a premise
+`index_signedness` cannot supply for an index loaded out of an array.)
+
+"The identical predicate" is read off the stamped
+[`HirLenSource`](../lowering-stamps/bounds-and-length.md), the field codegen
+itself dispatches the guard on, and the two sources it recognises make
+**different signatures** because they compare different things:
+
+| Stamp | Guard codegen emits | Signature | So a proof covers |
+|---|---|---|---|
+| `Const(n)` | `icmp uge idx, n` | `(n, index)` | any receiver of the same constant length |
+| `Header` | `icmp uge idx, load(base - 8)` | `(base, index)` | the same base place only |
+| `Unknown` | none | — | nothing; the access never participates |
+
+The `Const` row is the one that pays on real code, and it is not a new proof:
+the base pointer is in the *address computation*, never in the comparison, so
+`a[i]` guarded against `8192` already asked the question `b[i]` against `8192`
+would ask. That is what makes the struct-of-arrays shape — one index, a row of
+same-capacity buffers, thirty stores in a line — cost one guard instead of
+thirty. Two *different* constants are two different comparisons and cover
+nothing:
+[`const_len_dom_distinct_capacity_still_traps.axle`](../../../../../tests/samples/compile_pass/bounds/const_len_dom_distinct_capacity_still_traps.axle)
+is the sample whose exit code says so.
 
 ## The region
 
@@ -48,13 +68,16 @@ base pointer, the index, nor the compile-time length. Every clear sweeps
 the proof the enclosing region established and the pop cannot bring it back
 — the asymmetry that makes the pop a sound merge rather than a guess.
 
-## Length
+## Why a `Header` length can be trusted between two accesses
 
-Only a receiver with a compile-time length participates (a static array, or
-a `Local` carrying `static_buf_count`), so the two accesses guard against
-the same `N`. `buf_count` runs earlier and clears the count on any re-bound
-local, so a surviving count names a single-assignment binding. A
-runtime-length `T[]` is left `Checked`.
+The `Header` signature claims that the two sites load the same word. The base
+place is identical by construction (it is in the signature), no path between
+them may rewrite it (see *Invalidation*), and a buffer's header length is
+written once when it is allocated and never again — the same premise codegen
+already asserts to LLVM by marking that load `!invariant.load`. A weaker claim
+than one already shipped is not a new risk.
+
+`Const` needs none of that: the comparison holds no memory.
 
 Like every stamp on this page it only ever writes `Elided`, so an un-run
 pass keeps every guard.

@@ -84,9 +84,10 @@ the ones tier 4 exists to reach.
 
 ## Why the harder tiers are shaped as they are
 
-**Dominance (`bounds_dom`).** Two identical `Checked` accesses to the same
-static-length receiver and the same index re-emit the same trap — `arr[i] =
-arr[i] + arr[i-1]`, `a[i] op= a[i]`. The pass walks each statement's expression
+**Dominance (`bounds_dom`).** Two `Checked` accesses whose guards are the same
+comparison of the same values re-emit the same trap — `arr[i] = arr[i] +
+arr[i-1]`, `a[i] op= a[i]`, and (because a constant-length guard names no base)
+the row of same-capacity buffers a struct-of-arrays stores through one index. The pass walks each statement's expression
 tree in *codegen-evaluation order* (for an `Assign` / `Compound`, the target
 place and its guard are walked before the value) and stamps a later access
 `Elided` when an identical one strictly dominates it on the same unconditional

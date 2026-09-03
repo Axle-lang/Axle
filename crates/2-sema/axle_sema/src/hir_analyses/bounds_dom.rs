@@ -79,12 +79,14 @@
 //!   * **A call clears the set.** Every call is an expression barrier, so a
 //!     callee that writes through a place this walk cannot see can never
 //!     invalidate a surviving proof.
-//!   * **Static length only.** The receiver must carry a compile-time length
-//!     (a static array, or a `Local` `static_buf_count` buffer) — the same
-//!     source codegen guards against — so the length is identical at both
-//!     accesses. `buf_count` runs earlier in the schedule and drops the
-//!     count on any re-bound local, so a surviving count names a
-//!     single-assignment binding. A runtime-length `T[]` is left `Checked`.
+//!   * **The same length at both accesses.** The receiver's stamped
+//!     [`axle_hir::HirLenSource`] — the field codegen dispatches its guard on
+//!     — is part of the signature, so a match means both guards compare
+//!     against the same length. A `Const(n)` is the same integer; a `Header`
+//!     is the same word of the same buffer, because the base place is
+//!     identical and every path between the two sites that could rewrite it
+//!     (a binding / field / deref write, an `&`, a call) clears the set. An
+//!     `Unknown` receiver carries no guard at all and never participates.
 //!
 //! The pass only ever writes `Elided`, never `Checked`: an un-run pass, or
 //! any access it cannot prove dominated, keeps the conservative guard.
@@ -96,9 +98,8 @@ use crate::hir_analyses::bounds_dom::sig::{
 };
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
-    HirBlock, HirElse, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, LocalId,
+    HirBlock, HirElse, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
 };
-use std::collections::HashMap;
 
 /// Entry point — stamp `BoundsCheckPolicy::Elided` on every dominated
 /// duplicate index guard across the program's user functions. Skips
@@ -110,22 +111,14 @@ pub(crate) fn run(program: &mut HirProgram) {
         if f.is_async || f.carried_body {
             continue;
         }
-        let buf_counts: HashMap<LocalId, u64> = f
-            .locals
-            .iter()
-            .filter_map(|l| l.static_buf_count.map(|n| (l.id, n)))
-            .collect();
-        let mut pass = DomElision { buf_counts };
-        pass.visit_block(&mut f.body);
+        DomElision.visit_block(&mut f.body);
     }
 }
 
-/// Per-function pass state: the const element counts of `Local` buffer
-/// receivers (`static_buf_count`), the same source codegen and `range`
-/// read for the guard length.
-struct DomElision {
-    buf_counts: HashMap<LocalId, u64>,
-}
+/// The walk itself. It carries no per-function table: every fact it needs
+/// about a length is already stamped on the access by `len_source`, which the
+/// schedule runs first and unconditionally.
+struct DomElision;
 
 impl HirVisitMut for DomElision {
     /// A block reached through the canonical walker opens a fresh region:
@@ -254,7 +247,7 @@ impl DomElision {
             HirExprKind::Index(i) => {
                 self.process_expr(seen, &mut i.receiver);
                 self.process_expr(seen, &mut i.idx);
-                note_index(&self.buf_counts, seen, &i.receiver, &i.idx, &mut i.check);
+                note_index(seen, &i.receiver, &i.idx, i.len_source, &mut i.check);
                 return;
             }
             // Eager binaries evaluate both operands, left then right.
@@ -349,11 +342,12 @@ impl DomElision {
                 receiver,
                 idx,
                 check,
+                len_source,
                 ..
             } => {
                 self.process_expr(seen, receiver);
                 self.process_expr(seen, idx);
-                note_index(&self.buf_counts, seen, receiver, idx, check);
+                note_index(seen, receiver, idx, *len_source, check);
             }
             HirLValue::Field { receiver, .. } => self.process_expr(seen, receiver),
             HirLValue::Deref(inner) => self.process_expr(seen, inner),
@@ -369,8 +363,8 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         ArithOp, ArraySize, BoundsCheckPolicy, CmpOp, HirArithBinary, HirAssignExpr, HirCmpBinary,
-        HirIfStmt, HirIndexExpr, HirNodeId, HirType, HirVariableDecl, HirWhileStmt,
-        ScalarSignedness,
+        HirFieldExpr, HirIfStmt, HirIndexExpr, HirLenSource, HirNodeId, HirType, HirVariableDecl,
+        HirWhileStmt, LocalId, ScalarSignedness, TypeId,
     };
 
     fn node(ty: HirType, kind: HirExprKind) -> HirExpr {
@@ -378,9 +372,15 @@ mod tests {
     }
 
     fn static_arr_ty() -> HirType {
+        static_arr_ty_n(4)
+    }
+
+    /// A static `i32[n]` — the count is the guard's length, so a test that
+    /// separates two arrays has to separate their counts.
+    fn static_arr_ty_n(n: u64) -> HirType {
         HirType::Array {
             elem: Box::new(HirType::I32),
-            size: ArraySize::Static(4),
+            size: ArraySize::Static(n),
         }
     }
 
@@ -389,6 +389,19 @@ mod tests {
             elem: Box::new(HirType::I32),
             size: ArraySize::Dynamic,
         }
+    }
+
+    /// `self.data` typed `i32[]` — a field-rooted dynamic-array receiver.
+    fn self_field() -> HirExpr {
+        node(
+            dyn_arr_ty(),
+            HirExprKind::Field(HirFieldExpr {
+                receiver: Box::new(node(HirType::Unit, HirExprKind::SelfExpr)),
+                origin: TypeId::new(1),
+                index: 0,
+                load_attrs: Default::default(),
+            }),
+        )
     }
 
     /// `Local(id)` typed as `ty` — an array binding when `ty` is an array,
@@ -401,9 +414,29 @@ mod tests {
         node(HirType::I32, HirExprKind::IntLiteral(n))
     }
 
-    /// `arr[idx]` with a fresh `Checked` guard.
+    /// The length source lowering stamps for a receiver of this type — a
+    /// static `T[N]` is its constant count, a dynamic `T[]` is its header,
+    /// anything else carries no length. Mirrored here so a hand-built access
+    /// carries the stamp the front end would have given it.
+    fn stamped_len(recv: &HirExpr) -> HirLenSource {
+        match &recv.ty {
+            HirType::Array {
+                size: ArraySize::Static(n),
+                ..
+            } => HirLenSource::Const(*n),
+            HirType::Array {
+                size: ArraySize::Dynamic,
+                ..
+            } => HirLenSource::Header,
+            _ => HirLenSource::Unknown,
+        }
+    }
+
+    /// `arr[idx]` with a fresh `Checked` guard and the length source its
+    /// receiver type implies.
     fn index(recv: HirExpr, idx: HirExpr) -> HirExpr {
         let elem = HirType::I32;
+        let len_source = stamped_len(&recv);
         node(
             elem,
             HirExprKind::Index(HirIndexExpr {
@@ -411,7 +444,7 @@ mod tests {
                 idx: Box::new(idx),
                 idx_signedness: axle_hir::IndexSignedness::default(),
                 check: BoundsCheckPolicy::Checked,
-                len_source: axle_hir::HirLenSource::Unknown,
+                len_source,
             }),
         )
     }
@@ -419,6 +452,7 @@ mod tests {
     /// `arr[idx] = value` as an expression, with a fresh `Checked` guard on
     /// the write's own target.
     fn store(recv: HirExpr, idx: HirExpr, value: HirExpr) -> HirExpr {
+        let len_source = stamped_len(&recv);
         node(
             HirType::Unit,
             HirExprKind::Assign(HirAssignExpr {
@@ -427,7 +461,7 @@ mod tests {
                     idx: Box::new(idx),
                     idx_signedness: axle_hir::IndexSignedness::default(),
                     check: BoundsCheckPolicy::Checked,
-                    len_source: axle_hir::HirLenSource::Unknown,
+                    len_source,
                 },
                 value: Box::new(value),
             }),
@@ -505,17 +539,11 @@ mod tests {
     }
 
     fn run_on(expr: &mut HirExpr) {
-        let mut pass = DomElision {
-            buf_counts: HashMap::new(),
-        };
-        pass.visit_expr(expr);
+        DomElision.visit_expr(expr);
     }
 
     fn run_on_block(b: &mut HirBlock) {
-        let mut pass = DomElision {
-            buf_counts: HashMap::new(),
-        };
-        pass.visit_block(b);
+        DomElision.visit_block(b);
     }
 
     /// Read the `check` of an `Index` expression (panics in a test if the
@@ -638,10 +666,12 @@ mod tests {
     }
 
     #[test]
-    fn test_dom_elision_distinct_arrays_stay_checked() {
-        // `a[i] + b[i]` — different base bindings, no domination.
-        let a = local(0, static_arr_ty());
-        let b = local(2, static_arr_ty());
+    fn test_dom_elision_distinct_const_lengths_stay_checked() {
+        // `a[i] + b[i]` where `a : i32[4]` and `b : i32[8]` — two different
+        // constants, so the second guard is a different comparison and the
+        // first proves nothing about it.
+        let a = local(0, static_arr_ty_n(4));
+        let b = local(2, static_arr_ty_n(8));
         let i = || local(1, HirType::I32);
         let mut e = add(index(a, i()), index(b, i()));
         run_on(&mut e);
@@ -652,15 +682,53 @@ mod tests {
         assert_eq!(
             check_of(&bin.rhs),
             BoundsCheckPolicy::Checked,
-            "a different array is a different guard length — never elide"
+            "a different constant length is a different guard — never elide"
         );
     }
 
     #[test]
-    fn test_dom_elision_dynamic_receiver_stays_checked() {
-        // `arr[i] + arr[i]` on a runtime-length `T[]` — no compile-time
-        // length, so the pass leaves both `Checked` (codegen guards against
-        // the header length, which this pass does not reason about).
+    fn test_dom_elision_same_const_length_covers_a_second_array() {
+        // `a[i] + b[i]` where both are `i32[4]`. A constant-length guard is
+        // `icmp uge i, 4` — the base pointer is in the GEP, not in the
+        // predicate — so the first comparison IS the second one. This is the
+        // struct-of-arrays shape: one index, a row of same-capacity buffers.
+        let a = local(0, static_arr_ty_n(4));
+        let b = local(2, static_arr_ty_n(4));
+        let i = || local(1, HirType::I32);
+        let mut e = add(index(a, i()), index(b, i()));
+        run_on(&mut e);
+        let HirExprKind::ArithBinary(bin) = &e.kind else {
+            panic!("expected ArithBinary");
+        };
+        assert_eq!(check_of(&bin.lhs), BoundsCheckPolicy::Checked);
+        assert_eq!(check_of(&bin.rhs), BoundsCheckPolicy::Elided);
+    }
+
+    #[test]
+    fn test_dom_elision_distinct_header_arrays_stay_checked() {
+        // The same two-array shape on runtime-length `T[]` receivers: the
+        // guard loads each buffer's own header, so the base *is* part of the
+        // predicate and one array cannot vouch for another.
+        let a = local(0, dyn_arr_ty());
+        let b = local(2, dyn_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut e = add(index(a, i()), index(b, i()));
+        run_on(&mut e);
+        let HirExprKind::ArithBinary(bin) = &e.kind else {
+            panic!("expected ArithBinary");
+        };
+        assert_eq!(
+            check_of(&bin.rhs),
+            BoundsCheckPolicy::Checked,
+            "a header length is read off the base — a different base is a different length"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_dynamic_receiver_duplicate_read_is_elided() {
+        // `arr[i] + arr[i]` on a runtime-length `T[]`: both guards load the
+        // same buffer's header word and compare the same index against it,
+        // so the second is the identical predicate and drops.
         let a = || local(0, dyn_arr_ty());
         let i = || local(1, HirType::I32);
         let mut e = add(index(a(), i()), index(a(), i()));
@@ -669,7 +737,73 @@ mod tests {
             panic!("expected ArithBinary");
         };
         assert_eq!(check_of(&bin.lhs), BoundsCheckPolicy::Checked);
+        assert_eq!(check_of(&bin.rhs), BoundsCheckPolicy::Elided);
+    }
+
+    #[test]
+    fn test_dom_elision_unguarded_receiver_stays_checked() {
+        // A receiver with no length at all (`HirLenSource::Unknown` — a bare
+        // `HeapOwned<T>` indexed as a pointer). Codegen emits no guard for it,
+        // so there is no predicate for a dominator to stand in for, and a
+        // signature keyed on a length neither access has would let one buffer
+        // vouch for another.
+        let a = || local(0, HirType::HeapOwned(Box::new(HirType::I32)));
+        let i = || local(1, HirType::I32);
+        let mut e = add(index(a(), i()), index(a(), i()));
+        run_on(&mut e);
+        let HirExprKind::ArithBinary(bin) = &e.kind else {
+            panic!("expected ArithBinary");
+        };
         assert_eq!(check_of(&bin.rhs), BoundsCheckPolicy::Checked);
+    }
+
+    #[test]
+    fn test_dom_elision_field_rooted_dynamic_duplicate_read_is_elided() {
+        // `self.data[i] + self.data[i]` with `data : i32[]` — the dominant
+        // shape in real programs, and the one a const-length-only rule left
+        // entirely unserved.
+        let i = || local(1, HirType::I32);
+        let mut e = add(index(self_field(), i()), index(self_field(), i()));
+        run_on(&mut e);
+        let HirExprKind::ArithBinary(bin) = &e.kind else {
+            panic!("expected ArithBinary");
+        };
+        assert_eq!(check_of(&bin.lhs), BoundsCheckPolicy::Checked);
+        assert_eq!(check_of(&bin.rhs), BoundsCheckPolicy::Elided);
+    }
+
+    #[test]
+    fn test_dom_elision_field_rebound_between_dynamic_reads_stays_checked() {
+        // `self.data[i]; self.data = other; self.data[i];` — the second access
+        // reads a different buffer, so the first guard proves nothing about
+        // it. The field write is what must drop the proof; without that, this
+        // is an out-of-bounds read with no trap.
+        let i = || local(1, HirType::I32);
+        let write_field = expr_stmt(node(
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Field {
+                    receiver: Box::new(node(HirType::Unit, HirExprKind::SelfExpr)),
+                    origin: TypeId::new(1),
+                    index: 0,
+                },
+                value: Box::new(local(2, dyn_arr_ty())),
+            }),
+        ));
+        let mut b = block(vec![
+            expr_stmt(index(self_field(), i())),
+            write_field,
+            expr_stmt(index(self_field(), i())),
+        ]);
+        run_on_block(&mut b);
+        let HirStmtKind::Expression(second) = &b.stmts[2].kind else {
+            panic!("expected an expression statement");
+        };
+        assert_eq!(
+            check_of(second),
+            BoundsCheckPolicy::Checked,
+            "a rebound field names a different buffer — never elide"
+        );
     }
 
     #[test]

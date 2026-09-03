@@ -54,7 +54,7 @@ mod tests {
     use std::collections::HashSet;
 
     fn ctx() -> RangeCtx {
-        RangeCtx::for_test(Default::default(), Default::default())
+        RangeCtx::for_test(Default::default())
     }
 
     fn node(kind: HirExprKind) -> HirExpr {
@@ -204,7 +204,7 @@ mod tests {
     fn test_eval_pure_poisoned_local_is_top() {
         let mut poisoned = HashSet::new();
         poisoned.insert(LocalId::new(3));
-        let ctx = RangeCtx::for_test(poisoned, Default::default());
+        let ctx = RangeCtx::for_test(poisoned);
         let e = env_with(3, Interval::range(0, 4));
         assert_eq!(eval_pure(&ctx, &e, &local(3)), Interval::top());
     }

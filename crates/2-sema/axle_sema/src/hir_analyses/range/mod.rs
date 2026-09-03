@@ -21,11 +21,12 @@
 //!   * A local whose address is taken is poisoned (a store through the
 //!     alias is invisible to this value-blind pass), mirroring `div_guard`
 //!     / `index_signedness`.
-//!   * The length `N` is read from the exact source codegen uses
-//!     (`receiver_static_len`), so proving `idx < N` bounds the very
-//!     allocation the `inbounds` GEP is built against.
-//!   * Only static-length receivers are handled; a dynamic `T[]` (runtime
-//!     length) is left `Checked`.
+//!   * The length `N` is the stamped `HirLenSource::Const(n)` — the field
+//!     codegen dispatches its own guard on — so proving `idx < N` bounds the
+//!     very allocation the `inbounds` GEP is built against.
+//!   * Only a constant length is handled. A `Header` length is a runtime
+//!     value this engine has no numeral for, and an `Unknown` one is no
+//!     length at all; both are left `Checked`.
 //!
 //! The pass only ever writes `Elided`, never `Checked`, so it can tighten
 //! a guard away but never re-introduce one — an index already proven at
@@ -50,13 +51,14 @@ use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-/// Read-only per-function context: the alias-poisoned locals (always ⊤), the
-/// static element counts of `Local` buffer receivers (`static_buf_count`),
-/// and each integer local's declared-type value range (the two's-complement
-/// wrap bound `env_set` confines every stored interval to).
+/// Read-only per-function context: the alias-poisoned locals (always ⊤) and
+/// each integer local's declared-type value range (the two's-complement wrap
+/// bound `env_set` confines every stored interval to).
+///
+/// No element counts: the length an access is proven against is the stamped
+/// `HirLenSource` on the access itself, not a table this pass keeps beside it.
 pub(crate) struct RangeCtx {
     poisoned: HashSet<LocalId>,
-    buf_counts: HashMap<LocalId, u64>,
     local_ranges: HashMap<LocalId, Interval>,
     widen_thresholds: Vec<i128>,
     /// Seed intervals for this function's parameter reads, set only by the
@@ -91,12 +93,6 @@ impl RangeCtx {
     /// mutation channel this pass cannot follow, so the local reads as ⊤.
     fn is_poisoned(&self, id: LocalId) -> bool {
         self.poisoned.contains(&id)
-    }
-
-    /// The `static_buf_count` of a `Local` receiver (a `T[N]` /
-    /// `malloc<T>(N)` const-count buffer), if any.
-    fn buf_count(&self, id: LocalId) -> Option<u64> {
-        self.buf_counts.get(&id).copied()
     }
 
     /// The declared integer-type range of `id`, or `None` for a non-integer
@@ -162,16 +158,14 @@ impl RangeCtx {
         self.ret_ranges.borrow_mut().insert(id, interval);
     }
 
-    /// Test-only constructor from a raw poison set and buffer-count map, with
-    /// no local-type ranges (stores are left unclamped — the interval-domain
-    /// unit tests exercise the transfer functions directly; the store-clamp and
-    /// threshold paths are covered end-to-end through `run` via
-    /// `func_with_locals`).
+    /// Test-only constructor from a raw poison set, with no local-type ranges
+    /// (stores are left unclamped — the interval-domain unit tests exercise the
+    /// transfer functions directly; the store-clamp and threshold paths are
+    /// covered end-to-end through `run` via `func_with_locals`).
     #[cfg(test)]
-    pub(crate) fn for_test(poisoned: HashSet<LocalId>, buf_counts: HashMap<LocalId, u64>) -> Self {
+    pub(crate) fn for_test(poisoned: HashSet<LocalId>) -> Self {
         Self {
             poisoned,
-            buf_counts,
             local_ranges: HashMap::new(),
             widen_thresholds: Vec::new(),
             param_ranges: HashMap::new(),
@@ -190,7 +184,6 @@ impl RangeCtx {
     pub(crate) fn for_test_with_ranges(local_ranges: HashMap<LocalId, Interval>) -> Self {
         Self {
             poisoned: HashSet::new(),
-            buf_counts: HashMap::new(),
             local_ranges,
             widen_thresholds: Vec::new(),
             param_ranges: HashMap::new(),
@@ -261,11 +254,6 @@ fn interpret_function(
     param_ranges: HashMap<ParamId, Interval>,
     fn_returns: HashMap<FunctionId, HirReturnBound>,
 ) -> RangeMarks {
-    let buf_counts: HashMap<LocalId, u64> = f
-        .locals
-        .iter()
-        .filter_map(|l| l.static_buf_count.map(|n| (l.id, n)))
-        .collect();
     let local_ranges: HashMap<LocalId, Interval> = f
         .locals
         .iter()
@@ -275,7 +263,6 @@ fn interpret_function(
     let widen_thresholds = collect_widen_thresholds(&f.body, &fn_returns);
     let ctx = RangeCtx {
         poisoned,
-        buf_counts,
         local_ranges,
         widen_thresholds,
         param_ranges,
@@ -467,7 +454,10 @@ mod tests {
         }
     }
 
-    /// A `receiver[idx]` read whose receiver is a static array of length `n`.
+    /// A `receiver[idx]` read whose receiver is a static array of length `n`,
+    /// carrying the `Const(n)` stamp lowering gives such a receiver — the pass
+    /// reads the stamp, so a fixture without one tests a shape sema never
+    /// produces.
     fn index_read(n: u64, receiver_local: u32, idx: HirExpr) -> HirExpr {
         node(
             HirType::I32,
@@ -479,7 +469,7 @@ mod tests {
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::Signed,
                 check: BoundsCheckPolicy::Checked,
-                len_source: axle_hir::HirLenSource::Unknown,
+                len_source: axle_hir::HirLenSource::Const(n),
             }),
         )
     }

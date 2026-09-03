@@ -77,7 +77,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
             eval(ctx, env, &mut i.receiver, stamp);
             let idx_iv = eval(ctx, env, &mut i.idx, stamp);
             if stamp {
-                maybe_elide(ctx, &i.receiver, idx_iv, &mut i.check);
+                maybe_elide(&i.receiver, idx_iv, i.len_source, &mut i.check);
             }
             Interval::top()
         }
@@ -423,7 +423,7 @@ mod tests {
     };
 
     fn ctx() -> RangeCtx {
-        RangeCtx::for_test(Default::default(), Default::default())
+        RangeCtx::for_test(Default::default())
     }
 
     fn node(kind: HirExprKind) -> HirExpr {
@@ -515,7 +515,10 @@ mod tests {
                 idx: Box::new(node_at(22, HirExprKind::Local(LocalId::new(1)))),
                 idx_signedness: axle_hir::IndexSignedness::Signed,
                 check: BoundsCheckPolicy::Checked,
-                len_source: axle_hir::HirLenSource::Unknown,
+                // The stamp lowering gives a static `i32[8]` receiver. The
+                // pass reads it, so a fixture without one would exercise a
+                // shape sema never produces.
+                len_source: axle_hir::HirLenSource::Const(8),
             }),
         );
         eval(&ctx, &mut env, &mut e, true);

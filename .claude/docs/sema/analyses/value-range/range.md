@@ -2,7 +2,7 @@
 
 The **`range`** analysis (`hir_analyses/range/`) is a forward abstract interpreter
 over the kernel integer-interval lattice that elides the **array bounds check**
-on every index proven within `[0, N)` of a static-length receiver.
+on every index proven within `[0, N)` of the constant length stamped on the access.
 
 ---
 
@@ -169,7 +169,7 @@ Split across the `range/` submodules:
 | Module | Role |
 |---|---|
 | `mod.rs` | Entry `run` + per-function `RangeCtx`: poison set, buffer counts, local type-ranges, widening thresholds, `param_ranges` (the parameter seeds only the interprocedural `nonneg_params` re-run supplies — empty on the intraprocedural pass, where a `Param` read is ⊤), `fn_returns` (the conditional return summaries a `Call` reads, its premise checked against the site's own argument intervals), the `nonneg` recording map drained into `HirProgram::nonneg_values`, and `ret_ranges` — every `return` value's interval **unfiltered**, which is what the summary producer narrows a premise candidate against |
-| `env.rs` | The abstract state `Env = HashMap<LocalId, Interval>` + `env_get` / `env_set` / `join_env` / `widen_env` / `receiver_static_len` |
+| `env.rs` | The abstract state `Env = HashMap<LocalId, Interval>` + `env_get` / `env_set` / `join_env` / `widen_env` |
 | `axle_hir_facts::int::ty_range` | The declared-integer-type value window (`int_type_range`) and the wrap clamp `env_set` confines every stored interval to (`fit_or_top`) |
 | `interp.rs` | Structured statement interpreter (`exec_block` / `exec_stmt`) + the loop fixpoint (`run_loop`) + guard narrowing (`narrow_true`) |
 | `eval.rs` | The expression evaluator (`eval`) — threads embedded writes, stamps index sites |
@@ -236,8 +236,8 @@ write** — Axle assignments / `++` / compound ops are expressions, so an
   every other cast → ⊤ (a `_` default: any cast kind added later reads as
   ⊤, never a wrong range).
 - `Index` — descend into receiver + idx, then (in `stamp` mode)
-  `maybe_elide`: if `receiver_static_len` gives `N` and the index
-  interval `fits_index(N)`, write `Elided`.
+  `maybe_elide`: if the access's stamped `HirLenSource` is `Const(N)` and
+  the index interval `fits_index(N)`, write `Elided`.
 - containers (`Call`, `*Alloc`, `StructInit`, …) descend to reach nested
   index sites but yield ⊤ as their own value.
 
@@ -414,18 +414,23 @@ construction*. Five load-bearing guarantees:
    `div_guard` / `index_signedness`). `env_get` masks even a stored value
    for a poisoned local.
 
-5. **Length read from codegen's exact source (`receiver_static_len`).**
-   The length `N` proven against is read from the identical source codegen
-   builds the GEP against — `direct_array.and_then(static_array_len)
-   .or(static_buf_count)`: the static-array element count of the
-   pointer-peeled receiver type first, then a `Local` receiver's
-   `static_buf_count` (a `T[N]` / `malloc<T>(N)` const-count buffer). A
-   dynamic `T[]` (runtime length) has no compile-time `N`, so **this
-   interpreter** leaves it `Checked`; the only way a dynamic `T[]` elides
-   is the lowering-time *symbolic* length bound (see [#sibling stamp source](#sibling-stamp-source-lowering-time-length-bound-elision)),
+5. **Length read off the stamp, not re-derived.**
+   The length `N` proven against is the access's own
+   [`HirLenSource::Const(n)`](../lowering-stamps/bounds-and-length.md) — the
+   field codegen dispatches its own guard on — so proving `idx < N` bounds the
+   very allocation the `inbounds` GEP is built against, and the two cannot
+   name different lengths for one buffer (CONV-001). It is read, never
+   reconstructed from `receiver.ty` plus a locals lookup: that reconstruction
+   was a second opinion beside the stamp, and it also stopped at what the
+   *type* still says, which is nothing for a field-rooted receiver even after
+   `field_len` folded its count.
+
+   A `Header` length is a runtime value this interpreter has no numeral for,
+   and an `Unknown` one is no length at all; both stay `Checked`. The only way
+   a runtime-length `T[]` elides is the lowering-time *symbolic* length bound
+   (see [#sibling stamp source](#sibling-stamp-source-lowering-time-length-bound-elision)),
    which proves `i < length(arr)` against the array's own runtime header
-   rather than a compile-time `N`. Proving `idx < N` here bounds the very
-   allocation the `inbounds` GEP is built against.
+   rather than a compile-time `N`.
 
 ---
 

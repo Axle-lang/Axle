@@ -240,6 +240,21 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         // wrote, and `len_source` is optional while this row is not. What the
         // edge meant is a position, and the row order states positions.
         analysis!("buf_count", buf_count::run),
+        // Complete the length stamp for a **field**-rooted receiver, the case
+        // `len_source` leaves at `Header` because there is no declaring local
+        // to read a count off. A field every write in the program fills with
+        // the same compile-time count has that count for every instance, so
+        // the access reads `Const(n)`: codegen compares against an integer
+        // instead of a header load, and the elision passes below get a length
+        // they can name. Placed after `len_source`, whose `Header` stamp it
+        // refines, and before every consumer of the field (`range`,
+        // `bounds_dom`, codegen's typed GEP).
+        //
+        // Optional, and it is: skipped, every one of those accesses keeps the
+        // `Header` stamp `len_source` gave it and codegen guards against the
+        // very word the constant was read from — the same length, loaded
+        // rather than folded.
+        optional(analysis!("field_len", field_len::run)),
         // Per-expression signedness stamps on index / range exprs.
         analysis!(
             "index_signedness",
@@ -664,6 +679,7 @@ mod tests {
         "loop_unroll",
         "len_source",
         "buf_count",
+        "field_len",
         "index_signedness",
         "scalar_signedness",
         "div_guard",

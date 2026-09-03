@@ -1,6 +1,9 @@
 # Bounds checking and array lengths
 
-Three stamps coordinate bounds checking: `len_source` for index guards, `buf_count` for the local-level repair, and `trip_count` for loop iteration bounds.
+Four stamps coordinate bounds checking: `len_source` for index guards,
+`field_len` for the field-rooted receivers `len_source` cannot reach,
+`buf_count` for the local-level repair, and `trip_count` for loop iteration
+bounds.
 
 ## `len_source` — where an indexed access reads its element count
 
@@ -133,6 +136,71 @@ Note for anyone tempted to reuse this as a *gate*: it cannot widen
 stamp knows a length the receiver type has lost — see
 [`../relational/limits.md`](../relational/limits.md), which records that sweep and the other
 re-attempts it settles.
+
+## `field_len` — the same completion, one level up
+
+`len_source` reaches a receiver rooted at a **local**, because a local carries
+its declaring count. A receiver rooted at a **field** — `self.rows[i]`, and on
+real programs that is almost all of them — has no declaring binding, so it
+arrives at codegen stamped `Header`: every guard pays a header GEP and a load,
+and every elision pass that needs a number to compare against declines with
+`NoRecognisedLengthAccessor`.
+
+| Reads | Writes | Tier |
+|---|---|---|
+| every user function body in the program (the scan reads the lambdas' writes; the stamp does not rewrite a lambda's accesses, which keep `Header`) | `len_source` on a field-rooted access, `Header` → `Const(n)` | `Optimise` |
+
+The count it folds is a property of the **class**, not of an instance: a field
+whose every assignment in the whole program allocates the same compile-time
+count has that count in every object that will ever exist. So no reasoning about
+which object a receiver denotes is needed — which is what makes the rule cheap
+enough to be a scan rather than a dataflow.
+
+**What qualifies a field.** Three premises, each with a fail-closed
+disqualifier.
+
+| Premise | How it is held | What breaks it |
+|---|---|---|
+| every write is seen | a walk of `program.functions` **and** `program.lambdas` (an expression names a lambda body only by its id) — over the program the scan is given, which is the whole program for a user build and **one module** for a stdlib build; under a stdlib build only a `Private` field is keyed, since a `pub` one can be written from a module the scan never sees | a stdlib class with a `pub` array field — excluded by `candidates`, not scanned |
+| every write's count is the same constant | only a plain `self.f = <allocation>` is read for a count, from `malloc<T>(N)` / `T[N](v)` / a heap array literal, folding a `const` global and a value-preserving cast | an `op=`, an `++`, a struct literal, or any future `HirLValue` variant — all of which reach the scan's `visit_lvalue` and disqualify; `&self.f`, which opens a store channel the scan cannot follow; two writes that disagree; a count that is not compile-time |
+| the field key names one field | `HirFieldExpr::origin` is the receiver's *static* type, so a class with a base, a class that is anyone's base, a generic template or instantiation, a stdlib-synthesised class, and a class **owning a native function** are all excluded outright | — |
+
+The native exclusion is keyed on the property — a function whose `kind.class()`
+is this class and whose body is not in the HIR — rather than on the class's
+`methods` list, which is one spelling of where such a function is registered.
+A constructor, a destructor and a method all answer the same `kind.class()`.
+
+**Direction of conservatism.** A missed write leaves a *stale, larger* count and
+un-guards an overrun. That is why an unrecognised shape has to disqualify rather
+than be skipped over: "no count found here" and "no write here" are different
+statements, and only the second is safe to ignore. Nothing here widens an
+existing stamp — only `Header` is rewritten, and only to `Const`.
+
+**What it buys.** The guard becomes `icmp uge idx, n` with no memory in it, the
+GEP becomes the typed `[n x T]` shape, and — the larger effect —
+[`bounds_dom`](../value-range/bounds-dom.md) can then let one guard cover every
+same-length buffer beside it, because a constant-length predicate names no base.
+That is the struct-of-arrays shape: one index, a row of same-capacity buffers,
+thirty stores in a line, one guard.
+
+**Where it lives.** One module per premise, under
+`crates/2-sema/axle_sema/src/hir_analyses/field_len/`: `candidates.rs` (which
+fields may be keyed at all), `scan.rs` (the whole-program write walk and the
+`Unseen`/`Const`/`Disqualified` lattice), `count.rs` (the element count an
+allocation writes into its header), `stamp.rs` (the rewrite). `mod.rs` is the
+`FieldKey` and `run`.
+
+**Guards.** The disqualifiers have unit tests in `field_len/tests.rs`; three
+samples whose *exit code* proves a guard survived —
+[`field_len_disagreeing_capacities_still_traps.axle`](../../../../../tests/samples/compile_pass/bounds/field_len_disagreeing_capacities_still_traps.axle),
+[`field_len_runtime_capacity_still_traps.axle`](../../../../../tests/samples/compile_pass/bounds/field_len_runtime_capacity_still_traps.axle)
+and
+[`field_len_inherited_field_still_traps.axle`](../../../../../tests/samples/compile_pass/bounds/field_len_inherited_field_still_traps.axle),
+which is the one that pins the `origin` premise: drop the inheritance exclusion
+and the subclass's re-allocation is invisible to the base's key, the stale count
+stands, and the sample's out-of-bounds write runs with no trap; and an IR-text
+pair (`field_len_ir.rs`) asserting both that the header load disappears and that
+the guards collapse, against a control sized by a constructor argument.
 
 ## `buf_count` — the same repair, for the readers that have no `Header` to fall back on
 
