@@ -408,12 +408,6 @@ Reste ouvert, et c'est maintenant le chantier principal :
    aucun garde par code de sortie ne verrait cette régression : c'est de la
    qualité de code généré, pas du comportement.
 
-Piste non explorée, sans rapport avec ce qui précède : LLD **en
-processus**. `lldCOFF.lib` (3,0 Mo) et `lldCommon.lib` sont présents dans
-`C:\LLVM-21\lib` et le dépôt n'en a aucune trace. Plafond du gain : les
-78 ms de `link` moins les 41 ms de travail réel, soit ~37 ms de création
-de processus. À mettre après le reste.
-
 ---
 
 #### 6.9 Le plancher d'un binaire : les dernières arêtes vers `std` sont dans `axle_stdlib`
