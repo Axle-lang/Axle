@@ -8,7 +8,12 @@ selected by **target** (not host), so cross-compiling to Windows uses
 ## Inputs
 
 Both platform paths share `LinkInputs { objects, output, axle_stdlib,
-axle_runtime, axle_tls }`. `objects` is a slice: one user object normally, and
+axle_runtime, axle_reactor, axle_tls }`. The two trailing archives are passed on
+every link and pulled by none but the programs naming an `axle_reactor_*` or
+`__axle_tls_*` symbol, and both come **after** `axle_runtime`: each archive is a
+Rust `staticlib` carrying its own `__rust_alloc` shim, the linker takes the
+first definition it meets, and only the runtime's routes to the libc allocator
+the stdlib allocates against. `objects` is a slice: one user object normally, and
 one per codegen unit when the program was split
 ([`codegen-units.md`](codegen-units.md)). The staticlib paths come from
 [`lib-lookup.md`](lib-lookup.md). User libraries arrive as `LinkConfig

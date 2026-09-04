@@ -45,15 +45,16 @@ Exceptions, strings, and generics are **not** separate phases — they are HIR v
 
 ## The layered workspace
 
-Twenty-two crates form a strict descending hierarchy. Dependencies always point **down**: L4 → L3 → L2 → L1 → L0. An upward or cross-layer edge is a CI failure.
+Twenty-four crates form a strict descending hierarchy. Dependencies always point **down**: L4 → L3 → L2 → L1 → L0. An upward or cross-layer edge is a CI failure.
 
 ```
 L4  DRIVERS       axle_cli · axle_lsp · axle_bench · axle_doc · axle_doccheck · axle_mcp
      │            pipeline orchestration, the CLI, the language server, tooling
      ▼
-L3  BACK-END      axle_codegen · axle_runtime · axle_stdlib · axle_stdlib_macros
-     │            · axle_project · axle_fmt
-     │            HIR → LLVM IR → binary; the C-ABI runtime; the stdlib; the formatter
+L3  BACK-END      axle_codegen · axle_runtime · axle_reactor · axle_stdlib
+     │            · axle_stdlib_macros · axle_tls · axle_project · axle_fmt
+     │            HIR → LLVM IR → binary; the C-ABI runtime and the two archives
+     │            it reaches by symbol; the stdlib; the formatter
      ▼
 L2  FRONT-END     axle_lexer · axle_parser · axle_hir_facts · axle_sema
      │            tokenize → AST → HIR + analysis walkers (side-effect free)
@@ -81,9 +82,11 @@ L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
 | **L3** back-end | [`axle_project`](crates/6-tools/axle_project/) | `axle.toml` + import-graph resolution, shared by CLI & LSP |
 | | [`axle_fmt`](crates/6-tools/axle_fmt/) | Source formatter (tokenize + parse → Doc → text) |
 | | [`axle_codegen`](crates/3-codegen/axle_codegen/) | HIR → LLVM IR (`inkwell`) → object → binary (`lld`) |
-| | [`axle_runtime`](crates/4-runtime/axle_runtime/) | `libaxle_runtime.a`: arena, refcount, mutex, exception, FFI |
+| | [`axle_runtime`](crates/4-runtime/axle_runtime/) | `libaxle_runtime.a`: arena, refcount, locks, exception, FFI |
+| | [`axle_reactor`](crates/4-runtime/axle_reactor/) | `libaxle_reactor.a`: the IO readiness queue, reached from the runtime by C symbol so that `polling` — and through it `std` — stays out of the runtime's dependency graph |
 | | [`axle_stdlib`](crates/5-stdlib/axle_stdlib/) | Standard library (`.axle` modules + `#[axle_native]` shims) |
 | | [`axle_stdlib_macros`](crates/5-stdlib/axle_stdlib_macros/) | The `#[axle_native]` proc-macro backing the stdlib FFI layer |
+| | [`axle_tls`](crates/5-stdlib/axle_tls/) | `libaxle_tls.a`: rustls behind a C surface, so a program that names no TLS symbol links none of it |
 | **L4** drivers | [`axle_cli`](crates/6-tools/axle_cli/) | The `axle` binary — pipeline orchestration + CLI |
 | | [`axle_lsp`](crates/6-tools/axle_lsp/) | The `axle-lsp` language server |
 | | [`axle_bench`](crates/6-tools/axle_bench/) | Benchmark + profile harness |

@@ -1,287 +1,237 @@
-//! Persistent IO readiness poller — the async reactor's O(ready) wait.
+//! The event loop's view of the IO readiness reactor.
 //!
-//! Backs the event loop's "which pending IO is ready?" question with the OS
-//! event queue (`polling`: epoll on Linux, kqueue on BSD/macOS, event ports on
-//! illumos, IOCP on Windows) instead of re-scanning the whole fd set with
-//! `poll(2)` every park. A pending IO future *arms* its fd here — oneshot,
-//! keyed by the future's `i64` handle — and [`wait_ready`] blocks until one or
-//! more fire, yielding **only** their handles: O(ready), not O(pending). The
-//! reactor attempts just those, re-arms a still-blocked one ([`rearm`]) and
-//! disarms a settled or cancelled one ([`disarm`]).
+//! # Pipeline role
 //!
-//! One poller **per event-loop thread** (`thread_local`): each thread runs an
-//! independent loop over its own task table ([`crate::thread::with_tasks`]) and
-//! its own reactor, so the N loops of a thread-per-core server never contend —
-//! no dispatcher, no lock between loops. `ARMED` (a thread-local count) lets the
-//! driver's park tell "IO pending" (wait on the queue) from "nothing to watch"
-//! (sleep / offload-wait) without scanning the table.
+//! A pending IO future *arms* its handle here — oneshot, keyed by the future's
+//! `i64` — and [`wait_ready`] blocks until one or more fire, yielding **only**
+//! their handles: O(ready), not O(pending). The reactor attempts just those,
+//! re-arms a still-blocked one ([`rearm`]) and disarms a settled or cancelled
+//! one ([`disarm`]).
 //!
-//! Invariant: at most one pending IO future watches a given fd at a time — the
-//! cooperative coroutine model awaits a socket's ops sequentially (a handler
-//! does `readAsync` *then* `writeAsync`, never both in flight). An unexpected
-//! second arm on a live fd is absorbed by falling back to [`rearm`] rather than
-//! erroring, so the invariant's violation degrades to a re-arm, never a panic.
+//! One queue **per event-loop thread**: each thread runs an independent loop
+//! over its own task table ([`crate::thread::with_tasks`]) and its own queue,
+//! so the N loops of a thread-per-core server never contend — no dispatcher,
+//! no lock between loops.
+//!
+//! # Where the queue actually lives, and why it is not here
+//!
+//! In [`axle_reactor`](https://docs.rs/axle_reactor), reached by C symbol and
+//! never as a Rust item. The queue itself is `polling` — epoll, kqueue, event
+//! ports, IOCP — and `polling` reaches `std`. A crate this one *depends on*
+//! puts `std` in the object every compiled program links, and with it the
+//! panic hook, the DWARF backtrace reader and the symbol demangler that a
+//! stripped binary can never use. Named across a C boundary instead, it is
+//! invisible to this crate's dependency graph.
+//!
+//! The same boundary is what makes the queue replaceable: a hand-written
+//! epoll/IOCP would change that crate and not a line of this file.
+//!
+//! # Entry / exit invariants
+//!
+//! Entry: at most one pending IO future watches a given handle at a time — the
+//! cooperative model awaits a socket's operations in sequence, so a handler
+//! does `readAsync` *then* `writeAsync`, never both in flight. A second arm on
+//! a live handle is absorbed as a re-point rather than an error.
+//!
+//! Exit: every answer is total, and [`Armed`] is the one a caller must act on.
 
-use std::cell::Cell;
 use std::time::Duration;
 
-use polling::{Event, Events, Poller};
-
 use crate::coro::{PollInterest, RawSocketHandle};
-use crate::lazy_slot::LazySlot;
 
-thread_local! {
-    /// THIS thread's IO event queue — one poller per event-loop thread. In the
-    /// thread-per-core model each loop waits on only its own connections' fds,
-    /// so reactors never contend. `Option`, because `Poller::new` can fail (fd
-    /// exhaustion) and a refusal must reach a program as a catchable throw at
-    /// the operation that needed it, never as a panic crossing the `extern "C"`
-    /// boundary — see [`with_poller`] and [`Armed`].
-    ///
-    /// In a [`LazySlot`] rather than held directly: a `Poller` owns an OS
-    /// descriptor, so it has a destructor, and a thread-local that must be
-    /// dropped costs every binary its floor (see [`crate::lazy_slot`]).
-    /// [`teardown`] closes it at the end of the thread body, which is the
-    /// same moment its destructor would have run.
-    static POLLER: LazySlot<Option<Poller>> = const { LazySlot::new() };
-    /// Live registrations on THIS thread's poller. Thread-local `Cell` (no
-    /// atomics — a single loop owns it): the park reads it to tell "IO pending"
-    /// (wait on the queue) from "nothing to watch" (sleep / offload-wait).
-    static ARMED: Cell<usize> = const { Cell::new(0) };
-    /// Reusable event buffer for [`wait_ready`] — cleared and refilled each
-    /// wait, never scanning more than the OS reports ready.
-    static EVENTS: LazySlot<Events> = const { LazySlot::new() };
+/// How many ready handles one [`wait_ready`] collects.
+///
+/// A batch size, not a bound on what may be pending: the reactor reports at
+/// most this many per wait and leaves the rest armed, so the next round takes
+/// them. Sized to hold a busy server's ready set in one round while the buffer
+/// stays a stack frame's — a larger one would cost every park, and a smaller
+/// one would cost a round trip on exactly the loops that are busiest.
+const IO_READY_BATCH: usize = 256;
+
+// The reactor's C surface. Declared rather than imported: `axle_reactor` is a
+// separate archive precisely so this crate names none of what it depends on —
+// see the module header.
+extern "C" {
+    /// Register a handle for one readiness notification, tagged `key`.
+    /// Answers `1` when the queue holds a registration, `0` when nothing
+    /// watches the handle.
+    fn axle_reactor_arm(key: i64, socket: i64, writable: i32) -> i32;
+    /// Re-point an existing registration. Same answers as `axle_reactor_arm`.
+    fn axle_reactor_rearm(key: i64, socket: i64, writable: i32) -> i32;
+    /// Drop a registration. Idempotent.
+    fn axle_reactor_disarm(socket: i64);
+    /// Forget a registration the queue already dropped on its own.
+    fn axle_reactor_forget_dropped(socket: i64);
+    /// Non-zero while this thread's queue holds at least one registration.
+    fn axle_reactor_has_armed() -> i32;
+    /// Block for readiness, writing up to `cap` ready keys into `out` and
+    /// answering how many were written.
+    fn axle_reactor_wait(timeout_nanos: u64, out: *mut i64, cap: i64) -> i64;
+    /// Close this thread's queue and release its event buffer.
+    fn axle_reactor_teardown();
 }
 
-/// The `polling` interest for a future's direction, tagged with its handle so
-/// [`wait_ready`] can hand the reactor back the exact futures that fired.
-fn event_of(id: i64, interest: PollInterest) -> Event {
-    let key = id as usize;
-    if interest.write {
-        Event::writable(key)
-    } else {
-        Event::readable(key)
-    }
-}
+/// The reactor's "watching" answer, as it crosses the boundary.
+const REACTOR_WATCHING: i32 = 1;
 
-/// Whether an fd came out of [`arm`] / [`rearm`] actually being watched.
+/// Whether a handle came out of [`arm`] / [`rearm`] actually being watched.
 ///
 /// The answer is a caller's obligation, not a diagnostic. Readiness is the
 /// *only* thing that ever attempts a pending IO future again — a round touches
-/// what the event queue names and nothing else — so a future whose fd no queue
-/// watches is one no round can advance, and the loop would park out its cap
-/// for the rest of the program. Every caller therefore settles such a future
-/// instead of leaving it pending.
+/// what the event queue names and nothing else — so a future whose handle no
+/// queue watches is one no round can advance, and the loop would park out its
+/// cap for the rest of the program. Every caller therefore settles such a
+/// future instead of leaving it pending.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Armed {
     /// The event queue holds a registration; a readiness event will name the
     /// future's handle.
     Watching,
-    /// Nothing watches the fd — this thread has no reactor, or the queue
+    /// Nothing watches the handle — this thread has no reactor, or the queue
     /// refused the registration.
     Unwatched,
 }
 
-/// Register `id`'s fd for a single readiness notification (oneshot). Called
-/// when an IO op first parks. A fd already registered (the one-op-per-fd
-/// invariant momentarily broken) is re-armed instead of erroring.
-pub(crate) fn arm(id: i64, interest: PollInterest) -> Armed {
-    let ev = event_of(id, interest);
-    // SAFETY: the fd is owned by the stdlib `Socket`/`ServerSocket` handle and
-    // stays open until its IO future settles — which [`disarm`]s first — so the
-    // registration never outlives the fd. `add` borrows it only to register.
-    match with_poller(|p| unsafe { add_raw(p, interest.socket, ev) }) {
-        Some(Ok(())) => {
-            ARMED.with(|a| a.set(a.get() + 1));
-            Armed::Watching
-        }
-        // Already registered (invariant momentarily broken, or a stale
-        // registration a prior disarm missed): re-point it, no count change —
-        // whichever arm first registered the fd already counted it. A refusal
-        // for any other reason fails the re-point too, and is reported.
-        Some(Err(_)) => rearm(id, interest),
-        // No reactor on this thread — see [`with_poller`].
-        None => Armed::Unwatched,
+/// A socket handle as the reactor takes it.
+///
+/// One spelling for two widths, and a reinterpretation rather than a value
+/// conversion: on unix the handle is a `RawFd` (`i32`, negative for the
+/// invalid one) and this sign-extends; on Windows it is a `SOCKET` (`u64`
+/// holding a kernel handle) and this reinterprets the bits. The reactor casts
+/// straight back to the platform's own type, so the pair round-trips exactly
+/// — which is the property that matters, since nothing on either side reads
+/// the value as a number.
+fn handle_bits(socket: RawSocketHandle) -> i64 {
+    socket as i64
+}
+
+/// The reactor's answer, read back into this crate's vocabulary.
+fn armed_of(code: i32) -> Armed {
+    if code == REACTOR_WATCHING {
+        Armed::Watching
+    } else {
+        Armed::Unwatched
     }
 }
 
-/// Re-arm `id`'s fd after a oneshot notification that did not complete the op
-/// (`WouldBlock`), so it fires again when the fd is next ready.
+/// Register `id`'s handle for a single readiness notification (oneshot).
+/// Called when an IO op first parks.
+pub(crate) fn arm(id: i64, interest: PollInterest) -> Armed {
+    // SAFETY: the handle is owned by the stdlib `Socket` / `ServerSocket` and
+    // stays open until its IO future settles — which disarms first — so the
+    // registration never outlives it. The reactor only borrows it to register.
+    armed_of(unsafe {
+        axle_reactor_arm(id, handle_bits(interest.socket), i32::from(interest.write))
+    })
+}
+
+/// Re-arm `id`'s handle after a oneshot notification that did not complete the
+/// op (`WouldBlock`), so it fires again when the handle is next ready.
 pub(crate) fn rearm(id: i64, interest: PollInterest) -> Armed {
-    let ev = event_of(id, interest);
-    match with_poller(|p| modify_raw(p, interest.socket, ev)) {
-        Some(Ok(())) => Armed::Watching,
-        // A re-point nothing accepted leaves the oneshot spent: the fd will
-        // not fire again. Saying so is what lets the caller settle the future
-        // rather than park on a notification that can no longer come.
-        _ => Armed::Unwatched,
-    }
+    // SAFETY: as [`arm`].
+    armed_of(unsafe {
+        axle_reactor_rearm(id, handle_bits(interest.socket), i32::from(interest.write))
+    })
 }
 
 /// Drop `socket`'s registration — the op settled (`Done`) or was cancelled.
-/// Idempotent: deleting an already-absent fd is ignored.
+/// Idempotent.
 pub(crate) fn disarm(socket: RawSocketHandle) {
-    // Only a registration actually dropped decrements the count; no reactor
-    // means there was none to drop.
-    if matches!(with_poller(|p| delete_raw(p, socket)), Some(Ok(()))) {
-        ARMED.with(|a| a.set(a.get().saturating_sub(1)));
-    }
-}
-
-/// `true` when at least one IO future is registered on THIS thread's poller —
-/// the driver waits on the queue only then; otherwise it sleeps (timers) or
-/// blocks on an offload.
-pub(crate) fn has_armed() -> bool {
-    ARMED.with(|a| a.get()) != 0
-}
-
-/// Block up to `timeout` for registered IO to become ready, appending each
-/// ready future's handle to `out`. Only the fds the OS reports ready are
-/// touched — the whole point of the epoll/kqueue backing over `poll(2)`.
-pub(crate) fn wait_ready(timeout: Duration, out: &mut Vec<i64>) {
-    EVENTS.with(|slot| {
-        slot.with(Events::new, |events| {
-            events.clear();
-            // `wait` retries `EINTR` internally. A refused wait — or no
-            // reactor at all — leaves `out` unchanged, so the driver simply
-            // re-parks: no lost wakeup, the registrations persist.
-            if matches!(with_poller(|p| p.wait(events, Some(timeout))), Some(Ok(_))) {
-                out.extend(events.iter().map(|e| e.key as i64));
-            }
-        });
-    });
-}
-
-/// Run `f` against this thread's event queue, opening it on first use.
-///
-/// `None` means there is no reactor to run `f` against, from either of two
-/// causes the callers answer identically:
-///
-/// - the operating system refused to create the event queue (descriptor
-///   exhaustion). Refused once is refused for the thread: the slot keeps the
-///   empty answer rather than paying a failing syscall on every arm.
-/// - the thread-local storage did not answer. [`POLLER`] is `const`-built and
-///   carries no destructor, so this does not arise — but it is *reported*
-///   rather than asserted, because the assertion would be `LocalKey::with`'s
-///   own. That is a `std` entry point, and whenever `R` carries a niche the
-///   optimiser cannot discharge — an `io::Result`, as every caller here hands
-///   back — the unreachable arm survives as a call the linker follows into
-///   `std` in every program (`.claude/roadmap/perf.md` §6.9).
-///
-/// A refusal is not a panic for the same reason: `expect` here would abort a
-/// program across its `extern "C"` boundary where [`Armed`] lets the operation
-/// that needed the reactor raise a throw the program can catch.
-fn with_poller<R>(f: impl FnOnce(&Poller) -> R) -> Option<R> {
-    POLLER
-        .try_with(|slot| slot.with(|| Poller::new().ok(), |p| p.as_ref().map(f)))
-        .ok()
-        .flatten()
-}
-
-/// Close this thread's event queue and release its event buffer. Called
-/// by [`crate::thread_teardown::run`]; a thread that never armed an fd
-/// has neither.
-pub(crate) fn teardown() {
-    EVENTS.with(|s| s.clear());
-    POLLER.with(|s| s.clear());
-    // The registrations died with the queue, so the count dies with them:
-    // left standing, `has_armed` would report fds nothing watches and a
-    // thread that keeps working after its teardown would wait out the full
-    // park timeout on an empty queue every round.
-    ARMED.with(|a| a.set(0));
+    // SAFETY: a plain scalar across the boundary; the reactor dereferences
+    // nothing.
+    unsafe { axle_reactor_disarm(handle_bits(socket)) }
 }
 
 /// Forget one registration the queue has already dropped on its own — a
-/// re-point it refused (`Armed::Unwatched`). `disarm` cannot count it: the
+/// re-point it refused ([`Armed::Unwatched`]). [`disarm`] cannot count it: the
 /// delete it would key the decrement on fails too, for the same reason.
 pub(crate) fn forget_dropped(socket: RawSocketHandle) {
-    // The delete is attempted for the platform that still holds the fd, and
-    // its verdict is not the count's: the registration this future added is
-    // gone either way.
-    let _ = with_poller(|p| delete_raw(p, socket));
-    ARMED.with(|a| a.set(a.get().saturating_sub(1)));
+    // SAFETY: as [`disarm`].
+    unsafe { axle_reactor_forget_dropped(handle_bits(socket)) }
 }
 
-// ── Platform seam: raw handle → `polling` source ────────────────────────────
-// The reactor logic above is OS-agnostic; only the raw-handle borrow differs
-// (a Unix `RawFd`, a Windows `RawSocket`). `polling` itself abstracts the event
-// queue, so this is the single per-OS line, not a per-OS reactor.
-
-#[cfg(unix)]
-unsafe fn add_raw(poller: &Poller, sock: RawSocketHandle, ev: Event) -> std::io::Result<()> {
-    poller.add(sock as std::os::fd::RawFd, ev)
-}
-#[cfg(unix)]
-fn modify_raw(poller: &Poller, sock: RawSocketHandle, ev: Event) -> std::io::Result<()> {
-    // SAFETY: `sock` is a live fd owned by its stdlib handle (see `arm`).
-    poller.modify(
-        unsafe { std::os::fd::BorrowedFd::borrow_raw(sock as std::os::fd::RawFd) },
-        ev,
-    )
-}
-#[cfg(unix)]
-fn delete_raw(poller: &Poller, sock: RawSocketHandle) -> std::io::Result<()> {
-    // SAFETY: as `modify_raw`.
-    poller.delete(unsafe { std::os::fd::BorrowedFd::borrow_raw(sock as std::os::fd::RawFd) })
+/// `true` when at least one IO future is registered on THIS thread's queue —
+/// the driver waits on it only then; otherwise it sleeps (timers) or blocks on
+/// an offload.
+pub(crate) fn has_armed() -> bool {
+    // SAFETY: no arguments, a scalar answer.
+    unsafe { axle_reactor_has_armed() != 0 }
 }
 
-#[cfg(windows)]
-unsafe fn add_raw(poller: &Poller, sock: RawSocketHandle, ev: Event) -> std::io::Result<()> {
-    poller.add(sock as std::os::windows::io::RawSocket, ev)
+/// Block up to `timeout` for registered IO to become ready, appending each
+/// ready future's handle to `out`.
+///
+/// Only the handles the OS reports ready are touched — the whole point of the
+/// event queue over a `poll(2)` scan of everything pending.
+pub(crate) fn wait_ready(timeout: Duration, out: &mut Vec<i64>) {
+    let mut batch = [0i64; IO_READY_BATCH];
+    // SAFETY: `batch` is live for the call and exactly `IO_READY_BATCH` `i64`s
+    // long, which is the capacity handed over; the reactor writes no more.
+    let ready = unsafe {
+        axle_reactor_wait(
+            saturating_nanos(timeout),
+            batch.as_mut_ptr(),
+            IO_READY_BATCH as i64,
+        )
+    };
+    let Ok(ready) = usize::try_from(ready) else {
+        // A negative count is not an answer this side can act on. Leaving
+        // `out` untouched makes the driver re-park, which is what a refused
+        // wait already does: no lost wakeup, the registrations persist.
+        return;
+    };
+    if let Some(keys) = batch.get(..ready.min(IO_READY_BATCH)) {
+        out.extend_from_slice(keys);
+    }
 }
-#[cfg(windows)]
-fn modify_raw(poller: &Poller, sock: RawSocketHandle, ev: Event) -> std::io::Result<()> {
-    // SAFETY: `sock` is a live SOCKET owned by its stdlib handle (see `arm`).
-    poller.modify(
-        unsafe {
-            std::os::windows::io::BorrowedSocket::borrow_raw(
-                sock as std::os::windows::io::RawSocket,
-            )
-        },
-        ev,
-    )
+
+/// `timeout` in whole nanoseconds, clamped rather than wrapped.
+///
+/// A park deadline is bounded by the scheduler's own cap, so the clamp is
+/// unreachable — and it is a clamp rather than an `as` cast because the wrap
+/// would run the wrong way: a duration too large to express would become a
+/// short timeout, turning one long park into a spin.
+fn saturating_nanos(timeout: Duration) -> u64 {
+    u64::try_from(timeout.as_nanos()).unwrap_or(u64::MAX)
 }
-#[cfg(windows)]
-fn delete_raw(poller: &Poller, sock: RawSocketHandle) -> std::io::Result<()> {
-    // SAFETY: as `modify_raw`.
-    poller.delete(unsafe {
-        std::os::windows::io::BorrowedSocket::borrow_raw(sock as std::os::windows::io::RawSocket)
-    })
+
+/// Close this thread's event queue and release its event buffer. Called by
+/// [`crate::thread_teardown::run`]; a thread that never armed a handle has
+/// neither.
+pub(crate) fn teardown() {
+    // SAFETY: no arguments, no answer.
+    unsafe { axle_reactor_teardown() }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{arm, forget_dropped, has_armed, rearm, teardown, wait_ready, Armed};
+    use crate::coro::{PollInterest, RawSocketHandle};
+    use std::time::Duration;
 
-    /// A socket handle no event queue will accept. It stands in for the
-    /// reasons a *live* fd is refused — the queue does not take this kind of
-    /// handle, the descriptor is already gone — which are the ones a test
-    /// cannot arrange on demand.
+    /// A handle no event queue will accept. It stands in for the reasons a
+    /// *live* handle is refused — the queue does not take this kind, the
+    /// descriptor is already gone — which are the ones a test cannot arrange
+    /// on demand.
     ///
-    /// Far from any handle this process owns, and deliberately **not** the
-    /// all-ones sentinel: that value is `INVALID_SOCKET`, which the reactor
-    /// crate asserts against rather than reporting, so it would test the
-    /// dependency's precondition instead of this module's answer.
-    /// Spelled from the handle type's own maximum so it has a value on both
-    /// handle widths: the largest non-negative fd on unix, which no
-    /// descriptor table holds (a negative one would trip the reactor's own
-    /// precondition, not the queue's refusal), and all bits but the low four
-    /// on Windows.
-    const UNACCEPTABLE: RawSocketHandle = RawSocketHandle::MAX - 0xF;
+    /// Deliberately not the all-ones sentinel: that value is `INVALID_SOCKET`,
+    /// which the queue asserts against rather than reporting, so it would test
+    /// the dependency's precondition instead of this seam's answer.
+    const UNACCEPTABLE: RawSocketHandle = (i32::MAX - 0xF) as RawSocketHandle;
 
-    /// A refused registration must say so, not report success. It is the only
-    /// thing standing between an IO future and a park that never ends:
-    /// readiness is what attempts a pending future again, so an fd nothing
-    /// watches is a future no round can advance, and a caller told
-    /// `Watching` would file it and wait forever.
-    #[test]
-    fn test_arm_reports_unwatched_when_the_queue_refuses_the_fd() {
-        let interest = PollInterest {
+    fn refused() -> PollInterest {
+        PollInterest {
             socket: UNACCEPTABLE,
             write: false,
-        };
-        assert_eq!(arm(1, interest), Armed::Unwatched);
-        assert_eq!(rearm(1, interest), Armed::Unwatched);
+        }
+    }
+
+    /// A refused registration must say so, not report success. It is the only
+    /// thing standing between an IO future and a park that never ends.
+    #[test]
+    fn test_arm_reports_unwatched_when_the_queue_refuses_the_handle() {
+        assert_eq!(arm(1, refused()), Armed::Unwatched);
+        assert_eq!(rearm(1, refused()), Armed::Unwatched);
         assert!(
             !has_armed(),
             "a registration the queue refused must not be counted as armed"
@@ -289,38 +239,23 @@ mod tests {
         teardown();
     }
 
-    /// Forgetting a registration the queue has already dropped is what
-    /// `disarm` cannot do: its decrement is keyed on a delete that fails for
-    /// the same reason the re-point did. The count must come back down, or
-    /// `has_armed` reports an fd nothing watches and the loop waits out its
-    /// full park every round instead of blocking on an offload.
+    /// The count comes back down, or `has_armed` reports a handle nothing
+    /// watches and the loop waits out its full park every round.
     #[test]
     fn test_forget_dropped_never_leaves_a_phantom_registration() {
-        let interest = PollInterest {
-            socket: UNACCEPTABLE,
-            write: false,
-        };
-        assert_eq!(arm(2, interest), Armed::Unwatched);
-        forget_dropped(interest.socket);
-        assert!(!has_armed());
-
-        // And it floors at zero: a second call on a socket already forgotten
-        // is a no-op, not a wrap into a count nothing can bring down.
-        forget_dropped(interest.socket);
+        assert_eq!(arm(2, refused()), Armed::Unwatched);
+        forget_dropped(UNACCEPTABLE);
         assert!(!has_armed());
         teardown();
     }
 
-    /// A thread that keeps working after its teardown gets a fresh queue, so
-    /// the count has to be fresh with it — a survivor would make every later
-    /// round wait on registrations the new queue does not hold.
+    /// A wait on an empty queue is a timeout, not an error: it names no
+    /// handles and the driver re-parks.
     #[test]
-    fn test_teardown_clears_the_armed_count_with_the_queue() {
-        ARMED.with(|a| a.set(3));
+    fn test_wait_ready_on_an_empty_queue_appends_nothing() {
+        let mut out = vec![7i64];
+        wait_ready(Duration::from_millis(1), &mut out);
+        assert_eq!(out, vec![7i64], "an empty queue named a ready handle");
         teardown();
-        assert!(
-            !has_armed(),
-            "the count dies with the registrations it counted"
-        );
     }
 }

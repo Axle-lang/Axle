@@ -39,7 +39,7 @@ Files without a marker describe production code.
 
 ## Per-crate docs
 
-The workspace has 21 crates. Two more — `axle_fuzz` and
+The workspace has 24 crates. Two more — `axle_fuzz` and
 `axle_fuzz_kernel` — sit outside it (`exclude` in the root `Cargo.toml`)
 because they are nightly-only `cargo-fuzz` targets. Each crate carries its
 own README :

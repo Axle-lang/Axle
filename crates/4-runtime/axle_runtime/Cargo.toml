@@ -18,9 +18,6 @@ test-mirror = []
 
 [dependencies]
 libc.workspace = true
-# Portable IO readiness poller (epoll/kqueue/event-ports/IOCP) behind one
-# API — the async reactor's O(ready) wait, replacing the O(n) `poll(2)` scan.
-polling.workspace = true
 # `#[axle_native]` proc-macro for the runtime's lang shims
 # (Object methods).
 axle_stdlib_macros.workspace = true
@@ -32,6 +29,13 @@ axle_stdlib_macros.workspace = true
 # L3 runtime depending on it is a valid downward edge (R-04: shared
 # constants live in `axle_common`).
 axle_common.workspace = true
+
+# The IO reactor is reached by C symbol, never as a Rust item — that is what
+# keeps `polling`, and through it `std`, out of this crate's dependency graph
+# and out of every program the compiler links. A dev-dependency all the same,
+# because this crate's own test binary has to resolve those symbols.
+[dev-dependencies]
+axle_reactor.workspace = true
 
 # Build pipeline (lex/parse/sema/codegen) for the runtime's
 # `.axle` sources.

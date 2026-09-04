@@ -85,6 +85,40 @@ while IFS= read -r rel; do
     done < <(grep -nE 'cargo([[:space:]]+\+[^[:space:]]+)?([[:space:]]+xwin)?[[:space:]]+build([[:space:]]|$)' "$ROOT/$rel" 2>/dev/null)
 done < <(cd "$ROOT" && find . \( -path './target' -o -path './web/node_modules' -o -path './.git' \) -prune -o \( -name '*.yml' -o -name '*.yaml' -o -name '*.md' \) -type f -printf '%P\n')
 
+# ── Rule 2: a job that *ships* the archives ships all of them ───────────────
+#
+# Building the set is not the same duty as publishing it, and the second is the
+# one that reached users: the release job built the fourth archive and copied
+# three, so every `axle build` against the published toolchain failed at
+# `RuntimeLibNotFound`. Rule 1 could not see it — it reads `cargo build` lines
+# and counts `-p` flags, and a `cp` line carries neither.
+#
+# Counted per file rather than per line, because one `cp` names one archive:
+# the question is whether a job that copies any of them copies all of them.
+copy_violations=""
+while IFS= read -r rel; do
+    named=0
+    missing=""
+    for stem in "${STEMS[@]}"; do
+        if grep -Eq -- "(lib${stem}\.a|${stem}\.lib)([^A-Za-z0-9_]|$)" "$ROOT/$rel" 2>/dev/null; then
+            named=$((named + 1))
+        else
+            missing="${missing} ${stem}"
+        fi
+    done
+    if [ "$named" -ge 2 ] && [ "$named" -lt "${#STEMS[@]}" ]; then
+        copy_violations+="    ${rel}: ships ${named} of ${#STEMS[@]} archives, missing:${missing}"$'\n'
+    fi
+done < <(cd "$ROOT" && find . \( -path './target' -o -path './web/node_modules' -o -path './.git' -o -path './tools/watchdogs/fixtures' \) -prune -o \( -name '*.yml' -o -name '*.yaml' \) -type f -printf '%P\n')
+
+if [ -n "$copy_violations" ]; then
+    echo "${GATE}: FAIL — a job publishes the Axle archives and leaves one out"
+    printf '%s' "$copy_violations"
+    echo "    A toolchain that ships a subset compiles nothing: the compiler passes"
+    echo "    every one of ${STEMS[*]} on each link line and refuses without any."
+    exit 1
+fi
+
 if [ -n "$violations" ]; then
     echo "${GATE}: FAIL — a build line assembles the Axle archives and leaves one out"
     printf '%s' "$violations"
@@ -93,4 +127,4 @@ if [ -n "$violations" ]; then
     exit 1
 fi
 
-echo "${GATE}: OK (every build line that assembles the archives names all of: ${STEMS[*]})"
+echo "${GATE}: OK (every line that builds or ships the archives names all of: ${STEMS[*]})"

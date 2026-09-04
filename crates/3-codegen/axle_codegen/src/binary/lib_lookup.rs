@@ -96,17 +96,22 @@ fn find_axle_lib(
     Err(CodegenError::RuntimeLibNotFound { lib_name, searched })
 }
 
-pub(super) fn find_axle_stdlib(target: &TargetSpec) -> Result<String, CodegenError> {
-    find_axle_lib(target, libraries::STDLIB_STEM, libraries::STDLIB_PATH_ENV)
-}
+/// Every archive a binary links, in the order the linker takes them, each with
+/// the full-path override that names it on its own.
+///
+/// One table rather than a list repeated per rule: the set rule, the
+/// whole-directory test and the per-archive search all read it, so a fifth
+/// archive is one row here and not three edits that can disagree.
+const ARCHIVES: [(&str, &str); ARCHIVE_COUNT] = [
+    (libraries::STDLIB_STEM, libraries::STDLIB_PATH_ENV),
+    (libraries::RUNTIME_STEM, libraries::RUNTIME_PATH_ENV),
+    (libraries::TLS_STEM, libraries::TLS_PATH_ENV),
+    (libraries::REACTOR_STEM, libraries::REACTOR_PATH_ENV),
+];
 
-pub(super) fn find_axle_runtime(target: &TargetSpec) -> Result<String, CodegenError> {
-    find_axle_lib(target, libraries::RUNTIME_STEM, libraries::RUNTIME_PATH_ENV)
-}
-
-pub(super) fn find_axle_tls(target: &TargetSpec) -> Result<String, CodegenError> {
-    find_axle_lib(target, libraries::TLS_STEM, libraries::TLS_PATH_ENV)
-}
+/// How many archives [`ARCHIVES`] names — the width of what
+/// [`runtime_lib_paths`] answers.
+pub const ARCHIVE_COUNT: usize = 4;
 
 /// The archives every binary is linked against — stdlib, runtime, TLS, in
 /// that order.
@@ -128,15 +133,15 @@ pub(super) fn find_axle_tls(target: &TargetSpec) -> Result<String, CodegenError>
 /// `cargo build -p axle_runtime` rewrites one without relinking `axle`, so
 /// the executable's own identity cannot stand in for them, and a key that
 /// left them out would serve a binary linked against the previous archive.
-pub fn runtime_lib_paths(target: &TargetSpec) -> Result<[String; 3], CodegenError> {
+pub fn runtime_lib_paths(target: &TargetSpec) -> Result<[String; ARCHIVE_COUNT], CodegenError> {
     if let Some(set) = whole_set_in_one_directory(target) {
         return Ok(set);
     }
-    Ok([
-        find_axle_stdlib(target)?,
-        find_axle_runtime(target)?,
-        find_axle_tls(target)?,
-    ])
+    let mut found = ARCHIVES.map(|_| String::new());
+    for (slot, (stem, over)) in found.iter_mut().zip(ARCHIVES) {
+        *slot = find_axle_lib(target, stem, over)?;
+    }
+    Ok(found)
 }
 
 /// The three archives from the first search directory that holds all of them,
@@ -144,37 +149,28 @@ pub fn runtime_lib_paths(target: &TargetSpec) -> Result<[String; 3], CodegenErro
 ///
 /// Skipped entirely when any full-path override is set: that names one archive
 /// on purpose, and a set rule would silently ignore it.
-fn whole_set_in_one_directory(target: &TargetSpec) -> Option<[String; 3]> {
-    let stems = [
-        libraries::STDLIB_STEM,
-        libraries::RUNTIME_STEM,
-        libraries::TLS_STEM,
-    ];
-    let overrides = [
-        libraries::STDLIB_PATH_ENV,
-        libraries::RUNTIME_PATH_ENV,
-        libraries::TLS_PATH_ENV,
-    ];
-    if overrides.iter().any(|v| std::env::var_os(v).is_some()) {
+fn whole_set_in_one_directory(target: &TargetSpec) -> Option<[String; ARCHIVE_COUNT]> {
+    if ARCHIVES
+        .iter()
+        .any(|(_, over)| std::env::var_os(over).is_some())
+    {
         return None;
     }
 
     search_directories()
         .iter()
         .find(|dir| holds_whole_set(target, dir))
-        .map(|dir| stems.map(|stem| dir.join(lib_file_name(target, stem)).display().to_string()))
+        .map(|dir| {
+            ARCHIVES.map(|(stem, _)| dir.join(lib_file_name(target, stem)).display().to_string())
+        })
 }
 
 /// Whether `dir` holds every archive for `target` — the question the set rule
 /// asks of each search directory in turn.
 fn holds_whole_set(target: &TargetSpec, dir: &Path) -> bool {
-    [
-        libraries::STDLIB_STEM,
-        libraries::RUNTIME_STEM,
-        libraries::TLS_STEM,
-    ]
-    .iter()
-    .all(|stem| dir.join(lib_file_name(target, stem)).exists())
+    ARCHIVES
+        .iter()
+        .all(|(stem, _)| dir.join(lib_file_name(target, stem)).exists())
 }
 
 /// Every directory an archive is looked for in, in the order the per-archive
@@ -223,32 +219,39 @@ pub(crate) fn verify_runtime_libs_available(target: &TargetSpec) -> Result<(), C
 
 #[cfg(test)]
 mod tests {
-    /// The set rule is what keeps one build from mixing two toolchains, and
-    /// the question it asks of each search directory is all-or-nothing: two of
-    /// three is the shape every tree that predates the TLS archive has, and
-    /// answering there is what used to take the third from somewhere else.
+    /// The set rule is what keeps one build from mixing two toolchains, and the
+    /// question it asks of each search directory is all-or-nothing. A partial
+    /// tree is not hypothetical: it is the shape every checkout has the moment
+    /// an archive is added, and answering there is what used to take the
+    /// missing one from somewhere else.
+    ///
+    /// Driven off [`ARCHIVES`] rather than a list written here, so a fifth
+    /// archive is covered by this test the day it is declared — a test that
+    /// named the set itself would keep passing while the set grew past it.
     #[test]
-    fn a_directory_holds_the_set_only_when_it_holds_all_three() {
+    fn a_directory_holds_the_set_only_when_it_holds_every_archive() {
         let dir = std::env::temp_dir().join(format!("axle_libset_{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let linux = TargetSpec::new(Platform::Linux, Arch::X86_64);
-
-        for stem in [libraries::STDLIB_STEM, libraries::RUNTIME_STEM] {
-            std::fs::write(dir.join(lib_file_name(&linux, stem)), b"!<arch>\n").expect("write");
+        for (stem, _) in ARCHIVES {
+            let _ = std::fs::remove_file(dir.join(lib_file_name(&linux, stem)));
         }
-        assert!(
-            !holds_whole_set(&linux, &dir),
-            "two of three is not the set"
-        );
 
-        std::fs::write(
-            dir.join(lib_file_name(&linux, libraries::TLS_STEM)),
-            b"!<arch>\n",
-        )
-        .expect("write");
+        // Every archive but the last: a partial tree, and not the set.
+        let (last, rest) = ARCHIVES.split_last().expect("the set is never empty");
+        for (stem, _) in rest {
+            std::fs::write(dir.join(lib_file_name(&linux, stem)), b"!<arch>\n").expect("write");
+            assert!(
+                !holds_whole_set(&linux, &dir),
+                "a directory missing {} answered as the whole set",
+                last.0
+            );
+        }
+
+        std::fs::write(dir.join(lib_file_name(&linux, last.0)), b"!<arch>\n").expect("write");
         assert!(
             holds_whole_set(&linux, &dir),
-            "all three beside each other is the set"
+            "every archive beside each other is the set"
         );
 
         // And the Windows names are a different set in the same directory:

@@ -215,7 +215,7 @@ test:unit:
     # binary links, so the standalone `.a` outputs are never emitted
     # nor uplifted to target/debug — build them explicitly and point
     # AXLE_LIB_DIR at the folder so lib_lookup.rs resolves them.
-    - cargo build -p axle_stdlib -p axle_runtime -p axle_tls
+    - cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
     - export AXLE_LIB_DIR="$CI_PROJECT_DIR/target/debug"
     - cargo nextest run --workspace --no-fail-fast
     - sccache --show-stats
@@ -304,7 +304,7 @@ test:coverage:
     # archives. Built non-instrumented into target/debug; AXLE_LIB_DIR
     # makes the lookup find them even though llvm-cov runs out of
     # target/llvm-cov-target.
-    - cargo build -p axle_stdlib -p axle_runtime -p axle_tls
+    - cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
     - export AXLE_LIB_DIR="$CI_PROJECT_DIR/target/debug"
     - cargo llvm-cov --no-report --workspace nextest --no-fail-fast
     - cargo llvm-cov report --cobertura --output-path coverage.xml

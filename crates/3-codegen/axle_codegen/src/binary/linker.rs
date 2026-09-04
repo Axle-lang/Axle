@@ -85,18 +85,25 @@ struct LinkInputs<'a> {
     output: &'a Path,
     axle_stdlib: &'a str,
     axle_runtime: &'a str,
-    /// Passed on every link and pulled by none but the programs that name
-    /// an `__axle_tls_*` symbol — the linker's unit of inclusion is the
-    /// object, so an unreferenced archive weighs nothing.
+    /// The IO event queue (epoll / kqueue / IOCP). Passed on every link and
+    /// pulled by none but the programs that name an `axle_reactor_*` symbol.
     ///
-    /// **Last on the line, and that is load-bearing.** Each of the three
-    /// archives is a Rust `staticlib`, so each carries its own
-    /// `__rust_alloc` shim; the linker resolves the symbol from the first
-    /// archive that defines it and never pulls the others' shim. The
-    /// stdlib's routes to `axle_runtime`'s libc allocator, `axle_tls`'s to
-    /// std's default — so the order below is what keeps one heap in the
-    /// process. Moving this argument ahead of the other two would put the
-    /// system allocator back, silently.
+    /// **After `axle_runtime`, for the reason its neighbour below gives.**
+    axle_reactor: &'a str,
+    /// TLS for `https://`. Passed on every link and pulled by none but the
+    /// programs that name an `__axle_tls_*` symbol — the linker's unit of
+    /// inclusion is the object, so an unreferenced archive weighs nothing.
+    ///
+    /// **This and [`axle_reactor`](Self::axle_reactor) come after
+    /// `axle_runtime`, and that is load-bearing.** Every one of these archives
+    /// is a Rust `staticlib`, so each carries its own `__rust_alloc` shim; the
+    /// linker resolves the symbol from the first archive that defines it and
+    /// never pulls the others'. The stdlib's routes to `axle_runtime`'s libc
+    /// allocator, while `axle_tls` and `axle_reactor` are built against `std`
+    /// and route to its default — so this order is what keeps one heap in the
+    /// process. Moving either ahead of the runtime would put the system
+    /// allocator back, silently, and a program that crossed a block between
+    /// the two heaps would free it with the wrong one.
     axle_tls: &'a str,
 }
 
@@ -113,12 +120,13 @@ pub(super) fn link_to_executable(
 ) -> Result<(), CodegenError> {
     // Resolved as a set, so the link line cannot mix a stdlib from one build
     // with a TLS archive from another — see `lib_lookup::runtime_lib_paths`.
-    let [axle_stdlib, axle_runtime, axle_tls] = super::runtime_lib_paths(target)?;
+    let [axle_stdlib, axle_runtime, axle_tls, axle_reactor] = super::runtime_lib_paths(target)?;
     let inputs = LinkInputs {
         objects,
         output,
         axle_stdlib: &axle_stdlib,
         axle_runtime: &axle_runtime,
+        axle_reactor: &axle_reactor,
         axle_tls: &axle_tls,
     };
 
@@ -218,7 +226,8 @@ fn configure_windows_linker(cmd: &mut Command, inputs: &LinkInputs<'_>, link: &L
     cmd.args(inputs.objects);
     cmd.arg(inputs.axle_stdlib);
     cmd.arg(inputs.axle_runtime);
-    // After the other two — see `LinkInputs::axle_tls`.
+    // Both after the runtime — see `LinkInputs::axle_tls`.
+    cmd.arg(inputs.axle_reactor);
     cmd.arg(inputs.axle_tls);
     cmd.arg(format!("/out:{}", inputs.output.display()));
     cmd.arg(LINKER_ENTRY_POINT_WINDOWS);
@@ -371,7 +380,8 @@ fn configure_unix_linker(
     cmd.args(inputs.objects);
     cmd.arg(inputs.axle_stdlib);
     cmd.arg(inputs.axle_runtime);
-    // After the other two — see `LinkInputs::axle_tls`.
+    // Both after the runtime — see `LinkInputs::axle_tls`.
+    cmd.arg(inputs.axle_reactor);
     cmd.arg(inputs.axle_tls);
     cmd.arg("-o");
     cmd.arg(inputs.output);
@@ -527,6 +537,7 @@ mod tests {
             output: &out,
             axle_stdlib: "libaxle_stdlib.a",
             axle_runtime: "libaxle_runtime.a",
+            axle_reactor: "libaxle_reactor.a",
             axle_tls: "libaxle_tls.a",
         };
         let mut cmd = Command::new("cc");
@@ -591,6 +602,7 @@ mod tests {
             output: &out,
             axle_stdlib: "libaxle_stdlib.lib",
             axle_runtime: "libaxle_runtime.lib",
+            axle_reactor: "libaxle_reactor.lib",
             axle_tls: "libaxle_tls.lib",
         };
         let mut cmd = Command::new("lld-link.exe");
@@ -661,6 +673,7 @@ mod tests {
             output: &out,
             axle_stdlib: "libaxle_stdlib.a",
             axle_runtime: "libaxle_runtime.a",
+            axle_reactor: "libaxle_reactor.a",
             axle_tls: "libaxle_tls.a",
         };
         let link = LinkConfig {
@@ -705,6 +718,7 @@ mod tests {
             output: &out,
             axle_stdlib: "libaxle_stdlib.lib",
             axle_runtime: "libaxle_runtime.lib",
+            axle_reactor: "libaxle_reactor.lib",
             axle_tls: "libaxle_tls.lib",
         };
         let mut cmd = Command::new("lld-link.exe");

@@ -8,7 +8,7 @@ canonical files; this file points to them rather than restating them:
 
 | Question | Canonical source |
 |---|---|
-| *How is the compiler structured?* (pipeline, 21 crates, L0–L4 layering, R-01…R-09) | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| *How is the compiler structured?* (pipeline, 24 crates, L0–L4 layering, R-01…R-09) | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | *How do I write the code?* (CONV-001…036 + generic Rust hygiene, SSOT, error handling) | [.claude/rules/CONVENTIONS.md](.claude/rules/CONVENTIONS.md) |
 | *How do I get to a green PR?* (prerequisites, definition of done, workflow) | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
@@ -40,7 +40,7 @@ documented once in **[ARCHITECTURE.md](ARCHITECTURE.md)** — read it first. The
 repository around it:
 
 ```
-crates/            The 21 workspace crates (+ axle_fuzz, outside the workspace).
+crates/            The 24 workspace crates (+ axle_fuzz, outside the workspace).
                    Each has its own README. Layer + role: ARCHITECTURE.md.
 tools/watchdogs/   The CI watchdog suite: one check_*.sh per invariant, their
                    fixtures/, lib/, and test_watchdogs.sh. Authoritative list:
@@ -127,8 +127,8 @@ export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)  # macOS
 
 # The compile-AND-RUN corpus — the anti-double-free tripwire
 # (a double-free shows up as a wrong exit code / SIGSEGV).
-# The three staticlibs are separate targets: nothing builds them for you.
-cargo build -p axle_stdlib -p axle_runtime -p axle_tls
+# The four staticlibs are separate targets: nothing builds them for you.
+cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
 cargo test -p axle_cli --test integration
 
 # Inspect any intermediate pipeline stage
@@ -144,12 +144,13 @@ The full **definition of done** (fmt + clippy + test + every watchdog +
 suite on every push/PR.
 
 **Gotchas** — stale or missing staticlibs are the usual clean-tree failure:
-- `RuntimeLibNotFound` → the compiler passes **three** archives on every
-  link line (`axle_stdlib`, `axle_runtime`, `axle_tls`) and refuses to run
-  without any of them. `cargo test -p axle_cli` does not build a staticlib:
-  `cargo build -p axle_stdlib -p axle_runtime -p axle_tls` first.
-  `check_staticlib_set_is_complete.sh` holds every build line that names
-  the set to the whole set.
+- `RuntimeLibNotFound` → the compiler passes **four** archives on every
+  link line (`axle_stdlib`, `axle_runtime`, `axle_tls`, `axle_reactor`) and
+  refuses to run without any of them. `cargo test -p axle_cli` does not build a staticlib:
+  `cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor` first.
+  `check_staticlib_set_is_complete.sh` holds every line that builds **or
+  ships** the set to the whole set — a release that copies a subset compiles
+  nothing, which is how the fourth archive first went missing.
 - `axle_rt_*` link failures → stale runtime staticlib: `cargo build -p axle_runtime` first.
 - Phantom "undefined symbol" / "declare-only" after a stdlib edit → the CLI
   embeds the stdlib bitcode at build time: rebuild `-p axle_cli`, not just

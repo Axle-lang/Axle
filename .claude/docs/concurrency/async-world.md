@@ -157,9 +157,12 @@ alternates two engines until the awaited handle resolves:
    `os_time::sleep_at_least` — capped by the nearest timer deadline and by
    `MAX_PARK` (50 ms).
 
-The reactor is `io_poller`, one persistent `Poller` from the `polling`
-crate per thread (epoll / kqueue / event ports / IOCP behind one API); there
-is no hand-rolled per-OS `poll(2)` / `WSAPoll` path.
+The reactor is `io_poller`, one persistent `Poller` from the `polling` crate per
+thread (epoll / kqueue / event ports / IOCP behind one API); there is no
+hand-rolled per-OS `poll(2)` / `WSAPoll` path. The queue itself lives in
+`axle_reactor`, reached by C symbol so that `polling` — and through it `std` —
+stays out of the runtime's dependency graph
+([`io-reactor.md`](io-reactor.md)).
 
 ### Frame teardown
 

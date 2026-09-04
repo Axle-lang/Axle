@@ -42,7 +42,7 @@ jobs:
         # TLS staticlibs, so they must sit next to the `axle` binary in
         # target/release/. Building -p axle_cli alone produces only the
         # compiler — every bench then fails with "libaxle_stdlib.a not found".
-        run: cargo build --release -p axle_cli -p axle_stdlib -p axle_runtime -p axle_tls
+        run: cargo build --release -p axle_cli -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
 
       - name: Run the benchmark corpus
         run: |

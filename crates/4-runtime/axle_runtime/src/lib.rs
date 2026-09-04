@@ -16,6 +16,18 @@
 //! sibling crates and mirrored by FFI symbols, so the folder move is purely
 //! organisational and changes no call site.
 
+/// The IO reactor, linked into this crate's **test binary** only.
+///
+/// Production reaches it by C symbol (see [`io_poller`]), which is what keeps
+/// `polling` — and through it `std` — out of this crate's dependency graph and
+/// out of every program the compiler links. A test binary has no compiler to
+/// put the archive on its link line, so it names the crate here instead: as
+/// `_`, because nothing is imported from it, and without this line rustc drops
+/// an rlib no Rust item references and the `axle_reactor_*` symbols go
+/// undefined.
+#[cfg(test)]
+extern crate axle_reactor as _;
+
 // `alloc` named explicitly, though `std` re-exports all of it today. The
 // distinction is the whole trajectory of this crate: `alloc` is the half a
 // compiled Axle program keeps — `Vec`, `Box`, `Arc`, on the libc allocator

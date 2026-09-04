@@ -174,10 +174,11 @@ pay both for an empty object.
 ## The link line
 
 `link_to_executable` takes the objects as a slice and passes them in unit
-order, ahead of the three Axle archives. That tail order is load-bearing for its
-own reason (`axle_tls` last, or its `__rust_alloc` shim reinstalls the system
-allocator — see [`linker.md`](linker.md)); several user objects in front of it
-changes nothing about it.
+order, ahead of the four Axle archives. That tail order is load-bearing for its
+own reason (`axle_reactor` and `axle_tls` after `axle_runtime`, or their
+`__rust_alloc` shim reinstalls the system allocator — see
+[`linker.md`](linker.md)); several user objects in front of it changes nothing
+about it.
 
 Inside the scratch dir the objects are `module.obj`, `module.1.obj`, … — index 0
 keeps the name a one-object build has always used.

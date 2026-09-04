@@ -14,6 +14,7 @@ members = [
     "crates/6-tools/axle_fmt",
     "crates/3-codegen/axle_codegen_kernel",
     "crates/3-codegen/axle_codegen",
+    "crates/4-runtime/axle_reactor",
     "crates/4-runtime/axle_runtime",
     "crates/5-stdlib/axle_stdlib",
     "crates/5-stdlib/axle_stdlib_macros",
@@ -57,6 +58,7 @@ axle_project       = { path = "crates/6-tools/axle_project",       version = "0.
 axle_fmt           = { path = "crates/6-tools/axle_fmt",           version = "0.12.1" }
 axle_codegen_kernel = { path = "crates/3-codegen/axle_codegen_kernel", version = "0.12.1" }
 axle_codegen       = { path = "crates/3-codegen/axle_codegen",       version = "0.12.1" }
+axle_reactor       = { path = "crates/4-runtime/axle_reactor",       version = "0.12.1" }
 axle_runtime       = { path = "crates/4-runtime/axle_runtime",       version = "0.12.1" }
 axle_stdlib        = { path = "crates/5-stdlib/axle_stdlib",        version = "0.12.1", default-features = false }
 axle_stdlib_macros = { path = "crates/5-stdlib/axle_stdlib_macros", version = "0.12.1" }
