@@ -4,9 +4,10 @@
 //! called once per entry with the name as UTF-8, `.` and `..` excluded, and
 //! `false` when the directory could not be listed at all.
 //!
-//! The path is handed back to the visitor so it can be extended in place: the
-//! caller is a recursive walk, and a child path built into the parent's buffer
-//! is one buffer for the whole descent rather than one per level.
+//! The visitor is handed the name alone. Addressing the child is
+//! [`super::descend`]'s, which does it through the directory it holds open —
+//! one place that turns a name into something acted on, which is the property
+//! that keeps a link from being substituted between the two.
 
 use super::ffi::{self, FindDataW, Handle, FIND_DATA_NAME_UNITS, INVALID_HANDLE_VALUE};
 use super::wide::{self, WidePath};
@@ -33,20 +34,26 @@ fn find_first(path: &CPath, data: &mut FindDataW) -> Handle {
     unsafe { ffi::FindFirstFileW(wide.as_ptr(), data) }
 }
 
-/// Call `visit` with each entry name in `path`'s directory (`.` and `..`
-/// excluded), handing `path` back so it can be extended in place. `visit`
-/// returns `false` to stop early.
+/// Call `visit` with each entry name in `dir`'s directory (`.` and `..`
+/// excluded). `visit` returns `false` to stop early.
 ///
 /// `false` when the directory could not be listed. A name that will not render
 /// as UTF-8 — NTFS permits unpaired surrogates — is **skipped**, and the
 /// `RemoveDirectoryW` of the directory still holding it then fails, rather
 /// than a tree being claimed gone while an entry remains.
-pub(in crate::fs_shims) fn read_dir(
-    path: &mut CPath,
-    visit: &mut dyn FnMut(&mut CPath, &[u8]) -> bool,
+///
+/// The visitor takes the name alone. It used to be handed the path as well,
+/// so a recursive caller could extend it in place; the caller now addresses a
+/// child through the directory it holds open ([`super::descend`]), and a
+/// listing that also handed out a mutable path would be a second way to name
+/// the same child — the one whose second resolution the descent exists to
+/// remove.
+pub(in crate::fs_shims) fn visit_entries(
+    dir: &CPath,
+    visit: &mut dyn FnMut(&[u8]) -> bool,
 ) -> bool {
     let mut data = FindDataW::default();
-    let find = find_first(path, &mut data);
+    let find = find_first(dir, &mut data);
     if find == INVALID_HANDLE_VALUE {
         return false;
     }
@@ -57,7 +64,7 @@ pub(in crate::fs_shims) fn read_dir(
         if !is_self_or_parent {
             if let Some(len) = wide::narrow(units, &mut name) {
                 if let Some(bytes) = name.get(..len) {
-                    if !visit(path, bytes) {
+                    if !visit(bytes) {
                         break;
                     }
                 }

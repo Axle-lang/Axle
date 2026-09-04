@@ -78,32 +78,29 @@ pub extern "C" fn axle_rt_mkdirs(path: *const c_char) -> i32 {
 ///
 /// Two bounds, both refusals:
 ///
-/// * **A symlink already in the tree is removed, never followed** — the
-///   classification is an `lstat`, so a link that was there when the walk
-///   reached it is deleted as the link it is.
-///
-///   The guarantee is against a tree that does not change under the walk, and
-///   only that. The classification does not follow, but the listing that comes
-///   next opens the directory **by path**, and that call does follow: someone
-///   able to write in the tree between the two calls can replace a real
-///   subdirectory with a link and have its target enumerated and unlinked.
-///   Closing that needs the descent to carry a descriptor rather than a path
-///   — `O_DIRECTORY | O_NOFOLLOW` and `unlinkat` — which is
-///   `.claude/roadmap/bugs.md`'s open entry. Do not read this bound as a
-///   defence against a hostile writer.
+/// * **A symlink is removed, never followed, and that holds against a tree
+///   changing under the walk.** The descent is addressed by *descriptor*: a
+///   directory is opened `O_DIRECTORY | O_NOFOLLOW`, which refuses a link and
+///   a non-directory in the same call that opens it, and every question about
+///   a child — what it is, and its removal — is asked of that descriptor with
+///   `fstatat` / `unlinkat`. The kernel resolves the name once, relative to a
+///   directory this process already holds, so there is no window between
+///   classifying an entry and acting on it for a writer to put a link into.
 /// * **The descent stops at [`MAX_REMOVE_DEPTH`]**, reporting failure. What
 ///   was already removed stays removed: the failure means "this tree is not
-///   gone", not "nothing happened".
+///   gone", not "nothing happened". The bound is on nesting alone — a
+///   descriptor descent builds no concatenated path, so the depth reachable
+///   is not also bounded by `MAX_PATH_BYTES`.
 #[no_mangle]
 pub extern "C" fn axle_rt_remove_recursive(path: *const c_char) -> i32 {
     // SAFETY: as in `axle_rt_path_kind`.
-    let Some(mut path) = (unsafe { CPath::from_c(path) }) else {
+    let Some(path) = (unsafe { CPath::from_c(path) }) else {
         return 1;
     };
     // Nothing at the top-level path is a failure here: the caller named
     // something to remove and it was never there. Inside the walk the same
     // verdict is success — see [`Removed`].
-    i32::from(remove_tree(&mut path, MAX_REMOVE_DEPTH) != Removed::Yes)
+    i32::from(remove_named_path(&path) != Removed::Yes)
 }
 
 /// Write the current working directory into `buf` (capacity `cap` bytes, no
@@ -173,42 +170,33 @@ enum Removed {
     No,
 }
 
-/// Remove whatever `path` names, descending at most `depth` more levels.
-/// `path` is extended and cut back in place, and is restored to its entry
-/// value before every return.
-fn remove_tree(path: &mut CPath, depth: u32) -> Removed {
-    // Without following links, so the `Directory` arm is only ever a real
-    // directory. See `axle_rt_remove_recursive`.
+/// Remove whatever the caller named — the one step that still has to be taken
+/// by path, because a descent needs a directory to start from.
+///
+/// A directory is opened `O_DIRECTORY | O_NOFOLLOW` and emptied through that
+/// descriptor; anything else, including a symlink to a directory, is unlinked
+/// as the entry it is. The open is what classifies: a path that is a link
+/// fails it and falls to the entry arm, which is the reading a separate
+/// `lstat` used to give and now cannot disagree with.
+fn remove_named_path(path: &CPath) -> Removed {
+    if let Some(dir) = sys::open_dir_nofollow(path) {
+        // Emptied through the descriptor, then removed by the only name it
+        // has. The removal is by path because the root has no parent this
+        // walk holds — and it is a `rmdir`, which never follows a link even
+        // if one took the name in the meantime.
+        if empty_dir(&dir, MAX_REMOVE_DEPTH) && sys::remove_empty_dir(path) {
+            return Removed::Yes;
+        }
+        return Removed::No;
+    }
+    // Not a directory this process can descend: a file, a socket, a symlink
+    // of either kind, or nothing at all.
     match sys::link_kind(path) {
         Kind::Missing => Removed::Nothing,
-        Kind::Directory => {
-            let Some(deeper) = depth.checked_sub(1) else {
-                return Removed::No;
-            };
-            let mut emptied = true;
-            let listed = sys::read_dir(path, &mut |child, name| {
-                let mark = child.len();
-                if !child.push(name) {
-                    // Not removable, so the directory will not be either.
-                    // Listing continues: the rest of the tree still goes and
-                    // the failure is reported once, at the top.
-                    emptied = false;
-                    return true;
-                }
-                if remove_tree(child, deeper) == Removed::No {
-                    emptied = false;
-                }
-                child.truncate(mark);
-                true
-            });
-            if emptied && listed && sys::remove_empty_dir(path) {
-                Removed::Yes
-            } else {
-                Removed::No
-            }
-        }
-        // A file, a socket, a device — and a symlink of either kind,
-        // unlinked as the entry it is.
+        // A directory the open refused — a permission, a descriptor limit —
+        // is still there, and saying so is what keeps the caller from
+        // reading a refusal as a removal.
+        Kind::Directory => Removed::No,
         Kind::File | Kind::Other => {
             if sys::remove_entry(path) {
                 Removed::Yes
@@ -216,6 +204,61 @@ fn remove_tree(path: &mut CPath, depth: u32) -> Removed {
                 Removed::No
             }
         }
+    }
+}
+
+/// Empty `dir`, descending at most `depth` more levels. `true` when nothing
+/// is left in it.
+///
+/// Every entry is classified and removed **through `dir`'s descriptor**, so
+/// the name a removal acts on is the one the listing produced, resolved
+/// against a directory this process is holding open. That is the property the
+/// path-addressed walk could not have: there is no second resolution of the
+/// same name for a writer to redirect.
+fn empty_dir(dir: &sys::DirHandle, depth: u32) -> bool {
+    let mut emptied = true;
+    let listed = sys::read_dir_in(dir, &mut |name| {
+        if !remove_child(dir, name, depth) {
+            // Not removable, so this directory will not be either. Listing
+            // continues: the rest of the tree still goes and the failure is
+            // reported once, at the top.
+            emptied = false;
+        }
+        true
+    });
+    emptied && listed
+}
+
+/// Remove the entry `name` of `dir`. `true` when it is gone — which includes
+/// an entry that was already not there, since a child that vanished under the
+/// walk is the state this walk wanted.
+fn remove_child(dir: &sys::DirHandle, name: &[u8], depth: u32) -> bool {
+    match sys::child_link_kind(dir, name) {
+        // Concurrently removed, by another process or by a self-deleting
+        // temporary. The goal state for a child, and only the path the
+        // caller named reports it as a failure.
+        Kind::Missing => true,
+        Kind::Directory => {
+            let Some(deeper) = depth.checked_sub(1) else {
+                return false;
+            };
+            // Opened, not merely classified: if the name is a symlink by the
+            // time this runs, `O_NOFOLLOW` refuses it and nothing under the
+            // target is touched. The `unlinkat` below then removes the link.
+            let Some(child) = sys::open_child_dir_nofollow(dir, name) else {
+                return sys::unlink_child(dir, name);
+            };
+            let emptied = empty_dir(&child, deeper);
+            // Closed before the removal: a descriptor does not have to be
+            // released for `unlinkat` to work on unix, but holding it past
+            // the call keeps a bounded recursion's descriptor count at one
+            // per level rather than one per level plus its children.
+            drop(child);
+            emptied && sys::remove_child_dir(dir, name)
+        }
+        // A file, a socket, a device — and a symlink of either kind,
+        // unlinked as the entry it is.
+        Kind::File | Kind::Other => sys::unlink_child(dir, name),
     }
 }
 
@@ -548,6 +591,88 @@ mod tests {
             outside.join("keep.txt").exists(),
             "the link's target must be untouched"
         );
+    }
+
+    /// The descent refuses a link at the **open**, which is the property the
+    /// path-addressed walk could not have.
+    ///
+    /// These ask the seam directly rather than through
+    /// `axle_rt_remove_recursive`, and that is deliberate: what closes the
+    /// substitution race is that classifying and acting are one resolution by
+    /// the kernel, and no end-to-end test can observe *that* — it can only
+    /// observe the outcome of a race it would have to win. A test that has to
+    /// win a sub-microsecond window is a test that passes on broken code most
+    /// of the time, which is worse than none (it was written, it passed
+    /// against the old walk, and it was deleted). What is checkable is the
+    /// mechanism, and it is checked here.
+    #[cfg(unix)]
+    #[test]
+    fn test_a_directory_symlink_is_refused_by_the_descent_and_removed_as_a_link() {
+        let s = Scratch::new("nofollow");
+        let treasure = s.root.join("treasure");
+        fs::create_dir_all(&treasure).expect("creatable scratch");
+        fs::write(treasure.join("keep.txt"), b"x").expect("writable scratch");
+        let holder = s.root.join("holder");
+        fs::create_dir_all(&holder).expect("creatable scratch");
+        if !link_dir(&treasure, &holder.join("link")) {
+            eprintln!(
+                "test_a_directory_symlink_is_refused_by_the_descent_and_removed_as_a_link: \
+                 SKIPPED — this process may not create a directory symlink"
+            );
+            return;
+        }
+
+        // The root open refuses it: a caller naming the link gets the link
+        // removed, never the directory behind it emptied.
+        let mut link_path = CPath::empty();
+        assert!(link_path.set(holder.join("link").as_os_str().as_encoded_bytes()));
+        assert!(
+            sys::open_dir_nofollow(&link_path).is_none(),
+            "`O_NOFOLLOW` must refuse to open a symlink as a directory"
+        );
+
+        let mut holder_path = CPath::empty();
+        assert!(holder_path.set(holder.as_os_str().as_encoded_bytes()));
+        let dir = sys::open_dir_nofollow(&holder_path).expect("a real directory opens");
+
+        // Classified through the descriptor as the link it is — never
+        // `Directory`, which is the verdict that would make the walk descend.
+        assert_ne!(
+            sys::child_link_kind(&dir, b"link"),
+            Kind::Directory,
+            "a link must not be classified as the directory it points at"
+        );
+        // And the child open refuses it too, so a classification that went
+        // stale between the two calls still cannot produce a descent.
+        assert!(
+            sys::open_child_dir_nofollow(&dir, b"link").is_none(),
+            "`O_NOFOLLOW` must refuse a child symlink"
+        );
+
+        assert!(
+            sys::unlink_child(&dir, b"link"),
+            "the link is removed as the entry it is"
+        );
+        assert!(
+            treasure.join("keep.txt").exists(),
+            "the link's target must be untouched"
+        );
+    }
+
+    /// A name the walk cannot address is refused, never truncated: an `*at`
+    /// call on a cut name would unlink whichever sibling it spells.
+    #[cfg(unix)]
+    #[test]
+    fn test_a_child_name_the_descent_cannot_address_is_refused() {
+        let s = Scratch::new("badname");
+        let mut dir_path = CPath::empty();
+        assert!(dir_path.set(s.root.as_os_str().as_encoded_bytes()));
+        let dir = sys::open_dir_nofollow(&dir_path).expect("a real directory opens");
+        assert_eq!(sys::child_link_kind(&dir, b""), Kind::Missing);
+        assert!(!sys::unlink_child(&dir, b""));
+        // An interior NUL would end the C string early and name a prefix.
+        assert!(!sys::unlink_child(&dir, b"a\0b"));
+        assert!(!sys::remove_child_dir(&dir, b"a\0b"));
     }
 
     #[test]

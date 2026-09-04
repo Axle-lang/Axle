@@ -40,6 +40,18 @@ pub(super) const OPEN_EXISTING: u32 = 3;
 /// Required to open a *directory* handle at all, and harmless on a file.
 pub(super) const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
 
+/// Open a reparse point as the reparse point, rather than following it to
+/// what it names. The Windows spelling of `O_NOFOLLOW`, and what lets the
+/// recursive remove refuse a directory link instead of descending into it.
+pub(super) const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+
+/// Read and write may be shared while this handle is held; **delete may
+/// not**. That omission is a mechanism, not an oversight: a directory the
+/// walk holds cannot be renamed or deleted by anyone else, so the path that
+/// names its children keeps naming the same children for as long as the walk
+/// is inside it.
+pub(super) const FILE_SHARE_READ_WRITE: u32 = 0x0000_0003;
+
 /// A Win32 `FILETIME`: 100-nanosecond intervals since 1601-01-01, in two
 /// 32-bit halves.
 #[repr(C)]

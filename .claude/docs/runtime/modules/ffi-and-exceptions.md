@@ -172,13 +172,35 @@ continuation:
   rule governs the out-buffer pair and the Windows UTF-8 ↔ UTF-16 conversion,
   which refuses non-UTF-8 input and unpaired-surrogate output rather than
   substituting `U+FFFD`.
-- **A symlink is removed, never followed.** `remove_recursive` classifies with
-  `link_kind`, so a link planted inside the tree cannot make the walk delete
-  outside it; a Windows junction or directory symlink goes through
+- **A symlink is removed, never followed — and that holds against a tree
+  changing under the walk.** The descent is addressed by an open directory
+  rather than by a path, so deciding what an entry is and acting on it are one
+  resolution. On unix a directory is opened `O_DIRECTORY | O_NOFOLLOW` — which
+  refuses a link and a non-directory in the same call that opens it — and every
+  question about a child is asked of that descriptor (`fstatat`, `unlinkat`,
+  `openat`). On Windows there is no `openat`, so a child is still named by
+  path; what makes that safe is that the parent is **held**: the handle is
+  opened with `FILE_FLAG_OPEN_REPARSE_POINT` (so a link opens as the link) and
+  without `FILE_SHARE_DELETE` (so nothing can rename or delete the directory
+  while the walk is inside it), and the path therefore keeps naming the same
+  children. A Windows junction or directory symlink goes through
   `RemoveDirectoryW`, which deletes the link.
+
+  The path-addressed walk this replaced classified with `lstat` and then
+  opened with `opendir`, which follows: a writer in the tree could put a link
+  where a real subdirectory had just been classified and have its target
+  enumerated and unlinked. What closes it is the absence of a second
+  resolution, and that is not observable end-to-end — a test would have to win
+  a sub-microsecond window, and one written to try passed against the broken
+  walk. The guards are therefore on the mechanism:
+  `test_a_directory_symlink_is_refused_by_the_descent_and_removed_as_a_link`
+  and `test_a_child_name_the_descent_cannot_address_is_refused`.
 - **The descent stops at `MAX_REMOVE_DEPTH`**, reporting failure. What was
   already removed stays removed: the failure means "this tree is not gone", not
-  "nothing happened".
+  "nothing happened". On unix the bound is on nesting alone — a descriptor
+  descent builds no concatenated path, so `MAX_PATH_BYTES` no longer bounds the
+  depth reachable under the named root. On Windows it still does, because a
+  child is named by path there.
 - **A directory entry whose name reaches the buffer without a terminator is
   skipped, never cut.** The entry then survives, so its parent's `rmdir`
   refuses and the removal reports failure — where acting on a cut name would

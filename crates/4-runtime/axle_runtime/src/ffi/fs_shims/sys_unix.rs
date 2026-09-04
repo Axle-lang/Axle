@@ -16,9 +16,6 @@ use crate::fs_shims::Kind;
 /// `mkdir(1)`'s own value, so the environment decides rather than this
 /// runtime.
 const DIR_MODE: libc::mode_t = 0o777;
-/// The separator written when building a child path.
-pub(super) const SEPARATOR: u8 = b'/';
-
 /// Whether `byte` separates two path components. Only the slash: a backslash
 /// is an ordinary character in a unix name, and splitting on it would address
 /// an entry that is not the one named.
@@ -123,70 +120,6 @@ pub(super) fn remove_empty_dir(path: &CPath) -> bool {
     unsafe { libc::rmdir(path.as_c_bytes().as_ptr() as *const c_char) == 0 }
 }
 
-/// Call `visit` with each entry name in `path`'s directory (`.` and `..`
-/// excluded), handing `path` back so it can be extended in place. `visit`
-/// returns `false` to stop early.
-///
-/// `false` when the directory could not be opened. A listing that **breaks**
-/// mid-way is indistinguishable from one that ended — `readdir` reports both
-/// as null — so it answers `true`, and the failure surfaces one step later at
-/// the `rmdir` of a directory that still holds entries. A partial listing
-/// therefore cannot make a removal claim success.
-pub(super) fn read_dir(path: &mut CPath, visit: &mut dyn FnMut(&mut CPath, &[u8]) -> bool) -> bool {
-    // SAFETY: `path`'s buffer is NUL-terminated and outlives the call; the
-    // handle is closed on every exit below.
-    let dir = unsafe { libc::opendir(path.as_c_bytes().as_ptr() as *const c_char) };
-    if dir.is_null() {
-        return false;
-    }
-    let mut name = [0u8; MAX_ENTRY_NAME_BYTES];
-    loop {
-        // SAFETY: `dir` is live; the entry is owned by the stream and valid
-        // until the next `readdir`, which is the next iteration.
-        let entry = unsafe { libc::readdir(dir) };
-        if entry.is_null() {
-            break;
-        }
-        // SAFETY: POSIX guarantees `d_name` is NUL-terminated within the
-        // record `readdir` returned, and the copy stops at that terminator —
-        // that guarantee, not the length bound, is what keeps the walk inside
-        // the record. `readdir` packs a record to its name's actual length, so
-        // the declared array is a maximum and not an allocation; the bound
-        // below is a second belt, and dropping the NUL check because the bound
-        // "looks sufficient" would read past the buffer.
-        let raw = unsafe { ptr::addr_of!((*entry).d_name) } as *const u8;
-        let mut len = 0usize;
-        let mut terminated = false;
-        while len < MAX_ENTRY_NAME_BYTES {
-            // SAFETY: `len` is below `d_name`'s declared length, and every
-            // byte up to the terminator is inside the record (see above).
-            let byte = unsafe { *raw.add(len) };
-            if byte == 0 {
-                terminated = true;
-                break;
-            }
-            let Some(slot) = name.get_mut(len) else { break };
-            *slot = byte;
-            len += 1;
-        }
-        let Some(bytes) = name.get(..len) else { break };
-        // A name that filled the buffer without a terminator is skipped, not
-        // truncated: acting on a cut name would unlink whichever sibling it
-        // happens to spell. Skipping leaves the entry in place, so the
-        // parent's `rmdir` fails and the removal reports failure — the
-        // direction this whole module runs in.
-        if !terminated || bytes == b"." || bytes == b".." {
-            continue;
-        }
-        if !visit(path, bytes) {
-            break;
-        }
-    }
-    // SAFETY: `dir` is the live handle opened above and is not used after.
-    unsafe { libc::closedir(dir) };
-    true
-}
-
 /// Fill `out` with this process's working directory. `false` when the
 /// platform refuses it or it does not fit.
 pub(super) fn current_dir(out: &mut CPath) -> bool {
@@ -273,5 +206,225 @@ fn darwin_exe_path(buf: &mut [u8; MAX_PATH_BYTES + 1]) -> Option<usize> {
 /// at a link error.
 #[cfg(not(target_vendor = "apple"))]
 fn darwin_exe_path(_buf: &mut [u8; MAX_PATH_BYTES + 1]) -> Option<usize> {
+    None
+}
+
+// ─── The pinned descent ─────────────────────────────────────────────────
+
+/// One open directory, held for as long as the walk is inside it.
+///
+/// The descriptor is the whole point. A walk that classifies a child with
+/// `lstat` and then opens it **by path** asks two questions about two
+/// different moments: someone able to write in the tree can put a symlink
+/// where the real subdirectory was between them, and the second call follows
+/// it. Every question below is asked *of the descriptor* instead — `openat`,
+/// `fstatat`, `unlinkat` — so the name is resolved once, by the kernel,
+/// relative to a directory this process already holds.
+///
+/// It also removes the walk's dependence on path length: a descent addressed
+/// by descriptor never builds the concatenated path, so [`MAX_PATH_BYTES`]
+/// bounds the caller's argument and not the depth reachable under it.
+pub(super) struct DirHandle {
+    fd: libc::c_int,
+}
+
+impl Drop for DirHandle {
+    fn drop(&mut self) {
+        // SAFETY: `fd` came from `open`/`openat` below, is owned by this
+        // value, and nothing uses it after the drop.
+        unsafe { libc::close(self.fd) };
+    }
+}
+
+/// `O_DIRECTORY | O_NOFOLLOW` — open it only if it is a directory, and only
+/// if the name is not a symlink. Both halves are refusals the kernel makes
+/// atomically with the open, which is what a separate classification cannot
+/// do. `O_CLOEXEC` so a concurrent `exec` in another thread does not inherit
+/// the descent's descriptors.
+const OPEN_DIR_FLAGS: libc::c_int = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW;
+
+/// Open the directory `path` names, refusing a symlink and anything that is
+/// not a directory.
+pub(super) fn open_dir_nofollow(path: &CPath) -> Option<DirHandle> {
+    // SAFETY: `path`'s buffer is NUL-terminated and outlives the call, which
+    // only reads it.
+    let fd = unsafe {
+        libc::open(
+            path.as_c_bytes().as_ptr() as *const c_char,
+            OPEN_DIR_FLAGS | libc::O_CLOEXEC,
+        )
+    };
+    (fd >= 0).then_some(DirHandle { fd })
+}
+
+/// Open the child directory `name` of `parent`, refusing a symlink.
+///
+/// The name is resolved by the kernel against `parent`'s descriptor, so what
+/// opens is a child of the directory this walk is standing in — not of
+/// whatever the equivalent path spells by the time the call runs.
+pub(super) fn open_child_dir_nofollow(parent: &DirHandle, name: &[u8]) -> Option<DirHandle> {
+    let name = EntryName::new(name)?;
+    // SAFETY: `parent.fd` is live for the borrow, and `name` is a
+    // NUL-terminated buffer that outlives the call.
+    let fd = unsafe { libc::openat(parent.fd, name.as_ptr(), OPEN_DIR_FLAGS | libc::O_CLOEXEC) };
+    (fd >= 0).then_some(DirHandle { fd })
+}
+
+/// What `name` is inside `dir`, without following a link.
+pub(super) fn child_link_kind(dir: &DirHandle, name: &[u8]) -> Kind {
+    let Some(name) = EntryName::new(name) else {
+        return Kind::Missing;
+    };
+    let mut raw = MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: `dir.fd` is live, `name` is NUL-terminated and outlives the
+    // call, and `raw` is a live `stat` the call only writes.
+    let rc = unsafe {
+        libc::fstatat(
+            dir.fd,
+            name.as_ptr(),
+            raw.as_mut_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if rc != 0 {
+        return Kind::Missing;
+    }
+    // SAFETY: `fstatat` returned 0, so it wrote the whole struct.
+    kind_of(&unsafe { raw.assume_init() })
+}
+
+/// Unlink `name` inside `dir`, provided it is not a directory. A symlink is
+/// removed as the link it is.
+pub(super) fn unlink_child(dir: &DirHandle, name: &[u8]) -> bool {
+    remove_child(dir, name, 0)
+}
+
+/// Remove the child directory `name` of `dir`, which must already be empty.
+pub(super) fn remove_child_dir(dir: &DirHandle, name: &[u8]) -> bool {
+    remove_child(dir, name, libc::AT_REMOVEDIR)
+}
+
+/// The shared body of the two removals — one call, one flag apart.
+fn remove_child(dir: &DirHandle, name: &[u8], flags: libc::c_int) -> bool {
+    let Some(name) = EntryName::new(name) else {
+        return false;
+    };
+    // SAFETY: `dir.fd` is live and `name` is NUL-terminated for the call.
+    unsafe { libc::unlinkat(dir.fd, name.as_ptr(), flags) == 0 }
+}
+
+/// Call `visit` with each entry name in `dir` (`.` and `..` excluded).
+/// `visit` returns `false` to stop early; `false` here means the directory
+/// could not be listed at all.
+///
+/// The stream is opened on a **duplicate** descriptor: `fdopendir` takes
+/// ownership of the one it is given and `closedir` closes it, which would
+/// leave the caller's [`DirHandle`] holding a closed number that a later
+/// `openat` could reuse for an unrelated file.
+///
+/// A listing that breaks mid-way is indistinguishable from one that ended —
+/// `readdir` reports both as null — so this answers `true`, and the failure
+/// surfaces one step later at the removal of a directory that still holds
+/// entries. A partial listing therefore cannot make a removal claim success.
+pub(super) fn read_dir_in(dir: &DirHandle, visit: &mut dyn FnMut(&[u8]) -> bool) -> bool {
+    // SAFETY: `dir.fd` is live; the duplicate is handed to `fdopendir`, which
+    // takes it, and `closedir` releases it on every exit below.
+    let dup = unsafe { libc::dup(dir.fd) };
+    if dup < 0 {
+        return false;
+    }
+    // The stream starts wherever the duplicate's offset was — `dup` shares
+    // the open file description, and a previous listing left it at the end.
+    // SAFETY: `dup` is a live descriptor on a directory.
+    unsafe { libc::lseek(dup, 0, libc::SEEK_SET) };
+    // SAFETY: `dup` is a live directory descriptor the stream takes over.
+    let stream = unsafe { libc::fdopendir(dup) };
+    if stream.is_null() {
+        // SAFETY: `fdopendir` did not take the descriptor, so it is still
+        // ours to close.
+        unsafe { libc::close(dup) };
+        return false;
+    }
+    let mut name = [0u8; MAX_ENTRY_NAME_BYTES];
+    loop {
+        // SAFETY: `stream` is live; the entry is owned by it and valid until
+        // the next `readdir`, which is the next iteration.
+        let entry = unsafe { libc::readdir(stream) };
+        if entry.is_null() {
+            break;
+        }
+        // SAFETY: as in the byte-copy below `read_dir`'s own loop — POSIX
+        // guarantees `d_name` is NUL-terminated within the record.
+        let raw = unsafe { ptr::addr_of!((*entry).d_name) } as *const u8;
+        // SAFETY: `raw` is the live record's `d_name`, NUL-terminated within
+        // it, and is not used past this call.
+        let Some(len) = (unsafe { copy_entry_name(raw, &mut name) }) else {
+            // A name that filled the buffer without a terminator is skipped,
+            // not truncated: acting on a cut name would unlink whichever
+            // sibling it happens to spell. Skipping leaves the entry in
+            // place, so the parent's removal fails and the walk reports
+            // failure — the direction this whole module runs in.
+            continue;
+        };
+        let Some(bytes) = name.get(..len) else { break };
+        if bytes == b"." || bytes == b".." {
+            continue;
+        }
+        if !visit(bytes) {
+            break;
+        }
+    }
+    // SAFETY: `stream` is the live stream opened above and is not used after;
+    // closing it releases `dup`.
+    unsafe { libc::closedir(stream) };
+    true
+}
+
+/// One entry name, NUL-terminated so it can be handed to an `*at` call.
+///
+/// A name arrives from `readdir` as bytes without a terminator, and every
+/// call below takes a C string. Copied into a fixed buffer rather than
+/// allocated: this sits on each frame of a bounded recursion, and the walk
+/// allocates nothing by contract.
+struct EntryName {
+    buf: [u8; MAX_ENTRY_NAME_BYTES + 1],
+}
+
+impl EntryName {
+    /// `None` when the name does not fit or carries an interior NUL — either
+    /// way it names something this walk will not address, and refusing leaves
+    /// the entry in place for the parent's removal to fail on.
+    fn new(name: &[u8]) -> Option<EntryName> {
+        if name.is_empty() || name.len() > MAX_ENTRY_NAME_BYTES || name.contains(&0) {
+            return None;
+        }
+        let mut buf = [0u8; MAX_ENTRY_NAME_BYTES + 1];
+        buf.get_mut(..name.len())?.copy_from_slice(name);
+        Some(EntryName { buf })
+    }
+
+    fn as_ptr(&self) -> *const c_char {
+        self.buf.as_ptr() as *const c_char
+    }
+}
+
+/// Copy a `d_name` into `out`, stopping at its terminator. `None` when the
+/// bound is reached without one.
+///
+/// # Safety
+///
+/// `raw` points at a NUL-terminated `d_name` inside a live `dirent` record.
+unsafe fn copy_entry_name(raw: *const u8, out: &mut [u8; MAX_ENTRY_NAME_BYTES]) -> Option<usize> {
+    let mut len = 0usize;
+    while len < MAX_ENTRY_NAME_BYTES {
+        // SAFETY: `len` is below `d_name`'s declared length, and every byte
+        // up to the terminator is inside the record.
+        let byte = unsafe { *raw.add(len) };
+        if byte == 0 {
+            return Some(len);
+        }
+        *out.get_mut(len)? = byte;
+        len += 1;
+    }
     None
 }

@@ -19,6 +19,7 @@
 //! such buffers at its peak: three is a helper's frame, and it would be three
 //! per level if any of these were inlined.
 
+mod descend;
 mod ffi;
 mod mutate;
 mod process_path;
@@ -28,10 +29,13 @@ mod wide;
 
 // The seam's own surface, gathered here so `fs_shims` names one module and
 // this file stays the map of which one answers what.
+pub(super) use descend::{
+    child_link_kind, open_child_dir_nofollow, open_dir_nofollow, read_dir_in, remove_child_dir,
+    unlink_child, DirHandle,
+};
 pub(super) use mutate::{create_dir, remove_empty_dir, remove_entry};
 pub(super) use process_path::{current_dir, current_exe};
 pub(super) use query::{kind, link_kind, mtime_millis};
-pub(super) use walk::read_dir;
 
 /// The separator written when building a child path.
 pub(super) const SEPARATOR: u8 = b'/';

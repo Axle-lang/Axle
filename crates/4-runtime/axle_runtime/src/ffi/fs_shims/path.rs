@@ -9,6 +9,7 @@
 
 use std::os::raw::c_char;
 
+#[cfg(windows)]
 use super::sys::{is_separator, SEPARATOR};
 
 /// Longest path this module hands to the platform, NUL excluded. Matches the
@@ -71,12 +72,6 @@ impl CPath {
         self.buf.get(..=self.len).unwrap_or(&[0])
     }
 
-    /// The path's byte length — the mark a walk restores with
-    /// [`CPath::truncate`] after descending.
-    pub(super) fn len(&self) -> usize {
-        self.len
-    }
-
     /// The first `prefix` bytes as their own path, or `None` past the end.
     /// The ancestor walk hands each one to the platform; this path is
     /// untouched.
@@ -92,12 +87,21 @@ impl CPath {
         Some(out)
     }
 
-    /// Append `name` as a child component, separated by [`SEPARATOR`].
+    /// Append `name` as a child component, separated by `SEPARATOR`.
+    ///
+    /// **Windows only**, and the asymmetry is the descent's: unix addresses a
+    /// child through the descriptor of the directory holding it (`openat`,
+    /// `unlinkat`), so it never spells the child's path at all. Win32 has no
+    /// such call and names a child by path — safely, because the parent is
+    /// held open for as long as the walk is inside it. Building the same
+    /// string on unix would be a second way to name what a descriptor already
+    /// names, which is the thing that had a race in it.
     ///
     /// `false`, path unchanged, when the result would pass
     /// [`MAX_PATH_BYTES`], or when `name` is empty or carries a NUL or a
     /// separator — a listed entry naming a separator addresses outside the
     /// directory that listed it, so it is neither descended into nor removed.
+    #[cfg(windows)]
     pub(super) fn push(&mut self, name: &[u8]) -> bool {
         if name.is_empty() || name.iter().any(|b| *b == 0 || is_separator(*b)) {
             return false;
@@ -136,19 +140,6 @@ impl CPath {
         true
     }
 
-    /// Cut back to `len` bytes and re-terminate — the pop pairing with
-    /// [`CPath::push`]. A `len` at or past the end is ignored; the bytes
-    /// beyond are not part of any path.
-    pub(super) fn truncate(&mut self, len: usize) {
-        if len >= self.len {
-            return;
-        }
-        self.len = len;
-        if let Some(slot) = self.buf.get_mut(len) {
-            *slot = 0;
-        }
-    }
-
     /// Fill this path from `bytes`, replacing what it held. `false`, path
     /// emptied, when `bytes` does not fit or carries a NUL — the platform is
     /// the source here, so an embedded NUL means the answer was not a path.
@@ -181,7 +172,7 @@ mod tests {
         // SAFETY: `raw` is a live NUL-terminated buffer for the call.
         let path = unsafe { CPath::from_c(raw.as_ptr()) }.expect("an ordinary path fits");
         assert_eq!(path.as_bytes(), b"some/dir/file.txt");
-        assert_eq!(path.len(), 17);
+        assert_eq!(path.as_bytes().len(), 17);
     }
 
     #[test]
@@ -201,20 +192,9 @@ mod tests {
         assert!(unsafe { CPath::from_c(at_bound.as_ptr()) }.is_some());
     }
 
-    #[test]
-    fn test_push_then_truncate_restores_the_parent() {
-        let raw = c("root");
-        // SAFETY: `raw` is a live NUL-terminated buffer for the call.
-        let mut path = unsafe { CPath::from_c(raw.as_ptr()) }.expect("fits");
-        let mark = path.len();
-        assert!(path.push(b"child"));
-        assert_eq!(path.as_bytes(), b"root/child");
-        path.truncate(mark);
-        assert_eq!(path.as_bytes(), b"root");
-    }
-
     /// An entry carrying a separator addresses outside the directory that
     /// listed it, so it is not a child.
+    #[cfg(windows)]
     #[test]
     fn test_push_of_a_name_carrying_a_separator_is_refused() {
         let mut path = CPath::empty();
@@ -225,6 +205,7 @@ mod tests {
         assert_eq!(path.as_bytes(), b"root");
     }
 
+    #[cfg(windows)]
     #[test]
     fn test_push_past_the_bound_is_refused() {
         let mut path = CPath::empty();
@@ -255,6 +236,7 @@ mod tests {
     /// one. `push` decides whether a path already ends in a separator with
     /// the reading predicate and writes with the constant; a seam where the
     /// two disagreed would double every separator it appended.
+    #[cfg(windows)]
     #[test]
     fn test_the_written_separator_reads_back_as_one() {
         assert!(is_separator(SEPARATOR));
@@ -269,6 +251,7 @@ mod tests {
     /// rest of the module asks `is_separator` turns `dir\` + `child` into
     /// `dir\/child`, which the ordinary Win32 namespace collapses and the
     /// verbatim one does not.
+    #[cfg(windows)]
     #[test]
     fn test_push_onto_a_separated_path_adds_no_second_separator() {
         let mut path = CPath::empty();
