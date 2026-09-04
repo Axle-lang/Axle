@@ -314,7 +314,11 @@ mod tests {
         assert_eq!(rows[0].name, "mesh");
         assert_eq!(rows[0].value, 9500);
         assert_eq!(rows[0].calls, 30);
-        assert_eq!(rows[0].site, "src/chunk.axle:88");
+        // The separator is the platform's: `project::readable` rebuilds the
+        // path through a `PathBuf`, so a literal `/` here asserts one
+        // operating system and fails on the other.
+        let file: std::path::PathBuf = ["src", "chunk.axle"].iter().collect();
+        assert_eq!(rows[0].site, format!("{}:88", file.display()));
         assert_eq!(rows[1].name, "main");
     }
 
