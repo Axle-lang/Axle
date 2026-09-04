@@ -27,7 +27,8 @@
 //! regression below the cache, and forfeits the gain above it**: a host whose
 //! cache cannot be read behaves exactly as it did before this feature existed.
 //! The opposite sentinel — `0`, meaning hint everything — would be
-//! conservative in name and a measured 30-40 % regression in fact.
+//! conservative in name and a regression in fact: a prefetch issued below the
+//! last-level cache spends bandwidth it cannot recover.
 
 use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -140,24 +141,24 @@ fn from_cpuid() -> Option<i64> {
     /// happens to hold.
     const ECX_TOPOEXT: u32 = 1 << 22;
 
-    // SAFETY: leaf 0 is architecturally present on every x86_64 — it is the
-    // leaf whose whole purpose is reporting which others are.
-    let max_basic = unsafe { __cpuid(0) }.eax;
+    // Leaf 0 is architecturally present on every x86_64 — it is the leaf
+    // whose whole purpose is reporting which others are.
+    let max_basic = __cpuid(0).eax;
     if max_basic >= 4 {
         if let Some(bytes) = cache_leaf_largest(4) {
             return Some(bytes);
         }
     }
 
-    // SAFETY: the extended-range query is likewise architecturally present. A
-    // CPU with no extended leaves answers with a value below 0x80000000, which
+    // The extended-range query is likewise architecturally present. A CPU
+    // with no extended leaves answers with a value below 0x80000000, which
     // the comparison below rejects before any extended leaf is read.
-    let max_ext = unsafe { __cpuid(0x8000_0000) }.eax;
+    let max_ext = __cpuid(0x8000_0000).eax;
     if max_ext < 0x8000_001D {
         return None;
     }
-    // SAFETY: leaf 0x80000001 is inside the range just established.
-    let topo_ext = unsafe { __cpuid(0x8000_0001) }.ecx & ECX_TOPOEXT != 0;
+    // Leaf 0x80000001 is inside the range just established.
+    let topo_ext = __cpuid(0x8000_0001).ecx & ECX_TOPOEXT != 0;
     if !topo_ext {
         return None;
     }
@@ -184,10 +185,10 @@ fn cache_leaf_largest(leaf: u32) -> Option<i64> {
 
     let mut best: Option<(u32, i64)> = None;
     for subleaf in 0..MAX_SUBLEAVES {
-        // SAFETY: the caller established that `leaf` is within the range this
-        // CPU reports supporting, and an out-of-range sub-leaf of an in-range
+        // The caller established that `leaf` is within the range this CPU
+        // reports supporting, and an out-of-range sub-leaf of an in-range
         // leaf reports the null type rather than faulting.
-        let regs = unsafe { __cpuid_count(leaf, subleaf) };
+        let regs = __cpuid_count(leaf, subleaf);
         let kind = regs.eax & 0x1f;
         if kind == TYPE_NULL {
             break;

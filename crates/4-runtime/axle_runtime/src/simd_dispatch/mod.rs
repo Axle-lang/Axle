@@ -35,13 +35,20 @@
 //!
 //! # Init sequencing
 //!
-//! [`__axle_simd_init`] must run before any SIMD call site executes.
-//! The codegen emits a call to it as the first statement of `main`
-//! (see `axle_codegen::hir_codegen::functions::main_prologue`).
-//! Calling it more than once is safe — the per-shape slot writes
-//! use `Ordering::Release` so any trampoline whose `Acquire` load
-//! observes the new pointer also observes a fully-initialised
-//! kernel; redundant `init` calls rewrite the same pointer.
+//! [`__axle_simd_init`] installs the best kernel each shape has on this host,
+//! and codegen emits a call to it as the first statement of `main` (see
+//! `axle_codegen::hir_codegen::functions::main_prologue`).
+//!
+//! A trampoline reached before it finds a null slot and runs the baseline
+//! kernel instead, so a missing init costs the vectorised path and never
+//! correctness. That is why each trampoline's null check is load-bearing
+//! rather than defensive: it is the whole of what makes the ordering above a
+//! preference and not a precondition.
+//!
+//! Calling it more than once is safe. The slot writes are `Release` and the
+//! trampolines' loads `Acquire` — the pair states the publication explicitly,
+//! though there is no data behind the pointer for it to order: a slot holds
+//! the address of a `fn` that was whole before the program started.
 //!
 //! # SAFETY
 //!
@@ -53,8 +60,6 @@
 pub mod cpu_features;
 pub mod fma;
 pub mod reduce;
-
-use cpu_features::CpuLevel;
 
 /// Initialise the SIMD dispatch tables for the current host. Called
 /// from generated `main` as its first statement — see
@@ -71,12 +76,4 @@ pub extern "C" fn __axle_simd_init() {
     let level = cpu_features::detect();
     fma::install(level);
     reduce::install(level);
-}
-
-/// Probe + return the detected level. Cheap (~60 cycles for three
-/// `cpuid` reads) so callers diagnosing dispatch shape can read it
-/// directly without going through the dispatch tables.
-#[allow(dead_code)] // Reserved for future `axle --simd-info` CLI.
-pub fn current_level() -> CpuLevel {
-    cpu_features::detect()
 }

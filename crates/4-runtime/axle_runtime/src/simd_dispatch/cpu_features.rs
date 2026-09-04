@@ -36,7 +36,7 @@ pub enum CpuLevel {
 /// the published feature bits. On every other architecture this is
 /// hard-coded to `Baseline`.
 ///
-/// Cheap (~40 cycles for two `cpuid` reads) but not free, so
+/// Two `cpuid` reads — cheap, but not free, so
 /// [`crate::simd_dispatch::__axle_simd_init`] caches the result in
 /// the dispatch tables and the kernels never call this directly.
 #[cfg(target_arch = "x86_64")]
@@ -66,17 +66,17 @@ pub fn detect() -> CpuLevel {
     // SSE2 is mandated by x86-64 itself, so Baseline is always reached
     // without probing. SSE3 (ECX bit 0) ships everywhere since Prescott
     // and is not gated separately.
-    // SAFETY: cpuid leaf 1 is universally supported on x86_64.
-    let leaf1 = unsafe { __cpuid(1) };
+    // Cpuid leaf 1 is universally supported on x86_64.
+    let leaf1 = __cpuid(1);
     if leaf1.ecx & V2_MASK != V2_MASK {
         return CpuLevel::Baseline;
     }
 
     let has_avx_and_fma = (leaf1.ecx & (ECX_AVX | ECX_FMA)) == (ECX_AVX | ECX_FMA);
-    // SAFETY: cpuid leaf 7 (sub-leaf 0) is supported on every x86_64 that
-    // reports leaf 1 above — always the case here (this line is reached only
-    // past the leaf-1 read).
-    let leaf7 = unsafe { __cpuid(7) };
+    // Cpuid leaf 7 (sub-leaf 0) is supported on every x86_64 that reports
+    // leaf 1 above — always the case here (this line is reached only past
+    // the leaf-1 read).
+    let leaf7 = __cpuid(7);
     let v3_ebx_mask = EBX_AVX2 | EBX_BMI1 | EBX_BMI2;
     if !has_avx_and_fma || leaf7.ebx & v3_ebx_mask != v3_ebx_mask {
         return CpuLevel::V2;

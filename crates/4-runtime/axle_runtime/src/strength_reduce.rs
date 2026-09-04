@@ -2,7 +2,8 @@
 //!
 //! When a `/` / `%` has a divisor that is constant across a loop but not a
 //! compile-time constant, codegen replaces the per-iteration hardware `idiv`
-//! (~40-90 cycles) with a multiply-shift sequence driven by a magic pair
+//! — an order of magnitude above a multiply — with a multiply-shift sequence
+//! driven by a magic pair
 //! `(M, shift)` — the same Hacker's-Delight sequence
 //! `hir_codegen::ops::const_div` emits for a *constant* divisor, but with the
 //! magic computed **once** here in the loop preheader instead of at compile
