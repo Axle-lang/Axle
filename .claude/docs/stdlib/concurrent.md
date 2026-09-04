@@ -106,7 +106,7 @@
 
 ### `class ReentrantLock`
 
-Backed by the runtime's re-entrant per-key mutex registry (`axle_runtime::mutex`). The Axle ABI exposes explicit `lock()` / `unlock()` pairs (no RAII): they are independent operations with no guard held across the FFI boundary. Reentrant — the owning thread may `lock()` repeatedly and must `unlock()` a matching number of times. `isLocked()` reads the live lock state.
+One `axle_runtime::sync::ReentrantMutex` per handle. The Axle ABI exposes explicit `lock()` / `unlock()` pairs (no RAII): they are independent operations with no guard held across the FFI boundary, which is why the runtime offers a *raw* re-entrant lock over nothing rather than a guard over a value — a guard cannot survive the return from the call that took it. Reentrant — the owning thread may `lock()` repeatedly and must `unlock()` a matching number of times. An `unlock()` from a thread that holds nothing is **refused**, not obeyed: obeying would release a lock that thread never took and hand a contender a hold the real owner still believes it has. `isLocked()` reads the live lock state.
 
 | Method | Signature |
 |---|---|

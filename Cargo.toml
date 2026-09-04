@@ -85,7 +85,6 @@ inferno = { version = "0.12", default-features = false }
 blondie = { version = "0.5", default-features = false }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_ProcessStatus"] }
 bincode = { version = "2.0", features = ["serde"] }
-parking_lot = "0.12"
 paste = "1"
 
 # ── Stdlib runtime backends ─────────────────────────────────────────
@@ -103,8 +102,12 @@ polling = "3.11"
 rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
 rustls-pki-types = "1"
 webpki-roots = "1"
-crossbeam-channel = "0.5"
-regex = "1"
+# `default-features = false` drops regex's `std` feature — the crate then
+# builds on `core` + `alloc`, and stops naming `std` from the object every
+# compiled program links. `unicode` and `perf` are named back explicitly
+# because dropping them would be a *behaviour* change, not a size one: without
+# `unicode`, `\d` and `\w` silently become ASCII-only.
+regex = { version = "1", default-features = false, features = ["unicode", "perf"] }
 toml = "1"
 # OS CSPRNG used to seed the global RNG once at startup. The same
 # seed feeds the HashMap/HashSet hash keying, so its quality is the

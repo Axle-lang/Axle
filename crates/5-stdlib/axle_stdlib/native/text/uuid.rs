@@ -22,7 +22,7 @@ fn random_bytes_16() -> [u8; 16] {
 }
 
 fn nano_seeded_u64() -> u64 {
-    use parking_lot::Mutex;
+    use axle_runtime::sync::Mutex;
     use std::sync::OnceLock;
     static G: OnceLock<Mutex<u64>> = OnceLock::new();
     let mut g = G

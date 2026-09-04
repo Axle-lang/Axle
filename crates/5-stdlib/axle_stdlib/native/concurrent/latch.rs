@@ -1,11 +1,11 @@
 //! `CountDownLatch` — one-shot counter that blocks waiters until
-//! it reaches zero. Backed by `parking_lot::Mutex` + `Condvar`.
+//! it reaches zero. Backed by the runtime's own `Mutex` + `Condvar`.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use axle_runtime::marshal::AxleException;
+use axle_runtime::sync::{Condvar, Mutex};
 use axle_stdlib_macros::axle_native;
-use parking_lot::Mutex;
 
 use crate::native::diagnostics;
 use crate::native::handles;
@@ -14,14 +14,14 @@ use crate::native::handles;
 /// blocks until it reaches zero. Backed by a `Mutex<i32>` + `Condvar`.
 pub struct CountDownLatch {
     count: Mutex<i32>,
-    cvar: parking_lot::Condvar,
+    cvar: Condvar,
 }
 
 impl CountDownLatch {
     pub fn new(count: i32) -> Self {
         Self {
             count: Mutex::new(count.max(0)),
-            cvar: parking_lot::Condvar::new(),
+            cvar: Condvar::new(),
         }
     }
 }
@@ -86,9 +86,9 @@ fn __axle_stdlib_concurrent_CountDownLatch_waitForWithTimeout(
                 return false;
             }
             let remaining = deadline - now;
-            // `wait_for` returns a `WaitTimeoutResult` whose
-            // `timed_out()` is true on timeout — but we re-check
-            // the predicate either way for spurious wake-ups.
+            // The wait reports nothing, and nothing is asked of it: a
+            // timeout and a spurious wake-up are the same event to this loop,
+            // which re-tests the predicate and the deadline either way.
             latch.cvar.wait_for(&mut guard, remaining);
         }
         true

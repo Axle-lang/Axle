@@ -1,6 +1,6 @@
 //! `Socket` (TCP client) and `ServerSocket` (TCP listener).
 //!
-//! Both wrap stdlib `TcpStream` / `TcpListener` under `parking_lot::Mutex`
+//! Both wrap stdlib `TcpStream` / `TcpListener` under the runtime's `Mutex`
 //! at the handle registry so mutating methods (`connect`, `bind`, `close`,
 //! …) can take exclusive access.
 //!
@@ -17,8 +17,8 @@ use std::time::Duration;
 
 use axle_common::lang::exception_name as exception_class_name;
 use axle_runtime::marshal::{AxleException, AxleString};
+use axle_runtime::sync::Mutex;
 use axle_stdlib_macros::axle_native;
-use parking_lot::Mutex;
 
 use super::server_socket::ServerSocket;
 use super::stream::{SocketInputStream, SocketOutputStream};

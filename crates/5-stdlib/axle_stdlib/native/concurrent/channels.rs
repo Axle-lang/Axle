@@ -7,9 +7,8 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use axle_runtime::marshal::AxleException;
+use axle_runtime::sync::{bounded, unbounded, Mutex, Receiver, Sender};
 use axle_stdlib_macros::axle_native;
-use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
-use parking_lot::Mutex;
 
 use crate::native::errors::{AxleError, AxleResult};
 use crate::native::handles;
@@ -190,7 +189,7 @@ fn __axle_stdlib_concurrent_UnboundedChannel_receive(handle: i64, err: *mut Axle
 fn __axle_stdlib_concurrent_UnboundedChannel_trySend(handle: i64, value: i32) -> bool {
     // Unbounded channels never block on send — succeed unless
     // the handle is invalid or the channel is closed (the
-    // underlying crossbeam sender returns Err on closed).
+    // underlying sender answers Err once the channel is closed).
     channel_try_send(handle, value)
 }
 
@@ -285,20 +284,20 @@ mod tests {
         let raw_result = receiver.recv();
         assert!(
             raw_result.is_err(),
-            "crossbeam recv should Err when all senders dropped"
+            "recv must answer Err once every sender is dropped"
         );
     }
 
     /// `Channel::receive` must propagate disconnect as `Err`, not `Ok(None)`.
-    /// Achieved by building a crossbeam pair and dropping the sender before calling
+    /// Achieved by building a raw pair and dropping the sender before calling
     /// `Channel::receive`, which internally calls `self.receiver.recv()`.
     #[test]
     fn test_channel_receive_method_closed_channel_returns_err() {
-        let (raw_tx, raw_rx) = crossbeam_channel::unbounded::<i32>();
+        let (raw_tx, raw_rx) = unbounded::<i32>();
         // Drop the sender — the receiver is now permanently disconnected.
         drop(raw_tx);
         // Build a dummy sender for the other half (Channel struct requires one).
-        let (dummy_tx, _dummy_rx) = crossbeam_channel::unbounded::<i32>();
+        let (dummy_tx, _dummy_rx) = unbounded::<i32>();
         let closed_ch = Channel::from_pair(dummy_tx, raw_rx);
         // `closed_ch.receiver.recv()` must return Err because `raw_tx` was dropped.
         let result = closed_ch.receive();

@@ -250,7 +250,7 @@ fn __axle_stdlib_net_SocketOutputStream___release(handle: i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use parking_lot::Mutex;
+    use axle_runtime::sync::Mutex;
     use std::sync::Arc;
 
     /// `read_into` on a loopback pair returns exactly the bytes written

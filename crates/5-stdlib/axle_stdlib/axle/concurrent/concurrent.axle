@@ -232,7 +232,10 @@ class BoundedChannel : Channel {
 
     /**
      * @param capacity  maximum number of buffered values before `send`
-     *                  blocks the producer.
+     *                  blocks the producer. A capacity below one is read
+     *                  as one: a channel that buffers nothing would need
+     *                  a sender and a receiver to meet inside the same
+     *                  call, and this channel hands off through a queue.
      */
     constructor(capacity : i32) {
         self.handle = 0;
@@ -488,9 +491,10 @@ class CountDownLatch {
 
 /**
  * `ReadWriteLock` — readers can run concurrently, the writer
- * holds exclusive access. Backed by `parking_lot::RwLock` Rust-
- * side. Methods take/release explicitly because Axle has no
- * RAII guards.
+ * holds exclusive access, and a reader arriving while a writer
+ * waits queues behind it. Backed by the runtime's own `RwLock`
+ * over the platform primitive. Methods take/release explicitly
+ * because Axle has no RAII guards.
  */
 class ReadWriteLock {
     handle : i64;

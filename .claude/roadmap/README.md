@@ -72,7 +72,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§6.4` | Codegen perf (open) | [`perf.md`](perf.md) |
 | `§6.5` | Codegen emission shape | [`perf.md`](perf.md) |
 | `§6.8` | Le temps de build est le backend LLVM, et le backend est les bounds-checks | [`perf.md`](perf.md) |
-| `§6.9` | Le plancher d'un binaire : 27 arêtes vers `std` | [`perf.md`](perf.md) |
+| `§6.9` | Le plancher d'un binaire : les dernières arêtes vers `std` | [`perf.md`](perf.md) |
 | `§6.10` | La densité d'une hiérarchie de classes est laissée sur la table | [`perf.md`](perf.md) |
 | `§6.6` | Other open codegen items | [`refactor.md`](refactor.md) |
 | `§6.7` | Deferred-with-rationale (each has a doc-comment at source) | [`refactor.md`](refactor.md) |

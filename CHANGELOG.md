@@ -175,6 +175,20 @@ under **Breaking**.
 
 ### Changed
 
+- **`ReentrantLock.isLocked()` reports the real state, and `unlock()` from a
+  non-owner is refused.** `isLocked()` always answered `false`, because the
+  lock released its guard at the end of each FFI call and there was nothing
+  left to query — it now reads the live state. And an `unlock()` from a thread
+  that holds nothing is refused rather than obeyed: obeying released a lock
+  that thread never took and handed a contender a hold the real owner still
+  believed it had.
+
+- **A waiting writer now stops the next reader on a `ReadWriteLock`.** A reader
+  arriving while a writer is queued waits behind it instead of joining the
+  readers already inside. Under a steady stream of readers the writer used to
+  wait indefinitely, and the failure was invisible: nothing errored, one thread
+  simply stopped making progress.
+
 - **A thread the OS refuses is now a catchable exception.** `axle_thread_spawn`
   aborted the process with a diagnostic; it raises `IllegalStateException` at the
   spawn instead, so a program that hits a thread limit can back off and retry
@@ -230,6 +244,18 @@ under **Breaking**.
   `--alloc-stats` is unchanged and still reports the same tally.
 
 ### Fixed
+
+- **A destructor is no longer skipped when a thread that used an arena ends.**
+  Thread teardown dropped the arena's bookkeeping instead of settling it, and
+  dropping it runs only what has drop glue: the chunks came back, while the
+  over-chunk allocations were never freed and the registered destructors were
+  never run. So an arena object still live at the end of a spawned thread had
+  its teardown silently skipped — whatever it held (a file handle, a socket, a
+  refcounted block) was never released — and a long-running program spawning
+  such threads grew without bound. Teardown now settles the same way the
+  exception path already did. The guard is
+  `test_teardown_runs_the_finalizers_the_thread_still_holds`, which fails on
+  the previous shape.
 
 - **`axle profile` returns, takes a project, and names what it measured.** It
   waited on the profiled program to exit, so a program with a main loop hung
@@ -523,12 +549,25 @@ under **Breaking**.
   every constructor body — one place, one scope — so
   `px : i32[] = malloc<i32>(8)` is still legal there.
 
-- **A distribution now ships three static archives, not two.**
-  `libaxle_tls.a` / `axle_tls.lib` joins the stdlib and runtime archives.
-  The compiler passes all three on every link line and refuses to build
-  without any of them. A packaging script or a self-built toolchain that
-  copies only two must be updated — build them with
-  `cargo build -p axle_stdlib -p axle_runtime -p axle_tls`.
+- **A distribution now ships four static archives, not two.**
+  `libaxle_tls.a` / `axle_tls.lib` — TLS for `https://` — and
+  `libaxle_reactor.a` / `axle_reactor.lib` — the IO event queue behind
+  `async` — join the stdlib and runtime archives. The compiler passes all
+  four on every link line and refuses to build without any of them, and a
+  program that uses neither `https://` nor `async` still pays nothing for
+  them: the linker's unit of inclusion is the object, so an archive no
+  symbol reaches weighs zero. A packaging script or a self-built toolchain
+  that copies fewer must be updated — build them with
+  `cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor`.
+
+- **`new BoundedChannel(0)` buffers one value instead of pairing a sender with
+  a receiver.** A capacity of zero used to mean a rendezvous — `send` returned
+  only once a receiver had taken the value in the same handoff. The channel now
+  reads a capacity below one as one, so that `send` returns as soon as the
+  value is queued. Only the zero capacity is affected; every other capacity
+  behaves as before. A program that used `BoundedChannel(0)` as a synchronisation
+  barrier should use a `CountDownLatch`, which is the primitive for that.
+
 ## [0.12.1] - 2026-09-02
 
 ### Fixed

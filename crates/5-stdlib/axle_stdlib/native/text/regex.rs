@@ -11,8 +11,8 @@
 use crate::native::handles;
 use axle_common::lang::exception_name as exception_class_name;
 use axle_runtime::marshal::{AxleException, AxleString};
+use axle_runtime::sync::Mutex;
 use axle_stdlib_macros::axle_native;
-use parking_lot::Mutex;
 use regex::Regex;
 
 /// Registry handle for a compiled regex pattern. Wraps a `regex::Regex`

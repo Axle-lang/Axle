@@ -11,8 +11,8 @@
 //! so the OS CSPRNG path is the security-relevant default and the
 //! clock is a last-resort fallback, never the primary source.
 
+use axle_runtime::sync::Mutex;
 use axle_stdlib_macros::axle_native;
-use parking_lot::Mutex;
 use std::sync::OnceLock;
 
 /// 256-bit state for xoshiro256**.

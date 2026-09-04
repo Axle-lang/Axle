@@ -7,11 +7,9 @@ authors.workspace = true
 
 # Fully-qualified usages cargo-machete can't follow:
 #   axle_stdlib_macros::axle_native  (proc-macro attribute)
-#   crossbeam_channel::{bounded, …}  (concurrent.rs)
-#   parking_lot::Mutex                (collections.rs, concurrent.rs, net.rs)
 #   #[derive(thiserror::Error)]       (errors.rs)
 [package.metadata.cargo-machete]
-ignored = ["axle_stdlib_macros", "crossbeam-channel", "parking_lot", "regex", "thiserror"]
+ignored = ["axle_stdlib_macros", "regex", "thiserror"]
 
 [lib]
 crate-type = ["staticlib", "rlib"]
@@ -27,9 +25,7 @@ axle_common.workspace = true
 # native FFI shim. The runtime owns the ABI (StringStruct, throw
 # bridge, etc.) — stdlib is just a consumer.
 axle_runtime.workspace = true
-crossbeam-channel.workspace = true
 
-parking_lot.workspace = true
 paste.workspace = true
 regex.workspace = true
 thiserror.workspace = true

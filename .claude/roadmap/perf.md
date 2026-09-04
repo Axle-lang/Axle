@@ -412,7 +412,7 @@ de processus. À mettre après le reste.
 
 ---
 
-#### 6.9 Le plancher d'un binaire : 27 arêtes vers `std`, et rien ne bouge avant la dernière
+#### 6.9 Le plancher d'un binaire : les dernières arêtes vers `std` sont dans `axle_stdlib`
 
 Plancher mesuré, cible Windows x86-64, archives `release-libs` (celles qui sont
 livrées) : **104 960** octets pour un `fn main() : i32 { return 0; }` dont
@@ -429,7 +429,7 @@ Loaded axle_stdlib.lib(std…cgu.0.rcgu.o)               for std::sys::thread_lo
 Loaded axle_stdlib.lib(alloc…cgu.0.rcgu.o)             for alloc::raw_vec::handle_error
 ```
 
-Trois faits que la version précédente de cette entrée n'avait pas :
+Trois faits qu'il faut avoir en tête avant toute mesure :
 
 1. **C'est `axle_stdlib.lib` qui fournit tout**, y compris le runtime : un
    staticlib embarque ses dépendances, et l'archive du runtime passée en second
@@ -438,11 +438,9 @@ Trois faits que la version précédente de cette entrée n'avait pas :
 2. **« Un staticlib fusionne ses CGU en un objet unique » n'est vrai que sous
    LTO.** En `release-libs` (`lto = "thin"`), `axle_runtime` *est* un objet
    (`axle_runtime….axle_runtime.…-cgu.0.rcgu.o`) — d'où le tout-ou-rien. En
-   `debug`, l'archive porte 2 515 objets et le linker n'en charge qu'une
-   poignée ; les deux profils ne se raisonnent pas pareil, et c'est la
-   configuration livrée qui décide. Ce qui reste vrai des deux côtés : l'archive
-   compte des milliers d'objets au total, parce qu'elle embarque ceux de ses
-   dépendances — seuls les CGU **du crate** sont fusionnés.
+   `debug`, l'archive porte des milliers d'objets et le linker n'en charge
+   qu'une poignée ; les deux profils ne se raisonnent pas pareil, et c'est la
+   configuration livrée qui décide.
 3. **Ce n'est donc pas « une classe » d'API mais un objet.** Lier `__axle_exit`
    charge l'objet entier, et *toutes* ses références indéfinies avec. La
    question n'est pas « quelle API `std` panique » mais « quelles arêtes sortent
@@ -452,58 +450,47 @@ Trois faits que la version précédente de cette entrée n'avait pas :
 dernière.** Tant qu'une seule arête subsiste, l'objet tire `std` et le plancher
 est le même. Un correctif qui en retire cinq se mesure sur la *liste*, pas sur
 la taille — et une entrée qui ne le dirait pas ferait passer un travail correct
-pour un travail sans effet.
+pour un travail sans effet. L'instrument est
+[`tools/perf/std_edges.sh`](../../tools/perf/std_edges.sh), qui compte par objet
+et nomme les fonctions ; son en-tête porte le même avertissement, parce que
+c'est là qu'on le lit au moment de conclure.
 
-**La liste**, `llvm-nm --undefined-only` sur l'objet `cgu.0` de
-`release-libs/axle_runtime.lib`. **28 au départ, 5 aujourd'hui**, et le
-plancher n'a pas bougé — c'est le comportement annoncé.
+**État mesuré** (`std_edges.sh` sur `target/release/`) : `axle_runtime` **0**,
+`axle_stdlib` **80**. L'objet du runtime ne nomme plus `std` du tout — ce qui
+lui reste sont trois arêtes `alloc::*`, listées plus bas. Le plancher n'a pas
+bougé pour autant, et c'est exactement le comportement annoncé : `axle_stdlib`
+est l'objet que le linker charge en premier, et il tire `std` à lui seul.
 
-| Arête | État |
+**Ce qui reste, par tête de liste :**
+
+| Arête | Ce qu'il faudrait |
 |---|---|
-| `std::time::SystemTime::*`, `std::thread::sleep`, `std::process::{exit, abort}`, `std::io::stderr`, `std::env::{_var, _var_os}` | ✅ `ffi/os_time.rs`, `ffi/os_env.rs`, `diag.rs` |
-| `std::fs::*`, `std::sys::fs::*`, `std::path::Path::is_dir`, `std::env::{current_dir, current_exe}`, les deux `alloc::wtf8` | ✅ `ffi/fs_shims/` sur syscalls bruts, deux blocs `sys` |
-| `std::sys::thread_local::destructors::list::register` | ✅ `BlockCache` perd son `Drop`, `shared_cache`/`string_cache` drainent depuis `thread_teardown::run`. **Plus aucun thread-local du crate ne porte de glue de destruction** |
-| `std::sys::random::hashmap_random_keys`, `std::hash::random::RandomState` | ✅ `hash::FxBuildHasher`, un hasher pour le crate |
-| `std::time::Instant::{now, checked_add}` | ✅ fermée **avec** `parking_lot`. Le `Condvar` de `concurrency/sync/` prend un délai **relatif** (`SleepConditionVariableSRW` / `FUTEX_WAIT`), donc aucune horloge n'est lue. `polling` ne la portait pas, contrairement à ce que cette ligne disait : mesure intermédiaire, verrous remplacés et `polling` encore en place — les deux `Instant` avaient déjà disparu, les six `polling::*` étaient toujours là |
-| `parking_lot::{raw_mutex, raw_rwlock, condvar}::*` (9 symboles) | ✅ `concurrency/sync/` — `Mutex` / `RwLock` / `Condvar` maison, tous `const`-constructibles (donc aucun `Once` rouvert), deux blocs `sys` : `SRWLOCK` + `CONDITION_VARIABLE` (kernel32) sur Windows, `futex(2)` sur unix. `parking_lot` quitte les dépendances d'`axle_runtime`. `WaitOnAddress` écarté : sa DLL d'API-set n'a pas toujours d'import library sous `windows-gnu`. `SYS_futex` étant Linux-only et `libc::PTHREAD_*_INITIALIZER` publiquement inaccessible sur apple (libc 0.2.189, déplacé sous `src/new/apple/…` derrière un `pub(crate) use`), l'unix non-Linux prend le même primitif avec une sieste bornée à la place du park — correct (tout waiter reboucle sur sa condition), moins efficace, et **exécuté nulle part** |
-| `std::io::error::Error::new` | l'API `io::Result` de `polling`, dans `io_poller::{arm, rearm}` |
-| `std::sys::sync::once::futex::Once::call` | ✅ Deux des trois n'avaient pas besoin d'initialisation paresseuse — `HashMap::with_hasher` et les `Mutex`/`RwLock` de `parking_lot` sont `const`, donc `mutex::KEYS` et `registry` sont des `static` construits à la compilation, et une map vide n'alloue rien. Seul `offload::POOL` en a besoin (le démarrer lance quatre threads) : verrou tenu **à travers** `Pool::start`, sinon deux appelants concurrents démarrent deux pools et le perdant laisse quatre workers garés sur une file inatteignable |
-| `std::thread::local::panic_access_error` | ✅ `with_tasks<R> -> Option<R>` (+ `thread::file_into_tasks` pour les appelants qui n'écrivent que) **et** `io_poller::with_poller<R> -> Option<R>` |
-| `polling::{Poller, iocp}::*` (6 symboles) | gardée sciemment : réécrire IOCP à la main est du risque Windows sans gain d'octets |
+| `std::net::tcp` (14), `std::net::socket_addr` (2) | des sockets sur `libc` bruts derrière la couture `net/`. C'est le plus gros bloc et le plus mécanique |
+| `std::sys::process` (8) | `posix_spawn` / `CreateProcessW` à la main ; `argv` et l'héritage de descripteurs sont la partie qui n'est pas du libc simple |
+| `std::sys::thread` (4), `std::thread::{spawnhook, yield_now, scoped, current}` (6) | `axle_runtime::os_thread` couvre déjà la forme ; il s'agit d'y router les natives de la stdlib |
+| `std::sync::mpmc` (3), `std::sys::sync` (3) | `axle_runtime::sync` les porte maintenant (`channel`, les trois verrous) ; ce sont des sites non encore migrés, pas un manque |
+| `std::io::stdio` (3), `std::io::error` (3) | écriture directe sur les descripteurs, comme `diag.rs` le fait déjà côté runtime |
+| `std::sys::{fs, env, pal}` (6) | `axle_runtime::ffi::{fs_shims, os_env}` existent ; même remarque que pour les threads |
+| `std::panicking::panic_count` (2) | **pas un site à réécrire** : c'est ce que porte toute expression Rust qui *peut* paniquer. Il tombe avec `#![no_std]` + `panic = "abort"`, pas avant |
+
+**Ce qui reste côté `axle_runtime`, et qui n'est pas du `std` :**
+
+| Arête | Ce qu'il faudrait |
+|---|---|
 | `alloc::{handle_alloc_error, raw_vec::handle_error}` | atteint depuis toute croissance de `Vec`/`String`/`HashMap` du crate. Fermer demande des conteneurs faillibles `no_std`, pas une ligne |
-| `alloc::sync::Arc::drop_slow` ×2 | `Arc<OffloadSlot>`, `Arc<Pool>`, `os_thread::Payload` — réellement partagés entre threads |
-| `alloc::fmt::format::format_inner` | ✅ `stackfmt::StackStr`, sorti de `diag.rs` plutôt que réécrit. Un piège trouvé par un test rouge contre la première version : ajouter une ellipse à un tampon qui a tronqué est un no-op — un tampon qui a jeté des octets est par définition plein — donc le marqueur s'écrit **par-dessus** la queue, en reculant sur une frontière de caractère |
-| `alloc::ffi::c_str::to_string_lossy` | ✅ et **sans changement de comportement**, contrairement à ce que l'entrée proposait. `push_lossy` reproduit `from_utf8_lossy` exactement — un `U+FFFD` par séquence invalide, **la queue toujours imprimée** — en écrivant droit dans le tampon de sortie. Un décodeur qui s'arrêterait à la première mauvaise séquence perdrait le reste d'une ligne, et `bytesToString` sur des octets arbitraires est un chemin réel. **Le décompte de l'entrée était faux** : 2 sites de production, tous deux dans `printf.rs` ; `axle_native_throw` et `axle_register_exception_class` utilisaient déjà `to_str()` |
+| `alloc::sync::Arc::drop_slow` | `Arc<OffloadSlot>`, `Arc<Pool>`, `os_thread::Payload` — réellement partagés entre threads |
 
-**Le diagnostic de `panic_access_error` était faux deux fois**, et la correction
-est ce qui rouvre l'arête si on l'oublie.
-
-D'abord le compte : `TASKS` en portait **4** des 5. Le cinquième était `POLLER`
-(`io_poller::wait_ready`), qui ne touche jamais la table de tâches. Séparés par
-une sonde jetable — router `with_tasks` par `try_with` en abandonnant dans le
-bras d'erreur, signature inchangée : 5 → 1, et le survivant était bien celui du
-poller.
-
-Ensuite le mécanisme, qui n'est pas de la glue TLS du tout. `TASKS`, `POLLER` et
-`EVENTS` sont des `thread_local!` `const`, sans destructeur, donc en stockage
-*eager* : leur accesseur est infaillible, et le désassemblage montre un
-`_tls_index` direct sans vérification d'état. Ce qui survit est le bras `Err` de
-`LocalKey::with` : quand le `R` de la closure porte une **niche** que
-l'optimiseur ne peut pas décharger (une enum comme `Consumed`, un
+**La contrainte vivante laissée par la fermeture de
+`std::thread::local::panic_access_error`**, parce qu'elle se rouvre sans bruit :
+`TASKS` et consorts sont des `thread_local!` `const`, sans destructeur, donc en
+stockage *eager* — leur accesseur est infaillible. Ce qui faisait vivre l'arête
+est le bras `Err` de `LocalKey::with` : quand le `R` de la closure porte une
+**niche** que l'optimiseur ne peut pas décharger (une enum, un
 `io::Result<usize>`), l'aller-retour par `Result<R, AccessError>` laisse une
-comparaison vivante sur cette niche et le bras avec. D'où 5 sites sur des
-dizaines de `.with`, et d'où `RESUMING` / `PARK_DEP` — qui rendent un `i64` —
-intacts quel qu'en soit le nombre d'appels. **Tout futur `LocalKey::with` dont
-la closure rend un type à niche rouvre l'arête.**
-
-La sortie retenue est `Option<R>` aux deux accesseurs, avec un repli décidé
-appel par appel : les dix-neuf appelants qui n'écrivent que passent par un seul
-`thread::file_into_tasks` (un effet non classé laisse sa poignée **absente**, et
-tout verbe consommateur répond à une clé absente par un `IllegalStateException`
-— la panne est bruyante là où un programme peut l'attraper, jamais un park qui
-ne finit pas) ; les consommateurs répondent bruyamment (`Missing`, `Unknown`) ou
-conservativement dans une direction écrite au site (`axle_future_cancel` rend
-`None` : il **fuit plutôt que de double-libérer**).
+comparaison vivante sur cette niche et le bras avec. D'où cinq sites sur des
+dizaines de `.with`, et d'où les accesseurs rendant un `i64` restés intacts.
+**Tout futur `LocalKey::with` dont la closure rend un type à niche rouvre
+l'arête** — la sortie retenue est un `Option<R>` à l'accesseur.
 
 **Piège de méthode, à lire avant tout A/B.** Reconstruire `-p axle_runtime`
 seul rend une preuve par mutation **silencieusement inopérante** : le lien
@@ -511,37 +498,32 @@ résout tout depuis `axle_stdlib.lib`, qui embarque sa propre copie de l'objet
 runtime. Rien n'échoue, rien ne rougit, la mutation n'atteint simplement jamais
 le binaire. `cargo build -p axle_runtime -p axle_stdlib` est le minimum.
 
-**La réserve unix vaut maintenant pour deux seams.** `concurrency/sync/sys_unix.rs`
-rejoint `fs_shims` : `check_platform_cross.sh` fait un `cargo check`, pas une
-exécution, donc le mutex futex, le rwlock futex et l'arithmétique de délai du
-`FUTEX_WAIT` n'ont jamais tourné. Le gate compile bien le fichier — vérifié en y
-plaçant une erreur de type, rejetée puis retirée — mais compiler n'est pas
-exécuter. Et le repli unix-non-Linux n'est atteint par **aucun** gate : il n'y a
-pas de cross-check macOS/BSD dans la suite, donc ce bras n'est ni exécuté ni même
-compilé quelque part. C'est la moitié Windows que les tests et le corpus
-exercent.
+**Trois seams ne sont vérifiés qu'à la compilation.**
+`concurrency/sync/sys_unix.rs`, `ffi/fs_shims/` et `ffi/os_env.rs` :
+`check_platform_cross.sh` fait un `cargo check`, pas une exécution, donc le
+mutex futex, le rwlock futex, l'arithmétique de délai du `FUTEX_WAIT` et le
+masquage `S_IFMT` de `stat`/`opendir`/`readlink` n'ont jamais tourné sous ce
+gate. Le gate compile bien ces fichiers — vérifié en y plaçant une erreur de
+type, rejetée puis retirée — mais compiler n'est pas exécuter ; c'est la moitié
+Windows que les tests et le corpus exercent, et la moitié unix que la CI Linux
+exécute. Le repli unix-non-Linux, lui, n'est atteint par **aucun** gate : il n'y
+a pas de cross-check macOS/BSD dans la suite, donc ce bras n'est ni exécuté ni
+même compilé quelque part. Et `current_exe` répond « indisponible » hors Linux :
+`/proc/self/exe` n'existe pas sur macOS, et un repli sur `argv[0]` ment plus
+qu'il n'aide.
 
-**`axle_stdlib` dépend toujours de `parking_lot`** (`collections.rs`,
-`concurrent.rs`, `net.rs`). C'est un autre objet, hors de la mesure de cette
-entrée, qui porte sur le CGU d'`axle_runtime`.
-
-**Deux réserves sur `fs_shims`.** Le bloc `sys` unix est *vérifié à la
-compilation seulement* — `check_platform_cross.sh` fait un `cargo check`, pas
-une exécution — donc `stat`/`opendir`/`readlink` et le masquage `S_IFMT` n'ont
-jamais tourné ; les tests et les samples exercent la moitié Windows. Et
-`current_exe` répond « indisponible » hors Linux : `/proc/self/exe` n'existe pas
-sur macOS, et un repli sur `argv[0]` ment plus qu'il n'aide.
-
-**Le garde, et il vient en dernier.** Un `check_no_std_in_runtime_leaf.sh`
-interdisant `std::{env, fs, io, time, process, thread}` en production
-d'`axle_runtime` hors seams déclarés ne peut être ajouté qu'une fois la liste
-vide — posé plus tôt il rougirait sur vingt sites légitimes et serait désactivé.
+**Le garde, et sa précondition est maintenant à moitié tenue.** Un
+`check_no_std_in_runtime_leaf.sh` interdisant `std::{env, fs, io, time, process,
+thread}` en production d'`axle_runtime` hors seams déclarés est désormais
+posable : la liste du runtime est vide. Posé sur `axle_stdlib`, il rougirait
+encore sur les quatre-vingts sites ci-dessus et serait désactivé — donc il vient
+sur le runtime d'abord, comme cliquet, et sur la stdlib quand sa liste tombe.
 La mesure qui l'accompagne : relier le même objet vide de 375 octets contre
 `release-libs` et lire la taille.
 
 **La sortie alternative est bloquée, et le blocage est vérifiable en deux
 commandes.** `panic_immediate_abort` recompilerait `std` sans son rapport de
-panique et couperait les ~99 Ko d'un coup — mais il exige `-Z build-std`, donc
+panique et couperait le rapport d'un coup — mais il exige `-Z build-std`, donc
 nightly, et :
 
 ```

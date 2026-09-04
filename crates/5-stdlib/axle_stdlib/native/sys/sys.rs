@@ -8,8 +8,8 @@
 
 use axle_runtime::marshal::AxleString;
 use axle_runtime::os_time::{monotonic_nanos, sleep_millis, wall_clock_millis};
+use axle_runtime::sync::Mutex;
 use axle_stdlib_macros::axle_native;
-use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 

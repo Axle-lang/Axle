@@ -11,8 +11,8 @@
 use std::thread::{self, JoinHandle};
 
 use axle_runtime::marshal::{AxleException, AxleString};
+use axle_runtime::sync::Mutex;
 use axle_stdlib_macros::axle_native;
-use parking_lot::Mutex;
 
 use crate::native::errors::{AxleError, AxleResult};
 use crate::native::handles;
