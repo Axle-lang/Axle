@@ -21,11 +21,19 @@ pub fn lower_stmt(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
         StatementKind::VariableDecl(v) => var_decl_doc(cx, v, true),
         StatementKind::Destructure(d) => destructure_doc(cx, d),
         StatementKind::Expression(e) => {
-            // A `match` in statement position ends with its own `}` — the
-            // parser refuses a `;` after it, so appending one hands back
-            // a source that does not parse. Every other expression
-            // statement takes the terminator.
-            if matches!(e.kind, ExpressionKind::Match { .. }) {
+            // An expression that ends with its own `}` takes no terminator in
+            // statement position — the parser refuses a `;` after it, so
+            // appending one hands back a source that does not parse. Every
+            // other expression statement takes it.
+            //
+            // Both match forms, because the property is the trailing brace and
+            // not the keyword: `match type T { … }` is its own variant, and a
+            // guard naming only `Match` let it through to the `else` and wrote
+            // `};` into the stdlib's own containers.
+            if matches!(
+                e.kind,
+                ExpressionKind::Match { .. } | ExpressionKind::MatchType { .. }
+            ) {
                 lower_expr(cx, e)
             } else {
                 concat(vec![lower_expr(cx, e), text(";")])

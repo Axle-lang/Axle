@@ -258,6 +258,19 @@ under **Breaking**.
 
 ### Fixed
 
+- **`axle fmt` no longer deletes `pub` from a method.** Formatting a class
+  or struct silently dropped the visibility marker from every method it
+  contained, so a formatted library came back with its public surface made
+  private — and the tool reported success. Only methods were affected: a
+  top-level `pub fn` and a `pub` field were always printed correctly, which is
+  what let it go unnoticed.
+
+- **`axle fmt` no longer writes a `;` that the compiler then rejects.** A
+  `match type T { … }` used as a statement gained a trailing semicolon, and
+  the result did not parse — so formatting a file could leave it uncompilable.
+  The value `match` was already handled; the type form is a separate
+  construct and was not.
+
 - **A compiled program links and runs again on Windows.** Every `axle build`
   on an MSVC target failed at the link with a page of undefined CRT symbols
   (`__vcrt_initialize`, `__acrt_initialize`, …): the static archives the

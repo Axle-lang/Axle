@@ -129,7 +129,7 @@ fn class_head(c: &ClassDecl) -> Doc {
 fn member_doc(cx: &mut LowerCtx, m: &ClassMember) -> Doc {
     match m {
         ClassMember::Field(f) => field_doc(cx, f),
-        ClassMember::Method(fd) => function_decl_doc(cx, fd),
+        ClassMember::Method(fd) => method_doc(cx, fd),
         ClassMember::Constructor(c) => constructor_doc(cx, c),
         ClassMember::Destructor(b) => {
             let body = lower_block(cx, b);
@@ -284,7 +284,24 @@ enum StructItem<'a> {
 fn struct_item_doc(cx: &mut LowerCtx, it: &StructItem) -> Doc {
     match it {
         StructItem::Field(f) => field_doc(cx, f),
-        StructItem::Method(m) => function_decl_doc(cx, m),
+        StructItem::Method(m) => method_doc(cx, m),
+    }
+}
+
+/// A method, with the visibility a top-level declaration gets from
+/// [`lower_decl`](crate::lower::decls::lower_decl).
+///
+/// A method does not travel through that path — a class member is lowered
+/// straight to its own kind — so the marker has to be put back here or it is
+/// dropped, and a formatter that drops `pub` rewrites the library's public
+/// surface into a private one while reporting success. It cannot live in
+/// `fn_modifiers` instead: the top-level path prepends the marker already, and
+/// a function would carry it twice.
+fn method_doc(cx: &mut LowerCtx, fd: &axle_ast::FunctionDecl) -> Doc {
+    let body = function_decl_doc(cx, fd);
+    match fd.visibility.marker() {
+        Some(marker) => concat(vec![text(format!("{marker} ")), body]),
+        None => body,
     }
 }
 
