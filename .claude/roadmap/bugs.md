@@ -201,26 +201,6 @@ ctor-throw sont en place — voir
 
 ### 2. Open runtime bugs
 
-- 🟡 **Le reclaim par store n'est élargi qu'aux valeurs de struct.**
-  `local_reclaim`'s flow-sensitive refinement lifts the "every assigned value
-  is a fresh unique owner" gate for a struct local — c'est ce qui ferme
-  `y = x` — et pas pour un `T[]` ni un `HeapOwned<T>`. La raison n'est pas la
-  sûreté du raisonnement, qui vaut pour les trois : c'est que la position où
-  le reclaim est **émis** n'est pas uniforme. Un assign ré-aliasant placé en
-  **résultat de bloc** met la libération de l'autre côté du store, où elle
-  libère la valeur qui arrive au lieu de celle qui part —
-  `test_free_array_reassign_as_block_result_freed_once` est ce double-free, et
-  c'est un garde, pas une hypothèse.
-
-  Ce qu'il faut : que `reclaim_reassigned_local` sache où il se place, ou que
-  le chemin tail-result passe par la même porte que le chemin statement. Le
-  jour où c'est fait, la restriction `value_typed` dans `flow_extra_sites`
-  disparaît et les trois formes gagnent le raffinement.
-
-  **Mesure** : `let p = [10,11]; let q = [12,13]; q = p;` laisse le premier
-  tampon de `q` sans nom — `allocs=207 frees=204` sur le probe qui mélange les
-  trois formes.
-
 - 🟡 **Trois refus distincts de `fs_shims` sur Windows arrivent au programme
   comme un seul.** `fill_from_units` répond `false`, donc `-1`, dans trois cas
   qui ne se corrigent pas de la même manière : l'OS a dit « ça ne tenait pas »

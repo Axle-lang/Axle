@@ -209,6 +209,12 @@ under **Breaking**.
 
 ### Fixed
 
+- **A re-assigned array or owned object releases the value it displaced.**
+  `let q = [12, 13]; q = p;` allocated two buffers and freed one: the buffer
+  `q` held until the store lost its last name there, and nothing owed it a
+  release. The per-store reclaim that already covered a struct local now
+  covers every shape it applies to.
+
 - **A class's `string` field is released.** A field holding a string the
   object allocated — `self.name = "user-" + id.toString()` — was never freed:
   every other owning field shape is settled by its type, and a `string` is

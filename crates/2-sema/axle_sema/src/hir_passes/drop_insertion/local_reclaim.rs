@@ -200,42 +200,25 @@ pub(super) fn flow_extra_sites(
     value_dtors: &HashSet<TypeId>,
 ) -> HashSet<HirNodeId> {
     let (reclaimable, scan) = run_scan(f, facts, returns_owned_fresh, value_dtors);
-    // `non_fresh_def` is lifted for **struct values only**, and the narrowness
-    // is the safety argument rather than a stopping point.
+    // `non_fresh_def` is **not** consulted here, and that is the whole
+    // difference between this refinement and the floor above it.
     //
     // What the gate says is about a store's *out*-state — afterwards the slot
     // may be an alias — and not about the value the store **displaces**, which
-    // is what a reclaim frees and what the lattice answers per store. So
-    // lifting it is right in principle for every shape. It is not lifted for
-    // every shape because the reclaim's emitted position is not uniform: a
-    // re-aliasing assign sitting in a block's **tail result** puts the release
-    // on the other side of the store, where it frees the value that arrived
-    // instead of the one that left —
-    // `test_free_array_reassign_as_block_result_freed_once` is that
-    // double free, and it is a guard, not a hypothesis.
-    //
-    // A struct local is the shape this was lifted for and the one measured
-    // against it: the local *is* its storage, so the release reads the fields
-    // wherever it lands, and `y = x` frees one buffer and leaks none.
-    // Widening past it waits on the tail-result placement.
+    // is what a reclaim frees and what the lattice answers per store. `y = x`
+    // makes `y` an alias from that store on, and says nothing about the buffer
+    // `y` held until it.
     //
     // `wrong_tier_def` is consulted for every shape, because no per-store
     // reasoning rescues it: the free shape comes from the declaration's plan,
     // so a store that crossed the huge boundary would be freed by the wrong
     // allocator wherever the reclaim fired.
-    let value_typed: HashSet<u32> = f
-        .locals
-        .iter()
-        .filter(|l| matches!(&l.ty, HirType::User(tid) if value_dtors.contains(tid)))
-        .map(|l| l.id.0)
-        .collect();
     let candidates: HashSet<u32> = reclaimable
         .into_iter()
         .filter(|id| {
             !moved_out.contains(&LocalId::new(*id))
                 && scan.fresh_init.contains(id)
                 && !scan.wrong_tier_def.contains(id)
-                && (value_typed.contains(id) || !scan.non_fresh_def.contains(id))
         })
         .collect();
     super::local_flow::flow_sensitive_sites(f, facts, &candidates).unwrap_or_default()

@@ -978,18 +978,28 @@ mod tests {
         }
     }
 
-    /// A tail-**result** re-aliasing assign `{ let a; let b; a = b }` between
-    /// two single-owner dynamic-array locals frees the shared libc buffer
-    /// exactly ONCE. Unlike the statement path (defused explicitly by
-    /// `defuse_realiased_assigns`), the block **result** path is safe by a
-    /// different mechanism: the result reads `b` (a frame binding), so
-    /// `finalize_block_tail` always HOISTS it into a temp and
-    /// `hoist_result_past_decs` skips the escaping alias
-    /// (`collect_exit_escaping_locals`), emitting a single `FreeArray`. This
-    /// test pins that safety so a future hoist/escape refactor cannot silently
-    /// reintroduce the double-free (the 0xC0000409 family).
+    /// A tail-**result** re-aliasing assign `{ let a = A; let b = B; a = b }`
+    /// frees **each** buffer exactly once — `A` at the store that displaces
+    /// it, `B` once at scope exit through the name that ends up holding it.
+    ///
+    /// The count is per buffer and not a total, and that distinction is the
+    /// whole point of this test. It used to assert a total of one, which was
+    /// read as "the shared buffer is not freed twice" and was in fact "`A` is
+    /// never freed at all": one free is what a leak and a correct single
+    /// release look like from a tally. The restriction that produced it —
+    /// `flow_extra_sites` declining every non-struct local whose stores are
+    /// not all fresh — was kept in place *by* this test, so the guard was
+    /// locking in the leak it was written to prevent. `.claude/roadmap`'s
+    /// entry called the placement unsafe on the strength of it.
+    ///
+    /// What the emitted order actually is: the reclaim lands in the statement
+    /// list, before `finalize_block_tail` hoists the result, so the free of
+    /// `A` precedes the store that overwrites it. The escaping half is
+    /// unchanged — `hoist_result_past_decs` still skips the binding the result
+    /// reads (`collect_exit_escaping_locals`), which is what keeps `B` from
+    /// being released under a caller.
     #[test]
-    fn test_free_array_reassign_as_block_result_freed_once() {
+    fn test_free_array_reassign_as_block_result_frees_each_buffer_once() {
         let (a, b) = (LocalId::new(0), LocalId::new(1));
         let assign = HirExpr::new(
             HirNodeId::new(0),
@@ -1018,12 +1028,18 @@ mod tests {
         let mut errors = Vec::new();
         run_analysed(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        let freed = freed_pointers(&prog.functions[0].body);
         assert_eq!(
-            count_free_arrays(&prog.functions[0].body),
-            1,
-            "a tail-result re-aliasing assign between two dynamic-array locals \
-             must free the shared buffer once, not once per alias (double-free)"
+            freed,
+            vec![a, a],
+            "each of the two buffers is freed once, and both releases are \
+             addressed through `a`: the first before the store that displaces \
+             `a`'s own buffer, the second at scope exit on the buffer `a` then \
+             holds. `b` is not released here — the result reads it, so \
+             `hoist_result_past_decs` skips it."
         );
+        assert_eq!(count_free_arrays(&prog.functions[0].body), 2);
+        let _ = b;
     }
 
     fn shared_ty() -> HirType {
@@ -1288,6 +1304,26 @@ mod tests {
                 HirExprKind::ArrayInit(Vec::new()),
             ),
         )
+    }
+
+    /// Which local each `FreeArray` in `block` releases, in emission order.
+    ///
+    /// The companion to `count_free_arrays`, and the one to reach for when the
+    /// question is whether a *buffer* is freed twice. A tally cannot tell two
+    /// buffers freed once each from one buffer freed twice, and reading it as
+    /// if it could is how a leak got pinned as a safety property.
+    fn freed_pointers(block: &HirBlock) -> Vec<LocalId> {
+        block
+            .stmts
+            .iter()
+            .filter_map(|s| match &s.kind {
+                HirStmtKind::FreeArray { ptr, .. } => match &ptr.kind {
+                    HirExprKind::Local(id) => Some(*id),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
     }
 
     fn count_free_arrays(block: &HirBlock) -> usize {
