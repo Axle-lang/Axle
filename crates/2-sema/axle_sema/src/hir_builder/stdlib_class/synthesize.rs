@@ -538,6 +538,7 @@ mod tests {
                 functions,
                 classes: vec![class],
                 traits: vec![],
+                consts: Vec::new(),
             },
         });
         m

@@ -62,7 +62,10 @@ pub(in crate::fs_shims) fn visit_entries(
         let units = wide::until_nul(&data.file_name);
         let is_self_or_parent = units == [b'.' as u16] || units == [b'.' as u16, b'.' as u16];
         if !is_self_or_parent {
-            if let Some(len) = wide::narrow(units, &mut name) {
+            // A name that will not render is skipped whichever refusal it is:
+            // the entry then survives and its parent's removal fails, which is
+            // the direction this module runs in.
+            if let Ok(len) = wide::narrow(units, &mut name) {
                 if let Some(bytes) = name.get(..len) {
                     if !visit(bytes) {
                         break;

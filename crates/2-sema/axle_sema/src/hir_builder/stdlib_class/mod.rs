@@ -44,6 +44,7 @@ mod native_fn;
 mod register;
 mod register_methods;
 mod synthesize;
+mod synthesize_const;
 mod synthesize_struct;
 mod synthesize_trait;
 mod type_ref;
@@ -59,6 +60,7 @@ pub(in crate::hir_builder) use instantiate::{
 };
 pub(super) use instantiate::{method_substitution, substitute};
 pub(in crate::hir_builder) use synthesize::synthesize;
+pub(in crate::hir_builder) use synthesize_const::synthesize_const;
 pub(in crate::hir_builder) use synthesize_struct::synthesize_value_type;
 pub(in crate::hir_builder) use synthesize_trait::{
     synthesize_enum, synthesize_implementors, synthesize_trait,

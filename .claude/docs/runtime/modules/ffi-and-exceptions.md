@@ -167,6 +167,15 @@ call's own return value.
 **Three refusals**, each a reported failure rather than a best-effort
 continuation:
 
+- **A path query that answers nothing says which refusal it was.**
+  `axle_rt_getcwd` and `axle_rt_exe_path` return a byte length, or one of four
+  negative codes (`PathRefusal`): `-1` the platform declined or the request was
+  malformed, `-2` the path is not representable as UTF-8 (Windows only — NTFS
+  permits an unpaired surrogate), `-3` it is past this runtime's path bound,
+  `-4` it did not fit the buffer *the caller* supplied. They were one `-1`, and
+  two of the four are actionable by the caller who reads them. The values are
+  an ABI, pinned by `test_path_refusal_codes_are_the_abi` and written once on
+  the Axle side beside the two declarations in `std::ffi::runtime`.
 - **A path past `MAX_PATH_BYTES` is refused, never truncated.** A cut path
   names a different file, and the operations here include removal. The same
   rule governs the out-buffer pair and the Windows UTF-8 ↔ UTF-16 conversion,

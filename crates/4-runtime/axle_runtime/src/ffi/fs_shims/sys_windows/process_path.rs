@@ -4,37 +4,48 @@
 //! Both take the same shape — a Win32 out-parameter pair, a count of units
 //! written — so the count's three failure reports are read in one place.
 //!
-//! Entry: a caller-owned [`CPath`]. Exit: whether it was filled; a path that
-//! did not fit, or that does not render as UTF-8, is refused rather than cut.
+//! Entry: a caller-owned [`CPath`]. Exit: whether it was filled, and when it
+//! was not, **which** refusal it was. A path that did not fit, or that does
+//! not render as UTF-8, is refused rather than cut — and the two do not get
+//! fixed the same way, so they do not arrive as one answer.
 
 use std::ptr;
 
 use super::ffi;
 use super::wide::{self, WidePath};
 use crate::fs_shims::path::{CPath, MAX_PATH_BYTES};
+use crate::fs_shims::PathRefusal;
 
-/// Fill `out` from a Win32 out-parameter pair reporting units written.
-/// `false` on a zero count, a count at or past the buffer (did not fit), or
-/// units that do not render as UTF-8.
-fn fill_from_units(out: &mut CPath, wide: &WidePath, units: usize) -> bool {
+/// Fill `out` from a Win32 out-parameter pair reporting units written, or say
+/// which of the four refusals it was.
+///
+/// They are separated because they are not one condition. The count being
+/// rejected is the platform declining or reporting a truncation; an unpaired
+/// surrogate is the *filesystem's* content, which NTFS permits and no bigger
+/// buffer fixes; and a UTF-8 form past the path bound is this runtime's limit.
+/// Collapsing them onto `false` sent every one of them to the program as "the
+/// request failed", and two of the three are actionable.
+fn fill_from_units(out: &mut CPath, wide: &WidePath, units: usize) -> Result<(), PathRefusal> {
+    // A count at or past the buffer is how these calls report "it did not
+    // fit", and a zero count is the sizing query that wrote nothing.
     let Some(written) = wide.written(units) else {
-        return false;
+        return Err(PathRefusal::TooLong);
     };
     if written.is_empty() {
-        return false;
+        return Err(PathRefusal::Unavailable);
     }
     let mut bytes = [0u8; MAX_PATH_BYTES];
-    match wide::narrow(written, &mut bytes) {
-        Some(len) => match bytes.get(..len) {
-            Some(slice) => out.set(slice),
-            None => false,
-        },
-        None => false,
+    let len = wide::narrow(written, &mut bytes)?;
+    let slice = bytes.get(..len).ok_or(PathRefusal::TooLong)?;
+    if out.set(slice) {
+        Ok(())
+    } else {
+        Err(PathRefusal::TooLong)
     }
 }
 
 /// Fill `out` with this process's working directory.
-pub(in crate::fs_shims) fn current_dir(out: &mut CPath) -> bool {
+pub(in crate::fs_shims) fn current_dir(out: &mut CPath) -> Result<(), PathRefusal> {
     let mut wide = WidePath::empty();
     let (buf, cap) = wide.as_out();
     // SAFETY: `buf` is a live array of `cap` units, which is what the call is
@@ -46,7 +57,7 @@ pub(in crate::fs_shims) fn current_dir(out: &mut CPath) -> bool {
 /// Fill `out` with this process's executable path. A null module handle asks
 /// for the image the process was started from, which is what `Path::exe()`
 /// means.
-pub(in crate::fs_shims) fn current_exe(out: &mut CPath) -> bool {
+pub(in crate::fs_shims) fn current_exe(out: &mut CPath) -> Result<(), PathRefusal> {
     let mut wide = WidePath::empty();
     let (buf, cap) = wide.as_out();
     // SAFETY: `buf` is a live array of `cap` units, and a null module handle

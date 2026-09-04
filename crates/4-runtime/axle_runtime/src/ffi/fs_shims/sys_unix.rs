@@ -10,7 +10,7 @@ use std::os::raw::c_char;
 use std::ptr;
 
 use crate::fs_shims::path::{CPath, MAX_PATH_BYTES};
-use crate::fs_shims::Kind;
+use crate::fs_shims::{Kind, PathRefusal};
 
 /// Mode bits for a created directory, before the process umask narrows them.
 /// `mkdir(1)`'s own value, so the environment decides rather than this
@@ -120,48 +120,58 @@ pub(super) fn remove_empty_dir(path: &CPath) -> bool {
     unsafe { libc::rmdir(path.as_c_bytes().as_ptr() as *const c_char) == 0 }
 }
 
-/// Fill `out` with this process's working directory. `false` when the
-/// platform refuses it or it does not fit.
-pub(super) fn current_dir(out: &mut CPath) -> bool {
+/// Fill `out` with this process's working directory, or say why not.
+pub(super) fn current_dir(out: &mut CPath) -> Result<(), PathRefusal> {
     let mut buf = [0u8; MAX_PATH_BYTES + 1];
     // SAFETY: `buf` is a live array of exactly the length passed.
     let got = unsafe { libc::getcwd(buf.as_mut_ptr() as *mut c_char, buf.len()) };
     if got.is_null() {
-        return false;
+        // `getcwd` fails with `ERANGE` for a directory longer than the buffer
+        // and with everything else for a directory it cannot read. Read off
+        // the return value alone (this module takes no errno), so the two
+        // collapse onto the bound — the reading that sends a caller to the
+        // limit, which is the one this runtime sets and can raise.
+        return Err(PathRefusal::TooLong);
     }
     // No terminator is a refusal, not a zero-length path: `out.set(&[])`
     // succeeds, and the caller reads a successful empty cwd rather than the
     // failure that actually happened.
     let Some(len) = buf.iter().position(|b| *b == 0) else {
-        return false;
+        return Err(PathRefusal::Unavailable);
     };
-    match buf.get(..len) {
-        Some(bytes) => out.set(bytes),
-        None => false,
+    fill(out, buf.get(..len))
+}
+
+/// Put `bytes` in `out`, or say why not. A unix path is bytes, so the only
+/// refusal here is length — `PathRefusal::NotUtf8` is unreachable on this
+/// platform and stated as such rather than left to look possible.
+fn fill(out: &mut CPath, bytes: Option<&[u8]>) -> Result<(), PathRefusal> {
+    let Some(bytes) = bytes else {
+        return Err(PathRefusal::Unavailable);
+    };
+    if out.set(bytes) {
+        Ok(())
+    } else {
+        Err(PathRefusal::TooLong)
     }
 }
 
-/// Fill `out` with this process's executable path. `false` when the platform
-/// will not disclose it.
+/// Fill `out` with this process's executable path, or say why not.
 ///
 /// Two sources, tried in order, because the unixes disagree about where the
 /// answer lives: the `procfs` link, then Darwin's dynamic-loader query. A
 /// platform answering through neither reports unavailable — `argv[0]` is not a
 /// third source, being whatever the caller chose to pass.
-pub(super) fn current_exe(out: &mut CPath) -> bool {
+pub(super) fn current_exe(out: &mut CPath) -> Result<(), PathRefusal> {
     let mut buf = [0u8; MAX_PATH_BYTES + 1];
     if let Some(len) = procfs_exe_path(&mut buf) {
-        return match buf.get(..len) {
-            Some(bytes) => out.set(bytes),
-            None => false,
-        };
+        return fill(out, buf.get(..len));
     }
     match darwin_exe_path(&mut buf) {
-        Some(len) => match buf.get(..len) {
-            Some(bytes) => out.set(bytes),
-            None => false,
-        },
-        None => false,
+        Some(len) => fill(out, buf.get(..len)),
+        // Neither mechanism answered: no `procfs`, and not a platform whose
+        // `sysctl` discloses it. The platform is refusing, not the bound.
+        None => Err(PathRefusal::Unavailable),
     }
 }
 

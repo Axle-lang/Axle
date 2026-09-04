@@ -77,6 +77,12 @@ pub(crate) struct ModuleOwnNames {
     /// re-emits what it built instead of deriving a second copy that would be
     /// silently defaultless.
     pub(crate) structs: Vec<axle_hir::stdlib_metadata::HirTypeExport>,
+    /// The module-level `pub const` declarations this module owns, exported
+    /// whole — carried for the reason [`Self::structs`] is: the value is
+    /// source, and the lowered `HirGlobal` has already folded it into a
+    /// `HirConstValue` whose string payload is a `StringId` into *this*
+    /// build's table, which means nothing on the other side.
+    pub(crate) consts: Vec<axle_hir::stdlib_metadata::HirConstExport>,
 }
 
 #[path = "build_modules/doc_index.rs"]
@@ -767,6 +773,7 @@ fn prediscover_stdlib_classes(
         let mut functions: Vec<HirFunctionExport> = Vec::new();
         let mut enums: Vec<HirTypeExport> = Vec::new();
         let mut structs: Vec<HirTypeExport> = Vec::new();
+        let mut consts: Vec<axle_hir::stdlib_metadata::HirConstExport> = Vec::new();
         let mut traits: Vec<HirTraitExport> = Vec::new();
         let own = own_by_module.entry(m.module_path.clone()).or_default();
 
@@ -850,6 +857,19 @@ fn prediscover_stdlib_classes(
                 // sema's `synthesize_struct` fallback reads exactly this
                 // record — its field types, their rungs, and the default a
                 // literal falls back to for a field it omits.
+                // A module-level `pub const` is the fourth thing a `use` leaf
+                // can name. Without the export it was writable in its own
+                // module and nowhere else, so a sibling needing the value
+                // copied it — the drift a constant exists to prevent.
+                DeclarationKind::Variable(v)
+                    if v.mutability == axle_ast::Mutability::Const
+                        && matches!(decl.visibility, axle_ast::Visibility::Public) =>
+                {
+                    if let Some(export) = const_export(&m.module_path, v) {
+                        own.consts.push(export.clone());
+                        consts.push(export);
+                    }
+                }
                 DeclarationKind::Struct(s) => {
                     let export = struct_export(&m.module_path, s);
                     own.structs.push(export.clone());
@@ -972,7 +992,12 @@ fn prediscover_stdlib_classes(
             });
         }
 
-        if classes.is_empty() && functions.is_empty() && enums.is_empty() && structs.is_empty() {
+        if classes.is_empty()
+            && functions.is_empty()
+            && enums.is_empty()
+            && structs.is_empty()
+            && consts.is_empty()
+        {
             continue;
         }
 
@@ -987,6 +1012,7 @@ fn prediscover_stdlib_classes(
                 sm.hir.classes.extend(classes);
                 sm.hir.functions.extend(functions);
                 sm.hir.types.extend(types);
+                sm.hir.consts.extend(consts);
             }
             None => meta.modules.push(StdlibModule {
                 path: m.module_path.clone(),
@@ -995,6 +1021,7 @@ fn prediscover_stdlib_classes(
                     functions,
                     types,
                     traits,
+                    consts,
                 },
             }),
         }
@@ -1202,6 +1229,36 @@ fn struct_export(
         kind: HirTypeExportKind::Struct { fields },
         doc: None,
     }
+}
+
+/// Build the export for a module-level `pub const`, read from the AST.
+///
+/// `None` — the declaration is skipped, not refused — when it has no type
+/// annotation or its value is not a literal. A constant is refused rather than
+/// exported half-way only where the author asked for the export by writing
+/// `pub`; a module-private `const` computed from another is ordinary and none
+/// of the boundary's business, and this is reached for `pub` ones alone.
+fn const_export(
+    module_path: &str,
+    v: &axle_ast::declaration::VariableDecl,
+) -> Option<axle_hir::stdlib_metadata::HirConstExport> {
+    use axle_hir::stdlib_metadata::HirConstExport;
+    let ty = v.var_type.as_ref()?;
+    let init = v.initializer.as_ref()?;
+    let value = const_default(init).unwrap_or_else(|| {
+        panic!(
+            "axle_stdlib build: `pub const {}` in `{}` has a non-literal value; \
+             a constant crossing the metadata boundary is re-materialised as a \
+             literal on the other side, so it must be one.",
+            v.name, module_path,
+        )
+    });
+    Some(HirConstExport {
+        name: v.name.clone(),
+        ty: ast_type_to_shallow_ref(ty),
+        value,
+        doc: None,
+    })
 }
 
 /// The four literal shapes a field default may cross the boundary as.

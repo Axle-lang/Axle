@@ -16,7 +16,7 @@ use std::ptr::copy_nonoverlapping;
 
 use super::path::CPath;
 use super::sys::{self, is_separator};
-use super::{Kind, MAX_REMOVE_DEPTH};
+use super::{Kind, PathRefusal, MAX_REMOVE_DEPTH};
 
 /// What exists at `path`: 0 = nothing (or query failure), 1 = regular file,
 /// 2 = directory. Symlinks are **followed**, so a link to a file answers 1;
@@ -109,8 +109,8 @@ pub extern "C" fn axle_rt_remove_recursive(path: *const c_char) -> i32 {
 #[no_mangle]
 pub extern "C" fn axle_rt_getcwd(buf: *mut c_char, cap: i64) -> i64 {
     let mut path = CPath::empty();
-    if !sys::current_dir(&mut path) {
-        return -1;
+    if let Err(why) = sys::current_dir(&mut path) {
+        return why.code();
     }
     path_into_buffer(buf, cap, &path)
 }
@@ -121,8 +121,8 @@ pub extern "C" fn axle_rt_getcwd(buf: *mut c_char, cap: i64) -> i64 {
 #[no_mangle]
 pub extern "C" fn axle_rt_exe_path(buf: *mut c_char, cap: i64) -> i64 {
     let mut path = CPath::empty();
-    if !sys::current_exe(&mut path) {
-        return -1;
+    if let Err(why) = sys::current_exe(&mut path) {
+        return why.code();
     }
     path_into_buffer(buf, cap, &path)
 }
@@ -263,15 +263,22 @@ fn remove_child(dir: &sys::DirHandle, name: &[u8], depth: u32) -> bool {
 }
 
 /// Copy `path`'s bytes into `buf` (capacity `cap`, no NUL appended). The byte
-/// length written, or -1 when `buf` is null, `cap` is negative, or it does not
-/// fit.
+/// length written, or a [`PathRefusal`] code.
+///
+/// The buffer being too small is `DoesNotFit` and not `TooLong`, and the
+/// difference is whose bound was reached: this one is the caller's, and the
+/// caller can pass a bigger one. A null pointer or a negative capacity is not
+/// a bound at all — the request was malformed — and reports unavailable.
 fn path_into_buffer(buf: *mut c_char, cap: i64, path: &CPath) -> i64 {
     let bytes = path.as_bytes();
     let Ok(len) = i64::try_from(bytes.len()) else {
-        return -1;
+        return PathRefusal::TooLong.code();
     };
-    if buf.is_null() || cap < 0 || len > cap {
-        return -1;
+    if buf.is_null() || cap < 0 {
+        return PathRefusal::Unavailable.code();
+    }
+    if len > cap {
+        return PathRefusal::DoesNotFit.code();
     }
     // SAFETY: `buf` is non-null with `cap` writable bytes per the caller, the
     // fit check bounds the copy, and `bytes` lives in this frame so the
@@ -605,6 +612,22 @@ mod tests {
     /// of the time, which is worse than none (it was written, it passed
     /// against the old walk, and it was deleted). What is checkable is the
     /// mechanism, and it is checked here.
+    /// The refusal codes are an ABI, so they are pinned here rather than left
+    /// to whatever the enum's order happens to be.
+    ///
+    /// `std/io/path` reads these numbers, and a program can too: renumbering
+    /// them silently would turn "not UTF-8" into "does not fit" at every call
+    /// site that had learned to tell them apart. Written out as literals,
+    /// deliberately — a test that asked `PathRefusal::NotUtf8.code()` twice
+    /// would agree with itself after any renumbering.
+    #[test]
+    fn test_path_refusal_codes_are_the_abi() {
+        assert_eq!(PathRefusal::Unavailable.code(), -1);
+        assert_eq!(PathRefusal::NotUtf8.code(), -2);
+        assert_eq!(PathRefusal::TooLong.code(), -3);
+        assert_eq!(PathRefusal::DoesNotFit.code(), -4);
+    }
+
     #[cfg(unix)]
     #[test]
     fn test_a_directory_symlink_is_refused_by_the_descent_and_removed_as_a_link() {
@@ -707,13 +730,30 @@ mod tests {
 
     /// A buffer too small takes nothing at all: a caller pairing the return
     /// with the bytes would otherwise read a path naming a different file.
+    ///
+    /// The refusal is `DoesNotFit` and a malformed request is `Unavailable`,
+    /// which is the widening this pair used to lose: both were `-1`, and a
+    /// caller could not tell "pass a bigger buffer" from "there is nothing to
+    /// pass it to".
     #[test]
     fn test_out_buffer_too_small_writes_nothing() {
         let mut buf = [0i8; 2];
-        assert_eq!(axle_rt_getcwd(buf.as_mut_ptr(), buf.len() as i64), -1);
+        assert_eq!(
+            axle_rt_getcwd(buf.as_mut_ptr(), buf.len() as i64),
+            PathRefusal::DoesNotFit.code()
+        );
         assert_eq!(buf, [0i8; 2], "a refused write leaves the buffer alone");
-        assert_eq!(axle_rt_getcwd(ptr::null_mut(), 4096), -1);
-        assert_eq!(axle_rt_exe_path(ptr::null_mut(), 4096), -1);
-        assert_eq!(axle_rt_getcwd(buf.as_mut_ptr(), -1), -1);
+        assert_eq!(
+            axle_rt_getcwd(ptr::null_mut(), 4096),
+            PathRefusal::Unavailable.code()
+        );
+        assert_eq!(
+            axle_rt_exe_path(ptr::null_mut(), 4096),
+            PathRefusal::Unavailable.code()
+        );
+        assert_eq!(
+            axle_rt_getcwd(buf.as_mut_ptr(), -1),
+            PathRefusal::Unavailable.code()
+        );
     }
 }

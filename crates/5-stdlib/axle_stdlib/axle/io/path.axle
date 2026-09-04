@@ -20,6 +20,7 @@ use std::ffi::libc::fs;                     // fopen / fread / fwrite / rename +
 use std::ffi::libc::cstr::strByteLen;       // O(1) byte length of a `string`
 use std::text::{bytesToString, bufferAddr}; // byte-array → string / address bridges
 use std::ffi::runtime::{pathKind, pathMtimeMs, pathMkdir, pathMkdirs, pathRemoveRecursive, getCwd, getExePath};
+use std::ffi::runtime::{PATH_DOES_NOT_FIT, PATH_NOT_UTF8, PATH_TOO_LONG, PATH_UNAVAILABLE};
 use std::lang::IOException;
 use std::io::{FileInputStream, FileOutputStream, FileOpenMode, ByteArrayOutputStream};
 
@@ -215,6 +216,17 @@ fn __pathOsQuery(wantExe : bool) : string {
     } else {
         n = getCwd(__pathPtr(bufferAddr(buf)), PATH_BUF_CAP);
     }
+    // Every refusal is the empty path here, and that is `cwd` / `exe`'s
+    // documented answer rather than an oversight: they return a `Path` and
+    // have no error to carry a reason in.
+    //
+    // The four are named rather than folded into `n < 0`, so this says which
+    // conditions it is choosing to treat alike instead of leaving a reader to
+    // assume there is only one. A caller that needs them apart reads the code
+    // itself — the constants are `std::ffi::runtime`'s, declared once beside
+    // the two functions that return them.
+    if (n == PATH_UNAVAILABLE || n == PATH_NOT_UTF8) { return ""; }
+    if (n == PATH_TOO_LONG || n == PATH_DOES_NOT_FIT) { return ""; }
     if (n < 0) { return ""; }
     return bytesToString(buf, n);
 }

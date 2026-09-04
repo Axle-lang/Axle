@@ -270,6 +270,12 @@ pub(crate) fn build_stdlib_metadata(
         // crossed.
         types.extend(own.structs.iter().cloned());
 
+        // Carried over from prediscovery for the same reason a struct export
+        // is: the value is source, and the lowered `HirGlobal` folded it into
+        // a `HirConstValue` whose string payload is a `StringId` into this
+        // build's own table.
+        let consts = own.consts.clone();
+
         modules.push(StdlibModule {
             path: path.clone(),
             hir: HirModuleExport {
@@ -277,6 +283,7 @@ pub(crate) fn build_stdlib_metadata(
                 functions,
                 classes,
                 traits,
+                consts,
             },
         });
     }

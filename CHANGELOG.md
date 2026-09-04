@@ -14,6 +14,12 @@ under **Breaking**.
 
 ### Added
 
+- **A stdlib `pub const` can be imported.** `use std::ffi::runtime::PATH_TOO_LONG;`
+  resolved to nothing: a module-level constant was readable only inside the
+  module that declared it, so anyone else needing the value copied the literal
+  — the drift a constant exists to prevent. It is now the fourth thing a `use`
+  leaf can name, beside a function, a class and a type.
+
 - **`Template<Arg>::method(…)` — a static on a generic class.** Only an
   instantiation carries bodies, so `Box::kindName()` names a symbol nothing
   defines and is refused (E0759). The form that writes gives the type
@@ -208,6 +214,14 @@ under **Breaking**.
   `--alloc-stats` is unchanged and still reports the same tally.
 
 ### Fixed
+
+- **A path query that fails says which failure it was.** `Path::cwd()` and
+  `Path::exe()` answered `""` for four different conditions and the runtime
+  returned `-1` for all of them: the platform declining, a name that is not
+  representable as UTF-8 (Windows — NTFS permits an unpaired surrogate), a
+  path past the runtime's bound, and a buffer the *caller* made too small.
+  They are four codes now, named in `std::ffi::runtime`, and two of the four
+  are things a caller can act on.
 
 - **A re-assigned array or owned object releases the value it displaced.**
   `let q = [12, 13]; q = p;` allocated two buffers and freed one: the buffer

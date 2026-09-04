@@ -50,7 +50,7 @@ where
 /// mis-decode would have cost — lives beside this file in
 /// `METADATA_VERSIONS.md`. **Read it before bumping, and add an entry when you
 /// do**: the number alone says a blob is stale, not which shape moved under it.
-pub const CURRENT_SCHEMA_VERSION: u32 = 39;
+pub const CURRENT_SCHEMA_VERSION: u32 = 40;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
@@ -125,6 +125,10 @@ pub struct HirModuleExport {
     /// deserialise as "no traits".
     #[serde(default)]
     pub traits: Vec<HirTraitExport>,
+    /// Module-level `pub const` declarations. `#[serde(default)]` so a blob
+    /// built before they crossed deserialises as "no constants".
+    #[serde(default)]
+    pub consts: Vec<HirConstExport>,
 }
 
 /// A type declared in a stdlib module (`struct`, `enum`,
@@ -206,6 +210,26 @@ pub enum ConstDefault {
     Float(f64),
     Bool(bool),
     Text(String),
+}
+
+/// A module-level `pub const` a stdlib module declares.
+///
+/// The fourth thing a `use` leaf can name, after a function, a class and a
+/// type. It was missing, so a constant was writable in the module that
+/// declared it and nowhere else — and a sibling that needed the value had to
+/// copy it, which is the drift the constant existed to prevent.
+///
+/// The value crosses as a [`ConstDefault`], for the reason a field default
+/// does: what the consuming side re-materialises is a literal, and an
+/// arbitrary expression would need its whole environment to come with it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HirConstExport {
+    pub name: String,
+    pub ty: HirTypeRef,
+    pub value: ConstDefault,
+    /// Raw `/** … */` doc text, for the LSP.
+    #[serde(default)]
+    pub doc: Option<String>,
 }
 
 /// A class declared in a stdlib module, carrying its method

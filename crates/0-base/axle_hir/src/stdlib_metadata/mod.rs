@@ -85,17 +85,21 @@ pub enum StdlibKind {
     Trait,
     /// A `struct`, `enum` or `type` alias.
     Type,
+    /// A module-level `pub const` — a value, registered as a global rather
+    /// than synthesised as a type.
+    Const,
 }
 
-/// Does `module` declare `name` in any of the four namespaces a `use` leaf can
+/// Does `module` declare `name` in any of the five namespaces a `use` leaf can
 /// land in? Asked as one question because the syntax asks it as one: nothing
-/// in `use std::io::File;` says whether `File` is a class, a type, a trait or
-/// a function, and the import binds the name either way.
+/// in `use std::io::File;` says whether `File` is a class, a type, a trait, a
+/// function or a constant, and the import binds the name either way.
 fn exports_named(module: &StdlibModule, name: &str) -> bool {
     module.hir.functions.iter().any(|f| f.name == name)
         || module.hir.classes.iter().any(|c| c.name == name)
         || module.hir.types.iter().any(|t| t.name == name)
         || module.hir.traits.iter().any(|t| t.name == name)
+        || module.hir.consts.iter().any(|c| c.name == name)
 }
 
 impl StdlibMetadata {
@@ -243,6 +247,7 @@ mod tests {
                     }],
                     extends: vec![],
                 }],
+                consts: Vec::new(),
             },
         });
         m.prelude
@@ -346,6 +351,7 @@ mod tests {
                 }],
                 classes: vec![],
                 traits: vec![],
+                consts: Vec::new(),
             },
         });
         let bytes = m.encode().expect("serialize");
@@ -432,6 +438,7 @@ mod tests {
                     is_exception: false,
                 }],
                 traits: vec![],
+                consts: Vec::new(),
             },
         });
         m.modules.push(StdlibModule {
@@ -456,6 +463,7 @@ mod tests {
                     is_exception: false,
                 }],
                 traits: vec![],
+                consts: Vec::new(),
             },
         });
 

@@ -25,8 +25,8 @@
 use std::collections::HashMap;
 
 use super::{
-    exports_named, HirClassExport, HirFunctionExport, HirTraitExport, HirTypeExport,
-    HirTypeExportKind, StdlibKind, StdlibMetadata,
+    exports_named, HirClassExport, HirConstExport, HirFunctionExport, HirTraitExport,
+    HirTypeExport, HirTypeExportKind, StdlibKind, StdlibMetadata,
 };
 
 impl StdlibMetadata {
@@ -159,6 +159,22 @@ impl StdlibMetadata {
             .count()
     }
 
+    /// The module exporting `name` as a module-level `pub const`, and its
+    /// export.
+    ///
+    /// First-wins by module order, as the type lookups are. A constant is not
+    /// a type, so it gets its own lookup rather than joining
+    /// [`Self::declares_value_type`]: what a caller does with it is register a
+    /// global, not synthesise a type definition.
+    pub fn find_const_any_module(&self, name: &str) -> Option<(&str, &HirConstExport)> {
+        for m in &self.modules {
+            if let Some(c) = m.hir.consts.iter().find(|c| c.name == name) {
+                return Some((m.path.as_str(), c));
+            }
+        }
+        None
+    }
+
     /// Does any module export `name` as a **type** — a class, a trait, an
     /// enum or a struct?
     ///
@@ -252,6 +268,9 @@ impl StdlibMetadata {
         }
         if m.hir.types.iter().any(|t| t.name == name) {
             return Some(StdlibKind::Type);
+        }
+        if m.hir.consts.iter().any(|c| c.name == name) {
+            return Some(StdlibKind::Const);
         }
         None
     }

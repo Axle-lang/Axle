@@ -201,31 +201,6 @@ ctor-throw sont en place — voir
 
 ### 2. Open runtime bugs
 
-- 🟡 **Trois refus distincts de `fs_shims` sur Windows arrivent au programme
-  comme un seul.** `fill_from_units` répond `false`, donc `-1`, dans trois cas
-  qui ne se corrigent pas de la même manière : l'OS a dit « ça ne tenait pas »
-  (`written` rejette un compte au niveau du tampon), les unités ne sont pas de
-  l'UTF-8 valide (surrogate non apparié — NTFS l'autorise), ou la forme UTF-8
-  dépasse ce qu'un `CPath` porte. Côté Axle les trois se lisent « la requête a
-  échoué ». Rien n'est perdu de ce qui est représentable : le tampon de
-  narrowing et `CPath` font tous deux `MAX_PATH_BYTES`, donc un chemin qui
-  tiendrait dans l'un tient dans l'autre — la revendication précédente de cette
-  entrée, « un chemin non-ASCII assez long est rendu illisible alors qu'il est
-  parfaitement lisible », était fausse et a été vérifiée à la lecture des deux
-  tailles. Ce qui reste est un diagnostic, et il coûte un élargissement de
-  l'ABI : les trois refus ont besoin de trois codes, ou d'un canal que
-  `axle_rt_path_*` n'a pas.
-
-- 🟡 **Un diagnostic multi-fichiers nomme le bon crate et la bonne ligne de
-  code, mais son *numéro* de ligne compte depuis le texte mergé.**
-  `axle_project::merge` concatène les fichiers d'un crate en une seule chaîne,
-  donc un `SourceId` couvre un crate entier et la numérotation part du haut du
-  merge (marqueur `// ==== module: … ====` par fichier). Le rendu par
-  `SourceId` est en place (`axle_cli::errors::SourceIndex`) ; ce qui manque est
-  la numérotation par fichier, qui exige le modèle par-fichier que
-  `axle_project::unit` construit déjà pour la LSP. Vivait dans
-  [`optimisations.md`](optimisations.md), où ce n'est pas une optimisation.
-
 - 🟡 **`tests/http_server/README.md` §"What the numbers show" attend une mesure
   Linux.** L'agenda de perf de la section — tampon de réponse réutilisable /
   sur la pile, frame coroutine mutualisée — repose sur un écart que la seule

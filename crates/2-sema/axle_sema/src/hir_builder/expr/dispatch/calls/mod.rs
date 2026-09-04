@@ -3,7 +3,9 @@
 //! Both lower to `HirExprKind::Call` with a `HirCallTarget` tag.
 //!
 //! Split into per-concern submodules:
-//! * [`free_function`]      — `function_call` + scoped-path flattening
+//! * [`free_function`]      — `function_call`, the bare-identifier callee
+//! * [`scoped_call`]        — a callee written as a `::` path, and the four
+//!                            things such a path can address
 //! * [`method`]             — `method_call`, `static_method_call`,
 //!                            method-resolution + overload-pick helpers
 //! * [`trait_dispatch`] — trait-typed receiver method calls
@@ -19,6 +21,7 @@ mod method;
 /// `new Foo(x: 1)` label too, and it lives outside this module.
 pub(crate) mod named_args;
 mod primitives;
+mod scoped_call;
 pub(crate) use primitives::lower_property_call;
 mod resolution;
 mod return_ty;

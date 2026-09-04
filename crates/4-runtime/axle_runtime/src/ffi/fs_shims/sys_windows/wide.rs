@@ -36,6 +36,7 @@ use std::ptr;
 
 use super::ffi::{self, LEGACY_DIR_UNITS};
 use crate::fs_shims::path::MAX_PATH_BYTES;
+use crate::fs_shims::PathRefusal;
 
 /// Units this module may add to a path of [`MAX_PATH_BYTES`]: the eight of
 /// `\\?\UNC\`, the longest prefix the verbatim form prepends, and the two of
@@ -228,18 +229,25 @@ impl WidePath {
 }
 
 /// Narrow `units` (no NUL) into `out` as UTF-8, answering the byte length.
-/// `None` on an unpaired surrogate or a short buffer.
-pub(super) fn narrow(units: &[u16], out: &mut [u8]) -> Option<usize> {
+///
+/// The two failures are told apart, because they are not the same problem and
+/// a caller reporting them as one would name the wrong cause: an unpaired
+/// surrogate is content NTFS permits and no larger buffer fixes, while a short
+/// `out` is a bound — and UTF-8 can be longer than the UTF-16 it came from, so
+/// a path that fitted as units need not fit as bytes.
+pub(super) fn narrow(units: &[u16], out: &mut [u8]) -> Result<usize, PathRefusal> {
     let mut len = 0usize;
     let mut scratch = [0u8; 4];
     for decoded in decode_utf16(units.iter().copied()) {
-        let ch = decoded.ok()?;
+        let ch = decoded.map_err(|_| PathRefusal::NotUtf8)?;
         let encoded = ch.encode_utf8(&mut scratch);
         let bytes = encoded.as_bytes();
-        out.get_mut(len..len + bytes.len())?.copy_from_slice(bytes);
+        out.get_mut(len..len + bytes.len())
+            .ok_or(PathRefusal::TooLong)?
+            .copy_from_slice(bytes);
         len += bytes.len();
     }
-    Some(len)
+    Ok(len)
 }
 
 /// The units before the first NUL — how a fixed-size Win32 out-array such as
