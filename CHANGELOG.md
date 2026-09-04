@@ -245,6 +245,20 @@ under **Breaking**.
 
 ### Fixed
 
+- **A compiled program links and runs again on Windows.** Every `axle build`
+  on an MSVC target failed at the link with a page of undefined CRT symbols
+  (`__vcrt_initialize`, `__acrt_initialize`, …): the static archives the
+  compiler links are built against the static C runtime, while the link line
+  asked for the dynamic one, and an image cannot have both. The link line now
+  refuses the static CRT by name, so the two can no longer disagree quietly.
+
+  The entry point moved with it. A program was entered at its own `main`,
+  which skipped the C runtime's startup **and its teardown** — so an `atexit`
+  hook never ran and buffered output was never flushed, which is what
+  `axle profile` writes its dump from. Programs now start through the
+  runtime's normal entry, which costs the C startup in every binary and is
+  what makes the exit path work at all.
+
 - **A destructor is no longer skipped when a thread that used an arena ends.**
   Thread teardown dropped the arena's bookkeeping instead of settling it, and
   dropping it runs only what has drop glue: the chunks came back, while the

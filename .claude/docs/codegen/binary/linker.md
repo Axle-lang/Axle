@@ -27,18 +27,33 @@ Command anatomy, in order:
 
 1. `<obj…> <libaxle_stdlib.lib> <libaxle_runtime.lib>` — every user object, in
    unit order, ahead of the archives
-2. `/out:<exe>` `/ENTRY:main` `/SUBSYSTEM:console` `/OPT:REF,ICF`
+2. `/out:<exe>` `/SUBSYSTEM:console` `/OPT:REF,ICF`
    (drop dead sections + fold identical COFF sections — the lld-link
-   analogue of Unix `--gc-sections` + `--icf`)
+   analogue of Unix `--gc-sections` + `--icf`). **No `/ENTRY`**, so the
+   program is entered through the CRT's own `mainCRTStartup`, which
+   initialises the C runtime, calls `main`, and turns its return into the
+   exit code. `/ENTRY:main` makes the Axle `main` the program's entry and
+   skips both halves of that: `axle profile`'s dump is written from an
+   `atexit` hook and buffered `stdout` is flushed on the same path, neither
+   of which runs. Axle's `main` takes no arguments and the startup passes
+   three — the C convention leaves them to the caller, so they are ignored.
 3. `/DEBUG` — only when the `AXLE_DEBUG_INFO` env var is set (sidecar
    `.pdb` from the COFF public-symbol table; consumed by `axle
    profile` / blondie)
 4. Ten system `/DEFAULTLIB:` entries pulled in by Rust std +
    transitive deps: `kernel32`, `ntdll`, `user32`, `ws2_32`,
    `advapi32`, `userenv`, `ucrt`, `msvcrt`, `vcruntime`, `bcrypt`
-   (the last for `BCryptGenRandom`, pulled in by `getrandom`; `libcmt`
-   — the static CRT — stays out: mutually exclusive with `msvcrt`)
-5. User `/LIBPATH:<dir>` + `/DEFAULTLIB:<lib>.lib` (a name already
+   (the last for `BCryptGenRandom`, pulled in by `getrandom`)
+5. `/NODEFAULTLIB:` for `libcmt`, `libucrt` and `libvcruntime` — the static
+   CRT, **refused** rather than merely not asked for. The Axle archives are
+   compiled `+crt-static` (`.cargo/config.toml` forces it so the compiler's
+   heap matches the `/MT` LLVM libraries it links), so each of their objects
+   carries its own `/DEFAULTLIB` directive naming that CRT. Two CRTs in one
+   image is two heaps, and a block allocated through one and freed through
+   the other is a corruption no diagnostic reports. Refusing them by name
+   makes the choice above binding and fails the *link* when the two
+   disagree.
+6. User `/LIBPATH:<dir>` + `/DEFAULTLIB:<lib>.lib` (a name already
    ending in `.lib` passes verbatim)
 
 On a Linux host, `lld-link.exe` is usually absent (distro `lld`

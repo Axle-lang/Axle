@@ -422,7 +422,16 @@ Plancher mesuré, cible Windows x86-64, archives `release-libs` (celles qui sont
 livrées) : **104 960** octets pour un `fn main() : i32 { return 0; }` dont
 l'objet Axle fait 375 octets. `clang -O2` sur `hello.c`, même cible, même
 toolchain : 111 104. L'écart au C n'est pas le sujet ; le sujet est ce qui
-compose ces 105 Ko.
+compose ce plancher.
+
+**Ce chiffre est à re-mesurer**, et il montera. Il a été pris avec
+`/ENTRY:main`, qui faisait du `main` Axle le point d'entrée du *programme* et
+sautait donc le démarrage et l'extinction du CRT — dont le `atexit` par lequel
+`axle profile` écrit son dump et par lequel `stdout` est vidé. La ligne de lien
+passe désormais par `mainCRTStartup`, qui les exécute, et le prix est le
+démarrage du CRT dans chaque binaire. Le mécanisme, pas la mesure : lier le
+même objet vide contre `release-libs` et relire la taille est ce qui donne le
+nouveau plancher.
 
 **Le mécanisme, lu dans la carte du linker et non supposé.**
 `lld-link /verbose` sur cet objet vide donne la chaîne exacte :

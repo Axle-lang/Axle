@@ -25,7 +25,21 @@ pub const ENV_AXLE_DEBUG_INFO: &str = "AXLE_DEBUG_INFO";
 
 // ── Windows (lld-link, MSVC link.exe shape) ──────────────────────────
 
-pub(super) const LINKER_ENTRY_POINT_WINDOWS: &str = "/ENTRY:main";
+/// A console program, and — because no `/ENTRY` is named beside it — one
+/// entered through the CRT's own `mainCRTStartup`, which initialises the C
+/// runtime, calls `main`, and turns its return into the process exit code.
+///
+/// `/ENTRY:main` reads as the smaller answer and is the wrong one: it makes the
+/// program's entry the Axle `main`, so the CRT is never initialised and never
+/// torn down. Two things depend on that teardown running — `axle profile`
+/// writes its dump from an `atexit` hook, and every buffered `stdout` write is
+/// flushed there. What made it look like it worked is that `ucrtbase.dll`
+/// initialises itself when it is loaded, so the allocator answered while the
+/// startup that owns everything else had not run; against a statically linked
+/// CRT there is no such DLL and the first allocation faults.
+///
+/// Axle's `main` takes no arguments and the startup passes three. The C calling
+/// convention leaves the arguments to the caller, so the extra ones are ignored.
 pub(super) const LINKER_SUBSYSTEM_CONSOLE: &str = "/SUBSYSTEM:console";
 pub(super) const LINKER_LIB_KERNEL32: &str = "/DEFAULTLIB:kernel32.lib";
 pub(super) const LINKER_LIB_NTDLL: &str = "/DEFAULTLIB:ntdll.lib";
@@ -34,10 +48,27 @@ pub(super) const LINKER_LIB_WS2_32: &str = "/DEFAULTLIB:ws2_32.lib";
 pub(super) const LINKER_LIB_ADVAPI32: &str = "/DEFAULTLIB:advapi32.lib";
 pub(super) const LINKER_LIB_USERENV: &str = "/DEFAULTLIB:userenv.lib";
 pub(super) const LINKER_LIB_UCRT: &str = "/DEFAULTLIB:ucrt.lib";
-// `/DEFAULTLIB:libcmt.lib` (static CRT) is mutually exclusive with
-// `msvcrt.lib` (dynamic CRT) which we already select — libcmt stays out.
 pub(super) const LINKER_LIB_MSVCRT: &str = "/DEFAULTLIB:msvcrt.lib";
 pub(super) const LINKER_LIB_VCRUNTIME: &str = "/DEFAULTLIB:vcruntime.lib";
+
+/// The static CRT, refused rather than merely not asked for.
+///
+/// The three above select the dynamic CRT. An object may *also* carry its own
+/// `/DEFAULTLIB` directive, and the Axle archives do: they are compiled
+/// `+crt-static` — [`.cargo/config.toml`](../../../../../../.cargo/config.toml)
+/// forces it so the compiler's own heap matches the `/MT` LLVM libraries it
+/// links — so every one of their objects asks the linker for `libcmt`,
+/// `libucrt` and `libvcruntime` as well. Two CRTs in one image is two heaps: a
+/// block allocated through one and freed through the other is a corruption no
+/// diagnostic reports.
+///
+/// Refusing them by name is what makes the choice above binding, and it fails
+/// the *link* rather than the run when the two disagree.
+pub(super) const LINKER_NO_STATIC_CRT: [&str; 3] = [
+    "/NODEFAULTLIB:libcmt.lib",
+    "/NODEFAULTLIB:libucrt.lib",
+    "/NODEFAULTLIB:libvcruntime.lib",
+];
 // `BCryptGenRandom`, pulled in by `getrandom` (the stdlib RNG / hash
 // seed source in `axle_stdlib::native::numeric::random`).
 pub(super) const LINKER_LIB_BCRYPT: &str = "/DEFAULTLIB:bcrypt.lib";
