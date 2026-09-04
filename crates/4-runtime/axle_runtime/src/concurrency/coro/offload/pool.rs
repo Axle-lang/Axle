@@ -17,8 +17,10 @@ use std::time::Duration;
 use axle_common::lang::exception_name as exception_class_name;
 
 use super::outcome::{OffloadOutcome, OffloadSlot};
+use crate::os_thread::{self, JoinHandle};
 use crate::stackfmt::StackStr;
 use crate::sync::{Condvar, Mutex};
+use crate::{diag, thread, thread_teardown};
 
 /// Persistent worker-thread count for the blocking-offload pool. Matches
 /// libuv's `UV_THREADPOOL_SIZE` default: enough concurrent blocking ops
@@ -64,7 +66,7 @@ impl Pool {
     /// Start `size` persistent workers draining a fresh, empty queue.
     /// Returns the pool handle plus its workers' join handles — the caller
     /// decides whether to ever join them (see [`Pool::request_shutdown`]).
-    pub(super) fn start(size: usize) -> (Arc<Self>, Vec<crate::os_thread::JoinHandle<()>>) {
+    pub(super) fn start(size: usize) -> (Arc<Self>, Vec<JoinHandle<()>>) {
         let pool = Arc::new(Pool {
             queue: Mutex::new(VecDeque::new()),
             has_work: Condvar::new(),
@@ -79,8 +81,8 @@ impl Pool {
         // synchronised path from the first offloaded operation onwards. A
         // refused worker aborts below, so the announcement is never
         // withdrawn here and what the latch held is not kept.
-        let _ = crate::thread::mark_threads_spawned();
-        let handles: Vec<crate::os_thread::JoinHandle<()>> = (0..size)
+        let _ = thread::mark_threads_spawned();
+        let handles: Vec<JoinHandle<()>> = (0..size)
             .filter_map(|i| {
                 let p = pool.clone();
                 let mut name = StackStr::<WORKER_NAME_BYTES>::new();
@@ -91,7 +93,7 @@ impl Pool {
                 // smaller pool drains the same queue correctly, only with
                 // less concurrency — the constant is a ceiling on threads,
                 // not a promise the queue depends on.
-                crate::os_thread::spawn(name.as_str(), move || worker_loop(p))
+                os_thread::spawn(name.as_str(), move || worker_loop(p))
             })
             .collect();
         if handles.is_empty() {
@@ -100,7 +102,7 @@ impl Pool {
             // worse than saying so. The thread-limit case a program can
             // recover from is `spawn`'s, which raises; this one is reached
             // by an `await` on a file or a lookup, with no handle to refuse.
-            crate::diag::abort_with_diag(format_args!(
+            diag::abort_with_diag(format_args!(
                 "Axle runtime: the operating system refused to create any offload pool worker"
             ));
         }
@@ -162,6 +164,14 @@ fn should_keep_waiting(queue_is_empty: bool, shutdown_requested: bool) -> bool {
 /// One worker's lifetime: block for a job, run it, publish the outcome,
 /// repeat. Reused across many jobs — see the module doc for why the
 /// exception slot is drained on both sides of the call.
+///
+/// A worker is a thread the runtime created, so it owes what every such
+/// thread owes on the way out: the per-thread caches its jobs filled. The
+/// jobs here are stdlib natives — a DNS lookup, an HTTP exchange, a file
+/// read — and they allocate through the string and block recyclers exactly
+/// as any other Axle code does. [`thread_teardown::run`] is the explicit
+/// stand-in for the destructors these thread-locals deliberately do not have,
+/// and without the call a worker's share of them is simply lost.
 fn worker_loop(pool: Arc<Pool>) {
     loop {
         let envelope = {
@@ -174,7 +184,10 @@ fn worker_loop(pool: Arc<Pool>) {
                 // Empty queue and told to stop: exit instead of parking on
                 // `has_work` again — the shutdown path's correctness
                 // property (see `should_keep_waiting`'s tests).
-                None => return,
+                None => {
+                    thread_teardown::run();
+                    return;
+                }
             }
         };
         // Drain a stray raise left by a PREVIOUS job on this worker before
