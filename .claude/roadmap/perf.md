@@ -480,6 +480,15 @@ est l'objet que le linker charge en premier, et il tire `std` à lui seul.
 | `std::sys::{fs, env, pal}` (6) | `axle_runtime::ffi::{fs_shims, os_env}` existent ; même remarque que pour les threads |
 | `std::panicking::panic_count` (2) | **pas un site à réécrire** : c'est ce que porte toute expression Rust qui *peut* paniquer. Il tombe avec `#![no_std]` + `panic = "abort"`, pas avant |
 
+**Compter sur la bonne unité.** `llvm-nm -u` sur `axle_stdlib.lib` entière
+répond à une autre question que celle posée : l'archive embarque aussi les
+objets de `polling`, `ring`, `rustls` et — depuis que la stdlib nomme le
+reactor — d'`axle_reactor`. Leurs arêtes vers `std` sont réelles mais ne sont
+pas les siennes, et un total agrégé bouge quand une dépendance change sans que
+le sevrage ait avancé d'un pas. La mesure est **par objet**, ce que
+[`tools/perf/std_edges.sh`](../../tools/perf/std_edges.sh) fait déjà : c'est
+l'objet `axle_stdlib…cgu.0` qu'il faut lire.
+
 **Ce que le sevrage de la stdlib a appris, et qui change l'ordre.** Les
 horloges (`SystemTime::now`, `Instant::now`) et la sortie de processus étaient
 des sites **déjà couverts** par `axle_runtime::{os_time, halt}` — cinq et un —

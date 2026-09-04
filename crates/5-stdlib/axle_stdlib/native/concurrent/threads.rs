@@ -1,66 +1,43 @@
 //! `Thread` and `ThreadPoolExecutor`.
 //!
-//! Both are stubs for the Runnable-callback ABI which isn't wired
-//! yet: an Axle closure would need to reach a Rust trampoline,
-//! which requires closure conversion + a runtime scheduler. Users
-//! should prefer the built-in `spawn fn(args)` / `await future`
-//! primitives.
+//! Both are stubs, and stubs all the way down. The Runnable-callback ABI is
+//! not wired — an Axle closure would have to reach a Rust trampoline, which
+//! needs closure conversion and a scheduler — so every method that would
+//! *run* something raises `UnsupportedOperationException`. Users reach real OS
+//! threads through the `spawn fn(args)` / `await future` built-ins.
+//!
+//! **Nothing here spawns, and nothing here holds a join handle.** An earlier
+//! shape carried both — `std::thread::Builder::spawn` behind `Thread::start`,
+//! `thread::spawn` behind `ThreadPoolExecutor::execute` — reachable from no
+//! entry point, since the natives that would call them raise instead. What
+//! that unreachable half did do is name `std::thread`, and naming it links
+//! `std`'s codegen unit into every compiled program (`.claude/roadmap/perf.md`
+//! §6.9). It bought nothing and cost that. The missing ABI is a ledger entry,
+//! not an implementation kept warm here.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
-
-use std::thread::{self, JoinHandle};
 
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_runtime::sync::Mutex;
 use axle_stdlib_macros::axle_native;
 
-use crate::native::errors::{AxleError, AxleResult};
 use crate::native::handles;
 
-/// Handle to a spawned thread
-pub type ThreadHandle = JoinHandle<()>;
-
-/// A thread of execution
+/// A named thread that has never run.
+///
+/// The name is the whole of it, because the name is the whole of what the
+/// surface can answer: `start()` raises, so there is no thread to hold and
+/// nothing for `isAlive` to consult.
 pub struct Thread {
-    handle: Option<ThreadHandle>,
     name: String,
-    started: bool,
 }
 
 impl Thread {
     /// Create a new thread with a name
     pub fn new(name: &str) -> Self {
         Self {
-            handle: None,
             name: name.to_string(),
-            started: false,
         }
-    }
-
-    /// Start the thread with a closure
-    pub fn start<F>(mut self, f: F) -> AxleResult<()>
-    where
-        F: FnOnce() + Send + 'static,
-    {
-        self.started = true;
-        let name = self.name.clone();
-        self.handle = Some(
-            thread::Builder::new()
-                .name(name)
-                .spawn(f)
-                .map_err(|e| AxleError::Threading(e.to_string()))?,
-        );
-        Ok(())
-    }
-
-    /// Wait for thread completion
-    pub fn join(mut self) -> AxleResult<()> {
-        if let Some(handle) = self.handle.take() {
-            handle
-                .join()
-                .map_err(|_| AxleError::Threading("Thread panic".to_string()))?;
-        }
-        Ok(())
     }
 
     /// Get thread name
@@ -68,44 +45,33 @@ impl Thread {
         &self.name
     }
 
-    /// Check if thread is alive
+    /// Whether the thread is running, which it never is.
+    ///
+    /// Not a placeholder for a field that went missing: `start()` raises, so
+    /// no thread was ever created and `false` is the true answer rather than a
+    /// default.
     pub fn is_alive(&self) -> bool {
-        self.started && self.handle.is_some()
+        false
     }
 }
 
-/// Thread pool executor
-pub struct ThreadPoolExecutor {
-    threads: Vec<ThreadHandle>,
-}
+/// A pool that holds no workers.
+///
+/// `execute()` raises, so nothing is ever submitted and there is nothing to
+/// keep. The two sizes are accepted and dropped for the same reason the type
+/// exists at all: the Axle-side class is declared, and a constructor that
+/// refused its own arguments would be a different refusal from the one the
+/// surface documents.
+pub struct ThreadPoolExecutor;
 
 impl ThreadPoolExecutor {
     /// Create a new thread pool with core threads
-    pub fn new(core_threads: usize, _max_threads: usize) -> Self {
-        Self {
-            threads: Vec::with_capacity(core_threads),
-        }
+    pub fn new(_core_threads: usize, _max_threads: usize) -> Self {
+        Self
     }
 
-    /// Submit a task to the pool
-    pub fn execute<F>(&mut self, f: F) -> AxleResult<()>
-    where
-        F: FnOnce() + Send + 'static,
-    {
-        let handle = thread::spawn(f);
-        self.threads.push(handle);
-        Ok(())
-    }
-
-    /// Shutdown the pool and wait for all tasks
-    pub fn shutdown(&mut self) -> AxleResult<()> {
-        for handle in self.threads.drain(..) {
-            handle
-                .join()
-                .map_err(|_| AxleError::Threading("Worker panic".to_string()))?;
-        }
-        Ok(())
-    }
+    /// Shut the pool down — which is nothing to do, and says so.
+    pub fn shutdown(&mut self) {}
 }
 
 // ============================================================================
@@ -218,8 +184,7 @@ fn __axle_stdlib_concurrent_ThreadPoolExecutor_execute(
 
 #[axle_native]
 fn __axle_stdlib_concurrent_ThreadPoolExecutor_shutdown(handle: i64) {
-    let _ =
-        handles::with::<Mutex<ThreadPoolExecutor>, AxleResult<()>>(handle, |m| m.lock().shutdown());
+    handles::with::<Mutex<ThreadPoolExecutor>, ()>(handle, |m| m.lock().shutdown());
 }
 
 #[axle_native]
@@ -257,12 +222,16 @@ mod tests {
         assert_eq!(thread.get_name(), "test-thread");
     }
 
+    /// `isAlive` is `false` for every `Thread`, because `start()` raises and
+    /// none is ever running. The test guards the *claim*, not a field: an
+    /// implementation that started reporting `true` would be promising a
+    /// thread the surface cannot create.
     #[test]
-    fn test_thread_is_not_alive_before_start() {
+    fn test_thread_is_never_alive() {
         let thread = Thread::new("idle");
         assert!(
             !thread.is_alive(),
-            "a new Thread must not report is_alive() before start()"
+            "no Thread runs, so none may report is_alive()"
         );
     }
 
