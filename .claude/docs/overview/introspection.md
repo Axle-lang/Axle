@@ -38,9 +38,13 @@ that cap is always biting.
 same indexed access, and each files its own verdict — so the refusal count is an
 upper bound on the number of guarded sites, not a count of them. `not:` therefore
 reports `distinct_sites` beside `total`, and each `by_blocker` row carries its
-own `sites`. A verdict with no node — a whole-function conclusion — contributes
-to `total` and to no site, which is why the two numbers can be far apart in the
-direction that flatters the refusal count.
+own `sites`. A verdict with no node — a whole-function conclusion, such as "no
+local in this function carries a known element count" — is placed by its
+function instead, because it names a place to work on just as a per-access
+verdict does and counting it as nothing reported a fifth of one program's
+refusals as unlocatable. Both locators are printed on every row: `function` and
+`node`, either of which may be absent, and a verdict carrying neither is
+genuinely unplaceable and counts for no site.
 
 ## `axle_matrix` — N sources × M configurations, only what differs
 

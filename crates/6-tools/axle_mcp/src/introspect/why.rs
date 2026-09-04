@@ -27,6 +27,7 @@ use crate::introspect::Budget;
 use axle_codegen::attribution::{node_for_value, Lowering};
 use axle_codegen::OptLevel;
 use axle_hir::decision::{Blocker, Decision, Outcome, Subject};
+use axle_hir::{FunctionId, HirNodeId};
 use serde_json::json;
 use std::collections::HashMap;
 
@@ -36,7 +37,7 @@ pub fn render(unit: &Unit, log: &[Decision], target: &str, budget: &Budget) -> E
         return summary(log, budget);
     }
     if let Some(subject) = target.strip_prefix("not:") {
-        return declined(log, subject, budget);
+        return declined(unit, log, subject, budget);
     }
     if let Some(name) = target.strip_prefix("fn:") {
         return one_function(unit, log, name, budget);
@@ -58,7 +59,11 @@ pub fn render(unit: &Unit, log: &[Decision], target: &str, budget: &Budget) -> E
 }
 
 /// One decision, as the caller reads it.
-fn decision_json(d: &Decision) -> serde_json::Value {
+///
+/// Both locators are printed, because a verdict scoped to a whole function
+/// carries no node and one printed without the other cannot be placed: the
+/// reader sees a premise that was missing and nowhere it was missing from.
+fn decision_json(unit: &Unit, d: &Decision) -> serde_json::Value {
     let (outcome, why, unblock) = match d.outcome {
         Outcome::Applied(reason) => ("applied", format!("{reason:?}"), None),
         Outcome::Declined(blocker) => (
@@ -70,12 +75,28 @@ fn decision_json(d: &Decision) -> serde_json::Value {
     json!({
         "pass": d.pass,
         "subject": d.subject.label(),
+        "function": function_name(unit, d),
         "node": d.node.map(|n| n.0),
         "outcome": outcome,
         "why": why,
         "unblocked_by": unblock,
         "detail": d.detail,
     })
+}
+
+/// The function a decision was filed against, by name.
+///
+/// The name and not the `FunctionId`: an id is minted per compilation and no
+/// other query takes one, while the name is exactly what `fn:<name>` accepts —
+/// so a refusal read here is followed into the next question without a
+/// translation step the reader has to invent.
+fn function_name<'u>(unit: &'u Unit, d: &Decision) -> Option<&'u str> {
+    let id = d.function?;
+    unit.hir
+        .functions
+        .iter()
+        .find(|f| f.id == id)
+        .map(|f| f.name.as_str())
 }
 
 /// What was decided across the whole program — the shape that says where to
@@ -145,7 +166,7 @@ fn summary(log: &[Decision], budget: &Budget) -> Envelope {
 
 /// Every refusal, optionally narrowed to one subject — the mode that did not
 /// exist before the journal.
-fn declined(log: &[Decision], subject: &str, budget: &Budget) -> Envelope {
+fn declined(unit: &Unit, log: &[Decision], subject: &str, budget: &Budget) -> Envelope {
     let want = subject.trim();
     // A pass that ran and changed nothing files a `PassEffect` refusal; it is
     // not a site's missing premise, and folding it in would put `NothingToDo`
@@ -166,7 +187,7 @@ fn declined(log: &[Decision], subject: &str, budget: &Budget) -> Envelope {
     let shown: Vec<_> = hits
         .iter()
         .take(budget.grep_max)
-        .map(|d| decision_json(d))
+        .map(|d| decision_json(unit, d))
         .collect();
     Envelope::pass(format!(
         "{} refusal(s) for `{want}` over {} site(s)",
@@ -182,17 +203,40 @@ fn declined(log: &[Decision], subject: &str, budget: &Budget) -> Envelope {
     .truncated(hits.len() > budget.grep_max)
 }
 
-/// How many distinct HIR nodes the refusals stand on.
+/// Where one refusal stands, for the purpose of counting places.
+///
+/// The smallest thing the verdict locates, and never a mixture: a per-access
+/// verdict names its node, a whole-function conclusion names its function. Both
+/// answer "how many places would have to be worked on", which is the question
+/// the count is read for.
+#[derive(PartialEq, Eq, Hash)]
+enum Site {
+    Node(HirNodeId),
+    Function(FunctionId),
+}
+
+/// How many distinct places the refusals stand on.
 ///
 /// A refusal is filed per pass *per obligation*, and several passes pose the
 /// same obligation about the same access — so the refusal count is an upper
-/// bound on the number of guarded accesses, not a count of them. Reading one as
-/// the other overstates the work by the number of passes that looked, which is
-/// the mistake the number exists to prevent. Decisions carrying no node (a
-/// whole-function verdict) contribute nothing here.
+/// bound on the number of places to work on, not a count of them. Reading one
+/// as the other overstates the work by the number of passes that looked, which
+/// is the mistake this number exists to prevent.
+///
+/// A verdict that names no node is placed by its function instead. Dropping it
+/// was the instrument's own defect and it read as the program's: a pass whose
+/// conclusion is whole-function — "no local in this function carries a known
+/// element count" — filed a fifth of the refusals on one measured program and
+/// reported zero places, which says the refusals are unlocatable when what is
+/// missing is only the finer locator. A decision carrying neither is genuinely
+/// unplaceable and still counts for nothing.
 fn distinct_sites(hits: &[&Decision]) -> usize {
     hits.iter()
-        .filter_map(|d| d.node)
+        .filter_map(|d| match (d.node, d.function) {
+            (Some(node), _) => Some(Site::Node(node)),
+            (None, Some(f)) => Some(Site::Function(f)),
+            (None, None) => None,
+        })
         .collect::<std::collections::HashSet<_>>()
         .len()
 }
@@ -259,7 +303,7 @@ fn one_function(unit: &Unit, log: &[Decision], name: &str, budget: &Budget) -> E
     let shown: Vec<_> = hits
         .iter()
         .take(budget.grep_max)
-        .map(|d| decision_json(d))
+        .map(|d| decision_json(unit, d))
         .collect();
     let refused = hits.iter().filter(|d| !d.outcome.applied()).count();
     Envelope::pass(format!(
@@ -294,7 +338,7 @@ fn from_ir(unit: &Unit, log: &[Decision], value: &str) -> Envelope {
     let decisions: Vec<_> = log
         .iter()
         .filter(|d| d.node.map(|n| n.0) == Some(node))
-        .map(decision_json)
+        .map(|d| decision_json(unit, d))
         .collect();
     Envelope::pass(format!("`%{wanted}` comes from HIR node {node}")).with_data(json!({
         "node": node,

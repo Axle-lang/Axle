@@ -312,11 +312,15 @@ unique.
    LLVM ne savent borner ces indices », c'est *sema ne sait pas lire la longueur
    du receveur*. Un seul chantier couvre 671 des 765 sites — un ordre de
    grandeur plus favorable que « payer par forme d'accès ».
-4. **Un cinquième des refus n'est localisable par rien.** `len_source` dépose
-   799 verdicts sans nœud (« no local in this function carries a known element
-   count »), et `decision_json` n'expose pas le champ `function` — donc
-   `distinct_sites` vaut 0 pour eux. C'est un défaut de l'instrument, pas du
-   programme, et il est à corriger avant de s'appuyer sur cette ligne.
+4. **Un cinquième des refus paraissait n'être localisable par rien, et c'était
+   l'instrument.** `len_source` dépose ses verdicts sans nœud (« no local in this
+   function carries a known element count ») : ils concluent sur une fonction
+   entière. `distinct_sites` ne comptait que les nœuds et rendait donc 0 pour
+   eux, ce qui se lit comme « ces refus ne désignent aucun endroit » alors que
+   seul le localisateur fin manquait. Un verdict sans nœud est désormais placé
+   par sa fonction, et `decision_json` imprime les deux localisateurs — la
+   ligne est lisible, et un verdict qui ne porte ni l'un ni l'autre ne compte
+   toujours pour rien, parce qu'il est réellement impossible à situer.
 
 **L'émission est parallélisée, et c'était le levier orthogonal que cette entrée
 ne voyait pas.** Il n'y avait aucun parallélisme dans `axle_codegen` : un
