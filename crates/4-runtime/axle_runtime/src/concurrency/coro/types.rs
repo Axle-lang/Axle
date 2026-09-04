@@ -11,7 +11,7 @@
 //!   its worker pool wakes the park directly on completion, see
 //!   `crate::coro::offload`.
 
-use std::time::Duration;
+use core::time::Duration;
 
 /// How to release a coroutine's **result** value when `axle_future_cancel`
 /// drops a resolved `Future<T>` before its single `await` consumes it — the

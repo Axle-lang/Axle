@@ -8,11 +8,11 @@
 //! next one.
 
 use core::fmt::Write as _;
+use core::time::Duration;
 use std::collections::VecDeque;
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
 
 use axle_common::lang::exception_name as exception_class_name;
 

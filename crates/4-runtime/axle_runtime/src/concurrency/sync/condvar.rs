@@ -11,7 +11,7 @@
 //! loop — this type reports no reason for a return, deliberately, because a
 //! caller that branched on one would be trusting the hint.
 
-use std::time::Duration;
+use core::time::Duration;
 
 use super::mutex::MutexGuard;
 use super::sys::RawCondvar;

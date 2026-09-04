@@ -85,6 +85,33 @@ the class-name constants `axle_hir::stdlib_metadata` consumes.
 What R-08 forbids is *string-literaling runtime symbol names on the compiler
 side*: every such name flows through `axle_common::abi::*`.
 
+## No `std` entry point in the leaf
+
+The crate's production code names none of `std::{env, fs, io, net, process,
+thread, time}`. Each of those is an entry point whose body reaches `panic!`,
+and a staticlib built with LTO fuses its codegen units into one object — so a
+single undefined `std` symbol here loads `std`'s own unit into **every**
+compiled program, and with it the panic hook, the DWARF backtrace reader and
+the symbol demangler. A `fn main() { return 0; }` pays for a clock it never
+reads.
+
+Each of those modules has its seam instead: `ffi/os_time.rs` (both clocks and
+sleep), `ffi/os_env.rs` (the environment), `ffi/fs_shims/` (the filesystem),
+`concurrency/os_thread.rs` (threads), `concurrency/sync/sys_*.rs` (parking),
+`diag.rs` and `halt.rs` (stderr and the two early stops). A new need extends a
+seam; there is no exception to grant, which is why
+`check_no_std_in_runtime_leaf.sh` carries no allowlist. `Duration` is the one
+name from that list that costs nothing — it is `core`'s, pure arithmetic over
+two integers — and it is spelled `core::time::Duration` here so the gate does
+not have to say so.
+
+The property is a ratchet, not a measurement: nothing about the binary moves
+until the *last* edge goes, so a re-introduced `std::fs::read` restores the
+whole floor while every size check stays green. [the edge counter under `tools/perf/`](../../../tools/perf/std_edges.sh)
+counts what an archive still names; the gate is what stops the count from
+climbing back. `axle_stdlib` is the archive the linker actually loads first
+and its own list is not yet empty ([`../../roadmap/perf.md`](../../roadmap/perf.md) §6.9).
+
 ## Limits
 
 - **The staticlib is an opaque boundary.** A call from generated code into it is

@@ -33,7 +33,7 @@
 //! spins where it would have slept, which is wasteful and still answers. A
 //! negative sleep is a no-op.
 
-use std::time::Duration;
+use core::time::Duration;
 
 const NANOS_PER_SEC: u64 = 1_000_000_000;
 const NANOS_PER_MILLI: u64 = 1_000_000;

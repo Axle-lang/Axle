@@ -512,18 +512,27 @@ type, rejetée puis retirée — mais compiler n'est pas exécuter ; c'est la mo
 Windows que les tests et le corpus exercent, et la moitié unix que la CI Linux
 exécute. Le repli unix-non-Linux, lui, n'est atteint par **aucun** gate : il n'y
 a pas de cross-check macOS/BSD dans la suite, donc ce bras n'est ni exécuté ni
-même compilé quelque part. Et `current_exe` répond « indisponible » hors Linux :
-`/proc/self/exe` n'existe pas sur macOS, et un repli sur `argv[0]` ment plus
-qu'il n'aide.
+même compilé quelque part. `current_exe` a en revanche ses deux sources :
+`/proc/self/exe` là où il y a un `procfs`, `_NSGetExecutablePath` sur Darwin,
+et un `Unavailable` explicite sur l'unix qui n'a ni l'un ni l'autre — pas de
+repli sur `argv[0]`, qui ment plus qu'il n'aide.
 
-**Le garde, et sa précondition est maintenant à moitié tenue.** Un
-`check_no_std_in_runtime_leaf.sh` interdisant `std::{env, fs, io, time, process,
-thread}` en production d'`axle_runtime` hors seams déclarés est désormais
-posable : la liste du runtime est vide. Posé sur `axle_stdlib`, il rougirait
-encore sur les quatre-vingts sites ci-dessus et serait désactivé — donc il vient
-sur le runtime d'abord, comme cliquet, et sur la stdlib quand sa liste tombe.
-La mesure qui l'accompagne : relier le même objet vide de 375 octets contre
-`release-libs` et lire la taille.
+**Le cliquet est posé sur le runtime.**
+[`check_no_std_in_runtime_leaf.sh`](../../tools/watchdogs/check_no_std_in_runtime_leaf.sh)
+interdit `std::{env, fs, io, net, process, thread, time}` en production
+d'`axle_runtime`, et **sans allowlist** : chacun de ces modules a déjà sa
+couture dans le crate, donc un besoin nouveau est une couture à étendre et non
+une exception à accorder — une allowlist serait la porte par laquelle le
+plancher revient. Le seul nom de cette liste qui ne coûte rien est `Duration`,
+qui est celui de `core` ; il est écrit `core::time::Duration` dans le runtime
+pour que le gate n'ait pas à le dire. Les deux fixtures qui le font échouer
+sont l'appel qualifié et le `use std::{env, ptr}` groupé — la forme que rustfmt
+écrit d'elle-même et qu'un motif en chemin lit sans la voir.
+
+Posé sur `axle_stdlib`, il rougirait sur les sites listés ci-dessus et serait
+désactivé dans la semaine — donc il vient sur la stdlib quand cette liste
+tombe, et pas avant. La mesure qui l'accompagne : relier le même objet vide
+contre `release-libs` et lire la taille.
 
 **La sortie alternative est bloquée, et le blocage est vérifiable en deux
 commandes.** `panic_immediate_abort` recompilerait `std` sans son rapport de

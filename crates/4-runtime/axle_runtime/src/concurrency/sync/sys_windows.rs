@@ -18,10 +18,10 @@
 //! surface is a handful of calls, and a dependency the linker must then walk
 //! is a poor trade for them.
 
+use core::time::Duration;
 use std::cell::UnsafeCell;
 use std::ffi::c_void;
 use std::ptr;
-use std::time::Duration;
 
 /// A slim reader/writer lock. One pointer wide, and a null value is the
 /// initialised state — the platform's `SRWLOCK_INIT`.

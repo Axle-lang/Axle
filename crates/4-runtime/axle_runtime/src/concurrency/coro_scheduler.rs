@@ -8,7 +8,7 @@
 //! a park wakes on the exact fds that fired, and [`advance_io_round`]
 //! attempts only those — O(ready), never a rescan of every pending fd.
 
-use std::time::Duration;
+use core::time::Duration;
 
 use crate::lazy_slot::LazySlot;
 use crate::os_time::Monotonic;

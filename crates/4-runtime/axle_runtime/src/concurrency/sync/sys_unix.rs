@@ -20,8 +20,8 @@
 //! `cfg` inside this seam, and it sits on the two primitive functions rather
 //! than spreading through the locks built on them.
 
+use core::time::Duration;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
 
 /// Spins before a contended [`RawMutex`] parks. A lock held for a few
 /// instructions is released before the syscall would have returned, so the

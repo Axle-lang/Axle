@@ -740,6 +740,7 @@ this list exists so nothing is reachable only by `ls`.
 | `check_every_subject_has_a_producer.sh` | every decision `Subject` is filed by at least one pass |
 | `check_release_filed_through_one_door.sh` | a release is granted only against a backing whose origin one door stated |
 | `check_platform_cross.sh` | the platform-bearing crates check for **both** targets, so an OS-specific import outside a seam fails the gate rather than the other platform |
+| `check_no_std_in_runtime_leaf.sh` | the runtime leaf names no `std` OS entry point — one undefined `std` symbol in its object pulls `std`'s whole codegen unit into every compiled program, and no size check sees it, because the floor is all-or-nothing |
 | `check_no_raw_ptr_outside_unsafe.sh` | every `as ptr` in the `.axle` surface sits inside `unsafe` |
 | `check_no_native_keyword.sh` | the C boundary has one spelling, `extern "<abi>"` — never `native fn` |
 | `check_no_raw_newline_in_string.sh` | no `"…"` literal spans a line break — its content would be the checkout’s, not the author’s |

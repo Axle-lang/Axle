@@ -401,6 +401,16 @@ expect_gate fail check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_s
 expect_gate pass check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_set_is_complete/good_all_three"     "a build line naming every archive is accepted, cargo xwin included"
 expect_gate pass check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_set_is_complete/good_single_rebuild"     "a targeted single-archive rebuild is accepted"
 
+# check_no_std_in_runtime_leaf — the ratchet on the binary floor. Both ways a
+# `std` entry point comes back: the qualified call, and the grouped
+# `use std::{env, ptr}` that a path-shaped pattern reads straight past. The
+# accepted half matters as much: `use std::{mem, ptr}` is core's spelled
+# through std, a seam header naming what it replaces is prose, and a test
+# module may spawn a thread — a gate that rejected those would be switched off.
+expect_gate fail check_no_std_in_runtime_leaf.sh     "${FIXTURES}/no_std_in_runtime_leaf/bad_qualified"     "std::time::Instant / std::thread::sleep in the runtime leaf are rejected"
+expect_gate fail check_no_std_in_runtime_leaf.sh     "${FIXTURES}/no_std_in_runtime_leaf/bad_grouped"     "a grouped use std::{env, ptr} is rejected — the shape rustfmt writes on its own"
+expect_gate pass check_no_std_in_runtime_leaf.sh     "${FIXTURES}/no_std_in_runtime_leaf/good"     "core::time::Duration, use std::{mem, ptr}, a seam comment and a test-module spawn are accepted"
+
 expect_gate fail check_every_subject_has_a_producer.sh     "${FIXTURES}/every_subject_has_a_producer/bad"     "an askable axis no pass ever files is rejected (TailCall shipped this way)"
 expect_gate pass check_every_subject_has_a_producer.sh     "${FIXTURES}/every_subject_has_a_producer/good"     "an enumeration whose every variant is filed is accepted"
 

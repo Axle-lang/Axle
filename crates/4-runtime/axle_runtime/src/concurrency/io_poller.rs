@@ -35,7 +35,7 @@
 //!
 //! Exit: every answer is total, and [`Armed`] is the one a caller must act on.
 
-use std::time::Duration;
+use core::time::Duration;
 
 use crate::coro::{PollInterest, RawSocketHandle};
 

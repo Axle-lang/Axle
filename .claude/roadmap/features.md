@@ -810,6 +810,3 @@ externe avec un nom mangled par classe.
 `synchronized` est l'outil, et ce serait le seul état mutable partagé du langage,
 dans un modèle bâti sur le propriétaire unique. Ça se dit dans la doc au même
 endroit que la fonctionnalité.
-
----
-
