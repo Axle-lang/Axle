@@ -22,15 +22,19 @@ fn random_bytes_16() -> [u8; 16] {
 }
 
 fn nano_seeded_u64() -> u64 {
+    use axle_runtime::os_time::{monotonic_nanos, wall_clock_millis};
     use axle_runtime::sync::Mutex;
     use std::sync::OnceLock;
     static G: OnceLock<Mutex<u64>> = OnceLock::new();
     let mut g = G
         .get_or_init(|| {
-            let nanos = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos() as u64)
-                .unwrap_or(0xdeadbeef_cafebabe);
+            // Two clocks rather than one: the wall clock differs between
+            // runs and machines but only to the millisecond, the monotonic one
+            // resolves nanoseconds but counts from boot. `| 1` keeps the
+            // SplitMix state odd, which is what its stride assumes.
+            let nanos = (wall_clock_millis() as u64)
+                .wrapping_mul(1_000_000)
+                .wrapping_add(monotonic_nanos() as u64);
             Mutex::new(nanos | 1)
         })
         .lock();

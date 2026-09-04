@@ -1,9 +1,10 @@
 //! `std/log` — leveled stderr logger with ISO-8601 timestamps.
 
 use axle_runtime::marshal::AxleString;
+use axle_runtime::os_time::wall_clock_millis;
 use axle_stdlib_macros::axle_native;
+use core::sync::atomic::{AtomicI32, Ordering};
 use std::io::Write;
-use std::sync::atomic::{AtomicI32, Ordering};
 
 const LEVEL_TRACE: i32 = 0;
 const LEVEL_DEBUG: i32 = 10;
@@ -14,10 +15,7 @@ const LEVEL_ERROR: i32 = 40;
 static MIN_LEVEL: AtomicI32 = AtomicI32::new(LEVEL_INFO);
 
 fn iso_timestamp_millis() -> String {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0);
+    let now = wall_clock_millis();
     // Cheap ISO-8601 — date-aware formatting needs `chrono`; we
     // surface millis-since-epoch instead so log lines remain
     // sortable lexicographically without a full date parser.

@@ -91,7 +91,11 @@ fn __axle_stdlib_sys_pathSeparator() -> AxleString {
 /// Maps to `std/sys::exit(code : i32) : void`.
 #[axle_native]
 fn __axle_stdlib_sys_exit(code: i32) {
-    std::process::exit(code);
+    // The runtime's own departure, not `std::process::exit`: a compiled
+    // program already leaves through `__axle_exit`, and two spellings of the
+    // same stop would be two answers to "what flushes, and in what order".
+    // `axle_runtime::halt` states why it is libc's `exit`.
+    axle_runtime::ffi::__axle_exit(code)
 }
 
 /// Block the current thread for `ms` milliseconds. Negative or

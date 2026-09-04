@@ -246,12 +246,7 @@ fn __axle_stdlib_datetime_LocalDateTime_new() -> i64 {
 
 #[axle_native]
 fn __axle_stdlib_datetime_LocalDateTime_now(_handle: i64) -> i64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let millis = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0);
-    handles::register::<i64>(millis)
+    handles::register::<i64>(axle_runtime::os_time::wall_clock_millis())
 }
 
 #[axle_native]

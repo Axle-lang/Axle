@@ -480,6 +480,32 @@ est l'objet que le linker charge en premier, et il tire `std` à lui seul.
 | `std::sys::{fs, env, pal}` (6) | `axle_runtime::ffi::{fs_shims, os_env}` existent ; même remarque que pour les threads |
 | `std::panicking::panic_count` (2) | **pas un site à réécrire** : c'est ce que porte toute expression Rust qui *peut* paniquer. Il tombe avec `#![no_std]` + `panic = "abort"`, pas avant |
 
+**Ce que le sevrage de la stdlib a appris, et qui change l'ordre.** Les
+horloges (`SystemTime::now`, `Instant::now`) et la sortie de processus étaient
+des sites **déjà couverts** par `axle_runtime::{os_time, halt}` — cinq et un —
+et leur migration ne demandait aucun mécanisme neuf. C'est la famille à épuiser
+avant toute autre : elle ne coûte qu'une relecture.
+
+Deux choses que le compte par module cachait :
+
+* **`std::env::consts::OS` / `ARCH` ne sont pas des arêtes.** Ce sont des
+  constantes résolues à la compilation, pas des points d'entrée. Un décompte
+  fait sur les sources en voit trois de plus que le lien.
+* **`AxleError::Io` n'est pas un site indépendant.** Rien ne le construit par
+  son nom ; c'est le `?` de `net/` qui le convertit depuis `io::Error`. Le
+  variant — et l'unique arête d'`errors.rs` — tombe *avec* `std::net`, jamais
+  avant. Le retirer d'abord ne fait que casser la compilation.
+
+**Et `os_env` n'est pas la couture d'`env`.** `sys/env.rs` est le plus gros
+bloc restant après `net/`, et le réflexe — le router vers
+`axle_runtime::os_env` — est faux : cette couture est bornée à des noms ASCII
+lus **avant qu'un second thread existe**, parce que `setenv` libère la chaîne
+qu'un lecteur tient (`check_env_read_is_primed.sh` tient cette précondition).
+La surface `getProperty` / `setProperty` de la stdlib est arbitraire, appelée à
+tout moment, et **porte un écrivain**. Elle demande donc sa propre couture, avec
+son verrou, ou un modèle d'instantané documenté — c'est une décision de
+conception, pas un routage.
+
 **Ce qui reste côté `axle_runtime`, et qui n'est pas du `std` :**
 
 | Arête | Ce qu'il faudrait |

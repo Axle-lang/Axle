@@ -4,6 +4,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use axle_runtime::marshal::AxleException;
+use axle_runtime::os_time::monotonic_nanos;
 use axle_runtime::sync::{Condvar, Mutex};
 use axle_stdlib_macros::axle_native;
 
@@ -77,15 +78,17 @@ fn __axle_stdlib_concurrent_CountDownLatch_waitForWithTimeout(
     // zero, `false` on timeout. An invalid handle raises (the `_err`
     // placeholder is codegen-omitted) and the `false` is never observed.
     let res = handles::with::<CountDownLatch, bool>(handle, |latch| {
-        use std::time::Duration;
-        let deadline = std::time::Instant::now() + Duration::from_millis(millis.max(0) as u64);
+        // The monotonic clock, not the wall clock: a deadline compared
+        // against a clock the machine can re-synchronise would move under the
+        // waiter, in either direction.
+        let deadline = monotonic_nanos().saturating_add(millis.max(0).saturating_mul(1_000_000));
         let mut guard = latch.count.lock();
         while *guard > 0 {
-            let now = std::time::Instant::now();
-            if now >= deadline {
+            let remaining = deadline - monotonic_nanos();
+            if remaining <= 0 {
                 return false;
             }
-            let remaining = deadline - now;
+            let remaining = core::time::Duration::from_nanos(remaining as u64);
             // The wait reports nothing, and nothing is asked of it: a
             // timeout and a spurious wake-up are the same event to this loop,
             // which re-tests the predicate and the deadline either way.

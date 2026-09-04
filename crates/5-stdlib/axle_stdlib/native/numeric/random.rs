@@ -11,6 +11,7 @@
 //! so the OS CSPRNG path is the security-relevant default and the
 //! clock is a last-resort fallback, never the primary source.
 
+use axle_runtime::os_time::{monotonic_nanos, wall_clock_millis};
 use axle_runtime::sync::Mutex;
 use axle_stdlib_macros::axle_native;
 use std::sync::OnceLock;
@@ -54,10 +55,15 @@ impl Xoshiro256 {
                 return Self { s };
             }
         }
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos() as u64)
-            .unwrap_or(0xCAFEBABE_DEADBEEF);
+        // The OS entropy source above is the seed; this is what is left when
+        // it refuses. Neither clock alone carries enough on its own: the wall
+        // clock differs between runs and between machines but only to the
+        // millisecond, while the monotonic one has nanosecond resolution and
+        // counts from boot, so two machines up for the same time agree. Mixed,
+        // they differ in both directions.
+        let nanos = (wall_clock_millis() as u64)
+            .wrapping_mul(1_000_000)
+            .wrapping_add(monotonic_nanos() as u64);
         Self::from_seed(nanos)
     }
 

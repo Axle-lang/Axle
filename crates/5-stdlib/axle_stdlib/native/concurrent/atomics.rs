@@ -6,7 +6,7 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use std::sync::atomic::{
+use core::sync::atomic::{
     AtomicBool as StdAtomicBool, AtomicI32 as StdAtomicI32, AtomicI64 as StdAtomicI64,
     Ordering as AtomicOrdering,
 };
