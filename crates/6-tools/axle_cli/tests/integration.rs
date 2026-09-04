@@ -15,6 +15,8 @@
 //!   pool.
 //! - [`stdlib_uses`] — `use std::…` resolution checks + the multi-crate
 //!   workspace build+run smoke test.
+//! - [`profile_deadline`] — `axle profile` returns on its deadline for a
+//!   program that never exits, on the project path.
 //! - [`incremental_workspace`] — `axle build --incremental` on the multi-crate
 //!   path, driven through the real executable: one pair of builds per fact in
 //!   the cache key, each asserting a skip or a rebuild.
@@ -235,3 +237,6 @@ mod attribution_ir;
 
 #[path = "integration/upsert_idiom_ir.rs"]
 mod upsert_idiom_ir;
+
+#[path = "integration/profile_deadline.rs"]
+mod profile_deadline;

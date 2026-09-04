@@ -28,7 +28,7 @@ pub mod compare {
 pub use error::BenchError;
 pub use lang::Lang;
 pub use process::{time_command, RunOutcome};
-pub use profile::{profile_program, ProfileReport, ProfileSpec};
+pub use profile::{profile_program, Ended, HotFunction, ProfileReport, ProfileSpec, Sampler};
 pub use report::{BenchReport, LangReport};
 pub use runner::{run_benchmark, run_benchmark_with_progress, BenchEvent, BenchSpec};
 pub use stats::Stats;

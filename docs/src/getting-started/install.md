@@ -92,7 +92,7 @@ axle ports  [dir]           List a project's ports, its seams, and what
                             each port still owes (--target to switch)
 axle fmt    [files]         Format .axle sources in place (--check to verify)
 axle bench  <input>         Compile + benchmark (with --compare cpp,rust)
-axle profile <input>        Emit a perf flamegraph SVG (Linux only)
+axle profile [input]        Run the program and report where its time went
 ```
 
 `axle <subcommand> --help` shows every option. The build

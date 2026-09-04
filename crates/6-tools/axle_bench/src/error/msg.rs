@@ -58,6 +58,17 @@ pub(crate) fn perf_not_in_path() -> String {
     "`perf` is not in PATH (install `linux-tools-generic` on Debian/Ubuntu)".to_string()
 }
 
+/// The kernel will not let an unprivileged process sample.
+///
+/// One line with the command that changes it, rather than perf's own
+/// multi-paragraph advice: the reader wants the fix, and the setting has one.
+pub(crate) fn perf_paranoid_too_high(level: i32, max: i32, path: &str) -> String {
+    format!(
+        "the kernel refuses unprivileged sampling ({path} is {level}, needs {max} or less) \
+         — run `sudo sysctl kernel.perf_event_paranoid={max}` to allow it for this session"
+    )
+}
+
 pub(crate) fn perf_record_failed(stderr: &str) -> String {
     format!("`perf record` failed: {}", stderr.trim())
 }

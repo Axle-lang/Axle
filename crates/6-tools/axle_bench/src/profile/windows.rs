@@ -1,12 +1,20 @@
 //! Windows profiler — `blondie` ETW kernel session + Microsoft
 //! symbol-server pre-seed, folded and rendered through `inferno`.
 //!
-//! ETW kernel sessions require admin (or the
-//! `SeSystemProfilePrivilege`); the failure surface is mapped to
-//! [`BenchError::ProfilerUnavailable`] with an actionable message.
+//! ETW kernel sessions require admin (or the `SeSystemProfilePrivilege`),
+//! which is the common case for a developer running from an ordinary shell.
+//! A refused session is therefore **not** a failed command: the program is
+//! run under the supervisor instead, and the report carries its wall clock,
+//! CPU split and peak working set with one line saying what the missing half
+//! needs.
+//!
+//! One limitation is stated rather than hidden: `blondie::trace_command` runs
+//! the child to completion and returns when it exits, so `--timeout` does not
+//! bound a traced run on Windows. A program with a main loop must be stopped
+//! by hand under ETW, or profiled without it — where the deadline does apply.
 
-use super::flamegraph;
-use super::{ProfileReport, ProfileSpec};
+use super::supervise::{self, Ended};
+use super::{flamegraph, hot, ProfileReport, ProfileSpec, Sampler};
 use crate::consts::{
     AXLE_SUBCMD_BUILD, ENV_AXLE_DEBUG_INFO, ENV_LOCALAPPDATA, ENV_NT_SYMBOL_PATH, ENV_TRUTHY,
     FLAG_OPT_SHORT, FLAG_OUTPUT_SHORT, LANG_AXLE, PROFILED_BIN_NAME_WIN, SCHEMA_VERSION,
@@ -51,42 +59,85 @@ pub(super) fn profile(spec: ProfileSpec<'_>) -> Result<ProfileReport, BenchError
         });
     }
 
-    // 2. blondie traces a suspended child via ETW kernel session.
-    //    `--frequency` and `--timeout` are not currently honoured by
-    //    the blondie backend (the kernel sampler runs at its default
-    //    rate); we expose the flags for forward-compatibility.
-    let _ = (spec.frequency, spec.timeout);
-
+    // 2. blondie traces a suspended child via an ETW kernel session.
+    //    `--frequency` is not honoured by this backend (the kernel sampler
+    //    runs at its own rate); the flag is kept so the two platforms take
+    //    the same arguments.
+    let _ = spec.frequency;
     seed_nt_symbol_path();
 
-    let cmd = Command::new(&bin_path);
-    let trace = blondie::trace_command(cmd, false)
-        .map_err(|e| BenchError::ProfilerUnavailable(msg::blondie_etw_failed(e)))?;
+    let mut traced = Command::new(&bin_path);
+    traced.args(spec.program_args);
+    let started = std::time::Instant::now();
+    let trace = match blondie::trace_command(traced, false) {
+        Ok(trace) => trace,
+        Err(e) => {
+            // No ETW session. Run the program anyway: the timings and the
+            // peak working set are answerable without one, and they are what
+            // the report is mostly made of.
+            let mut plain = Command::new(&bin_path);
+            plain.args(spec.program_args);
+            let run = supervise::run_supervised(&mut plain, spec.timeout)?;
+            return Ok(ProfileReport {
+                schema_version: SCHEMA_VERSION,
+                input: spec.input.display().to_string(),
+                svg_path: None,
+                frequency_hz: spec.frequency,
+                samples_collected: 0,
+                sampler: Sampler::Unavailable(msg::blondie_etw_failed(e)),
+                ended: run.ended,
+                exit_code: run.status.and_then(|s| s.code()),
+                elapsed_ms: run.elapsed_ms,
+                user_ms: run.user_ms,
+                system_ms: run.system_ms,
+                max_rss_kb: run.max_rss_kb,
+                hot: Vec::new(),
+            });
+        }
+    };
+    let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
 
     // 3. Dump dtrace-formatted samples to memory, then fold + render.
     let mut dtrace_buf: Vec<u8> = Vec::new();
     trace
         .write_dtrace(&mut dtrace_buf)
         .map_err(|e| BenchError::FlamegraphFailed(msg::blondie_dtrace_dump_failed(e)))?;
-    if dtrace_buf.is_empty() {
-        return Err(BenchError::FlamegraphFailed(msg::no_samples_too_short()));
-    }
 
     let folded = flamegraph::fold_dtrace(&dtrace_buf)?;
     let samples_collected = folded.lines().count();
-    if samples_collected == 0 {
-        return Err(BenchError::FlamegraphFailed(msg::no_stacks_after_folding()));
-    }
-    flamegraph::render_svg(&folded, spec.output_svg)?;
+    let (svg_path, hot_list) = if samples_collected == 0 {
+        (None, hot::HotList::default())
+    } else {
+        flamegraph::render_svg(&folded, spec.output_svg)?;
+        (
+            Some(spec.output_svg.display().to_string()),
+            hot::hot_functions(&folded, spec.top),
+        )
+    };
 
     Ok(ProfileReport {
         schema_version: SCHEMA_VERSION,
         input: spec.input.display().to_string(),
-        svg_path: spec.output_svg.display().to_string(),
+        svg_path,
         frequency_hz: spec.frequency,
         samples_collected,
+        sampler: Sampler::Used(BLONDIE_BACKEND.to_string()),
+        // `trace_command` returns when the child exits, so a traced run has
+        // no other ending to report.
+        ended: Ended::Exited,
+        exit_code: None,
+        elapsed_ms,
+        // The ETW path gives no rusage: the child was traced, not waited on
+        // by this process. Reported absent rather than guessed.
+        user_ms: None,
+        system_ms: None,
+        max_rss_kb: None,
+        hot: hot_list.functions,
     })
 }
+
+/// What the report names as the backend that collected the samples.
+const BLONDIE_BACKEND: &str = "blondie ETW";
 
 /// Pre-seed `_NT_SYMBOL_PATH` so blondie's PDB resolver downloads
 /// symbols for Microsoft system DLLs (ntdll, kernel32, KERNELBASE,

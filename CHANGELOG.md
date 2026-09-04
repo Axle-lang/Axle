@@ -215,6 +215,19 @@ under **Breaking**.
 
 ### Fixed
 
+- **`axle profile` returns, takes a project, and names what it measured.** It
+  waited on the profiled program to exit, so a program with a main loop hung
+  it — one line printed, nothing recorded, Ctrl-C the only way out, and the
+  `--timeout` it accepted was never read. It now ends the run on that deadline
+  or on Ctrl-C and reports what was measured either way, which is how a game
+  is profiled. It takes a project directory or none at all, like `build` and
+  `run`, and forwards `-- args` to the program. It builds with symbols kept,
+  so samples resolve to function names instead of addresses. And a machine
+  whose kernel refuses unprivileged sampling gets one line naming the setting
+  and the command that changes it, instead of `perf`'s own advice dumped to
+  the terminal — with the run's wall clock, user/system CPU split and peak
+  resident set reported regardless, since those need no sampler.
+
 - **A path query that fails says which failure it was.** `Path::cwd()` and
   `Path::exe()` answered `""` for four different conditions and the runtime
   returned `-1` for all of them: the platform declining, a name that is not

@@ -400,9 +400,29 @@ fn main() {
             frequency,
             output,
             timeout,
+            top,
+            features,
+            args,
         }) => {
-            if let Err(e) = profile_command(input, opt_level, frequency, output, timeout) {
-                eprintln!("{}", format!("error: {}", e).red());
+            // The same three cases `build` and `run` read: a file, a
+            // directory, or nothing — and nothing means the project here.
+            // Decided once, at the dispatch, so a profile and a build never
+            // disagree about what "." names.
+            let input = input.unwrap_or_else(|| PathBuf::from("."));
+            let spec = commands::ProfileRequest {
+                input,
+                opt_level,
+                frequency,
+                output,
+                timeout,
+                top,
+                features,
+                args,
+            };
+            if let Err(e) = profile_command(spec) {
+                if !e.is_empty() {
+                    eprintln!("{}", format!("error: {}", e).red());
+                }
                 std::process::exit(1);
             }
         }

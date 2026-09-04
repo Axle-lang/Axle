@@ -325,10 +325,16 @@ pub(crate) enum Commands {
 
     /// Profile an Axle program and emit a flamegraph SVG (Linux + perf only)
     Profile {
-        /// Input source file (.axle)
-        input: PathBuf,
+        /// Input `.axle` file or project directory. Omitted = the
+        /// current directory as a project.
+        input: Option<PathBuf>,
 
         /// IR optimization level (0 = off, 3 = aggressive).
+        ///
+        /// A profile at `2` or `3` is the program as it ships, and inlining
+        /// has folded most small functions into their callers by then — the
+        /// samples are correct and they name fewer functions. Drop to `1` to
+        /// see the call structure, knowing it is not the shipped shape.
         #[arg(short = 'O', value_name = "LEVEL", default_value_t = 3)]
         opt_level: u8,
 
@@ -336,12 +342,28 @@ pub(crate) enum Commands {
         #[arg(long, default_value_t = 999)]
         frequency: u32,
 
-        /// Output SVG path (default: `<stem>.svg`).
+        /// Output SVG path (default: `<name>.svg`).
         #[arg(short = 'o', long)]
         output: Option<PathBuf>,
 
-        /// Hard timeout in seconds for the profiled process.
+        /// How long the program may run, in seconds, before it is asked to
+        /// stop. A program with a main loop is ended by this or by Ctrl-C,
+        /// and the report is written either way.
         #[arg(long, default_value_t = 30)]
         timeout: u64,
+
+        /// How many functions the hot list carries.
+        #[arg(long, default_value_t = 15)]
+        top: usize,
+
+        /// Turn these features on in the root crate, comma-separated or
+        /// repeated.
+        #[arg(long, value_name = "NAMES", value_delimiter = ',')]
+        features: Vec<String>,
+
+        /// Arguments forwarded verbatim to the program, after `--`
+        /// (e.g. `axle profile -- --snap`). The same forwarding `run` does.
+        #[arg(last = true, value_name = "ARGS")]
+        args: Vec<String>,
     },
 }
