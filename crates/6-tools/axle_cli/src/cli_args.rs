@@ -333,7 +333,14 @@ pub(crate) enum Commands {
         output: Option<PathBuf>,
     },
 
-    /// Profile an Axle program and emit a flamegraph SVG (Linux + perf only)
+    /// Run a program and report where its time and its memory went.
+    ///
+    /// Writes two flamegraphs — `<name>.cpu.svg` and `<name>.ram.svg` — and
+    /// prints the heaviest functions of each with their file and line.
+    ///
+    /// A program with a main loop is ended by `--timeout` or by Ctrl-C, and
+    /// the report is written either way: that is how a game is profiled, not
+    /// a failure of the run.
     Profile {
         /// Input `.axle` file or project directory. Omitted = the
         /// current directory as a project.
@@ -341,18 +348,21 @@ pub(crate) enum Commands {
 
         /// IR optimization level (0 = off, 3 = aggressive).
         ///
-        /// A profile at `2` or `3` is the program as it ships, and inlining
-        /// has folded most small functions into their callers by then — the
-        /// samples are correct and they name fewer functions. Drop to `1` to
-        /// see the call structure, knowing it is not the shipped shape.
+        /// `3` is the program as it ships. Every frame is still named — the
+        /// hooks are emitted before the optimiser runs — but a function the
+        /// optimiser inlined no longer costs a call, so its share moves to
+        /// where the work actually ended up.
         #[arg(short = 'O', value_name = "LEVEL", default_value_t = 3)]
         opt_level: u8,
 
-        /// Sampling frequency in Hz.
+        /// Sampling frequency in Hz. `--sample` only; the instrumented
+        /// default records every call rather than sampling.
         #[arg(long, default_value_t = 999)]
         frequency: u32,
 
-        /// Output SVG path (default: `<name>.svg`).
+        /// Base path for the flamegraphs. `-o report.svg` writes
+        /// `report.cpu.svg` and `report.ram.svg`; the default is the
+        /// program's own name.
         #[arg(short = 'o', long)]
         output: Option<PathBuf>,
 
