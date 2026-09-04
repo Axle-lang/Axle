@@ -34,6 +34,9 @@
 //! [`crate::os_thread::JoinHandle::join`] answers `Err(Panicked)` and
 //! `axle_thread_await` raises it as an `IllegalStateException` at the join.
 
+use crate::os_thread::JoinHandle;
+use crate::task_table::ThreadOutcome;
+use crate::{halt, os_thread};
 use std::sync::atomic::{AtomicI64, Ordering};
 
 /// The single-threaded latch lives in [`crate::spawn_latch`]; the stdlib
@@ -132,7 +135,7 @@ pub(crate) fn file_into_tasks<R>(f: impl FnOnce(&mut crate::task_table::TaskTabl
 pub(crate) fn next_handle() -> i64 {
     let id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
     if id < 0 {
-        std::process::abort();
+        halt::abort();
     }
     id
 }
@@ -189,7 +192,7 @@ pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg
     // on the worker side. Safety of the target object is the thunk /
     // caller's contract.
     let arg_addr = arg as usize;
-    let spawned = crate::os_thread::spawn(WORKER_THREAD_NAME, move || {
+    let spawned = os_thread::spawn(WORKER_THREAD_NAME, move || {
         let p = arg_addr as *mut u8;
         let result = f(p);
         // A `throw` inside the spawned function arms THIS worker thread's
@@ -277,7 +280,7 @@ pub unsafe extern "C" fn axle_thread_await(handle: i64) -> i64 {
     // Decide + remove under the borrow; raise/join happen after it is
     // released (the borrow must not be held across a `raise` or a `join`).
     enum Consumed {
-        Join(crate::os_thread::JoinHandle<crate::task_table::ThreadOutcome>),
+        Join(JoinHandle<ThreadOutcome>),
         WrongVerb,
         Unknown,
     }
@@ -340,14 +343,6 @@ pub unsafe extern "C" fn axle_thread_await(handle: i64) -> i64 {
             0
         }
     }
-}
-
-/// Count of outstanding (spawned but not yet awaited) tasks.
-/// Exposed for tests.
-#[doc(hidden)]
-pub fn live_task_count() -> usize {
-    // A thread with no table holds no tasks.
-    with_tasks(|t| t.len()).unwrap_or(0)
 }
 
 #[cfg(test)]

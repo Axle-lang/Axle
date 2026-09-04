@@ -51,6 +51,7 @@
 //! `user_ptr - HEADER_SIZE` arithmetic is sound as long as the pointer
 //! originated from `axle_shared_alloc`.
 
+use crate::halt;
 use crate::shared_obj::{release_weak, Header, ALIGN, HEADER_SIZE, REFCOUNT_INITIAL_STRONG};
 use axle_common::limits::REFCOUNT_LAST_DROP;
 use std::sync::atomic::{fence, Ordering};
@@ -139,7 +140,7 @@ pub extern "C" fn axle_refcount_increment(user_ptr: *mut u8) {
         // a wrap to zero would cause the next decrement to free still-live
         // data. Reaching `u32::MAX` references is unreachable in practice.
         if prev == u32::MAX {
-            std::process::abort();
+            halt::abort();
         }
     }
 }
@@ -181,7 +182,7 @@ pub extern "C" fn axle_refcount_decrement(user_ptr: *mut u8) -> i32 {
         // and reporting "not last" so the destructor never runs. Abort
         // deterministically, the mirror of the increment overflow guard.
         if prev == 0 {
-            std::process::abort();
+            halt::abort();
         }
         if prev == REFCOUNT_LAST_DROP {
             fence(Ordering::Acquire);
@@ -321,7 +322,7 @@ mod tests {
             }
             axle_refcount_decrement(p); // strong 0 → underflow → abort
                                         // Unreachable in a correct build.
-            std::process::exit(0);
+            halt::exit(0);
         }
         let exe = std::env::current_exe().expect("test binary path");
         let status = std::process::Command::new(exe)
@@ -357,7 +358,7 @@ mod tests {
             }
             axle_refcount_increment(p); // strong u32::MAX → overflow → abort
                                         // Unreachable in a correct build.
-            std::process::exit(0);
+            halt::exit(0);
         }
         let exe = std::env::current_exe().expect("test binary path");
         let status = std::process::Command::new(exe)
@@ -547,7 +548,7 @@ mod tests {
             }
             axle_weak_decrement(p); // weak 0 → underflow → abort
                                     // Unreachable in a correct build.
-            std::process::exit(0);
+            halt::exit(0);
         }
         let exe = std::env::current_exe().expect("test binary path");
         let status = std::process::Command::new(exe)
@@ -587,7 +588,7 @@ mod tests {
             }
             axle_weak_upgrade(p); // strong u32::MAX → checked_add None → abort
                                   // Unreachable in a correct build.
-            std::process::exit(0);
+            halt::exit(0);
         }
         let exe = std::env::current_exe().expect("test binary path");
         let status = std::process::Command::new(exe)

@@ -11,6 +11,8 @@
 //! valid pointers (e.g., string literals for format strings). Callers are responsible
 //! for ensuring pointer validity.
 
+use crate::{halt, os_time};
+
 // ============ System Functions (available to lli) ============
 
 /// __axle_exit(code) - terminate program with exit code
@@ -20,12 +22,10 @@
 /// allocation tally — see [`__axle_stats_exit`].
 #[no_mangle]
 pub extern "C" fn __axle_exit(code: i32) -> ! {
-    // libc's `exit`, not `std::process::exit`: the Rust one is reachable
-    // from the panic printer, which the linker then keeps. Every write
-    // through `axle_printf_*` has already flushed, so nothing is lost.
-    //
-    // SAFETY: libc's `exit`, which does not return.
-    unsafe { libc::exit(code) }
+    // Through [`crate::halt`], which states why this is libc's `exit` and not
+    // `std::process::exit`. Every write through `axle_printf_*` has already
+    // flushed, so nothing is lost by not unwinding.
+    halt::exit(code)
 }
 
 /// The `--alloc-stats` exit: write the tally, then leave.
@@ -41,25 +41,23 @@ pub extern "C" fn __axle_exit(code: i32) -> ! {
 #[no_mangle]
 pub extern "C" fn __axle_stats_exit(code: i32) -> ! {
     crate::alloc_stats::report();
-    // libc's `exit`, for the reason `__axle_exit` gives — and it matters more
-    // here, because this function shares a codegen unit with that one: an
-    // undefined `std::process::exit` in this object is followed by the linker
-    // in *every* program, measured or not.
-    //
-    // SAFETY: libc's `exit`, which does not return.
-    unsafe { libc::exit(code) }
+    // Through [`crate::halt`], for the reason `__axle_exit` gives — and it
+    // matters more here, because this function shares a codegen unit with that
+    // one: an undefined `std::process::exit` in this object is followed by the
+    // linker in *every* program, measured or not.
+    halt::exit(code)
 }
 
 /// sleep(millis) - pause execution for N milliseconds
 #[no_mangle]
 pub extern "C" fn __axle_sleep(millis: i64) {
-    crate::os_time::sleep_millis(millis)
+    os_time::sleep_millis(millis)
 }
 
 /// now() - current time in milliseconds since Unix epoch
 #[no_mangle]
 pub extern "C" fn __axle_now() -> i64 {
-    crate::os_time::wall_clock_millis()
+    os_time::wall_clock_millis()
 }
 
 // ============ Memory / Ownership ============

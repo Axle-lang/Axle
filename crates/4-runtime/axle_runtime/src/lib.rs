@@ -156,6 +156,11 @@ pub mod printf;
 /// Shared "stderr-then-abort" diagnostic primitives for `extern "C"` entry
 /// points — see [`diag::diag_eprint`] / [`diag::abort_with_diag`].
 pub(crate) mod diag;
+
+/// The two early stops, `abort` and `exit`, spelled on libc so that neither
+/// links `std`'s panic printer into every compiled program.
+#[allow(unsafe_code)]
+pub(crate) mod halt;
 /// The hasher every `HashMap` in this crate is built on — seedless, and the
 /// module says under what condition that stays sound.
 pub(crate) mod hash;

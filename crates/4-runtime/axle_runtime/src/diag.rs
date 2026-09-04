@@ -18,6 +18,7 @@
 use core::fmt;
 use core::fmt::Write as _;
 
+use crate::halt;
 use crate::printf::axle_libc_stderr;
 use crate::stackfmt::StackStr;
 
@@ -77,9 +78,10 @@ fn write_stderr(bytes: &[u8]) {
 /// unrecoverable runtime failure reached off a C-ABI entry point.
 pub(crate) fn abort_with_diag(args: fmt::Arguments<'_>) -> ! {
     diag_eprint(args);
-    // SAFETY: libc's `abort`, which does not return. Not
-    // `std::process::abort`: same link edge as the stderr choice above.
-    unsafe { libc::abort() }
+    // Through [`crate::halt`] rather than `libc::abort` directly, so the one
+    // place that states why this is not `std::process::abort` stays the one
+    // place that has to be right.
+    halt::abort()
 }
 
 #[cfg(test)]
