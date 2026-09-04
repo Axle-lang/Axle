@@ -21,6 +21,20 @@
 # target's rust-std. Its platform surface is `std::net` and `std::io`,
 # which carry no `cfg` of their own; CI's real cross *build* covers it.
 #
+# `axle_runtime` is checked with `--all-targets`, because its test modules are
+# half its platform surface. Without it this gate compiled the library and
+# nothing else, so every `#[cfg(windows)]` test in `fs_shims` was code no
+# machine ever built: three `.is_none()` calls on a `Result` sat in
+# `sys_windows/wide.rs` while the gate reported OK, and `cargo test` on a
+# Windows host did not compile. Green because blind, not because clean — the
+# same failure `check_no_burst_builder` was paid for, in the other direction.
+#
+# `axle_stdlib` is checked without it, and that is a bound rather than an
+# oversight: its dev-dependencies pull `inkwell`, so `--all-targets` would
+# want a cross `cc` for LLVM — the very thing this gate stays clear of, and
+# the reason `axle_tls` is left out entirely. Its `#[cfg]` surface therefore
+# has the library half gated here and the test half only on a real host.
+#
 # `cargo check` needs only the target's rust-std (no linker):
 #   rustup target add x86_64-pc-windows-gnu
 #   rustup target add x86_64-unknown-linux-gnu
@@ -29,7 +43,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-CRATES=(-p axle_runtime -p axle_stdlib)
 CHECKED=()
 
 for TARGET in x86_64-pc-windows-gnu x86_64-unknown-linux-gnu; do
@@ -42,7 +55,9 @@ for TARGET in x86_64-pc-windows-gnu x86_64-unknown-linux-gnu; do
         echo "check_platform_cross: SKIPPED ${TARGET} — rustup target not installed"
         continue
     fi
-    cargo check "${CRATES[@]}" --target "${TARGET}" --quiet 2>&1 | tail -5
+    # Library + tests for the runtime; library only for the stdlib (see header).
+    cargo check -p axle_runtime --target "${TARGET}" --all-targets --quiet 2>&1 | tail -5
+    cargo check -p axle_stdlib  --target "${TARGET}" --quiet 2>&1 | tail -5
     CHECKED+=("${TARGET}")
 done
 

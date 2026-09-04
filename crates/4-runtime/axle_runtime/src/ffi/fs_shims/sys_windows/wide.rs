@@ -350,17 +350,29 @@ mod tests {
     }
 
     /// An unpaired surrogate is not a character, so the path is not text.
+    ///
+    /// The refusal is named, not merely observed: [`narrow`] separates the two
+    /// failures precisely because no larger buffer fixes this one, and a test
+    /// that accepted any `Err` would keep passing if the two were merged.
     #[test]
-    fn test_narrow_of_an_unpaired_surrogate_is_refused() {
+    fn test_narrow_of_an_unpaired_surrogate_is_refused_as_not_utf8() {
         let mut out = [0u8; 32];
-        assert!(narrow(&[0xD800], &mut out).is_none());
-        assert!(narrow(&[b'a' as u16, 0xDC00], &mut out).is_none());
+        assert_eq!(narrow(&[0xD800], &mut out), Err(PathRefusal::NotUtf8));
+        assert_eq!(
+            narrow(&[b'a' as u16, 0xDC00], &mut out),
+            Err(PathRefusal::NotUtf8)
+        );
     }
 
+    /// A buffer the caller sized too small is the other failure — a bound, and
+    /// the caller's to fix.
     #[test]
-    fn test_narrow_into_a_short_buffer_is_refused() {
+    fn test_narrow_into_a_short_buffer_is_refused_as_too_long() {
         let mut out = [0u8; 2];
-        assert!(narrow(&[b'a' as u16, b'b' as u16, b'c' as u16], &mut out).is_none());
+        assert_eq!(
+            narrow(&[b'a' as u16, b'b' as u16, b'c' as u16], &mut out),
+            Err(PathRefusal::TooLong)
+        );
     }
 
     #[test]
