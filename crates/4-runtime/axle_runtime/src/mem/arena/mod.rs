@@ -83,505 +83,25 @@
 use axle_common::limits::{
     ARENA_MARK_BIGS_SHIFT, ARENA_MARK_CHUNKS_SHIFT, ARENA_MARK_COUNT_MASK, ARENA_MARK_CURSOR_MASK,
 };
-use std::alloc::{alloc, dealloc, Layout};
+use std::alloc::dealloc;
 use std::ptr;
 
-/// Size of a single arena chunk in bytes (64 KiB).
-const CHUNK_SIZE: usize = 64 * 1024;
-/// Alignment used for every arena allocation. **Must stay in lock-
-/// step with `axle_common::abi::symbol::ARENA_ALIGN`** — codegen
-/// emits the mask `~(ARENA_ALIGN - 1)` directly in the inlined
-/// fast-path, so a divergence would corrupt every allocation.
-/// The pairing is checked at unit-test time (see `tests::abi_align_matches`)
-/// rather than via a const-assert because `axle_runtime` only has
-/// `axle_common` as a build-dependency — we do not want to pull it
-/// in as a runtime dependency just to evaluate one constant.
-const ALIGN: usize = 16;
+mod bump;
+mod chunk;
+mod finalizers;
+mod state;
 
-/// Maximum number of chunks the per-thread freelist retains across
-/// `axle_arena_reset` calls. A pathological `arena Foo(); reset(); …`
-/// loop would otherwise grow the freelist indefinitely (1000 cycles
-/// → 64 MB per thread). Beyond the cap we drop the chunk's backing
-/// alloc rather than pool it. 8 × 64 KiB = 512 KiB resident upper
-/// bound per thread, plenty for the realistic arena-heavy workloads.
-const MAX_FREELIST_CHUNKS: usize = 8;
+use bump::write_back_counts;
+use chunk::{CHUNK_SIZE, MAX_FREELIST_CHUNKS};
+use finalizers::run_finalizers_above;
+use state::with_state;
 
-// ── Chunk ────────────────────────────────────────────────────────────────────
-
-struct ArenaChunk {
-    /// Pointer to the start of the backing allocation.
-    ptr: *mut u8,
-    /// Allocation layout so we can free correctly.
-    layout: Layout,
-    /// Bump cursor used by the **legacy** [`axle_arena_allocate`]
-    /// entry point. The inlined-fast-path callers do not touch
-    /// this field — they track their own cursor in the codegen-
-    /// emitted `@axle_arena_cursor` LLVM thread-local global.
-    /// Storing one per chunk lets the legacy path reuse a chunk
-    /// across many small allocations instead of burning one
-    /// chunk per call (which would alias every returned pointer
-    /// at offset zero).
-    legacy_cursor: usize,
-}
-
-// Validated at compile time: CHUNK_SIZE and ALIGN are both non-zero
-// powers of two, so the chunk layout is statically valid — editing
-// either to an invalid value fails the build instead of panicking at
-// runtime. Both are local constants (the runtime takes only
-// `axle_common` as a build-dependency, not a runtime one); ALIGN is
-// kept in lock-step with `axle_common::abi::symbol::ARENA_ALIGN` by
-// `tests::abi_align_matches`.
-const CHUNK_LAYOUT: Layout = match Layout::from_size_align(CHUNK_SIZE, ALIGN) {
-    Ok(l) => l,
-    Err(_) => panic!("arena chunk layout is statically invalid"),
+pub use bump::{axle_arena_alloc_slow, axle_arena_allocate};
+pub use finalizers::{
+    axle_arena_finalizers_len, axle_arena_push_finalizer, axle_arena_run_finalizers_to,
 };
-
-impl ArenaChunk {
-    /// Allocate a fresh 64 KiB chunk. Returns `None` on OOM.
-    ///
-    /// Leaf by construction: it never raises an exception, so it cannot
-    /// re-enter the FFI surface while a `&mut ArenaState` borrow is held.
-    /// The `IllegalStateException` for OOM is raised by the FFI entry
-    /// point *after* the `with_state` closure returns (see
-    /// [`axle_arena_alloc_slow`] / [`axle_arena_allocate`]), mirroring the
-    /// `big_alloc` structure.
-    fn new() -> Option<Self> {
-        let layout = CHUNK_LAYOUT;
-        // SAFETY: layout is non-zero and well-aligned (const-checked above).
-        let ptr = unsafe { alloc(layout) };
-        if ptr.is_null() {
-            return None;
-        }
-        Some(Self {
-            ptr,
-            layout,
-            legacy_cursor: 0,
-        })
-    }
-
-    /// Bump-allocate `size` bytes from this chunk using the
-    /// legacy per-chunk cursor. Returns `None` if the chunk does
-    /// not have room.
-    fn legacy_try_alloc(&mut self, size: usize) -> Option<*mut u8> {
-        let aligned = align_up(self.legacy_cursor, ALIGN);
-        // Use checked arithmetic so a wrap (theoretically possible on
-        // 32-bit targets if the caller smuggles a `size` close to
-        // `usize::MAX`) cannot silently return a pointer into an
-        // overflow-sized slot. `axle_arena_allocate` bypasses the chunk
-        // path when `size > CHUNK_SIZE` so the practical guard is
-        // belt-and-braces against future regressions.
-        let end = aligned.checked_add(size)?;
-        if end > CHUNK_SIZE {
-            return None;
-        }
-        // SAFETY: `aligned + size <= CHUNK_SIZE`, so the pointer
-        // stays inside the chunk's allocation.
-        let slot = unsafe { self.ptr.add(aligned) };
-        self.legacy_cursor = end;
-        Some(slot)
-    }
-
-    /// Reset the legacy cursor so the chunk can be reused.
-    fn reset_legacy_cursor(&mut self) {
-        self.legacy_cursor = 0;
-    }
-}
-
-impl Drop for ArenaChunk {
-    fn drop(&mut self) {
-        // SAFETY: `ptr` + `layout` are the exact pair from `alloc` in `new()`.
-        unsafe { dealloc(self.ptr, self.layout) }
-    }
-}
-
-// ── State ─────────────────────────────────────────────────────────────────────
-
-#[derive(Default)]
-struct ArenaState {
-    /// Chunks currently in use (active chunk last).
-    chunks: Vec<ArenaChunk>,
-    /// Chunks that were reset and are ready for reuse.
-    freelist: Vec<ArenaChunk>,
-    /// "Big" allocations (size > CHUNK_SIZE) tracked for arena_reset.
-    big_allocs: Vec<(*mut u8, Layout)>,
-    /// Objects in this arena whose teardown has to run before their bytes are
-    /// recycled, oldest first — see [`axle_arena_push_finalizer`].
-    ///
-    /// Empty for the case the arena exists for. A bump allocator's whole claim
-    /// is that reclaiming costs O(chunks) and not O(objects), so this list must
-    /// never be the price of allocating: it is pushed **only** for a class
-    /// whose destructor does something, and a program of plain data leaves it
-    /// at zero length and pays one comparison at the rewind.
-    finalizers: Vec<(*mut u8, ArenaFinalizer)>,
-}
-
-/// A destructor the arena will invoke on one object before recycling its
-/// storage: `extern "C" fn(*mut u8)`, the same shape every other
-/// codegen→runtime function-pointer crossing uses (the resume fn, the spawn
-/// thunk, [`crate::coro::types::ResultDrop`]'s class destructors).
-pub type ArenaFinalizer = extern "C" fn(*mut u8);
-
-impl ArenaState {
-    /// The state a thread starts from: no chunks, nothing to reclaim.
-    /// Four empty vectors, so a thread that never allocates in the arena
-    /// pays one `Box` for the slot and no heap beyond it.
-    const fn empty() -> Self {
-        Self {
-            chunks: Vec::new(),
-            freelist: Vec::new(),
-            big_allocs: Vec::new(),
-            finalizers: Vec::new(),
-        }
-    }
-}
-
-thread_local! {
-    /// Per-thread arena bookkeeping.
-    ///
-    /// In a [`LazySlot`](crate::lazy_slot::LazySlot), and not held
-    /// directly: the state owns its chunk vectors, so it has a destructor,
-    /// and a thread-local that must be dropped costs every binary its
-    /// floor (see [`crate::lazy_slot`]). [`teardown`] gives the chunks
-    /// back at the end of the thread body.
-    ///
-    /// The slot hands out a `&mut` with no borrow flag, which is what the
-    /// old `UnsafeCell` bought: TLS is single-mutator, so a runtime borrow
-    /// check would be dead weight on every alloc.
-    static ARENA: crate::lazy_slot::LazySlot<ArenaState> =
-        const { crate::lazy_slot::LazySlot::new() };
-}
-
-#[cfg(debug_assertions)]
-thread_local! {
-    /// Dev-only reentrance counter. Bumped before invoking the
-    /// `with_state` closure, decremented after. Surfaces an aliased
-    /// `&mut ArenaState` immediately instead of relying on the doc
-    /// comment alone (UB is undebuggable; an assert is loud).
-    static ARENA_BORROW: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-}
-
-/// Get a long-lived mutable reference to this thread's arena state.
-///
-/// # Safety
-///
-/// Only sound while no other reference to the state is held on the
-/// same thread. Inside this module every caller is a top-level
-/// `extern "C"` entry point with no re-entrancy.
-///
-/// **INVARIANT — must not be called transitively from inside another
-/// `with_state` closure.** Doing so would alias `&mut ArenaState`
-/// and trigger immediate UB. Every closure body in this file is
-/// strictly leaf-only: it only reads / writes the state fields and
-/// calls helpers (`ArenaChunk::new`, `align_up`, `libc::dealloc`,
-/// `Vec::push`/`pop`) that cannot re-enter the FFI surface. In
-/// particular `ArenaChunk::new` never raises — an OOM is reported as
-/// [`ArenaAlloc::Oom`] and the exception is raised by the entry point
-/// after the borrow is released. Debug builds enforce the invariant via
-/// [`ArenaBorrowGuard`].
-#[inline(always)]
-unsafe fn with_state<R>(f: impl FnOnce(&mut ArenaState) -> R) -> R {
-    #[cfg(debug_assertions)]
-    let _guard = ArenaBorrowGuard::new();
-    // The slot's own no-reentrancy invariant is the one this fn doc
-    // states, and the debug guard above is what asserts it.
-    ARENA.with(|slot| slot.with(ArenaState::empty, f))
-}
-
-/// Release every chunk this thread's arena still holds.
-///
-/// Called by [`crate::thread_teardown::run`] — the explicit stand-in for
-/// the destructor the thread-local deliberately does not have. A thread
-/// that never allocated in the arena has nothing to give back.
-pub(crate) fn teardown() {
-    ARENA.with(|slot| slot.clear());
-}
-
-/// RAII bump for `ARENA_BORROW`. Increments on construction, asserts
-/// the previous value was 0 (no reentrance), decrements on drop.
-/// Only compiled in debug builds.
-#[cfg(debug_assertions)]
-struct ArenaBorrowGuard;
-
-#[cfg(debug_assertions)]
-impl ArenaBorrowGuard {
-    fn new() -> Self {
-        ARENA_BORROW.with(|c| {
-            assert_eq!(
-                c.get(),
-                0,
-                "arena re-entrance detected: with_state called transitively \
-                 from another with_state closure — would alias &mut ArenaState"
-            );
-            c.set(1);
-        });
-        Self
-    }
-}
-
-#[cfg(debug_assertions)]
-impl Drop for ArenaBorrowGuard {
-    fn drop(&mut self) {
-        ARENA_BORROW.with(|c| c.set(0));
-    }
-}
-
-#[inline]
-fn align_up(offset: usize, align: usize) -> usize {
-    // Plain `+`, not `saturating_add`: every call site keeps `offset`
-    // bounded by `CHUNK_SIZE` (65536) before it reaches here —
-    // `legacy_try_alloc` only stores a post-check `end <= CHUNK_SIZE`
-    // into `legacy_cursor`, and `axle_arena_reset_to_mark` rejects any
-    // mark whose cursor field exceeds `CHUNK_SIZE` before writing it
-    // back into `legacy_cursor`. `offset + (align - 1)` therefore stays
-    // orders of magnitude below `usize::MAX` on every target width.
-    (offset + (align - 1)) & !(align - 1)
-}
-
-/// Outcome of a chunk-backed allocation attempt run inside `with_state`.
-/// Distinguishes a real OOM — which the entry point must report by
-/// raising `IllegalStateException` *after* the arena borrow is released
-/// (keeping every `with_state` closure leaf) — from a served pointer
-/// (which may itself be null on an internal empty result, carrying no
-/// raise).
-enum ArenaAlloc {
-    Served(*mut u8),
-    Oom,
-}
-
-impl ArenaAlloc {
-    /// Collapse to the returned pointer, raising the OOM exception once —
-    /// outside any `with_state` borrow — on the `Oom` arm.
-    fn finish(self) -> *mut u8 {
-        match self {
-            ArenaAlloc::Served(p) => p,
-            ArenaAlloc::Oom => {
-                crate::marshal::raise(
-                    axle_common::lang::exception_name::ILLEGAL_STATE,
-                    "arena: out of memory allocating chunk",
-                );
-                ptr::null_mut()
-            }
-        }
-    }
-}
-
-fn big_alloc(size: usize) -> *mut u8 {
-    let Ok(layout) = Layout::from_size_align(size, ALIGN) else {
-        crate::marshal::raise(
-            axle_common::lang::exception_name::ILLEGAL_STATE,
-            "arena: invalid big-alloc layout",
-        );
-        return ptr::null_mut();
-    };
-    // SAFETY: layout is non-zero.
-    let ptr = unsafe { alloc(layout) };
-    if ptr.is_null() {
-        crate::marshal::raise(
-            axle_common::lang::exception_name::ILLEGAL_STATE,
-            "arena: out of memory (big alloc)",
-        );
-        return ptr::null_mut();
-    }
-    // SAFETY: top-level entry, no reentrancy.
-    unsafe {
-        with_state(|state| state.big_allocs.push((ptr, layout)));
-    }
-    ptr
-}
-
-/// Write the live chunk / big-allocation counts back to the codegen-emitted
-/// `@axle_arena_chunks_len` / `@axle_arena_bigs_len` thread-local globals so the
-/// inlined `mark` (which packs them) and `reset_to_mark` (which compares them)
-/// stay in lock-step with the Rust chunk table. Null pointers are skipped —
-/// Rust-side callers that don't drive the inlined fast path (tests, fuzz) pass
-/// null and read the counts off the state directly.
-///
-/// # Safety
-/// Each non-null pointer must be a valid, aligned, writable `i64`.
-unsafe fn write_back_counts(state: &ArenaState, out_chunks_len: *mut i64, out_bigs_len: *mut i64) {
-    if !out_chunks_len.is_null() {
-        // SAFETY: caller contract — valid aligned writable i64.
-        unsafe {
-            *out_chunks_len = state.chunks.len() as i64;
-        }
-    }
-    if !out_bigs_len.is_null() {
-        // SAFETY: caller contract — valid aligned writable i64.
-        unsafe {
-            *out_bigs_len = state.big_allocs.len() as i64;
-        }
-    }
-}
-
-// ── Public FFI ────────────────────────────────────────────────────────────────
-
-/// Slow-path arena allocation, called by the IR fast-path when the
-/// active chunk doesn't have room (or hasn't been initialised yet).
-///
-/// # Arguments
-/// * `size` — requested allocation size in bytes (`u64` to match the
-///   `i64` parameter declared on the LLVM side — ABI-explicit so
-///   the contract is identical on 32-bit and 64-bit targets)
-/// * `out_cursor` — pointer to the LLVM `@axle_arena_cursor` global;
-///   the slow path writes back the new cursor (bytes used after this
-///   allocation in the active chunk)
-/// * `out_base` — pointer to `@axle_arena_chunk_base`; the slow path
-///   writes the address of the chunk this allocation came from
-/// * `out_end` — pointer to `@axle_arena_chunk_end`; the slow path
-///   writes `chunk_base + CHUNK_SIZE`
-/// * `out_chunks_len` / `out_bigs_len` — pointers to
-///   `@axle_arena_chunks_len` / `@axle_arena_bigs_len`; the slow path
-///   writes the live `chunks.len()` / `big_allocs.len()` so the inlined
-///   `mark` / `reset_to_mark` read them without an FFI call
-///
-/// For `size > CHUNK_SIZE` the chunk pool is bypassed: a fresh
-/// `alloc` block is returned and the active chunk's cursor / base /
-/// end are left untouched (the next small alloc resumes bumping in
-/// the previous chunk). The big-alloc count global is still refreshed.
-///
-/// # Safety
-///
-/// `out_cursor` / `out_base` / `out_end` / `out_chunks_len` /
-/// `out_bigs_len` must be valid, aligned pointers to their respective
-/// types. Codegen passes the addresses of the thread-local globals so
-/// the alignment + validity preconditions are trivially met. The
-/// pointers must point at distinct storage — the slow path writes each
-/// unconditionally and aliasing would produce torn values.
-#[no_mangle]
-pub unsafe extern "C" fn axle_arena_alloc_slow(
-    size: u64,
-    out_cursor: *mut i64,
-    out_base: *mut *mut u8,
-    out_end: *mut i64,
-    out_chunks_len: *mut i64,
-    out_bigs_len: *mut i64,
-) -> *mut u8 {
-    if size == 0 {
-        return ptr::null_mut();
-    }
-    let size_us = size as usize;
-    if size_us > CHUNK_SIZE {
-        // Big alloc — bypasses the chunk pool. Leave cursor/base/end
-        // unchanged so the next ≤CHUNK_SIZE allocation continues in
-        // the active chunk; refresh the count globals so the inlined
-        // mark/reset see the new big allocation.
-        let served = big_alloc(size_us);
-        // SAFETY: top-level entry, no reentrancy; out-pointers per fn contract.
-        unsafe {
-            with_state(|state| write_back_counts(state, out_chunks_len, out_bigs_len));
-        }
-        return served;
-    }
-
-    // SAFETY: contract documented on fn signature — caller passes
-    // addresses of the codegen-emitted thread-local globals. The OOM
-    // raise is hoisted out of the closure (`ArenaAlloc::finish`) so the
-    // borrow is released first.
-    let outcome = unsafe {
-        with_state(|state| {
-            // Recycle from freelist or allocate fresh. A `None` from
-            // `ArenaChunk::new` is a leaf OOM — reported as `Oom` and
-            // raised after the borrow drops.
-            let mut chunk = match state.freelist.pop() {
-                Some(c) => c,
-                None => match ArenaChunk::new() {
-                    Some(c) => c,
-                    None => return ArenaAlloc::Oom,
-                },
-            };
-            // Reset the legacy per-chunk cursor since this chunk is
-            // now backing the inlined fast path; the two cursors must
-            // not be desynchronised.
-            chunk.reset_legacy_cursor();
-            let base = chunk.ptr;
-            state.chunks.push(chunk);
-
-            // Bump from cursor=0 in the fresh chunk.
-            let aligned = align_up(0, ALIGN);
-            let new_cursor = aligned + size_us;
-            // SAFETY: `aligned + size_us <= CHUNK_SIZE` because
-            // `size_us <= CHUNK_SIZE` was checked above. The pointer
-            // stays within the chunk's allocation.
-            let ptr_ret = base.add(aligned);
-
-            // SAFETY: caller passes addresses of distinct thread-local
-            // globals (see fn doc).
-            *out_cursor = new_cursor as i64;
-            *out_base = base;
-            *out_end = CHUNK_SIZE as i64;
-            // Refresh the count globals with the chunk just pushed.
-            // SAFETY: same caller contract; `state` is the live borrow.
-            write_back_counts(state, out_chunks_len, out_bigs_len);
-
-            ArenaAlloc::Served(ptr_ret)
-        })
-    };
-    outcome.finish()
-}
-
-/// Legacy single-call allocator — registered as `arena_allocate` in
-/// the runtime function table ([`axle_common::abi::RUNTIME_FUNCTIONS`])
-/// so the symbol is callable from any context that resolves runtime
-/// functions by name (stdlib FFI, test harnesses, future user-visible
-/// `arena_allocate(size)` builtin).
-///
-/// Bumps from a per-chunk cursor stored on [`ArenaChunk`]. Each
-/// returned pointer is unique, distinct from every other live
-/// allocation. The chunk pool is shared with the inlined-fast-path
-/// callers via `state.chunks` / `state.freelist`, so a chunk that
-/// was bumping under the legacy path can be recycled by the fast
-/// path after `axle_arena_reset` (and vice-versa).
-///
-/// Returns a 16-byte-aligned pointer. Returns null if `size == 0`.
-/// Objects larger than `CHUNK_SIZE` fall back to a direct `alloc`
-/// and are tracked for deallocation on the next `axle_arena_reset`.
-#[no_mangle]
-pub extern "C" fn axle_arena_allocate(size: usize) -> *mut u8 {
-    if size == 0 {
-        return ptr::null_mut();
-    }
-    if size > CHUNK_SIZE {
-        return big_alloc(size);
-    }
-
-    // SAFETY: top-level entry, no reentrancy. The OOM raise is hoisted
-    // out of the closure (`ArenaAlloc::finish`) so the borrow drops first.
-    let outcome = unsafe {
-        with_state(|state| {
-            // Try the active chunk's legacy cursor first.
-            if let Some(active) = state.chunks.last_mut() {
-                if let Some(p) = active.legacy_try_alloc(size) {
-                    return ArenaAlloc::Served(p);
-                }
-            }
-            // No active chunk or the active one is full: recycle from
-            // freelist (or allocate fresh), serve the request directly
-            // off the fresh chunk, then move it onto the active stack.
-            // Doing the allocation before the push avoids the previous
-            // `.last_mut().expect(…)` round-trip — that expect was
-            // unreachable but fragile to maintain.
-            let mut fresh = match state.freelist.pop() {
-                Some(c) => c,
-                None => match ArenaChunk::new() {
-                    Some(c) => c,
-                    None => return ArenaAlloc::Oom,
-                },
-            };
-            fresh.reset_legacy_cursor();
-            // A fresh CHUNK_SIZE-byte chunk always serves any
-            // ≤CHUNK_SIZE request (`size > CHUNK_SIZE` was routed to
-            // `big_alloc` above). A `None` here is an internal
-            // invariant violation, not user-reachable — a null served
-            // pointer, carrying no OOM raise.
-            let Some(p) = fresh.legacy_try_alloc(size) else {
-                return ArenaAlloc::Served(ptr::null_mut());
-            };
-            state.chunks.push(fresh);
-            ArenaAlloc::Served(p)
-        })
-    };
-    outcome.finish()
-}
+pub(crate) use state::teardown;
+pub use state::ArenaFinalizer;
 
 /// Reset the arena, returning **all** chunks to the freelist.
 ///
@@ -708,103 +228,6 @@ pub extern "C" fn axle_arena_mark(cursor: i64) -> u64 {
                 | (bigs_len << ARENA_MARK_BIGS_SHIFT)
                 | ((cursor as u64) & ARENA_MARK_CURSOR_MASK)
         })
-    }
-}
-
-/// Register `dtor` to run on `ptr` before the arena recycles the chunk it
-/// lives in.
-///
-/// # Why an arena has a finalizer list at all
-///
-/// A rewind is a bulk free: chunks go back to the freelist as raw bytes, and
-/// the runtime has no record of what lived in them. That is the arena's whole
-/// performance claim, and it is why a class whose teardown *does* something
-/// could not be arena-resident — the reset would skip it.
-///
-/// The claim survives because this list is not a record of what lived in the
-/// chunks. It is a record of the objects that asked, and only a class whose
-/// [`Finalization`](axle_hir::Finalization) is not `Trivial` asks. A program of
-/// plain data pushes nothing and the rewind stays O(chunks); a program with ten
-/// resource-owning objects pays for ten.
-///
-/// # Ordering
-///
-/// LIFO at the rewind, matching every other teardown order the language holds:
-/// `defer` flushes last-registered-first, and a class releases its fields in
-/// reverse declaration order. An object constructed after another may hold a
-/// reference to it, so the later one has to be torn down first.
-#[no_mangle]
-pub extern "C" fn axle_arena_push_finalizer(ptr: *mut u8, dtor: ArenaFinalizer) {
-    if ptr.is_null() {
-        return;
-    }
-    // SAFETY: top-level entry, no reentrancy — the push touches only the Vec.
-    unsafe { with_state(|state| state.finalizers.push((ptr, dtor))) }
-}
-
-/// How many finalizers this thread's arena currently holds.
-///
-/// The watermark an arena frame captures at its mark and hands back to
-/// [`axle_arena_reset_to_mark`], so the rewind runs exactly the finalizers
-/// registered inside that frame and none of its caller's. Read by codegen's
-/// inlined mark, which cannot reach the thread-local table itself.
-#[no_mangle]
-pub extern "C" fn axle_arena_finalizers_len() -> i64 {
-    // SAFETY: top-level entry, no reentrancy.
-    unsafe { with_state(|state| state.finalizers.len() as i64) }
-}
-
-/// Run every finalizer registered after `watermark`, most recent first.
-///
-/// # Why this is its own entry point and not part of the rewind
-///
-/// The rewind's `mark` is a saturated `u64` — 16 bits of chunk count, 16 of big
-/// count, 32 of cursor — with no room for a fourth field, and widening its
-/// signature would make every arena frame in the program pay for a list almost
-/// none of them use. Instead the emission is **gated**: codegen emits this call
-/// only in a scope that actually allocated a finalizing object, so a program of
-/// plain data does not pay a comparison, let alone a call.
-///
-/// # Ordering, and why before the rewind
-///
-/// Called **before** the rewind, because the objects live in the chunks the
-/// rewind is about to recycle: running them afterwards would hand each
-/// destructor storage already back on the freelist.
-///
-/// The list is drained into a local vector before any destructor runs, and the
-/// run happens **outside** the state borrow. A destructor is user code and may
-/// allocate — a `drop()` that formats a message bumps this very arena — so
-/// holding the single-mutator TLS borrow across the call is exactly the
-/// reentrancy the debug guard exists to catch. Draining first also makes the
-/// walk idempotent: an entry that has run is gone, so a second call with the
-/// same watermark (an unwind edge crossing a normal exit) runs nothing twice.
-///
-/// # Safety
-///
-/// `watermark` must come from an [`axle_arena_finalizers_len`] call on this
-/// thread, taken at the mark this rewind pairs with. A larger value runs
-/// nothing; a smaller one runs a caller's finalizers early, on objects it still
-/// holds.
-#[no_mangle]
-pub extern "C" fn axle_arena_run_finalizers_to(watermark: i64) {
-    run_finalizers_above(watermark.max(0) as usize);
-}
-
-/// See [`axle_arena_run_finalizers_to`].
-fn run_finalizers_above(watermark: usize) {
-    // SAFETY: top-level entry, no reentrancy — the split touches only the Vec.
-    let pending = unsafe {
-        with_state(|state| {
-            let at = watermark.min(state.finalizers.len());
-            state.finalizers.split_off(at)
-        })
-    };
-    for (ptr, dtor) in pending.into_iter().rev() {
-        // `dtor` is a safe `extern "C" fn` value resolved by codegen for the
-        // class of the object at `ptr`; calling it needs no `unsafe` of its
-        // own, and `ptr` was non-null when registered and lives in a chunk this
-        // rewind has not yet popped.
-        dtor(ptr);
     }
 }
 
@@ -986,6 +409,9 @@ pub extern "C" fn axle_arena_free_all() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Reached only from the assertions below, so imported here rather than at
+    // file scope, where it would read as a production dependency of the wiring.
+    use super::chunk::{align_up, ALIGN};
 
     /// The three thread-local globals codegen emits, as plain locals.
     /// Threading them through [`InlineBump::alloc`] mirrors what the
@@ -1669,6 +1095,45 @@ mod tests {
                 *FINAL_ORDER.lock().unwrap(),
                 vec![3u8, 2u8, 1u8],
                 "free_all runs what the frames left, still LIFO"
+            );
+        })
+        .join()
+        .unwrap();
+    }
+
+    /// Ending a thread settles the same debts an exception does.
+    ///
+    /// [`teardown`] is the normal end of a runtime thread and
+    /// [`axle_arena_free_all`] the exceptional one, and a thread owes the same
+    /// either way. Dropping `ArenaState` pays only part of it: chunks have a
+    /// destructor, `big_allocs` and `finalizers` are plain `(*mut u8, _)`
+    /// pairs, so on that path alone an over-chunk allocation is never freed
+    /// and a registered teardown never runs. Both are invisible from inside
+    /// the process — a leak reports nothing and a skipped destructor reports
+    /// nothing — which is why the guard is here rather than in a corpus run.
+    #[test]
+    fn test_thread_teardown_runs_finalizers_and_releases_big_allocations() {
+        thread::spawn(|| {
+            reset_recording();
+            let mut obj = Box::new(7u8);
+            axle_arena_push_finalizer(obj.as_mut() as *mut u8, record);
+
+            // Over one chunk, so it is served by `big_alloc` and parked in
+            // `big_allocs` rather than bump-allocated inside a chunk.
+            let big = axle_arena_allocate(CHUNK_SIZE + 1);
+            assert!(!big.is_null(), "the arena served the over-chunk request");
+
+            teardown();
+
+            assert_eq!(
+                *FINAL_ORDER.lock().unwrap(),
+                vec![7u8],
+                "the thread's normal end runs the teardowns its objects registered"
+            );
+            assert_eq!(
+                axle_arena_finalizers_len(),
+                0,
+                "and drains the list, so nothing can run a second time"
             );
         })
         .join()

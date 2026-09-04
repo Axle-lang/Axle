@@ -165,7 +165,7 @@ total.
 
 `mem/frame_pool.rs` is a separate thread-local pool for `spawn_args` and
 coroutine frames, keyed by exact slab size rather than by rounded class. The
-arena (`mem/arena.rs`) recycles whole 64 KiB chunks through its own free-list.
+arena (`mem/arena/`) recycles whole 64 KiB chunks through its own free-list.
 Neither rides `BlockCache`, and neither is reachable by
 [`--alloc-stats`](../../overview/introspection.md) — an allocation Rust code
 performs *inside* the staticlib makes no module-level call for the redirect to

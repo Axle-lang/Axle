@@ -17,7 +17,7 @@ symbol; nothing here decides placement.
                                                └─▶ string_cache.rs  (string buffers)
 ```
 
-## `mem/arena.rs` — thread-local bump allocator
+## `mem/arena/` — thread-local bump allocator
 
 64 KiB chunks with a chunk free-list and a ≥ 2 MiB big-alloc fallback.
 
