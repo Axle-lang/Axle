@@ -92,6 +92,8 @@ pub(super) fn profile(spec: ProfileSpec<'_>) -> Result<ProfileReport, BenchError
                 system_ms: run.system_ms,
                 max_rss_kb: run.max_rss_kb,
                 hot: Vec::new(),
+                binary_path: Some(bin_path.display().to_string()),
+                dump_path: None,
             });
         }
     };
@@ -133,6 +135,8 @@ pub(super) fn profile(spec: ProfileSpec<'_>) -> Result<ProfileReport, BenchError
         system_ms: None,
         max_rss_kb: None,
         hot: hot_list.functions,
+        binary_path: Some(bin_path.display().to_string()),
+        dump_path: None,
     })
 }
 

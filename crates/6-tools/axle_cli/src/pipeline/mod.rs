@@ -87,6 +87,12 @@ pub struct PipelineOptions {
     /// stand-ins, which report at exit. Default `false`, and `false` produces
     /// exactly the code it always did — the redirect *is* the instrumentation.
     pub alloc_stats: bool,
+    /// Emit the profiler's entry / exit hooks, and charge this build's
+    /// allocations to the call path that made them.
+    ///
+    /// Set by `axle profile`, which builds a throwaway binary; a build a user
+    /// asked for never carries them.
+    pub profile: bool,
     /// Features `--features` asks the **root** crate to enable.
     ///
     /// The root and no further: a feature is declared in the manifest it
@@ -187,6 +193,7 @@ pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen:
         .with_linkonce_ir_leaves(axle_runtime::RUNTIME_LINKONCE_IR)
         .with_target_cpu_attrs(opts.target_cpu.clone(), opts.target_features.clone())
         .with_alloc_stats(opts.alloc_stats)
+        .with_profile(opts.profile)
         .with_codegen_units(opts.codegen_units);
     if let Some(target) = opts.target.clone() {
         compiler = compiler.with_target(target);

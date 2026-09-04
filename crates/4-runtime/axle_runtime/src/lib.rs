@@ -24,6 +24,12 @@
 #[allow(unsafe_code)]
 #[path = "mem/alloc_stats.rs"]
 pub mod alloc_stats;
+
+/// The address tracker the counting shims sit on — double-free detection and
+/// the per-call-path memory charge. Private: its surface is the two calls
+/// `alloc_stats` makes.
+#[path = "mem/alloc_track.rs"]
+mod alloc_track;
 #[allow(unsafe_code)]
 #[path = "mem/arena.rs"]
 pub mod arena;
@@ -218,3 +224,5 @@ pub static RUNTIME_METADATA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/r
 // `NATIVE_IR_LEAVES` list — adding a leaf is a one-line edit there; this
 // array and its `include_bytes!`s follow without a second edit here.
 include!(concat!(env!("OUT_DIR"), "/native_ir_registry.rs"));
+
+pub mod profile;

@@ -8,5 +8,7 @@ pub mod errors;
 pub mod manifest;
 pub mod pipeline;
 pub mod port_audit;
+pub mod profile_dump;
+pub mod profile_map;
 pub mod project;
 pub mod stdlib_guard;

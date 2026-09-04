@@ -1,0 +1,246 @@
+//! The address tracker behind the counting shims.
+//!
+//! Entry: every pointer a counting shim hands out or takes back. Exit: a
+//! double free stopped at the call that made it, a per-call-path memory
+//! charge, and the count of blocks that came back through a shim that never
+//! handed them out.
+//!
+//! Split from the counters it serves because the two are different kinds of
+//! thing: the counters are per-address atomics on the allocator's own path,
+//! and this is a map behind a lock. That difference is the reason the whole
+//! mechanism is a diagnostic build and not a permanent one, and it reads
+//! better stated once, here, than mixed into the shims.
+
+use libc::c_void;
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{LazyLock, Mutex};
+
+/// What the tracker last saw at an address.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Slot {
+    /// Handed out and not yet returned, with what it cost and which call
+    /// path asked for it.
+    ///
+    /// The size is kept because `free` is handed a pointer alone: without it
+    /// nothing could say how much a release gave back, and "live bytes per
+    /// call path" — the number that separates a site that churns from a site
+    /// that retains — could not be computed at all. The node is `None` when
+    /// no instrumented function was on the stack, which is the runtime's own
+    /// start-up.
+    Live { node: Option<u32>, bytes: u64 },
+    /// Returned. Kept rather than erased, because an erased address and an
+    /// address never seen are the same absence — and they are opposite
+    /// answers: the first is a double free, the second is a block this
+    /// process allocated somewhere the redirect does not cover.
+    Freed,
+}
+
+/// Every address the counting shims have handed out or taken back.
+///
+/// A lock rather than atomics, and that is the reason this tracking is a
+/// diagnostic build and not a permanent one: the map is the only structure
+/// here that cannot be a per-address atomic.
+static TRACKED: LazyLock<Mutex<HashMap<usize, Slot>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Blocks returned through a shim that never handed them out.
+///
+/// Not an error. The redirect covers the linked module, so a block the
+/// process allocated before it — or through a path it does not cover, a
+/// pooled string among them — comes back through a counted `free` having
+/// never been counted out. Reported as a number instead of guessed at.
+pub(crate) static FOREIGN_FREES: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+    /// Whether this thread is already inside a shim.
+    ///
+    /// The load-bearing guard, and the one a first attempt at this leaves
+    /// out. The shims sit on the allocator's path, and [`TRACKED`] allocates
+    /// when it grows — through Rust's global allocator, which calls
+    /// `libc::malloc`, which the redirect covers because it redirects the
+    /// *linked module* and not merely user code. An `insert` that grows would
+    /// re-enter the shim and take the same lock: a deadlock, in a diagnostic
+    /// build, somewhere nobody would look for one.
+    ///
+    /// `const` initialiser so the thread-local itself allocates nothing on
+    /// first touch — the same hazard one level down.
+    static IN_SHIM: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Run `f` unless this thread is already inside a shim.
+///
+/// The re-entrant call is *dropped*, not queued: it is the tracker's own
+/// bookkeeping allocation, which is not part of the program's memory
+/// behaviour and must not be counted as if it were.
+fn outside_shim(f: impl FnOnce()) {
+    IN_SHIM.with(|flag| {
+        if flag.get() {
+            return;
+        }
+        flag.set(true);
+        f();
+        flag.set(false);
+    });
+}
+
+/// Record that `ptr` was handed out.
+///
+/// Overwrites a tombstone: an allocator reuses addresses, so the same address
+/// coming back out is a new block and its predecessor's tombstone must go —
+/// or the first legitimate `free` of the recycled block reads as a double one.
+pub(crate) fn track_alloc(ptr: *mut c_void, bytes: u64) {
+    if ptr.is_null() {
+        return;
+    }
+    outside_shim(|| {
+        // Charged to the call path *before* the map is touched: the charge is
+        // what a profiling build is for, and a map that failed to lock must
+        // not silently drop it too.
+        let node = crate::profile::note_alloc(bytes);
+        if let Ok(mut map) = TRACKED.lock() {
+            map.insert(ptr as usize, Slot::Live { node, bytes });
+        }
+    });
+}
+
+/// Record that `ptr` was returned, and abort if it was returned already.
+///
+/// The abort is the point. A double free is undefined behaviour from the
+/// moment it happens, and what it does afterwards is the allocator's choice —
+/// glibc often notices and aborts with a message about its own internals,
+/// and often does not. Stopping here says which address, on the call that did
+/// it, before the heap is in a state nobody can read.
+pub(crate) fn track_free(ptr: *mut c_void) {
+    if ptr.is_null() {
+        return;
+    }
+    outside_shim(|| {
+        let Ok(mut map) = TRACKED.lock() else {
+            return;
+        };
+        let previous = map.insert(ptr as usize, Slot::Freed);
+        // Returned to the node that asked for it, not to the one doing the
+        // freeing: a buffer is usually released somewhere other than where it
+        // was made, and charging the release to the releasing path would let
+        // the two cancel in the wrong places.
+        if let Some(Slot::Live {
+            node: Some(node),
+            bytes,
+        }) = previous
+        {
+            crate::profile::note_free(node, bytes);
+        }
+        match verdict(previous) {
+            Release::Balanced => {}
+            Release::Double => {
+                eprintln!(
+                    "axle-alloc-stats: DOUBLE FREE of {ptr:p} — this block was already \
+                     returned to the allocator. Aborting at the second release."
+                );
+                std::process::abort();
+            }
+            Release::Foreign => {
+                FOREIGN_FREES.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    });
+}
+
+/// What a release of an address the tracker last saw as `previous` is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Release {
+    /// The block was handed out and is coming back. The ordinary case.
+    Balanced,
+    /// It came back already.
+    Double,
+    /// It was never handed out through a counted shim.
+    Foreign,
+}
+
+/// Classify a release from what the tracker last recorded at its address.
+///
+/// Split out from the shim it serves so the three answers can be exercised:
+/// the shim cannot be called from a test — its double-free arm aborts the
+/// process, which is the whole point of it — and a refusal never shown to
+/// fire is not a refusal.
+fn verdict(previous: Option<Slot>) -> Release {
+    match previous {
+        Some(Slot::Live { .. }) => Release::Balanced,
+        Some(Slot::Freed) => Release::Double,
+        None => Release::Foreign,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{outside_shim, verdict, Release, Slot};
+    use std::collections::HashMap;
+
+    /// A live block, with the fields the classification does not read.
+    ///
+    /// The size and the call path are what a *charge* needs; a release's
+    /// classification is decided by the variant alone, and spelling both out
+    /// at nine call sites would suggest otherwise.
+    fn live() -> Slot {
+        Slot::Live {
+            node: None,
+            bytes: 0,
+        }
+    }
+
+    /// The three answers, which is the whole of the classification. A release
+    /// of a live block is ordinary; of a tombstoned one is the abort; of an
+    /// address never handed out is coverage, not a defect — the redirect
+    /// covers the linked module, so a block allocated outside it comes back
+    /// through a counted `free` having never been counted out.
+    #[test]
+    fn test_verdict_tells_the_three_releases_apart() {
+        assert_eq!(verdict(Some(live())), Release::Balanced);
+        assert_eq!(verdict(Some(Slot::Freed)), Release::Double);
+        assert_eq!(verdict(None), Release::Foreign);
+    }
+
+    /// An allocator reuses addresses, so a tombstone must be lifted when the
+    /// same address comes back out — or the first legitimate release of the
+    /// recycled block reads as a double one. The map is the mechanism: an
+    /// `insert` of `Live` overwrites whatever was there.
+    #[test]
+    fn test_a_reallocated_address_is_live_again_not_a_double_free() {
+        let mut map: HashMap<usize, Slot> = HashMap::new();
+        let addr = 0x1000usize;
+
+        assert_eq!(verdict(map.insert(addr, live())), Release::Foreign);
+        assert_eq!(verdict(map.insert(addr, Slot::Freed)), Release::Balanced);
+        assert_eq!(verdict(map.insert(addr, Slot::Freed)), Release::Double);
+
+        // The allocator hands the same address back out.
+        map.insert(addr, live());
+        assert_eq!(
+            verdict(map.insert(addr, Slot::Freed)),
+            Release::Balanced,
+            "a recycled block's first release is not its predecessor's second"
+        );
+    }
+
+    /// The guard the tracker cannot work without: a shim that re-enters —
+    /// which is what the map's own growth allocation does — must be dropped,
+    /// not queued. Queued, it would take a lock this thread already holds.
+    #[test]
+    fn test_outside_shim_drops_a_re_entrant_call() {
+        let mut outer = 0;
+        let mut inner = 0;
+        outside_shim(|| {
+            outer += 1;
+            outside_shim(|| inner += 1);
+        });
+        assert_eq!(outer, 1);
+        assert_eq!(inner, 0, "the re-entrant call must not run");
+
+        // And the flag is cleared on the way out, or every later call is lost.
+        let mut after = 0;
+        outside_shim(|| after += 1);
+        assert_eq!(after, 1);
+    }
+}

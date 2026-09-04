@@ -156,6 +156,13 @@ pub struct CodegenOptions {
     /// one module with private state — the shape every emit path but a split
     /// binary build uses, and the shape that predates codegen units.
     pub unit: crate::units::UnitPlan,
+    /// Emit the profiler's entry / exit hooks into every function this module
+    /// lowers.
+    ///
+    /// Default `false`, and `false` leaves the IR byte-identical to a build
+    /// that has never heard of profiling: the hooks are the whole mechanism,
+    /// so there is nothing to pay for when they are not emitted.
+    pub profile: bool,
 }
 
 /// Compile an HIR program into a fresh LLVM module (empty stdlib metadata).

@@ -92,6 +92,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.emit_owned_ffi_string_frees()?;
         self.emit_arena_rewind_if_used()?;
 
+        // The profiler's exit hook, after the cleanups and the arena rewind:
+        // those are this function's cost too, and a hook that ran before them
+        // would credit them to the caller. Emits nothing unless this is a
+        // profiling build.
+        super::functions::prof_hooks::emit_exit(self)?;
+
         // Close every alloca lifetime registered during body emission.
         // `mem::take` empties the vec so the
         // [`super::ctx::ScopeStacks::assert_clean`] post-condition holds

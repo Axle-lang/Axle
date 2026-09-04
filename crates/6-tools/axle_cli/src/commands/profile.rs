@@ -33,6 +33,8 @@ pub(crate) struct ProfileRequest {
     pub top: usize,
     pub features: Vec<String>,
     pub args: Vec<String>,
+    /// Ask the OS to sample instead of instrumenting the build.
+    pub sample: bool,
 }
 
 pub(crate) fn profile_command(req: ProfileRequest) -> Result<(), String> {
@@ -67,6 +69,7 @@ pub(crate) fn profile_command(req: ProfileRequest) -> Result<(), String> {
         "press Ctrl-C to stop early and keep the samples".dimmed()
     );
 
+    let dump = std::env::temp_dir().join(format!("axle-profile-{}.txt", std::process::id()));
     let spec = axle_bench::ProfileSpec {
         input: req.input.as_path(),
         axle_bin: axle_bin.as_path(),
@@ -76,9 +79,15 @@ pub(crate) fn profile_command(req: ProfileRequest) -> Result<(), String> {
         timeout: std::time::Duration::from_secs(req.timeout),
         program_args: &req.args,
         top: req.top,
+        instrument: !req.sample,
+        dump_path: dump.as_path(),
     };
     let report = axle_bench::profile_program(spec).map_err(|e| format!("{}", e))?;
     print_report(&report);
+    if !req.sample {
+        print_call_tree(&report, &svg_path, req.top);
+    }
+    let _ = std::fs::remove_file(&dump);
     Ok(())
 }
 
@@ -145,6 +154,10 @@ fn print_report(report: &axle_bench::ProfileReport) {
     println!("    {:<14}{}", "peak rss", fmt_kb(report.max_rss_kb));
 
     match &report.sampler {
+        // An instrumented run has no sampler section: the call tree below is
+        // the whole answer, and a line about samples would describe a
+        // mechanism that did not run.
+        _ if report.dump_path.is_some() => {}
         axle_bench::Sampler::Unavailable(why) => {
             println!();
             println!("  {} {}", "no samples:".yellow().bold(), why);
@@ -249,6 +262,167 @@ fn pretty_symbol(sym: &str) -> String {
         }
     }
     sym.to_string()
+}
+
+/// The call tree an instrumented run left: two flamegraphs and two lists.
+///
+/// Both readings come off the same tree, which is why they can be compared: a
+/// frame that is wide in time and narrow in memory, or the reverse, is the
+/// question worth asking, and it can only be asked when the two agree about
+/// what a frame is.
+fn print_call_tree(report: &axle_bench::ProfileReport, svg: &Path, top: usize) {
+    use axle_cli::profile_dump::{self, Measure};
+
+    let Some(dump) = report.dump_path.as_ref() else {
+        return;
+    };
+    let Some(profile) = profile_dump::read(Path::new(dump)) else {
+        println!(
+            "  {} the program did not reach an instrumented function — nothing was recorded",
+            "no call tree:".yellow().bold()
+        );
+        println!();
+        return;
+    };
+    // The table the build wrote beside the binary. Without it every frame is
+    // an id, which is still a shape but not an answer.
+    let table = report
+        .binary_path
+        .as_ref()
+        .and_then(|bin| profile_dump_table(Path::new(bin)))
+        .unwrap_or_default();
+
+    if profile.paths.is_empty() {
+        println!(
+            "  {} the run recorded no call path — the program stopped before any \
+             instrumented function returned",
+            "no call tree:".yellow().bold()
+        );
+        println!();
+        return;
+    }
+
+    let cpu = profile_dump::top(&profile, &table, Measure::SelfTime, top);
+    if !cpu.is_empty() {
+        println!("{}", "  where the time went".bold());
+        println!(
+            "    {:>10} {:>7} {:>12}  {}",
+            "self".dimmed(),
+            "share".dimmed(),
+            "calls".dimmed(),
+            "function".dimmed()
+        );
+        let total = profile.total_ns().max(1);
+        for row in &cpu {
+            println!(
+                "    {:>10} {:>6.1}% {:>12}  {}  {}",
+                fmt_ns(row.value),
+                row.value as f64 * 100.0 / total as f64,
+                row.calls,
+                row.name,
+                row.site.dimmed()
+            );
+        }
+        println!();
+    }
+
+    // Ordered by the high-water mark, not by what survived to the end: a
+    // site that allocates and frees in a loop ends at zero live and is still
+    // what sets the program's footprint. `still held` is printed beside it,
+    // because a site whose peak *is* what it still holds is a leak and the
+    // two numbers together say so.
+    let ram = profile_dump::top(&profile, &table, Measure::PeakLive, top);
+    if !ram.is_empty() {
+        println!(
+            "{}",
+            format!(
+                "  where the memory went ({} still held at exit, {} ever asked for)",
+                fmt_bytes(profile.total_live()),
+                fmt_bytes(profile.total_alloc())
+            )
+            .bold()
+        );
+        println!(
+            "    {:>10} {:>11} {:>10}  {}",
+            "peak".dimmed(),
+            "still held".dimmed(),
+            "allocs".dimmed(),
+            "function".dimmed()
+        );
+        for row in &ram {
+            println!(
+                "    {:>10} {:>11} {:>10}  {}  {}",
+                fmt_bytes(row.value),
+                fmt_bytes(row.secondary),
+                row.calls,
+                row.name,
+                row.site.dimmed()
+            );
+        }
+        println!();
+    }
+
+    render_graph(&profile, &table, Measure::SelfTime, svg, "cpu");
+    render_graph(&profile, &table, Measure::PeakLive, svg, "ram");
+    println!();
+}
+
+/// Read the function table written beside `binary`.
+fn profile_dump_table(binary: &Path) -> Option<Vec<Option<axle_cli::profile_map::MappedFn>>> {
+    axle_cli::profile_map::read(&binary.with_extension(axle_cli::profile_map::MAP_EXTENSION))
+}
+
+/// Fold one reading of the tree and write it as `<stem>.<kind>.svg`.
+fn render_graph(
+    profile: &axle_cli::profile_dump::Profile,
+    table: &[Option<axle_cli::profile_map::MappedFn>],
+    measure: axle_cli::profile_dump::Measure,
+    svg: &Path,
+    kind: &str,
+) {
+    let folded = axle_cli::profile_dump::fold(profile, table, measure);
+    if folded.is_empty() {
+        return;
+    }
+    let stem = svg.file_stem().map(|s| s.to_string_lossy().into_owned());
+    let out = svg.with_file_name(format!(
+        "{}.{kind}.svg",
+        stem.unwrap_or_else(|| "profile".into())
+    ));
+    match axle_bench::profile::flamegraph::render_svg(&folded, &out) {
+        Ok(()) => println!(
+            "{}",
+            format!("  ✓ {kind} flamegraph → {}", out.display()).green()
+        ),
+        Err(e) => println!("  {} {kind} flamegraph: {e}", "skipped".yellow()),
+    }
+}
+
+/// Nanoseconds in the unit a reader can hold.
+fn fmt_ns(ns: u64) -> String {
+    if ns >= 1_000_000_000 {
+        format!("{:.2} s", ns as f64 / 1e9)
+    } else if ns >= 1_000_000 {
+        format!("{:.0} ms", ns as f64 / 1e6)
+    } else if ns >= 1_000 {
+        format!("{:.0} µs", ns as f64 / 1e3)
+    } else {
+        format!("{ns} ns")
+    }
+}
+
+/// Bytes in the unit a reader can hold.
+fn fmt_bytes(bytes: u64) -> String {
+    const MIB: u64 = 1024 * 1024;
+    if bytes >= 1024 * MIB {
+        format!("{:.2} GiB", bytes as f64 / (1024.0 * MIB as f64))
+    } else if bytes >= MIB {
+        format!("{:.1} MiB", bytes as f64 / MIB as f64)
+    } else if bytes >= 1024 {
+        format!("{:.1} KiB", bytes as f64 / 1024.0)
+    } else {
+        format!("{bytes} B")
+    }
 }
 
 #[cfg(test)]

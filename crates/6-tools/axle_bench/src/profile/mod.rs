@@ -28,8 +28,11 @@ use std::time::Duration;
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
 use crate::error::msg;
 
+/// Rendering folded stacks to an SVG. Public because the driver folds the
+/// instrumented call tree itself — it owns the function names — and needs
+/// somewhere to send the result.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-mod flamegraph;
+pub mod flamegraph;
 pub mod hot;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -73,6 +76,17 @@ pub struct ProfileSpec<'a> {
     pub program_args: &'a [String],
     /// How many functions the hot list carries.
     pub top: usize,
+    /// Build with the compiler's entry / exit hooks and read the call tree
+    /// they produce, instead of asking the OS to sample.
+    ///
+    /// The portable answer: it needs no kernel permission and no symbol
+    /// table, it names inlined frames because the names are taken before the
+    /// optimiser runs, and it works the same on both platforms. What it costs
+    /// is two clock reads and a lock per call, which is why it is a choice
+    /// and not the only mode.
+    pub instrument: bool,
+    /// Where the instrumented run writes its call tree.
+    pub dump_path: &'a Path,
 }
 
 /// Whether a sampler ran, and if not, why.
@@ -105,6 +119,11 @@ pub struct ProfileReport {
     pub system_ms: Option<f64>,
     pub max_rss_kb: Option<u64>,
     pub hot: Vec<HotFunction>,
+    /// The throwaway binary that was profiled, so the caller can find the
+    /// function table written beside it.
+    pub binary_path: Option<String>,
+    /// The call tree an instrumented run left, when there was one.
+    pub dump_path: Option<String>,
 }
 
 #[cfg(target_os = "linux")]

@@ -128,6 +128,16 @@ pub(crate) enum Commands {
         #[arg(long = "alloc-stats")]
         alloc_stats: bool,
 
+        /// Emit the profiler's entry / exit hooks into every function.
+        ///
+        /// Hidden, and set by `axle profile` on the throwaway binary it
+        /// builds. It is a flag rather than an environment variable so the
+        /// build cache folds it like every other thing that changes the
+        /// emitted code, and so a test can ask for it without touching the
+        /// process environment.
+        #[arg(long = "profile-hooks", hide = true)]
+        profile_hooks: bool,
+
         /// How many object files to build the program from, concurrently.
         ///
         /// The default follows the program's size and the machine's core
@@ -360,6 +370,16 @@ pub(crate) enum Commands {
         /// repeated.
         #[arg(long, value_name = "NAMES", value_delimiter = ',')]
         features: Vec<String>,
+
+        /// Ask the OS to sample instead of instrumenting the build.
+        ///
+        /// The default builds with the compiler's entry / exit hooks, which
+        /// name every frame — including the ones the optimiser inlined — and
+        /// need no kernel permission. `--sample` asks `perf` (Linux) or an
+        /// ETW session (Windows) instead: no instrumentation overhead, and
+        /// only the frames that still have a symbol.
+        #[arg(long)]
+        sample: bool,
 
         /// Arguments forwarded verbatim to the program, after `--`
         /// (e.g. `axle profile -- --snap`). The same forwarding `run` does.

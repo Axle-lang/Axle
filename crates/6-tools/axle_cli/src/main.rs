@@ -141,6 +141,7 @@ fn main() {
             target_features,
             pie,
             alloc_stats,
+            profile_hooks,
             codegen_units,
             incremental,
             features,
@@ -181,6 +182,7 @@ fn main() {
                     target_features,
                     pie,
                     alloc_stats,
+                    profile: profile_hooks,
                     features: features.clone(),
                     codegen_units,
                 };
@@ -215,6 +217,7 @@ fn main() {
                     target_features,
                     pie,
                     alloc_stats,
+                    profile: profile_hooks,
                     features: features.clone(),
                     codegen_units,
                 };
@@ -254,6 +257,10 @@ fn main() {
                     // program's stderr, which `run` interleaves with its own
                     // output. Build it, then run the binary.
                     alloc_stats: false,
+                    // `run` and `check` never carry the profiler's hooks:
+                    // `axle profile` is the one command that asks for them,
+                    // and it asks through `build`.
+                    profile: false,
                     features: features.clone(),
                     // `run` has no `--codegen-units` either: it builds to run,
                     // so the default — sized from the program — is the answer.
@@ -308,6 +315,10 @@ fn main() {
                     // program's stderr, which `run` interleaves with its own
                     // output. Build it, then run the binary.
                     alloc_stats: false,
+                    // `run` and `check` never carry the profiler's hooks:
+                    // `axle profile` is the one command that asks for them,
+                    // and it asks through `build`.
+                    profile: false,
                     features: features.clone(),
                     // `run` has no `--codegen-units` either: it builds to run,
                     // so the default — sized from the program — is the answer.
@@ -402,6 +413,7 @@ fn main() {
             timeout,
             top,
             features,
+            sample,
             args,
         }) => {
             // The same three cases `build` and `run` read: a file, a
@@ -418,6 +430,7 @@ fn main() {
                 top,
                 features,
                 args,
+                sample,
             };
             if let Err(e) = profile_command(spec) {
                 if !e.is_empty() {

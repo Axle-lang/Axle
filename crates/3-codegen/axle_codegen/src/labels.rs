@@ -152,6 +152,12 @@ pub const LL_CTOR_CALL: &str = "ctor";
 
 // ── Function / entry ─────────────────────────────────────────────────────────
 pub const LL_ENTRY_BB: &str = "entry";
+
+/// The profiler's entry-block slot holding the shadow-stack depth a function
+/// must unwind to, and the two calls that write and read it.
+pub const LL_PROF_DEPTH_SLOT: &str = "prof.depth";
+pub const LL_PROF_ENTER: &str = "prof.enter";
+pub const LL_PROF_EXIT: &str = "prof.exit";
 pub const LL_CALL: &str = "call";
 pub const LL_MCALL: &str = "mcall";
 

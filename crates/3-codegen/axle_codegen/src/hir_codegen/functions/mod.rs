@@ -25,6 +25,7 @@ mod bind_params;
 mod declare;
 mod emit_body;
 mod main_prologue;
+pub(in crate::hir_codegen) mod prof_hooks;
 mod return_policy;
 
 // Re-exports expose the submodule items on the `super::functions::*`

@@ -14,6 +14,22 @@ under **Breaking**.
 
 ### Added
 
+- **`axle profile` reports where the time *and* the memory went, by call
+  path.** The build carries two compiler-emitted hooks, so every frame is
+  named — including the ones the optimiser inlined, because the names are
+  taken before it runs — and nothing is asked of the kernel: no
+  `perf_event_paranoid`, no elevated ETW session, no symbol table, no DWARF.
+  It writes two flamegraphs, `<name>.cpu.svg` and `<name>.ram.svg`, from the
+  same tree, and prints the heaviest functions of each with their file and
+  line. Memory is reported as the high-water mark per site beside what is
+  still held at exit: a site that allocates and frees in a loop is what sets
+  the footprint, and a site whose peak *is* what it still holds is a leak.
+
+  A profiling build is slower than the program it measures — two clock reads
+  and a lock per call — and the *shape* it reports is the real one. `--sample`
+  asks the OS instead, for an unperturbed profile of whatever frames still
+  have a symbol.
+
 - **A stdlib `pub const` can be imported.** `use std::ffi::runtime::PATH_TOO_LONG;`
   resolved to nothing: a module-level constant was readable only inside the
   module that declared it, so anyone else needing the value copied the literal

@@ -64,6 +64,24 @@ impl<'a> SourceIndex<'a> {
         self.files.push((id, path, source));
     }
 
+    /// The file `span` belongs to and the 1-based line its start sits on.
+    ///
+    /// The line is counted here rather than taken from a table, because the
+    /// only consumer is the profile map — written once per build, over a few
+    /// hundred functions — and a line index kept for it would be a structure
+    /// to maintain for one reader.
+    pub fn locate(&self, span: Span) -> (&'a str, Option<u32>) {
+        let (path, text) = self.resolve(span);
+        let start = span.start() as usize;
+        if start > text.len() {
+            return (path, None);
+        }
+        let line = text
+            .get(..start)
+            .map(|before| before.bytes().filter(|b| *b == b'\n').count() as u32 + 1);
+        (path, line)
+    }
+
     /// The text `span`'s offsets index into, and the path to name it by.
     fn resolve(&self, span: Span) -> (&'a str, &'a str) {
         let id = span.source();
