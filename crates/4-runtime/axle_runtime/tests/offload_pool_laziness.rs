@@ -4,6 +4,15 @@
 //! about the state before *anything* offloads, which a unit test sharing a
 //! process with the pool's own tests cannot observe.
 
+/// The reactor's archive, for this test binary.
+///
+/// It links `axle_runtime`'s rlib, whose object carries `axle_reactor_*` as
+/// undefined symbols — the event queue is reached across the C boundary. A
+/// test binary has no compiler to put `libaxle_reactor.a` on its link line,
+/// so it names the crate here: as `_`, because nothing is imported from it,
+/// and without this line rustc drops an rlib no Rust item references.
+extern crate axle_reactor as _;
+
 use axle_runtime::coro::{has_pending, pool_is_started};
 use axle_runtime::thread::threads_spawned;
 

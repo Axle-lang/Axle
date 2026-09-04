@@ -25,6 +25,12 @@ axle_common.workspace = true
 # native FFI shim. The runtime owns the ABI (StringStruct, throw
 # bridge, etc.) — stdlib is just a consumer.
 axle_runtime.workspace = true
+# The reactor's archive, linked and never named as a Rust item.
+# `axle_runtime::io_poller` reaches the event queue across the C boundary, so
+# the runtime's object carries `axle_reactor_*` as undefined symbols. An Axle
+# program gets them from `libaxle_reactor.a` on the compiler's link line; every
+# Rust executable in this workspace links this rlib, so it gets them here.
+axle_reactor.workspace = true
 
 paste.workspace = true
 regex.workspace = true
@@ -48,6 +54,14 @@ axle_sema.workspace = true
 axle_hir.workspace = true
 axle_codegen.workspace = true
 axle_ast.workspace = true
+# The reactor's archive, linked and never named as a Rust item.
+# `axle_runtime::io_poller` reaches the event queue across the C boundary,
+# so the runtime's object carries `axle_reactor_*` as undefined symbols and
+# every Rust executable that links that rlib has to resolve them — the
+# build script here is one. An Axle program gets them from
+# `libaxle_reactor.a` on the compiler's link line; a Rust binary gets them
+# here.
+axle_reactor.workspace = true
 axle_runtime.workspace = true
 bincode.workspace = true
 syn.workspace = true

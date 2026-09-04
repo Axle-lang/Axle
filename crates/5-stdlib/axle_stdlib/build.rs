@@ -21,6 +21,16 @@
 //! * [`build_modules::native_scan`] — Rust-side `#[axle_native]`
 //!   extraction + cross-checking against `.axle` declarations.
 
+/// The reactor's archive, linked and never named as a Rust item.
+///
+/// This script links `axle_runtime`'s rlib, whose object carries
+/// `axle_reactor_*` as undefined symbols — the event queue is reached across
+/// the C boundary. A Rust executable has no compiler to put
+/// `libaxle_reactor.a` on its link line, so it names the crate here: as `_`,
+/// because nothing is imported from it, and without this line rustc drops an
+/// rlib no Rust item references.
+extern crate axle_reactor as _;
+
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};

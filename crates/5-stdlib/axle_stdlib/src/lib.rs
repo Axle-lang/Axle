@@ -1,5 +1,5 @@
 //! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
-//! Depends on: axle_stdlib_macros (L3), axle_common (L1), axle_runtime (L3).
+//! Depends on: axle_stdlib_macros (L3), axle_common (L1), axle_runtime (L3), axle_reactor (L3).
 //!
 //! Axle Standard Library — Rust Runtime
 //!
@@ -18,6 +18,23 @@
 // `.rs` sibling (`axle_stdlib::concurrent::concurrent`, `…::net::net`,
 // …), which trips `module_inception`.
 #![allow(clippy::module_inception)]
+
+/// The reactor's archive, named here so every Rust executable in the workspace
+/// resolves it.
+///
+/// `axle_runtime::io_poller` reaches the event queue across the C boundary, by
+/// symbol — which is what keeps `polling`, and through it `std`, out of the
+/// runtime's dependency graph. The cost is that the runtime's object carries
+/// `axle_reactor_*` as undefined symbols, and rustc drops an rlib no Rust item
+/// references, so a Rust binary linking that rlib would get them from nowhere.
+/// An Axle program has the compiler to put `libaxle_reactor.a` on its link
+/// line; a Rust one has this.
+///
+/// Here rather than at each of the twenty-odd binaries and test crates that
+/// need it: every Rust executable in this workspace links this rlib, and an
+/// incantation repeated per link point is one the next test file forgets. As
+/// `_`, because nothing is imported from it.
+extern crate axle_reactor as _;
 
 // Mounting `native/` under an `extern "C"` module lets both the canonical
 // `axle_stdlib::native::io::…` path and the shorter `axle_stdlib::io::…`
