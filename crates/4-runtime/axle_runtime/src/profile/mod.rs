@@ -23,18 +23,35 @@
 //! lock per call. A profiling build is slower than the program it measures,
 //! and the *shape* it reports is the real one.
 //!
-//! # Present only when asked for
+//! # Present only when asked for — at run time, which is not the same as at
+//! link time
 //!
-//! Nothing here runs in an ordinary build. The hooks are emitted by codegen
-//! only under the profiling flag, so a release binary contains no call to
-//! them and this module's statics are never touched.
+//! Nothing here *runs* in an ordinary build: codegen emits the hooks only
+//! under the profiling flag, so an ordinary binary contains no call to them
+//! and these statics are never touched.
+//!
+//! That says nothing about what the binary *carries*, and the difference is
+//! the reason this module reaches for the runtime's own seams throughout —
+//! `os_thread` and `os_time` rather than `std::thread` and `Instant`,
+//! `os_env` and libc rather than `std::env` and `std::fs`,
+//! [`crate::hash::FxBuildHasher`] rather than `RandomState`. A staticlib
+//! fuses its codegen units into one object, so a symbol named here is a
+//! symbol named in the object every compiled program links, and the linker
+//! follows it whether or not the code that names it can ever run. Naming
+//! `std::thread::Builder::spawn` in an unreachable function is enough to keep
+//! `std`'s spawn hooks, its thread-name table and its backtrace printer in a
+//! program whose `main` is `return 0`.
 
 mod dump;
 
+use core::cell::Cell;
+use core::ptr;
+use core::sync::atomic::{AtomicBool, Ordering};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
+
+use crate::hash::FxBuildHasher;
+use crate::os_time::Monotonic;
+use crate::sync::Mutex;
 
 /// One node of the calling-context tree: a function reached by one path.
 ///
@@ -63,7 +80,7 @@ pub(crate) const ROOT: u32 = u32::MAX;
 /// One frame of the shadow stack.
 struct Frame {
     node: u32,
-    entered: Instant,
+    entered: Monotonic,
     /// Time spent inside this frame's callees, subtracted on exit so the
     /// node keeps *self* time.
     child_ns: u64,
@@ -74,15 +91,30 @@ pub(crate) struct ThreadTree {
     pub(crate) nodes: Vec<Node>,
     /// `(parent, fn_id) → node`, so a repeated call path finds its node
     /// instead of growing a new one per call.
-    index: HashMap<(u32, u32), u32>,
+    ///
+    /// Keyed on the pair packed into one `i64`, and hashed by the crate's own
+    /// [`FxBuildHasher`] rather than by `std`'s default. Both choices are the
+    /// same choice: `RandomState` seeds itself from the OS, which names
+    /// `std::sys::random` and a `Once` from a function the compiler emits into
+    /// *every* instrumented build — and this map's keys are indices the
+    /// compiler minted, never input, so the seeding those symbols pay for
+    /// protects against nothing here. Packing then costs the hasher one round
+    /// instead of the eight a `(u32, u32)` takes through the byte fallback.
+    index: HashMap<i64, u32, FxBuildHasher>,
     stack: Vec<Frame>,
+}
+
+/// The map key for one call path: a parent node and the function reached from
+/// it, packed so the hasher sees a single `i64`.
+fn path_key(parent: u32, fn_id: u32) -> i64 {
+    ((u64::from(parent) << 32) | u64::from(fn_id)) as i64
 }
 
 impl ThreadTree {
     fn new() -> Self {
         Self {
             nodes: Vec::new(),
-            index: HashMap::new(),
+            index: HashMap::default(),
             stack: Vec::new(),
         }
     }
@@ -90,7 +122,7 @@ impl ThreadTree {
     /// The node for `fn_id` under the current top of stack, created once.
     fn child(&mut self, fn_id: u32) -> u32 {
         let parent = self.stack.last().map_or(ROOT, |f| f.node);
-        if let Some(existing) = self.index.get(&(parent, fn_id)) {
+        if let Some(existing) = self.index.get(&path_key(parent, fn_id)) {
             return *existing;
         }
         let id = self.nodes.len() as u32;
@@ -103,7 +135,7 @@ impl ThreadTree {
             live_bytes: 0,
             peak_live: 0,
         });
-        self.index.insert((parent, fn_id), id);
+        self.index.insert(path_key(parent, fn_id), id);
         id
     }
 
@@ -112,7 +144,9 @@ impl ThreadTree {
         let Some(frame) = self.stack.pop() else {
             return;
         };
-        let elapsed = frame.entered.elapsed().as_nanos() as u64;
+        let elapsed = Monotonic::now()
+            .saturating_duration_since(frame.entered)
+            .as_nanos() as u64;
         let self_ns = elapsed.saturating_sub(frame.child_ns);
         if let Some(node) = self.nodes.get_mut(frame.node as usize) {
             node.self_ns = node.self_ns.saturating_add(self_ns);
@@ -131,22 +165,59 @@ impl ThreadTree {
 /// uncontended — the registry is walked once, at the end. Without it a worker
 /// thread that is still alive when the program exits would contribute
 /// nothing, and in a program with a thread pool that is most of the work.
-type Registry = Mutex<Vec<Arc<Mutex<ThreadTree>>>>;
-
-fn registry() -> &'static Registry {
-    static REGISTRY: OnceLock<Registry> = OnceLock::new();
-    REGISTRY.get_or_init(|| Mutex::new(Vec::new()))
-}
+///
+/// The registry is the sole owner of every tree and never gives one back: a
+/// thread that ends leaves its measurements behind for the dump to read. So
+/// the entries are borrowed `&'static`, minted by leaking a `Box` — which says
+/// that lifetime out loud, where an `Arc` would imply a sharing that does not
+/// exist and a release that never happens.
+///
+/// [`crate::sync::Mutex`] rather than `std`'s, and a plain `static` rather
+/// than a `OnceLock`: its constructor is `const`, so the table needs no
+/// first-use gate — and a gate is what drags `std`'s `Once`, its poisoning
+/// path and the panic printer behind it into every compiled program.
+static REGISTRY: Mutex<Vec<&'static Mutex<ThreadTree>>> = Mutex::new(Vec::new());
 
 thread_local! {
-    /// This thread's tree, also held by the registry.
-    static TREE: Arc<Mutex<ThreadTree>> = {
-        let tree = Arc::new(Mutex::new(ThreadTree::new()));
-        if let Ok(mut all) = registry().lock() {
-            all.push(Arc::clone(&tree));
+    /// A borrowed pointer to the tree [`REGISTRY`] owns, never a handle that
+    /// owns it.
+    ///
+    /// The distinction is load-bearing rather than stylistic. A thread-local
+    /// whose value has drop glue makes the compiler emit a TLS teardown
+    /// callback; the PE/ELF TLS directory references it, so the linker keeps
+    /// it as a **root** that `--gc-sections` cannot discard; and that root
+    /// reaches std's TLS teardown, its panic hook, the backtrace printer and
+    /// the symbol demangler. Those are then linked into every binary the
+    /// compiler produces — including one whose `main` is `return 0`, since the
+    /// edge is followed at link time whether or not the callback ever runs,
+    /// and a staticlib fuses its codegen units into a single object. An
+    /// `Arc<Mutex<ThreadTree>>` here would carry exactly that glue.
+    ///
+    /// [`crate::lazy_slot`] states the same reasoning for the per-thread
+    /// caches.
+    static TREE: Cell<*const Mutex<ThreadTree>> = const { Cell::new(ptr::null()) };
+}
+
+/// Run `f` against this thread's tree, registering the tree on first use.
+///
+/// Total: the registry's lock cannot fail — [`crate::sync::Mutex`] does not
+/// poison, so a thread that dies holding it is not a case this has to answer
+/// for — and the tree is leaked rather than owned, so there is no allocation
+/// whose release could be missed.
+fn with_tree<R>(f: impl FnOnce(&Mutex<ThreadTree>) -> R) -> R {
+    TREE.with(|slot| {
+        let cached = slot.get();
+        if !cached.is_null() {
+            // SAFETY: published below, from a `Box::leak` — the referent has
+            // `'static` lifetime by construction, so no later registry write
+            // and no thread ending can invalidate this pointer.
+            return f(unsafe { &*cached });
         }
-        tree
-    };
+        let tree: &'static Mutex<ThreadTree> = Box::leak(Box::new(Mutex::new(ThreadTree::new())));
+        REGISTRY.lock().push(tree);
+        slot.set(tree as *const Mutex<ThreadTree>);
+        f(tree)
+    })
 }
 
 /// Set once the exit paths are armed, so arming happens on the first call and
@@ -169,10 +240,8 @@ static ARMED: AtomicBool = AtomicBool::new(false);
 #[no_mangle]
 pub extern "C" fn __axle_prof_enter(fn_id: i64) -> i64 {
     arm_once();
-    TREE.with(|tree| {
-        let Ok(mut tree) = tree.lock() else {
-            return 0;
-        };
+    with_tree(|tree| {
+        let mut tree = tree.lock();
         let depth = tree.stack.len() as i64;
         let node = tree.child(fn_id as u32);
         if let Some(n) = tree.nodes.get_mut(node as usize) {
@@ -180,7 +249,7 @@ pub extern "C" fn __axle_prof_enter(fn_id: i64) -> i64 {
         }
         tree.stack.push(Frame {
             node,
-            entered: Instant::now(),
+            entered: Monotonic::now(),
             child_ns: 0,
         });
         depth
@@ -190,10 +259,8 @@ pub extern "C" fn __axle_prof_enter(fn_id: i64) -> i64 {
 /// Leave a function, unwinding the shadow stack to `depth`.
 #[no_mangle]
 pub extern "C" fn __axle_prof_exit(depth: i64) {
-    TREE.with(|tree| {
-        let Ok(mut tree) = tree.lock() else {
-            return;
-        };
+    with_tree(|tree| {
+        let mut tree = tree.lock();
         let depth = depth.max(0) as usize;
         while tree.stack.len() > depth {
             tree.pop();
@@ -207,8 +274,8 @@ pub extern "C" fn __axle_prof_exit(depth: i64) {
 /// before any instrumented function ran — the runtime's own start-up — has no
 /// path to charge and is dropped rather than attributed to whatever ran first.
 pub(crate) fn note_alloc(bytes: u64) -> Option<u32> {
-    TREE.with(|tree| {
-        let mut tree = tree.lock().ok()?;
+    with_tree(|tree| {
+        let mut tree = tree.lock();
         let node = tree.stack.last()?.node;
         let n = tree.nodes.get_mut(node as usize)?;
         n.alloc_bytes = n.alloc_bytes.saturating_add(bytes);
@@ -228,11 +295,10 @@ pub(crate) fn note_alloc(bytes: u64) -> Option<u32> {
 /// allocation looking like a leak in whichever function happened to release
 /// something else.
 pub(crate) fn note_free(node: u32, bytes: u64) {
-    TREE.with(|tree| {
-        if let Ok(mut tree) = tree.lock() {
-            if let Some(n) = tree.nodes.get_mut(node as usize) {
-                n.live_bytes = n.live_bytes.saturating_sub(bytes as i64);
-            }
+    with_tree(|tree| {
+        let mut tree = tree.lock();
+        if let Some(n) = tree.nodes.get_mut(node as usize) {
+            n.live_bytes = n.live_bytes.saturating_sub(bytes as i64);
         }
     });
 }
@@ -249,6 +315,10 @@ fn arm_once() {
     if ARMED.swap(true, Ordering::SeqCst) {
         return;
     }
+    // Before the interrupt writer below exists, and before any user thread
+    // can: the destination comes from the environment, and that read is only
+    // sound while this process is single-threaded.
+    dump::prime();
     // SAFETY: `dump::at_exit` is an `extern "C"` fn taking no arguments, which
     // is what `atexit` requires, and it only reads this module's statics.
     unsafe {
@@ -268,6 +338,13 @@ fn arm_once() {
 /// Set by the `SIGINT` handler, read by the writer thread.
 #[cfg(unix)]
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+
+/// How often the writer thread asks whether the interrupt arrived.
+///
+/// A bound on how long a Ctrl-C takes to produce a file, traded against a
+/// relaxed load this often for the life of a profiled run.
+#[cfg(unix)]
+const POLL_INTERVAL_MS: i64 = 20;
 
 /// The `SIGINT` handler: one atomic store, and nothing else.
 ///
@@ -293,19 +370,37 @@ extern "C" fn on_sigint(_sig: libc::c_int) {
 /// inside a signal.
 #[cfg(unix)]
 fn spawn_interrupt_writer() {
-    let _ = std::thread::Builder::new()
-        .name("axle-prof-writer".into())
-        .spawn(|| loop {
-            if INTERRUPTED.load(Ordering::SeqCst) {
-                dump::write_dump();
-                // The interrupted program has no reason to carry on, and
-                // `_exit` skips the `atexit` hook that would write the dump a
-                // second time.
-                // SAFETY: ends the process; the dump is already on disk.
-                unsafe { libc::_exit(130) };
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        });
+    // Imported here rather than at file scope: the writer is the only user,
+    // and it is unix-only — at file scope they would read as dependencies of
+    // a module that has none of them on Windows.
+    use crate::{os_thread, os_time};
+
+    // Through the runtime's own thread seam, not `std::thread::Builder`.
+    // `std`'s spawn reaches its child-spawn hooks, its thread-name table and
+    // `__rust_begin_short_backtrace` — the backtrace printer — from a function
+    // the compiler emits into every instrumented build, and the linker follows
+    // that edge whether or not a program is ever profiled.
+    let _ = os_thread::spawn("axle-prof-writer", || loop {
+        if INTERRUPTED.load(Ordering::SeqCst) {
+            dump::write_dump();
+            // The interrupted program has no reason to carry on, and `_exit`
+            // skips the `atexit` hook that would write the dump a second time.
+            // SAFETY: ends the process; the dump is already on disk.
+            unsafe { libc::_exit(130) };
+        }
+        os_time::sleep_millis(POLL_INTERVAL_MS);
+    });
+}
+
+/// Resolve everything this module reads from the environment, once, before a
+/// second thread exists.
+///
+/// The sibling of [`crate::host::llc::prime`] and
+/// [`crate::exception::verbose::prime`], called from the same place and for
+/// the same reason: `os_env`'s reads are only sound while the process is
+/// single-threaded, and the dump's destination is one of them.
+pub(crate) fn prime() {
+    dump::prime();
 }
 
 /// Whether the profiler's hooks have run in this process.
@@ -326,16 +421,14 @@ pub fn is_active() -> bool {
 /// without closing them gives a profile in which nothing took any time, which
 /// is what the first version of this produced.
 pub(crate) fn snapshot() -> Vec<Vec<Node>> {
-    let Ok(all) = registry().lock() else {
-        return Vec::new();
-    };
+    let all = REGISTRY.lock();
     all.iter()
-        .filter_map(|t| {
-            let mut tree = t.lock().ok()?;
+        .map(|t| {
+            let mut tree = t.lock();
             while !tree.stack.is_empty() {
                 tree.pop();
             }
-            Some(tree.nodes.clone())
+            tree.nodes.clone()
         })
         .collect()
 }

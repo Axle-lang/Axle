@@ -11,11 +11,14 @@
 //! mechanism is a diagnostic build and not a permanent one, and it reads
 //! better stated once, here, than mixed into the shims.
 
+use core::cell::Cell;
+use core::sync::atomic::{AtomicU64, Ordering};
 use libc::c_void;
-use std::cell::Cell;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex};
+
+use crate::diag;
+use crate::hash::FxBuildHasher;
+use crate::sync::Mutex;
 
 /// What the tracker last saw at an address.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -42,8 +45,17 @@ enum Slot {
 /// A lock rather than atomics, and that is the reason this tracking is a
 /// diagnostic build and not a permanent one: the map is the only structure
 /// here that cannot be a per-address atomic.
-static TRACKED: LazyLock<Mutex<HashMap<usize, Slot>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+///
+/// [`crate::sync::Mutex`] and a plain `static`, not `LazyLock`: the
+/// constructor is `const`, so the map needs no first-use gate — and the gate
+/// is what named `std`'s `Once`, its poisoning path, and the panic printer
+/// behind them, from an object that every compiled program links whether or
+/// not it was ever built with `--alloc-stats`. Keyed by address and hashed
+/// with the crate's own [`FxBuildHasher`] for the same reason: `RandomState`
+/// seeds itself from the OS, and an address the allocator chose is not input
+/// an attacker supplies.
+static TRACKED: Mutex<HashMap<usize, Slot, FxBuildHasher>> =
+    Mutex::new(HashMap::with_hasher(FxBuildHasher::new()));
 
 /// Blocks returned through a shim that never handed them out.
 ///
@@ -96,12 +108,12 @@ pub(crate) fn track_alloc(ptr: *mut c_void, bytes: u64) {
     }
     outside_shim(|| {
         // Charged to the call path *before* the map is touched: the charge is
-        // what a profiling build is for, and a map that failed to lock must
-        // not silently drop it too.
+        // what a profiling build is for, and it is the answer that survives
+        // even if the address bookkeeping below turns out to be wrong.
         let node = crate::profile::note_alloc(bytes);
-        if let Ok(mut map) = TRACKED.lock() {
-            map.insert(ptr as usize, Slot::Live { node, bytes });
-        }
+        TRACKED
+            .lock()
+            .insert(ptr as usize, Slot::Live { node, bytes });
     });
 }
 
@@ -117,10 +129,7 @@ pub(crate) fn track_free(ptr: *mut c_void) {
         return;
     }
     outside_shim(|| {
-        let Ok(mut map) = TRACKED.lock() else {
-            return;
-        };
-        let previous = map.insert(ptr as usize, Slot::Freed);
+        let previous = TRACKED.lock().insert(ptr as usize, Slot::Freed);
         // Returned to the node that asked for it, not to the one doing the
         // freeing: a buffer is usually released somewhere other than where it
         // was made, and charging the release to the releasing path would let
@@ -135,11 +144,13 @@ pub(crate) fn track_free(ptr: *mut c_void) {
         match verdict(previous) {
             Release::Balanced => {}
             Release::Double => {
-                eprintln!(
-                    "axle-alloc-stats: DOUBLE FREE of {ptr:p} — this block was already \
-                     returned to the allocator. Aborting at the second release."
-                );
-                std::process::abort();
+                // Through `diag`, not `eprintln!`: the macro reaches
+                // `std::io::stdio` — an edge every compiled program links —
+                // and it allocates, here, while this thread already holds
+                // both the tracker's lock and its re-entrance guard.
+                diag::abort_with_diag(format_args!(
+                    "axle-alloc-stats: DOUBLE FREE of {ptr:p} — this block was already returned to the allocator. Aborting at the second release."
+                ));
             }
             Release::Foreign => {
                 FOREIGN_FREES.fetch_add(1, Ordering::Relaxed);

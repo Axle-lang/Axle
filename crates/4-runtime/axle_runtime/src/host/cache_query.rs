@@ -20,18 +20,20 @@ pub(super) fn largest_cache_bytes() -> Option<i64> {
     const MAX_INDEX: u32 = 16;
 
     let mut best: Option<(u32, i64)> = None;
+    let mut field = [0u8; FIELD_BUF_BYTES];
     for index in 0..MAX_INDEX {
-        let dir = format!("/sys/devices/system/cpu/cpu0/cache/index{index}");
-        let Some(level) = read_field(&dir, "level").and_then(|s| s.parse::<u32>().ok()) else {
+        let Some(level) = read_field(index, "level", &mut field).and_then(|s| s.parse().ok())
+        else {
             break;
         };
+        let level: u32 = level;
         // An instruction cache holds none of the data a gather is about to
         // miss on. A missing `type` is read as data-carrying: the directory
         // exists, so dropping it would lose a real cache over a missing label.
-        if read_field(&dir, "type").as_deref() == Some("Instruction") {
+        if read_field(index, "type", &mut field) == Some("Instruction") {
             continue;
         }
-        let Some(bytes) = read_field(&dir, "size").and_then(|s| parse_suffixed(&s)) else {
+        let Some(bytes) = read_field(index, "size", &mut field).and_then(parse_suffixed) else {
             continue;
         };
         let deeper = match best {
@@ -45,14 +47,67 @@ pub(super) fn largest_cache_bytes() -> Option<i64> {
     best.map(|(_, bytes)| bytes)
 }
 
-/// One sysfs attribute, trimmed. Absent or unreadable is `None` — this walk is
-/// best-effort by construction, and an unreadable attribute is a cache the
-/// caller simply does not learn about.
+/// Room for the longest sysfs cache attribute this reads: a decimal level, a
+/// word such as `Instruction`, or a size such as `32K`.
+///
+/// A stack buffer's capacity, not a threshold sema and codegen share — which
+/// is why it is spelled `_BUF_BYTES`. CONV-007 reserves the `_MAX_BYTES`
+/// suffix for the values that must live in `axle_common::limits`, and a name
+/// claiming to be one would send the next reader looking there.
 #[cfg(target_os = "linux")]
-fn read_field(dir: &str, name: &str) -> Option<String> {
-    std::fs::read_to_string(format!("{dir}/{name}"))
-        .ok()
-        .map(|s| s.trim().to_string())
+const FIELD_BUF_BYTES: usize = 64;
+
+/// The sysfs path of one attribute, NUL-terminated for libc, as bytes.
+///
+/// `/sys/devices/system/cpu/cpu0/cache/index<NN>/<name>` — the fixed prefix,
+/// a bounded index, and the shortest names in the tree.
+#[cfg(target_os = "linux")]
+const PATH_BUF_BYTES: usize = 96;
+
+/// `<cache dir>/<index>/<name>`, trimmed, or `None` when it cannot be read.
+///
+/// Read through libc rather than `std::fs`, and composed in a stack buffer
+/// rather than with `format!`. Both are the same reason: this module is
+/// reached from `__axle_llc_bytes`, an `extern "C"` symbol that lives in the
+/// object every compiled program links, and an undefined `std::fs` or
+/// `alloc::fmt` symbol there is followed by the linker into `std` for every
+/// one of them — `crate::stackfmt` and `crate::diag` exist for exactly this.
+///
+/// Best-effort by construction: an unreadable attribute is a cache the caller
+/// simply does not learn about.
+#[cfg(target_os = "linux")]
+fn read_field<'b>(index: u32, name: &str, out: &'b mut [u8; FIELD_BUF_BYTES]) -> Option<&'b str> {
+    use core::fmt::Write as _;
+
+    let mut path = crate::stackfmt::StackStr::<PATH_BUF_BYTES>::new();
+    // A `write!` into a stack sink cannot fail, and a path that did not fit
+    // would name a different file — so a truncation is a refusal, not a
+    // shorter read.
+    write!(
+        path,
+        "/sys/devices/system/cpu/cpu0/cache/index{index}/{name}\0"
+    )
+    .ok()?;
+    let bytes = path.as_bytes();
+    if bytes.last() != Some(&0) {
+        return None;
+    }
+
+    // SAFETY: `bytes` is NUL-terminated, checked above. `O_RDONLY` opens
+    // nothing the caller can be harmed by, and the descriptor is either valid
+    // or -1.
+    let fd = unsafe { libc::open(bytes.as_ptr().cast(), libc::O_RDONLY) };
+    if fd < 0 {
+        return None;
+    }
+    // SAFETY: `fd` is open and `out` is a live buffer of its stated length.
+    let read = unsafe { libc::read(fd, out.as_mut_ptr().cast(), out.len()) };
+    // SAFETY: `fd` was opened above and is not used after this.
+    unsafe { libc::close(fd) };
+
+    let len = usize::try_from(read).ok()?;
+    let text = core::str::from_utf8(out.get(..len)?).ok()?;
+    Some(text.trim())
 }
 
 /// Parse the kernel's size spelling — a decimal count with an optional binary

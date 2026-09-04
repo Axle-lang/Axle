@@ -21,10 +21,15 @@
 //! describes, and a profile a person can open in an editor is worth more than
 //! the bytes it saves.
 
-use std::io::Write;
+use crate::os_env::{self, MAX_VALUE_BYTES};
+use crate::sync::Mutex;
 
 /// Where the dump goes when the environment names nothing.
 const DEFAULT_PATH: &str = "axle-profile.txt";
+
+/// Permission bits a freshly created dump gets: readable by all, writable by
+/// its owner. Ignored on a path that already exists, and on Windows.
+const DUMP_MODE: libc::c_int = 0o644;
 
 /// The environment variable the driver sets to place the dump.
 const ENV_OUT: &str = "AXLE_PROFILE_OUT";
@@ -37,12 +42,32 @@ pub(super) extern "C" fn at_exit() {
     write_dump();
 }
 
+/// Where the dump will go, resolved once by [`prime`].
+///
+/// Resolved rather than read on demand, because [`write_dump`] runs from the
+/// `atexit` hook or from the writer thread — after a second thread exists,
+/// which is precisely when reading the environment is a use-after-free
+/// (`crate::os_env`'s header states the rule, and
+/// `check_env_read_is_primed.sh` holds it).
+static OUT_PATH: Mutex<Option<NulPath>> = Mutex::new(None);
+
+/// Read the destination from the environment, once, while this process is
+/// still single-threaded.
+///
+/// Called from `arm_once`, which runs on the first instrumented call and
+/// before the interrupt writer is spawned.
+pub(super) fn prime() {
+    let mut slot = OUT_PATH.lock();
+    if slot.is_some() {
+        return;
+    }
+    let mut env_buf = [0u8; MAX_VALUE_BYTES];
+    let named = os_env::read_ascii(ENV_OUT, &mut env_buf).unwrap_or(DEFAULT_PATH);
+    *slot = NulPath::new(named);
+}
+
 /// Write every thread's tree, merged into one set of paths.
 pub(super) fn write_dump() {
-    let path = std::env::var(ENV_OUT).unwrap_or_else(|_| DEFAULT_PATH.to_string());
-    let Ok(mut file) = std::fs::File::create(&path) else {
-        return;
-    };
     let mut out = String::with_capacity(1 << 16);
     out.push_str(HEADER);
     out.push('\n');
@@ -73,8 +98,127 @@ pub(super) fn write_dump() {
             out.push('\n');
         }
     }
-    let _ = file.write_all(out.as_bytes());
-    let _ = file.flush();
+    // Under the lock rather than copied out of it: the buffer is a kilobyte of
+    // path, and nothing contends here — one writer, at exit.
+    match OUT_PATH.lock().as_ref() {
+        Some(path) => write_file(path, out.as_bytes()),
+        // `prime` never ran, or named a path that did not fit. Neither is a
+        // reason to lose the measurements, and the default needs no
+        // environment read to build.
+        None => {
+            if let Some(path) = NulPath::new(DEFAULT_PATH) {
+                write_file(&path, out.as_bytes());
+            }
+        }
+    }
+}
+
+/// A filesystem path in the NUL-terminated form libc takes.
+///
+/// Sized off [`MAX_VALUE_BYTES`], the bound `os_env` already enforces on the
+/// value this is built from, plus the terminator.
+struct NulPath {
+    bytes: [u8; MAX_VALUE_BYTES + 1],
+}
+
+impl NulPath {
+    /// `None` when `path` does not fit, or contains an interior NUL — which
+    /// would make libc see a shorter path than the caller named.
+    fn new(path: &str) -> Option<Self> {
+        let src = path.as_bytes();
+        if src.contains(&0) {
+            return None;
+        }
+        let mut bytes = [0u8; MAX_VALUE_BYTES + 1];
+        // Strictly shorter than the buffer, not merely fitting: a path that
+        // filled it would leave no byte for the terminator, and `as_ptr` would
+        // hand libc a string with no end. The `// SAFETY:` on `write_file`
+        // rests on this line.
+        if src.len() >= bytes.len() {
+            return None;
+        }
+        bytes.get_mut(..src.len())?.copy_from_slice(src);
+        Some(Self { bytes })
+    }
+
+    fn as_ptr(&self) -> *const libc::c_char {
+        self.bytes.as_ptr().cast()
+    }
+}
+
+/// Whether the last write failed because a signal interrupted it.
+///
+/// A unix question. A signal can land mid-`write(2)` and the call reports
+/// `EINTR` having transferred nothing, which is meant to be retried — and one
+/// of [`write_file`]'s two callers is the thread a `SIGINT` wakes, so that is
+/// the ordinary case here rather than the exotic one.
+#[cfg(target_os = "linux")]
+fn last_error_was_interrupt() -> bool {
+    // SAFETY: `__errno_location` answers this thread's own `errno` slot, live
+    // for the life of the thread.
+    unsafe { *libc::__errno_location() == libc::EINTR }
+}
+
+/// See the Linux arm — `__error` is the same accessor on the BSDs and macOS.
+#[cfg(all(unix, not(target_os = "linux")))]
+fn last_error_was_interrupt() -> bool {
+    // SAFETY: as the Linux arm.
+    unsafe { *libc::__error() == libc::EINTR }
+}
+
+/// Never, on Windows: the CRT's `_write` does not report `EINTR`, and the
+/// signals that would cause one do not interrupt a file write there.
+#[cfg(not(unix))]
+fn last_error_was_interrupt() -> bool {
+    false
+}
+
+/// Create `path` and write `data` to it, or give up quietly.
+///
+/// Every failure is silent by design: this runs from an `atexit` hook and
+/// from a signal-driven writer thread, where the program is already leaving
+/// and a diagnostic about a missing profile would replace the exit status the
+/// user is waiting on.
+fn write_file(path: &NulPath, data: &[u8]) {
+    // SAFETY: `path` is NUL-terminated by construction. The flags create or
+    // truncate and never follow into a read, so the descriptor is either
+    // valid or -1, which the check below rejects.
+    let fd = unsafe {
+        libc::open(
+            path.as_ptr(),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC,
+            DUMP_MODE,
+        )
+    };
+    if fd < 0 {
+        return;
+    }
+    let mut written = 0usize;
+    while written < data.len() {
+        let Some(rest) = data.get(written..) else {
+            break;
+        };
+        // SAFETY: `fd` is open, and `rest` is a live slice of `data`.
+        let n = unsafe { libc::write(fd, rest.as_ptr().cast(), rest.len() as _) };
+        if n < 0 {
+            // A write interrupted by a signal has written nothing and is meant
+            // to be retried — and one of this function's two callers is the
+            // thread a `SIGINT` wakes, so an interrupted write here is the
+            // ordinary case rather than the exotic one. Anything else is a
+            // real failure and leaves the dump partial.
+            if last_error_was_interrupt() {
+                continue;
+            }
+            break;
+        }
+        if n == 0 {
+            // No progress and no error: retrying would spin.
+            break;
+        }
+        written = written.saturating_add(n as usize);
+    }
+    // SAFETY: `fd` was opened above and is not used after this.
+    unsafe { libc::close(fd) };
 }
 
 /// The `fn_id` chain from the root down to `node`, `;`-separated.

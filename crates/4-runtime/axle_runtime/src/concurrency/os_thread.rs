@@ -29,6 +29,9 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use crate::exception::verbose;
+use crate::host::llc;
+use crate::profile;
 use crate::sync::Mutex;
 
 /// What a spawned thread publishes for its joiner.
@@ -111,8 +114,9 @@ where
     // because the writer is `libc`'s and takes none. Reading before a second
     // thread exists removes the concurrency instead of guarding it, and both
     // readers cache, so nothing queries the environment afterwards.
-    crate::exception::verbose::prime();
-    crate::host::llc::prime();
+    verbose::prime();
+    llc::prime();
+    profile::prime();
 
     let shared = Arc::new(Shared {
         done: AtomicBool::new(false),
