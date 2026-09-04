@@ -12,11 +12,13 @@
 //!   factory shims to their class's constructor list.
 //! - [`doc_block`]: the `DocBlock` doc-comment parser (`@param` /
 //!   `@return` / `@throws` / …).
-//! - [`util`]: signature splitting + inline-Markdown → HTML helpers.
+//! - [`markdown`]: the doc-comment Markdown subset, rendered to HTML.
+//! - [`util`]: signature splitting, over the Markdown renderer.
 
 mod doc_block;
 mod group;
 mod json;
+mod markdown;
 mod util;
 
 pub use json::{render_index_json, render_module_json};

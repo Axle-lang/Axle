@@ -1,5 +1,5 @@
-//! Small render helpers: signature splitting + inline-Markdown / HTML
-//! utilities shared by the JSON emitter.
+//! Small render helpers: signature splitting, and the one name the JSON
+//! emitter calls to turn a doc comment into the HTML the site renders.
 
 /// Pieces extracted from a raw signature string so the JSON emitter can
 /// expose the bare name, return type and a plain-text signature.
@@ -70,46 +70,13 @@ impl<'a> SignatureParts<'a> {
     }
 }
 
-/// Render inline Markdown to HTML: `` `code` `` spans become `<code>`,
-/// everything else is HTML-escaped. Block constructs are intentionally
-/// left untouched — the consumer drops this into a `<p>` / `<span>`
-/// where only inline HTML is valid, and any newlines are preserved by
-/// the caller's CSS. The Svelte site renders the field with `{@html}`,
-/// never re-parsing Markdown in JS; without this the backticks show
-/// through literally.
+/// Render a doc-comment body to HTML — see [`super::markdown`], which owns
+/// the rules.
+///
+/// Kept as a name of its own because every JSON field goes through it: the
+/// emitter names one function for "this string is prose the site renders",
+/// and what that means is decided in one place rather than at nine call
+/// sites.
 pub(super) fn inline_md_html(s: &str) -> String {
-    let mut out = String::new();
-    let mut buf = String::new();
-    let mut in_code = false;
-    for ch in s.chars() {
-        if ch == '`' {
-            out.push_str(&html_escape(&buf));
-            buf.clear();
-            out.push_str(if in_code { "</code>" } else { "<code>" });
-            in_code = !in_code;
-        } else {
-            buf.push(ch);
-        }
-    }
-    out.push_str(&html_escape(&buf));
-    if in_code {
-        out.push_str("</code>");
-    }
-    out
-}
-
-/// Minimal HTML escape for the four characters that break a cell /
-/// attribute. Doesn't try to handle the full HTML5 entity set.
-pub(super) fn html_escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for ch in s.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            _ => out.push(ch),
-        }
-    }
-    out
+    super::markdown::doc_html(s)
 }
