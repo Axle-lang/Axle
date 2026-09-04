@@ -35,14 +35,38 @@ Async world (`Future<T>`): one cooperative **event loop per thread**, split into
 
 ## `concurrency/mutex.rs` — the re-entrant mutex registry
 
-Re-entrant per-key mutex (`sync::RawMutex` + owner-tid + reentries counter), **sharded**: the registry is `[Mutex<ShardMap>; MUTEX_SHARD_COUNT]` (16 shards, each map on the crate's seedless `hash::FxBuildHasher`), the key routed to its shard by Fibonacci hashing (`shard_index` — multiply by the odd 64-bit golden-ratio constant, keep the top bits) rather than a bare mask, since heap-address keys cluster in their low bits under a fixed-stride allocator. Inside a shard the same clustering is what `hash::FxI64Hasher::finish` folds out: multiplying by an odd constant carries entropy *upwards* only, so an aligned address keeps its zero low bits all the way to the bucket index a table picks with them, and every monitor in a shard would probe from bucket 0. Every `axle_mutex_lock` always registers a real per-key entry. `axle_mutex_lock` / `_unlock` / `_destroy`.
+Re-entrant per-key mutex (`sync::RawMutex` + owner-tid + reentries counter), **sharded**. The owner-tid comes from `sync::current_tid` — the crate's one thread identity, shared with `sync::ReentrantMutex`, because two sources would be two answers to the same question and a lock keyed on one while released against the other is an exclusion silently lost. The shape: the registry is `[Mutex<ShardMap>; MUTEX_SHARD_COUNT]` (16 shards, each map on the crate's seedless `hash::FxBuildHasher`), the key routed to its shard by Fibonacci hashing (`shard_index` — multiply by the odd 64-bit golden-ratio constant, keep the top bits) rather than a bare mask, since heap-address keys cluster in their low bits under a fixed-stride allocator. Inside a shard the same clustering is what `hash::FxI64Hasher::finish` folds out: multiplying by an odd constant carries entropy *upwards* only, so an aligned address keeps its zero low bits all the way to the bucket index a table picks with them, and every monitor in a shard would probe from bucket 0. Every `axle_mutex_lock` always registers a real per-key entry. `axle_mutex_lock` / `_unlock` / `_destroy`.
 
-## `concurrency/sync/` — the locks the runtime is built on
+## `concurrency/sync/` — the locks the runtime and the stdlib are built on
 
 `Mutex<T>`, `RwLock<T>` and `Condvar`, taken straight from the operating
-system. Every one of them is **`const`-constructible**, which is the property
-the rest of this page turns on: a registry that must outlive any one call is a
-plain `static` with no first-use gate.
+system, plus three things built on them: `ReentrantMutex` (`reentrant.rs`), an
+MPMC `channel` (`channel.rs`), and the one thread identity both re-entrant
+locks ask for (`thread_id.rs`). Every one of the primitives is
+**`const`-constructible**, which is the property the rest of this page turns
+on: a registry that must outlive any one call is a plain `static` with no
+first-use gate.
+
+The module is `pub`, and that is not a convenience — `axle_stdlib`'s natives
+take these too. A second lock implementation in the archive set is a second
+crate reaching `std`, which is the whole of what this seam exists to prevent.
+
+- **`reentrant.rs`** — what the language's `ReentrantLock` is built on: a raw
+  lock over nothing rather than a guard over a value, because the stdlib
+  exposes `lock` / `tryLock` / `unlock` as separate FFI calls and a guard
+  cannot survive the return from the call that took it. `unlock` answers
+  whether the caller owned the lock and **refuses** a non-owner: obeying would
+  release a lock this thread never took and hand a contender a hold the real
+  owner still believes it has.
+- **`channel.rs`** — the MPMC queue behind the language's channels: a
+  `Mutex<VecDeque<T>>` with two `Condvar`s, capacity-bounded or unbounded, and
+  disconnect answered rather than raised. `Sender<T>` and `Receiver<T>` cross
+  threads, and that obligation is discharged at type-check by a private trait
+  they are both required to implement, never called and never named again.
+- **`thread_id.rs`** — a counter minted per thread, stable for its life and
+  **never zero**, since callers spend `0` on "no owner". Not
+  `std::thread::ThreadId` (opaque, no stable integer extractor) and not a raw
+  `pthread_t` (not an integer on every target).
 
 Why the runtime owns them rather than borrowing a locking crate: a general one
 builds its own parking lot, that parking lot needs a first-use gate, the gate
@@ -52,10 +76,19 @@ in every program the compiler produces
 (`.claude/roadmap/perf.md` §6.9). Locks built on the platform's own primitives
 need no gate: their initialised state is a constant.
 
-- **Total.** No poisoning, no `Result` on lock. Not re-entrant, and released by
-  the thread that took it — `MutexGuard` / the two `RwLock` guards are `!Send`
-  for exactly that reason. `mutex.rs` layers `synchronized`'s re-entrance on
-  top of the bare `RawMutex` rather than asking for it here.
+- **Total.** No poisoning, no `Result` on lock. The primitives are not
+  re-entrant and are released by the thread that took them — `MutexGuard` /
+  the two `RwLock` guards are `!Send` for exactly that reason. Re-entrance is
+  layered above them, by `ReentrantMutex` for the language's `ReentrantLock`
+  and by `mutex.rs` for `synchronized`.
+- **`try_lock` on all three shapes**, so a caller that must not block can ask
+  instead of arranging its own flag beside the lock — the flag being a second
+  piece of state the lock does not serialise.
+- **A waiting writer stops the next reader.** `RwLock` counts writers waiting,
+  and a reader arriving while one is queued parks behind it rather than
+  joining the readers already inside. Without that, a steady stream of readers
+  is a writer that never runs, and the failure is invisible: nothing errors,
+  one thread simply stops making progress.
 - **Two `sys` seams, and the platform lives nowhere else** — the shape
   `os_thread` and `os_time` already follow, so `check_platform_cross.sh` can
   hold the line. Windows: `SRWLOCK` + `CONDITION_VARIABLE` from `kernel32`,

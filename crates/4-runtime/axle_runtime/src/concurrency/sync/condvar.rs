@@ -18,13 +18,13 @@ use super::sys::RawCondvar;
 
 /// A parking spot for threads waiting on a condition another thread will make
 /// true under the same mutex.
-pub(crate) struct Condvar {
+pub struct Condvar {
     raw: RawCondvar,
 }
 
 impl Condvar {
     /// A condition variable nobody is waiting on.
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             raw: RawCondvar::new(),
         }
@@ -33,7 +33,7 @@ impl Condvar {
     /// Release `guard`'s mutex and park until notified.
     ///
     /// May return without a notification. The caller re-checks.
-    pub(crate) fn wait<T: ?Sized>(&self, guard: &mut MutexGuard<'_, T>) {
+    pub fn wait<T: ?Sized>(&self, guard: &mut MutexGuard<'_, T>) {
         self.park(guard, None);
     }
 
@@ -41,7 +41,7 @@ impl Condvar {
     ///
     /// Reports nothing about which of the two happened: see the module
     /// header — the caller re-checks its predicate either way.
-    pub(crate) fn wait_for<T: ?Sized>(&self, guard: &mut MutexGuard<'_, T>, timeout: Duration) {
+    pub fn wait_for<T: ?Sized>(&self, guard: &mut MutexGuard<'_, T>, timeout: Duration) {
         self.park(guard, Some(timeout));
     }
 
@@ -53,13 +53,19 @@ impl Condvar {
     }
 
     /// Wake one parked waiter, if there is one.
-    pub(crate) fn notify_one(&self) {
+    pub fn notify_one(&self) {
         self.raw.notify_one();
     }
 
     /// Wake every parked waiter.
-    pub(crate) fn notify_all(&self) {
+    pub fn notify_all(&self) {
         self.raw.notify_all();
+    }
+}
+
+impl Default for Condvar {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

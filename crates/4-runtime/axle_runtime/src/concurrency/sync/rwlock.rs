@@ -17,7 +17,7 @@ use std::ops::{Deref, DerefMut};
 use super::sys::RawRwLock;
 
 /// A value many threads may read at once and one may write.
-pub(crate) struct RwLock<T: ?Sized> {
+pub struct RwLock<T: ?Sized> {
     raw: RawRwLock,
     value: UnsafeCell<T>,
 }
@@ -30,7 +30,7 @@ unsafe impl<T: ?Sized + Send + Sync> Sync for RwLock<T> {}
 
 impl<T> RwLock<T> {
     /// An unlocked lock holding `value`.
-    pub(crate) const fn new(value: T) -> Self {
+    pub const fn new(value: T) -> Self {
         Self {
             raw: RawRwLock::new(),
             value: UnsafeCell::new(value),
@@ -40,7 +40,7 @@ impl<T> RwLock<T> {
 
 impl<T: ?Sized> RwLock<T> {
     /// Take the lock for reading, blocking while a writer holds it.
-    pub(crate) fn read(&self) -> RwLockReadGuard<'_, T> {
+    pub fn read(&self) -> RwLockReadGuard<'_, T> {
         self.raw.lock_shared();
         RwLockReadGuard {
             lock: self,
@@ -49,7 +49,7 @@ impl<T: ?Sized> RwLock<T> {
     }
 
     /// Take the lock for writing, blocking until nobody holds it.
-    pub(crate) fn write(&self) -> RwLockWriteGuard<'_, T> {
+    pub fn write(&self) -> RwLockWriteGuard<'_, T> {
         self.raw.lock_exclusive();
         RwLockWriteGuard {
             lock: self,
@@ -62,7 +62,7 @@ impl<T: ?Sized> RwLock<T> {
 ///
 /// `!Send` for the reason [`super::MutexGuard`] is: the platform locks
 /// underneath require the releasing thread to be the acquiring one.
-pub(crate) struct RwLockReadGuard<'a, T: ?Sized> {
+pub struct RwLockReadGuard<'a, T: ?Sized> {
     lock: &'a RwLock<T>,
     _not_send: PhantomData<*const ()>,
 }
@@ -86,7 +86,7 @@ impl<T: ?Sized> Drop for RwLockReadGuard<'_, T> {
 }
 
 /// Exclusive access to an [`RwLock`]'s value, released when it is dropped.
-pub(crate) struct RwLockWriteGuard<'a, T: ?Sized> {
+pub struct RwLockWriteGuard<'a, T: ?Sized> {
     lock: &'a RwLock<T>,
     _not_send: PhantomData<*const ()>,
 }
@@ -187,5 +187,70 @@ mod tests {
         let lock = RwLock::new(0u32);
         *lock.write() = 42;
         assert_eq!(*lock.read(), 42);
+    }
+
+    /// A reader that arrives **after** a writer has queued waits behind it.
+    ///
+    /// This is the whole of writer fairness, and it is tested directly rather
+    /// than by hoping a reader storm starves a writer: an unfair lock admits
+    /// the late reader at once, a fair one makes it wait for the write to pass.
+    /// The shape the language's `ReadWriteLock` documents — read often, write
+    /// rarely — is exactly the one an unfair lock starves.
+    ///
+    /// Every wait is bounded: a lock that never releases must make this
+    /// **fail**, and a bare join would hang the run instead.
+    #[test]
+    fn test_rwlock_a_reader_arriving_after_a_writer_waits_behind_it() {
+        use std::time::{Duration, Instant};
+
+        /// Long enough that a lock which was going to admit the late reader
+        /// has done so; short enough to keep a failing run quick.
+        const SETTLE: Duration = Duration::from_millis(100);
+        const DEADLINE: Duration = Duration::from_secs(5);
+
+        fn finished_within(h: &std::thread::JoinHandle<()>, d: Duration) -> bool {
+            let start = Instant::now();
+            while start.elapsed() < d {
+                if h.is_finished() {
+                    return true;
+                }
+                std::thread::yield_now();
+            }
+            false
+        }
+
+        let lock: &'static RwLock<u32> = Box::leak(Box::new(RwLock::new(0)));
+        let held = lock.read();
+
+        // The writer queues behind the read hold and blocks.
+        let writer = std::thread::spawn(move || {
+            *lock.write() = 1;
+        });
+        assert!(
+            !finished_within(&writer, SETTLE),
+            "a writer acquired while a read hold was live"
+        );
+
+        // The late reader must now wait for the writer, not slip past it.
+        let late = std::thread::spawn(move || {
+            let _ = *lock.read();
+        });
+        assert!(
+            !finished_within(&late, SETTLE),
+            "a reader was admitted while a writer waited — that is the starvation"
+        );
+
+        drop(held);
+        assert!(
+            finished_within(&writer, DEADLINE),
+            "the writer never acquired once the read hold was released"
+        );
+        assert!(
+            finished_within(&late, DEADLINE),
+            "the late reader never acquired once the write passed"
+        );
+        writer.join().expect("the writer thread");
+        late.join().expect("the late reader thread");
+        assert_eq!(*lock.read(), 1);
     }
 }

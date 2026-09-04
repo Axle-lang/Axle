@@ -16,6 +16,14 @@
 //! sibling crates and mirrored by FFI symbols, so the folder move is purely
 //! organisational and changes no call site.
 
+// `alloc` named explicitly, though `std` re-exports all of it today. The
+// distinction is the whole trajectory of this crate: `alloc` is the half a
+// compiled Axle program keeps — `Vec`, `Box`, `Arc`, on the libc allocator
+// installed below — and `std` is the half it must not carry. Spelling the
+// paths `alloc::` now means the eventual `#![no_std]` is a line in this file
+// and not a sweep over every module.
+extern crate alloc;
+
 // mem/ — allocation, reference counting, stack-frame pooling.
 /// Counting stand-ins for the libc allocator, reached only when a build was
 /// compiled with `--alloc-stats` (which redirects the module's allocator
@@ -113,11 +121,18 @@ pub mod spawn_args;
 /// by the fast paths that elide synchronisation while no second thread exists.
 #[path = "concurrency/spawn_latch.rs"]
 pub(crate) mod spawn_latch;
-/// The locks the runtime is built on — const-constructible, so a registry
-/// can be a `static` with no first-use gate to drag `std` into every binary.
+/// The locks this runtime and the stdlib are built on — a futex on unix, an
+/// `SRWLOCK` on Windows, and const-constructible, so a registry can be a
+/// `static` with no first-use gate.
+///
+/// `pub` because `axle_stdlib`'s natives take them too. That is not a
+/// convenience: a second lock implementation in the archive set means a second
+/// crate reaching `std`, and `std`'s own `Mutex` is reached through a
+/// first-use gate that drags its `Once`, its poisoning path and the panic
+/// printer behind it into every compiled program.
 #[allow(unsafe_code)]
 #[path = "concurrency/sync/mod.rs"]
-pub(crate) mod sync;
+pub mod sync;
 #[path = "concurrency/task_table.rs"]
 pub(crate) mod task_table;
 #[allow(unsafe_code)]

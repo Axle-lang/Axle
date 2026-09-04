@@ -42,20 +42,20 @@ const WRITE_LOCKED: u32 = u32::MAX;
 
 /// A mutually exclusive lock over nothing — the mechanism [`super::Mutex`]
 /// wraps around a value.
-pub(crate) struct RawMutex {
+pub struct RawMutex {
     state: AtomicU32,
 }
 
 impl RawMutex {
     /// A free lock.
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             state: AtomicU32::new(UNLOCKED),
         }
     }
 
     /// Take the lock, blocking until it is free.
-    pub(crate) fn lock(&self) {
+    pub fn lock(&self) {
         if self
             .state
             .compare_exchange(UNLOCKED, LOCKED, Ordering::Acquire, Ordering::Relaxed)
@@ -65,11 +65,22 @@ impl RawMutex {
         }
     }
 
+    /// Take the lock if it is free right now, answering whether it was taken.
+    ///
+    /// Never blocks and never spins: a caller that wanted to wait would have
+    /// called [`RawMutex::lock`], and the whole value of this answer is that
+    /// it is immediate.
+    pub fn try_lock(&self) -> bool {
+        self.state
+            .compare_exchange(UNLOCKED, LOCKED, Ordering::Acquire, Ordering::Relaxed)
+            .is_ok()
+    }
+
     /// Release the lock.
     ///
     /// # Safety
     /// The calling thread must hold this lock.
-    pub(crate) unsafe fn unlock(&self) {
+    pub unsafe fn unlock(&self) {
         if self.state.swap(UNLOCKED, Ordering::Release) == CONTENDED {
             futex::wake(&self.state, 1);
         }
@@ -110,29 +121,44 @@ impl RawMutex {
 }
 
 /// A reader/writer lock over nothing — the mechanism [`super::RwLock`] wraps
-/// around a value.
+/// around a value, and the one the language's `ReadWriteLock` is.
 ///
-/// Readers are admitted whenever no writer holds the lock, so a stream of
-/// readers can keep a writer waiting. That is the right trade for the table
-/// this exists for: the writes happen once per class as a program starts, and
-/// the reads happen on every native throw for the rest of its life.
-pub(super) struct RawRwLock {
+/// **A waiting writer stops admitting readers.** Without that, overlapping
+/// readers hold the count above zero forever and a writer never acquires: a
+/// lock whose documented use is "read often, write rarely" would starve the
+/// rare write indefinitely. The Windows arm is an `SRWLOCK`, which queues its
+/// acquirers, so this is also what keeps the two platforms answering alike.
+pub struct RawRwLock {
     /// [`WRITE_LOCKED`] while a writer holds it, otherwise the number of
     /// readers that do.
     state: AtomicU32,
+    /// Writers blocked in [`RawRwLock::lock_exclusive`]. Read by
+    /// [`RawRwLock::lock_shared`], which waits rather than joining the readers
+    /// while it is non-zero — the whole of the fairness above.
+    writers_waiting: AtomicU32,
 }
 
 impl RawRwLock {
     /// A free lock.
-    pub(super) const fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             state: AtomicU32::new(0),
+            writers_waiting: AtomicU32::new(0),
         }
     }
 
-    /// Take the lock for reading, blocking while a writer holds it.
-    pub(super) fn lock_shared(&self) {
+    /// Take the lock for reading, blocking while a writer holds it **or waits
+    /// for it**.
+    pub fn lock_shared(&self) {
         loop {
+            // Yield to a writer that is already queued. A reader that joined
+            // here would extend the very count the writer is waiting to see
+            // reach zero.
+            if self.writers_waiting.load(Ordering::Acquire) != 0 {
+                let seen = self.state.load(Ordering::Relaxed);
+                futex::wait(&self.state, seen, None);
+                continue;
+            }
             let seen = self.state.load(Ordering::Relaxed);
             // One below the sentinel, so a reader count can never be read as
             // a writer.
@@ -150,11 +176,36 @@ impl RawRwLock {
         }
     }
 
+    /// Take a read hold if no writer holds the lock right now.
+    ///
+    /// Loops only on a lost race with another *reader*, never on a writer: a
+    /// writer is what makes the answer `false`, and retrying against one would
+    /// be the blocking wait this call exists to avoid.
+    pub fn try_lock_shared(&self) -> bool {
+        let mut seen = self.state.load(Ordering::Relaxed);
+        loop {
+            // One below the sentinel, so a reader count can never be read as
+            // a writer — the bound `lock_shared` keeps.
+            if seen >= WRITE_LOCKED - 1 {
+                return false;
+            }
+            match self.state.compare_exchange_weak(
+                seen,
+                seen + 1,
+                Ordering::Acquire,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return true,
+                Err(actual) => seen = actual,
+            }
+        }
+    }
+
     /// Release a read hold.
     ///
     /// # Safety
     /// The calling thread must hold this lock for reading.
-    pub(super) unsafe fn unlock_shared(&self) {
+    pub unsafe fn unlock_shared(&self) {
         // Only the last reader out can unblock a writer, and a writer is the
         // only thing that waits on a reader count.
         if self.state.fetch_sub(1, Ordering::Release) == 1 {
@@ -163,13 +214,18 @@ impl RawRwLock {
     }
 
     /// Take the lock for writing, blocking until nobody holds it.
-    pub(super) fn lock_exclusive(&self) {
+    ///
+    /// Announces itself first: while this count is non-zero no new reader is
+    /// admitted, so the readers already holding drain and the wait terminates.
+    pub fn lock_exclusive(&self) {
+        self.writers_waiting.fetch_add(1, Ordering::Release);
         loop {
             if self
                 .state
                 .compare_exchange_weak(0, WRITE_LOCKED, Ordering::Acquire, Ordering::Relaxed)
                 .is_ok()
             {
+                self.writers_waiting.fetch_sub(1, Ordering::Release);
                 return;
             }
             let seen = self.state.load(Ordering::Relaxed);
@@ -179,11 +235,18 @@ impl RawRwLock {
         }
     }
 
+    /// Take a write hold if nobody holds the lock right now.
+    pub fn try_lock_exclusive(&self) -> bool {
+        self.state
+            .compare_exchange(0, WRITE_LOCKED, Ordering::Acquire, Ordering::Relaxed)
+            .is_ok()
+    }
+
     /// Release a write hold.
     ///
     /// # Safety
     /// The calling thread must hold this lock for writing.
-    pub(super) unsafe fn unlock_exclusive(&self) {
+    pub unsafe fn unlock_exclusive(&self) {
         self.state.store(0, Ordering::Release);
         // Every reader that queued behind the writer may now proceed, so wake
         // all of them rather than handing the lock to one.
@@ -199,13 +262,13 @@ impl RawRwLock {
 /// between that read and the park changes the word and the park returns at
 /// once. That is what makes a wake impossible to lose, and also why a wake is
 /// only ever a hint — callers re-check their own condition.
-pub(super) struct RawCondvar {
+pub struct RawCondvar {
     notifications: AtomicU32,
 }
 
 impl RawCondvar {
     /// A condition variable nobody is waiting on.
-    pub(super) const fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             notifications: AtomicU32::new(0),
         }
@@ -215,7 +278,7 @@ impl RawCondvar {
     ///
     /// # Safety
     /// The calling thread must hold `mutex`.
-    pub(super) unsafe fn wait(&self, mutex: &RawMutex, timeout: Option<Duration>) {
+    pub unsafe fn wait(&self, mutex: &RawMutex, timeout: Option<Duration>) {
         let seen = self.notifications.load(Ordering::Relaxed);
         // SAFETY: forwarded from this function's own contract — the caller
         // holds `mutex`.
@@ -225,13 +288,13 @@ impl RawCondvar {
     }
 
     /// Wake one waiter, if any is parked.
-    pub(super) fn notify_one(&self) {
+    pub fn notify_one(&self) {
         self.notifications.fetch_add(1, Ordering::Relaxed);
         futex::wake(&self.notifications, 1);
     }
 
     /// Wake every waiter parked on this variable.
-    pub(super) fn notify_all(&self) {
+    pub fn notify_all(&self) {
         self.notifications.fetch_add(1, Ordering::Relaxed);
         futex::wake(&self.notifications, i32::MAX);
     }
@@ -264,7 +327,7 @@ mod futex {
     /// `timeout` elapses. Returns on a spurious wake too — every caller
     /// re-checks.
     #[cfg(target_os = "linux")]
-    pub(super) fn wait(word: &AtomicU32, expected: u32, timeout: Option<Duration>) {
+    pub fn wait(word: &AtomicU32, expected: u32, timeout: Option<Duration>) {
         let spec = timeout.map(|d| libc::timespec {
             tv_sec: d.as_secs().min(libc::time_t::MAX as u64) as libc::time_t,
             tv_nsec: libc::c_long::from(d.subsec_nanos() as i32),
@@ -290,7 +353,7 @@ mod futex {
 
     /// Release up to `count` threads parked on `word`.
     #[cfg(target_os = "linux")]
-    pub(super) fn wake(word: &AtomicU32, count: i32) {
+    pub fn wake(word: &AtomicU32, count: i32) {
         // SAFETY: `word` is a live `AtomicU32` for the call's duration; the
         // kernel only reads its address, and waking nothing is not an error.
         unsafe {
@@ -306,7 +369,7 @@ mod futex {
     /// Nap instead of parking. Correct because a waiter re-checks its own
     /// condition; the cost is that an idle waiter wakes periodically.
     #[cfg(not(target_os = "linux"))]
-    pub(super) fn wait(word: &AtomicU32, expected: u32, timeout: Option<Duration>) {
+    pub fn wait(word: &AtomicU32, expected: u32, timeout: Option<Duration>) {
         if word.load(Ordering::Relaxed) != expected {
             return;
         }
@@ -324,5 +387,23 @@ mod futex {
     /// Nothing is parked in the fallback, so there is nothing to release — a
     /// napping waiter finds the new value on its next look.
     #[cfg(not(target_os = "linux"))]
-    pub(super) fn wake(_word: &AtomicU32, _count: i32) {}
+    pub fn wake(_word: &AtomicU32, _count: i32) {}
+}
+
+impl Default for RawMutex {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Default for RawRwLock {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Default for RawCondvar {
+    fn default() -> Self {
+        Self::new()
+    }
 }

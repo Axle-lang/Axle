@@ -47,10 +47,19 @@ compile_error!(
     "axle_runtime: sync has no lock primitives for this target — add a `sys_*.rs` seam beside the windows and unix ones"
 );
 
+mod channel;
 mod condvar;
 mod mutex;
+mod reentrant;
 mod rwlock;
+mod thread_id;
 
-pub(crate) use condvar::Condvar;
-pub(crate) use mutex::{Mutex, RawMutex};
-pub(crate) use rwlock::RwLock;
+pub use channel::{
+    bounded, unbounded, Receiver, RecvError, SendError, Sender, TryRecvError, TrySendError,
+};
+pub use condvar::Condvar;
+pub use mutex::{Mutex, RawMutex};
+pub use reentrant::ReentrantMutex;
+pub use rwlock::RwLock;
+pub use sys::RawRwLock;
+pub(crate) use thread_id::current_tid;

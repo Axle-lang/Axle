@@ -43,7 +43,7 @@
 //! live-entry cap as a tripwire for a runaway concurrent fan-out.
 
 use crate::hash::FxBuildHasher;
-use crate::sync::{Mutex, RawMutex};
+use crate::sync::{current_tid, Mutex, RawMutex};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -70,7 +70,7 @@ static UNLOCKS: AtomicU64 = AtomicU64::new(0);
 struct PerKey {
     raw: RawMutex,
     /// Non-zero "axle thread id" of the current owner, or `0` when
-    /// no one holds the lock. See [`axle_thread_id`] for how the
+    /// no one holds the lock. See [`crate::sync::current_tid`] for how the
     /// ids are minted — we don't use `std::thread::ThreadId` because
     /// it's opaque (no stable integer extractor on stable Rust).
     owner_tid: AtomicU64,
@@ -163,30 +163,6 @@ fn keys(key: usize) -> &'static Mutex<ShardMap> {
     &KEYS.shards[shard_index(key)]
 }
 
-/// Mint a stable non-zero id for the current thread.
-///
-/// `std::thread::ThreadId` is opaque; its `as_u64` accessor isn't
-/// stable yet. Using a thread-local counter gives each thread a
-/// distinct non-zero id that survives for its lifetime — enough to
-/// key re-entrance. The `1..` range lets `0` mean "no owner".
-fn axle_thread_id() -> u64 {
-    thread_local! {
-        static TID: u64 = {
-            static NEXT: AtomicU64 = AtomicU64::new(1);
-            let id = NEXT.fetch_add(1, Ordering::Relaxed);
-            // Saturate-then-abort: a wrap past `u64::MAX` would mint `0`,
-            // collide with the "no owner" sentinel, and let two threads
-            // pretend to own the same lock. Unreachable in practice
-            // (would take ~10^11 years at 1 thread/ns) — defensive.
-            if id == 0 {
-                std::process::abort();
-            }
-            id
-        };
-    }
-    TID.with(|v| *v)
-}
-
 /// Acquire the lock associated with `lock_ptr`. Blocks the current
 /// thread until it becomes available. Re-entrant: the same thread
 /// may lock the same key recursively without deadlocking.
@@ -224,7 +200,7 @@ pub unsafe extern "C" fn axle_mutex_lock(lock_ptr: *const c_void) {
         entry.state.clone()
     };
 
-    let tid = axle_thread_id();
+    let tid = current_tid();
     if state.owner_tid.load(Ordering::Acquire) == tid {
         state.reentries.fetch_add(1, Ordering::Relaxed);
         return;
@@ -264,7 +240,7 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
         }
     };
 
-    let tid = axle_thread_id();
+    let tid = current_tid();
     if state.owner_tid.load(Ordering::Acquire) != tid {
         crate::marshal::raise(
             axle_common::lang::exception_name::ILLEGAL_STATE,
@@ -346,17 +322,25 @@ pub unsafe extern "C" fn axle_mutex_destroy(lock_ptr: *const c_void) {
     map.remove(&key);
 }
 
-/// Expose the current registry size (summed across all shards) for
-/// tests / debugging.
-#[doc(hidden)]
-pub fn registry_len() -> usize {
+/// The current registry size, summed across all shards.
+///
+/// `#[cfg(test)]`, not `pub`: the only reader is this file's own test module,
+/// and every `pub` in this crate is a symbol the shipped archive carries and
+/// a contract someone may come to depend on.
+#[cfg(test)]
+fn registry_len() -> usize {
     KEYS.shards.iter().map(|s| s.lock().len()).sum()
 }
 
-/// Reset the debug counters and drop the registry. Exposed for
-/// tests only.
-#[doc(hidden)]
-pub fn __reset_counters_for_tests() {
+/// Reset the debug counters and drop the registry.
+///
+/// `#[cfg(test)]` for a stronger reason than its neighbours: this clears all
+/// sixteen shards, so as a public function of the shipped archive it was a
+/// way for anything holding a `synchronized` lock to lose its mutual
+/// exclusion — a caller's key evicted while held is re-created unlocked by
+/// the next acquirer.
+#[cfg(test)]
+fn __reset_counters_for_tests() {
     #[cfg(any(debug_assertions, test))]
     {
         LOCKS.store(0, Ordering::Relaxed);
@@ -371,9 +355,8 @@ pub fn __reset_counters_for_tests() {
 ///
 /// Debug/test only: reads the `LOCKS` counter, which is elided in a
 /// release build.
-#[cfg(any(debug_assertions, test))]
-#[doc(hidden)]
-pub fn locks_count() -> u64 {
+#[cfg(test)]
+fn locks_count() -> u64 {
     LOCKS.load(Ordering::Relaxed)
 }
 
@@ -381,9 +364,8 @@ pub fn locks_count() -> u64 {
 ///
 /// Debug/test only: reads the `UNLOCKS` counter, which is elided in a
 /// release build.
-#[cfg(any(debug_assertions, test))]
-#[doc(hidden)]
-pub fn unlocks_count() -> u64 {
+#[cfg(test)]
+fn unlocks_count() -> u64 {
     UNLOCKS.load(Ordering::Relaxed)
 }
 

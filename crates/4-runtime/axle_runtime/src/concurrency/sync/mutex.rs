@@ -14,10 +14,10 @@ use std::cell::UnsafeCell;
 use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
 
-pub(crate) use super::sys::RawMutex;
+pub use super::sys::RawMutex;
 
 /// A value only one thread reaches at a time.
-pub(crate) struct Mutex<T: ?Sized> {
+pub struct Mutex<T: ?Sized> {
     raw: RawMutex,
     value: UnsafeCell<T>,
 }
@@ -30,7 +30,7 @@ unsafe impl<T: ?Sized + Send> Sync for Mutex<T> {}
 
 impl<T> Mutex<T> {
     /// An unlocked mutex holding `value`.
-    pub(crate) const fn new(value: T) -> Self {
+    pub const fn new(value: T) -> Self {
         Self {
             raw: RawMutex::new(),
             value: UnsafeCell::new(value),
@@ -40,7 +40,7 @@ impl<T> Mutex<T> {
 
 impl<T: ?Sized> Mutex<T> {
     /// Take the lock, blocking until it is free.
-    pub(crate) fn lock(&self) -> MutexGuard<'_, T> {
+    pub fn lock(&self) -> MutexGuard<'_, T> {
         self.raw.lock();
         MutexGuard {
             lock: self,
@@ -52,7 +52,7 @@ impl<T: ?Sized> Mutex<T> {
     ///
     /// `&mut self` proves no other reference exists, so there is nobody to
     /// serialise against.
-    pub(crate) fn get_mut(&mut self) -> &mut T {
+    pub fn get_mut(&mut self) -> &mut T {
         self.value.get_mut()
     }
 
@@ -67,7 +67,7 @@ impl<T: ?Sized> Mutex<T> {
 /// Deliberately `!Send`: the platform locks underneath require the releasing
 /// thread to be the acquiring one, so a guard that crossed a thread boundary
 /// would unlock from the wrong thread.
-pub(crate) struct MutexGuard<'a, T: ?Sized> {
+pub struct MutexGuard<'a, T: ?Sized> {
     lock: &'a Mutex<T>,
     _not_send: PhantomData<*const ()>,
 }

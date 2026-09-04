@@ -42,6 +42,12 @@ extern "system" {
     fn AcquireSRWLockExclusive(lock: *mut Srwlock);
     fn ReleaseSRWLockExclusive(lock: *mut Srwlock);
     fn AcquireSRWLockShared(lock: *mut Srwlock);
+    /// Answers non-zero when the hold was taken. `BOOLEAN` is a byte, not the
+    /// four-byte `BOOL` its siblings return — declaring it wider would read
+    /// three bytes the platform never wrote.
+    fn TryAcquireSRWLockExclusive(lock: *mut Srwlock) -> u8;
+    /// See [`TryAcquireSRWLockExclusive`].
+    fn TryAcquireSRWLockShared(lock: *mut Srwlock) -> u8;
     fn ReleaseSRWLockShared(lock: *mut Srwlock);
     fn SleepConditionVariableSRW(
         cond: *mut ConditionVariable,
@@ -76,7 +82,7 @@ fn wait_millis(timeout: Option<Duration>) -> u32 {
 
 /// A mutually exclusive lock over nothing — the mechanism [`super::Mutex`]
 /// wraps around a value.
-pub(crate) struct RawMutex {
+pub struct RawMutex {
     lock: UnsafeCell<Srwlock>,
 }
 
@@ -88,7 +94,7 @@ unsafe impl Sync for RawMutex {}
 
 impl RawMutex {
     /// A free lock.
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             lock: UnsafeCell::new(Srwlock {
                 opaque: ptr::null_mut(),
@@ -97,10 +103,16 @@ impl RawMutex {
     }
 
     /// Take the lock, blocking until it is free.
-    pub(crate) fn lock(&self) {
+    pub fn lock(&self) {
         // SAFETY: the cell holds an initialised `SRWLOCK` for the lifetime of
         // this value, and the platform serialises concurrent calls on it.
         unsafe { AcquireSRWLockExclusive(self.lock.get()) };
+    }
+
+    /// Take the lock if it is free right now, answering whether it was taken.
+    pub fn try_lock(&self) -> bool {
+        // SAFETY: as in `lock`.
+        unsafe { TryAcquireSRWLockExclusive(self.lock.get()) != 0 }
     }
 
     /// Release the lock.
@@ -108,7 +120,7 @@ impl RawMutex {
     /// # Safety
     /// The calling thread must hold this lock — the platform requires the
     /// releasing thread to be the acquiring one.
-    pub(crate) unsafe fn unlock(&self) {
+    pub unsafe fn unlock(&self) {
         // SAFETY: as in `lock`, plus this function's own contract.
         unsafe { ReleaseSRWLockExclusive(self.lock.get()) };
     }
@@ -121,7 +133,7 @@ impl RawMutex {
 
 /// A reader/writer lock over nothing — the mechanism [`super::RwLock`] wraps
 /// around a value.
-pub(super) struct RawRwLock {
+pub struct RawRwLock {
     lock: UnsafeCell<Srwlock>,
 }
 
@@ -132,7 +144,7 @@ unsafe impl Sync for RawRwLock {}
 
 impl RawRwLock {
     /// A free lock.
-    pub(super) const fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             lock: UnsafeCell::new(Srwlock {
                 opaque: ptr::null_mut(),
@@ -141,32 +153,44 @@ impl RawRwLock {
     }
 
     /// Take the lock for reading, blocking while a writer holds it.
-    pub(super) fn lock_shared(&self) {
+    pub fn lock_shared(&self) {
         // SAFETY: the cell holds an initialised `SRWLOCK` for the lifetime of
         // this value.
         unsafe { AcquireSRWLockShared(self.lock.get()) };
+    }
+
+    /// Take a read hold if no writer holds the lock right now.
+    pub fn try_lock_shared(&self) -> bool {
+        // SAFETY: as in `lock_shared`.
+        unsafe { TryAcquireSRWLockShared(self.lock.get()) != 0 }
     }
 
     /// Release a read hold.
     ///
     /// # Safety
     /// The calling thread must hold this lock for reading.
-    pub(super) unsafe fn unlock_shared(&self) {
+    pub unsafe fn unlock_shared(&self) {
         // SAFETY: as in `lock_shared`, plus this function's own contract.
         unsafe { ReleaseSRWLockShared(self.lock.get()) };
     }
 
     /// Take the lock for writing, blocking until nobody holds it.
-    pub(super) fn lock_exclusive(&self) {
+    pub fn lock_exclusive(&self) {
         // SAFETY: as in `lock_shared`.
         unsafe { AcquireSRWLockExclusive(self.lock.get()) };
+    }
+
+    /// Take a write hold if nobody holds the lock right now.
+    pub fn try_lock_exclusive(&self) -> bool {
+        // SAFETY: as in `lock_exclusive`.
+        unsafe { TryAcquireSRWLockExclusive(self.lock.get()) != 0 }
     }
 
     /// Release a write hold.
     ///
     /// # Safety
     /// The calling thread must hold this lock for writing.
-    pub(super) unsafe fn unlock_exclusive(&self) {
+    pub unsafe fn unlock_exclusive(&self) {
         // SAFETY: as in `lock_shared`, plus this function's own contract.
         unsafe { ReleaseSRWLockExclusive(self.lock.get()) };
     }
@@ -174,7 +198,7 @@ impl RawRwLock {
 
 /// A condition variable over nothing — the mechanism [`super::Condvar`] pairs
 /// with a [`RawMutex`].
-pub(super) struct RawCondvar {
+pub struct RawCondvar {
     cond: UnsafeCell<ConditionVariable>,
 }
 
@@ -187,7 +211,7 @@ unsafe impl Sync for RawCondvar {}
 
 impl RawCondvar {
     /// A condition variable nobody is waiting on.
-    pub(super) const fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             cond: UnsafeCell::new(ConditionVariable {
                 opaque: ptr::null_mut(),
@@ -202,7 +226,7 @@ impl RawCondvar {
     ///
     /// # Safety
     /// The calling thread must hold `mutex`.
-    pub(super) unsafe fn wait(&self, mutex: &RawMutex, timeout: Option<Duration>) {
+    pub unsafe fn wait(&self, mutex: &RawMutex, timeout: Option<Duration>) {
         // SAFETY: both cells hold initialised platform objects for the
         // lifetime of their values, and the caller holds `mutex` as this
         // function's contract requires. A refusal (the timeout elapsing) is
@@ -218,15 +242,33 @@ impl RawCondvar {
     }
 
     /// Wake one waiter, if any is parked.
-    pub(super) fn notify_one(&self) {
+    pub fn notify_one(&self) {
         // SAFETY: the cell holds an initialised condition variable for the
         // lifetime of this value.
         unsafe { WakeConditionVariable(self.cond.get()) };
     }
 
     /// Wake every waiter parked on this variable.
-    pub(super) fn notify_all(&self) {
+    pub fn notify_all(&self) {
         // SAFETY: as in `notify_one`.
         unsafe { WakeAllConditionVariable(self.cond.get()) };
+    }
+}
+
+impl Default for RawMutex {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Default for RawRwLock {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Default for RawCondvar {
+    fn default() -> Self {
+        Self::new()
     }
 }
