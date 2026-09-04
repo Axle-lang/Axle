@@ -21,8 +21,8 @@
 # floor is the stdlib's, and its own list is not yet empty. That is why
 # this gate is on `axle_runtime` alone: posed on the stdlib today it would be
 # red on arrival and switched off within the week, which is worse than absent.
-# It moves to the stdlib when the stdlib's list falls. The design and the
-# remaining list are in `.claude/roadmap/perf.md` §6.9.
+# It moves to the stdlib when the stdlib's list falls, and `tools/perf/std_edges.sh`
+# is what says whether it has.
 #
 # **No allowlist, deliberately.** Each forbidden module already has its seam
 # inside the runtime — `ffi/os_time.rs` (clocks, sleep), `ffi/os_env.rs`

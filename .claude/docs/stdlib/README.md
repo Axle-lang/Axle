@@ -1,8 +1,46 @@
 # stdlib — `std/*` modules
 
-42 `.axle` modules under `crates/5-stdlib/axle_stdlib/axle/` (37 thematic + 5 FFI-binding modules under `ffi/`), backed by Rust shims under `crates/5-stdlib/axle_stdlib/native/` (285 `#[axle_native]` exports across 29 native source files) for the OS-boundary modules. Pure-algorithm modules (`core/*`, `text/{checksum,version,escape,hashing}`, `io/path`, …) have no native pair — they compile to bitcode like user code.
+42 `.axle` modules under `crates/5-stdlib/axle_stdlib/axle/` (37 thematic + 5 FFI-binding modules under `ffi/`), backed by Rust shims under `crates/5-stdlib/axle_stdlib/native/` for the modules that need one — see [when a module needs a Rust native at all](#when-a-module-needs-a-rust-native-at-all), which is a narrower set than "the ones that touch the OS". A module with no native pair compiles to bitcode like user code.
 
 Module paths mirror the on-disk layout: `axle/text/regex.axle` → `std/text/regex`, reachable from user code via `use std::text::regex`. When a group's own `.axle` file shares the group name (`axle/io/io.axle`), the path collapses to the umbrella (`std/io`).
+
+## When a module needs a Rust native at all
+
+**Crossing the OS boundary is not the answer.** It used to read that way — the
+native half was "for the OS-boundary modules" — and that is no longer where the
+line falls, because `@target(os = …)` puts the platform split inside the
+language. A `.axle` declaration gated on a target is *removed before any name is
+registered*, so it is never typechecked against the other target's world and may
+bind that platform's own syscall directly
+([`../overview/ports.md`](../overview/ports.md)). Two gated `extern "C"`
+declarations and one Axle body above them express what a pair of `#[cfg]` blocks
+used to.
+
+So the rule is the narrower one: **a Rust native exists for what the language
+cannot express**, and for nothing else. Today that is
+
+- **mutable global state** — a level threshold, a cached table, an atomic
+  counter. Axle has no writable global, so a module holding one keeps a native.
+- **a callback crossing the FFI boundary** — an Axle closure reaching a Rust
+  trampoline. The Runnable ABI is not wired, and `Thread` / `ThreadPoolExecutor`
+  are stubs because of it.
+- **a Rust-side type the marshalling layer owns** — anything that must construct
+  an `AxleString` or an `AxleException` from Rust rather than return a value.
+
+Everything else — parsing, formatting, buffering, framing, argument assembly,
+error mapping — is computation over bytes and belongs in `.axle`, whether or not
+it sits above a syscall. `axle/io/io.axle` is the worked example: a thousand
+lines of stream classes, buffering and error paths over `@link_name` bindings to
+`fopen` / `fread` / `fwrite`, with no native pair.
+
+**And the choice has a link-time consequence, which is why it is not taste.** A
+native compiles into `axle_stdlib`'s **object**; an `.axle` module compiles into
+its **bitcode**. A staticlib fuses its codegen units into one object, so a single
+`std` symbol undefined in that object makes the linker pull `std`'s whole
+codegen unit — the panic hook, the DWARF backtrace reader, the symbol demangler
+— into *every* compiled Axle program, whether or not the code is ever reached.
+Moving a module to `.axle` does not route that edge somewhere better: the object
+that carried it stops existing.
 
 Native pairs at `crates/5-stdlib/axle_stdlib/native/<group>/<stem>.rs`. The FFI mangling keys on the trailing path segment alone, so the symbol shape is `__axle_stdlib_<stem>_*` and the group prefix is a user-facing organisation only — moving a module between groups moves no symbol, while renaming its **stem** renames every one of them and the native shims must follow in lock-step or the linker looks for symbols nobody emits.
 
