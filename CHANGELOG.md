@@ -258,6 +258,12 @@ under **Breaking**.
 
 ### Fixed
 
+- **`axle fmt` no longer deletes a method's annotations, or a loop's**
+  **`@vectorize` / `@unroll`.** Both are directives the compiler acts on, and
+  both were dropped silently: the formatted source still compiled, and no
+  longer said what it meant. A `@vectorize(disable)` on a loop the author had
+  measured came back vectorised.
+
 - **`axle fmt` no longer deletes `pub` from a method.** Formatting a class
   or struct silently dropped the visibility marker from every method it
   contained, so a formatted library came back with its public surface made

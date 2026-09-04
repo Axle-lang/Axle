@@ -168,3 +168,30 @@ fn test_try_with_no_catch_and_no_finally_is_a_format_error() {
         "a try with neither catch nor finally must not format"
     );
 }
+
+/// A loop's `@vectorize` / `@unroll` decorator survives formatting.
+///
+/// The hint is not a general annotation — the parser folds it into a field on
+/// the loop statement — so nothing in the annotation path re-emits it, and a
+/// renderer that ignores the field drops a directive the back-end acts on. The
+/// loop still compiles, and quietly vectorises against the author's
+/// instruction. Asserted on all four decorated loop forms, because each one is
+/// its own statement variant and a fix applied to one is not applied to the
+/// others.
+#[test]
+fn test_loop_vectorize_and_unroll_decorators_survive() {
+    for src in [
+        "fn f() : void {\n    @vectorize\n    while (i < n) {\n        g();\n    }\n}\n",
+        "fn f() : void {\n    @vectorize(disable)\n    while (i < n) {\n        g();\n    }\n}\n",
+        "fn f() : void {\n    @vectorize(width: 8)\n    for (i = 0; i < n; i = i + 1) {\n        g();\n    }\n}\n",
+        "fn f() : void {\n    @unroll(4)\n    for (x of xs) {\n        g();\n    }\n}\n",
+    ] {
+        let out = fmt(src);
+        let decorator = src.trim_start().lines().nth(1).unwrap_or("").trim();
+        assert!(
+            out.contains(decorator),
+            "the loop decorator {decorator} must survive formatting: {out}"
+        );
+        assert_eq!(fmt(&out), out, "the decorated loop is idempotent");
+    }
+}

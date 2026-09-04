@@ -249,7 +249,7 @@ fn type_alias_doc(t: &TypeAliasDecl) -> Doc {
 }
 
 /// One annotation: `@Name` or `@Name(arg, …)`.
-fn annotation_doc(cx: &mut LowerCtx, ann: &Annotation) -> Doc {
+pub(crate) fn annotation_doc(cx: &mut LowerCtx, ann: &Annotation) -> Doc {
     if ann.args.is_empty() {
         return text(format!("@{}", ann.name));
     }

@@ -8,7 +8,9 @@
 //! sequencing; the synthetic zero-width span carries only the position.
 
 use crate::doc::{concat, indent, text, Doc};
-use crate::lower::decls::{function_decl_doc, generic_params, params_doc, throws_doc};
+use crate::lower::decls::{
+    annotation_doc, function_decl_doc, generic_params, params_doc, throws_doc,
+};
 use crate::lower::exprs::lower_expr;
 use crate::lower::types::type_str;
 use crate::lower::{
@@ -288,21 +290,28 @@ fn struct_item_doc(cx: &mut LowerCtx, it: &StructItem) -> Doc {
     }
 }
 
-/// A method, with the visibility a top-level declaration gets from
-/// [`lower_decl`](crate::lower::decls::lower_decl).
+/// A method, with the annotations and the visibility a top-level declaration
+/// gets from [`lower_decl`](crate::lower::decls::lower_decl).
 ///
 /// A method does not travel through that path — a class member is lowered
-/// straight to its own kind — so the marker has to be put back here or it is
-/// dropped, and a formatter that drops `pub` rewrites the library's public
-/// surface into a private one while reporting success. It cannot live in
-/// `fn_modifiers` instead: the top-level path prepends the marker already, and
-/// a function would carry it twice.
+/// straight to its own kind — so both have to be put back here or they are
+/// dropped, and each loss is silent in its own way. A formatter that drops
+/// `pub` rewrites the library's public surface into a private one; one that
+/// drops an annotation removes a directive the compiler acts on — `@upsert`,
+/// `@vectorize(disable)` — leaving source that still compiles and no longer
+/// says what it meant. Neither can live in `fn_modifiers` instead: the
+/// top-level path emits both already, and a function would carry them twice.
 fn method_doc(cx: &mut LowerCtx, fd: &axle_ast::FunctionDecl) -> Doc {
-    let body = function_decl_doc(cx, fd);
-    match fd.visibility.marker() {
-        Some(marker) => concat(vec![text(format!("{marker} ")), body]),
-        None => body,
+    let mut parts: Vec<Doc> = Vec::new();
+    for ann in &fd.annotations {
+        parts.push(annotation_doc(cx, ann));
+        parts.push(Doc::HardLine);
     }
+    if let Some(marker) = fd.visibility.marker() {
+        parts.push(text(format!("{marker} ")));
+    }
+    parts.push(function_decl_doc(cx, fd));
+    concat(parts)
 }
 
 /// The source start offset of a struct member.
