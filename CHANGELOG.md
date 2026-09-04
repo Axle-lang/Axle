@@ -175,6 +175,19 @@ under **Breaking**.
 
 ### Changed
 
+- **Windows no longer needs `lld-link.exe` on your `PATH`.** The linker is
+  now part of the compiler rather than a program it looks for and runs: LLD is
+  a library as well as an executable, and the command line the compiler was
+  already building is handed to it directly. A machine with the Visual C++
+  build tools installed can now compile without installing LLVM separately, and
+  the linker can no longer be a different version from the one the compiler
+  expects.
+
+  Unix is unchanged and deliberately so: there the compiler drives `cc`, which
+  is not the linker but what supplies the C startup files, the dynamic loader
+  and the system search paths. `lld` stays underneath it, and on Linux it is a
+  package the distribution already owns.
+
 - **`ReentrantLock.isLocked()` reports the real state, and `unlock()` from a
   non-owner is refused.** `isLocked()` always answered `false`, because the
   lock released its guard at the end of each FFI call and there was nothing

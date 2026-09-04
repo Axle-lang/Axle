@@ -31,7 +31,7 @@ jobs:
         # C variants. No hyperfine — axle_bench does its own timing.
         run: |
           sudo apt-get update
-          sudo apt-get install -y llvm-21 llvm-21-dev lld-21 clang-21 build-essential
+          sudo apt-get install -y llvm-21 llvm-21-dev lld-21 liblld-21-dev clang-21 build-essential
           echo "LLVM_SYS_211_PREFIX=/usr/lib/llvm-21" >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@1.92.0

@@ -32,7 +32,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-21 main" \
        > /etc/apt/sources.list.d/llvm-21.list \
     && apt-get update && apt-get install -y --no-install-recommends \
-      llvm-21-dev clang-21 lld-21 libclang-21-dev libpolly-21-dev \
+      llvm-21-dev clang-21 lld-21 liblld-21-dev libclang-21-dev libpolly-21-dev \
       libstdc++-12-dev \
     && update-alternatives --install /usr/bin/lld-link lld-link /usr/bin/lld-link-21 100 \
     && update-alternatives --install /usr/bin/lld lld /usr/bin/lld-21 100 \

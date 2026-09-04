@@ -22,3 +22,16 @@ rustflags = [
     "-L", "native=C:/Program Files (x86)/Windows Kits/10/Lib/10.0.26100.0/um/x64",
     "-L", "native=C:/Program Files (x86)/Windows Kits/10/Lib/10.0.26100.0/ucrt/x64",
 ]
+
+# Where a static libxml2 lives. Linking LLD into the compiler pulls LLVM's
+# manifest merger, which is built against libxml2 — and the LLVM Windows
+# release ships none, only the zero-member `libxml2s.lib` stub that satisfies
+# `llvm-config --system-libs` and defines nothing. Set here rather than left to
+# the shell for the same reason as the `-L native=` paths above: it is a
+# property of this machine's toolchain, and a build that forgets it fails in
+# `axle_codegen_kernel`'s build script rather than at the final link.
+#
+# `vcpkg install libxml2:x64-windows-static` produces it; the path is
+# host-specific, like the SDK version segment above.
+[env]
+AXLE_LIBXML2_LIB_DIR = "C:/vcpkg/installed/x64-windows-static/lib"

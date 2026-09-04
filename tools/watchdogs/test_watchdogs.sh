@@ -395,6 +395,16 @@ expect_gate pass check_no_split_backtick_in_doc.sh     "${FIXTURES}/no_split_bac
 expect_gate pass check_no_split_backtick_in_doc.sh     "${FIXTURES}/no_split_backtick_in_doc/good_fenced"     "a fenced block's breaks, and the fence's own backticks, are accepted"
 
 expect_gate fail check_object_emit_is_confined.sh     "${FIXTURES}/object_emit_is_confined/bad_ufcs"     "the UFCS spelling TargetMachine::write_to_file(machine, …) is rejected"
+
+# check_lld_invocation_is_confined — its neighbour, one stage later. Two ways
+# back to a subprocess or past the door: a second caller reaching the shim's C
+# symbol (which skips the poison flag), and a `Command::new` naming a linker
+# again (which puts lld-link back on the user's PATH). The accepted half is the
+# discriminating one: the Unix `cc` driver is not a linker, and a comment or a
+# test naming the symbol is prose.
+expect_gate fail check_lld_invocation_is_confined.sh     "${FIXTURES}/lld_invocation_is_confined/bad_second_caller"     "a second caller reaching the LLD shim directly is rejected"
+expect_gate fail check_lld_invocation_is_confined.sh     "${FIXTURES}/lld_invocation_is_confined/bad_spawns_linker"     "spawning lld-link.exe again is rejected"
+expect_gate pass check_lld_invocation_is_confined.sh     "${FIXTURES}/lld_invocation_is_confined/good"     "the door, the cc driver, and the symbol named in a comment and a test are accepted"
 expect_gate fail check_handle_release_is_compiler_owned.sh     "${FIXTURES}/handle_release_is_compiler_owned/bad_via_trait"     "a handle class closeable through a trait that extends Closeable is rejected without __release"
 
 expect_gate fail check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_set_is_complete/bad_two_of_three"     "a build line naming two of the three archives is rejected"

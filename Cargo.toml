@@ -114,6 +114,12 @@ toml = "1"
 # root lock on HashDoS resistance — it must come from the OS entropy
 # pool, not the wall clock.
 getrandom = "0.4"
+# ── native build dependencies ───────────────────────────────────────
+# Compiles the C++ shim over LLD's library entry point
+# (`axle_codegen_kernel/lld_shim.cpp`). Build-time only: nothing links `cc`
+# itself, and it is already in the lockfile through `ring`.
+cc = "1"
+
 # ── proc-macro build dependencies ───────────────────────────────────
 quote = "1"
 syn = { version = "3", features = ["full", "extra-traits"] }

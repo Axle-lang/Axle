@@ -731,6 +731,7 @@ this list exists so nothing is reachable only by `ls`.
 | `check_no_burst_builder.sh` | every IR op goes through the kernel’s guarded `FnBuilder` |
 | `check_no_into_value_panic.sh` | no panicking inkwell downcast in codegen production |
 | `check_object_emit_is_confined.sh` | one place calls `TargetMachine::write_to_file`, and it verifies first |
+| `check_lld_invocation_is_confined.sh` | one place calls LLD, and it is the kernel's door — reaching the shim directly skips the poison flag that stops a link running on state LLD declared spent, and spawning a linker again puts `lld-link` back on the user's `PATH` |
 | `check_alloca_in_entry.sh` | every stack allocation is emitted in the entry block |
 | `check_memory_writer_invalidates.sh` | a bulk write drops the value caches it invalidates, because that duty belongs to the write |
 | `check_no_local_id_in_metadata_label.sh` | a TBAA label is built from a name, never from an id that is minted per module |

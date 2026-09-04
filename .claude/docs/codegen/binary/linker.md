@@ -1,9 +1,27 @@
-# Linker — `lld-link` / `ld.lld` subprocess
+# Linker — LLD in process, `ld.lld` through `cc`
 
-`crates/3-codegen/axle_codegen/src/binary/linker.rs` — invokes the linker as a
-subprocess to turn the object files into an executable. The linker is
-selected by **target** (not host), so cross-compiling to Windows uses
-`lld-link.exe` even from a Linux runner.
+`crates/3-codegen/axle_codegen/src/binary/linker.rs` — turns the object files
+into an executable. The linker is selected by **target** (not host), so
+cross-compiling to Windows links a PE image even from a Linux runner.
+
+The two platforms reach LLD differently, and the asymmetry is the point.
+
+A **Windows** image is linked **in this process**, through
+`axle_codegen_kernel::lld`: LLD is a library as well as an executable, and the
+argv this stage builds is already the complete `lld-link` command line, so a
+subprocess would add nothing. Linking it in is what lets a user compile with no
+`lld-link.exe` on their `PATH` — the linker ships inside the compiler and cannot
+be a version other than the one it was built against.
+
+A **Unix** link still spawns `cc / gcc / clang`. That driver is not the linker:
+it is what supplies `crt1.o`, the dynamic loader and the sysroot search paths,
+none of which Axle synthesises. LLD remains the linker underneath, through
+`-fuse-ld=lld`. On Linux the dependency is owned by the distribution anyway
+(`apt install lld`), so nothing is bought by removing it.
+
+The command line itself is built by `linker/argv.rs`, as a `Vec<OsString>`, for
+both platforms and by neither consumer — which is what lets the ordering
+invariants be asserted by a test that reads a vector rather than a process.
 
 ## Inputs
 
@@ -148,10 +166,23 @@ missing DLL is fine — static and system libs have none.
 
 ## Timeout
 
-No subprocess timeout (`cmd.output()` blocks until the linker exits).
-lld hangs are vanishingly rare; adding a watchdog needs a
+The Unix path spawns, and has no subprocess timeout (`cmd.output()` blocks until
+the driver exits). lld hangs are vanishingly rare; adding a watchdog needs a
 `wait-timeout` dep or a thread+pipe pattern. Tracked in
 [`../../../roadmap/README.md`](../../../roadmap/README.md).
+
+The Windows path has no timeout to give: an in-process call cannot be
+interrupted from the thread that made it.
+
+## Re-entrance, on the in-process path
+
+`lld::lldMain` reports whether it can be called again, and one compiler process
+links more than once — a workspace with several binaries, and the MCP server,
+which compiles in a loop. When LLD says its state is spent, the kernel's door
+raises a process-wide flag and every later link is refused with a diagnostic
+naming the remedy (run the command again) rather than run on state LLD has
+disowned. The direction is deliberate: a refused build is recoverable, an image
+linked from corrupt state is not, and nothing about it looks wrong.
 
 ## See also
 
