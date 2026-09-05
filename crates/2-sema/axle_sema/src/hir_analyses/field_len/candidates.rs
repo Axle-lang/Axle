@@ -35,7 +35,8 @@ use super::FieldKey;
 /// which are. So under a stdlib build only private fields are candidates.
 pub(super) fn candidates(program: &HirProgram) -> HashMap<FieldKey, Count> {
     let bases = program.base_class_ids();
-    let opaque = program.classes_with_a_native_fn();
+    let mut opaque = program.classes_with_a_native_fn();
+    opaque.extend(program.classes_reachable_from_a_native_fn());
     let mut out = HashMap::new();
     for (id, def) in program.class_like() {
         if !is_keyable_class(def, id, &bases, &opaque) {
@@ -79,7 +80,8 @@ fn every_writer_is_in_this_unit(program: &HirProgram, field: &HirField) -> bool 
 }
 
 /// A plain, whole-program-visible user class: no base, nobody's base, not
-/// generic in either direction, not synthesised, and owning no native function.
+/// generic in either direction, not synthesised, and out of reach of every
+/// function whose body the scan cannot read.
 fn is_keyable_class(
     def: &HirTypeDef,
     id: TypeId,

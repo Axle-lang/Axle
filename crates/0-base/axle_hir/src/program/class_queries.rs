@@ -56,6 +56,30 @@ impl HirProgram {
             .filter_map(|f| f.kind.class())
             .collect()
     }
+
+    /// The ids of every class a function whose body is not in the HIR can
+    /// reach — named anywhere in its signature, at any depth.
+    ///
+    /// [`Self::classes_with_a_native_fn`] answers the *method* channel: the
+    /// class owns the shim, so `kind.class()` names it. This answers the
+    /// other one, and it is the one a `kind.class()` lookup cannot see —
+    /// `extern "C" fn reset(b : Box) : void` owns nothing, and its body is
+    /// free to replace `b`'s every field. An analysis that must observe every
+    /// write to a class's fields has to drop such a class whole, exactly as it
+    /// drops one owning a shim.
+    ///
+    /// A native's *return* type counts as much as a parameter: handing an
+    /// instance back is handing out a reference the callee may keep.
+    pub fn classes_reachable_from_a_native_fn(&self) -> HashSet<TypeId> {
+        let mut out = HashSet::new();
+        for f in self.functions.iter().filter(|f| f.is_native) {
+            for p in &f.params {
+                p.ty.collect_class_ids(&mut out);
+            }
+            f.return_type.collect_class_ids(&mut out);
+        }
+        out
+    }
 }
 
 #[cfg(test)]

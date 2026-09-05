@@ -16,6 +16,13 @@
 //!     argument. No count folds, the stamp stays `Header`, each guard loads
 //!     its own buffer's length, and all three survive.
 //!
+//! A third sample, `field_len_native_reachable_class_declines.axle`, is the
+//! same const-capacity shape with one `extern "C"` free function taking the
+//! class. The premise the pass stamps is "every write is seen", and such a
+//! function's body is not in the HIR — so the fold must not happen, and the
+//! header loads must come back. It is the channel a `kind.class()` lookup
+//! cannot see: the shim owns nothing and is in no class's method list.
+//!
 //! Both signals are asserted, because they fail apart: a `field_len` that
 //! stops folding leaves the header loads in, and a `bounds_dom` that stops
 //! keying on the constant leaves the traps in. Read on the **raw**
@@ -28,6 +35,8 @@ use axle_codegen::OptLevel;
 
 const CONST_CAP: &str = "tests/samples/compile_pass/optimize/field_len_const_capacity.axle";
 const RUNTIME_CAP: &str = "tests/samples/compile_pass/optimize/field_len_runtime_capacity.axle";
+const NATIVE_REACHABLE: &str =
+    "tests/samples/compile_pass/optimize/field_len_native_reachable_class_declines.axle";
 
 /// Mentions of the out-of-bounds trap — one per surviving guard, plus the
 /// single shared `declare`, which cancels out between the two samples.
@@ -68,5 +77,25 @@ fn test_field_len_const_capacity_folds_the_length_and_shares_one_guard() {
          it: folded = {}, control = {}\nfolded IR:\n{folded}",
         oob_mentions(&folded),
         oob_mentions(&control),
+    );
+}
+
+/// A class an `extern "C"` free function can reach keeps its header reads.
+///
+/// The count is right at every write this scan sees; what it cannot see is the
+/// shim's body, which may free the field and store a shorter buffer back. Fold
+/// it anyway and the guard compares against the constructor's number while the
+/// access addresses through an `inbounds` GEP for memory that is no longer
+/// there — an out-of-bounds read the optimiser is then entitled to assume
+/// cannot happen, which is worse than an unguarded one.
+#[test]
+fn test_field_len_declines_a_class_a_native_free_function_can_reach() {
+    let declined = emit_ir_raw(&workspace_root().join(NATIVE_REACHABLE), OptLevel::O1)
+        .expect("O1 emit of the native-reachable sample");
+
+    assert!(
+        header_loads(&declined) > 0,
+        "a class named in the signature of a function whose body is not in the          HIR must keep reading each buffer's own header — the shim is free to          have replaced it:
+{declined}"
     );
 }
