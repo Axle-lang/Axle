@@ -7,7 +7,7 @@
 //! bitcode).
 //!
 //! Freshness rides the shared, content-addressed detector
-//! [`axle_stdlib::source_drift`] — the same one `axle`'s startup guard
+//! [`axle_stdlib_drift::source_drift`] — the same one `axle`'s startup guard
 //! uses — so producer and consumer can never disagree, and a `git
 //! checkout` / `touch` that rewrites mtimes without changing a byte does
 //! not read as stale.
@@ -18,7 +18,7 @@ use crate::compile::{compile_once, make_compiler};
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 use axle_codegen::OptLevel;
-use axle_stdlib::fingerprint::SourceDrift;
+use axle_stdlib_drift::fingerprint::SourceDrift;
 use serde_json::{json, Value};
 
 /// A canonical, always-valid program used as the compiler's self-test.
@@ -83,7 +83,7 @@ pub fn doctor(_args: &Value) -> Envelope {
             ));
     }
 
-    let drift = axle_stdlib::source_drift();
+    let drift = axle_stdlib_drift::source_drift();
     let stale = matches!(drift, SourceDrift::Stale { .. });
     let (verdict, summary) = if stale {
         (
@@ -104,7 +104,7 @@ pub fn doctor(_args: &Value) -> Envelope {
 /// blobs baked into this binary? Content-addressed, so a mtime bump alone
 /// never reports stale.
 pub fn stdlib_freshness(_args: &Value) -> Envelope {
-    match axle_stdlib::source_drift() {
+    match axle_stdlib_drift::source_drift() {
         SourceDrift::Unavailable => Envelope::new(
             Verdict::Empty,
             "stdlib source tree not found (running outside the repo)".to_string(),

@@ -25,6 +25,7 @@ members = [
     "crates/6-tools/axle_doc",
     "crates/6-tools/axle_doccheck",
     "crates/6-tools/axle_mcp",
+    "crates/6-tools/axle_stdlib_drift",
 ]
 # Nightly-only cargo-fuzz crate — see crates/axle_fuzz/README.md.
 # Kept outside the workspace so `cargo build --workspace` on stable
@@ -61,6 +62,7 @@ axle_codegen       = { path = "crates/3-codegen/axle_codegen",       version = "
 axle_reactor       = { path = "crates/4-runtime/axle_reactor",       version = "0.12.1" }
 axle_runtime       = { path = "crates/4-runtime/axle_runtime",       version = "0.12.1" }
 axle_stdlib        = { path = "crates/5-stdlib/axle_stdlib",        version = "0.12.1", default-features = false }
+axle_stdlib_drift  = { path = "crates/6-tools/axle_stdlib_drift",   version = "0.12.1" }
 axle_stdlib_macros = { path = "crates/5-stdlib/axle_stdlib_macros", version = "0.12.1" }
 axle_tls           = { path = "crates/5-stdlib/axle_tls",           version = "0.12.1" }
 axle_bench         = { path = "crates/6-tools/axle_bench",         version = "0.12.1" }

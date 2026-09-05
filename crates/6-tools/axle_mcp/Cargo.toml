@@ -29,6 +29,8 @@ axle_common.workspace = true
 # `STDLIB_BITCODE` / `STDLIB_METADATA` embedded statics — the same stdlib
 # surface a binary produced by the `axle` CLI links.
 axle_stdlib.workspace = true
+# The freshness half of the health report, for the reason the CLI takes it.
+axle_stdlib_drift.workspace = true
 # `RUNTIME_BITCODE` / `RUNTIME_METADATA` — merged into sema's stdlib view
 # and linked at codegen, mirroring the CLI pipeline.
 axle_runtime.workspace = true

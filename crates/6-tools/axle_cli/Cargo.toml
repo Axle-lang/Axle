@@ -77,6 +77,10 @@ axle_common.workspace = true
 # Pulls in the `pub const STDLIB_BITCODE` / `STDLIB_METADATA`
 # statics that axle.exe embeds via `include_bytes!`.
 axle_stdlib.workspace = true
+# The startup guard's question — are those two statics still the sources on
+# disk? Its own crate because re-hashing the tree names `std::fs`, which
+# cannot live in the archive every compiled program links.
+axle_stdlib_drift.workspace = true
 # The runtime carries the `Object` / `Exception` root skeletons
 # that user sema must see alongside
 # stdlib metadata. `RUNTIME_METADATA` is empty until the runtime

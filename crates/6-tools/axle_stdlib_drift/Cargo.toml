@@ -1,0 +1,18 @@
+[package]
+name = "axle_stdlib_drift"
+version.workspace = true
+edition = "2021"
+license.workspace = true
+authors.workspace = true
+
+[lib]
+name = "axle_stdlib_drift"
+path = "src/lib.rs"
+
+[dependencies]
+# For the two `env!`-stamped strings only — the digest of the tree the
+# embedded artefacts were built from, and where that tree was. Both are
+# `&'static str` and carry no code, which is the whole point of the split:
+# the *walk* that re-hashes the tree lives here, outside the archive every
+# compiled Axle program links.
+axle_stdlib.workspace = true

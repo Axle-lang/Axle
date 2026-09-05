@@ -22,7 +22,7 @@
 //! Entry: [`ensure_fresh_stdlib`], called once per process before any
 //! command that consumes stdlib metadata.
 
-use axle_stdlib::fingerprint::SourceDrift;
+use axle_stdlib_drift::fingerprint::SourceDrift;
 use std::fmt;
 
 /// The stdlib sources on disk changed after this binary was linked, so its
@@ -88,7 +88,7 @@ impl std::error::Error for StaleStdlib {}
 /// compare against, and rejecting a binary on that basis would block every
 /// user who never had the sources.
 pub fn ensure_fresh_stdlib() -> Result<(), StaleStdlib> {
-    match axle_stdlib::source_drift() {
+    match axle_stdlib_drift::source_drift() {
         SourceDrift::Fresh | SourceDrift::Unavailable => Ok(()),
         SourceDrift::Stale { embedded, on_disk } => Err(StaleStdlib {
             source_dir: axle_stdlib::STDLIB_SOURCE_DIR.to_string(),

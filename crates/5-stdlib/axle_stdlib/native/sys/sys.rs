@@ -10,7 +10,7 @@ use axle_runtime::marshal::AxleString;
 use axle_runtime::os_time::{monotonic_nanos, sleep_millis, wall_clock_millis};
 use axle_runtime::sync::Mutex;
 use axle_stdlib_macros::axle_native;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 // ─── Clocks ─────────────────────────────────────────────
 
@@ -85,10 +85,17 @@ fn __axle_stdlib_sys_osVersionRaw() -> AxleString {
 /// `const`-constructible, so the `static` carries its own initial state
 /// instead of needing a first-use gate beside it, and it is the lock the rest
 /// of this crate already takes.
-static PROPERTIES: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+///
+/// Ordered and not hashed. A `HashMap` seeds its hasher from the OS, and that
+/// seed is a `std` entry point — one undefined `std` symbol in this archive
+/// links `std`'s whole unit, the panic hook and the backtrace reader
+/// included, into every compiled program. What it costs is a comparison chain
+/// per lookup instead of one hash, over a table a program fills with a handful
+/// of names it wrote itself.
+static PROPERTIES: Mutex<Option<BTreeMap<String, String>>> = Mutex::new(None);
 
 /// Run `use_table` over the property table, creating it on the first call.
-fn with_properties<R>(use_table: impl FnOnce(&mut HashMap<String, String>) -> R) -> R {
+fn with_properties<R>(use_table: impl FnOnce(&mut BTreeMap<String, String>) -> R) -> R {
     let mut guard = PROPERTIES.lock();
     use_table(guard.get_or_insert_default())
 }

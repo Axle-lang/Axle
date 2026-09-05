@@ -49,6 +49,7 @@ Twenty-four crates form a strict descending hierarchy. Dependencies always point
 
 ```
 L4  DRIVERS       axle_cli · axle_lsp · axle_bench · axle_doc · axle_doccheck · axle_mcp
+                  axle_stdlib_drift
      │            pipeline orchestration, the CLI, the language server, tooling
      ▼
 L3  BACK-END      axle_codegen · axle_runtime · axle_reactor · axle_stdlib
@@ -93,6 +94,7 @@ L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
 | | [`axle_doc`](crates/6-tools/axle_doc/) | Stdlib doc-comment extractor → reference pages |
 | | [`axle_doccheck`](crates/6-tools/axle_doccheck/) | Documentation watchdog — every reference in `.claude/docs/` and `docs/` resolves, plus the mesh and coverage readings |
 | | [`axle_mcp`](crates/6-tools/axle_mcp/) | MCP server exposing tooling endpoints |
+| | [`axle_stdlib_drift`](crates/6-tools/axle_stdlib_drift/) | Are the stdlib artefacts a driver embeds still the sources on disk? Its own crate because the tree walk names `std::fs`, which cannot live in the archive every compiled program links |
 | _(outside workspace)_ | [`axle_fuzz`](crates/axle_fuzz/) | Nightly-only `cargo-fuzz` harnesses for the front-end + runtime |
 
 **Why the isolation matters:** each crate can be worked on — and tested — independently; incremental builds stay fast; a crate can be replaced without rewriting its neighbours.
