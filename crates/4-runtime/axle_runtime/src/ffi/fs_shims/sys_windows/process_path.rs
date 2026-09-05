@@ -54,6 +54,21 @@ pub(in crate::fs_shims) fn current_dir(out: &mut CPath) -> Result<(), PathRefusa
     fill_from_units(out, &wide, units)
 }
 
+/// Move this process's working directory to `path`. `true` when it moved.
+///
+/// A path long enough to be promoted to the `\\?\` form is refused by the
+/// platform rather than by this function, and that is the right answer: Windows
+/// caps a *working directory* at `MAX_PATH` whatever the file APIs accept, so
+/// there is no spelling of a longer one that would have worked.
+pub(in crate::fs_shims) fn set_current_dir(path: &CPath) -> bool {
+    let Some(wide) = WidePath::for_win32(path.as_bytes(), &[]) else {
+        return false;
+    };
+    // SAFETY: `wide` is NUL-terminated and lives across the call, which only
+    // reads it.
+    unsafe { ffi::SetCurrentDirectoryW(wide.as_ptr()) != 0 }
+}
+
 /// Fill `out` with this process's executable path. A null module handle asks
 /// for the image the process was started from, which is what `Path::exe()`
 /// means.

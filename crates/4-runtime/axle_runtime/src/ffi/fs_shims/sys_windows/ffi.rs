@@ -180,6 +180,7 @@ extern "system" {
         file_part: *mut *mut u16,
     ) -> u32;
     pub(super) fn GetCurrentDirectoryW(len: u32, buf: *mut u16) -> u32;
+    pub(super) fn SetCurrentDirectoryW(name: *const u16) -> i32;
     pub(super) fn GetModuleFileNameW(module: Handle, buf: *mut u16, len: u32) -> u32;
     pub(super) fn FindFirstFileW(name: *const u16, data: *mut FindDataW) -> Handle;
     pub(super) fn FindNextFileW(find: Handle, data: *mut FindDataW) -> i32;

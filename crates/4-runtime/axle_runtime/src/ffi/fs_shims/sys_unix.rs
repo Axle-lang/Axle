@@ -120,6 +120,12 @@ pub(super) fn remove_empty_dir(path: &CPath) -> bool {
     unsafe { libc::rmdir(path.as_c_bytes().as_ptr() as *const c_char) == 0 }
 }
 
+/// Move this process's working directory to `path`. `true` when it moved.
+pub(super) fn set_current_dir(path: &CPath) -> bool {
+    // SAFETY: as in `create_dir`.
+    unsafe { libc::chdir(path.as_c_bytes().as_ptr() as *const c_char) == 0 }
+}
+
 /// Fill `out` with this process's working directory, or say why not.
 pub(super) fn current_dir(out: &mut CPath) -> Result<(), PathRefusal> {
     let mut buf = [0u8; MAX_PATH_BYTES + 1];

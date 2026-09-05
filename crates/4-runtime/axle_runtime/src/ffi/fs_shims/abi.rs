@@ -2,7 +2,8 @@
 // implements does; the dereference is confined to `CPath::from_c`, whose
 // `# Safety` section states the precondition the ABI places on a caller.
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
-//! The seven `extern "C"` entry points `std/io/path` binds through
+//! The `extern "C"` entry points `std/io/path` and `std/sys/process` bind
+//! through
 //! `@link_name` in `axle_stdlib/axle/ffi/runtime.axle`, in two wire shapes:
 //!
 //! * **a path in, a code out** — `0` is success for the mutating calls,
@@ -44,6 +45,24 @@ pub extern "C" fn axle_rt_path_mtime_ms(path: *const c_char) -> i64 {
         return -1;
     };
     sys::mtime_millis(&path).map_or(-1, |ms| ms.max(0))
+}
+
+/// Move this process's working directory to `path`. Returns 0 on success,
+/// non-zero when the platform refused — the path does not exist, is not a
+/// directory, or is not reachable by this process.
+///
+/// A seam rather than a libc binding, for the reason the environment has one:
+/// the narrow `_chdir` renders its argument through the process ANSI code
+/// page, so a directory whose name holds anything outside it addresses the
+/// wrong path or none at all. The wide entry point is the only one that
+/// carries the name the user typed.
+#[no_mangle]
+pub extern "C" fn axle_rt_chdir(path: *const c_char) -> i32 {
+    // SAFETY: as in `axle_rt_path_kind`.
+    let Some(path) = (unsafe { CPath::from_c(path) }) else {
+        return 1;
+    };
+    i32::from(!sys::set_current_dir(&path))
 }
 
 /// Create the directory at `path`; the parent must already exist. Returns 0
@@ -754,6 +773,36 @@ mod tests {
         assert_eq!(
             axle_rt_getcwd(buf.as_mut_ptr(), -1),
             PathRefusal::Unavailable.code()
+        );
+    }
+
+    /// `chdir` answers whether it moved, checked without moving this process
+    /// anywhere it was not already: the tests in this binary run in parallel
+    /// and several resolve a path against the working directory, so a test
+    /// that relocated it would decide their answers.
+    ///
+    /// `.` is the accepting half — it reaches the platform call and it
+    /// succeeds — and it is what makes the two refusals below about the
+    /// directory rather than about a seam wired to nothing.
+    #[test]
+    fn test_chdir_separates_a_directory_it_can_enter_from_one_it_cannot() {
+        let s = Scratch::new("chdir");
+        let here = CString::new(".").expect("a literal carries no NUL");
+        assert_eq!(
+            axle_rt_chdir(here.as_ptr()),
+            0,
+            "the directory this process is already in must be enterable",
+        );
+        let gone = s.c("no-such-child");
+        assert_ne!(
+            axle_rt_chdir(gone.as_ptr()),
+            0,
+            "a directory that does not exist must be refused",
+        );
+        assert_ne!(
+            axle_rt_chdir(ptr::null()),
+            0,
+            "a null path is a malformed request, not a move",
         );
     }
 }

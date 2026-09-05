@@ -34,7 +34,7 @@ pub(super) use descend::{
     unlink_child, DirHandle,
 };
 pub(super) use mutate::{create_dir, remove_empty_dir, remove_entry};
-pub(super) use process_path::{current_dir, current_exe};
+pub(super) use process_path::{current_dir, current_exe, set_current_dir};
 pub(super) use query::{kind, link_kind, mtime_millis};
 
 /// The separator written when building a child path.
