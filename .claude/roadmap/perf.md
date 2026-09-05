@@ -410,7 +410,7 @@ Reste ouvert, et c'est maintenant le chantier principal :
 
 ---
 
-#### 6.9 Le plancher d'un binaire : les dernières arêtes vers `std` sont dans `axle_stdlib`
+#### 6.9 Le plancher d'un binaire : le reactor est lié dans un programme qui n'a pas de socket
 
 Plancher mesuré, cible Windows x86-64, archives `release-libs` (celles qui sont
 livrées) : **104 960** octets pour un `fn main() : i32 { return 0; }` dont
@@ -462,23 +462,89 @@ pour un travail sans effet. L'instrument est
 et nomme les fonctions ; son en-tête porte le même avertissement, parce que
 c'est là qu'on le lit au moment de conclure.
 
-**État mesuré** (`std_edges.sh` sur `target/release/`) : `axle_runtime` **0**,
-`axle_stdlib` **80**. L'objet du runtime ne nomme plus `std` du tout — ce qui
-lui reste sont trois arêtes `alloc::*`, listées plus bas. Le plancher n'a pas
-bougé pour autant, et c'est exactement le comportement annoncé : `axle_stdlib`
-est l'objet que le linker charge en premier, et il tire `std` à lui seul.
+**État mesuré** (objets propres, profil `release-libs`) : `axle_runtime` **0**,
+`axle_stdlib` **0**. Les deux archives dont ce dépôt écrit le code ne nomment
+plus `std`.
 
-**Ce qui reste, par tête de liste :**
+**Et le plancher n'a pas bougé d'un octet** — hello world pèse toujours
+114 176 octets. Ce n'est pas un démenti de la règle « seule la dernière arête
+paie » : c'est que la liste à vider n'était pas celle qu'on comptait.
 
-| Arête | Ce qu'il faudrait |
+**La fermeture transitive du lien, mesurée** (objets réellement chargés pour un
+`fn main` qui imprime une ligne) : **33 objets**, dont `polling` 16,
+`axle_reactor` 7, `axle_runtime` 1, puis `std`, `core`, `alloc`,
+`rustc_demangle`, `panic_abort`, `hashbrown`, `compiler_builtins`.
+
+La chaîne, symbole par symbole :
+
+1. l'objet utilisateur demande `__axle_exit` et `axle_printf_s` → charge
+   l'unique objet d'`axle_runtime` (**0 arête `std`**) ;
+2. cet objet nomme `axle_reactor_{arm,disarm,forget_dropped,has_armed,rearm,`
+   `teardown,wait}` **sans condition** — `io_poller` traverse la frontière C
+   par symbole — → charge 7 objets d'`axle_reactor` (**0 arête `std`** depuis
+   que ses trois accès TLS passent par `try_with`) ;
+3. ceux-ci nomment `polling::Poller::wait` et
+   `polling::iocp::Events::with_capacity` → chargent 16 objets de `polling` ;
+4. **`polling` nomme `std` 17 fois dans un seul de ses objets**, et c'est là
+   que l'unité `std` entre, avec le hook de panique, le lecteur de backtrace
+   et `rustc_demangle`.
+
+Autrement dit : le sevrage du code de ce dépôt est terminé, et ce qui reste est
+une **dépendance Rust externe tirée par une référence dure**. Vider les
+archives `axle_reactor.lib` et `axle_tls.lib` ne change rien — `axle_stdlib.lib`
+les embarque, donc le reactor entre par elle.
+
+| Archive | Arêtes `std`, par objet |
 |---|---|
-| `std::net::tcp` (14), `std::net::socket_addr` (2) | des sockets sur `libc` bruts derrière la couture `net/`. C'est le plus gros bloc et le plus mécanique |
-| `std::sys::process` (8) | `posix_spawn` / `CreateProcessW` à la main ; `argv` et l'héritage de descripteurs sont la partie qui n'est pas du libc simple |
-| `std::sys::thread` (4), `std::thread::{spawnhook, yield_now, scoped, current}` (6) | `axle_runtime::os_thread` couvre déjà la forme ; il s'agit d'y router les natives de la stdlib |
-| `std::sync::mpmc` (3), `std::sys::sync` (3) | `axle_runtime::sync` les porte maintenant (`channel`, les trois verrous) ; ce sont des sites non encore migrés, pas un manque |
-| `std::io::stdio` (3), `std::io::error` (3) | écriture directe sur les descripteurs, comme `diag.rs` le fait déjà côté runtime |
-| `std::sys::{fs, env, pal}` (6) | `axle_runtime::ffi::{fs_shims, os_env}` existent ; même remarque que pour les threads |
-| `std::panicking::panic_count` (2) | **pas un site à réécrire** : c'est ce que porte toute expression Rust qui *peut* paniquer. Il tombe avec `#![no_std]` + `panic = "abort"`, pas avant |
+| `axle_runtime` | **0** |
+| `axle_stdlib` (objet propre) | **0** |
+| `axle_reactor` (objet propre) | 6, puis `polling` 52 |
+| `axle_tls` (objet propre) | 42, puis `rustls` 35 |
+
+**Ce qu'il reste à faire, et ce n'est plus du sevrage mais de la ligne de liaison.**
+
+Ce qu'il reste à faire pour que le plancher bouge, et c'est une question de
+**ligne de liaison**, plus de sevrage : `axle_runtime` référence
+`axle_reactor_{arm,disarm,forget_dropped,has_armed,rearm,teardown,wait}` en
+symboles indéfinis dans son objet, donc l'archive du reactor est chargée
+inconditionnellement. Tant qu'elle l'est, `polling` et `std` le sont aussi, et
+les zéros ci-dessus ne se voient pas.
+
+Les deux formes de réponse, et elles ne coûtent pas la même chose :
+
+* **Rendre la référence faible ou indirecte** — une table de fonctions que le
+  runtime lit et qu'un programme utilisant `net` remplit, plutôt que sept
+  symboles nommés à l'édition de liens. Le coût est un appel indirect sur le
+  chemin d'E/S asynchrone, où il se perd dans le syscall.
+* **Ne passer l'archive que si le programme la référence** — décidé au moment
+  où le compilateur construit la ligne de liaison. Se heurte à
+  `check_staticlib_set_is_complete.sh`, qui tient aujourd'hui que toute ligne
+  nomme les quatre archives ; ce garde existe parce qu'un sous-ensemble
+  arbitraire échouait à `RuntimeLibNotFound`, et il faudrait qu'il tienne
+  « la ligne nomme les archives que le programme référence » à la place.
+
+Mesure : `llvm-nm -u` sur l'objet propre de chaque archive de
+`target/release-libs/`, et la taille de `hello.exe` construit avec
+`AXLE_LIB_DIR` pointant dessus.
+
+**Ce que le sevrage a appris sur ce qui reste en Rust.** Trois raisons seulement,
+et aucune n'est la plateforme — `@target(os = …)` la couvre :
+
+* **L'UTF-16 de Windows.** L'environnement et la ligne de commande y vivent en
+  UTF-16, et seules les entrées `W` les lisent sans perte ; la vue étroite de
+  libc est la même table rendue par la page de code ANSI. Axle ne marshalle pas
+  l'UTF-16, donc `env` et `argv` gardent une couture Rust.
+* **L'agrégat de disposition C.** `posix_spawn_file_actions_t`, `STARTUPINFOW`
+  et consorts sont des structs passés par pointeur ; Axle permute la disposition
+  de ses propres champs et n'a pas de `sizeof` d'un type étranger. Ajouté à
+  `bufferAddr` qui ne prend qu'un `i8[]`, donc pas de `char *const argv[]`
+  constructible, c'est ce qui épingle le spawn en Rust.
+* **L'état global mutable.** Le seuil de niveau de `system/log.rs`. La langue
+  n'a pas de global écrivable — entrée ouverte de `features.md`.
+
+Et deux du côté runtime, signalées et non comblées : `register_io` n'a **pas**
+de spelling C-ABI (donc tout l'async de `net/` est épinglé en Rust), et un
+`Future` calculé sur un worker d'offload ne peut pas produire sa valeur en Axle.
 
 **Compter sur la bonne unité.** `llvm-nm -u` sur `axle_stdlib.lib` entière
 répond à une autre question que celle posée : l'archive embarque aussi les

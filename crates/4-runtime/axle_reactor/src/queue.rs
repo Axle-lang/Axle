@@ -50,6 +50,22 @@ thread_local! {
     static ARMED: Cell<usize> = const { Cell::new(0) };
 }
 
+// ─── Every access below is `try_with`, and that is the whole point ──────
+//
+// `LocalKey::with` is `try_with().expect(…)`, and the panicking arm it adds
+// is a `std` entry point. Unreachable here — all three slots are
+// `const`-built and carry no drop glue, so TLS cannot be past its teardown
+// — but unreachable is not absent: the call survives in this object, the
+// linker follows it, and `std`'s unit comes with it. An archive's object is
+// taken all or nothing, so that one edge puts the panic hook, the DWARF
+// backtrace reader and the symbol demangler into every binary this compiler
+// produces, `fn main() { return 0; }` included.
+//
+// Each site therefore states what it answers when TLS does not, and every
+// one of them says the same thing in its own terms: **this thread has no
+// queue.** Nothing is armed, no event is written, and there is nothing to
+// release — which is exactly true of a thread whose storage is gone.
+
 /// Whether a handle came out of [`arm`] / [`rearm`] actually being watched.
 ///
 /// The answer is the caller's obligation, not a diagnostic. Readiness is the
@@ -90,7 +106,7 @@ pub(crate) fn arm(key: i64, socket: RawSocket, writable: bool) -> Watch {
     // it.
     match with_poller(|p| unsafe { platform::add(p, socket, ev) }) {
         Some(Ok(())) => {
-            ARMED.with(|a| a.set(a.get() + 1));
+            let _ = ARMED.try_with(|a| a.set(a.get() + 1));
             Watch::Watching
         }
         // Already registered, or refused for another reason. Re-pointing
@@ -122,7 +138,7 @@ pub(crate) fn disarm(socket: RawSocket) {
     // Only a registration actually dropped decrements the count; no queue
     // means there was none to drop.
     if matches!(with_poller(|p| platform::delete(p, socket)), Some(Ok(()))) {
-        ARMED.with(|a| a.set(a.get().saturating_sub(1)));
+        let _ = ARMED.try_with(|a| a.set(a.get().saturating_sub(1)));
     }
 }
 
@@ -135,12 +151,12 @@ pub(crate) fn disarm(socket: RawSocket) {
 /// count's — the registration this future added is gone either way.
 pub(crate) fn forget_dropped(socket: RawSocket) {
     let _ = with_poller(|p| platform::delete(p, socket));
-    ARMED.with(|a| a.set(a.get().saturating_sub(1)));
+    let _ = ARMED.try_with(|a| a.set(a.get().saturating_sub(1)));
 }
 
 /// Whether at least one registration is live on THIS thread's queue.
 pub(crate) fn has_armed() -> bool {
-    ARMED.with(|a| a.get()) != 0
+    ARMED.try_with(|a| a.get()).unwrap_or(0) != 0
 }
 
 /// Block up to `timeout` for registered IO to become ready, writing each ready
@@ -157,29 +173,31 @@ pub(crate) fn wait(timeout: Duration, out: &mut [i64]) -> usize {
     let Some(capacity) = NonZeroUsize::new(out.len()) else {
         return 0;
     };
-    EVENTS.with(|slot| {
-        slot.with(
-            || Events::with_capacity(capacity),
-            |events| {
-                events.clear();
-                // `wait` retries `EINTR` internally. A refused wait — or no
-                // queue at all — writes nothing, so the caller simply re-parks:
-                // no lost wakeup, the registrations persist.
-                if !matches!(with_poller(|p| p.wait(events, Some(timeout))), Some(Ok(_))) {
-                    return 0;
-                }
-                let mut written = 0;
-                for ev in events.iter() {
-                    let Some(cell) = out.get_mut(written) else {
-                        break;
-                    };
-                    *cell = ev.key as i64;
-                    written += 1;
-                }
-                written
-            },
-        )
-    })
+    EVENTS
+        .try_with(|slot| {
+            slot.with(
+                || Events::with_capacity(capacity),
+                |events| {
+                    events.clear();
+                    // `wait` retries `EINTR` internally. A refused wait — or no
+                    // queue at all — writes nothing, so the caller simply re-parks:
+                    // no lost wakeup, the registrations persist.
+                    if !matches!(with_poller(|p| p.wait(events, Some(timeout))), Some(Ok(_))) {
+                        return 0;
+                    }
+                    let mut written = 0;
+                    for ev in events.iter() {
+                        let Some(cell) = out.get_mut(written) else {
+                            break;
+                        };
+                        *cell = ev.key as i64;
+                        written += 1;
+                    }
+                    written
+                },
+            )
+        })
+        .unwrap_or(0)
 }
 
 /// Close this thread's queue and release its event buffer.
@@ -189,9 +207,9 @@ pub(crate) fn wait(timeout: Duration, out: &mut [i64]) -> usize {
 /// that keeps working after its teardown would wait out the full park timeout
 /// on an empty queue every round.
 pub(crate) fn teardown() {
-    EVENTS.with(Slot::clear);
-    POLLER.with(Slot::clear);
-    ARMED.with(|a| a.set(0));
+    let _ = EVENTS.try_with(Slot::clear);
+    let _ = POLLER.try_with(Slot::clear);
+    let _ = ARMED.try_with(|a| a.set(0));
 }
 
 /// Run `f` against this thread's queue, opening it on first use.
