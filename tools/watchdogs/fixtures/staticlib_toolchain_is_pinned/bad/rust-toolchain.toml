@@ -1,0 +1,5 @@
+# A version-spelled channel, so the gate answers it textually and this fixture
+# needs no toolchain installed on the machine running the harness.
+[toolchain]
+channel = "1.94.1"
+components = ["rustfmt", "clippy"]

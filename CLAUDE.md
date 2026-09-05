@@ -160,6 +160,13 @@ suite on every push/PR.
   `check_staticlib_set_is_complete.sh` holds every line that builds **or
   ships** the set to the whole set — a release that copies a subset compiles
   nothing, which is how the fourth archive first went missing.
+- Tests green against behaviour you removed → an archive from before a
+  toolchain bump. The four are separate targets and cargo calls each fresh for
+  the toolchain that built it, so a partial rebuild leaves the others in place
+  and a mixed set still links — nothing goes red.
+  `check_staticlib_toolchain_is_pinned.sh` reads the version out of the
+  archives; the ordinary profiles must carry `rust-toolchain.toml`'s pin, and
+  `target/release-libs/` the nightly `tools/build-libs.sh` names.
 - `axle_rt_*` link failures → stale runtime staticlib: `cargo build -p axle_runtime` first.
 - Phantom "undefined symbol" / "declare-only" after a stdlib edit → the CLI
   embeds the stdlib bitcode at build time: rebuild `-p axle_cli`, not just
