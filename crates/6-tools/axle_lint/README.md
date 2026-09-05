@@ -1,0 +1,54 @@
+# axle_lint
+
+The `CONVENTIONS.md` invariants, asked of the **syntax tree** instead of the text.
+
+## Why
+
+`tools/watchdogs/check_*.sh` asks the same questions of the file's characters.
+That works until something reformats them, and this repository has paid for it
+twice: `check_no_burst_builder.sh` reported OK over sixty-eight raw builder
+calls because it matched a dotted chain on one line and rustfmt splits a long
+chain across three; `check_hir_read_is_confined.sh` saw four accesses where
+fourteen were live.
+
+The other half is the direction that gets a gate switched off rather than
+merely trusted. A text scanner cannot tell a call from a comment or a string
+that spells one — `check_no_unwrap.sh` reported this repository's own advice
+string, `"replace .unwrap() with ?"`, as a `.unwrap()` violation.
+
+A pass here matches a shape in the tree. Reformatting cannot change it, and
+prose cannot imitate it.
+
+## Shape
+
+One walk and one parse of every `crates/*/*/src/**/*.rs`, shared by every pass
+(`corpus.rs`). A pass is handed the whole corpus and appends findings
+(`passes/`), because several of the invariants are whole-program questions.
+
+Excluding test code is structural rather than a line-range guess:
+`#[cfg(test)]` is an attribute on an item, so what it guards is never visited,
+and production code written *below* such a module still is — the case a
+"everything after the first marker" model hid from every gate at once.
+
+## Running
+
+```bash
+cargo run -p axle_lint            # the repository
+cargo run -p axle_lint -- --list-rules
+cargo run -p axle_lint -- --rule no-unwrap
+```
+
+Exit 1 on a finding, on a file the parser refused, **and on an empty corpus** —
+a clean report over nothing read is not a clean repository.
+
+## Adding a pass
+
+1. A variant on `report::Rule` with its `CONV-XXX`.
+2. A module under `passes/`, registered in `passes::all()`.
+3. Tests in `tests/passes.rs`: source it must reject **and** source it must
+   accept, as string literals. Then break the pass and watch the reject half
+   fail — a pass that has never been shown to fail is not a gate.
+
+Sources live in the test as `&str`, never as files under `crates/`: a fixture
+committed here would be read by this repository's own rules, so a file written
+to be wrong would fail rules it was never addressed to.

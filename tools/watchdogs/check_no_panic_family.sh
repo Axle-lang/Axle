@@ -22,7 +22,7 @@
 # `workspace_src_dirs` rather than listed here — see its header for why a
 # hand-maintained list is a gate that stops where someone's memory did.
 #
-# See CONV-022 / CONV-023. Same shape as tools/check_no_unwrap.sh.
+# See CONV-022 / CONV-023.
 
 set -euo pipefail
 

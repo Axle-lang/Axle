@@ -425,7 +425,7 @@ VERDICT : [BLOCKED / NEEDS WORK / APPROVED]
 ───────────────────────────────────────────────────────────────
 [S1-001] fichier.rs:42 — UNWRAP: `.unwrap()` sur un Result sans guard
   FIX: Propager avec `?` ou gérer explicitement avec `match`
-  PESTICIDE: étendre check_no_unwrap.sh si le glob n'est pas couvert
+  PESTICIDE: une passe axle_lint si la forme n'est pas couverte
 
 [S1-002] fichier.rs:88 — FREEZE: écriture dans une table figée
   FIX: remonter l'écriture dans la fenêtre légitime (sa passe)

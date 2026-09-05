@@ -1,6 +1,6 @@
 //! Backticked identifiers from the four closed namespaces.
 //!
-//! A page writing `` `E0756` `` or `` `check_no_unwrap.sh` `` or
+//! A page writing `` `E0756` `` or `` `check_no_dummy_span.sh` `` or
 //! `` `HirExprKind::Call` `` is making a checkable claim, because the set of
 //! things with that spelling is enumerable from the source. A page writing
 //! `` `resolve_import` `` is not: the set of Rust function names is open, and

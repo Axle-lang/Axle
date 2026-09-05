@@ -1,0 +1,119 @@
+//! What a pass produces, and how it reaches a reader.
+//!
+//! A finding is a claim about a specific construct in a specific file, and it
+//! carries the thing the reader needs next: not "this is wrong" but what shape
+//! was found and what would make it right. A gate whose message stops at the
+//! first half is a gate people learn to skim.
+//!
+//! Findings are sorted by `(rule, file, line)` so two runs over the same tree
+//! print the same report — a diffable output lets CI show *what changed*
+//! rather than *that something is wrong*.
+
+use std::fmt::Write as _;
+use std::path::PathBuf;
+
+/// The pass that produced a finding.
+///
+/// Stable strings: the key is what a report is grepped for and what a future
+/// exception file would be written against, so renaming one is a behaviour
+/// change and the tests pin the spelling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Rule {
+    /// CONV-021 — a `.unwrap()` call in production code.
+    NoUnwrap,
+}
+
+impl Rule {
+    /// The name used in the report and on the command line.
+    pub fn key(self) -> &'static str {
+        match self {
+            Rule::NoUnwrap => "no-unwrap",
+        }
+    }
+
+    /// The convention the rule enforces, printed beside every finding so the
+    /// reader can go read the rule rather than guess it from the message.
+    pub fn conv(self) -> &'static str {
+        match self {
+            Rule::NoUnwrap => "CONV-021",
+        }
+    }
+
+    /// Every rule, so the CLI enumerates rather than carries a hand-kept copy
+    /// that can fall behind the enum.
+    pub const ALL: &'static [Rule] = &[Rule::NoUnwrap];
+}
+
+/// One violation: where it is, what was found, and what to write instead.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Finding {
+    pub rule: Rule,
+    /// Repository-relative, so a report is the same on every machine.
+    pub file: PathBuf,
+    pub line: usize,
+    /// The construct as the pass saw it — an AST shape rendered back, not the
+    /// raw line, because the raw line is what a grep would have shown and the
+    /// point is that the pass did not read one.
+    pub found: String,
+    /// What makes it right. The half a reader acts on.
+    pub remedy: String,
+}
+
+/// Every finding of one run.
+#[derive(Debug, Default)]
+pub struct Report {
+    findings: Vec<Finding>,
+}
+
+impl Report {
+    pub fn push(&mut self, finding: Finding) {
+        self.findings.push(finding);
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.findings.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.findings.len()
+    }
+
+    pub fn findings(&self) -> &[Finding] {
+        &self.findings
+    }
+
+    /// Every finding of one rule — how a test asks whether the pass under it
+    /// fired, without depending on what the other passes did.
+    pub fn of(&self, rule: Rule) -> Vec<&Finding> {
+        self.findings.iter().filter(|f| f.rule == rule).collect()
+    }
+
+    /// Order the findings so two runs over one tree print the same text.
+    pub fn sort(&mut self) {
+        self.findings.sort();
+    }
+
+    /// The report a human reads, grouped by rule.
+    pub fn render(&self) -> String {
+        let mut out = String::new();
+        let mut current: Option<Rule> = None;
+        for f in &self.findings {
+            if current != Some(f.rule) {
+                if current.is_some() {
+                    out.push('\n');
+                }
+                let _ = writeln!(out, "{} ({})", f.rule.key(), f.rule.conv());
+                current = Some(f.rule);
+            }
+            let _ = writeln!(
+                out,
+                "  {}:{}: {}\n      {}",
+                f.file.display(),
+                f.line,
+                f.found,
+                f.remedy
+            );
+        }
+        out
+    }
+}

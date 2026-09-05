@@ -455,11 +455,8 @@ expect_gate pass check_every_subject_has_a_producer.sh     "${FIXTURES}/every_su
 # --- The three CONV rules cited most often, and the layering rule the kernel
 # --- split rests on. Each was enforced for the life of the repository without
 # --- ever having been shown to reject anything.
-expect_gate fail check_no_unwrap.sh                        "${FIXTURES}/no_unwrap/bad"                        "a .unwrap() rustfmt split onto its own line is still caught"
-expect_gate pass check_no_unwrap.sh                        "${FIXTURES}/no_unwrap/good"                       ".unwrap_or*, a documented .expect, and .unwrap() in a test module are accepted"
 expect_gate fail check_no_panic_family.sh                  "${FIXTURES}/no_panic_family/bad"                  "panic! / unreachable! / todo! / unimplemented! / .expect(\"\") are rejected"
 expect_gate pass check_no_panic_family.sh                  "${FIXTURES}/no_panic_family/good"                 "a typed error, an .expect naming its invariant, and debug_assert! are accepted"
-expect_gate fail check_no_unwrap.sh                        "${FIXTURES}/no_unwrap/bad_derived_target"         "a crate no hand-written target list named is still audited"
 expect_gate fail check_no_panic_family.sh                  "${FIXTURES}/no_panic_family/bad_derived_target"   "a crate no hand-written target list named is still audited"
 expect_gate pass check_no_panic_family.sh                  "${FIXTURES}/no_panic_family/exempt_ok"            "the allowlisted panic in a const initialiser is a build failure, not a crash"
 expect_gate fail check_no_panic_family.sh                  "${FIXTURES}/no_panic_family/exempt_stale"         "an allowlist entry matching nothing is reported instead of silently kept"

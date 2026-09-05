@@ -102,12 +102,12 @@ scan_production_hits() {
 # Every workspace crate's `src/` directory, derived rather than listed.
 #
 # A hand-maintained target list is a gate that stops at the crate someone
-# forgot to add, and says OK about the rest. `check_no_unwrap` and
-# `check_no_panic_family` named eleven crates of twenty-five: the whole
-# runtime, both kernels, the stdlib and six tools were code no gate read, and
-# nothing said so — the report ends in "OK", not "OK for the eleven I looked
-# at". Deriving the list means a crate is covered the day it is created,
-# which is the only moment anyone would have remembered to add it.
+# forgot to add, and says OK about the rest. `check_no_panic_family` named
+# eleven crates of twenty-five: the whole runtime, both kernels, the stdlib and
+# six tools were code no gate read, and nothing said so — the report ends in
+# "OK", not "OK for the eleven I looked at". Deriving the list means a crate is
+# covered the day it is created, which is the only moment anyone would have
+# remembered to add it.
 #
 # The layout is `crates/<layer>/<crate>/src`, so the depth is what selects:
 # `crates/axle_fuzz` sits one level up because it is outside the workspace,

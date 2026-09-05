@@ -369,7 +369,10 @@ makes the error uninterpretable.
 compiler returns its errors as data.
 **✅**: `expr/dispatcher.rs` `.unwrap_or_else(|| ll_unknown_global_label(id.0))`.
 **❌**: `let g = self.hir.globals.get(id).unwrap();`.
-**Enforcement**: watchdog `tools/watchdogs/check_no_unwrap.sh`.
+**Enforcement**: `axle_lint`, rule `no-unwrap` — a method call named
+`unwrap` taking no arguments, outside every `#[cfg(test)]` item. Asked of
+the syntax tree, so a reformatted chain is the same call and a string
+literal spelling one is not.
 
 ### CONV-022 — `.expect("…")` tolerated ONLY when the message IS the invariant
 **Rule**: `.expect(msg)` is allowed only if `msg` states the invariant
@@ -675,8 +678,15 @@ per-heading contract are in [`CLAUDE.md`](../../CLAUDE.md) §"Releasing".
 
 ## 11. Enforcement mechanism
 
-Hard rule (greppable) ⇒ a `tools/watchdogs/check_*.sh`. Soft rule (judgement) ⇒ the
-`reviewer` agent. Mapping:
+A hard rule is mechanical, and there are two mechanisms. A rule that is a
+property of **code** — a call, a `match`, a walker — is a pass in `axle_lint`,
+which parses each source once and asks the syntax tree; a rule that is a
+property of **text or of the tree around the code** — a comment's wording, a
+build line, a file's length, a manifest — stays a `tools/watchdogs/check_*.sh`.
+The line is not tidiness: a text scanner is written against one spelling of a
+shape, and `check_no_burst_builder.sh` reported OK over sixty-eight violations
+because rustfmt produces another. Soft rule (judgement) ⇒ the `reviewer` agent.
+Mapping:
 
 | CONV | Mode | Tool |
 |---|---|---|
@@ -700,7 +710,7 @@ Hard rule (greppable) ⇒ a `tools/watchdogs/check_*.sh`. Soft rule (judgement) 
 | CONV-018 | soft | `reviewer` |
 | CONV-019 | soft | `reviewer` (+ CONV-017) |
 | CONV-020 | soft | `reviewer` |
-| CONV-021 | hard | `check_no_unwrap.sh` |
+| CONV-021 | hard | `axle_lint` `no-unwrap` |
 | CONV-022 | hard (empty msg) + soft | `check_no_panic_family.sh` + `reviewer` |
 | CONV-023 | hard | `check_no_panic_family.sh` |
 | CONV-024 | hard | `check_no_dummy_span.sh` |

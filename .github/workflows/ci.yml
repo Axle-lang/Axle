@@ -136,3 +136,6 @@ jobs:
       # as one red test among hundreds.
       - name: axle_doccheck (the docs still say true things)
         run: cargo run -p axle_doccheck
+
+      - name: axle_lint (the CONVENTIONS invariants, on the syntax tree)
+        run: cargo run -p axle_lint
