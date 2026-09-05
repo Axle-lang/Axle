@@ -326,10 +326,14 @@ fn arm_once() {
     }
     #[cfg(unix)]
     {
+        // Through a pointer, not straight to an integer: a function *item* is
+        // zero-sized, so casting it directly is a coercion the compiler has to
+        // infer rather than a value the code names.
+        let handler = on_sigint as *const ();
         // SAFETY: `on_sigint` sets one atomic and returns — the only thing a
         // handler may safely do here.
         unsafe {
-            libc::signal(libc::SIGINT, on_sigint as libc::sighandler_t);
+            libc::signal(libc::SIGINT, handler as libc::sighandler_t);
         }
         spawn_interrupt_writer();
     }

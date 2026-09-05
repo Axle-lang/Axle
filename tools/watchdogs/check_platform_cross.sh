@@ -41,14 +41,69 @@
 # Skips a target loudly (exit 0) when it isn't installed so local
 # environments without it don't hard-fail; CI installs both.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+# The repository root — two levels up from `tools/watchdogs/`, and the
+# directory `.cargo/config.toml` is read from below. `cargo` itself walks up to
+# find both the workspace and that config, which is what let a `cd` landing in
+# `tools/` go unnoticed.
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+
+HOST="$(rustc -vV | sed -n 's/^host: //p')"
+
+# The host flags `.cargo/config.toml` sets for the host triple, as a word list.
+#
+# Read rather than restated, the same way `tools/build-libs.sh` reads them: a
+# second copy of `+crt-static` and the SDK `-L` paths would be a copy free to
+# disagree with the one the ordinary build uses.
+config_rustflags_for() {
+    sed -n "/^\[target\.\"\?$1\"\?\]/,/^\[/p" .cargo/config.toml 2>/dev/null \
+        | sed -n '/rustflags *= *\[/,/^]/p' \
+        | { grep -oE '"[^"]*"' || true; } | tr -d '"'
+}
+
+# `--target` stops `[target.<host>]` from reaching **host** units, and this
+# repository's host build scripts are the whole compiler: `axle_runtime`'s
+# build script links `llvm-sys`, whose LLVM 21 archives are `/MT`, while the
+# LLD shim beside it compiles `/MD` once `+crt-static` is gone. The link then
+# fails on `/failifmismatch` before a single line of the crate under test is
+# read — so on such a host this gate compiled nothing at all and said so only
+# in a wall of linker output.
+#
+# `-Zhost-config` is what puts those flags back on host units, and it is
+# nightly-only. The nightly is the one `tools/build-libs.sh` already requires,
+# so the prerequisite is the repository's, not this gate's. A host whose
+# config sets no rustflags — every Linux CI runner — takes the plain path and
+# nothing about this gate changes there.
+CARGO=(cargo)
+HOST_FLAGS=()
+while IFS= read -r flag; do
+    [ -n "$flag" ] && HOST_FLAGS+=("$flag")
+done <<EOF
+$(config_rustflags_for "$HOST")
+EOF
+
+if [ ${#HOST_FLAGS[@]} -gt 0 ]; then
+    TOOLCHAIN="${AXLE_LIBS_TOOLCHAIN:-nightly-2026-01-15}"
+    if ! rustup toolchain list 2>/dev/null | grep -q "^${TOOLCHAIN}"; then
+        echo "check_platform_cross: SKIPPED — ${HOST} sets rustflags that only"
+        echo "  -Zhost-config carries to host build scripts, and ${TOOLCHAIN} is"
+        echo "  not installed. Install it (tools/build-libs.sh needs it too)."
+        exit 0
+    fi
+    QUOTED=""
+    for f in "${HOST_FLAGS[@]}"; do
+        QUOTED="${QUOTED:+${QUOTED},}\"${f}\""
+    done
+    CARGO=(cargo "+${TOOLCHAIN}" -Ztarget-applies-to-host -Zhost-config
+        --config "host.rustflags=[${QUOTED}]"
+        --config "target-applies-to-host=false")
+fi
 
 CHECKED=()
 
 for TARGET in x86_64-pc-windows-gnu x86_64-unknown-linux-gnu; do
     # The host's own target is covered by every ordinary build; asking
     # cargo to "cross" to it would only re-run what CI already ran.
-    if [ "$(rustc -vV | sed -n 's/^host: //p')" = "${TARGET}" ]; then
+    if [ "${HOST}" = "${TARGET}" ]; then
         continue
     fi
     if ! rustup target list --installed 2>/dev/null | grep -q "^${TARGET}$"; then
@@ -56,8 +111,8 @@ for TARGET in x86_64-pc-windows-gnu x86_64-unknown-linux-gnu; do
         continue
     fi
     # Library + tests for the runtime; library only for the stdlib (see header).
-    cargo check -p axle_runtime --target "${TARGET}" --all-targets --quiet 2>&1 | tail -5
-    cargo check -p axle_stdlib  --target "${TARGET}" --quiet 2>&1 | tail -5
+    "${CARGO[@]}" check -p axle_runtime --target "${TARGET}" --all-targets --quiet 2>&1 | tail -5
+    "${CARGO[@]}" check -p axle_stdlib  --target "${TARGET}" --quiet 2>&1 | tail -5
     CHECKED+=("${TARGET}")
 done
 
