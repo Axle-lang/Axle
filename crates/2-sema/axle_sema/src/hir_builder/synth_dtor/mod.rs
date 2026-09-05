@@ -42,7 +42,7 @@ use axle_hir::{
 };
 
 pub(crate) mod field_cleanup;
-mod owned_string_fields;
+pub(crate) mod owned_string_fields;
 mod plan;
 mod stamp;
 

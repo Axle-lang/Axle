@@ -70,7 +70,7 @@ enum Wrote {
 }
 
 /// The `(type, field index)` pairs whose `string` field owns its buffer.
-pub(super) fn owned_string_fields(program: &HirProgram) -> HashSet<FieldKey> {
+pub(crate) fn owned_string_fields(program: &HirProgram) -> HashSet<FieldKey> {
     let declared = string_typed_fields(program);
     if declared.is_empty() {
         return HashSet::new();

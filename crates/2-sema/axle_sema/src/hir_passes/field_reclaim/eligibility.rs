@@ -6,8 +6,9 @@
 //! store can neither double-free nor dangle:
 //!
 //! 1. its type is a single-owner owned heap slot whose release is a
-//!    `FreeArray` or `DropObject` (refcounted `HeapShared`/`HeapWeak`
-//!    slots are excluded — their balance is `refcount_balance`'s);
+//!    `FreeArray`, a `DropObject` or a `FreeString` (refcounted
+//!    `HeapShared`/`HeapWeak` slots are excluded — their balance is
+//!    `refcount_balance`'s);
 //! 2. `origin` is a standalone class (no base, no subclass), so the
 //!    `(origin, index)` key names one physical field with no base/derived
 //!    view that an upcast could alias through;
@@ -27,6 +28,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::hir_builder::synth_dtor::field_cleanup::{owned_field_cleanup, FieldCleanup};
+use crate::hir_builder::synth_dtor::owned_string_fields::owned_string_fields;
 use crate::hir_passes::drop_insertion::returns_fresh::{self, ReturnedStorage};
 use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
@@ -73,6 +75,12 @@ impl FieldPlan {
         // before it.
         let returns_owned_fresh = returns_fresh::compute(program, ownership);
         let dtor_classes = destructor_classes(program);
+        // A `string` field's type does not say whether the slot holds an
+        // allocation or a literal, so the same whole-program fact the
+        // destructor reads answers it here — nothing else can, and without it
+        // every `string` field fell through `owns_string: false` and no rebind
+        // ever released the buffer it replaced.
+        let owned_strings = owned_string_fields(program);
         let base_of: HashMap<TypeId, Option<TypeId>> = program
             .types
             .iter()
@@ -115,7 +123,9 @@ impl FieldPlan {
                 continue;
             };
             let string_elems = string_elem_ownership(program, origin, index);
-            let Some(cleanup) = owned_field_cleanup(&ty, &dtor_classes, string_elems, false) else {
+            let owns_string = owned_strings.contains(&key);
+            let Some(cleanup) = owned_field_cleanup(&ty, &dtor_classes, string_elems, owns_string)
+            else {
                 continue;
             };
             if !is_field_single_owner_free(&cleanup) {
@@ -131,10 +141,18 @@ impl FieldPlan {
 /// allocation outright — the ones safe to run on a superseded value. A
 /// refcounted `RefcountDec` / `WeakDec` is excluded: overwriting the slot
 /// should decrement, but that coordination is left to `refcount_balance`.
+///
+/// `FreeString` belongs here for the same reason the other two do, and only
+/// because the shape reached it: the field is on the `owned_string_fields`
+/// set, which admits a field solely when **every** store into it program-wide
+/// writes a fresh producer or a sole-use temp holding one. `NestedValue` is
+/// excluded on the opposite ground — it frees nothing, it runs a teardown over
+/// storage laid out inside the object, and that storage is not superseded by a
+/// store, it is overwritten by it.
 fn is_field_single_owner_free(cleanup: &FieldCleanup) -> bool {
     matches!(
         cleanup,
-        FieldCleanup::FreeArray(_) | FieldCleanup::DropObject(_)
+        FieldCleanup::FreeArray(_) | FieldCleanup::DropObject(_) | FieldCleanup::FreeString
     )
 }
 
