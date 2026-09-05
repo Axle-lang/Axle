@@ -149,12 +149,18 @@ impl RangeCtx {
     /// two positions codegen reads (a `Call` argument, a `Div`/`Mod`
     /// operand).
     pub(super) fn mark_nonneg(&self, id: HirNodeId, interval: Interval) {
+        if is_unkeyable(id) {
+            return;
+        }
         self.nonneg.borrow_mut().insert(id, interval);
     }
 
     /// Record a `return` value's interval, whatever it is — see
     /// [`Self::ret_ranges`].
     pub(super) fn mark_return(&self, id: HirNodeId, interval: Interval) {
+        if is_unkeyable(id) {
+            return;
+        }
         self.ret_ranges.borrow_mut().insert(id, interval);
     }
 
@@ -194,6 +200,23 @@ impl RangeCtx {
     }
 }
 
+/// `true` for the one id that must never become a table key.
+///
+/// [`HirNodeId::SYNTHETIC`] is what a node built outside lowering carries, and
+/// its own doc states the consequence: entering it into an id-keyed table hands
+/// that fact to every other synthetic node at once. The union in [`run`] is
+/// correct because "no id repeats across functions" — true of every *minted*
+/// id, and false of this one, which every unminted node shares. A wrong
+/// interval under that key is not a lost elision: codegen reads it to drop a
+/// bounds check, so the mark would remove a guard on a node nothing proved.
+///
+/// Refused at the recorder rather than asserted, and the direction is the
+/// deliberate one — a dropped mark costs an elision, a kept one costs the
+/// guard that elision removes.
+fn is_unkeyable(id: HirNodeId) -> bool {
+    id == HirNodeId::SYNTHETIC
+}
+
 /// Entry point — stamp `BoundsCheckPolicy::Elided` on every provably
 /// in-bounds index across the program's user functions. Skips native /
 /// async / carried-template bodies (mirrors `div_guard`): async frames are
@@ -202,9 +225,10 @@ impl RangeCtx {
 pub(crate) fn run(program: &mut HirProgram) {
     // Node-ids proven `>= 0`, each with its full interval, accumulated across
     // functions then assigned to `program.nonneg_values` after the
-    // mutable-borrow loop closes. Node-ids are program-globally unique, so a
-    // flat union (later insert wins, but no id repeats across functions) is
-    // correct.
+    // mutable-borrow loop closes. A flat union is correct because a *minted*
+    // node-id is program-globally unique and never re-issued, so no key
+    // repeats across functions — `is_unkeyable` is what keeps the one id
+    // outside that space from being a key at all.
     let mut nonneg_all: HashMap<HirNodeId, Interval> = HashMap::new();
     for f in program.iter_user_functions_mut() {
         if f.is_async || f.carried_body {
@@ -912,5 +936,35 @@ mod tests {
             &[(0, HirType::I32), (2, HirType::I32)],
         );
         assert_eq!(run_and_collect(f), vec![BoundsCheckPolicy::Checked]);
+    }
+
+    /// The reserved id is refused as a key, so two synthetic nodes cannot
+    /// share one fact.
+    ///
+    /// Every node built outside lowering carries `HirNodeId::SYNTHETIC`, and
+    /// the union in `run` is keyed on ids being unique per node. This one is
+    /// not: a mark filed under it would answer for every unminted node in the
+    /// program, and codegen reads that answer to drop a bounds check.
+    #[test]
+    fn test_mark_nonneg_synthetic_id_records_nothing() {
+        let ctx = RangeCtx::for_test(HashSet::new());
+        ctx.mark_nonneg(HirNodeId::SYNTHETIC, Interval::constant(7));
+        ctx.mark_return(HirNodeId::SYNTHETIC, Interval::constant(7));
+        assert!(
+            ctx.nonneg.borrow().is_empty() && ctx.ret_ranges.borrow().is_empty(),
+            "the reserved id must not become a key — it is shared by every \
+             node no minter issued"
+        );
+    }
+
+    /// The control: a minted id records, so the refusal above is a refusal and
+    /// not a recorder that files nothing.
+    #[test]
+    fn test_mark_nonneg_minted_id_records_its_interval() {
+        let ctx = RangeCtx::for_test(HashSet::new());
+        ctx.mark_nonneg(HirNodeId::FIRST, Interval::constant(7));
+        ctx.mark_return(HirNodeId::FIRST, Interval::constant(7));
+        assert_eq!(ctx.nonneg.borrow().len(), 1);
+        assert_eq!(ctx.ret_ranges.borrow().len(), 1);
     }
 }

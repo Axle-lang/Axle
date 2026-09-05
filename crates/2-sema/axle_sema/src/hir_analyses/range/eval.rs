@@ -426,8 +426,14 @@ mod tests {
         RangeCtx::for_test(Default::default())
     }
 
+    /// An `i64` node at the lowest id a minter issues.
+    ///
+    /// Not `HirNodeId::new(0)`: that is `HirNodeId::SYNTHETIC`, which no minter
+    /// hands out and which the recorders refuse as a key. A test tree carrying
+    /// it asserts against a key real sema never files under — the hand-built-HIR
+    /// trap, in the smallest possible form.
     fn node(kind: HirExprKind) -> HirExpr {
-        HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
+        HirExpr::new(HirNodeId::FIRST, Span::dummy(), HirType::I64, kind)
     }
 
     /// An `i64` node with an explicit id — the recording map is keyed by id, so
@@ -607,12 +613,15 @@ mod tests {
         let ctx = ctx();
         let mut env = Env::new();
         env.set(LocalId::new(0), Interval::range(0, i128::from(u32::MAX)));
-        let arg = node(HirExprKind::BitBinary(axle_hir::HirBitBinary {
-            signedness: Default::default(),
-            op: BitOp::And,
-            lhs: Box::new(node(HirExprKind::Local(LocalId::new(0)))),
-            rhs: Box::new(int_lit(1023)),
-        }));
+        let arg = node_at(
+            42,
+            HirExprKind::BitBinary(axle_hir::HirBitBinary {
+                signedness: Default::default(),
+                op: BitOp::And,
+                lhs: Box::new(node(HirExprKind::Local(LocalId::new(0)))),
+                rhs: Box::new(int_lit(1023)),
+            }),
+        );
         let arg_id = arg.id;
         let mut call = call_with_arg(arg);
         eval(&ctx, &mut env, &mut call, true);
