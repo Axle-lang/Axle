@@ -146,10 +146,16 @@ impl Parser {
         } else {
             Token::LBrace
         };
+        // The update is a *head* position like the condition above it: without
+        // parens the `{` that follows it opens the body, so an update ending
+        // in an identifier (`i = i + step`) must not read it as that
+        // identifier's struct literal. `parse_head_expression` is what says
+        // so, and this was the one head slot of five that still called
+        // `parse_expression` — which clears the flag.
         let update = if self.check(&header_closer) {
             None
         } else {
-            Some(self.parse_expression()?)
+            Some(self.parse_head_expression(has_paren)?)
         };
         if has_paren {
             self.expect(Token::RParen)?;
