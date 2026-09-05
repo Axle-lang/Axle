@@ -411,6 +411,17 @@ expect_gate fail check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_s
 expect_gate pass check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_set_is_complete/good_all_three"     "a build line naming every archive is accepted, cargo xwin included"
 expect_gate pass check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_set_is_complete/good_single_rebuild"     "a targeted single-archive rebuild is accepted"
 
+# check_toolchain_llvm_matches — the gate for a break nothing else reports. A
+# toolchain whose LLVM has moved past the linked one still produces archives
+# that link (they carry native COFF beside the bitcode), so the build and the
+# corpus both stay green while cross-language LTO silently stops inlining the
+# runtime. The undated-nightly case is the same failure one `rustup update`
+# away.
+expect_gate fail check_toolchain_llvm_matches.sh     "${FIXTURES}/toolchain_llvm_matches/bad_undated_nightly"     "an undated nightly for the staticlibs is rejected"
+expect_gate fail check_toolchain_llvm_matches.sh     "${FIXTURES}/toolchain_llvm_matches/bad_llvm_mismatch"     "a toolchain whose LLVM differs from the linked one is rejected"
+expect_gate fail check_toolchain_llvm_matches.sh     "${FIXTURES}/toolchain_llvm_matches/bad_nightly_disagrees"     "an image ARG naming a different nightly than the build recipe is rejected"
+expect_gate pass check_toolchain_llvm_matches.sh     "${FIXTURES}/toolchain_llvm_matches/good_matched"     "a dated nightly carrying the linked LLVM major is accepted"
+
 # check_no_std_in_runtime_leaf — the ratchet on the binary floor. Both ways a
 # `std` entry point comes back: the qualified call, and the grouped
 # `use std::{env, ptr}` that a path-shaped pattern reads straight past. The

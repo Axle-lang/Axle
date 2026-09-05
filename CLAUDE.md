@@ -136,6 +136,15 @@ cargo run -p axle_cli -- build file.axle --emit={ast,hir,llvm,bitcode,asm,object
 
 # Benchmarks (crates/6-tools/axle_bench/README.md)
 cargo run --release -p axle_bench -- bench tests/debug/intensive.axle
+
+# The SHIPPED staticlibs — a different build from the one above, and a
+# different toolchain. `tools/build-libs.sh` carries the dated nightly and the
+# `-Zbuild-std` recipe that recompiles `std` without its panic reporter; the
+# `cargo build` above produces dev archives, which keep their panic messages.
+# A locally built compiler therefore links binaries an order of magnitude
+# larger than what ships — the same bounded discrepancy `[profile.release-libs]`
+# already documents for LTO. Build with this before quoting a binary size.
+tools/build-libs.sh
 ```
 
 The full **definition of done** (fmt + clippy + test + every watchdog +

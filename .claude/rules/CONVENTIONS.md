@@ -752,6 +752,7 @@ this list exists so nothing is reachable only by `ls`.
 | `check_no_vestigial_handle.sh` | a `handle : i64` field only lives on a real handle class |
 | `check_handle_release_is_compiler_owned.sh` | a handle class’s registration is released by `__release`, once, by the compiler — never by the idempotent `close()` |
 | `check_staticlib_set_is_complete.sh` | a build line that assembles the Axle archives names every stem `abi::libraries` declares — a job that links programs with two of three fails at `RuntimeLibNotFound` |
+| `check_toolchain_llvm_matches.sh` | the `rust-toolchain.toml` pin, the dated nightly `tools/build-libs.sh` names, and the LLVM `axle_codegen` links all carry one major — a divergence still links (the archives carry native COFF beside their bitcode) and only stops cross-language LTO, silently |
 | `check_test_module_is_last.sh` | an inline test module is the last item in its file, so the length gate is not measuring blind |
 | `track_hardcoded_strings.sh` | informational literal tracking, supports §2 |
 | `report_large_files.sh` | informational companion to `check_file_lengths.sh` |

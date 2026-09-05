@@ -175,6 +175,22 @@ under **Breaking**.
 
 ### Changed
 
+- **A compiled program is roughly ten times smaller.** A `fn main() : i32 {
+  return 0; }` links to **10 240 bytes** on Windows x86-64, down from 110 080 —
+  within reach of the 9 216 an equivalent C program costs with the same linker
+  flags. The weight was never Axle's: it was Rust's panic reporter, which a
+  single `Vec` growth anywhere in the runtime pulled into every binary along
+  with the backtrace reader and the symbol demangler. The shipped archives now
+  compile `std` without that reporter, so a panic inside the runtime aborts
+  without formatting a message — a report no Axle program
+  could act on anyway, since the language's own traps (index out of bounds,
+  division by zero, an unhandled exception) never went through it and are
+  unchanged, message for message.
+
+  The saving is a constant ~94 KB rather than a percentage, so it is dramatic
+  for small programs and modest for large ones: a windowing example drops 63%,
+  a full game 15%.
+
 - **Most of `std/sys`, `std/env`, `std/cli` and `std/sysinfo` are now written
   in Axle.** What used to be an `extern "C"` declaration into a Rust shim is a
   body you can read in `.axle` — argv parsing, the standard directory

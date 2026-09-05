@@ -67,16 +67,20 @@ ENV LLVM_SYS_211_PREFIX=/usr/lib/llvm-21
 # and the YAML can't drift — bake-time install means fuzz jobs skip
 # the ~60s `rustup toolchain install nightly` on every cold runner.
 #
-# `--profile minimal` on the nightly side keeps the layer small;
-# `--component rust-src` would only be needed for `-Zbuild-std`, which
-# we don't use.
+# `--profile minimal` on the nightly side keeps the layer small, plus
+# `rust-src`: `tools/build-libs.sh` needs it, because `-Zbuild-std`
+# recompiles `std` from source to strip its panic reporter out of the
+# shipped archives.
 # Pinned to the Rust release whose bundled LLVM matches Axle's own LLVM 21
-# (1.92.0 → LLVM 21.1.3), so `axle_runtime`'s LTO bitcode is version-compatible
+# (1.94.1 → LLVM 21.1.8), so `axle_runtime`'s LTO bitcode is version-compatible
 # with the inkwell/lld-21 final link (cross-language LTO of the runtime into
 # user code). MUST stay in lock-step with `rust-toolchain.toml`, and only move
-# to a release still shipping LLVM 21 — a newer LLVM (rustc ≥ 1.94 → LLVM 22)
-# would emit bitcode the LLVM-21 linker cannot read.
-ARG RUST_VERSION=1.92.0
+# to a release still shipping LLVM 21 — a producer past it emits bitcode this
+# linker refuses outright ("Unknown attribute kind"). The boundary is a date,
+# not a version number: rustc carried LLVM 21 into 1.94, and `nightly` crossed
+# to LLVM 22 somewhere between 2026-01 and 2026-04, which is why the nightly
+# below is dated. `check_toolchain_llvm_matches.sh` holds all three together.
+ARG RUST_VERSION=1.94.1
 ARG NIGHTLY_TOOLCHAIN=nightly-2026-01-15
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
       | sh -s -- -y --default-toolchain ${RUST_VERSION} --profile minimal \
@@ -84,7 +88,7 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
                   --component llvm-tools-preview \
     && rustup target add x86_64-unknown-linux-gnu \
     && rustup target add x86_64-pc-windows-msvc \
-    && rustup toolchain install --profile minimal "${NIGHTLY_TOOLCHAIN}"
+    && rustup toolchain install --profile minimal --component rust-src "${NIGHTLY_TOOLCHAIN}"
 
 # ── Layer 3: cargo helpers (deb / xwin / nextest) ──────────
 # Pin the binary versions so the image is reproducible across rebuilds.
