@@ -1,0 +1,58 @@
+// EXPECTED_EXIT: 0
+// A store resolves its target place — and runs that place's bounds guard —
+// before it evaluates the value.
+//
+// `bounds_dom` elides a guard whose identical guard already ran on every path
+// reaching it, and the whole notion of "already ran" is a walk order it
+// assumes matches codegen's evaluation order. For an assignment it walks the
+// target first, because codegen resolves the place before lowering the value.
+// Nothing links the two: the pass states the assumption in prose and reads no
+// stamp for it, so a codegen that swapped the order would leave the pass
+// eliding a guard for an access that now runs second — and the trap it removed
+// was the one holding the store inside the buffer.
+//
+// The order is made observable rather than asserted. `cell[0]` is the index
+// the target is addressed through and the value's callee overwrites it, so
+// which element the store lands on *is* the answer: place-first writes
+// `a[0]`, value-first writes `a[1]`. An IR-text reading would pin the same
+// fact one level lower and go stale on any change to how the guard is
+// spelled; an exit code cannot.
+//
+// exit codes:
+//   1 — a plain `=` evaluated its value before resolving its target
+//   2 — a compound `+=` did
+//   3 — the reads afterwards disagreed with the stores
+
+fn bump(cell : i32[]) : i32 {
+    cell[0] = 1;
+    return 5;
+}
+
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(4);
+    let cell : i32[] = malloc<i32>(1);
+    let code : i32 = 0;
+
+    // ── A plain store ───────────────────────────────────────────────
+    a[0] = 0;
+    a[1] = 0;
+    cell[0] = 0;
+    a[cell[0]] = bump(cell);
+    if (a[1] != 0) { code = 1; }
+
+    // ── A compound store, which resolves its place once and reads
+    //    through it before writing back ────────────────────────────
+    a[0] = 100;
+    a[1] = 100;
+    cell[0] = 0;
+    a[cell[0]] += bump(cell);
+    if (code == 0 && a[1] != 100) { code = 2; }
+
+    // Both stores landed on element 0: 5 from the plain one, then 105
+    // from the compound one over the 100 written above.
+    if (code == 0 && a[0] != 105) { code = 3; }
+
+    free(a);
+    free(cell);
+    return code;
+}

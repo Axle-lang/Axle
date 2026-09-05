@@ -53,6 +53,15 @@
 //!     so the target is walked first). A signature only ever enters the
 //!     dominator set *after* the access it names has been walked, so a set
 //!     member always names an access that runs earlier.
+//!
+//!     That is an assumption about another crate, and this pass reads no
+//!     stamp for it: a codegen that swapped the order would leave the walk
+//!     eliding a guard for an access that now runs second, and the trap it
+//!     removed was the one holding the store inside the buffer. What holds it
+//!     is `tests/samples/compile_pass/bounds/assignment_resolves_its_target_before_its_value.axle`,
+//!     which makes the order observable in an exit code — the index the target
+//!     is addressed through is what the value's callee overwrites, so which
+//!     element the store lands on *is* the answer.
 //!   * **Conditional evaluation inside an expression is a barrier.** Any
 //!     node whose children are not all evaluated unconditionally in a fixed
 //!     order (`&&` / `||` / `??` / ternary / `match` / call / block / …)
