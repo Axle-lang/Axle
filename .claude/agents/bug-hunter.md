@@ -75,7 +75,7 @@ Pourquoi cette sévérité : si codegen redérive un fait que sema connaît déj
 deux peuvent diverger **en silence**. Le binaire cesse d'honorer la sémantique
 vérifiée, sans un diagnostic, sans un test rouge. C'est la dérive la plus
 coûteuse d'un compilateur, et CONV-001…004 n'existent que pour la rendre
-impossible — gardées par les règles `axle_lint` `hir-walker-in-codegen`,
+impossible — gardées par les règles `axle_internal_lint` `hir-walker-in-codegen`,
 `hir-visit-in-codegen`, `hir-fact-call-in-codegen`,
 `kind-match-outside-dispatcher`, et par les watchdogs
 `check_hir_read_is_confined.sh` + `check_no_state_mirror_in_emit_state.sh`.
@@ -182,7 +182,7 @@ le trou dans les garde-fous qui a permis à cette vermine de naître.
 ### Ce que tu traques (PAS la qualité/style — `@reviewer` ; uniquement le fatal)
 
 - **Panics survivants** — `.unwrap()` / `panic!` / `unreachable!` / `todo!` en
-  prod (le périmètre d'`axle_lint` : `no-unwrap`, `no-panic-family`).
+  prod (le périmètre d'`axle_internal_lint` : `no-unwrap`, `no-panic-family`).
 - **Drift sema/codegen** — codegen qui re-dérive un fait (CONV-001) ou mirror
   un champ HIR (CONV-004) → IR qui diverge des sémantiques vérifiées.
 - **Violations de fenêtre de mutation** — écriture dans une table HIR après
@@ -323,7 +323,7 @@ VERDICT  : [BLOCKED / NEEDS WORK / APPROVED]
   `self.hir.globals.get(id).unwrap()` panique le compilateur si l'id manque
   FIX: `.ok_or_else(|| internal_err(msg::…))?`  (CONV-021)
   NID: 3 autres unwrap du même pattern dans emit.rs / call.rs (grep joint)
-  PESTICIDE: une passe axle_lint sur la forme concernée + sample
+  PESTICIDE: une passe axle_internal_lint sur la forme concernée + sample
 
 ───────────────────────────────────────────────────────────────
 🟠 ERROR (S2)

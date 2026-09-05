@@ -103,7 +103,7 @@ scan_production_hits() {
 #
 # A hand-maintained target list is a gate that stops at the crate someone
 # forgot to add, and says OK about the rest. The two `.unwrap()` / panic gates
-# named eleven crates of twenty-five before they moved to `axle_lint`: the whole
+# named eleven crates of twenty-five before they moved to `axle_internal_lint`: the whole
 # runtime, both kernels, the stdlib and six tools were code no gate read, and
 # nothing said so — a report ends in "OK", not "OK for the eleven I looked at".
 # Deriving the list means a crate is covered the day it is created, which is the

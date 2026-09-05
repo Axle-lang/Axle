@@ -1,16 +1,16 @@
 [package]
-name = "axle_lint"
+name = "axle_internal_lint"
 version.workspace = true
 edition = "2021"
 license.workspace = true
 authors.workspace = true
 
 [[bin]]
-name = "axle_lint"
+name = "axle_internal_lint"
 path = "src/main.rs"
 
 [lib]
-name = "axle_lint"
+name = "axle_internal_lint"
 path = "src/lib.rs"
 
 [dependencies]

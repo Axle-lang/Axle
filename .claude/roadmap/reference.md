@@ -171,7 +171,7 @@ For any pass touching HIR / stdlib / runtime :
 
 10. **`.expect()` in prod code** — an `.expect(msg)` is admissible only
     when `msg` states the invariant that makes the panic unreachable
-    (CONV-022). `axle_lint`'s `no-panic-family` rejects the empty message;
+    (CONV-022). `axle_internal_lint`'s `no-panic-family` rejects the empty message;
     the quality of a non-empty one is a review call, not a grep.
 11. **Silent `_ => { ... }` fallback in HIR visitors** — escape
     collector, termination walker, ownership walker all used to

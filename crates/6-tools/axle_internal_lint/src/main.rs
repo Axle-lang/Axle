@@ -1,4 +1,4 @@
-//! `axle_lint` — run the `CONVENTIONS.md` passes over this repository.
+//! `axle_internal_lint` — run the `CONVENTIONS.md` passes over this repository.
 //!
 //! Exit 0 when the report is empty and something was actually read; exit 1 on
 //! a finding, on a file the parser refused, or on an empty corpus. The last is
@@ -7,8 +7,8 @@
 
 use std::process::ExitCode;
 
-use axle_lint::report::Rule;
-use axle_lint::{run, Config};
+use axle_internal_lint::report::Rule;
+use axle_internal_lint::{run, Config};
 use clap::Parser;
 
 #[derive(Parser)]
@@ -40,7 +40,7 @@ fn main() -> ExitCode {
         match Rule::ALL.iter().find(|r| r.key() == name) {
             Some(r) => cfg.only.push(*r),
             None => {
-                eprintln!("axle_lint: no such rule `{name}` — try --list-rules");
+                eprintln!("axle_internal_lint: no such rule `{name}` — try --list-rules");
                 return ExitCode::FAILURE;
             }
         }
@@ -49,17 +49,20 @@ fn main() -> ExitCode {
     let outcome = run(&cfg);
 
     for (path, why) in &outcome.unparsed {
-        eprintln!("axle_lint: {} did not parse: {why}", path.display());
+        eprintln!(
+            "axle_internal_lint: {} did not parse: {why}",
+            path.display()
+        );
     }
 
     if outcome.files == 0 {
-        eprintln!("axle_lint: no source read under {} — a clean report over an empty corpus is not a clean repository", args.repo);
+        eprintln!("axle_internal_lint: no source read under {} — a clean report over an empty corpus is not a clean repository", args.repo);
         return ExitCode::FAILURE;
     }
 
     if outcome.report.is_empty() && outcome.unparsed.is_empty() {
         println!(
-            "axle_lint — {} files, {} rules: OK",
+            "axle_internal_lint — {} files, {} rules: OK",
             outcome.files,
             if cfg.only.is_empty() {
                 Rule::ALL.len()
@@ -72,7 +75,7 @@ fn main() -> ExitCode {
 
     print!("{}", outcome.report.render());
     eprintln!(
-        "\naxle_lint: {} finding(s) over {} files",
+        "\naxle_internal_lint: {} finding(s) over {} files",
         outcome.report.len(),
         outcome.files
     );

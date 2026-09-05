@@ -97,7 +97,7 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 | Script | Rule |
 |---|---|
 | `check_layers.sh` | Cross-crate dependency layering (R-01 … R-09) |
-| `axle_lint` `hir-visit-in-codegen` | Codegen never imports / impls `HirVisit` or `HirVisitMut` |
+| `axle_internal_lint` `hir-visit-in-codegen` | Codegen never imports / impls `HirVisit` or `HirVisitMut` |
 | `check_no_inline_ll_label.sh` | LLVM labels come from `axle_codegen::labels::*` |
 | `check_no_inline_abi_symbol.sh` | FFI symbol literals (`"__axle_*"`) come from `axle_common::abi` |
 | `check_no_debug_format_in_diag.sh` | No `format!("{:?}", ty)` at diagnostic sites |
@@ -106,15 +106,15 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 | `check_unsupported_in_codegen.sh` | `CodegenError::Unsupported` count stays at baseline |
 | `check_no_typeid_zero.sh` | No `TypeId::new(0)` / `TypeId(0)` literals — the sentinel-id slot is reserved for `axle_hir`'s pre-seeded types |
 | `check_file_lengths.sh` | Every production file ≤ 450 non-test lines |
-| `axle_lint` `hir-walker-in-codegen` | Codegen has no `fn(&HirExpr/Block/Stmt) -> bool/Option/u64/u32/usize/String` — fact extraction belongs in sema |
+| `axle_internal_lint` `hir-walker-in-codegen` | Codegen has no `fn(&HirExpr/Block/Stmt) -> bool/Option/u64/u32/usize/String` — fact extraction belongs in sema |
 | `check_hir_read_is_confined.sh` | Every read of `cg.hir` in `axle_codegen` sits inside `hir_codegen/read/`, the reading surface carrying one function per stamped fact — a lowerer that cannot reach the HIR cannot re-derive a fact from it. Gates the *access*, not a helper signature, so the three shapes rustfmt gives `cg.hir` are all matched. Exempt: `hir_codegen/ctx/resolve.rs`, the addressing layer `read/` is built on |
-| `axle_lint` `kind-match-outside-dispatcher` | A `match` / `matches!` naming a `HirExprKind` / `HirStmtKind` variant, only inside the declared dispatchers and variant-unpackers |
+| `axle_internal_lint` `kind-match-outside-dispatcher` | A `match` / `matches!` naming a `HirExprKind` / `HirStmtKind` variant, only inside the declared dispatchers and variant-unpackers |
 | `check_no_hir_stmt_walk_wildcard.sh` | A hand-rolled HIR statement walk (covering ≥3 loop variants) outside an `impl HirVisit*` is exhaustive — every `HirStmtKind` is enumerated so a new variant breaks the build instead of being silently skipped. Both spellings of the hole are caught: a `match` closed by a wildcard arm, and a run of `if let HirStmtKind::…` arms, which has no wildcard because falling off the end of the chain *is* the wildcard |
 | `check_no_manual_full_hir_walk.sh` | Stricter than the wildcard gate: a statement-kind `match` covering ≥4 loop variants (the signature of a full statement walk) is rejected even when fully enumerated, unless it sits inside an `impl HirVisit* / HirStmtRewrite` or delegates descent to `walk_hir_stmt*` — re-rolling the descent skeleton by hand duplicates `axle_hir::visitor` |
 | `check_no_state_mirror_in_emit_state.sh` | `EmitState` cannot re-introduce HashMap mirrors of fields already stamped on `HirLocal` (`nonneg_locals`, `heap_buf_sizes`, `local_slot_classes`, `owned_ffi_string_locals`) |
 | `check_no_inline_threshold.sh` | Compiler thresholds (`*_THRESHOLD` / `*_MAX_BYTES` / `*_MIN_BYTES`) live in `axle_common::limits` only |
-| `axle_lint` `no-unwrap` | No bare `.unwrap()` in production, anywhere in the workspace |
-| `axle_lint` `no-panic-family` | No `panic!` / `unreachable!` / `todo!` / `unimplemented!` (or empty `.expect("")`) in production code — a `const` initialiser excepted, where the compiler evaluates it |
+| `axle_internal_lint` `no-unwrap` | No bare `.unwrap()` in production, anywhere in the workspace |
+| `axle_internal_lint` `no-panic-family` | No `panic!` / `unreachable!` / `todo!` / `unimplemented!` (or empty `.expect("")`) in production code — a `const` initialiser excepted, where the compiler evaluates it |
 | `check_no_temporal_marker.sh` | No temporal / process markers in sema / codegen comments (audit IDs, `in this commit`, `TODO`/`FIXME`/`XXX`/`WIP`, `for now`) |
 | `check_no_raw_ptr_outside_unsafe.sh` | Every `… as ptr` cast in the stdlib `.axle` surface is confined to an `unsafe { … }` block (early-warning mirror of the sema E0707 gate) |
 | `check_no_handwritten_hir_function_literal.sh` | Test fixtures use `HirFunction::default()` + targeted overrides ; full struct literals would drift as fields are stamped by new analyses |

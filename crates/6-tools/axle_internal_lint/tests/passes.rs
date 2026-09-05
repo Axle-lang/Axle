@@ -13,8 +13,8 @@
 //! reason the shell suite needed two hundred committed files to say what these
 //! say in a `&str`.
 
-use axle_lint::report::Rule;
-use axle_lint::{run, Config};
+use axle_internal_lint::report::Rule;
+use axle_internal_lint::{run, Config};
 use std::fs;
 use tempfile::TempDir;
 

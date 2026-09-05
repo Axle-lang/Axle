@@ -1,7 +1,15 @@
 //! Layer: L4 — Handlers — user entry points.
 //! Depends on: nothing in-workspace.
 //!
-//! `axle_lint` — the invariants of `CONVENTIONS.md`, asked of the syntax tree.
+//! `axle_internal_lint` — the invariants of `CONVENTIONS.md`, asked of the
+//! syntax tree.
+//!
+//! **Internal tooling, not a linter for Axle programs.** It reads this
+//! repository's own Rust sources and enforces this repository's own
+//! conventions; a user of the language never runs it, and it has nothing to
+//! say about `.axle` code. The name carries that, because `axle_lint` did not:
+//! a crate called that in a compiler workspace reads as the thing users lint
+//! their programs with.
 //!
 //! # Why a parser and not a grep
 //!

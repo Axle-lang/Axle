@@ -50,11 +50,11 @@ diagnostic).
 of recomputing non-negativity.
 **❌**: `fn loop_has_memset_shape(&HirBlock) -> bool` in codegen — idiom
 recognition lives in `hir_analyses` / `hir_passes::array_idioms`.
-**Enforcement**: `axle_lint` rules `hir-walker-in-codegen` +
+**Enforcement**: `axle_internal_lint` rules `hir-walker-in-codegen` +
 `hir-visit-in-codegen` + the watchdog
 `tools/watchdogs/check_hir_read_is_confined.sh` (the HIR is reachable only
 from `hir_codegen/read/`, so a lowerer has nothing to re-derive from) +
-`axle_lint` `hir-fact-call-in-codegen` (the same rule read at
+`axle_internal_lint` `hir-fact-call-in-codegen` (the same rule read at
 the **call**: those three ask where a helper is *declared*, so a
 `fn(&HirExpr) -> fact` hosted in L0 passes all of them and is still codegen
 deriving a fact from HIR shape when codegen calls it —
@@ -77,7 +77,7 @@ names the only legitimate routing / addressing points.
 each variant to a focused lowerer.
 **❌**: a `match &arg.kind` inside an arbitrary lowerer that picks an
 emission shape.
-**Enforcement**: `axle_lint`, rule `kind-match-outside-dispatcher` — an arm
+**Enforcement**: `axle_internal_lint`, rule `kind-match-outside-dispatcher` — an arm
 naming a `HirExprKind` / `HirStmtKind` variant, outside the whitelisted
 dispatchers. Asked of the matched variants rather than of the scrutinee's
 spelling, so a reformatted `match` is the same decision and a `matches!` on a
@@ -373,7 +373,7 @@ makes the error uninterpretable.
 compiler returns its errors as data.
 **✅**: `expr/dispatcher.rs` `.unwrap_or_else(|| ll_unknown_global_label(id.0))`.
 **❌**: `let g = self.hir.globals.get(id).unwrap();`.
-**Enforcement**: `axle_lint`, rule `no-unwrap` — a method call named
+**Enforcement**: `axle_internal_lint`, rule `no-unwrap` — a method call named
 `unwrap` taking no arguments, outside every `#[cfg(test)]` item. Asked of
 the syntax tree, so a reformatted chain is the same call and a string
 literal spelling one is not.
@@ -387,7 +387,7 @@ message (`"should work"`) is no better than `unwrap`.
 `.expect("a call with a live owned binding must be stamped")` — the message
 names the stamp that makes the `None` unreachable, so a reader can check it.
 **❌**: `.expect("ok")`.
-**Enforcement**: `axle_lint`, rule `no-panic-family` (flags an
+**Enforcement**: `axle_internal_lint`, rule `no-panic-family` (flags an
 empty `.expect("")`); message quality is reviewed by `reviewer`.
 
 ### CONV-023 — Zero `panic!` / `unreachable!` / `todo!` / `unimplemented!` in production
@@ -407,7 +407,7 @@ can cross the FFI boundary. Every helper returns `Result` / `Option`.
 `Err(internal_err(msg::HIR_ERROR_REACHED_CODEGEN))` instead of
 `unreachable!`.
 **❌**: `unreachable!("float_bits: …")` in a lowering helper.
-**Enforcement**: `axle_lint`, rule `no-panic-family`.
+**Enforcement**: `axle_internal_lint`, rule `no-panic-family`.
 
 ### CONV-024 — Real `Span`, never `Span::dummy()` in production
 **Rule**: every diagnostic carries a real typed `Span` (`Span::Source(…)`
@@ -469,7 +469,7 @@ changes; codegen walking the HIR re-derives what sema should have stamped
 **✅**: escape collector, termination walker, ownership walker in sema
 ride `HirVisit`.
 **❌**: `impl HirVisit for SomeCodegenPass` in `axle_codegen`.
-**Enforcement**: `axle_lint`, rule `hir-visit-in-codegen` +
+**Enforcement**: `axle_internal_lint`, rule `hir-visit-in-codegen` +
 compile-time exhaustiveness.
 
 ---
@@ -683,7 +683,7 @@ per-heading contract are in [`CLAUDE.md`](../../CLAUDE.md) §"Releasing".
 ## 11. Enforcement mechanism
 
 A hard rule is mechanical, and there are two mechanisms. A rule that is a
-property of **code** — a call, a `match`, a walker — is a pass in `axle_lint`,
+property of **code** — a call, a `match`, a walker — is a pass in `axle_internal_lint`,
 which parses each source once and asks the syntax tree; a rule that is a
 property of **text or of the tree around the code** — a comment's wording, a
 build line, a file's length, a manifest — stays a `tools/watchdogs/check_*.sh`.
@@ -694,8 +694,8 @@ Mapping:
 
 | CONV | Mode | Tool |
 |---|---|---|
-| CONV-001 | hard | `axle_lint` `hir-walker-in-codegen`, `hir-visit-in-codegen`, `hir-fact-call-in-codegen` + `check_hir_read_is_confined.sh` |
-| CONV-002 | hard | `axle_lint` `kind-match-outside-dispatcher` |
+| CONV-001 | hard | `axle_internal_lint` `hir-walker-in-codegen`, `hir-visit-in-codegen`, `hir-fact-call-in-codegen` + `check_hir_read_is_confined.sh` |
+| CONV-002 | hard | `axle_internal_lint` `kind-match-outside-dispatcher` |
 | CONV-003 | hard (compile) | Rust exhaustiveness + `reviewer` |
 | CONV-004 | hard | `check_no_state_mirror_in_emit_state.sh` |
 | CONV-005 | hard | `check_no_inline_abi_symbol.sh` |
@@ -714,14 +714,14 @@ Mapping:
 | CONV-018 | soft | `reviewer` |
 | CONV-019 | soft | `reviewer` (+ CONV-017) |
 | CONV-020 | soft | `reviewer` |
-| CONV-021 | hard | `axle_lint` `no-unwrap` |
-| CONV-022 | hard (empty msg) + soft | `axle_lint` `no-panic-family` + `reviewer` |
-| CONV-023 | hard | `axle_lint` `no-panic-family` |
+| CONV-021 | hard | `axle_internal_lint` `no-unwrap` |
+| CONV-022 | hard (empty msg) + soft | `axle_internal_lint` `no-panic-family` + `reviewer` |
+| CONV-023 | hard | `axle_internal_lint` `no-panic-family` |
 | CONV-024 | hard | `check_no_dummy_span.sh` |
 | CONV-025 | hard | `check_no_typeid_zero.sh` |
 | CONV-026 | hard | `check_no_handwritten_hir_function_literal.sh` |
 | CONV-027 | hard (assert) + soft | runtime `assert!` + `reviewer` |
-| CONV-028 | hard | `axle_lint` `hir-visit-in-codegen` + exhaustiveness |
+| CONV-028 | hard | `axle_internal_lint` `hir-visit-in-codegen` + exhaustiveness |
 | CONV-029 | soft | `reviewer` |
 | CONV-030 | soft | `reviewer` |
 | CONV-031 | hard (process markers) + soft | `check_no_temporal_marker.sh` + `reviewer` |

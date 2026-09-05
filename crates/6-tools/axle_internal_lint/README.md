@@ -1,6 +1,10 @@
-# axle_lint
+# axle_internal_lint
 
 The `CONVENTIONS.md` invariants, asked of the **syntax tree** instead of the text.
+
+Internal tooling. It reads this repository's Rust sources and enforces this
+repository's conventions — it is not a linter for Axle programs, and a user of
+the language never runs it.
 
 ## Why
 
@@ -33,9 +37,9 @@ and production code written *below* such a module still is — the case a
 ## Running
 
 ```bash
-cargo run -p axle_lint            # the repository
-cargo run -p axle_lint -- --list-rules
-cargo run -p axle_lint -- --rule no-unwrap
+cargo run -p axle_internal_lint            # the repository
+cargo run -p axle_internal_lint -- --list-rules
+cargo run -p axle_internal_lint -- --rule no-unwrap
 ```
 
 Exit 1 on a finding, on a file the parser refused, **and on an empty corpus** —

@@ -24,7 +24,7 @@ members = [
     "crates/6-tools/axle_bench",
     "crates/6-tools/axle_doc",
     "crates/6-tools/axle_doccheck",
-    "crates/6-tools/axle_lint",
+    "crates/6-tools/axle_internal_lint",
     "crates/6-tools/axle_mcp",
     "crates/6-tools/axle_stdlib_drift",
 ]
