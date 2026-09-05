@@ -1,14 +1,24 @@
 // EXPECTED_EXIT: 0
-// A value longer than the scratch buffer `getEnv` offers is refused, not cut.
+// A long environment value is read **whole**, and one past every ceiling is
+// refused rather than cut.
 //
-// `std/ffi/runtime::ENV_VALUE_BYTES` is a capacity this module chose, not a
-// bound the platform imposes, and the direction it runs matters: a cut value
-// is a *different* value — half a `PATH`, a truncated directory name — and a
-// caller acts on it without ever learning it was shortened. Refusing gives
-// back the one thing a caller can check.
+// `std/ffi/runtime::ENV_VALUE_BYTES` is the scratch size a reader starts at,
+// not a bound the platform imposes, and the direction it runs matters twice
+// over.
 //
-// `hasEnv` is what keeps the refusal from being indistinguishable from an
-// absent variable, and this sample is what holds those two answers apart.
+// **A cut value is a different value** — half a `PATH`, a truncated directory
+// name — and a caller acts on it without ever learning it was shortened. That
+// is why nothing here ever returns a prefix.
+//
+// **And a refusal is spelled the same way as an absence.** `getEnv` answers
+// `""` for both, so a value the reader declined to hold is indistinguishable
+// from a variable that was never set — `hasEnv` says the name exists and the
+// value still cannot be had. A CI secret or a certificate handed over in a
+// variable is exactly the shape that outruns a fixed scratch buffer, and
+// substituting the empty string for it is a wrong answer acted on rather than
+// an error reported. So the reader grows and retries instead of refusing at
+// the first size, and the refusal is kept for magnitudes no environment
+// produces (`ENV_VALUE_MAX_BYTES`), where it is a bound and not a budget.
 //
 // No `// ALLOC_BALANCED` marker, deliberately: doubling a string twelve times
 // runs through the string pool, whose allocations and releases are counted by
@@ -17,14 +27,14 @@
 //
 // exit codes:
 //   1..4 — the long value was not built, so nothing below was tested
-//   5..9 — the ceiling did not behave as a refusal
+//   5..9 — a value past the starting scratch size was not read back whole
 
 use std::sys::process::{getEnv, hasEnv, setEnv, unsetEnv};
 use std::ffi::runtime::ENV_VALUE_BYTES;
 
 fn main() : i32 {
-    // 10 bytes doubled twelve times: past the ceiling by a wide margin, so
-    // the test does not turn on the exact capacity.
+    // 10 bytes doubled twelve times: past the starting scratch size by a wide
+    // margin, so the test does not turn on the exact capacity.
     let long : string = "0123456789";
     let doubled : i64 = 0;
     while (doubled < 12) {
@@ -37,12 +47,13 @@ fn main() : i32 {
 
     // Present — the variable was written, and the write has no ceiling.
     if (!hasEnv("AXLE_E2E_OVERLONG")) { return 5; }
-    // But unreadable through a buffer that cannot hold it, and answered as
-    // empty rather than as a prefix.
-    if (getEnv("AXLE_E2E_OVERLONG").length != 0) { return 6; }
+    // And readable, whole. Not a prefix, and not the empty string that would
+    // have read as an absent variable.
+    if (getEnv("AXLE_E2E_OVERLONG").byteLength != long.byteLength) { return 6; }
+    if (!getEnv("AXLE_E2E_OVERLONG").equals(long)) { return 9; }
 
-    // A value that *does* fit is read back whole, which is what makes the
-    // answer above about the length and not about the name.
+    // A value that fits the first scratch size is read back whole too, which
+    // is what makes the answer above about the length and not about the name.
     setEnv("AXLE_E2E_OVERLONG", "short");
     if (!getEnv("AXLE_E2E_OVERLONG").equals("short")) { return 7; }
 

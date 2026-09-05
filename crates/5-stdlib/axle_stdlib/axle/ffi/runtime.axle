@@ -203,6 +203,17 @@ pub const ENV_WRITE_REFUSED_MALFORMED : i32 = 2;
  */
 pub const ENV_VALUE_BYTES : i64 = 32768;
 
+/**
+ * The ceiling a caller grows its scratch buffer to before giving up.
+ *
+ * `envGet` reports that a value did not fit without saying how much room it
+ * wanted, so a reader doubles from [`ENV_VALUE_BYTES`] until it does. This
+ * bounds that walk. Well past what any platform will hold — Windows caps a
+ * single variable near 32 KiB and unix bounds the whole block by `ARG_MAX` —
+ * so reaching it means a value no environment produced, not a frugal buffer.
+ */
+pub const ENV_VALUE_MAX_BYTES : i64 = 2097152;
+
 // ─── Command line (`axle_runtime::process_args`) ─────────────
 //
 // Windows hands a process one UTF-16 command line rather than a vector,
