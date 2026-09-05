@@ -99,11 +99,20 @@ impl TlsStream {
 }
 
 /// `true` when the error means the peer went away without the alert.
+///
+/// `UnexpectedEof` alone, because that is the one rustls **synthesises** for a
+/// peer that closed without `close_notify` — the case HTTP/1.1's framing by
+/// EOF depends on reading. Every other kind comes off the socket and names a
+/// network that failed.
+///
+/// `ConnectionAborted` in particular is not this: it is `ECONNABORTED` /
+/// `WSAECONNABORTED`, and reading it as an ending turns a body cut in half
+/// into a complete one — a 2 MB response that stops at 800 KB answers `Ok(0)`,
+/// the read loop ends, and the caller is handed a truncation with a `200`.
+/// The sibling `ConnectionReset` is refused for exactly that reason and this
+/// one was let in beside it without the same argument.
 fn is_clean_close(e: &std::io::Error) -> bool {
-    matches!(
-        e.kind(),
-        std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionAborted
-    )
+    matches!(e.kind(), std::io::ErrorKind::UnexpectedEof)
 }
 
 /// Resolve `host:port` and connect to the first address that answers.
@@ -159,6 +168,11 @@ mod tests {
         assert!(is_clean_close(&e));
         let e = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
         assert!(!is_clean_close(&e), "a reset is a failure, not an ending");
+        // Same argument, and the kind that was once let through: an abort off
+        // the socket read as an ending hands the caller a truncated body with
+        // the status code of a complete one.
+        let e = std::io::Error::from(std::io::ErrorKind::ConnectionAborted);
+        assert!(!is_clean_close(&e), "an abort is a failure, not an ending");
     }
 
     #[test]
