@@ -99,7 +99,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # `check_toolchain_llvm_matches.sh` compares the LLVM major each pinned
+      # toolchain carries against the one `axle_codegen` links, and a job with
+      # neither installed can only skip — which is how the check the whole gate
+      # exists for becomes silently vacuous. `AXLE_GATE_STRICT` below turns
+      # that skip into a failure, so the two are installed here rather than the
+      # verdict being taken on trust. `--profile minimal`: this reads a version
+      # string, it does not build.
+      - uses: dtolnay/rust-toolchain@1.94.1
+      - name: the staticlib nightly, for the toolchain gate
+        run: rustup toolchain install nightly-2026-01-15 --profile minimal
       - name: tools/watchdogs/check_*.sh (full suite)
+        env:
+          AXLE_GATE_STRICT: "1"
         run: |
           failed=0
           for s in tools/watchdogs/check_*.sh; do

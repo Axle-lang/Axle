@@ -26,6 +26,10 @@
 set -euo pipefail
 
 ROOT="${1:-$(pwd)}"
+# `submodule_prunes`: a gate holds this repository's sources, not a
+# vendored one's.
+# shellcheck source=lib/scan.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/scan.sh"
 GATE="check_no_split_backtick_in_doc"
 
 TREES=()
@@ -35,7 +39,10 @@ done
 
 [ "${#TREES[@]}" -gt 0 ] || { echo "${GATE}: SKIPPED — no .axle tree under ${ROOT}"; exit 0; }
 
-report=$(find "${TREES[@]}" -name '*.axle' -type f -print0 | xargs -0 -r awk '
+# A submodule is another repository's source, held to its own rules — see
+# `submodule_prunes` in `lib/scan.sh` for why leaving it in is wrong in both
+# directions.
+report=$(find "${TREES[@]}" $(submodule_prunes "$ROOT") -name '*.axle' -type f -print0 | xargs -0 -r awk '
     FNR == 1 { in_doc = 0; in_fence = 0; open_line = 0 }
     {
         line = $0

@@ -22,6 +22,10 @@
 set -euo pipefail
 
 ROOT="${1:-$(pwd)}"
+# `submodule_prunes`: a gate holds this repository's sources, not a
+# vendored one's.
+# shellcheck source=lib/scan.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/scan.sh"
 GATE="check_no_raw_newline_in_string"
 
 # The stdlib and the corpus alike: a sample is Axle source too, and one that
@@ -39,7 +43,8 @@ done
 
 # One pass per file, tracking block comments, so a `"` inside `/** … */` prose
 # cannot make a line look unbalanced.
-report=$(find "${TREES[@]}" -name '*.axle' -type f -print0 | xargs -0 -r awk '
+report=$(# A submodule is another repository's source — see `submodule_prunes`.
+find "${TREES[@]}" $(submodule_prunes "$ROOT") -name '*.axle' -type f -print0 | xargs -0 -r awk '
     FNR == 1 { in_block = 0; in_tick = 0 }
     {
         line = $0

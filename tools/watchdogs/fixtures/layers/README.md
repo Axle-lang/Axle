@@ -1,0 +1,18 @@
+# `check_layers` fixtures
+
+R-01…R-08: every dependency edge descends. The gate has two passes and each
+misses what the other catches — the enumerated table names pairs with their
+reason, the derived pass compares declared layers so a crate nobody enumerated
+is still checked.
+
+| Fixture | Must be | Why |
+|---|---|---|
+| `bad_bare_key` | rejected | `axle_hir = { … }`, the plain key. |
+| `bad_path_dep` | rejected | the same edge reached through `path = "…/axle_sema"`. |
+| `bad_dotted_workspace_key` | rejected | `axle_sema.workspace = true` — **the form every dependency in this workspace takes**. A pattern requiring the `=` to follow the name immediately matched none of them, so the gate reported "OK … 48 crates checked" over a tree it had not read, and a planted `axle_ast -> axle_sema` passed. |
+| `bad_unlisted_crate_climbs` | rejected | a crate the table does not name, climbing a layer. The table covers 9 subjects; a new crate is checked by none of them, which is how three recent additions came to have no rule at all. |
+| `good` | accepted | a manifest-only tree with no upward edge — and no `src/lib.rs`, so the derived pass reads no layer and must not treat that as drift. |
+
+The `good` case carries the second half deliberately: the derived pass fails
+loudly when crates *have* library sources and none declares `//! Layer: LN`,
+and must stay quiet when there are no sources to read at all.

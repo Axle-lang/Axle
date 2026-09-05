@@ -32,6 +32,12 @@ fail=0
 # expect_gate <result:fail|pass> <gate> <fixture-root> <what>
 #   fail = the gate must reject this fixture (exit != 0)
 #   pass = the gate must accept it (exit 0)
+# A gate that cannot perform its check must say so by failing, not by passing:
+# a fixture asserted to be rejected must not be accepted because the machine
+# happens to lack a toolchain, and a harness that let that through would report
+# green over a check that never ran. Gates that have no such mode ignore it.
+export AXLE_GATE_STRICT=1
+
 expect_gate() {
     local expect="$1" gate="$2" root="$3" what="$4"
     local script="${SCRIPT_DIR}/${gate}"
@@ -348,6 +354,8 @@ expect_gate pass check_test_module_is_last.sh     "${FIXTURES}/test_module_is_la
 # layering edge, so a whole-manifest grep fails it.
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_bare_key"     "an upward dependency named as a bare key is rejected"
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_path_dep"     "the same edge spelled as a path under a renamed key is rejected"
+expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_dotted_workspace_key"     "the dotted `axle_sema.workspace = true` form is rejected — the spelling every dependency here uses"
+expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_unlisted_crate_climbs"     "a crate the rule table does not name is still checked, and its upward edge rejected"
 expect_gate pass check_layers.sh     "${FIXTURES}/layers/good"     "dev- and build-dependencies on a higher layer are accepted"
 
 # check_layer_declaration — R-07. `bad_stale` is the fixture that matters: the
@@ -404,6 +412,7 @@ expect_gate fail check_object_emit_is_confined.sh     "${FIXTURES}/object_emit_i
 # test naming the symbol is prose.
 expect_gate fail check_lld_invocation_is_confined.sh     "${FIXTURES}/lld_invocation_is_confined/bad_second_caller"     "a second caller reaching the LLD shim directly is rejected"
 expect_gate fail check_lld_invocation_is_confined.sh     "${FIXTURES}/lld_invocation_is_confined/bad_spawns_linker"     "spawning lld-link.exe again is rejected"
+expect_gate fail check_lld_invocation_is_confined.sh     "${FIXTURES}/lld_invocation_is_confined/bad_spawns_linker_across_lines"     "the same spawn after rustfmt breaks the call across lines is rejected"
 expect_gate pass check_lld_invocation_is_confined.sh     "${FIXTURES}/lld_invocation_is_confined/good"     "the door, the cc driver, and the symbol named in a comment and a test are accepted"
 expect_gate fail check_handle_release_is_compiler_owned.sh     "${FIXTURES}/handle_release_is_compiler_owned/bad_via_trait"     "a handle class closeable through a trait that extends Closeable is rejected without __release"
 

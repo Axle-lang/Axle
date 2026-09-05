@@ -98,3 +98,27 @@ scan_production_hits() {
     shift
     grep -rnE --include='*.rs' -- "$pattern" "$@" 2>/dev/null | filter_production_hits
 }
+
+# `find` prune arguments for every git submodule, as declared by `.gitmodules`.
+#
+# A gate holds *this* repository's sources to *this* repository's rules. A
+# submodule is another repository, vendored at a pinned commit: its style is
+# its own, a finding there cannot be fixed from here, and the checkout it lives
+# in decides whether the directory has any content at all.
+#
+# Both directions of that are wrong to leave in. With submodules initialised a
+# developer running the documented full-suite command gets a red gate over
+# source they do not own; without them the same gate scans an empty directory
+# and reports OK, so it certifies a corpus it never read. Pruning by
+# declaration makes the answer the same either way, and makes it honest.
+#
+# Echoed as a word list for `find`, so a caller splices it in:
+#   find "$tree" $(submodule_prunes "$ROOT") -name '*.axle' -print
+submodule_prunes() {
+    local root="${1:-$(pwd)}" line path
+    [[ -f "${root}/.gitmodules" ]] || return 0
+    while IFS= read -r line; do
+        path="${line#*= }"
+        [[ -n "$path" ]] && printf -- '-path %s -prune -o ' "${root}/${path}"
+    done < <(grep -E '^[[:space:]]*path[[:space:]]*=' "${root}/.gitmodules" 2>/dev/null)
+}

@@ -29,7 +29,8 @@ set -euo pipefail
 ROOT="${1:-$(pwd)}"
 cd "$ROOT"
 
-fail() { echo "check_toolchain_llvm_matches: $*" >&2; exit 1; }
+GATE="check_toolchain_llvm_matches"
+fail() { echo "${GATE}: $*" >&2; exit 1; }
 
 # The major `axle_codegen` links, read from inkwell's feature — the one place
 # the LLVM version is declared for the compiler side.
@@ -64,14 +65,31 @@ llvm_major_of() {
     rustc "+$1" --version --verbose 2>/dev/null | grep -oE '^LLVM version: [0-9]+' | grep -oE '[0-9]+$'
 }
 
+# The rules above need no toolchain installed and always run. This one asks
+# `rustc`, which a contributor building only the compiler may not have for both
+# channels — so an absent toolchain is *not* read as agreement.
+#
+# **A verdict that flips on what happens to be installed cannot be asserted
+# on.** Skipping quietly makes the central check vacuous on a machine missing a
+# channel, and makes the harness's must-reject fixture pass. `AXLE_GATE_STRICT`
+# is what the harness and CI set: there, being unable to compare is itself the
+# failure, because those are the two places whose whole job is to have checked.
+STRICT="${AXLE_GATE_STRICT:-0}"
+checked=0
 for tc in "$PIN" "$NIGHTLY"; do
     got="$(llvm_major_of "$tc" || true)"
     if [ -z "$got" ]; then
-        # Not installed is not a mismatch: CI installs both, a contributor
-        # building only the compiler has one. Say so and move on.
-        echo "check_toolchain_llvm_matches: $tc not installed — skipped"
+        if [ "$STRICT" = "1" ]; then
+            fail "$tc is not installed, so its LLVM major could not be compared with the linked $LINKED — under AXLE_GATE_STRICT an unchecked toolchain is a failure, not agreement"
+        fi
+        echo "${GATE}: $tc not installed — LLVM major NOT compared"
         continue
     fi
     [ "$got" = "$LINKED" ] || fail "$tc bundles LLVM $got but axle_codegen links LLVM $LINKED — the staticlibs' bitcode would be unreadable by the final link, and cross-language LTO would stop silently"
-    echo "check_toolchain_llvm_matches: $tc -> LLVM $got (linked: $LINKED) OK"
+    echo "${GATE}: $tc -> LLVM $got (linked: $LINKED) OK"
+    checked=$((checked + 1))
 done
+
+if [ "$checked" -eq 0 ]; then
+    echo "${GATE}: no toolchain answered — the LLVM comparison did not run"
+fi

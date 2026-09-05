@@ -48,9 +48,39 @@ GATE="check_lld_invocation_is_confined"
 # and the call, which rustfmt may leave on a line of its own after a broken
 # argument list.
 SYMBOL='axle_lld_link_[a-z]+'
-# Rule 2: a linker binary handed to `Command::new`, on one line or after the
-# rustfmt break that puts the argument on the next.
-SPAWN='Command::new[[:space:]]*\([[:space:]]*"?[^")]*(lld-link|ld\.lld)'
+# Rule 2: a linker binary handed to `Command::new`.
+#
+# Read over a **joined window** rather than a line. `scan_production_hits`
+# greps line by line and `[[:space:]]` never spans a newline, so once rustfmt
+# puts the argument on its own line the call reads
+#
+#     Command::new(
+#         "lld-link",
+#     )
+#
+# and a line-shaped pattern sees neither half — which is the shape the
+# formatter produces on its own for a long call. The rule has to be written
+# against what the file looks like after `cargo fmt`, not before.
+#
+# Bracket expressions rather than backslash escapes — `[(]` and `[.]` need
+# no escaping at all, so the pattern survives the shell, the `-v` assignment
+# and awk's own escape processing unchanged. A `\(` here does not.
+SPAWN='Command::new[[:space:]]*[(][[:space:]]*"?[^")]*(lld-link|ld[.]lld)'
+
+# Emit `file:line:joined` for every three-line window whose join matches, so
+# the result goes through the same production filter a plain grep's would.
+scan_joined_window() {
+    local pattern="$1" root="$2"
+    [[ -d "$root" ]] || return 0
+    find "$root" -name '*.rs' -type f -print0 2>/dev/null |
+        xargs -0 -r awk -v pat="$pattern" '
+            FNR == 1 { p2 = ""; p1 = "" }
+            {
+                joined = p2 " " p1 " " $0
+                if (joined ~ pat) printf "%s:%d:%s\n", FILENAME, (FNR >= 2 ? FNR - 2 : 1), joined
+                p2 = p1; p1 = $0
+            }' 2>/dev/null
+}
 
 status=0
 
@@ -70,8 +100,9 @@ if [[ -n "$symbol_hits" ]]; then
     status=1
 fi
 
-spawn_hits=$( { [[ -d "$CODEGEN" ]] && scan_production_hits "${SPAWN}" "${CODEGEN}"
-    [[ -d "$KERNEL" ]] && scan_production_hits "${SPAWN}" "${KERNEL}"; } |
+spawn_hits=$( { scan_joined_window "${SPAWN}" "${CODEGEN}"
+    scan_joined_window "${SPAWN}" "${KERNEL}"; } |
+    filter_production_hits |
     grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*)' || true)
 
 if [[ -n "$spawn_hits" ]]; then
