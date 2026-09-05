@@ -20,9 +20,9 @@
 
 // Cross-module `use` resolves at stdlib-build time.
 use std::ffi::libc::cstr::{strByteLen, strByteAt, strCharCountPrefix}; // O(1) byte length / bounds-checked byte / char-count reads
-use std::ffi::libc::mem::{libc_memcpy};                // buffer-to-buffer copy
+use std::ffi::libc::mem::{libc_memcpy}; // buffer-to-buffer copy
 use std::core::bytes::{putByte, putStr, bytesMatchAt}; // shared byte primitives
-use std::core::ascii::toLowerAscii;                    // ASCII case fold
+use std::core::ascii::toLowerAscii; // ASCII case fold
 use std::lang::IndexOutOfBoundsException;
 
 // ─── Construction from raw bytes (native bridge) ────────────
@@ -857,7 +857,9 @@ fn __stringEquals(a : string, b : string) : bool {
     // the loop condition itself.
     let i : i64 = 0;
     while (i + 8 <= len) {
-        if (__string_word_at(a, i) != __string_word_at(b, i)) { return false; }
+        if (__string_word_at(a, i) != __string_word_at(b, i)) {
+            return false;
+        }
         i = i + 8;
     }
     if (i == len) { return true; }
@@ -873,7 +875,9 @@ fn __stringEquals(a : string, b : string) : bool {
     // bytes, and vectorising that costs more than it saves.
     @vectorize(disable)
     while (i < len) {
-        if (__string_byte_at(a, i) != __string_byte_at(b, i)) { return false; }
+        if (__string_byte_at(a, i) != __string_byte_at(b, i)) {
+            return false;
+        }
         i = i + 1;
     }
     return true;

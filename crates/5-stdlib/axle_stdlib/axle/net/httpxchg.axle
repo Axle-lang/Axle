@@ -16,9 +16,7 @@ use std::net::tls::{tlsClose, tlsConnect, tlsLastError};
 use std::net::httpbytes::{noSpill, parseDecimal, spillFrom};
 use std::net::httphead::{HttpHead, headerValue, headerValuesAgree, readHead};
 use std::net::httpbody::{HttpBody, readChunkedBody, readEofBody, readSizedBody};
-use std::net::httpreq::{
-    HttpResponse, defaultPort, parseStatus, renderHead, urlIsFramingSafe
-};
+use std::net::httpreq::{HttpResponse, defaultPort, parseStatus, renderHead, urlIsFramingSafe};
 use std::text::url::{urlHost, urlPort, urlScheme};
 use std::lang::IOException;
 
@@ -197,12 +195,7 @@ fn listen(wire : Wire, method : string) : HttpResponse ! IOException {
  * framed. A `HEAD` response, a `1xx`, a 204 and a 304 carry no body
  * whatever their headers claim.
  */
-fn readBody(
-    inp : Wire,
-    head : HttpHead,
-    status : i32,
-    method : string
-) : HttpBody ! IOException {
+fn readBody(inp : Wire, head : HttpHead, status : i32, method : string) : HttpBody ! IOException {
     let empty : bool = method.equals("HEAD") || status < 200 || status == 204 || status == 304;
     if (empty) {
         // Every byte the head's read pulled past the blank line belongs to the

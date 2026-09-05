@@ -21,7 +21,9 @@ use std::lang::IllegalArgumentException;
 
 /** Default port for a scheme that named none. */
 fn defaultPort(scheme : string) : i32 {
-    if (scheme.equalsIgnoreCase("https")) { return 443; }
+    if (scheme.equalsIgnoreCase("https")) {
+        return 443;
+    }
     return 80;
 }
 
@@ -38,6 +40,7 @@ fn defaultPort(scheme : string) : i32 {
 class HttpResponse {
     /** The status code, e.g. 200. */
     pub status : i32;
+
     /** Body length in bytes, without decoding it. */
     pub length : i64;
 
@@ -137,7 +140,9 @@ fn hostHeader(url : string) : string {
     let host : string = urlHost(url);
     let port : i32 = urlPort(url);
     let scheme : string = urlScheme(url);
-    if (port < 0 || port == defaultPort(scheme)) { return host; }
+    if (port < 0 || port == defaultPort(scheme)) {
+        return host;
+    }
     return host + ":" + port.toString();
 }
 
@@ -210,8 +215,9 @@ fn renderHead(method : string, url : string, headers : string, body : string) : 
  * @param url  the absolute URL a request will be sent to
  */
 fn urlIsFramingSafe(url : string) : bool {
-    return !hasRequestLineDelimiter(requestTarget(url))
-        && !hasRequestLineDelimiter(hostHeader(url));
+    return !hasRequestLineDelimiter(
+        requestTarget(url)
+    ) && !hasRequestLineDelimiter(hostHeader(url));
 }
 
 /**
@@ -222,7 +228,9 @@ fn urlIsFramingSafe(url : string) : bool {
  * whenever its second word happens to be three digits.
  */
 fn parseStatus(statusLine : string) : i32 {
-    if (!statusLine.startsWith("HTTP/")) { return -1; }
+    if (!statusLine.startsWith("HTTP/")) {
+        return -1;
+    }
     let sp : i32 = statusLine.indexOf(" ");
     if (sp < 0) { return -1; }
     // `indexOf` answered with a position inside the line, so neither cut can
@@ -230,10 +238,16 @@ fn parseStatus(statusLine : string) : i32 {
     // and this function already has an answer for a line it cannot parse.
     // The handler returns it rather than propagating a throw the caller of a
     // `: i32` status parser has no reason to expect.
-    let rest : string = statusLine.substringFrom((sp + 1) as i64) catch _ { ""; };
+    let rest : string = statusLine.substringFrom((sp + 1) as i64) catch _ {
+        "";
+    };
     let sp2 : i32 = rest.indexOf(" ");
     let code : string = rest;
-    if (sp2 >= 0) { code = rest.substring(0, sp2 as i64) catch _ { ""; }; }
+    if (sp2 >= 0) {
+        code = rest.substring(0, sp2 as i64) catch _ {
+            "";
+        };
+    }
     let value : i64 = parseDecimal(code);
     if (value < 100 || value > 599) { return -1; }
     return value as i32;

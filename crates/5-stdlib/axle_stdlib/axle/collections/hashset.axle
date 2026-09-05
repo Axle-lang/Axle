@@ -370,7 +370,9 @@ class HashSet<T> {
                     // the slot is reused, and lost if `__rehashInto` drops it
                     // first. `unsafe` because the release rests on that
                     // unreachability, proven by the byte written above.
-                    unsafe { releaseSlot(self.keys, slot); }
+                    unsafe {
+                        releaseSlot(self.keys, slot);
+                    }
                     self.len = self.len - 1;
                     self.tombstones = self.tombstones + 1;
                     return true;

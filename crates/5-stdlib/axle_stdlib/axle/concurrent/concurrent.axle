@@ -329,7 +329,10 @@ class ThreadPoolExecutor : Executor {
      * pool may still finish later, just not synchronously).
      * @param millis  maximum time to wait for drain, in milliseconds.
      */
-    pub extern "C" fn waitForTerminationWithTimeout(self, millis : i64) : bool ! InterruptedException;
+    pub extern "C" fn waitForTerminationWithTimeout(
+        self,
+        millis : i64
+    ) : bool ! InterruptedException;
 }
 
 // ─── Atomics ──────────────────────────────────────────────────

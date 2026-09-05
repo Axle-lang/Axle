@@ -30,27 +30,27 @@ use std::text::{bytesToString, stringFromBytes, bufferPtr, parseF64, __boolToStr
 
 // Whitespace (JSON's set: space, tab, LF, CR — narrower than ascii::isWhitespace).
 const SPACE_CHAR : i32 = 32;
-const TAB_CHAR   : i32 = 9;
-const LF_CHAR    : i32 = 10;  // '\n'
-const CR_CHAR    : i32 = 13;  // '\r'
+const TAB_CHAR : i32 = 9;
+const LF_CHAR : i32 = 10; // '\n'
+const CR_CHAR : i32 = 13; // '\r'
 
 // Decimal digits.
-const ZERO_CHAR : i32 = 48;   // '0'
-const NINE_CHAR : i32 = 57;   // '9'
+const ZERO_CHAR : i32 = 48; // '0'
+const NINE_CHAR : i32 = 57; // '9'
 
 // Structural punctuation.
-const OPEN_BRACE_CHAR    : i32 = 123; // '{'
-const CLOSE_BRACE_CHAR   : i32 = 125; // '}'
-const OPEN_BRACKET_CHAR  : i32 = 91;  // '['
-const CLOSE_BRACKET_CHAR : i32 = 93;  // ']'
-const COLON_CHAR         : i32 = 58;  // ':'
-const COMMA_CHAR         : i32 = 44;  // ','
-const QUOTE_CHAR         : i32 = 34;  // '"'
+const OPEN_BRACE_CHAR : i32 = 123;   // '{'
+const CLOSE_BRACE_CHAR : i32 = 125;  // '}'
+const OPEN_BRACKET_CHAR : i32 = 91;  // '['
+const CLOSE_BRACKET_CHAR : i32 = 93; // ']'
+const COLON_CHAR : i32 = 58;         // ':'
+const COMMA_CHAR : i32 = 44;         // ','
+const QUOTE_CHAR : i32 = 34;         // '"'
 
 // Number syntax.
-const MINUS_CHAR   : i32 = 45;  // '-'
-const PLUS_CHAR    : i32 = 43;  // '+'
-const DOT_CHAR     : i32 = 46;  // '.'
+const MINUS_CHAR : i32 = 45;    // '-'
+const PLUS_CHAR : i32 = 43;     // '+'
+const DOT_CHAR : i32 = 46;      // '.'
 const LOWER_E_CHAR : i32 = 101; // 'e'
 const UPPER_E_CHAR : i32 = 69;  // 'E'
 
@@ -64,10 +64,10 @@ const LOWER_R_CHAR : i32 = 114; // 'r'
 const LOWER_U_CHAR : i32 = 117; // 'u'
 
 // Escape sequences.
-const BACKSLASH_CHAR     : i32 = 92; // '\'
+const BACKSLASH_CHAR : i32 = 92;     // '\'
 const FORWARD_SLASH_CHAR : i32 = 47; // '/'
-const BACKSPACE_CHAR     : i32 = 8;  // '\b'
-const FORM_FEED_CHAR     : i32 = 12; // '\f'
+const BACKSPACE_CHAR : i32 = 8;      // '\b'
+const FORM_FEED_CHAR : i32 = 12;     // '\f'
 
 // Bytes strictly below this are ASCII control characters.
 const FIRST_PRINTABLE : i32 = 32;
@@ -95,7 +95,9 @@ fn __jsonIsDigit(byte : i32) : bool {
 fn __jsonSkipWs(src : string, pos : i64, len : i64) : i64 {
     let cursor : i64 = pos;
     while (cursor < len) {
-        if (!__jsonIsWs(src.byteAt(cursor) & 0xFF)) { return cursor; }
+        if (!__jsonIsWs(src.byteAt(cursor) & 0xFF)) {
+            return cursor;
+        }
         cursor = cursor + 1;
     }
     return cursor;
@@ -103,7 +105,9 @@ fn __jsonSkipWs(src : string, pos : i64, len : i64) : i64 {
 
 /** Consume one expected byte; returns `pos + 1` or `-1` if it doesn't match. */
 fn __jsonEat(src : string, pos : i64, len : i64, expected : i32) : i64 {
-    if (pos < len && (src.byteAt(pos) & 0xFF) == expected) { return pos + 1; }
+    if (pos < len && (src.byteAt(pos) & 0xFF) == expected) {
+        return pos + 1;
+    }
     return -1;
 }
 
@@ -113,7 +117,9 @@ fn __jsonEatKeyword(src : string, pos : i64, len : i64, keyword : string) : i64 
     if (pos + keywordLen > len) { return -1; }
 
     for (i of (0 as i64)..keywordLen) {
-        if ((src.byteAt(pos + i) & 0xFF) != (keyword.byteAt(i) & 0xFF)) { return -1; }
+        if ((src.byteAt(pos + i) & 0xFF) != (keyword.byteAt(i) & 0xFF)) {
+            return -1;
+        }
     }
     return pos + keywordLen;
 }
@@ -124,13 +130,27 @@ fn __jsonParseValue(src : string, pos : i64, len : i64) : i64 {
     if (cursor >= len) { return -1; }
 
     let byte : i32 = src.byteAt(cursor) & 0xFF;
-    if (byte == OPEN_BRACE_CHAR)   { return __jsonParseObject(src, cursor, len); }
-    if (byte == OPEN_BRACKET_CHAR) { return __jsonParseArray(src, cursor, len); }
-    if (byte == QUOTE_CHAR)        { return __jsonParseString(src, cursor, len); }
-    if (byte == LOWER_T_CHAR)      { return __jsonEatKeyword(src, cursor, len, "true"); }
-    if (byte == LOWER_F_CHAR)      { return __jsonEatKeyword(src, cursor, len, "false"); }
-    if (byte == LOWER_N_CHAR)      { return __jsonEatKeyword(src, cursor, len, "null"); }
-    if (byte == MINUS_CHAR || __jsonIsDigit(byte)) { return __jsonParseNumber(src, cursor, len); }
+    if (byte == OPEN_BRACE_CHAR) {
+        return __jsonParseObject(src, cursor, len);
+    }
+    if (byte == OPEN_BRACKET_CHAR) {
+        return __jsonParseArray(src, cursor, len);
+    }
+    if (byte == QUOTE_CHAR) {
+        return __jsonParseString(src, cursor, len);
+    }
+    if (byte == LOWER_T_CHAR) {
+        return __jsonEatKeyword(src, cursor, len, "true");
+    }
+    if (byte == LOWER_F_CHAR) {
+        return __jsonEatKeyword(src, cursor, len, "false");
+    }
+    if (byte == LOWER_N_CHAR) {
+        return __jsonEatKeyword(src, cursor, len, "null");
+    }
+    if (byte == MINUS_CHAR || __jsonIsDigit(byte)) {
+        return __jsonParseNumber(src, cursor, len);
+    }
     return -1;
 }
 
@@ -157,7 +177,10 @@ fn __jsonParseObject(src : string, pos : i64, len : i64) : i64 {
 
         cursor = __jsonSkipWs(src, cursor, len);
         let comma : i64 = __jsonEat(src, cursor, len, COMMA_CHAR);
-        if (comma >= 0) { cursor = comma; continue; }
+        if (comma >= 0) {
+            cursor = comma;
+            continue;
+        }
         return __jsonEat(src, cursor, len, CLOSE_BRACE_CHAR);
     }
 }
@@ -177,7 +200,10 @@ fn __jsonParseArray(src : string, pos : i64, len : i64) : i64 {
 
         cursor = __jsonSkipWs(src, cursor, len);
         let comma : i64 = __jsonEat(src, cursor, len, COMMA_CHAR);
-        if (comma >= 0) { cursor = comma; continue; }
+        if (comma >= 0) {
+            cursor = comma;
+            continue;
+        }
         return __jsonEat(src, cursor, len, CLOSE_BRACKET_CHAR);
     }
 }
@@ -203,17 +229,16 @@ fn __jsonParseString(src : string, pos : i64, len : i64) : i64 {
             let escByte : i32 = src.byteAt(cursor) & 0xFF;
             cursor = cursor + 1;
 
-            let isShortEscape : bool = escByte == QUOTE_CHAR || escByte == BACKSLASH_CHAR
-                || escByte == FORWARD_SLASH_CHAR || escByte == LOWER_B_CHAR
-                || escByte == LOWER_F_CHAR || escByte == LOWER_N_CHAR
-                || escByte == LOWER_R_CHAR || escByte == LOWER_T_CHAR;
+            let isShortEscape : bool = escByte == QUOTE_CHAR || escByte == BACKSLASH_CHAR || escByte == FORWARD_SLASH_CHAR || escByte == LOWER_B_CHAR || escByte == LOWER_F_CHAR || escByte == LOWER_N_CHAR || escByte == LOWER_R_CHAR || escByte == LOWER_T_CHAR;
 
             if (isShortEscape) {
                 // consumed above
             } else if (escByte == LOWER_U_CHAR) {
                 for (i of (0 as i64)..4) {
                     if (cursor >= len) { return -1; }
-                    if (!isHexDigit(src.byteAt(cursor) & 0xFF)) { return -1; }
+                    if (!isHexDigit(src.byteAt(cursor) & 0xFF)) {
+                        return -1;
+                    }
                     cursor = cursor + 1;
                 }
             } else {
@@ -241,7 +266,9 @@ fn __jsonParseNumber(src : string, pos : i64, len : i64) : i64 {
         cursor = cursor + 1;
     } else if (lead > ZERO_CHAR && lead <= NINE_CHAR) {
         cursor = cursor + 1;
-        while (cursor < len && __jsonIsDigit(src.byteAt(cursor) & 0xFF)) { cursor = cursor + 1; }
+        while (cursor < len && __jsonIsDigit(src.byteAt(cursor) & 0xFF)) {
+            cursor = cursor + 1;
+        }
     } else {
         return -1;
     }
@@ -250,8 +277,12 @@ fn __jsonParseNumber(src : string, pos : i64, len : i64) : i64 {
     let afterDot : i64 = __jsonEat(src, cursor, len, DOT_CHAR);
     if (afterDot >= 0) {
         cursor = afterDot;
-        if (cursor >= len || !__jsonIsDigit(src.byteAt(cursor) & 0xFF)) { return -1; }
-        while (cursor < len && __jsonIsDigit(src.byteAt(cursor) & 0xFF)) { cursor = cursor + 1; }
+        if (cursor >= len || !__jsonIsDigit(src.byteAt(cursor) & 0xFF)) {
+            return -1;
+        }
+        while (cursor < len && __jsonIsDigit(src.byteAt(cursor) & 0xFF)) {
+            cursor = cursor + 1;
+        }
     }
 
     // Exponent.
@@ -261,10 +292,16 @@ fn __jsonParseNumber(src : string, pos : i64, len : i64) : i64 {
             cursor = cursor + 1;
             if (cursor < len) {
                 let sign : i32 = src.byteAt(cursor) & 0xFF;
-                if (sign == PLUS_CHAR || sign == MINUS_CHAR) { cursor = cursor + 1; }
+                if (sign == PLUS_CHAR || sign == MINUS_CHAR) {
+                    cursor = cursor + 1;
+                }
             }
-            if (cursor >= len || !__jsonIsDigit(src.byteAt(cursor) & 0xFF)) { return -1; }
-            while (cursor < len && __jsonIsDigit(src.byteAt(cursor) & 0xFF)) { cursor = cursor + 1; }
+            if (cursor >= len || !__jsonIsDigit(src.byteAt(cursor) & 0xFF)) {
+                return -1;
+            }
+            while (cursor < len && __jsonIsDigit(src.byteAt(cursor) & 0xFF)) {
+                cursor = cursor + 1;
+            }
         }
     }
 
@@ -323,7 +360,7 @@ fn __escapeInto(buffer : ptr<i8>, offset : i64, src : string) : i64 {
             outLen = putStr(buffer, outLen, "\\f");
         } else if (byte < FIRST_PRINTABLE) {
             // Other control bytes → `\u00XX`.
-            putByte(buffer, outLen,     BACKSLASH_CHAR);
+            putByte(buffer, outLen, BACKSLASH_CHAR);
             putByte(buffer, outLen + 1, LOWER_U_CHAR);
             putByte(buffer, outLen + 2, ZERO_CHAR);
             putByte(buffer, outLen + 3, ZERO_CHAR);
@@ -481,13 +518,21 @@ fn __jsonKeyEquals(src : string, start : i64, end : i64, key : string) : bool {
     let stop : i64 = end - 1;
     let escaped : bool = false;
     for (i of inner..stop) {
-        if ((src.byteAt(i) & 0xFF) == BACKSLASH_CHAR) { escaped = true; }
+        if ((src.byteAt(i) & 0xFF) == BACKSLASH_CHAR) {
+            escaped = true;
+        }
     }
-    if (escaped) { return __jsonDecodeString(src, start, end).equals(key); }
+    if (escaped) {
+        return __jsonDecodeString(src, start, end).equals(key);
+    }
 
-    if (stop - inner != key.byteLength) { return false; }
+    if (stop - inner != key.byteLength) {
+        return false;
+    }
     for (i of inner..stop) {
-        if ((src.byteAt(i) & 0xFF) != (key.byteAt(i - inner) & 0xFF)) { return false; }
+        if ((src.byteAt(i) & 0xFF) != (key.byteAt(i - inner) & 0xFF)) {
+            return false;
+        }
     }
     return true;
 }
@@ -530,8 +575,9 @@ fn __jsonDecodeString(src : string, start : i64, end : i64) : string {
             cursor = cursor + 4;
             // A surrogate pair is one scalar written as two escapes.
             if (cp >= 55296 && cp <= 56319 && cursor + 6 <= stop) {
-                if ((src.byteAt(cursor) & 0xFF) == BACKSLASH_CHAR
-                    && (src.byteAt(cursor + 1) & 0xFF) == LOWER_U_CHAR) {
+                if ((src.byteAt(
+                    cursor
+                ) & 0xFF) == BACKSLASH_CHAR && (src.byteAt(cursor + 1) & 0xFF) == LOWER_U_CHAR) {
                     let low : i32 = __jsonHex4(src, cursor + 2, stop);
                     if (low >= 56320 && low <= 57343) {
                         cp = 65536 + ((cp - 55296) * 1024) + (low - 56320);
@@ -547,8 +593,12 @@ fn __jsonDecodeString(src : string, start : i64, end : i64) : string {
         if (esc == LOWER_N_CHAR) { decoded = LF_CHAR; }
         if (esc == LOWER_R_CHAR) { decoded = CR_CHAR; }
         if (esc == LOWER_T_CHAR) { decoded = TAB_CHAR; }
-        if (esc == LOWER_B_CHAR) { decoded = BACKSPACE_CHAR; }
-        if (esc == LOWER_F_CHAR) { decoded = FORM_FEED_CHAR; }
+        if (esc == LOWER_B_CHAR) {
+            decoded = BACKSPACE_CHAR;
+        }
+        if (esc == LOWER_F_CHAR) {
+            decoded = FORM_FEED_CHAR;
+        }
         putByte(buffer, out, decoded);
         out = out + 1;
     }
@@ -584,7 +634,9 @@ fn __jsonMember(src : string, pos : i64, len : i64, key : string) : i64 {
     let scanning : bool = true;
     while (scanning) {
         cursor = __jsonSkipWs(src, cursor, len);
-        if (__jsonEat(src, cursor, len, CLOSE_BRACE_CHAR) >= 0) { return -1; }
+        if (__jsonEat(src, cursor, len, CLOSE_BRACE_CHAR) >= 0) {
+            return -1;
+        }
 
         let keyStart : i64 = cursor;
         let keyEnd : i64 = __jsonParseString(src, cursor, len);
@@ -601,11 +653,17 @@ fn __jsonMember(src : string, pos : i64, len : i64, key : string) : i64 {
         // reader has to pick one; the first is what a single scan sees, and
         // stopping there keeps a lookup O(position of the answer) rather than
         // O(document).
-        if (__jsonKeyEquals(src, keyStart, keyEnd, key)) { return valueStart; }
+        if (__jsonKeyEquals(src, keyStart, keyEnd, key)) {
+            return valueStart;
+        }
 
         cursor = __jsonSkipWs(src, cursor, len);
         let comma : i64 = __jsonEat(src, cursor, len, COMMA_CHAR);
-        if (comma < 0) { scanning = false; } else { cursor = comma; }
+        if (comma < 0) {
+            scanning = false;
+        } else {
+            cursor = comma;
+        }
     }
     return -1;
 }
@@ -629,6 +687,7 @@ fn __jsonMember(src : string, pos : i64, len : i64, key : string) : i64 {
 class Json {
     /** The document, owned by this cursor for its lifetime. */
     src : string;
+
     /** Its byte length, read once — every accessor bounds its scan on it. */
     len : i64;
 
@@ -675,7 +734,9 @@ class Json {
     pub fn text(self, key : string) : string {
         let pos : i64 = __jsonMember(self.src, 0, self.len, key);
         if (pos < 0) { return ""; }
-        if ((self.src.byteAt(pos) & 0xFF) != QUOTE_CHAR) { return ""; }
+        if ((self.src.byteAt(pos) & 0xFF) != QUOTE_CHAR) {
+            return "";
+        }
         let end : i64 = __jsonParseString(self.src, pos, self.len);
         if (end < 0) { return ""; }
         return __jsonDecodeString(self.src, pos, end);

@@ -74,6 +74,7 @@ fn stringBytes(data : string) : i8[] {
 class Wire {
     /** The stream handle for a socket, or the connection handle for TLS. */
     handle : i64;
+
     /** `true` when `handle` names a TLS connection. */
     secure : bool;
 
@@ -106,11 +107,15 @@ class Wire {
         // on — rather than narrowed, where a wrapped count reads as a clean
         // end of stream on the TLS half.
         let want : i64 = len;
-        if (want > maxWriteBytes()) { want = maxWriteBytes(); }
+        if (want > maxWriteBytes()) {
+            want = maxWriteBytes();
+        }
         let at : ptr = addrAsPtr(bufferAddr(buf) + offset);
         if (self.secure) {
             let got : i32 = tlsRead(self.handle, at, want as i32);
-            if (got < 0) { throw IOException(tlsLastError()); }
+            if (got < 0) {
+                throw IOException(tlsLastError());
+            }
             return got as i64;
         }
         let got : i32 = streamReadInto(self.handle, at, want as i32);
@@ -132,8 +137,14 @@ class Wire {
         if (self.secure) {
             let sent : i32 = 0;
             while (sent < (n as i32)) {
-                let got : i32 = tlsWrite(self.handle, addrAsPtr(bufferAddr(buf) + (sent as i64)), (n as i32) - sent);
-                if (got <= 0) { throw IOException(tlsLastError()); }
+                let got : i32 = tlsWrite(
+                    self.handle,
+                    addrAsPtr(bufferAddr(buf) + (sent as i64)),
+                    (n as i32) - sent
+                );
+                if (got <= 0) {
+                    throw IOException(tlsLastError());
+                }
                 sent = sent + got;
             }
             return;
@@ -449,8 +460,10 @@ class Socket : Closeable {
 
     /** Whether the underlying socket is currently connected. */
     pub extern "C" fn isConnected(self) : bool;
+
     /** Resolved IP address of the remote peer, as a string. */
     pub extern "C" fn getInetAddress(self) : string;
+
     /** Remote port this socket is connected to. */
     pub extern "C" fn getPort(self) : i32;
 
@@ -486,6 +499,7 @@ class ServerSocket : Closeable {
      * @throws IOException if the port is already in use or denied
      */
     pub extern "C" fn bind(self) : void ! IOException;
+
     /**
      * Blocks until an inbound connection arrives and returns it as a
      * connected `Socket`.
@@ -497,6 +511,7 @@ class ServerSocket : Closeable {
      * future resolves to a connected Socket.
      */
     pub extern "C" fn acceptAsync(self) : Future<Socket> ! IOException;
+
     /** Local port actually bound (useful when the ctor port was 0). */
     pub extern "C" fn getLocalPort(self) : i32;
 
@@ -540,11 +555,13 @@ class InetAddress {
      * @param host  hostname or IP literal to resolve
      */
     pub extern "C" fn getByName(self, host : string) : InetAddress;
+
     /** The local machine's primary address. */
     pub extern "C" fn getLocalHost(self) : InetAddress;
 
     /** Hostname associated with this address. */
     pub extern "C" fn getHostName(self) : string;
+
     /** Dotted/colon IP string, or empty if the address is unresolved. */
     pub extern "C" fn getHostAddress(self) : string;
 

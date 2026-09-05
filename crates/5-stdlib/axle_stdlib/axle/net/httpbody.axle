@@ -14,10 +14,7 @@
  */
 
 use std::net::Wire;
-use std::net::httpbytes::{
-    capacityOf, grow, maxBodyBytes, maxChunkBytes, maxHeaderCount, noSpill, parseChunkSize,
-    readChunk, spillFrom
-};
+use std::net::httpbytes::{capacityOf, grow, maxBodyBytes, maxChunkBytes, maxHeaderCount, noSpill, parseChunkSize, readChunk, spillFrom};
 use std::net::httpline::{LineRead, readLine};
 use std::lang::IOException;
 
@@ -30,9 +27,11 @@ use std::lang::IOException;
  */
 class HttpBody {
     /** The body's octets. */
-    pub data : i8[];
+    pub data     : i8[];
+
     /** Valid byte count in [`data`]. */
-    pub len  : i64;
+    pub len      : i64;
+
     /**
      * Bytes read past the end of this message — the beginning of whatever
      * the peer sent next.
@@ -43,7 +42,8 @@ class HttpBody {
      * is invisible to an exchange that closes afterwards and a framing error
      * to one that does not. Handing them back is what lets a caller continue.
      */
-    pub spill : i8[];
+    pub spill    : i8[];
+
     /** Valid byte count in [`spill`]. */
     pub spillLen : i64;
 
@@ -69,12 +69,7 @@ class HttpBody {
  * @throws IOException if the declared length is out of bounds or the
  *         peer closes before delivering it.
  */
-fn readSizedBody(
-    inp : Wire,
-    spill : i8[],
-    have : i64,
-    length : i64
-) : HttpBody ! IOException {
+fn readSizedBody(inp : Wire, spill : i8[], have : i64, length : i64) : HttpBody ! IOException {
     if (length < 0) {
         throw IOException("HTTP Content-Length is negative");
     }

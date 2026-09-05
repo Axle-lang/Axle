@@ -17,16 +17,19 @@
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
 extern "C" fn formatIso8601(millis : i64) : string;
+
 /**
  * UTC date of `millis` as `"YYYY-MM-DD"`, e.g. `"2026-05-10"`.
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
 extern "C" fn formatDate(millis : i64) : string;
+
 /**
  * UTC time of `millis` as `"HH:MM:SS"`, e.g. `"14:23:45"`.
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
 extern "C" fn formatTime(millis : i64) : string;
+
 /**
  * UTC instant `millis` as an RFC 7231 HTTP date, e.g.
  * `"Sun, 10 May 2026 14:23:45 GMT"`.
@@ -41,36 +44,43 @@ extern "C" fn formatHttpDate(millis : i64) : string;
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
 extern "C" fn yearOf(millis : i64) : i32;
+
 /**
  * UTC month of `millis`, 1..12 (1 = January).
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
 extern "C" fn monthOf(millis : i64) : i32;
+
 /**
  * UTC day of month of `millis`, 1..31.
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
 extern "C" fn dayOf(millis : i64) : i32;
+
 /**
  * UTC hour of `millis`, 0..23.
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
 extern "C" fn hourOf(millis : i64) : i32;
+
 /**
  * UTC minute of `millis`, 0..59.
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
 extern "C" fn minuteOf(millis : i64) : i32;
+
 /**
  * UTC second of `millis`, 0..59.
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
 extern "C" fn secondOf(millis : i64) : i32;
+
 /**
  * Sub-second millisecond component of `millis`, 0..999.
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
 extern "C" fn millisecondOf(millis : i64) : i32;
+
 /**
  * UTC day of week of `millis`: 0 = Sunday … 6 = Saturday.
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
@@ -123,11 +133,13 @@ class LocalDateTime {
 
     /** A `LocalDateTime` for the current UTC instant. */
     pub extern "C" fn now(self) : LocalDateTime;
+
     /**
      * A `LocalDateTime` for `millis` since the Unix epoch (UTC).
      * @param millis  instant, milliseconds since the Unix epoch (UTC)
      */
     pub extern "C" fn fromMillis(self, millis : i64) : LocalDateTime;
+
     /**
      * A `LocalDateTime` from UTC calendar components.
      * @param year    full calendar year, e.g. `2026`
@@ -137,7 +149,8 @@ class LocalDateTime {
      * @param minute  0..59
      * @param second  0..59
      */
-    pub extern "C" fn fromComponents(self,
+    pub extern "C" fn fromComponents(
+        self,
         year : i32,
         month : i32,
         day : i32,
@@ -148,16 +161,22 @@ class LocalDateTime {
 
     /** UTC calendar year. */
     pub extern "C" fn getYear(self) : i32;
+
     /** UTC month, 1..12 (1 = January). */
     pub extern "C" fn getMonth(self) : i32;
+
     /** UTC day of month, 1..31. */
     pub extern "C" fn getDay(self) : i32;
+
     /** UTC hour, 0..23. */
     pub extern "C" fn getHour(self) : i32;
+
     /** UTC minute, 0..59. */
     pub extern "C" fn getMinute(self) : i32;
+
     /** UTC second, 0..59. */
     pub extern "C" fn getSecond(self) : i32;
+
     /** Underlying milliseconds since the Unix epoch. */
     pub extern "C" fn toMillis(self) : i64;
 
@@ -166,16 +185,19 @@ class LocalDateTime {
      * @param days  number of days to add (negative shifts backward)
      */
     pub extern "C" fn plusDays(self, days : i32) : LocalDateTime;
+
     /**
      * A new `LocalDateTime` advanced by `hours` (may be negative).
      * @param hours  number of hours to add (negative shifts backward)
      */
     pub extern "C" fn plusHours(self, hours : i32) : LocalDateTime;
+
     /**
      * A new `LocalDateTime` advanced by `minutes` (may be negative).
      * @param minutes  number of minutes to add (negative shifts backward)
      */
     pub extern "C" fn plusMinutes(self, minutes : i32) : LocalDateTime;
+
     /**
      * A new `LocalDateTime` advanced by `seconds` (may be negative).
      * @param seconds  number of seconds to add (negative shifts backward)
@@ -184,6 +206,7 @@ class LocalDateTime {
 
     /** ISO-8601 rendering, e.g. `"2026-05-10T14:23:45.123Z"`. */
     pub extern "C" fn formatIso(self) : string;
+
     /** Date-only rendering as `"YYYY-MM-DD"`. */
     pub extern "C" fn formatDate(self) : string;
 }

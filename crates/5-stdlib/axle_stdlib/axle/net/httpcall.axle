@@ -70,6 +70,7 @@ pub struct RequestOptions {
     /** Bounds resolving the name, the connect and the exchange. `0` leaves
      *  the client's own deadline in place. */
     pub timeoutMillis : i32 = 0;
+
     /** Declared as `Content-Type`, replacing whatever the client set.
      *  `""` declares nothing. */
     pub contentType   : string = "";
@@ -87,13 +88,16 @@ pub struct RequestOptions {
  */
 class HttpRequest {
     /** The URL as the caller wrote it, before any query this adds. */
-    url : string;
+    url         : string;
+
     /** The field block, `Name: Value\r\n` repeated. */
-    headers : string;
+    headers     : string;
+
     /** Accumulated `name=value` pairs, already encoded, `&`-joined. */
     queryString : string;
+
     /** Milliseconds; `0` leaves the OS default. */
-    timeout : i32;
+    timeout     : i32;
 
     /**
      * Built by [`HttpClient::request`], which seeds it with what the
@@ -119,7 +123,11 @@ class HttpRequest {
      * @param value  field value
      * @throws IllegalArgumentException if either half carries CR, LF or NUL.
      */
-    pub fn header(mut self, name : string, value : string) : HttpRequest ! IllegalArgumentException {
+    pub fn header(
+        mut self,
+        name : string,
+        value : string
+    ) : HttpRequest ! IllegalArgumentException {
         let line : string = renderHeaderLine(name, value);
         self.headers = headerBlockWithout(self.headers, name) + line;
         return self;
@@ -214,8 +222,9 @@ class HttpRequest {
         // The name and the value are literals with no control byte in them,
         // so the refusal `renderHeaderLine` declares cannot fire here; the
         // block it would leave is this request's own, unchanged.
-        let line : string = renderHeaderLine("Content-Type", jsonMediaType())
-            catch _ { ""; };
+        let line : string = renderHeaderLine("Content-Type", jsonMediaType()) catch _ {
+            "";
+        };
         self.headers = headerBlockWithout(self.headers, "Content-Type") + line;
         return self;
     }
@@ -245,12 +254,11 @@ class HttpRequest {
             self.timeout = opts.timeoutMillis;
         }
         if (!opts.contentType.isEmpty()) {
-            let line : string = renderHeaderLine("Content-Type", opts.contentType)
-                catch _ {
-                    throw IOException(
-                        "Content-Type carries a byte that would split the request"
-                    );
-                };
+            let line : string = renderHeaderLine("Content-Type", opts.contentType) catch _ {
+                throw IOException(
+                    "Content-Type carries a byte that would split the request"
+                );
+            };
             self.headers = headerBlockWithout(self.headers, "Content-Type") + line;
         }
         return self;
@@ -259,8 +267,12 @@ class HttpRequest {
     /** The URL this request is sent to: what the caller wrote, plus the
      *  query it accumulated. */
     fn target(self) : string {
-        if (self.queryString.isEmpty()) { return self.url; }
-        if (self.url.contains("?")) { return self.url + "&" + self.queryString; }
+        if (self.queryString.isEmpty()) {
+            return self.url;
+        }
+        if (self.url.contains("?")) {
+            return self.url + "&" + self.queryString;
+        }
         return self.url + "?" + self.queryString;
     }
 }
@@ -294,8 +306,7 @@ fn runExchange(
     let hops : i32 = 0;
 
     while (true) {
-        let response : HttpResponse =
-            exchange(timeoutMillis, url, method, headers, body);
+        let response : HttpResponse = exchange(timeoutMillis, url, method, headers, body);
         let code : i32 = response.status;
         let redirect : bool = match code {
             301 | 302 | 303 | 307 | 308 => true,
@@ -343,11 +354,17 @@ fn runExchange(
  * and what separates it from the absolute path directly below.
  */
 fn resolveLocation(base : string, location : string) : string {
-    if (!urlScheme(location).isEmpty()) { return location; }
+    if (!urlScheme(location).isEmpty()) {
+        return location;
+    }
     let scheme : string = urlScheme(base);
-    if (location.startsWith("//")) { return scheme + ":" + location; }
+    if (location.startsWith("//")) {
+        return scheme + ":" + location;
+    }
     let prefix : string = scheme + "://" + authorityOf(base);
-    if (location.startsWith("/")) { return prefix + location; }
+    if (location.startsWith("/")) {
+        return prefix + location;
+    }
     return prefix + baseDirectory(urlPath(base)) + location;
 }
 
@@ -358,7 +375,9 @@ fn resolveLocation(base : string, location : string) : string {
 fn authorityOf(url : string) : string {
     let host : string = urlHost(url);
     let port : i32 = urlPort(url);
-    if (port < 0 || port == defaultPort(urlScheme(url))) { return host; }
+    if (port < 0 || port == defaultPort(urlScheme(url))) {
+        return host;
+    }
     return host + ":" + port.toString();
 }
 
@@ -375,7 +394,9 @@ fn baseDirectory(path : string) : string {
     // The cut is one past a position `lastIndexOf` reported, so it is in
     // range; sema cannot see that, and `"/"` is already this function's
     // answer for a path it cannot split.
-    return path.substring(0, (cut + 1) as i64) catch _ { "/"; };
+    return path.substring(0, (cut + 1) as i64) catch _ {
+        "/";
+    };
 }
 
 /**
@@ -383,15 +404,18 @@ fn baseDirectory(path : string) : string {
  * the triple a credential is scoped to.
  */
 fn sameOrigin(a : string, b : string) : bool {
-    if (!urlScheme(a).equalsIgnoreCase(urlScheme(b))) { return false; }
-    if (!urlHost(a).equalsIgnoreCase(urlHost(b))) { return false; }
+    if (!urlScheme(a).equalsIgnoreCase(urlScheme(b))) {
+        return false;
+    }
+    if (!urlHost(a).equalsIgnoreCase(urlHost(b))) {
+        return false;
+    }
     let pa : i32 = urlPort(a);
     let pb : i32 = urlPort(b);
     if (pa < 0) { pa = defaultPort(urlScheme(a)); }
     if (pb < 0) { pb = defaultPort(urlScheme(b)); }
     return pa == pb;
 }
-
 
 /**
  * The header block with every credential-bearing field removed.

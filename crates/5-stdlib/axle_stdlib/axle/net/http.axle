@@ -104,8 +104,10 @@ class HttpClient {
      * @throws IllegalArgumentException if either half carries CR, LF or NUL.
      */
     pub fn header(mut self, name : string, value : string) : HttpClient ! IllegalArgumentException {
-        self.defaultHeaders = headerBlockWithout(self.defaultHeaders, name)
-            + renderHeaderLine(name, value);
+        self.defaultHeaders = headerBlockWithout(
+            self.defaultHeaders,
+            name
+        ) + renderHeaderLine(name, value);
         return self;
     }
 
@@ -163,7 +165,12 @@ class HttpClient {
     }
 
     /** `POST url` with `body`, under `opts` — see [`get`]. */
-    pub fn post(mut self, url : string, body : string, opts : RequestOptions) : HttpResponse ! IOException {
+    pub fn post(
+        mut self,
+        url : string,
+        body : string,
+        opts : RequestOptions
+    ) : HttpResponse ! IOException {
         return self.request(url).applying(opts).post(body);
     }
 
@@ -173,7 +180,12 @@ class HttpClient {
     }
 
     /** `PUT url` with `body`, under `opts` — see [`get`]. */
-    pub fn put(mut self, url : string, body : string, opts : RequestOptions) : HttpResponse ! IOException {
+    pub fn put(
+        mut self,
+        url : string,
+        body : string,
+        opts : RequestOptions
+    ) : HttpResponse ! IOException {
         return self.request(url).applying(opts).put(body);
     }
 
@@ -183,7 +195,12 @@ class HttpClient {
     }
 
     /** `PATCH url` with `body`, under `opts` — see [`get`]. */
-    pub fn patch(mut self, url : string, body : string, opts : RequestOptions) : HttpResponse ! IOException {
+    pub fn patch(
+        mut self,
+        url : string,
+        body : string,
+        opts : RequestOptions
+    ) : HttpResponse ! IOException {
         return self.request(url).applying(opts).patch(body);
     }
 
@@ -245,10 +262,13 @@ class HttpClient {
 
     /** `POST url` with `body`, on a worker thread, under `opts` — see
      *  [`getAsync`]. */
-    pub static fn postAsync(url : string, body : string, opts : RequestOptions) : Task<string> ! IOException {
+    pub static fn postAsync(
+        url : string,
+        body : string,
+        opts : RequestOptions
+    ) : Task<string> ! IOException {
         return spawn blockingPostWith(url, body, opts);
     }
-
 }
 
 /**

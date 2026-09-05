@@ -225,8 +225,12 @@ fn __pathOsQuery(wantExe : bool) : string {
     // assume there is only one. A caller that needs them apart reads the code
     // itself — the constants are `std::ffi::runtime`'s, declared once beside
     // the two functions that return them.
-    if (n == PATH_UNAVAILABLE || n == PATH_NOT_UTF8) { return ""; }
-    if (n == PATH_TOO_LONG || n == PATH_DOES_NOT_FIT) { return ""; }
+    if (n == PATH_UNAVAILABLE || n == PATH_NOT_UTF8) {
+        return "";
+    }
+    if (n == PATH_TOO_LONG || n == PATH_DOES_NOT_FIT) {
+        return "";
+    }
     if (n < 0) { return ""; }
     return bytesToString(buf, n);
 }
@@ -406,9 +410,8 @@ class Path {
     }
 
     // ─── Predicates (silent-false; the I/O methods throw) ─────
-
-    /** Whether anything (file or directory) exists at this path. */
     pub fn exists(self) : bool {
+        /** Whether anything (file or directory) exists at this path. */
         return pathKind(self.repr) != PathKind::MISSING as i32;
     }
 

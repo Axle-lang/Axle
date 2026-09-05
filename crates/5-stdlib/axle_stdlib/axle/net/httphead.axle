@@ -13,10 +13,7 @@
  */
 
 use std::net::Wire;
-use std::net::httpbytes::{
-    byteSlice, capacityOf, findCrLf, findHeadEnd, grow, maxHeadBytes, maxHeaderCount,
-    maxStartLine, readChunk, sliceToString, spillFrom
-};
+use std::net::httpbytes::{byteSlice, capacityOf, findCrLf, findHeadEnd, grow, maxHeadBytes, maxHeaderCount, maxStartLine, readChunk, sliceToString, spillFrom};
 use std::lang::IOException;
 
 /**
@@ -30,13 +27,16 @@ use std::lang::IOException;
  */
 class HttpHead {
     /** The request line or status line, without its CRLF. */
-    pub startLine  : string;
+    pub startLine : string;
+
     /** The field block, `Name: Value\r\n` repeated, no trailing blank line. */
-    pub headers    : string;
+    pub headers   : string;
+
     /** Bytes read past the blank line — the body's first bytes. */
-    pub spill      : i8[];
+    pub spill     : i8[];
+
     /** Valid byte count in [`spill`]. */
-    pub spillLen   : i64;
+    pub spillLen  : i64;
 
     constructor(startLine : string, headers : string, spill : i8[], spillLen : i64) {
         self.startLine = startLine;
@@ -192,7 +192,9 @@ fn headerValuesAgree(headers : string, name : string) : bool {
         if (colon < lineEnd) {
             if (byteSlice(headers, lineStart, colon).trim().equalsIgnoreCase(name)) {
                 let value : string = byteSlice(headers, colon + 1, lineEnd).trim();
-                if (seen && !value.equals(first)) { return false; }
+                if (seen && !value.equals(first)) {
+                    return false;
+                }
                 first = value;
                 seen = true;
             }

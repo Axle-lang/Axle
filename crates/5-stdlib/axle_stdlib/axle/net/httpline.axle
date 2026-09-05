@@ -25,11 +25,14 @@ use std::lang::IOException;
  */
 class LineRead {
     /** The line, without its CRLF. Empty when [`atEof`] is set. */
-    line : string;
+    line     : string;
+
     /** Bytes read past the line — the next read's first bytes. */
-    spill : i8[];
+    spill    : i8[];
+
     /** Valid byte count in [`spill`]. */
     spillLen : i64;
+
     /**
      * The peer closed before a CRLF arrived, so `line` is not a line.
      *
@@ -39,7 +42,7 @@ class LineRead {
      * ends. Reporting the fact instead of deciding it is what lets one reader
      * serve both.
      */
-    atEof : bool;
+    atEof    : bool;
 
     constructor(line : string, spill : i8[], spillLen : i64, atEof : bool) {
         self.line = line;

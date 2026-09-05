@@ -251,12 +251,12 @@ class File : Closeable {
 class FileInputStream : InputStream {
     handle : i64; // FILE* held as i64; 0 once closed
 
-    /**
-     * Open `path` for binary reading (`"rb"`).
-     * @param path  filesystem path to open
-     * @throws FileNotFoundException if libc returns NULL.
-     */
     constructor(path : string) ! FileNotFoundException {
+        /**
+         * Open `path` for binary reading (`"rb"`).
+         * @param path  filesystem path to open
+         * @throws FileNotFoundException if libc returns NULL.
+         */
         let stream : ptr = fs::fopen(path, "rb");
         self.handle = streamHandle(stream);
         if (self.handle == 0) {
@@ -364,14 +364,14 @@ class FileInputStream : InputStream {
 class FileOutputStream : OutputStream {
     handle : i64; // FILE* held as i64; 0 once closed
 
-    /**
-     * Open `path` for binary writing.
-     * @param path  filesystem path to open
-     * @param mode  `FileOpenMode::APPEND` writes past the end (`"ab"`);
-     *              any other mode truncates (`"wb"`)
-     * @throws IOException if the path cannot be opened.
-     */
     constructor(path : string, mode : FileOpenMode) ! IOException {
+        /**
+         * Open `path` for binary writing.
+         * @param path  filesystem path to open
+         * @param mode  `FileOpenMode::APPEND` writes past the end (`"ab"`);
+         *              any other mode truncates (`"wb"`)
+         * @throws IOException if the path cannot be opened.
+         */
         let openMode : string = match mode {
             FileOpenMode::READ => "rb",
             FileOpenMode::WRITE => "wb",
