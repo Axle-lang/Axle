@@ -5,6 +5,8 @@
 //! and normalisation are pure Axle in `axle/text/uuid.axle`.
 
 use axle_runtime::marshal::AxleString;
+use axle_runtime::os_time::{monotonic_nanos, wall_clock_millis};
+use axle_runtime::sync::Mutex;
 use axle_stdlib_macros::axle_native;
 
 fn random_bytes_16() -> [u8; 16] {
@@ -21,23 +23,27 @@ fn random_bytes_16() -> [u8; 16] {
     bytes
 }
 
+/// SplitMix64 state, empty until the first draw seeds it from the two clocks.
+///
+/// `Mutex<Option<_>>` rather than a lazily-initialised cell: the runtime's
+/// mutex is `const`-constructible, so the `static` needs no first-use gate, and
+/// the lock that already serialises the state's advance also serialises its
+/// seeding. A `OnceLock` would add a second primitive whose initialisation is
+/// an undefined `std` symbol in the object every compiled program links.
+static SPLITMIX: Mutex<Option<u64>> = Mutex::new(None);
+
 fn nano_seeded_u64() -> u64 {
-    use axle_runtime::os_time::{monotonic_nanos, wall_clock_millis};
-    use axle_runtime::sync::Mutex;
-    use std::sync::OnceLock;
-    static G: OnceLock<Mutex<u64>> = OnceLock::new();
-    let mut g = G
-        .get_or_init(|| {
-            // Two clocks rather than one: the wall clock differs between
-            // runs and machines but only to the millisecond, the monotonic one
-            // resolves nanoseconds but counts from boot. `| 1` keeps the
-            // SplitMix state odd, which is what its stride assumes.
-            let nanos = (wall_clock_millis() as u64)
-                .wrapping_mul(1_000_000)
-                .wrapping_add(monotonic_nanos() as u64);
-            Mutex::new(nanos | 1)
-        })
-        .lock();
+    let mut slot = SPLITMIX.lock();
+    let g = slot.get_or_insert_with(|| {
+        // Two clocks rather than one: the wall clock differs between
+        // runs and machines but only to the millisecond, the monotonic one
+        // resolves nanoseconds but counts from boot. `| 1` keeps the
+        // SplitMix state odd, which is what its stride assumes.
+        let nanos = (wall_clock_millis() as u64)
+            .wrapping_mul(1_000_000)
+            .wrapping_add(monotonic_nanos() as u64);
+        nanos | 1
+    });
     // SplitMix64 step.
     *g = g.wrapping_add(0x9E3779B97F4A7C15);
     let mut z = *g;

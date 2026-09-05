@@ -108,18 +108,22 @@ OS-agnostic; the only per-OS code is one line in `axle_reactor`'s `platform.rs`
 `coro/io.rs`) widens to the boundary's `i64` and no `cfg` reaches
 `io_poller.rs`.
 
-### Platform seam
+### Where the platform is
 
-`async_io_sys.rs` in the stdlib (`native/net/`) wraps the platform-specific
-socket setup:
-- **Unix**: `O_NONBLOCK` + `SOCK_NONBLOCK`; connect raises `EINPROGRESS` →
-  IO future watching for writability.
-- **Windows**: blocking connect on a worker offload (identical `Future`
-  semantics, no `WSA_IO_PENDING` complexity needed at this layer).
+Not in the connect. `connect.rs` (`native/net/`) starts a non-blocking connect
+and registers **one** IO future on every platform, watched for writability;
+the verdict is then the socket's own `SO_ERROR`, because a refused connection
+reports through the same readiness a successful one does. Starting the connect
+and reading the verdict are both the stdlib's socket seam
+(`native/net/sys/sys_unix/`, `native/net/sys/sys_windows/`), which is where
+the per-OS spelling lives and the only place it does.
 
-This seam covers the IP-literal connect bootstrap; a hostname
-`connectAsync` resolves + connects on an offload worker above the seam
-(platform-neutral), so a slow `getaddrinfo` never blocks the event loop.
+A **hostname** `connectAsync` still resolves and connects on an offload
+worker, above that seam and platform-neutral, because a name lookup blocks for
+as long as a resolver takes and must not run on the event-loop thread. What
+distinguishes the two is a numeric-only lookup, which refuses a name outright
+and so cannot reach the network — the literal test and the address it needs
+are one call rather than a parser beside a resolver.
 
 ---
 
@@ -140,7 +144,7 @@ the consuming thread if `error.is_some()`.
 Used for: DNS resolution (`net/dns.rs`), `HttpClient` async get/post
 (`net/http_async.rs`), a **hostname** `Socket.connectAsync` (the
 `getaddrinfo` + connect run on the worker so the lookup never blocks the
-loop, `net/async_io_sys.rs`), and the blocking-fallback socket write
+loop, `net/async_io.rs`), and the blocking-fallback socket write
 (`net/async_io.rs`) — any operation where no readiness fd is available.
 
 ### Error propagation
@@ -167,5 +171,6 @@ receives it as a normal `string` value and frees it at scope exit.
 - [`handle-space.md`](handle-space.md) — `TaskEntry::Io` and `TaskEntry::Offload`
 - `crates/4-runtime/axle_runtime/src/concurrency/coro/io.rs` — `IoPollable`, `register_io*`
 - `crates/4-runtime/axle_runtime/src/concurrency/coro/offload/` — `OffloadOutcome`, `register_offload`
-- `crates/5-stdlib/axle_stdlib/native/net/async_io_sys.rs` — platform seam
+- `crates/5-stdlib/axle_stdlib/native/net/sys/mod.rs` — the socket seam
+- `crates/5-stdlib/axle_stdlib/native/net/connect.rs` — the pending `connectAsync`
 - `crates/5-stdlib/axle_stdlib/native/net/async_io.rs` — `Socket.readAsync/writeAsync`

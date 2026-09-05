@@ -554,3 +554,12 @@ const _: () = assert!(SMALL_TRIP_MAX > 0);
 // a zero floor would split every hello-world.
 const _: () = assert!(CODEGEN_UNITS_MAX > 0);
 const _: () = assert!(CODEGEN_UNIT_MIN_WEIGHT > 0);
+
+/// Largest byte count a single `readAsync` may ask the reactor for, whatever
+/// the caller passed.
+///
+/// A ceiling and not a measurement: it bounds one allocation made on behalf of
+/// a caller who may have computed the size from a network peer's number, so a
+/// hostile length becomes a short read instead of a megabyte-scale allocation
+/// per pending future. A caller wanting more issues a second read.
+pub const ASYNC_READ_MAX_BYTES: i32 = 1 << 20;

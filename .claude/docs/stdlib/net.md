@@ -19,15 +19,44 @@
 | `writeAsync(data)` | `(string) : Future<void>` | `IOException` |
 
 `connectAsync` / `readAsync` / `writeAsync` are the readiness-driven async
-verbs (libuv-style): the socket is put in non-blocking mode and its fd is
+verbs (libuv-style): the socket is put in non-blocking mode and its handle is
 armed on the thread's OS event queue (`io_poller`: epoll / kqueue / event
 ports / IOCP) while the awaiting machine is parked — IO never blocks the
-loop's thread. Impl in `axle_stdlib/native/net/async_io.rs` (shared
-verbatim) over the `async_io_sys.rs` platform seam (unix:
-`socket+SOCK_NONBLOCK+EINPROGRESS` reactor future; non-unix: bounded blocking
-connect on an offload worker, identical `Future` semantics). See
+loop's thread. Impl in `axle_stdlib/native/net/async_io.rs`, with the pending
+connect in `connect.rs`: **one strategy on every platform** — the connect is
+started non-blocking and watched writable, and the verdict is the socket's own
+`SO_ERROR`, never the readiness alone. A `connectAsync` on a *hostname* still
+resolves and connects on an offload worker, because a name lookup must not run
+on the event-loop thread. See
 [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md)
 §"IO as futures".
+
+## Where the operating system is, and where it is not
+
+The group speaks TCP through its own seam — raw sockets on `libc` (unix) and
+Winsock 2 (Windows) — and names no `std::net` type. That is a link-edge
+decision rather than a style one: the object carrying the stdlib's `extern
+"C"` entry points names every `std` symbol it reaches, and the linker follows
+one such edge into `std`'s codegen unit — panic hook, DWARF backtrace reader,
+symbol demangler — in **every** compiled Axle program, whether or not it opens
+a socket.
+
+| Where | Holds |
+|---|---|
+| `native/net/sys/sys_unix/` | every unix socket call, `sockaddr` layout, `getaddrinfo`, `errno` wording |
+| `native/net/sys/sys_windows/` | the same for Winsock, plus `WSAStartup` |
+| `native/net/sys/mod.rs` | `Sock` — an owned handle closed once, on `Drop` — and the operations above the seam |
+| `native/net/addr.rs` | addresses as octets, and their canonical RFC 5952 text |
+| `axle/net/dns.axle` | reading an address *out of* text — arithmetic over bytes, so it needs no native shim at all |
+
+`check_platform_cross.sh` holds the line: a unix-only call outside the seam
+breaks Windows silently, and a Windows-only one breaks unix just as silently.
+
+The two properties a socket is given at creation, rather than assumed: it is
+close-on-exec / non-inheritable, so a spawned child does not keep a connection
+alive after the program that opened it is gone; and a write to a closed peer
+reports an error instead of raising `SIGPIPE`, whose default disposition ends
+the process.
 
 ## `class SocketInputStream : Closeable` / `class SocketOutputStream : Closeable`
 
@@ -60,7 +89,7 @@ is why it is a named verb a caller asks for rather than what a read does.
 | `SocketOutputStream` | `write(b)` | `(i32) : void` — low 8 bits as one byte | `IOException` |
 | `SocketOutputStream` | `writeBytes(buf, offset, len)` | `(i8[], i64, i64) : void`; a `len` past `i32` is refused, not wrapped | `IOException` |
 | `SocketOutputStream` | `writeString(data)` | `(string) : void` — the text convenience; a length past `i32` is refused, not wrapped | `IOException` |
-| `SocketOutputStream` | `flush` | `() : void` (no-op at the Rust layer for TCP; still surfaces pending socket errors) | `IOException` |
+| `SocketOutputStream` | `flush` | `() : void` — the kernel owns the send buffer, so there is nothing to drain; what it does is surface a socket error the last write left pending | `IOException` |
 | `SocketOutputStream` | `close` | `() : void` (shuts the write side) | `IOException` |
 
 ## `class ServerSocket : Closeable`
@@ -369,3 +398,14 @@ that same allocation would be a second owner of it.
 | `dnsResolveAny(host)` | `(string) : bool` | — |
 | `isReachable(host, port, timeoutMs)` | `(string, i32, i32) : bool` | — |
 | `isIpv4Literal(s)` / `isIpv6Literal(s)` / `isLoopback(host)` | `(string) : bool` | — |
+
+The three classifiers are **written in Axle**, in `axle/net/dns.axle`, over
+`byteAt`: reading an address out of text is arithmetic on bytes and asks the
+system nothing, so it needs no native shim. They share one parser, because the
+literal test and the loopback test asking the same text twice would be two
+chances to disagree about what an address is. What they refuse is as load-
+bearing as what they accept — a leading zero (`010.0.0.1` is octal to some
+resolvers and decimal to others), a `::` that stands for no group, and a
+dotted-quad anywhere but last — and
+`tests/samples/compile_pass/net/ip_literal_classification.axle` is the guard
+that holds each one.

@@ -14,7 +14,6 @@
 use axle_runtime::os_time::{monotonic_nanos, wall_clock_millis};
 use axle_runtime::sync::Mutex;
 use axle_stdlib_macros::axle_native;
-use std::sync::OnceLock;
 
 /// 256-bit state for xoshiro256**.
 struct Xoshiro256 {
@@ -80,36 +79,56 @@ impl Xoshiro256 {
     }
 }
 
-fn global() -> &'static Mutex<Xoshiro256> {
-    static G: OnceLock<Mutex<Xoshiro256>> = OnceLock::new();
-    G.get_or_init(|| Mutex::new(Xoshiro256::from_os_entropy()))
+/// The process-wide generator, empty until the first draw seeds it.
+///
+/// `Mutex<Option<_>>` rather than a lazily-initialised cell: the runtime's
+/// mutex is `const`-constructible, so the `static` needs no first-use gate at
+/// all, and the one lock that already guards the state against concurrent
+/// draws also serialises the seeding. A `OnceLock` here would be a second
+/// synchronisation primitive layered over the first — and one whose
+/// initialisation path is an undefined `std` symbol in the object every
+/// compiled program links.
+static GLOBAL: Mutex<Option<Xoshiro256>> = Mutex::new(None);
+
+/// The next 64 bits from the shared generator, seeding it from OS entropy on
+/// the first draw.
+fn next_global_u64() -> u64 {
+    GLOBAL
+        .lock()
+        .get_or_insert_with(Xoshiro256::from_os_entropy)
+        .next_u64()
+}
+
+/// Replace the shared generator's state with one expanded from `seed`.
+fn reseed_global(seed: u64) {
+    *GLOBAL.lock() = Some(Xoshiro256::from_seed(seed));
 }
 
 #[axle_native]
 fn __axle_stdlib_random_seed(s: i64) {
-    *global().lock() = Xoshiro256::from_seed(s as u64);
+    reseed_global(s as u64);
 }
 
 #[axle_native]
 fn __axle_stdlib_random_nextI32() -> i32 {
-    global().lock().next_u64() as i32
+    next_global_u64() as i32
 }
 
 #[axle_native]
 fn __axle_stdlib_random_nextI64() -> i64 {
-    global().lock().next_u64() as i64
+    next_global_u64() as i64
 }
 
 #[axle_native]
 fn __axle_stdlib_random_nextF64() -> f64 {
     // 53-bit mantissa: drop the low 11 bits and scale to [0, 1).
-    let bits = global().lock().next_u64() >> 11;
+    let bits = next_global_u64() >> 11;
     bits as f64 * (1.0 / ((1u64 << 53) as f64))
 }
 
 #[axle_native]
 fn __axle_stdlib_random_nextBool() -> bool {
-    (global().lock().next_u64() & 1) != 0
+    (next_global_u64() & 1) != 0
 }
 
 #[axle_native]
@@ -118,7 +137,7 @@ fn __axle_stdlib_random_nextRangeI32(min: i32, max: i32) -> i32 {
         return min;
     }
     let span = (max as i64 - min as i64) as u64;
-    let r = global().lock().next_u64() % span;
+    let r = next_global_u64() % span;
     min + r as i32
 }
 
@@ -128,7 +147,7 @@ fn __axle_stdlib_random_nextRangeI64(min: i64, max: i64) -> i64 {
         return min;
     }
     let span = (max as i128 - min as i128) as u128;
-    let r = global().lock().next_u64() as u128 % span;
+    let r = next_global_u64() as u128 % span;
     min + r as i64
 }
 
