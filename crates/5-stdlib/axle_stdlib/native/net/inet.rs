@@ -114,6 +114,11 @@ fn __axle_stdlib_net_InetAddress_isReachable(handle: i64, timeout_millis: i32) -
     })
 }
 
+#[axle_native]
+fn __axle_stdlib_net_InetAddress___release(handle: i64) {
+    handles::release::<InetAddressHandle>(handle);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

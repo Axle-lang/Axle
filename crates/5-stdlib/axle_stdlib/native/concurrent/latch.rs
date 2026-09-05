@@ -112,3 +112,8 @@ fn __axle_stdlib_concurrent_CountDownLatch_waitForWithTimeout(
 fn __axle_stdlib_concurrent_CountDownLatch_getCount(handle: i64) -> i32 {
     handles::with_or_default::<CountDownLatch, i32>(handle, 0, |latch| *latch.count.lock())
 }
+
+#[axle_native]
+fn __axle_stdlib_concurrent_CountDownLatch___release(handle: i64) {
+    handles::release::<CountDownLatch>(handle);
+}

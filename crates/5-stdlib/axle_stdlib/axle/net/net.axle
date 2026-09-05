@@ -571,4 +571,11 @@ class InetAddress {
      * @param timeoutMillis  reachability probe timeout in milliseconds
      */
     pub extern "C" fn isReachable(self, timeoutMillis : i32) : bool;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }

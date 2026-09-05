@@ -158,4 +158,11 @@ class Matcher {
      * @param replacement  template substituted for each match ($1, ${name})
      */
     pub extern "C" fn replaceAll(self, replacement : string) : string;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }

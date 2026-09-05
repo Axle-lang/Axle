@@ -231,6 +231,11 @@ fn __axle_stdlib_process_Process___release(handle: i64) {
     handles::release::<Mutex<ProcessState>>(handle);
 }
 
+#[axle_native]
+fn __axle_stdlib_process_ProcessBuilder___release(handle: i64) {
+    handles::release::<Mutex<ProcessBuilderState>>(handle);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

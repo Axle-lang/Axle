@@ -215,6 +215,21 @@ fn __axle_stdlib_concurrent_Semaphore_availablePermits(handle: i64) -> i32 {
     handles::with_or_default::<Semaphore, i32>(handle, 0, |sem| *sem.permits.lock())
 }
 
+#[axle_native]
+fn __axle_stdlib_concurrent_ReentrantLock___release(handle: i64) {
+    handles::release::<RawReentrant>(handle);
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ReadWriteLock___release(handle: i64) {
+    handles::release::<ReadWriteLockHandle>(handle);
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_Semaphore___release(handle: i64) {
+    handles::release::<Semaphore>(handle);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

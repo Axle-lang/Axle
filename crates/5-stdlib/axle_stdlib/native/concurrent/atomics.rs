@@ -183,6 +183,21 @@ fn __axle_stdlib_concurrent_AtomicBoolean_compareAndSet(
     })
 }
 
+#[axle_native]
+fn __axle_stdlib_concurrent_AtomicI32___release(handle: i64) {
+    handles::release::<AtomicI32>(handle);
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_AtomicI64___release(handle: i64) {
+    handles::release::<AtomicI64>(handle);
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_AtomicBoolean___release(handle: i64) {
+    handles::release::<AtomicBoolean>(handle);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

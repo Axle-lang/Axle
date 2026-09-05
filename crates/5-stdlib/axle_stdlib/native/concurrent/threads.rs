@@ -212,6 +212,16 @@ fn __axle_stdlib_concurrent_ThreadPoolExecutor_waitForTerminationWithTimeout(
     true
 }
 
+#[axle_native]
+fn __axle_stdlib_concurrent_Thread___release(handle: i64) {
+    handles::release::<Mutex<Thread>>(handle);
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ThreadPoolExecutor___release(handle: i64) {
+    handles::release::<Mutex<ThreadPoolExecutor>>(handle);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

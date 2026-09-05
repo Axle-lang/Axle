@@ -309,6 +309,13 @@ class ProcessBuilder {
      * @throws IOException when the binary is not found or cannot be executed.
      */
     pub extern "C" fn start(self) : Process ! IOException;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 /**

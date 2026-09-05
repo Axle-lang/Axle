@@ -94,6 +94,13 @@ class Thread {
      * @param daemon  `true` to make it a daemon, `false` to keep it user-level.
      */
     pub extern "C" fn setDaemon(self, daemon : bool) : void;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 // ─── Locks & conditions ───────────────────────────────────────
@@ -119,6 +126,13 @@ class ReentrantLock {
 
     /** `true` if the lock is currently held by any thread. */
     pub extern "C" fn isLocked(self) : bool;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 /**
@@ -333,6 +347,13 @@ class ThreadPoolExecutor : Executor {
         self,
         millis : i64
     ) : bool ! InterruptedException;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 // ─── Atomics ──────────────────────────────────────────────────
@@ -377,6 +398,13 @@ class AtomicI32 {
      * @return the value after the addition.
      */
     pub extern "C" fn addAndGet(self, delta : i32) : i32;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 /**
@@ -419,6 +447,13 @@ class AtomicI64 {
      * @return the value after the addition.
      */
     pub extern "C" fn addAndGet(self, delta : i64) : i64;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 /**
@@ -452,6 +487,13 @@ class AtomicBoolean {
      *         differed from `expected`.
      */
     pub extern "C" fn compareAndSet(self, expected : bool, update : bool) : bool;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 // ─── Synchronization aids ─────────────────────────────────────
@@ -490,6 +532,13 @@ class CountDownLatch {
 
     /** The current remaining count. */
     pub extern "C" fn getCount(self) : i32;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 /**
@@ -525,6 +574,13 @@ class ReadWriteLock {
      * @return `true` if acquired, `false` if any reader or writer holds it.
      */
     pub extern "C" fn tryWriteLock(self) : bool;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 /**
@@ -556,4 +612,11 @@ class Semaphore {
 
     /** The number of permits currently available (a snapshot). */
     pub extern "C" fn availablePermits(self) : i32;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }

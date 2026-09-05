@@ -326,3 +326,8 @@ fn __axle_stdlib_regex_Matcher_replaceAll(handle: i64, replacement: AxleString) 
     .unwrap_or_default();
     AxleString::from_rust(out)
 }
+
+#[axle_native]
+fn __axle_stdlib_regex_Matcher___release(handle: i64) {
+    handles::release::<MatcherHandle>(handle);
+}
