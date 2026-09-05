@@ -20,7 +20,7 @@ Variants reaching codegen without a runtime lowering are handled as data, never
 ## CONV-002 whitelist — `match &x.kind` unpackers
 
 Matching on `HirExprKind` / `HirStmtKind` outside a declared dispatcher is a
-shape decision that belongs in sema. The `check_no_kind_match_outside_dispatcher.sh`
+shape decision that belongs in sema. The `kind-match-outside-dispatcher`
 watchdog permits the match only in these **9 files**:
 
 | File | Purpose | Pattern |

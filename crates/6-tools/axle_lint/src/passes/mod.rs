@@ -10,6 +10,10 @@
 use crate::corpus::Corpus;
 use crate::report::{Report, Rule};
 
+pub mod hir_fact_call_in_codegen;
+pub mod hir_visit_in_codegen;
+pub mod hir_walker_in_codegen;
+pub mod kind_match_outside_dispatcher;
 pub mod no_panic_family;
 pub mod no_unwrap;
 
@@ -24,6 +28,10 @@ pub fn all() -> Vec<Box<dyn Pass>> {
     vec![
         Box::new(no_unwrap::NoUnwrap),
         Box::new(no_panic_family::NoPanicFamily),
+        Box::new(kind_match_outside_dispatcher::KindMatchOutsideDispatcher),
+        Box::new(hir_visit_in_codegen::HirVisitInCodegen),
+        Box::new(hir_walker_in_codegen::HirWalkerInCodegen),
+        Box::new(hir_fact_call_in_codegen::HirFactCallInCodegen),
     ]
 }
 

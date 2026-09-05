@@ -170,9 +170,9 @@ proves nothing. Write the pattern against the *rustfmt-formatted* shape of
 what it forbids.
 
 Priority order for the remaining gates, by what a blind spot costs:
-`check_no_kind_match_outside_dispatcher.sh` and
-`check_no_hir_walker_in_codegen.sh` (CONV-001 drift — the miscompile class),
-`check_no_inline_threshold.sh` (SSOT drift), then the rest.
+`check_no_inline_threshold.sh` (SSOT drift), then the rest. The CONV-001 /
+CONV-002 gates are gone from this list because they are no longer text
+scanners: they are `axle_lint` passes, tested against source held in the test.
 
 #### 16.6 Residue of the responsibility campaign
 

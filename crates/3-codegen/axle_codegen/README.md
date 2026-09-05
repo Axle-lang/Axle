@@ -112,7 +112,7 @@ is rejected. The gate carries fixtures proving it catches both forms
   diagnostic strings.
 - `tools/watchdogs/check_no_format_in_diag.sh` — no multi-line `format!(…)` at
   diagnostic sites; templates live in `error::msg::*`.
-- `tools/watchdogs/check_no_hir_visit_in_codegen.sh` — `HirVisit`/`HirVisitMut`
+- `axle_lint` `hir-visit-in-codegen` — `HirVisit`/`HirVisitMut`
   belong to sema; codegen walks the HIR directly.
 - `tools/watchdogs/check_unsupported_in_codegen.sh` — caps the number of
   `unsupported(...)` call sites at the current baseline.

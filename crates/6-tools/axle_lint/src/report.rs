@@ -23,6 +23,14 @@ pub enum Rule {
     NoUnwrap,
     /// CONV-022 / CONV-023 — a panic-family macro, or a hollow `.expect("")`.
     NoPanicFamily,
+    /// CONV-002 - a `match` on `.kind` outside the declared dispatchers.
+    KindMatchOutsideDispatcher,
+    /// CONV-001 / CONV-028 - a HIR visitor imported or implemented in codegen.
+    HirVisitInCodegen,
+    /// CONV-001 - a codegen signature deriving a fact from an HIR node.
+    HirWalkerInCodegen,
+    /// CONV-001 - a codegen call to an `axle_hir` fact-from-`&HirExpr` helper.
+    HirFactCallInCodegen,
 }
 
 impl Rule {
@@ -31,6 +39,10 @@ impl Rule {
         match self {
             Rule::NoUnwrap => "no-unwrap",
             Rule::NoPanicFamily => "no-panic-family",
+            Rule::KindMatchOutsideDispatcher => "kind-match-outside-dispatcher",
+            Rule::HirVisitInCodegen => "hir-visit-in-codegen",
+            Rule::HirWalkerInCodegen => "hir-walker-in-codegen",
+            Rule::HirFactCallInCodegen => "hir-fact-call-in-codegen",
         }
     }
 
@@ -40,12 +52,23 @@ impl Rule {
         match self {
             Rule::NoUnwrap => "CONV-021",
             Rule::NoPanicFamily => "CONV-022 / CONV-023",
+            Rule::KindMatchOutsideDispatcher => "CONV-002",
+            Rule::HirVisitInCodegen => "CONV-001 / CONV-028",
+            Rule::HirWalkerInCodegen => "CONV-001",
+            Rule::HirFactCallInCodegen => "CONV-001",
         }
     }
 
     /// Every rule, so the CLI enumerates rather than carries a hand-kept copy
     /// that can fall behind the enum.
-    pub const ALL: &'static [Rule] = &[Rule::NoUnwrap, Rule::NoPanicFamily];
+    pub const ALL: &'static [Rule] = &[
+        Rule::NoUnwrap,
+        Rule::NoPanicFamily,
+        Rule::KindMatchOutsideDispatcher,
+        Rule::HirVisitInCodegen,
+        Rule::HirWalkerInCodegen,
+        Rule::HirFactCallInCodegen,
+    ];
 }
 
 /// One violation: where it is, what was found, and what to write instead.

@@ -50,11 +50,11 @@ diagnostic).
 of recomputing non-negativity.
 **❌**: `fn loop_has_memset_shape(&HirBlock) -> bool` in codegen — idiom
 recognition lives in `hir_analyses` / `hir_passes::array_idioms`.
-**Enforcement**: watchdogs `tools/watchdogs/check_no_hir_walker_in_codegen.sh` +
-`tools/watchdogs/check_no_hir_visit_in_codegen.sh` +
+**Enforcement**: `axle_lint` rules `hir-walker-in-codegen` +
+`hir-visit-in-codegen` + the watchdog
 `tools/watchdogs/check_hir_read_is_confined.sh` (the HIR is reachable only
 from `hir_codegen/read/`, so a lowerer has nothing to re-derive from) +
-`tools/watchdogs/check_no_hir_fact_call_in_codegen.sh` (the same rule read at
+`axle_lint` `hir-fact-call-in-codegen` (the same rule read at
 the **call**: those three ask where a helper is *declared*, so a
 `fn(&HirExpr) -> fact` hosted in L0 passes all of them and is still codegen
 deriving a fact from HIR shape when codegen calls it —
@@ -77,7 +77,11 @@ names the only legitimate routing / addressing points.
 each variant to a focused lowerer.
 **❌**: a `match &arg.kind` inside an arbitrary lowerer that picks an
 emission shape.
-**Enforcement**: watchdog `tools/watchdogs/check_no_kind_match_outside_dispatcher.sh`.
+**Enforcement**: `axle_lint`, rule `kind-match-outside-dispatcher` — an arm
+naming a `HirExprKind` / `HirStmtKind` variant, outside the whitelisted
+dispatchers. Asked of the matched variants rather than of the scrutinee's
+spelling, so a reformatted `match` is the same decision and a `matches!` on a
+stamped classification is not one.
 Whitelist: `expr/dispatcher.rs`, `stmt/dispatcher.rs`,
 `assignment/mod.rs`, `concurrency/spawn.rs`, `mem/index/gep.rs`,
 `mem/index/receiver.rs`, `loops/range/compare.rs`, `expr/args.rs`,
@@ -465,7 +469,7 @@ changes; codegen walking the HIR re-derives what sema should have stamped
 **✅**: escape collector, termination walker, ownership walker in sema
 ride `HirVisit`.
 **❌**: `impl HirVisit for SomeCodegenPass` in `axle_codegen`.
-**Enforcement**: watchdog `tools/watchdogs/check_no_hir_visit_in_codegen.sh` +
+**Enforcement**: `axle_lint`, rule `hir-visit-in-codegen` +
 compile-time exhaustiveness.
 
 ---
@@ -690,8 +694,8 @@ Mapping:
 
 | CONV | Mode | Tool |
 |---|---|---|
-| CONV-001 | hard | `check_no_hir_walker_in_codegen.sh`, `check_no_hir_visit_in_codegen.sh`, `check_hir_read_is_confined.sh`, `check_no_hir_fact_call_in_codegen.sh` |
-| CONV-002 | hard | `check_no_kind_match_outside_dispatcher.sh` |
+| CONV-001 | hard | `axle_lint` `hir-walker-in-codegen`, `hir-visit-in-codegen`, `hir-fact-call-in-codegen` + `check_hir_read_is_confined.sh` |
+| CONV-002 | hard | `axle_lint` `kind-match-outside-dispatcher` |
 | CONV-003 | hard (compile) | Rust exhaustiveness + `reviewer` |
 | CONV-004 | hard | `check_no_state_mirror_in_emit_state.sh` |
 | CONV-005 | hard | `check_no_inline_abi_symbol.sh` |
@@ -717,7 +721,7 @@ Mapping:
 | CONV-025 | hard | `check_no_typeid_zero.sh` |
 | CONV-026 | hard | `check_no_handwritten_hir_function_literal.sh` |
 | CONV-027 | hard (assert) + soft | runtime `assert!` + `reviewer` |
-| CONV-028 | hard | `check_no_hir_visit_in_codegen.sh` + exhaustiveness |
+| CONV-028 | hard | `axle_lint` `hir-visit-in-codegen` + exhaustiveness |
 | CONV-029 | soft | `reviewer` |
 | CONV-030 | soft | `reviewer` |
 | CONV-031 | hard (process markers) + soft | `check_no_temporal_marker.sh` + `reviewer` |

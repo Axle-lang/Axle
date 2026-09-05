@@ -24,14 +24,32 @@ use tempfile::TempDir;
 /// suite's `workspace_src_dirs` does, so a fixture that flattened it would
 /// exercise nothing.
 fn tree(sources: &[(&str, &str)]) -> TempDir {
+    let placed: Vec<(String, &str)> = sources
+        .iter()
+        .map(|(n, b)| (format!("crates/2-sema/axle_sema/src/{n}"), *b))
+        .collect();
+    let refs: Vec<(&str, &str)> = placed.iter().map(|(n, b)| (n.as_str(), *b)).collect();
+    tree_at(&refs)
+}
+
+/// The same, with each source at an explicit repository-relative path.
+///
+/// Several rules are about *which crate* code sits in — codegen may not walk
+/// the HIR, sema must — so those fixtures place their files themselves.
+fn tree_at(sources: &[(&str, &str)]) -> TempDir {
     let dir = TempDir::new().expect("a temporary directory is available");
-    for (name, body) in sources {
-        let path = dir.path().join("crates/2-sema/axle_sema/src").join(name);
+    for (rel, body) in sources {
+        let path = dir.path().join(rel);
         fs::create_dir_all(path.parent().expect("the file has a parent"))
             .expect("the fixture tree is writable");
         fs::write(&path, body).expect("the fixture file is writable");
     }
     dir
+}
+
+/// A path under `axle_codegen`, where the CONV-001 / CONV-002 rules apply.
+fn cg(name: &str) -> String {
+    format!("crates/3-codegen/axle_codegen/src/hir_codegen/{name}")
 }
 
 /// The findings of one rule over a tree, as `(file, line)` pairs.
@@ -372,4 +390,327 @@ mod tests {
 "#,
     )]);
     assert!(findings(&t, Rule::NoPanicFamily).is_empty());
+}
+
+// ── CONV-002 — a match on a HIR expr/stmt kind, outside the dispatchers ────
+
+#[test]
+fn test_kind_match_outside_a_dispatcher_is_rejected() {
+    let t = tree_at(&[(
+        &cg("optimization/attrs.rs"),
+        r#"
+use axle_hir::{HirExpr, HirExprKind};
+
+pub fn width(expr: &HirExpr) -> u32 {
+    match &expr.kind {
+        HirExprKind::Unit => 1,
+        _ => 0,
+    }
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::KindMatchOutsideDispatcher).len(), 1);
+}
+
+/// The shape rustfmt produces past the width: the scrutinee on its own line.
+/// A pattern anchored on `match &<ident>.kind` looks for a spelling the
+/// formatter is free not to produce — planted in the real tree, the text gate
+/// passed and this rule reported it.
+#[test]
+fn test_kind_match_split_across_lines_is_still_rejected() {
+    let t = tree_at(&[(
+        &cg("optimization/attrs.rs"),
+        r#"
+use axle_hir::{HirExpr, HirExprKind};
+
+pub fn width(expr: &HirExpr) -> u32 {
+    match
+        &expr.kind
+    {
+        HirExprKind::Unit => 1,
+        _ => 0,
+    }
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::KindMatchOutsideDispatcher).len(), 1);
+}
+
+#[test]
+fn test_kind_matches_macro_is_rejected() {
+    let t = tree_at(&[(
+        &cg("optimization/attrs.rs"),
+        r#"
+use axle_hir::{HirExpr, HirExprKind};
+
+pub fn is_unit(expr: &HirExpr) -> bool {
+    matches!(&expr.kind, HirExprKind::Unit)
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::KindMatchOutsideDispatcher).len(), 1);
+}
+
+#[test]
+fn test_kind_match_in_the_declared_dispatcher_is_accepted() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen/src/hir_codegen/expr/dispatcher.rs",
+        r#"
+use axle_hir::{HirExpr, HirExprKind};
+
+pub fn lower(expr: &HirExpr) -> u32 {
+    match &expr.kind {
+        HirExprKind::Unit => 1,
+        _ => 0,
+    }
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::KindMatchOutsideDispatcher).is_empty());
+}
+
+/// A stamped classification is not an expression shape. Keyed on the field
+/// name instead of the variant, this rule reported `is_fastcc_eligible` — a
+/// predicate over stamped scalars that the sibling rule explicitly tolerates.
+#[test]
+fn test_kind_match_on_a_stamped_classification_is_accepted() {
+    let t = tree_at(&[(
+        &cg("optimization/attrs.rs"),
+        r#"
+use axle_hir::{HirFunction, HirFunctionKind};
+
+pub fn is_free(f: &HirFunction) -> bool {
+    matches!(f.kind, HirFunctionKind::Free)
+}
+"#,
+    )]);
+    assert!(
+        findings(&t, Rule::KindMatchOutsideDispatcher).is_empty(),
+        "CONV-002 is about expression and statement shapes, not every field named `kind`"
+    );
+}
+
+/// Sema matches on these variants constantly, and must: it is the side that
+/// decides. The rule is a codegen discipline.
+#[test]
+fn test_kind_match_in_sema_is_accepted() {
+    let t = tree(&[(
+        "lower.rs",
+        r#"
+use axle_hir::{HirExpr, HirExprKind};
+
+pub fn stamp(expr: &HirExpr) -> u32 {
+    match &expr.kind {
+        HirExprKind::Unit => 1,
+        _ => 0,
+    }
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::KindMatchOutsideDispatcher).is_empty());
+}
+
+// ── CONV-001 / CONV-028 — no HIR visitor in codegen ────────────────────────
+
+/// An import inside a module body is indented, so a `^use` anchor never sees
+/// it. Planted in the real tree, the text gate passed.
+#[test]
+fn test_hir_visit_imported_inside_a_module_is_rejected() {
+    let t = tree_at(&[(
+        &cg("optimization/attrs.rs"),
+        r#"
+mod inner {
+    use axle_hir::visitor::HirVisit;
+
+    pub struct W;
+    impl<'ast> HirVisit<'ast> for W {}
+}
+"#,
+    )]);
+    assert_eq!(
+        findings(&t, Rule::HirVisitInCodegen).len(),
+        2,
+        "the import and the impl are both declarations of the same walk"
+    );
+}
+
+#[test]
+fn test_hir_visit_in_a_grouped_import_is_rejected() {
+    let t = tree_at(&[(
+        &cg("optimization/attrs.rs"),
+        r#"
+use axle_hir::{visitor::HirVisitMut, HirType};
+
+pub fn f(_t: &HirType) -> u32 {
+    0
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::HirVisitInCodegen).len(), 1);
+}
+
+#[test]
+fn test_hir_visit_in_sema_is_accepted() {
+    let t = tree(&[(
+        "walk.rs",
+        r#"
+use axle_hir::visitor::HirVisit;
+
+pub struct W;
+impl<'ast> HirVisit<'ast> for W {}
+"#,
+    )]);
+    assert!(findings(&t, Rule::HirVisitInCodegen).is_empty());
+}
+
+// ── CONV-001 — no codegen signature deriving a fact from an HIR node ───────
+
+#[test]
+fn test_hir_walker_fact_signature_is_rejected() {
+    let t = tree_at(&[(
+        &cg("optimization/attrs.rs"),
+        r#"
+use axle_hir::HirExpr;
+
+pub fn is_constant(
+    expr: &HirExpr,
+) -> bool {
+    let _ = expr;
+    false
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::HirWalkerInCodegen).len(), 1);
+}
+
+/// The qualified spelling is the same signature. The text pattern had to name
+/// it as an alternative, and until it did, writing `&axle_hir::HirExpr` was
+/// enough to leave the gate looking for nothing.
+#[test]
+fn test_hir_walker_qualified_and_lifetimed_signature_is_rejected() {
+    let t = tree_at(&[(
+        &cg("optimization/attrs.rs"),
+        r#"
+pub fn depth<'h>(f: &'h axle_hir::HirFunction) -> usize {
+    let _ = f;
+    0
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::HirWalkerInCodegen).len(), 1);
+}
+
+#[test]
+fn test_hir_walker_lowering_and_allowlisted_predicate_are_accepted() {
+    let t = tree_at(&[(
+        &cg("optimization/attrs.rs"),
+        r#"
+use axle_hir::{HirExpr, HirFunction};
+
+/// A lowering emits IR; it does not answer a question.
+pub fn lower(expr: &HirExpr) -> Result<u32, String> {
+    let _ = expr;
+    Ok(0)
+}
+
+/// On the allowlist, and it reads stamped scalars rather than a shape.
+pub fn emits_a_body(f: &HirFunction) -> bool {
+    !f.is_native
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::HirWalkerInCodegen).is_empty());
+}
+
+// ── CONV-001 at the call — no codegen call to an axle_hir fact helper ──────
+
+#[test]
+fn test_hir_fact_call_from_codegen_is_rejected() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/facts.rs",
+            r#"
+pub struct HirExpr;
+
+/// A fact about an expression's shape, hosted in L0 and still a fact.
+pub fn of_operand(expr: &HirExpr) -> bool {
+    let _ = expr;
+    false
+}
+"#,
+        ),
+        (
+            &cg("alloc/transitions.rs"),
+            r#"
+use axle_hir::{facts::of_operand, HirExpr};
+
+pub fn keeps_null_guard(inner: &HirExpr) -> Result<bool, String> {
+    Ok(of_operand(inner))
+}
+"#,
+        ),
+    ]);
+    assert_eq!(findings(&t, Rule::HirFactCallInCodegen).len(), 1);
+}
+
+/// A helper taking `&HirType` is not collected: a type is data codegen must
+/// read to choose its LLVM types. That is the line CONV-001 draws, and it is
+/// drawn on the parameter.
+#[test]
+fn test_hir_type_helper_call_is_accepted() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/facts.rs",
+            r#"
+pub struct HirType;
+
+pub fn width_of(ty: &HirType) -> u32 {
+    let _ = ty;
+    0
+}
+"#,
+        ),
+        (
+            &cg("alloc/transitions.rs"),
+            r#"
+use axle_hir::{facts::width_of, HirType};
+
+pub fn slot(ty: &HirType) -> Result<u32, String> {
+    Ok(width_of(ty))
+}
+"#,
+        ),
+    ]);
+    assert!(findings(&t, Rule::HirFactCallInCodegen).is_empty());
+}
+
+/// The name in prose is not a call. The text gate matched the name followed by
+/// an opening parenthesis, which a comment and a string both produce.
+#[test]
+fn test_hir_fact_name_in_prose_is_accepted() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/facts.rs",
+            r#"
+pub struct HirExpr;
+
+pub fn of_operand(expr: &HirExpr) -> bool {
+    let _ = expr;
+    false
+}
+"#,
+        ),
+        (
+            &cg("alloc/transitions.rs"),
+            r#"
+/// The verdict this reads was stamped upstream; codegen never calls
+/// `of_operand(expr)` itself.
+pub fn keeps_null_guard(stamped: bool) -> Result<bool, String> {
+    let _ = "of_operand(expr) is what this replaced";
+    Ok(stamped)
+}
+"#,
+        ),
+    ]);
+    assert!(findings(&t, Rule::HirFactCallInCodegen).is_empty());
 }

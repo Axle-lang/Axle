@@ -173,22 +173,6 @@ expect_gate pass check_release_filed_through_one_door.sh \
     "${FIXTURES}/release_filed_through_one_door/good" \
     "the door, the two justified sites, and a test module"
 
-# check_no_hir_fact_call_in_codegen — the same rule read at the CALL. Its
-# siblings ask where a helper is declared, so a `fn(&HirExpr) -> fact` hosted in
-# L0 passes all of them and is still codegen deriving a fact from HIR shape when
-# codegen calls it. Two bad fixtures, one per spelling: the bare call and the
-# path-qualified one a gate keyed on the type name would miss. The good fixture
-# pins what must stay accepted — reading the stamped field, asking a `&HirType`
-# (a type is data codegen must read), and the shape helper inside a test module.
-expect_gate fail check_no_hir_fact_call_in_codegen.sh \
-    "${FIXTURES}/no_hir_fact_call_in_codegen/bad_call" \
-    "a bare of_operand(&HirExpr) call from codegen is rejected"
-expect_gate fail check_no_hir_fact_call_in_codegen.sh \
-    "${FIXTURES}/no_hir_fact_call_in_codegen/bad_qualified" \
-    "the path-qualified spelling of the same call is rejected"
-expect_gate pass check_no_hir_fact_call_in_codegen.sh \
-    "${FIXTURES}/no_hir_fact_call_in_codegen/good" \
-    "a read of the stamped field, a &HirType question, and a test-module use"
 
 # check_hir_read_is_confined — the same lesson as check_no_burst_builder, on a
 # different field: `cg.hir` is written three ways once rustfmt has had it, and
@@ -379,14 +363,6 @@ expect_gate pass check_layer_declaration.sh     "${FIXTURES}/layer_declaration/g
 expect_gate fail check_no_manual_full_hir_walk.sh     "${FIXTURES}/no_manual_full_hir_walk/bad_rerolled_skeleton"     "a fully-enumerated walk that descends itself is rejected"
 expect_gate pass check_no_manual_full_hir_walk.sh     "${FIXTURES}/no_manual_full_hir_walk/good_delegates"     "the same coverage delegating descent to walk_hir_stmt_mut is accepted"
 
-# check_no_hir_walker_in_codegen — the must-reject case is a signature spelled
-# with a *qualified* node type. `&axle_hir::HirExpr` is the same signature as
-# `&HirExpr`, and matching only the bare name left the gate looking for nothing:
-# such predicates were already living in that hole. The accepted fixture is
-# the shape the ALLOWLIST names — a read of stamped scalars, deriving nothing.
-expect_gate fail check_no_hir_walker_in_codegen.sh     "${FIXTURES}/no_hir_walker_in_codegen/bad_qualified_path"     "a shape fact derived through a qualified HIR type is rejected"
-expect_gate fail check_no_hir_walker_in_codegen.sh     "${FIXTURES}/no_hir_walker_in_codegen/bad_split_signature"     "the same fact is rejected with the signature broken across lines, as rustfmt breaks one"
-expect_gate pass check_no_hir_walker_in_codegen.sh     "${FIXTURES}/no_hir_walker_in_codegen/good_stamped_read"     "an allowlisted predicate over stamped scalar fields is accepted"
 
 # check_staticlib_set_is_complete — the reject case is the line that shipped:
 # two of three archives, in a CI job that links programs. A single `-p` is a
