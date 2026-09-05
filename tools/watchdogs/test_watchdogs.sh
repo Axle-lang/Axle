@@ -431,7 +431,9 @@ expect_gate pass check_toolchain_llvm_matches.sh     "${FIXTURES}/toolchain_llvm
 # module may spawn a thread — a gate that rejected those would be switched off.
 expect_gate fail check_no_std_in_runtime_leaf.sh     "${FIXTURES}/no_std_in_runtime_leaf/bad_qualified"     "std::time::Instant / std::thread::sleep in the runtime leaf are rejected"
 expect_gate fail check_no_std_in_runtime_leaf.sh     "${FIXTURES}/no_std_in_runtime_leaf/bad_grouped"     "a grouped use std::{env, ptr} is rejected — the shape rustfmt writes on its own"
+expect_gate fail check_no_std_in_runtime_leaf.sh     "${FIXTURES}/no_std_in_runtime_leaf/bad_grouped_across_lines"     "the same group after rustfmt breaks it past the line width is rejected"
 expect_gate pass check_no_std_in_runtime_leaf.sh     "${FIXTURES}/no_std_in_runtime_leaf/good"     "core::time::Duration, use std::{mem, ptr}, a seam comment and a test-module spawn are accepted"
+expect_gate pass check_no_std_in_runtime_leaf.sh     "${FIXTURES}/no_std_in_runtime_leaf/good_grouped_across_lines"     "a legitimate multi-line group stays accepted — widening the read must not flag every split import"
 
 expect_gate fail check_every_subject_has_a_producer.sh     "${FIXTURES}/every_subject_has_a_producer/bad"     "an askable axis no pass ever files is rejected (TailCall shipped this way)"
 expect_gate pass check_every_subject_has_a_producer.sh     "${FIXTURES}/every_subject_has_a_producer/good"     "an enumeration whose every variant is filed is accepted"

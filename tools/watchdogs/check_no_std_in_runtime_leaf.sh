@@ -89,7 +89,19 @@ while IFS= read -r hit; do
         *"use std::{"*)
             # Only the names inside the braces decide; `use std::{ptr, mem};`
             # is core's, spelled through std, and is not an edge.
-            inner="${code#*use std::\{}"
+            #
+            # The braces do not have to close on this line. Past the line
+            # width rustfmt writes the group across several, leaving `use
+            # std::{` alone and each name on its own — and those name lines
+            # carry no `std::`, so the filter above drops them. Read to the
+            # statement's `;` instead of to the end of the line: a
+            # line-shaped rule here would pass the very form the formatter
+            # produces on its own, which is how a gate ends up looking for
+            # nothing.
+            inner="$(sed -n "${line},\$p" "$file" | sed -e 's|//.*||' | tr '
+' ' ')"
+            inner="${inner#*use std::\{}"
+            inner="${inner%%;*}"
             inner="${inner%%\}*}"
             if echo "$inner" | grep -qE "(^|[^a-z_])($FORBIDDEN)([^a-z_]|\$)"; then
                 grouped=1
