@@ -1,0 +1,97 @@
+// EXPECTED_EXIT: 0
+// The accept half of the JSON grammar, walked position by position.
+//
+// Split from the refusal half deliberately: a validator that answered `true`
+// unconditionally passes this file and fails its sibling, and one that
+// answered `false` unconditionally does the reverse. Neither file alone tells
+// a working validator from a constant.
+//
+// Reading the escapes below: `"\\n"` in Axle source is the two characters
+// backslash-n, which is what a JSON document holds for a newline. A source
+// `"\n"` would be the newline itself — a raw control character, which JSON
+// forbids inside a string, and which the refusal sibling tests.
+//
+// Exit code = the numbered case that failed, so a regression names itself.
+
+use std::text::json::jsonValidate;
+
+fn ok(doc : string, code : i32) : i32 {
+    if (!jsonValidate(doc)) { return code; }
+    return 0;
+}
+
+fn main() : i32 {
+    let r : i32 = 0;
+
+    // ── The value kinds, bare at the top level ──────────────────────
+    r = ok("null", 1);            if (r != 0) { return r; }
+    r = ok("true", 2);            if (r != 0) { return r; }
+    r = ok("false", 3);           if (r != 0) { return r; }
+    r = ok("0", 4);               if (r != 0) { return r; }
+    r = ok("\"s\"", 5);           if (r != 0) { return r; }
+    r = ok("{}", 6);              if (r != 0) { return r; }
+    r = ok("[]", 7);              if (r != 0) { return r; }
+
+    // ── Numbers, every production of the grammar ────────────────────
+    r = ok("-0", 10);             if (r != 0) { return r; }
+    r = ok("42", 11);             if (r != 0) { return r; }
+    r = ok("-42", 12);            if (r != 0) { return r; }
+    r = ok("0.5", 13);            if (r != 0) { return r; }
+    r = ok("-0.5", 14);           if (r != 0) { return r; }
+    r = ok("1e3", 15);            if (r != 0) { return r; }
+    r = ok("1E3", 16);            if (r != 0) { return r; }
+    r = ok("1e+3", 17);           if (r != 0) { return r; }
+    r = ok("1e-3", 18);           if (r != 0) { return r; }
+    r = ok("1.5e10", 19);         if (r != 0) { return r; }
+    r = ok("-1.5E-10", 20);       if (r != 0) { return r; }
+    r = ok("0e0", 21);            if (r != 0) { return r; }
+    // The boundary values — where an accumulator wraps if it can.
+    r = ok("9223372036854775807", 22);  if (r != 0) { return r; }
+    r = ok("-9223372036854775808", 23); if (r != 0) { return r; }
+
+    // ── String escapes: the eight named ones, and \u ────────────────
+    r = ok("\"a\\\"b\"", 30);     if (r != 0) { return r; }
+    r = ok("\"a\\\\b\"", 31);     if (r != 0) { return r; }
+    r = ok("\"a\\/b\"", 32);      if (r != 0) { return r; }
+    r = ok("\"a\\bb\"", 33);      if (r != 0) { return r; }
+    r = ok("\"a\\fb\"", 34);      if (r != 0) { return r; }
+    r = ok("\"a\\nb\"", 35);      if (r != 0) { return r; }
+    r = ok("\"a\\rb\"", 36);      if (r != 0) { return r; }
+    r = ok("\"a\\tb\"", 37);      if (r != 0) { return r; }
+    r = ok("\"a\\u00e9b\"", 38);  if (r != 0) { return r; }
+    r = ok("\"\\u0000\"", 39);    if (r != 0) { return r; }
+    r = ok("\"\\ud83d\\ude00\"", 40); if (r != 0) { return r; }
+    r = ok("\"\"", 41);           if (r != 0) { return r; }
+    // An escape as the last thing before the closing quote, and a run of them.
+    r = ok("\"\\n\"", 42);        if (r != 0) { return r; }
+    r = ok("\"\\\\\\\\\"", 43);   if (r != 0) { return r; }
+
+    // ── Whitespace: the four JSON allows, everywhere it is allowed ──
+    r = ok("  {  \"a\"  :  1  ,  \"b\"  :  2  }  ", 50); if (r != 0) { return r; }
+    r = ok("\t[\t1\t,\t2\t]\t", 51);                     if (r != 0) { return r; }
+    r = ok("\n{\n\"a\"\n:\n[\n]\n}\n", 52);              if (r != 0) { return r; }
+    r = ok("\r[\r]\r", 53);                              if (r != 0) { return r; }
+
+    // ── Nesting and mixed containers ────────────────────────────────
+    r = ok("{\"a\":{\"b\":{\"c\":[1,[2,[3,{}]]]}}}", 60); if (r != 0) { return r; }
+    r = ok("[[[[[[[[[[]]]]]]]]]]", 61);                   if (r != 0) { return r; }
+    r = ok("[{\"a\":[{\"b\":null}]}]", 62);               if (r != 0) { return r; }
+    r = ok("{\"\":0}", 63);                               if (r != 0) { return r; }
+    r = ok("[null,true,false,0,\"\",{},[]]", 64);         if (r != 0) { return r; }
+
+    // ── Unicode at every position, at all four byte widths ──────────
+    // The document is bounded in **bytes**; a codepoint count stops short by
+    // one position per multi-byte character and refuses each of these.
+    r = ok("{\"clé\":\"café\"}", 70);        if (r != 0) { return r; }
+    r = ok("{\"キー\":\"値\"}", 71);          if (r != 0) { return r; }
+    r = ok("{\"k\":\"😀\"}", 72);             if (r != 0) { return r; }
+    r = ok("[\"é\",\"日\",\"😀\"]", 73);      if (r != 0) { return r; }
+    r = ok("{\"a\":{\"é\":[\"😀\"]}}", 74);   if (r != 0) { return r; }
+    // A multi-byte character immediately before the close is the position a
+    // short bound truncates into.
+    r = ok("{\"a\":\"é\"}", 75);              if (r != 0) { return r; }
+    r = ok("\"é\"", 76);                      if (r != 0) { return r; }
+    r = ok("\"😀\"", 77);                     if (r != 0) { return r; }
+
+    return 0;
+}

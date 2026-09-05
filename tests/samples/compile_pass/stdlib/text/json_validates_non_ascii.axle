@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// A JSON document is bounded in **bytes**, because every scanner walks it with
+// `byteAt`. `string.length` counts codepoints, so bounding the walk with it
+// stops short by one position per multi-byte character and the closing
+// `cursor == len` never holds — a valid document refused for holding an accent.
+//
+// The existing `json_validate_edge_cases` sample validates thirty documents and
+// every one of them is ASCII, where the two counts agree. That is why this file
+// exists: the bug it names is invisible to a corpus that never leaves ASCII,
+// and `HttpResponse.json()` feeds this validator every API response there is.
+
+use std::text::json::jsonValidate;
+
+fn main() : i32 {
+    // Two bytes per character.
+    if (!jsonValidate("{\"city\":\"café\"}")) { return 1; }
+    // Three.
+    if (!jsonValidate("{\"k\":\"日本語\"}")) { return 2; }
+    // Four — outside the basic plane.
+    if (!jsonValidate("{\"e\":\"😀\"}")) { return 3; }
+    // Non-ASCII in a key, and nested.
+    if (!jsonValidate("{\"clé\":{\"a\":[1,\"é\",true]}}")) { return 4; }
+
+    // The refusals must survive the wider bound: a byte count does not make a
+    // malformed document valid.
+    if (jsonValidate("{\"city\":\"café\"")) { return 5; }
+    if (jsonValidate("{\"café\"}")) { return 6; }
+
+    return 0;
+}

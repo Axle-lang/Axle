@@ -1,0 +1,120 @@
+// EXPECTED_EXIT: 0
+// The reader half: `Json.parse` and its accessors, over the shapes an API
+// response actually has.
+//
+// The validator has its own two samples; this one is about what happens
+// *after* it says yes. The two are different surfaces and a bound that is
+// right in one can be wrong in the other: `jsonValidate` measures the document
+// to decide whether to accept it, and every accessor measures it again to find
+// a key. A regression that moved only the second would leave both grammar
+// samples green and answer `""` for every field.
+//
+// Exit code = the numbered case that failed.
+
+use std::text::json::Json;
+
+fn main() : i32 ! ParseException {
+    // ── A response-shaped document ──────────────────────────────────
+    let doc : Json = Json::parse("{\"name\":\"axle\",\"count\":42,\"ratio\":0.5,\"ok\":true,\"none\":null}");
+
+    if (!doc.has("name")) { return 1; }
+    if (!doc.has("count")) { return 2; }
+    if (doc.has("absent")) { return 3; }
+
+    if (doc.text("name") != "axle") { return 10; }
+    if (doc.int("count") != 42) { return 11; }
+    if (doc.num("ratio") != 0.5) { return 12; }
+    if (!doc.flag("ok")) { return 13; }
+
+    // ── Every accessor is total: a neutral value, never a fault ─────
+    if (doc.text("absent") != "") { return 20; }
+    if (doc.int("absent") != 0) { return 21; }
+    if (doc.flag("absent")) { return 22; }
+    // A key that exists but holds another kind reads as neutral too.
+    if (doc.int("name") != 0) { return 23; }
+    if (doc.flag("count")) { return 24; }
+    if (doc.text("count") != "") { return 25; }
+
+    // ── Non-ASCII through the reader, not just the validator ────────
+    // The key is matched byte-for-byte and the value is returned whole; a
+    // codepoint-bounded scan finds neither.
+    let uni : Json = Json::parse("{\"clé\":\"café\",\"ville\":\"日本\",\"e\":\"😀\"}");
+    if (uni.text("clé") != "café") { return 30; }
+    if (uni.text("ville") != "日本") { return 31; }
+    if (uni.text("e") != "😀") { return 32; }
+    if (!uni.has("clé")) { return 33; }
+    // An ASCII key *after* a multi-byte value is the position a short bound
+    // never reaches.
+    let tail : Json = Json::parse("{\"a\":\"café\",\"z\":7}");
+    if (tail.int("z") != 7) { return 34; }
+
+    // ── Negative and boundary integers ──────────────────────────────
+    let nums : Json = Json::parse("{\"neg\":-42,\"zero\":0,\"big\":9223372036854775807}");
+    if (nums.int("neg") != -42) { return 40; }
+    if (nums.int("zero") != 0) { return 41; }
+    if (nums.int("big") != 9223372036854775807) { return 42; }
+
+    // ── A magnitude i64 cannot hold ─────────────────────────────────
+    // JSON bounds a number's magnitude nowhere and Axle's arithmetic wraps, so
+    // an unguarded accumulator answers a plausible number for a document that
+    // named a different one — `99999999999999999999` read back as
+    // `7766279631452241919`, and the contract gives the caller no way to tell
+    // that from a real value. The neutral `0` is at least documented.
+    let over : Json = Json::parse("{\"big\":99999999999999999999,\"neg\":-99999999999999999999}");
+    if (over.int("big") != 0) { return 43; }
+    if (over.int("neg") != 0) { return 44; }
+    // And the guard must be exact at both ends: the negative range holds one
+    // more value than the positive, so `i64::MIN` is a legal answer and not an
+    // overflow. A magnitude checked against `I64_MAX` would refuse it with the
+    // same silent `0`.
+    let edge : Json = Json::parse("{\"min\":-9223372036854775808}");
+    if (edge.int("min") != -9223372036854775808) { return 45; }
+
+    // ── Keys that are prefixes of one another ───────────────────────
+    // A scan that matched on a prefix would answer the wrong field.
+    let pre : Json = Json::parse("{\"id\":1,\"identity\":2,\"i\":3}");
+    if (pre.int("id") != 1) { return 50; }
+    if (pre.int("identity") != 2) { return 51; }
+    if (pre.int("i") != 3) { return 52; }
+
+    // ── A value that contains the delimiters ────────────────────────
+    // A brace or a comma inside a string must not end the value.
+    let esc : Json = Json::parse("{\"s\":\"a,b{c}d\",\"after\":9}");
+    if (esc.text("s") != "a,b{c}d") { return 60; }
+    if (esc.int("after") != 9) { return 61; }
+
+    // ── Nesting: the accessors read the top level ───────────────────
+    let nest : Json = Json::parse("{\"outer\":{\"inner\":1},\"flat\":5}");
+    if (nest.int("flat") != 5) { return 70; }
+    if (!nest.has("outer")) { return 71; }
+    // An inner key is not a top-level one, and asking for it is neutral.
+    if (nest.int("inner") != 0) { return 72; }
+
+    // ── Whitespace between every token ──────────────────────────────
+    let ws : Json = Json::parse("{  \"a\"  :  1  ,  \"b\"  :  \"x\"  }");
+    if (ws.int("a") != 1) { return 80; }
+    if (ws.text("b") != "x") { return 81; }
+
+    // ── `parse` is the one call that fails ──────────────────────────
+    let threw : bool = false;
+    try {
+        let bad : Json = Json::parse("{\"a\":}");
+        if (bad.has("a")) { return 90; }
+    } catch e : ParseException {
+        threw = true;
+    }
+    if (!threw) { return 91; }
+
+    // And a document rejected only for a missing brace, with non-ASCII in it,
+    // still throws — the widened bound did not make it well-formed.
+    let threw2 : bool = false;
+    try {
+        let bad2 : Json = Json::parse("{\"clé\":\"café\"");
+        if (bad2.has("clé")) { return 92; }
+    } catch e : ParseException {
+        threw2 = true;
+    }
+    if (!threw2) { return 93; }
+
+    return 0;
+}

@@ -113,7 +113,10 @@ fn __jsonEat(src : string, pos : i64, len : i64, expected : i32) : i64 {
 
 /** Consume the literal `keyword` byte-for-byte (no allocation); `-1` on mismatch. */
 fn __jsonEatKeyword(src : string, pos : i64, len : i64, keyword : string) : i64 {
-    let keywordLen : i64 = keyword.length;
+    // Bytes, for the same reason as `jsonValidate`: the comparison below is a
+    // `byteAt` walk. The keywords are ASCII, so the two counts agree today —
+    // stating the byte one keeps that an observation rather than a dependency.
+    let keywordLen : i64 = keyword.byteLength;
     if (pos + keywordLen > len) { return -1; }
 
     for (i of (0 as i64)..keywordLen) {
@@ -316,7 +319,13 @@ fn __jsonParseNumber(src : string, pos : i64, len : i64) : i64 {
  * @param text   candidate JSON document to validate
  */
 fn jsonValidate(text : string) : bool {
-    let len : i64 = text.length;
+    // `byteLength`, not `length`: every scanner below indexes with `byteAt`,
+    // and `length` counts **codepoints**. Bounding a byte walk with the
+    // codepoint count stops short by the number of multi-byte characters, so
+    // the final `cursor == len` fails and a valid document is refused for
+    // holding one accent. `Json`'s constructor bounds on `byteLength` too —
+    // the validator and the reader it gates must measure the same document.
+    let len : i64 = text.byteLength;
 
     let cursor : i64 = __jsonParseValue(text, 0, len);
     if (cursor < 0) { return false; }
@@ -684,6 +693,9 @@ fn __jsonMember(src : string, pos : i64, len : i64, key : string) : i64 {
  * document read repeatedly. Members of nested objects are not reachable from
  * here.
  */
+/** `i64`'s most negative value — the bound `Json.int` accumulates against. */
+const I64_MIN : i64 = -9223372036854775808;
+
 class Json {
     /** The document, owned by this cursor for its lifetime. */
     src : string;
@@ -764,13 +776,30 @@ class Json {
         while (cursor < self.len) {
             let byte : i32 = self.src.byteAt(cursor) & 0xFF;
             if (!__jsonIsDigit(byte)) { break; }
-            value = (value * 10) + ((byte - ZERO_CHAR) as i64);
+            // JSON bounds a number's magnitude nowhere and Axle's arithmetic
+            // wraps, so an accumulator that only multiplied answers a
+            // plausible number for a document that named a different one —
+            // and this accessor's contract gives the caller no way to tell
+            // the two apart. The neutral `0` is at least the documented one.
+            //
+            // Accumulated **negative**, which is what makes the guard exact
+            // at both ends: the negative range holds one more value than the
+            // positive, so a magnitude checked against `I64_MAX` would refuse
+            // `-9223372036854775808` — a legal `i64` — with the same silent
+            // `0` this is here to avoid. Checked before the step, because
+            // after it there is nothing left to test.
+            let digit : i64 = (byte - ZERO_CHAR) as i64;
+            if (value < (I64_MIN + digit) / 10) { return 0; }
+            value = (value * 10) - digit;
             digits = digits + 1;
             cursor = cursor + 1;
         }
         if (digits == 0) { return 0; }
-        if (negative) { return 0 - value; }
-        return value;
+        if (negative) { return value; }
+        // `I64_MIN` has no positive counterpart, so a document naming its
+        // magnitude without the sign is out of range like any other.
+        if (value == I64_MIN) { return 0; }
+        return 0 - value;
     }
 
     /**
