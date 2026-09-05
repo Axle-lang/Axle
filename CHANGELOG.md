@@ -299,6 +299,37 @@ under **Breaking**.
 
 ### Fixed
 
+- **A `string` field a program keeps rewriting no longer leaks every value
+  but the last.** A field is a place that outlives each allocation it holds,
+  so `self.name = "value-" + n.toString()` in a loop displaces one buffer per
+  iteration — and the destructor releases the field's *final* value, which is
+  exactly the one that was not displaced. The rebind now releases what it
+  supersedes, on the same terms the release already had: only for a field
+  every store in the program fills with a fresh producer. A field one literal
+  ever reaches still releases nothing, because that storage is static and
+  freeing it is a fault rather than a leak avoided.
+
+- **An HTTP response body larger than one read no longer leaks the buffer it
+  outgrew.** `HttpBytes` copies into a larger buffer as the body arrives, and
+  the previous one was left to a rebind that could not release it — the copy
+  is still reading it when the release would run. The grow now takes the old
+  buffer and frees it after the copy, so a large download costs one buffer
+  rather than one per doubling.
+
+- **A bounds check is no longer dropped on a class a C function can reach.**
+  The compiler folds a field's element count into the accesses that read it
+  when every allocation in the program gives that field the same count — and
+  it was not counting an `extern "C" fn reset(r : Rows)`, whose body is not in
+  the program and is free to replace the field with a shorter buffer. The
+  access then addressed through a pointer the optimiser was entitled to treat
+  as in-bounds. Such a class now keeps reading each buffer's own length.
+
+- **A `Condvar.waitFor(…)` on a unix without `futex` waits the time it was
+  given.** The fallback path napped a fixed interval once and returned, so a
+  bounded wait came back in microseconds whatever it was asked for and every
+  caller reading that as "the deadline elapsed" was wrong about a wait that
+  never happened. Linux was never affected.
+
 - **A network program on Windows no longer depends on something else
   starting Winsock.** Nothing in the compiler's own libraries ever called
   `WSAStartup` — the sockets worked because Rust's standard library happened
