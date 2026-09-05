@@ -132,6 +132,7 @@ fn run_scan<'a>(
         facts,
         returns_owned_fresh,
         reassigned: HashSet::new(),
+        self_reading_def: HashSet::new(),
         fresh_init: HashSet::new(),
         non_fresh_def: HashSet::new(),
         wrong_tier_def: HashSet::new(),
@@ -175,6 +176,7 @@ pub(super) fn eligible_reassigned_locals(
             // reclaiming that would free storage the local never owned.
             scan.fresh_init.contains(id)
                 && scan.reassigned.contains(id)
+                && !scan.self_reading_def.contains(id)
                 && !scan.escaped.contains(id)
                 && !scan.non_fresh_def.contains(id)
                 && !scan.wrong_tier_def.contains(id)
@@ -234,6 +236,9 @@ struct Scan<'a> {
     /// holding — the same slice the `Call`-init teardown reads.
     returns_owned_fresh: &'a [ReturnedStorage],
     reassigned: HashSet<u32>,
+    /// Locals with a reassignment whose value reads the local itself — the
+    /// shape the reclaim's before-the-store free would read after freeing.
+    self_reading_def: HashSet<u32>,
     fresh_init: HashSet<u32>,
     non_fresh_def: HashSet<u32>,
     /// Locals one of whose assigned values allocates in a tier the reclaim's
@@ -332,6 +337,9 @@ impl HirVisit for Scan<'_> {
             HirExprKind::Assign(a) => {
                 if let HirLValue::Local(LocalId(id)) = &a.target {
                     self.reassigned.insert(*id);
+                    if value_reads_local(&a.value, *id) {
+                        self.self_reading_def.insert(*id);
+                    }
                     self.note_assigned(*id, &a.value);
                 }
                 // A local moved into ANY lvalue (a field/index/deref, or an
@@ -387,6 +395,40 @@ impl HirVisit for Scan<'_> {
             walk_hir_expr(self, expr);
         }
     }
+}
+
+/// `true` when `value` reads local `id` anywhere inside it.
+///
+/// The reclaim frees the superseded buffer **before** the store, so a value
+/// that reads the local it is about to overwrite reads storage that is
+/// already gone: `out = grow(out, used, cap)` frees `out` and then copies
+/// `used` bytes out of it. The corpus cannot see that — the block cache
+/// returns a freed buffer to a free-list without scrubbing it, so the copy
+/// finds its own bytes and every allocation still balances.
+///
+/// Refused rather than reordered, the same answer
+/// `field_reclaim`'s `Decline::ValueReadsField` gives one place over: moving
+/// a free past an expression this pass has not proved side-effect-free
+/// trades a use-after-free for a subtler bug. Refusing leaks the displaced
+/// buffer, which is the direction every other clause here runs in.
+fn value_reads_local(value: &HirExpr, id: u32) -> bool {
+    struct Reads {
+        id: u32,
+        found: bool,
+    }
+    impl HirVisit for Reads {
+        fn visit_expr(&mut self, e: &HirExpr) {
+            if let HirExprKind::Local(LocalId(read)) = &e.kind {
+                if *read == self.id {
+                    self.found = true;
+                }
+            }
+            walk_hir_expr(self, e);
+        }
+    }
+    let mut r = Reads { id, found: false };
+    r.visit_expr(value);
+    r.found
 }
 
 #[cfg(test)]
