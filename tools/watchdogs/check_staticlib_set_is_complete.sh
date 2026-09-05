@@ -16,7 +16,13 @@
 # carried here, so the fourth archive makes this gate demand four.
 #
 # Scanned: CI definitions (`.github/`, `.gitlab/`), the repository-root `.md`
-# files, `crates/**/*.md`, `docs/`, `.claude/docs/` and `.claude/rules/`.
+# files, `crates/**/*.md`, `docs/`, `.claude/docs/`, `.claude/rules/` — and
+# `Cargo.toml`, whose profile comments carry recipes too. A comment is not
+# stripped here, on purpose: rule 1 polices *recipes a human copies*, and a
+# `.md` paragraph and a `# cargo build …` line above a profile are the same
+# thing. `[profile.release-libs]` documented itself with a two-of-four line
+# that no rule read — rule 1 did not scan the file, and rule 2 strips comments
+# because prose does not ship.
 # Not scanned: `.claude/roadmap/` (the ledger quotes the wrong form on
 # purpose), `.claude/audit/` and `.claude/plans/` (dated records), and this
 # suite's own fixtures.
@@ -56,6 +62,7 @@ in_scope() {
     case "$rel" in
         tools/watchdogs/fixtures/*|.claude/roadmap/*|.claude/audit/*|.claude/plans/*) return 1 ;;
         .github/*|.gitlab/*) return 0 ;;
+        Cargo.toml|*/Cargo.toml) return 0 ;;
         *.md)
             case "$rel" in
                 */*) case "$rel" in crates/*|docs/*|.claude/docs/*|.claude/rules/*) return 0 ;; *) return 1 ;; esac ;;
@@ -83,7 +90,7 @@ while IFS= read -r rel; do
             violations+="    ${rel}:${lineno}: ${line}"$'\n'
         fi
     done < <(grep -nE 'cargo([[:space:]]+\+[^[:space:]]+)?([[:space:]]+xwin)?[[:space:]]+build([[:space:]]|$)' "$ROOT/$rel" 2>/dev/null)
-done < <(cd "$ROOT" && find . \( -path './target' -o -path './web/node_modules' -o -path './.git' \) -prune -o \( -name '*.yml' -o -name '*.yaml' -o -name '*.md' \) -type f -printf '%P\n')
+done < <(cd "$ROOT" && find . \( -path './target' -o -path './web/node_modules' -o -path './.git' \) -prune -o \( -name '*.yml' -o -name '*.yaml' -o -name '*.md' -o -name 'Cargo.toml' \) -type f -printf '%P\n')
 
 # Drop the comment forms the scanned manifests use: `#` for TOML/YAML and
 # `<!-- … -->` for WiX. Line-based, so a block comment's opening and closing

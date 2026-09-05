@@ -191,6 +191,28 @@ strip = "symbols"
 # request guard relies on unwinding — it ships under `release-lsp` below.
 panic = "abort"
 
+# The four staticlibs that ship inside every compiled Axle program — the set
+# `axle_common::abi::libraries` declares. This is the only place LTO earns its
+# cost, and a profile is the only lever that can grant it to them alone: `lto`
+# is a link-unit setting cargo refuses in a package override ("`lto` may not be
+# specified in a `package` profile"), so it cannot be given to four packages
+# inside `[profile.release]`.
+#
+# **Do not build this profile with a bare `cargo build`.** The shipped archives
+# are produced by `tools/build-libs.sh`, which carries three things this file
+# cannot: a dated nightly, `-Zbuild-std` recompiling `std` without its panic
+# reporter, and the `--target` both of those require. A bare invocation
+# compiles the same profile without any of them and writes the result to a
+# different directory, so what it leaves behind is neither what ships nor
+# obviously stale — `check_staticlib_toolchain_is_pinned.sh` is what says so.
+#
+# A locally built compiler links the `release` copies, which have no LTO: it is
+# a deliberate, bounded discrepancy in the direction of slower. Build the
+# shipped archives before quoting a benchmark number.
+[profile.release-libs]
+inherits = "release"
+lto = "thin"
+
 # The shipped language server. `axle_lsp::dispatch::with_doc` traps a
 # panicking request handler via `catch_unwind` so one bad request can't
 # kill the whole server — a guard that is a silent no-op under
@@ -198,23 +220,6 @@ panic = "abort"
 # `.gitlab/ci/build.yml`); it inherits every `release` optimisation and
 # only flips the panic strategy, so the compiler and the user-linked
 # staticlibs keep `abort` and their lean unwind-table-free size.
-# The two staticlibs that ship inside every compiled Axle program. This is
-# the only place LTO earns its cost: the numbers are in `[profile.release]`
-# above. Built as their own invocation
-# (`cargo build --profile release-libs -p axle_runtime -p axle_stdlib`, see
-# `.gitlab/ci/build.yml`) because `lto` is a link-unit setting that cargo
-# refuses in a package override — "`lto` may not be specified in a `package`
-# profile" — so a profile is the only lever that can separate them from the
-# compiler binary.
-#
-# A locally built compiler links the `release` copies instead, which have no
-# LTO. That is a deliberate, bounded discrepancy: `axle bench` run against a
-# local build reads up to ~10% slow on the staticlib-heavy programs relative
-# to what ships. Build with this profile before quoting a number.
-[profile.release-libs]
-inherits = "release"
-lto = "thin"
-
 [profile.release-lsp]
 inherits = "release"
 panic = "unwind"

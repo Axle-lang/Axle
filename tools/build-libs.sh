@@ -38,7 +38,17 @@ CARGO="${AXLE_LIBS_CARGO:-cargo}"
 CARGO_BIN="${CARGO%% *}"
 CARGO_REST="${CARGO#"$CARGO_BIN"}"
 PROFILE="${AXLE_LIBS_PROFILE:-release-libs}"
-TARGET="${AXLE_LIBS_TARGET:-x86_64-pc-windows-msvc}"
+HOST_TRIPLE="$(rustc "+$TOOLCHAIN" -vV | sed -n 's/^host: //p')"
+
+# `-Zbuild-std` needs an explicit `--target` — it cannot rebuild `std` for the
+# host unit — which is also why the output lands in
+# `target/<triple>/<profile>/` and not `target/<profile>/`.
+#
+# Defaulted to the host rather than to a triple: the bare `tools/build-libs.sh`
+# CLAUDE.md documents has to work wherever it is run, and hard-coding
+# `x86_64-pc-windows-msvc` made it an MSVC cross-build on a Linux box. CI names
+# its own (`AXLE_LIBS_TARGET=x86_64-unknown-linux-gnu`).
+TARGET="${AXLE_LIBS_TARGET:-$HOST_TRIPLE}"
 
 # The set is declared once, in `axle_common::abi::libraries`; this line is
 # held to the whole set by `check_staticlib_set_is_complete.sh`.
@@ -61,8 +71,6 @@ config_rustflags_for() {
         | sed -n '/rustflags *= *\[/,/^]/p' \
         | { grep -oE '"[^"]*"' || true; } | tr -d '"'
 }
-
-HOST_TRIPLE="$(rustc "+$TOOLCHAIN" -vV | sed -n 's/^host: //p')"
 
 # Read into an array so a path with spaces ("Program Files (x86)") stays one
 # argument, then join with `\x1f` — cargo's separator for the encoded form,
