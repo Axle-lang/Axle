@@ -154,9 +154,20 @@ impl RawRwLock {
             // Yield to a writer that is already queued. A reader that joined
             // here would extend the very count the writer is waiting to see
             // reach zero.
-            if self.writers_waiting.load(Ordering::Acquire) != 0 {
-                let seen = self.state.load(Ordering::Relaxed);
-                futex::wait(&self.state, seen, None);
+            // Park on the word whose change ends the wait, carrying the value
+            // just read as the expected one. Waiting on `state` instead was a
+            // permanent park: a writer that took and released the lock between
+            // the two loads leaves `writers_waiting` at 0 and `state` at 0, and
+            // its wake — which goes to `state` — arrives before this thread is
+            // parked. The reader then parks on `state == 0` with the lock
+            // entirely free and nothing left to touch that word.
+            //
+            // Same word, same value: if the writer's `fetch_sub` lands between
+            // this load and the wait, the futex returns immediately rather than
+            // parking, and the loop re-reads.
+            let waiting = self.writers_waiting.load(Ordering::Acquire);
+            if waiting != 0 {
+                futex::wait(&self.writers_waiting, waiting, None);
                 continue;
             }
             let seen = self.state.load(Ordering::Relaxed);
@@ -225,7 +236,13 @@ impl RawRwLock {
                 .compare_exchange_weak(0, WRITE_LOCKED, Ordering::Acquire, Ordering::Relaxed)
                 .is_ok()
             {
-                self.writers_waiting.fetch_sub(1, Ordering::Release);
+                // Readers park on this word while it is non-zero (see
+                // `lock_shared`), so the last writer to leave the queue must
+                // wake it. `unlock_exclusive`'s wake goes to `state` and does
+                // not reach them.
+                if self.writers_waiting.fetch_sub(1, Ordering::Release) == 1 {
+                    futex::wake(&self.writers_waiting, i32::MAX);
+                }
                 return;
             }
             let seen = self.state.load(Ordering::Relaxed);

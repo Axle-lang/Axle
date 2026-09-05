@@ -89,6 +89,20 @@ need no gate: their initialised state is a constant.
   joining the readers already inside. Without that, a steady stream of readers
   is a writer that never runs, and the failure is invisible: nothing errors,
   one thread simply stops making progress.
+
+  **A futex park names one word, and it must be the word the condition is
+  on.** That reader waits for `writers_waiting` to fall, so it parks on
+  `writers_waiting` with the value it just read — never on `state`. Parking on
+  the other word is not a slower wait but a permanent one: a writer that takes
+  and releases the lock between the two loads leaves both words at zero and
+  sends its wake to `state`, which arrives before the reader is parked. The
+  reader then sleeps on a value that already holds, with the lock entirely
+  free and nothing left that will ever touch that word. Passing the observed
+  value is the other half — a change landing between the load and the wait
+  makes the futex return instead of parking, so the wake cannot be missed.
+  The obligation that follows: whoever brings `writers_waiting` back to zero
+  wakes it, because `unlock_exclusive`'s wake goes to `state` and no reader is
+  listening there.
 - **Two `sys` seams, and the platform lives nowhere else** — the shape
   `os_thread` and `os_time` already follow, so `check_platform_cross.sh` can
   hold the line. Windows: `SRWLOCK` + `CONDITION_VARIABLE` from `kernel32`,
