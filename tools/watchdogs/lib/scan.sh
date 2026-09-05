@@ -99,6 +99,24 @@ scan_production_hits() {
     grep -rnE --include='*.rs' -- "$pattern" "$@" 2>/dev/null | filter_production_hits
 }
 
+# Every workspace crate's `src/` directory, derived rather than listed.
+#
+# A hand-maintained target list is a gate that stops at the crate someone
+# forgot to add, and says OK about the rest. `check_no_unwrap` and
+# `check_no_panic_family` named eleven crates of twenty-five: the whole
+# runtime, both kernels, the stdlib and six tools were code no gate read, and
+# nothing said so — the report ends in "OK", not "OK for the eleven I looked
+# at". Deriving the list means a crate is covered the day it is created,
+# which is the only moment anyone would have remembered to add it.
+#
+# The layout is `crates/<layer>/<crate>/src`, so the depth is what selects:
+# `crates/axle_fuzz` sits one level up because it is outside the workspace,
+# and is excluded by the same rule that includes the rest.
+workspace_src_dirs() {
+    local root="${1:-$(pwd)}"
+    find "${root}/crates" -mindepth 3 -maxdepth 3 -name src -type d 2>/dev/null | sort
+}
+
 # `find` prune arguments for every git submodule, as declared by `.gitmodules`.
 #
 # A gate holds *this* repository's sources to *this* repository's rules. A

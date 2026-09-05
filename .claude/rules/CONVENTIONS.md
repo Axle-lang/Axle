@@ -388,7 +388,12 @@ empty `.expect("")`); message quality is reviewed by `reviewer`.
 modelled as a propagated typed internal error
 (`internal_err(msg::…)` / `SemanticError::*`), or as `.expect("<invariant>")`
 when genuinely unreachable. A debug-only invariant harness may use
-`assert!` / `debug_assert!`.
+`assert!` / `debug_assert!`. A panic-family macro inside a **`const`
+initialiser** is the one shape the rule does not reach: the compiler
+evaluates it, so it is a build failure and never a crash. It is admissible
+through the gate's `CONST_CONTEXT` allowlist, one entry per site naming the
+exact line and why the alternative — a typed error — would move a build
+failure to runtime.
 **Why**: a panic macro is a crash with no user diagnostic, and its unwind
 can cross the FFI boundary. Every helper returns `Result` / `Option`.
 **✅**: `expr/dispatcher.rs`
