@@ -590,6 +590,11 @@ there. A default reading a name would therefore read whatever that name
 means at the site, and one that calls would run once per construction,
 resolving the callee in the site's scope.
 
+An array literal — `[e, …]` or `T[N](v)` — is a constant by that measure and
+is accepted. It is settled by its spelling, a default is evaluated once per
+literal so two values never share one buffer, and the struct's teardown
+releases what each value holds.
+
 A **class** field may carry a default too, and it is not restricted: a class
 is built by its constructor, so its default is prepended to every constructor
 body — one place, one scope. `px : i32[] = malloc<i32>(8)` is legal on a
