@@ -73,9 +73,9 @@ mod tests {
 
     #[test]
     fn test_parse_simd_vec_name_unsigned_lane_is_an_unsigned_type() {
-        // `u8x16` is sixteen `u8`s. It used to be sixteen `i8`s carrying an
-        // `unsigned` flag, which the sugar path spelled differently — the two
-        // produced unequal types that both rendered `u8x16`.
+        // `u8x16` is sixteen `u8`s. Sixteen `i8`s carrying an `unsigned` flag
+        // is the same lane spelled twice, and the sugar path spells it the
+        // other way — two unequal types that both render `u8x16`.
         let got = parse_simd_vec_name("u8x16").expect("u8x16 is a valid 128-bit vector");
         assert_eq!(
             got,

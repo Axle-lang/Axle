@@ -2,8 +2,8 @@
 //!
 //! A finding is a claim about a specific construct in a specific file, and it
 //! carries the thing the reader needs next: not "this is wrong" but what shape
-//! was found and what would make it right. A gate whose message stops at the
-//! first half is a gate people learn to skim.
+//! it has and what to write instead. A rule whose message stops at the first
+//! half is a rule people learn to skim.
 //!
 //! Findings are sorted by `(rule, file, line)` so two runs over the same tree
 //! print the same report — a diffable output lets CI show *what changed*
@@ -116,16 +116,16 @@ impl Rule {
     ];
 }
 
-/// One violation: where it is, what was found, and what to write instead.
+/// One violation: where it sits, what shape it has, and what to write instead.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Finding {
     pub rule: Rule,
     /// Repository-relative, so a report is the same on every machine.
     pub file: PathBuf,
     pub line: usize,
-    /// The construct as the pass saw it — an AST shape rendered back, not the
-    /// raw line, because the raw line is what a grep would have shown and the
-    /// point is that the pass did not read one.
+    /// The construct as the pass reads it — an AST shape rendered back rather
+    /// than the raw line, because the shape is what the rule is about and the
+    /// line is only where it happens to sit.
     pub found: String,
     /// What makes it right. The half a reader acts on.
     pub remedy: String,

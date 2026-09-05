@@ -53,8 +53,8 @@ fn tree_at(sources: &[(&str, &str)]) -> TempDir {
 /// The corpus reads the manifest to tell a member from `crates/axle_fuzz`,
 /// which carries its own one level up. A fixture without one is a tree the
 /// corpus declines — which is what `findings`' non-vacuity assertion caught
-/// the moment that rule was introduced, rather than a suite quietly passing
-/// over nothing.
+/// as soon as that rule applies, rather than a suite quietly passing over
+/// nothing.
 fn write_manifest(root: &std::path::Path, rel: &str) {
     let parts: Vec<&str> = rel.split('/').collect();
     if parts.len() < 4 || parts[0] != "crates" {
@@ -118,7 +118,7 @@ pub fn read(v: Option<u32>) -> u32 {
 }
 
 /// The shape a text scanner loses: rustfmt breaks a long chain across lines,
-/// and `.unwrap()` no longer sits beside the receiver on one of them. This is
+/// and `.unwrap()` does not sit beside the receiver on any one of them. This is
 /// the exact failure that kept `check_no_burst_builder.sh` green over sixty-
 /// eight violations, asked of the rule it would hit here.
 #[test]
@@ -994,7 +994,7 @@ pub fn mismatch(expected: &Slot, found: &Slot) -> String {
 
 /// CONV-026 forbids restating a *default*, not naming the field. A literal
 /// that carries a real value — and `..Default::default()` beside it — is the
-/// prescribed shape, and a first draft here reported four of them.
+/// prescribed shape, and keying on the field name reports every one of them.
 #[test]
 fn test_handwritten_default_is_rejected_and_a_real_value_is_not() {
     let t = tree(&[(

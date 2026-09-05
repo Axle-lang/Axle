@@ -194,8 +194,8 @@ pub struct HirFunction {
     /// resolution belongs to the entry crate.
     pub crate_id: CrateId,
     /// Free / Method / Constructor / Destructor + class & self param.
-    /// Replaces the former pattern of re-parsing the function name
-    /// to recover the class context.
+    /// The class context is read from here, never recovered by re-parsing the
+    /// function name.
     pub kind: HirFunctionKind,
     pub params: Vec<HirParameter>,
     /// How the `self` receiver crosses the ABI — see [`crate::SelfAbiKind`].

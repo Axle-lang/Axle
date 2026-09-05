@@ -269,8 +269,8 @@ mod tests {
 
     /// When all senders are dropped the channel is closed. `receive()` must
     /// return `Err` (not `Ok(None)`) so callers can distinguish "no value yet"
-    /// from "channel closed for good". The old code returned `Ok(None)` here,
-    /// which was indistinguishable from a transient empty channel.
+    /// from "channel closed for good" — an `Ok(None)` here is
+    /// indistinguishable from a transient empty channel.
     #[test]
     fn test_channel_receive_on_closed_channel_returns_err() {
         // Move the sender into a block so it is dropped before receive.

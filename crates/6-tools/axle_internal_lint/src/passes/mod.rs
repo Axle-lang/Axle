@@ -59,10 +59,9 @@ pub fn all() -> Vec<Box<dyn Pass>> {
 /// **`any(test, …)` is deliberately not one of them.**
 /// `#[cfg(any(test, feature = "test-mirror"))]` compiles into a real build
 /// whenever that feature is on, so its contents are production code and the
-/// code written below it is not "after the test module". A first draft here
-/// scanned the token stream for the word `test` and reported such a module,
-/// which is the same fault as a text scanner reading a name instead of a
-/// meaning — one level up.
+/// code beside it is not "after the test module". Scanning the predicate for
+/// the word `test` answers otherwise, which is a name read in place of a
+/// meaning — the same fault a text scanner makes, one level up.
 pub fn is_test_gated(attrs: &[syn::Attribute]) -> bool {
     attrs.iter().any(|a| {
         if a.path().is_ident("test") || a.path().is_ident("bench") {

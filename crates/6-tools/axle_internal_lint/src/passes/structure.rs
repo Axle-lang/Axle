@@ -143,7 +143,7 @@ impl<'ast> Visit<'ast> for StructLitWalk {
 
 // ── CONV-004 — no mirror of a stamped fact in EmitState ───────────────────
 
-/// The maps that were removed, each of which duplicated a `HirLocal` /
+/// The maps this carrier must not hold, each duplicating a `HirLocal` /
 /// `HirParameter` field. The fact is read through `cg.current_local(id)`.
 const BANNED_MIRRORS: [&str; 4] = [
     "nonneg_locals",

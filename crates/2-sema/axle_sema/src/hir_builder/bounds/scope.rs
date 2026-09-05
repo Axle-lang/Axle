@@ -278,9 +278,9 @@ mod tests {
 
     /// The singleton at `i64::MAX` is a real singleton.
     ///
-    /// `hi = v + 1` is one past the widest signed maximum, which the range now
-    /// carries exactly; it used to overflow and degrade to a one-sided range,
-    /// losing the upper half of a bound the program had proven.
+    /// `hi = v + 1` is one past the widest signed maximum, and the range
+    /// carries it exactly. An overflow there degrades to a one-sided range and
+    /// loses the upper half of a bound the program has proven.
     #[test]
     fn test_exact_i64_max_is_a_closed_singleton() {
         let r = IntRange::exact(i128::from(i64::MAX));

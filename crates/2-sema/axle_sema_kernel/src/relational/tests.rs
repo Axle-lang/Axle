@@ -551,8 +551,8 @@ fn prop_floor_grid_matches_brute_force_with_a_zero_anchor() {
 // ─────────────────────────────────────────────────────────────────
 // relax_from — the shared single-source engine. The whole-row answer
 // must be indistinguishable from asking `query_diff` per pair, because
-// `summarize` / `close_over` / `pin_pairs` were rewritten onto it for
-// speed and MUST NOT have traded precision for it.
+// `summarize` / `close_over` / `pin_pairs` all ride it for speed and MUST
+// NOT trade precision for it.
 // ─────────────────────────────────────────────────────────────────
 
 /// A deterministic PRNG — a fixed seed keeps the sweep reproducible.

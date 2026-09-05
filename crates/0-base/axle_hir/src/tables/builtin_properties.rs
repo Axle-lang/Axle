@@ -92,10 +92,11 @@ fn length_property(ty: &HirType) -> Option<PropertyLowering> {
 ///
 /// The bound of a `byteAt` walk. [`length_property`] counts **codepoints**, so
 /// on text that is not pure ASCII it is the wrong bound and stops short by the
-/// number of multi-byte characters — and until this existed there was no right
-/// one a user program could name: the builtin behind it is `__`-prefixed and
-/// refused by E0002, and `strByteLen` is an internal libc binding. The standard
-/// library had both spellings and user code had neither, which made `byteAt` an
+/// number of multi-byte characters. This is the right bound, and the only one
+/// a user program can name: the builtin behind it is `__`-prefixed and refused
+/// by E0002, and `strByteLen` is an internal libc binding. Without it the
+/// standard library holds both spellings and user code neither, which makes
+/// `byteAt` an
 /// accessor shipped without its length.
 ///
 /// `string` only. An array's byte size is its element count times a stride this

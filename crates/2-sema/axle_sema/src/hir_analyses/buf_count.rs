@@ -4,9 +4,9 @@
 //!
 //! `static_buf_count` is the element count of a buffer, stamped by
 //! `hir_builder::stmt::var_decl` from the **declaring initialiser**
-//! (`T[N]` / `T[N](v)` / `malloc<T>(N)` with a constant `N`). Nothing else ever
-//! writes it, and — until this pass — nothing ever cleared it. A local re-bound
-//! to a different buffer therefore kept the *first* buffer's count:
+//! (`T[N]` / `T[N](v)` / `malloc<T>(N)` with a constant `N`). Nothing else
+//! writes it, and this pass is the only thing that clears it. Without that, a
+//! local re-bound to a different buffer keeps the *first* buffer's count:
 //!
 //! ```text
 //! let a : i32[] = malloc<i32>(64);   // static_buf_count = Some(64)

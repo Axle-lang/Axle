@@ -4,20 +4,18 @@
 //! `.unwrap_or*`, or an `.expect("<invariant>")` whose message states what
 //! makes the `None` unreachable.
 //!
-//! # What the syntax tree buys over the grep
+//! # A call, not the characters that spell one
 //!
-//! The shell gate matched the text `.unwrap()` and then subtracted lines that
-//! *begin* with `//`. Two shapes survive that subtraction and are not calls:
+//! Two shapes hold the text `.unwrap()` and are not calls: a string literal —
+//! this repository's own advice about the rule, `"replace .unwrap() with ?"`,
+//! is one — and a comment, including a doc example and one written after code
+//! on the same line. A false positive is the worse direction for a rule's
+//! survival, because a rule that reports correct code is a rule somebody
+//! silences.
 //!
-//!   * a string literal — `"replace .unwrap() with ?"`, which is how the
-//!     repository's own diagnostic advice was reported as a violation;
-//!   * a doc comment's fenced example, or any comment that follows code on the
-//!     same line.
-//!
-//! A false positive is the worse direction for a gate's survival: a rule that
-//! reports correct code is a rule somebody appends `|| true` to. Here the
-//! question is "is this a method call named `unwrap` taking no arguments",
-//! which a comment and a string literal are not, at any spelling.
+//! The question here is whether this is a method call named `unwrap` taking no
+//! arguments, which neither a comment nor a string literal is, at any
+//! spelling.
 //!
 //! The exclusion of test code is structural for the same reason: `#[cfg(test)]`
 //! is an attribute on an item, so what it guards is never visited, and a

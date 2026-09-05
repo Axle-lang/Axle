@@ -7,39 +7,37 @@
 //! **Internal tooling, not a linter for Axle programs.** It reads this
 //! repository's own Rust sources and enforces this repository's own
 //! conventions; a user of the language never runs it, and it has nothing to
-//! say about `.axle` code. The name carries that, because `axle_lint` did not:
-//! a crate called that in a compiler workspace reads as the thing users lint
-//! their programs with.
+//! say about `.axle` code. The name carries that, because a crate called
+//! `axle_lint` in a compiler workspace reads as the thing users lint their
+//! programs with.
 //!
-//! # Why a parser and not a grep
+//! # Why a parser
 //!
-//! The repository's rules are properties of *code*: a `.unwrap()` call, a
-//! `match` on `HirExprKind` outside a dispatcher, a `&mut` walker in codegen.
-//! `tools/watchdogs/check_*.sh` asked them of the *text*, and the two are the
-//! same only until something reformats the text. That is not hypothetical
-//! here: `check_no_burst_builder.sh` reported OK over sixty-eight raw builder
-//! calls for months because it matched a dotted chain on one line and rustfmt
-//! splits a long chain across three. `check_hir_read_is_confined.sh` met the
-//! same trap and saw four accesses where fourteen were live.
+//! The rules here are properties of *code*: a `.unwrap()` call, a `match` on
+//! `HirExprKind` outside a dispatcher, a signature deriving a fact from an HIR
+//! node. Asking those of a file's characters is a different question, and it
+//! diverges from this one in both directions.
 //!
-//! A pass here matches a shape in the tree, which reformatting cannot change,
-//! and which a comment or a string literal cannot imitate — the other half of
-//! the same problem, and the one that gets a gate switched off rather than
-//! merely trusted: the text scanner reported this repository's own advice
-//! string, `"replace .unwrap() with ?"`, as a `.unwrap()` violation.
+//! A formatter decides where the characters go. A long chain, a wide
+//! signature, a `match` whose scrutinee does not fit — each is one construct
+//! and any number of line shapes, so a pattern written against one shape holds
+//! only until something reflows the source. An AST has no line shapes.
+//!
+//! And prose spells code. A comment naming the construct it forbids, a
+//! diagnostic quoting the symbol it is about, a doc example — a text pattern
+//! reports all three, and a rule that reports correct code is a rule somebody
+//! silences. A call is a call; text that spells one is not.
 //!
 //! # What it costs
 //!
-//! One walk and one parse of `crates/*/*/src/**/*.rs`, shared by every pass.
-//! The suite it replaces ran a `grep` tree walk per gate.
+//! One walk and one parse of the corpus, shared by every pass.
 //!
-//! # What stays in shell
+//! # What stays in `tools/watchdogs/`
 //!
-//! The gates that are not source scanners: the ones invoking `cargo` or
-//! `rustc` for a cross-build or a toolchain reading, and the ones scanning CI
-//! definitions, installer manifests and `.axle` sources. A parser buys them
-//! nothing, and moving them here would only make this crate the place where
-//! everything lives.
+//! The gates that are not Rust-source scanners: those invoking `cargo` or
+//! `rustc` for a cross-build or a toolchain reading, those scanning CI
+//! definitions, installer manifests and archives, and those reading `.axle`
+//! sources. A Rust parser buys them nothing.
 
 pub mod corpus;
 pub mod passes;
@@ -70,12 +68,12 @@ impl Config {
 /// The outcome of a run: the findings, and what could not be read.
 pub struct Outcome {
     pub report: Report,
-    /// Files the parser refused, with the reason. Reported rather than
+    /// Files the parser refuses, with the reason. Reported rather than
     /// skipped: a pass that silently sees nothing is indistinguishable from a
     /// pass that finds nothing, which is the failure this crate exists to end.
     pub unparsed: Vec<(PathBuf, String)>,
-    /// How many files every pass was run over — the non-vacuity reading. A
-    /// clean report over zero files is not a clean repository.
+    /// How many files every pass ran over — the non-vacuity reading. A clean
+    /// report over zero files is not a clean repository.
     pub files: usize,
 }
 

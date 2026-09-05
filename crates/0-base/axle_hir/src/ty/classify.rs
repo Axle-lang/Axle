@@ -1161,8 +1161,8 @@ mod tests {
     /// static `T[N]` (inline), and a boxed non-class `HeapOwned`.
     #[test]
     fn enum_payload_drop_names_the_release_mechanism_for_each_owning_shape() {
-        // The half a bare predicate cannot express, and the half codegen used to
-        // re-derive: *which* teardown each owning payload gets. A wrong shape
+        // The half a bare predicate cannot express, and the half codegen must
+        // not re-derive: *which* teardown each owning payload gets. A wrong shape
         // here is a wrong free — a leak, a double-free, or a dtor that never
         // runs — so each is pinned rather than only "owns something".
         let class = crate::ids::TypeId::new(3);

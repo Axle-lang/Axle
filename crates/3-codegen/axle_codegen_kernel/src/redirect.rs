@@ -239,8 +239,8 @@ mod tests {
     }
 
     /// The point of the whole module: the call site follows the rename without
-    /// being visited. If this ever needs a per-instruction walk to hold, the
-    /// mechanism has been replaced by a weaker one.
+    /// being visited. Needing a per-instruction walk to hold this would mean
+    /// the mechanism is a weaker one.
     #[test]
     fn test_redirect_symbol_moves_the_existing_call_site() {
         let ctx = Context::create();

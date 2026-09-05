@@ -272,8 +272,8 @@ mod tests {
     }
 
     /// The entry is the file the author named, and a post-order walk puts
-    /// it last. Taking the first frame instead names a sibling module —
-    /// which is what the LLVM module was called until this was pinned.
+    /// it last. Taking the first frame instead names a sibling module, and
+    /// the LLVM module carries that name.
     #[test]
     fn test_entry_frame_is_the_last_file_of_the_walk() {
         let files = [

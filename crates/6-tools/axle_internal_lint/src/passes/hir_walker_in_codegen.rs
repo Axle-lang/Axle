@@ -9,23 +9,17 @@
 //! A `Result<_, CodegenError>` return is deliberately not a fact: that is a
 //! lowering, and it emits IR rather than answering a question.
 //!
-//! # What the tree sees that the text did not
+//! # One question of the signature
 //!
-//! This is the rule whose text form needed the most machinery, and it is worth
-//! naming what that machinery was for. rustfmt breaks a signature past the
-//! width, so the gate could not read source lines at all: it grew a helper
-//! that re-joined every signature before matching, because real predicates had
-//! been living in the hole where a parameter list wrapped. The pattern that
-//! then ran over the joined text is four hundred characters, and it has to
-//! spell out — as alternatives — a leading visibility modifier, an optional
-//! lifetime on the reference, and an optional module path in front of the type.
-//! Each of those is a spelling of the same declaration, and each was a hole
-//! until somebody thought of it.
+//! A signature is the shape a text form has the least grip on. A formatter
+//! breaks one past the width, so its parameters and its return type need not
+//! share a line at all; and the same declaration is written with or without a
+//! visibility modifier, with or without a lifetime on the reference, with the
+//! node type bare or behind a module path. Each of those is a separate
+//! alternative to a pattern, and a hole until somebody names it.
 //!
-//! Here it is one question of the parsed signature: does a parameter's type
-//! reference an HIR node, and is the return type one of the fact shapes. The
-//! joining helper, the visibility alternation, the lifetime alternation and the
-//! path alternation all have nothing left to do.
+//! Asked of the parsed signature it is one question: does a parameter's type
+//! reference an HIR node, and is the return type one of the fact shapes.
 
 use super::{item_is_test_gated, line_of, Pass};
 use crate::corpus::Corpus;
@@ -54,7 +48,7 @@ const FACTS: [&str; 6] = ["bool", "Option", "u64", "u32", "usize", "String"];
 /// The ban is on the *signature*, because a signature is what makes
 /// shape-derivation writable. A predicate over stamped scalars is not that,
 /// and naming the fields is what keeps the exemption checkable: a body that
-/// started walking would no longer match its own justification.
+/// starts walking stops matching its own justification.
 const ALLOWLIST: &[(&str, &str)] = &[
     ("should_skip_body_emission", "is_native, is_template_body"),
     ("is_replicated", "inline_hint, c_export, is_program_entry"),

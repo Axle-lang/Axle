@@ -356,8 +356,8 @@ mod tests {
 
     /// An array literal is a constant: it is settled by its writing, each
     /// construction allocates its own buffer, and the struct's synthesised
-    /// destructor releases it. The refusal it used to take was about
-    /// ownership, and ownership now has an answer.
+    /// destructor releases it. The only ground for refusing one is ownership,
+    /// and ownership has an answer.
     #[test]
     fn test_is_constant_array_literal_of_constants_is_accepted() {
         assert!(is_constant(&at(ExpressionKind::ArrayInit(vec![

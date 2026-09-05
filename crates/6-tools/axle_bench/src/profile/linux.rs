@@ -4,11 +4,11 @@
 //! Entry: a [`ProfileSpec`]. Exit: a [`ProfileReport`], and an SVG beside it
 //! when samples were collected.
 //!
-//! # The three things this gets right that the previous one did not
+//! # Three things this has to get right
 //!
-//! **The program is not waited on forever.** `perf record -- prog` was run
-//! through `Command::output()`, which returns when the child does — and a
-//! program with a main loop does not. `axle profile` on a game printed one
+//! **The program is not waited on forever.** `perf record -- prog` through
+//! `Command::output()` returns when the child does — and a
+//! program with a main loop does not. `axle profile` on a game prints one
 //! line and hung. The deadline it was given was read into `let _`.
 //! [`supervise::run_supervised`] ends the run and keeps what was sampled.
 //!

@@ -2,9 +2,9 @@
 //!
 //! Every check here is run against a tree it **must reject** and one it
 //! **must accept**. The pair is the only thing that distinguishes "this check
-//! found nothing" from "this check looks for nothing" — the failure that let
-//! `check_no_burst_builder.sh` report OK over 68 violations for months,
-//! because its pattern assumed a shape rustfmt does not produce.
+//! found nothing" from "this check looks for nothing", and a pattern written
+//! against a shape the formatter does not produce reports the second while
+//! reading as the first.
 //!
 //! The trees are built in a temporary directory rather than committed under
 //! `tests/fixtures/`: a fixture holding `crates/…/code.rs` inside the real

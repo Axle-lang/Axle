@@ -21,16 +21,15 @@
 //! # Production code is a shape here, not a line range
 //!
 //! Every gate has to exclude inline test code, and in a line scanner that is a
-//! guess: find the `#[cfg(test)]` marker and take the lines after it. The
-//! guess has already been wrong in this repository in the expensive direction
-//! — a model that stopped at the *first* test module hid production code that
-//! resumed below it from every gate at once, and the fix was a second guess
-//! about regions.
+//! guess, and it fails in the expensive direction: a model that stops at the
+//! *first* test module hides the production code resuming below it from every
+//! rule at once, and refining it into regions is a second guess over the same
+//! ground.
 //!
-//! A parser has no such problem. `#[cfg(test)]` is an attribute on an item, so
-//! [`SourceFile::items`] simply does not yield what it guards, at any nesting
-//! depth, and a production item after one is yielded because it is a sibling.
-//! There is nothing to get right and nothing to keep in sync.
+//! A parser makes no guess. `#[cfg(test)]` is an attribute on an item, so what
+//! it guards is not visited, at any nesting depth, and a production item beside
+//! it is visited because it is a sibling. There is nothing to get right and
+//! nothing to keep in sync.
 //!
 //! A file that does not parse is reported rather than skipped: a pass that
 //! silently sees nothing is the failure this whole crate exists to remove.

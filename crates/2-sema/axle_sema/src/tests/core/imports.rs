@@ -117,10 +117,10 @@ fn test_import_builtin_without_import() {
 }
 
 /// A `use` naming a module that does not exist is refused where it is
-/// written. It used to be accepted as an opaque import left to link time —
-/// but nothing was left to link: the name bound to nothing, and the call to
-/// it reached codegen as a target with no implementation, reporting an
-/// internal error after `check` had already said the program was fine.
+/// written. Accepting it as an opaque import leaves nothing to link: the name
+/// binds to nothing, the call reaches codegen as a target with no
+/// implementation, and the internal error lands after `check` has already said
+/// the program is fine.
 #[test]
 fn test_import_nonexistent_stdlib_module_is_refused() {
     use crate::error::ErrorCode;

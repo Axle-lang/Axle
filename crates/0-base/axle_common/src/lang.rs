@@ -6,8 +6,7 @@
 //! reach into `axle_ast` to read a `Mutability` flag stamped on a
 //! `HirGlobal`.
 //!
-//! They were moved here from `axle_ast::declaration::variable`;
-//! `axle_ast` re-exports them so existing call sites continue to compile.
+//! `axle_ast` re-exports them, so a call site may name either module.
 
 /// Mutability qualifier on variable / parameter bindings.
 #[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

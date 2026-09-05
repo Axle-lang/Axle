@@ -1,9 +1,9 @@
 //! `axle_internal_lint` — run the `CONVENTIONS.md` passes over this repository.
 //!
-//! Exit 0 when the report is empty and something was actually read; exit 1 on
-//! a finding, on a file the parser refused, or on an empty corpus. The last is
-//! deliberate: a run that scanned nothing must not be reported as a run that
-//! found nothing.
+//! Exit 0 when the report is empty over a corpus that is not; exit 1 on a
+//! finding, on a file the parser refuses, or on an empty corpus. The last is
+//! deliberate: a run that scans nothing must not read as a run that finds
+//! nothing.
 
 use std::process::ExitCode;
 

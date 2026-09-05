@@ -286,8 +286,8 @@ fn one_function(unit: &Unit, log: &[Decision], name: &str, budget: &Budget) -> E
     // names the node it was taken at, and the body's node set is what places
     // it. A whole-function verdict — inlining is the one that matters — has no
     // site at all and names the function instead; matching only on nodes drops
-    // it, which is how "why was this not inlined" came back empty for the very
-    // function it was recorded against.
+    // it, and "why was this not inlined" answers nothing for the very function
+    // the verdict is filed against.
     let nodes = body_nodes(f);
     let fid = f.id;
     let hits: Vec<&Decision> = log

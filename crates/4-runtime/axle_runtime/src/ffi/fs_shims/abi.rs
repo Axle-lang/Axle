@@ -628,8 +628,7 @@ mod tests {
     /// the kernel, and no end-to-end test can observe *that* — it can only
     /// observe the outcome of a race it would have to win. A test that has to
     /// win a sub-microsecond window is a test that passes on broken code most
-    /// of the time, which is worse than none (it was written, it passed
-    /// against the old walk, and it was deleted). What is checkable is the
+    /// of the time, which is worse than none. What is checkable is the
     /// mechanism, and it is checked here.
     /// The refusal codes are an ABI, so they are pinned here rather than left
     /// to whatever the enum's order happens to be.

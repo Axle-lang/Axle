@@ -39,8 +39,8 @@ fn test_trait_keyword() {
 
 #[test]
 fn test_interface_is_not_a_keyword() {
-    // `interface` was removed as a keyword; it now lexes as a plain
-    // identifier (the language has only `trait`).
+    // `interface` is not a keyword: the language has only `trait`, so it
+    // lexes as a plain identifier.
     let tokens = tokenize("interface").unwrap();
     assert_eq!(tokens[0].token, Token::Identifier("interface".to_string()));
 }

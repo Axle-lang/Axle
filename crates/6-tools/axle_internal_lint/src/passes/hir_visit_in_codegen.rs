@@ -4,17 +4,16 @@
 //! Codegen does not walk the HIR for analysis. Every cross-cutting fact it
 //! needs is a field a sema pass stamped, and a `HirVisit` implementation here
 //! is codegen re-deriving what sema already decided — the drift that ends in a
-//! binary no longer honouring the verified semantics, with no diagnostic.
+//! binary which stops honouring the verified semantics, with no diagnostic.
 //!
-//! # What the tree sees that the text did not
+//! # Every spelling of one declaration
 //!
-//! The scanner anchored on `^use …HirVisit` and `^impl HirVisit`. Both anchors
-//! are shapes rustfmt is free not to produce: an import inside a function or a
-//! module body is indented, a `impl<'a> HirVisit<'a> for X` wrapped past the
-//! width starts its line with the generics, and a grouped
-//! `use axle_hir::{visitor::HirVisit, HirType};` begins with neither. Here the
-//! import tree is walked and the impl's trait path is read, so every spelling
-//! of the same declaration is one case.
+//! A visitor arrives under several shapes: an import indented inside a module
+//! or a function body, a grouped `use axle_hir::{visitor::HirVisit, HirType};`,
+//! an `impl<'a> HirVisit<'a> for X` whose generics start the line once it
+//! wraps. Anchoring on a line's first characters admits some and not others.
+//! The import tree is walked instead, and the impl's trait path is read, so all
+//! of them are one case.
 
 use syn::visit::Visit;
 
