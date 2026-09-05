@@ -17,8 +17,8 @@
 //! with a bounded nap in place of the park: correct, because every waiter here
 //! re-checks its own condition in a loop and treats a wake as a hint, but it
 //! trades a syscall-free sleep for periodic polling. That fallback is the only
-//! `cfg` inside this seam, and it sits on the two primitive functions rather
-//! than spreading through the locks built on them.
+//! `cfg` inside this seam, and it is confined to the [`futex`] submodule, so
+//! the three locks below are written once for every unix.
 
 use core::time::Duration;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -317,95 +317,8 @@ impl RawCondvar {
     }
 }
 
-/// Park on a word, and wake what is parked on one.
-mod futex {
-    #[cfg(not(target_os = "linux"))]
-    use super::Ordering;
-    use super::{AtomicU32, Duration};
-
-    /// `FUTEX_WAIT` — park while the word still reads the expected value. A
-    /// `linux/futex.h` opcode, not a tunable.
-    #[cfg(target_os = "linux")]
-    const OP_WAIT: libc::c_int = 0;
-    /// `FUTEX_WAKE` — release up to `count` parked threads.
-    #[cfg(target_os = "linux")]
-    const OP_WAKE: libc::c_int = 1;
-    /// `FUTEX_PRIVATE_FLAG` — the word is never shared between processes, so
-    /// the kernel may key the wait queue on the address alone.
-    #[cfg(target_os = "linux")]
-    const PRIVATE: libc::c_int = 128;
-
-    /// How long a wait naps on a unix without `futex`. Short enough that a
-    /// missed wake costs bounded latency, long enough not to be a spin.
-    #[cfg(not(target_os = "linux"))]
-    const FALLBACK_NAP: Duration = Duration::from_micros(200);
-
-    /// Park until the word stops reading `expected`, someone wakes it, or
-    /// `timeout` elapses. Returns on a spurious wake too — every caller
-    /// re-checks.
-    #[cfg(target_os = "linux")]
-    pub fn wait(word: &AtomicU32, expected: u32, timeout: Option<Duration>) {
-        let spec = timeout.map(|d| libc::timespec {
-            tv_sec: d.as_secs().min(libc::time_t::MAX as u64) as libc::time_t,
-            tv_nsec: libc::c_long::from(d.subsec_nanos() as i32),
-        });
-        let spec_ptr = spec
-            .as_ref()
-            .map_or(std::ptr::null(), |s| s as *const libc::timespec);
-        // SAFETY: `word` is a live `AtomicU32` for the call's duration and
-        // `spec_ptr` is either null or borrowed from `spec`, which outlives
-        // the call. The kernel only reads the word; every refusal (EAGAIN
-        // because the word already moved, EINTR, ETIMEDOUT) is answered by
-        // the caller's own re-check.
-        unsafe {
-            libc::syscall(
-                libc::SYS_futex,
-                std::ptr::from_ref(word),
-                OP_WAIT | PRIVATE,
-                expected,
-                spec_ptr,
-            );
-        }
-    }
-
-    /// Release up to `count` threads parked on `word`.
-    #[cfg(target_os = "linux")]
-    pub fn wake(word: &AtomicU32, count: i32) {
-        // SAFETY: `word` is a live `AtomicU32` for the call's duration; the
-        // kernel only reads its address, and waking nothing is not an error.
-        unsafe {
-            libc::syscall(
-                libc::SYS_futex,
-                std::ptr::from_ref(word),
-                OP_WAKE | PRIVATE,
-                count,
-            );
-        }
-    }
-
-    /// Nap instead of parking. Correct because a waiter re-checks its own
-    /// condition; the cost is that an idle waiter wakes periodically.
-    #[cfg(not(target_os = "linux"))]
-    pub fn wait(word: &AtomicU32, expected: u32, timeout: Option<Duration>) {
-        if word.load(Ordering::Relaxed) != expected {
-            return;
-        }
-        let nap = timeout.map_or(FALLBACK_NAP, |t| t.min(FALLBACK_NAP));
-        let spec = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: libc::c_long::from(nap.subsec_nanos() as i32),
-        };
-        // SAFETY: `spec` is a live, fully initialised `timespec` for the
-        // call's duration, and the remainder pointer is null, which the call
-        // documents as "discard the unslept time".
-        unsafe { libc::nanosleep(&spec, std::ptr::null_mut()) };
-    }
-
-    /// Nothing is parked in the fallback, so there is nothing to release — a
-    /// napping waiter finds the new value on its next look.
-    #[cfg(not(target_os = "linux"))]
-    pub fn wake(_word: &AtomicU32, _count: i32) {}
-}
+#[path = "sys_unix_futex.rs"]
+mod futex;
 
 impl Default for RawMutex {
     fn default() -> Self {
