@@ -21,6 +21,8 @@ use std::path::PathBuf;
 pub enum Rule {
     /// CONV-021 — a `.unwrap()` call in production code.
     NoUnwrap,
+    /// CONV-022 / CONV-023 — a panic-family macro, or a hollow `.expect("")`.
+    NoPanicFamily,
 }
 
 impl Rule {
@@ -28,6 +30,7 @@ impl Rule {
     pub fn key(self) -> &'static str {
         match self {
             Rule::NoUnwrap => "no-unwrap",
+            Rule::NoPanicFamily => "no-panic-family",
         }
     }
 
@@ -36,12 +39,13 @@ impl Rule {
     pub fn conv(self) -> &'static str {
         match self {
             Rule::NoUnwrap => "CONV-021",
+            Rule::NoPanicFamily => "CONV-022 / CONV-023",
         }
     }
 
     /// Every rule, so the CLI enumerates rather than carries a hand-kept copy
     /// that can fall behind the enum.
-    pub const ALL: &'static [Rule] = &[Rule::NoUnwrap];
+    pub const ALL: &'static [Rule] = &[Rule::NoUnwrap, Rule::NoPanicFamily];
 }
 
 /// One violation: where it is, what was found, and what to write instead.

@@ -25,8 +25,8 @@
 
 use syn::visit::Visit;
 
-use super::{is_test_gated, line_of, Pass};
-use crate::corpus::{Corpus, SourceFile};
+use super::{impl_item_is_test_gated, item_is_test_gated, line_of, Pass};
+use crate::corpus::Corpus;
 use crate::report::{Finding, Report, Rule};
 
 pub struct NoUnwrap;
@@ -38,10 +38,7 @@ impl Pass for NoUnwrap {
 
     fn run(&self, corpus: &Corpus, report: &mut Report) {
         for file in corpus.production() {
-            let mut v = Walk {
-                file,
-                out: Vec::new(),
-            };
+            let mut v = Walk { out: Vec::new() };
             v.visit_file(&file.ast);
             for line in v.out {
                 report.push(Finding {
@@ -58,12 +55,11 @@ impl Pass for NoUnwrap {
     }
 }
 
-struct Walk<'a> {
-    file: &'a SourceFile,
+struct Walk {
     out: Vec<usize>,
 }
 
-impl<'ast> Visit<'ast> for Walk<'_> {
+impl<'ast> Visit<'ast> for Walk {
     fn visit_item(&mut self, item: &'ast syn::Item) {
         if item_is_test_gated(item) {
             return;
@@ -85,37 +81,5 @@ impl<'ast> Visit<'ast> for Walk<'_> {
             self.out.push(line_of(call.method.span()));
         }
         syn::visit::visit_expr_method_call(self, call);
-    }
-}
-
-impl Walk<'_> {
-    /// Kept so a future pass can report which crate a finding came from
-    /// without re-deriving it from the path at the call site.
-    #[allow(dead_code)]
-    fn crate_name(&self) -> Option<&str> {
-        self.file.crate_name()
-    }
-}
-
-fn item_is_test_gated(item: &syn::Item) -> bool {
-    match item {
-        syn::Item::Mod(m) => is_test_gated(&m.attrs),
-        syn::Item::Fn(f) => is_test_gated(&f.attrs),
-        syn::Item::Impl(i) => is_test_gated(&i.attrs),
-        syn::Item::Const(c) => is_test_gated(&c.attrs),
-        syn::Item::Static(s) => is_test_gated(&s.attrs),
-        syn::Item::Struct(s) => is_test_gated(&s.attrs),
-        syn::Item::Enum(e) => is_test_gated(&e.attrs),
-        syn::Item::Trait(t) => is_test_gated(&t.attrs),
-        syn::Item::Use(u) => is_test_gated(&u.attrs),
-        _ => false,
-    }
-}
-
-fn impl_item_is_test_gated(item: &syn::ImplItem) -> bool {
-    match item {
-        syn::ImplItem::Fn(f) => is_test_gated(&f.attrs),
-        syn::ImplItem::Const(c) => is_test_gated(&c.attrs),
-        _ => false,
     }
 }

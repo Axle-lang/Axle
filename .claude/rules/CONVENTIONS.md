@@ -383,7 +383,7 @@ message (`"should work"`) is no better than `unwrap`.
 `.expect("a call with a live owned binding must be stamped")` — the message
 names the stamp that makes the `None` unreachable, so a reader can check it.
 **❌**: `.expect("ok")`.
-**Enforcement**: watchdog `tools/watchdogs/check_no_panic_family.sh` (flags an
+**Enforcement**: `axle_lint`, rule `no-panic-family` (flags an
 empty `.expect("")`); message quality is reviewed by `reviewer`.
 
 ### CONV-023 — Zero `panic!` / `unreachable!` / `todo!` / `unimplemented!` in production
@@ -403,7 +403,7 @@ can cross the FFI boundary. Every helper returns `Result` / `Option`.
 `Err(internal_err(msg::HIR_ERROR_REACHED_CODEGEN))` instead of
 `unreachable!`.
 **❌**: `unreachable!("float_bits: …")` in a lowering helper.
-**Enforcement**: watchdog `tools/watchdogs/check_no_panic_family.sh`.
+**Enforcement**: `axle_lint`, rule `no-panic-family`.
 
 ### CONV-024 — Real `Span`, never `Span::dummy()` in production
 **Rule**: every diagnostic carries a real typed `Span` (`Span::Source(…)`
@@ -711,8 +711,8 @@ Mapping:
 | CONV-019 | soft | `reviewer` (+ CONV-017) |
 | CONV-020 | soft | `reviewer` |
 | CONV-021 | hard | `axle_lint` `no-unwrap` |
-| CONV-022 | hard (empty msg) + soft | `check_no_panic_family.sh` + `reviewer` |
-| CONV-023 | hard | `check_no_panic_family.sh` |
+| CONV-022 | hard (empty msg) + soft | `axle_lint` `no-panic-family` + `reviewer` |
+| CONV-023 | hard | `axle_lint` `no-panic-family` |
 | CONV-024 | hard | `check_no_dummy_span.sh` |
 | CONV-025 | hard | `check_no_typeid_zero.sh` |
 | CONV-026 | hard | `check_no_handwritten_hir_function_literal.sh` |

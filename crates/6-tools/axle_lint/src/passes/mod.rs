@@ -10,6 +10,7 @@
 use crate::corpus::Corpus;
 use crate::report::{Report, Rule};
 
+pub mod no_panic_family;
 pub mod no_unwrap;
 
 /// One invariant, checked over the parsed corpus.
@@ -20,7 +21,10 @@ pub trait Pass {
 
 /// Every pass, in report order.
 pub fn all() -> Vec<Box<dyn Pass>> {
-    vec![Box::new(no_unwrap::NoUnwrap)]
+    vec![
+        Box::new(no_unwrap::NoUnwrap),
+        Box::new(no_panic_family::NoPanicFamily),
+    ]
 }
 
 /// `true` when these attributes gate the item out of a non-test build.
@@ -61,4 +65,27 @@ pub fn is_test_gated(attrs: &[syn::Attribute]) -> bool {
 /// but zero; the manifest enables it and says why.
 pub fn line_of(span: proc_macro2::Span) -> usize {
     span.start().line
+}
+
+pub fn item_is_test_gated(item: &syn::Item) -> bool {
+    match item {
+        syn::Item::Mod(m) => is_test_gated(&m.attrs),
+        syn::Item::Fn(f) => is_test_gated(&f.attrs),
+        syn::Item::Impl(i) => is_test_gated(&i.attrs),
+        syn::Item::Const(c) => is_test_gated(&c.attrs),
+        syn::Item::Static(s) => is_test_gated(&s.attrs),
+        syn::Item::Struct(s) => is_test_gated(&s.attrs),
+        syn::Item::Enum(e) => is_test_gated(&e.attrs),
+        syn::Item::Trait(t) => is_test_gated(&t.attrs),
+        syn::Item::Use(u) => is_test_gated(&u.attrs),
+        _ => false,
+    }
+}
+
+pub fn impl_item_is_test_gated(item: &syn::ImplItem) -> bool {
+    match item {
+        syn::ImplItem::Fn(f) => is_test_gated(&f.attrs),
+        syn::ImplItem::Const(c) => is_test_gated(&c.attrs),
+        _ => false,
+    }
 }

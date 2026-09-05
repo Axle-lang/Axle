@@ -223,3 +223,153 @@ pub fn trailing() -> u32 {
     )]);
     assert!(findings(&t, Rule::NoUnwrap).is_empty());
 }
+
+// ── CONV-022 / CONV-023 — the panic family, and the hollow `.expect("")` ───
+
+#[test]
+fn test_no_panic_family_every_macro_is_rejected() {
+    let t = tree(&[(
+        "lib.rs",
+        r#"
+pub fn classify(kind: u32) -> &'static str {
+    match kind {
+        0 => "leaf",
+        1 => panic!("unknown kind"),
+        2 => unreachable!("no caller passes two"),
+        3 => todo!(),
+        _ => unimplemented!(),
+    }
+}
+"#,
+    )]);
+    let f = findings(&t, Rule::NoPanicFamily);
+    assert_eq!(f.len(), 4, "one per macro: {f:?}");
+}
+
+#[test]
+fn test_no_panic_family_hollow_expect_is_rejected() {
+    let t = tree(&[(
+        "lib.rs",
+        r#"
+pub fn read(v: Option<u32>) -> u32 {
+    v.expect("")
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::NoPanicFamily).len(), 1);
+}
+
+/// A panic the compiler evaluates is a build failure, not a crash. The rule's
+/// rationale — a crash with no diagnostic, whose unwind can cross the FFI
+/// boundary — does not reach it, and modelling it as a typed error would move
+/// a build failure to runtime.
+///
+/// The text scanner needed a hand-kept allowlist of blessed lines to say this,
+/// plus a staleness check so an entry that stopped matching failed the run.
+/// Here it is the structure: the walk knows it is inside a `const` because it
+/// entered through one.
+#[test]
+fn test_no_panic_family_const_initialiser_is_accepted() {
+    let t = tree(&[(
+        "lib.rs",
+        r#"
+use std::alloc::Layout;
+
+const CHUNK_SIZE: usize = 64 * 1024;
+const ALIGN: usize = 16;
+
+const CHUNK_LAYOUT: Layout = match Layout::from_size_align(CHUNK_SIZE, ALIGN) {
+    Ok(l) => l,
+    Err(_) => panic!("arena chunk layout is statically invalid"),
+};
+
+static FALLBACK: usize = match CHUNK_SIZE.checked_mul(2) {
+    Some(n) => n,
+    None => panic!("the chunk size doubles within a usize"),
+};
+
+pub fn layout() -> Layout {
+    let _ = FALLBACK;
+    CHUNK_LAYOUT
+}
+"#,
+    )]);
+    assert!(
+        findings(&t, Rule::NoPanicFamily).is_empty(),
+        "a compile-time panic is a build failure, not a crash"
+    );
+}
+
+/// The exemption is a property of the expression, not of the file that holds
+/// it. An allowlist keyed on a path would have granted the whole file the
+/// moment one line in it was justified.
+#[test]
+fn test_no_panic_family_runtime_panic_beside_a_const_is_rejected() {
+    let t = tree(&[(
+        "lib.rs",
+        r#"
+const LIMIT: usize = match 8usize.checked_mul(2) {
+    Some(n) => n,
+    None => panic!("the limit doubles within a usize"),
+};
+
+pub fn at(index: usize) -> usize {
+    if index >= LIMIT {
+        panic!("index out of range");
+    }
+    index
+}
+"#,
+    )]);
+    let f = findings(&t, Rule::NoPanicFamily);
+    assert_eq!(f.len(), 1, "only the runtime one: {f:?}");
+    assert_eq!(f[0].1, 9, "and it is the one inside the function");
+}
+
+#[test]
+fn test_no_panic_family_typed_error_and_named_invariant_are_accepted() {
+    let t = tree(&[(
+        "lib.rs",
+        r#"
+pub fn classify(kind: u32) -> Result<&'static str, String> {
+    match kind {
+        0 => Ok("leaf"),
+        other => Err(format!("unclassified node kind {other}")),
+    }
+}
+
+pub fn asserted(v: Option<u32>) -> u32 {
+    v.expect("the seed is filed before any node reads it")
+}
+
+pub fn checked(lo: u32, hi: u32) -> u32 {
+    debug_assert!(lo <= hi, "an interval is built low-first");
+    assert!(hi >= lo);
+    hi - lo
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::NoPanicFamily).is_empty());
+}
+
+#[test]
+fn test_no_panic_family_inside_a_test_module_is_accepted() {
+    let t = tree(&[(
+        "lib.rs",
+        r#"
+pub fn f() -> u32 {
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    #[should_panic(expected = "not built yet")]
+    fn t() {
+        todo!("not built yet")
+    }
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::NoPanicFamily).is_empty());
+}

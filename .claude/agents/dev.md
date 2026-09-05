@@ -352,7 +352,7 @@ La checklist se passe EN ENTIER. Une case sautée = tâche pas faite.
 □ cargo clippy --workspace --all-targets -- -D warnings   — zéro warning
 □ cargo test --workspace            — vert, samples inclus
 □ cargo run -p axle_lint                      — zéro unwrap prod (no-unwrap)
-□ tools/watchdogs/check_no_panic_family.sh    — zéro panic/unreachable/todo
+□ cargo run -p axle_lint                      — zéro panic/unreachable/todo (no-panic-family)
 □ tools/watchdogs/check_layers.sh             — R-01…R-08 OK
 □ tools/watchdogs/check_file_lengths.sh       — ≤450 lignes/fichier
 □ tools/watchdogs/check_no_inline_abi_symbol.sh / _ll_label / _threshold  — SSOT

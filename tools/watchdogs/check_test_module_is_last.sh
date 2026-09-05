@@ -2,7 +2,7 @@
 # Reject production code that follows an inline test module.
 #
 # This gate exists to keep the OTHER gates honest. Every line-scanning
-# watchdog (`check_no_panic_family`, `check_no_dummy_span`,
+# watchdog (`check_no_dummy_span`,
 # `check_no_temporal_marker`, `check_file_lengths`, …) decides what is
 # production through `lib/test_boundary.sh`. That helper now reports test
 # *regions* rather than one boundary, so a mid-file test module no longer hides

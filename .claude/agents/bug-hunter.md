@@ -181,7 +181,7 @@ le trou dans les garde-fous qui a permis à cette vermine de naître.
 ### Ce que tu traques (PAS la qualité/style — `@reviewer` ; uniquement le fatal)
 
 - **Panics survivants** — `.unwrap()` / `panic!` / `unreachable!` / `todo!` en
-  prod (le périmètre d'`axle_lint` `no-unwrap` / `check_no_panic_family.sh`).
+  prod (le périmètre d'`axle_lint` : `no-unwrap`, `no-panic-family`).
 - **Drift sema/codegen** — codegen qui re-dérive un fait (CONV-001) ou mirror
   un champ HIR (CONV-004) → IR qui diverge des sémantiques vérifiées.
 - **Violations de fenêtre de mutation** — écriture dans une table HIR après
