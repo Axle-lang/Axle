@@ -1,10 +1,20 @@
-//! `std/log` — leveled stderr logger with ISO-8601 timestamps.
+//! `std/log` — leveled stderr logger.
+//!
+//! Entry: a level and a message, from any thread. Exit: at most one line on
+//! stderr per call, written whole in a single `fwrite`.
+//!
+//! The write goes through [`axle_runtime::diag::eprint_bytes`] rather than
+//! `std::io::stderr()`. std's handle is reached through a thread-local with a
+//! destructor, and the linker keeps that destructor as a root into `std`'s
+//! panic hook, backtrace reader and symbol demangler — in every compiled
+//! program, whether or not anything ever logs. Nothing is truncated on the
+//! way: the runtime writer takes the bytes as given.
 
+use axle_runtime::diag::eprint_bytes;
 use axle_runtime::marshal::AxleString;
 use axle_runtime::os_time::wall_clock_millis;
 use axle_stdlib_macros::axle_native;
 use core::sync::atomic::{AtomicI32, Ordering};
-use std::io::Write;
 
 const LEVEL_TRACE: i32 = 0;
 const LEVEL_DEBUG: i32 = 10;
@@ -13,14 +23,6 @@ const LEVEL_WARN: i32 = 30;
 const LEVEL_ERROR: i32 = 40;
 
 static MIN_LEVEL: AtomicI32 = AtomicI32::new(LEVEL_INFO);
-
-fn iso_timestamp_millis() -> String {
-    let now = wall_clock_millis();
-    // Cheap ISO-8601 — date-aware formatting needs `chrono`; we
-    // surface millis-since-epoch instead so log lines remain
-    // sortable lexicographically without a full date parser.
-    format!("{}", now)
-}
 
 fn level_name(level: i32) -> &'static str {
     match level {
@@ -36,11 +38,19 @@ fn emit(level: i32, message: &str) {
     if level < MIN_LEVEL.load(Ordering::Relaxed) {
         return;
     }
-    let ts = iso_timestamp_millis();
-    let name = level_name(level);
-    // Single write so concurrent loggers don't interleave within
-    // a line. stderr is line-buffered on most platforms anyway.
-    let _ = writeln!(std::io::stderr(), "[{}] [{}] {}", ts, name, message);
+    // Milliseconds since the epoch rather than a calendar rendering: a
+    // date-aware format needs a full civil-time conversion, and the raw figure
+    // still sorts lexicographically, which is what a log reader wants of it.
+    //
+    // Composed first and written once, terminator included, so two threads
+    // logging at the same moment cannot interleave inside a line.
+    let line = format!(
+        "[{}] [{}] {}\n",
+        wall_clock_millis(),
+        level_name(level),
+        message
+    );
+    eprint_bytes(line.as_bytes());
 }
 
 #[axle_native]

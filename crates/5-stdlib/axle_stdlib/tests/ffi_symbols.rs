@@ -188,6 +188,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         "axle_rt_mkdirs",
         "axle_rt_remove_recursive",
         "axle_rt_getcwd",
+        "axle_rt_chdir",
         "axle_rt_exe_path",
         // Tier-dispatching array-buffer free. A dynamic `T[]` field/local may
         // hold either a libc or an mmap'd huge buffer, so the array-field
@@ -235,6 +236,31 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
     // is semantics-preserving. `malloc`/`free` already resolve against
     // libc at link time, so no new library dependency is introduced.
     const LIBC_EXTERNS: &[&str] = &["realloc", "memcpy", "memmove", "strlen", "calloc"];
+    // The process primitives `std/sys/process` binds rather than shims:
+    // `abort` has one spelling everywhere, and the id query is the one whose
+    // *name* diverges, so `getpid` and `_getpid` are two `@target`-selected
+    // declarations of which exactly one survives into a given build. Both
+    // names are listed because the surviving one depends on the target this
+    // stdlib was compiled for.
+    const LIBC_PROCESS_EXTERNS: &[&str] = &["abort", "getpid", "_getpid", "getppid"];
+    // The runtime seams `std/sys` binds directly rather than shimming through a
+    // native. Each answers one question the platform spells two ways, and the
+    // runtime is where that split lives — the Axle side names one symbol.
+    // `GetActiveProcessorCount` sits beside them because it is the Windows arm
+    // of a `@target` pair whose unix arm is `sysconf`: exactly one survives into
+    // a given build, and which one depends on the target this stdlib was
+    // compiled for, so both spellings are listed.
+    const RUNTIME_SYS_EXTERNS: &[&str] = &[
+        "axle_rt_env_get",
+        "axle_rt_env_is_set",
+        "axle_rt_env_set",
+        "axle_rt_env_unset",
+        "axle_rt_arg_count",
+        "axle_rt_arg_at",
+        "GetActiveProcessorCount",
+        "sysconf",
+        "gethostname",
+    ];
     // ISO C `<stdio.h>` symbols introduced by the pure-Axle `std/io`
     // classes (`axle/io/io.axle`): universal file I/O over `fopen` &
     // friends (binary mode → byte-exact, libc maps the mode string to
@@ -254,6 +280,8 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
                 && !RUNTIME_EXTERNS.contains(&n.as_str())
                 && !LIBM_EXTERNS.contains(&n.as_str())
                 && !LIBC_EXTERNS.contains(&n.as_str())
+                && !LIBC_PROCESS_EXTERNS.contains(&n.as_str())
+                && !RUNTIME_SYS_EXTERNS.contains(&n.as_str())
                 && !LIBC_STDIO_EXTERNS.contains(&n.as_str())
                 // The other half of a `spawn` in a stdlib body, and the
                 // only entry here that is *defined* rather than declared:

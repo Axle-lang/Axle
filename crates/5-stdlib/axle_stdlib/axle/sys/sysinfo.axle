@@ -1,30 +1,182 @@
 /**
- * std/sysinfo — read-only host introspection.
+ * std/sysinfo — read-only host introspection, in pure Axle.
  *
  * Every fn is best-effort: if the host can't answer (e.g. no
  * hostname configured), the result is a sensible default
  * (`""` / `0`) rather than an exception. Code that needs a
  * strict guarantee should validate the value at the call site.
+ *
+ * The two queries whose OS API diverges — how many processors are
+ * online, and what the machine calls itself — are `@target`-selected
+ * declarations rather than one body branching at run time: the Windows
+ * arm calls an entry point no unix has and vice versa, so neither could
+ * typecheck against the other's world. Each binds the symbol it needs
+ * beside the one function that calls it, because a `@target`-gated
+ * declaration cannot be re-exported through a target-agnostic `use`.
+ *
+ * Cost: nothing here is cached, so every call is the syscall behind it.
+ * That is deliberate for `hostname` — a machine can be renamed under a
+ * long-lived program — and cheap enough for the rest, which a program
+ * reads at startup. Code that polls one of these in a loop should hold
+ * the answer itself.
  */
 
 use std::sys::process::getEnv;
+use std::io::path::Path;
+use std::text::{bytesToString, bufferAddr, addrAsPtr};
+
+// ─── Bounds ────────────────────────────────────────────────────
+
+/**
+ * Longest host name this module reads, in bytes.
+ *
+ * A scratch-buffer capacity, not a platform limit: POSIX caps a host
+ * name at 255 and a Windows one well below that, so this holds either.
+ * A name that outruns it reads back as `""` rather than as a prefix.
+ */
+const HOSTNAME_CAP : i64 = 256;
 
 // ─── Host introspection (best-effort) ──────────────────────────
 
-/** Number of hardware threads available; `0` if undeterminable. */
-extern "C" fn cpuCount() : i32;
+/**
+ * `GetActiveProcessorCount` — the count across **every** processor
+ * group. Asking for the caller's own group instead would, on a machine
+ * with more than 64 logical processors, report one slice of it as the
+ * whole.
+ */
+@target(os=windows)
+@link_name("GetActiveProcessorCount")
+extern "C" fn __activeProcessorCount(group : i32) : i32;
 
-/** OS memory page size in bytes; `0` if undeterminable. */
-extern "C" fn pageSize() : i64;
+/** Number of hardware threads available; never below `1`. */
+@target(os=windows)
+fn cpuCount() : i32 {
+    /** `ALL_PROCESSOR_GROUPS`. */
+    const EVERY_GROUP : i32 = 65535;
+    let count : i32 = __activeProcessorCount(EVERY_GROUP);
+    if (count < 1) { return 1; }
+    return count;
+}
 
-/** Host name; `""` if unknown. */
-extern "C" fn hostname() : string;
+/**
+ * `sysconf` — the one spelling every unix agrees on for a system limit.
+ * A negative or zero answer means the limit is indeterminate, which is
+ * the platform declining rather than a machine with no processors.
+ */
+@target(os=[linux, macos])
+@link_name("sysconf")
+extern "C" fn __sysconf(name : i32) : i64;
+
+/**
+ * `_SC_NPROCESSORS_ONLN`. The name is POSIX, the number is not: each
+ * kernel assigns its own, so it is a per-target value rather than a
+ * shared constant.
+ */
+@target(os=linux)
+fn __scProcessorsOnline() : i32 {
+    return 84;
+}
+
+/** `_SC_NPROCESSORS_ONLN`, as Darwin numbers it. */
+@target(os=macos)
+fn __scProcessorsOnline() : i32 {
+    return 58;
+}
+
+/**
+ * Number of hardware threads available; never below `1`.
+ *
+ * The processors the OS reports **online**, deliberately not narrowed by
+ * the process's affinity mask or its cgroup quota. The direction that
+ * runs is over-reporting inside a container or under `taskset`, so a
+ * pool sized from it holds more workers than there are cores — a
+ * scheduling cost, never a correctness one. Under-reporting would leave
+ * hardware idle with nothing to say so.
+ */
+@target(os=[linux, macos])
+fn cpuCount() : i32 {
+    let online : i64 = __sysconf(__scProcessorsOnline());
+    if (online < 1) { return 1; }
+    return online as i32;
+}
+
+/**
+ * OS memory page size in bytes.
+ *
+ * The conventional 4 KiB, and a constant rather than a query. `sysconf` is
+ * bound above and would answer on unix, but its `_SC_PAGESIZE` number is
+ * assigned per kernel the way `_SC_NPROCESSORS_ONLN` is — so wiring it means
+ * one verified constant per target, and a wrong one does not fail: it reads
+ * some other limit and returns a plausible number. Windows needs
+ * `GetSystemInfo`, whose answer arrives in a C-layout struct this language
+ * cannot describe.
+ *
+ * A program aligning an mmap on this must query the platform itself; 4 KiB is
+ * the right answer on every target this compiler emits for, and the wrong one
+ * on a kernel configured for large pages.
+ */
+fn pageSize() : i64 {
+    return 4096;
+}
+
+/**
+ * `gethostname` — the host's own name, as the kernel holds it.
+ *
+ * POSIX leaves it unspecified whether a truncated name is
+ * NUL-terminated, so the call is given one byte less than the buffer
+ * holds and the scan below stops inside it either way.
+ */
+@target(os=[linux, macos])
+@link_name("gethostname")
+extern "C" fn __gethostname(buf : ptr, cap : i64) : i32;
+
+/**
+ * Host name; `""` if unknown.
+ *
+ * Asked of the kernel rather than read from `$HOSTNAME`, which most
+ * shells never export — an environment lookup answered `""` on the
+ * majority of unix hosts and agreed with the kernel only by accident.
+ */
+@target(os=[linux, macos])
+fn hostname() : string {
+    let cap : i64 = HOSTNAME_CAP - 1;
+    let buf : i8[] = malloc<i8>(HOSTNAME_CAP);
+    if (__gethostname(addrAsPtr(bufferAddr(buf)), cap) != 0) {
+        return "";
+    }
+    let i : i64 = 0;
+    while (i < cap) {
+        if (buf[i] == 0) { return bytesToString(buf, i); }
+        i = i + 1;
+    }
+    // No terminator inside the buffer: the name is longer than this
+    // module reads, and a prefix of a host name is a different host.
+    return "";
+}
+
+/**
+ * Host name; `""` if unknown.
+ *
+ * `%COMPUTERNAME%` rather than a `GetComputerNameEx` call: the narrow
+ * form of that entry point renders the name through the process ANSI
+ * code page, and the wide form returns UTF-16, which Axle cannot
+ * marshal. The environment block is the same name, already UTF-8 by the
+ * time the runtime's env shim hands it over.
+ */
+@target(os=windows)
+fn hostname() : string {
+    return getEnv("COMPUTERNAME");
+}
 
 /**
  * Absolute path to the running executable; `""` on failure.
- * Non-throwing — use `std/env::currentExe` for the throwing form.
+ * Non-throwing — use `std/env::currentExe` for the throwing form, which
+ * is the surface that keeps the refusals apart. Here they all collapse:
+ * this one returns a path and has no error to carry a reason in.
  */
-extern "C" fn exePath() : string;
+fn exePath() : string {
+    return Path::exe().toString();
+}
 
 /**
  * Best-effort current user name. Reads the conventional login
@@ -45,14 +197,23 @@ fn username() : string {
 // ─── Memory (unwired) ──────────────────────────────────────────
 
 /**
- * Total physical RAM in bytes. Not wired — there is no platform-agnostic
- * syscall path without adding a sysinfo crate dependency — so it raises
- * `UnsupportedOperationException` rather than silently returning `0`.
+ * Total physical RAM in bytes. Not wired — there is no one syscall the
+ * three targets share — so it raises `UnsupportedOperationException`
+ * rather than silently returning `0`, which a caller would divide by.
  */
-extern "C" fn totalMemory() : i64 ! UnsupportedOperationException;
+fn totalMemory() : i64 ! UnsupportedOperationException {
+    throw UnsupportedOperationException(
+        "sysinfo::totalMemory(): not implemented — needs a platform-specific syscall binding."
+    );
+}
+
 /**
  * Free (currently available) physical RAM in bytes. Not wired, for the
  * same reason as `totalMemory`: raises `UnsupportedOperationException`
  * rather than returning `0`.
  */
-extern "C" fn availableMemory() : i64 ! UnsupportedOperationException;
+fn availableMemory() : i64 ! UnsupportedOperationException {
+    throw UnsupportedOperationException(
+        "sysinfo::availableMemory(): not implemented — needs a platform-specific syscall binding."
+    );
+}

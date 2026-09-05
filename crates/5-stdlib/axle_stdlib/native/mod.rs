@@ -13,7 +13,8 @@
 //! - `text`        — `text`, `encoding`, `escape`, `csv`, `json`,
 //!   `url`, `uuid`, `hashing`, `version`, `checksum`
 //! - `net`         — `net`, `dns`, async HTTP
-//! - `sys`         — `sys`, `process`, `env`, `cli`, `sysinfo`
+//! - `sys`         — `sys`, `process`; `env` / `cli` / `sysinfo` are pure
+//!   Axle over the runtime's `axle_rt_*` shims and have no Rust half
 //! - `system`      — `log`
 //! - `time`        — `time`, `datetime`
 //! - `numeric`     — `math`, `random`

@@ -175,6 +175,31 @@ under **Breaking**.
 
 ### Changed
 
+- **Most of `std/sys`, `std/env`, `std/cli` and `std/sysinfo` are now written
+  in Axle.** What used to be an `extern "C"` declaration into a Rust shim is a
+  body you can read in `.axle` — argv parsing, the standard directory
+  lookups, the platform constants, the IP-literal classifier. Behaviour is the
+  same except where this entry says otherwise; what changes is that the answers
+  are now checkable in the language, and that four Rust files stopped existing.
+
+  Two consequences a user can see. `osVersion()` falls back to `osName()` when
+  the platform declines to answer, so it always returns something printable
+  instead of an empty string. And `pageSize()` is the conventional 4 KiB as a
+  constant rather than a query — right on every target this compiler emits for,
+  and wrong on a kernel configured for large pages, where a program that needs
+  the real figure must ask the platform itself.
+
+- **`cpuCount()` never answers `0`.** It reported `0` when the host would not
+  say, and callers divided by it. The floor is `1`.
+
+- **Three system queries answer differently, and more truthfully.**
+  `tempDir()` no longer ends in a separator on Windows. `hostname()` asks the
+  operating system instead of reading `$HOSTNAME`, which most shells do not
+  export — so where it used to return an empty string on unix it now returns
+  the host's name. And `cpuCount()` reports the machine's processors rather
+  than the ones this process is allowed to use, so inside a container with a
+  CPU quota it over-reports; that costs scheduling, never correctness.
+
 - **Windows no longer needs `lld-link.exe` on your `PATH`.** The linker is
   now part of the compiler rather than a program it looks for and runs: LLD is
   a library as well as an executable, and the command line the compiler was
@@ -257,6 +282,12 @@ under **Breaking**.
   `--alloc-stats` is unchanged and still reports the same tally.
 
 ### Fixed
+
+- **A network program on Windows no longer depends on something else
+  starting Winsock.** Nothing in the compiler's own libraries ever called
+  `WSAStartup` — the sockets worked because Rust's standard library happened
+  to do it first. `std::net` is no longer on that path, so the network layer
+  now primes Winsock itself, once.
 
 - **`axle fmt` no longer deletes a method's annotations, or a loop's**
   **`@vectorize` / `@unroll`.** Both are directives the compiler acts on, and
@@ -504,6 +535,37 @@ under **Breaking**.
   time. `axle run` still always builds fresh.
 
 ### Breaking
+
+- **`setEnv` / `unsetEnv` are refused once your program has created a
+  thread**, and the refusal raises `IllegalStateException` rather than
+  passing silently. `getenv` hands back a pointer *into* the environment
+  table and a write frees the string it replaces, with no lock either side
+  could join — so a read racing a write is a use-after-free, and a silent
+  one, because the bytes are usually still there. Refusing the write closes
+  that window by construction instead of guarding it. Set what a program
+  needs before it spawns; a value decided later belongs in the program's own
+  state, not in the environment.
+
+- **`std/log` stamps milliseconds since the epoch, not an ISO-8601 time.**
+  A line now reads `[1757030400123] [INFO] message`. The raw figure still
+  sorts lexicographically, which is what a log reader wants of it, and this
+  logger does not carry a civil-time conversion. A tool that parsed the old
+  stamp needs updating. The whole line, terminator included, still reaches
+  stderr in one write, so two threads logging at the same moment cannot
+  interleave inside a line.
+
+- **`parentPid()` answers `0` on Windows.** The id of the creating process
+  lives in a structure only the snapshot API walks, and that walk names a
+  *reused* id as readily as a live one — a parent that has exited leaves its
+  number to somebody else. `0` is the honest answer rather than a number that
+  may belong to an unrelated process. Unix is unchanged.
+
+- **An environment value longer than 32 KiB reads as unset, and a
+  command-line argument longer than 4 KiB reads as `""`.** Both are refused
+  rather than cut: a truncated path names a different directory and a
+  truncated argument is a different argument, and either would be acted on.
+  `hasEnv` still reports such a variable as present, which is what tells this
+  case from a genuinely absent one.
 
 - **`std::net`'s HTTP surface is the client, and the verb is the method.**
   `HttpRequest` and `client.send(request)` are gone. The verb is no longer a

@@ -1,0 +1,56 @@
+// EXPECTED_EXIT: 0
+// The environment and argv refusals answer what the contract says they answer,
+// under repetition.
+//
+// `getEnv` takes a scratch buffer before it knows the variable is unset, and
+// `argAt` refuses an index before it takes one at all. Both are walked a
+// thousand times so an answer that drifted — a buffer reused after release, a
+// refusal that stopped refusing — shows up rather than passing on the first
+// round.
+//
+// No allocation-balance marker on this one. Both paths hand back a `string`,
+// and a string-heavy sample reports **more releases than allocations**: a
+// pooled string is allocated through a path the counter does not cover and
+// released through one it does. The excess means nothing, and marking it
+// would pin a reading rather than a fact — the allocator claim about a
+// buffer-taking refusal is made by
+// `ip_classifier_refusals_release_their_buffer.axle`, whose predicates return
+// a `bool` and never touch the pool.
+//
+// exit codes:
+//    1..9  — a refusal did not answer what the contract says it answers
+
+use std::sys::process::{argAt, argc, getEnv, hasEnv, unsetEnv};
+
+/** How many times each refusal is walked. */
+const ROUNDS : i64 = 1000;
+
+fn main() : i32 {
+    // ── The unset lookup: a buffer taken, nothing to put in it ───────
+    unsetEnv("AXLE_E2E_NEVER_SET");
+    let i : i64 = 0;
+    while (i < ROUNDS) {
+        if (getEnv("AXLE_E2E_NEVER_SET").length != 0) { return 1; }
+        if (hasEnv("AXLE_E2E_NEVER_SET")) { return 2; }
+        i = i + 1;
+    }
+
+    // ── The index past the end ───────────────────────────────────────
+    //
+    // `argAt` refuses before it takes a buffer; the sample corpus runs a
+    // program with no arguments, so `argc()` is the first index there is no
+    // argument at.
+    let past : i32 = argc();
+    i = 0;
+    while (i < ROUNDS) {
+        try {
+            let unreachable : string = argAt(past);
+            if (unreachable.length >= 0) { return 3; }
+        } catch e : IndexOutOfBoundsException {
+            // The refusal is the expected path.
+        }
+        i = i + 1;
+    }
+
+    return 0;
+}

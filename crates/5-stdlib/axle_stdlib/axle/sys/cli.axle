@@ -1,15 +1,66 @@
 /**
- * std/cli — small argv-parsing helpers.
+ * std/cli — small argv-parsing helpers, in pure Axle.
  *
- * Layered on top of `std/process::argc` / `argAt`. Covers the
- * "does the user pass --flag?" / "what value follows --opt?"
- * cases without pulling clap-equivalent machinery into the
+ * Layered over the command line the runtime captures once from the
+ * platform — the same vector `std/process::argc` / `argAt` report.
+ * Covers the "does the user pass --flag?" / "what value follows
+ * --opt?" cases without pulling clap-equivalent machinery into the
  * binary.
+ *
+ * Only the *split* of a command line into arguments diverges per OS
+ * (Windows hands a process one UTF-16 string rather than a vector), and
+ * that is resolved once behind `std/ffi/runtime`'s two shims. Everything
+ * here — the two spellings of a flag, the two spellings of an option,
+ * the first-positional walk — is portable text logic and stays Axle.
  *
  * Lookup is O(argc) — fine for the dozen-arg case typical of
  * CLI tools. Call `argParseFlag` / `argParseOption` once per
  * flag at startup.
  */
+
+use std::ffi::runtime::argCount;
+use std::sys::process::__argAt;
+use std::text::__txtSubstr;
+
+// ─── Reading one argument ──────────────────────────────────────
+//
+// `__argAt` is `std/sys/process`'s: it owns the argument vector, and a
+// second reader here would be a second scratch capacity free to disagree
+// with it about how long an argument may be.
+
+/**
+ * True when `arg` is exactly `--name` or `-name`.
+ *
+ * Both spellings, and no prefix match: `--name=value` is an *option* and
+ * is `argParseOption`'s question, not this one.
+ * @param arg   argv token under test
+ * @param name  flag name, written without the leading dashes
+ */
+fn __isFlagToken(arg : string, name : string) : bool {
+    return arg.equals("--" + name) || arg.equals("-" + name);
+}
+
+/**
+ * The byte length of the `--name=` / `-name=` prefix `arg` opens with,
+ * or `0` when it opens with neither.
+ *
+ * One answer for two questions: whether the joined form matched, and
+ * where its value starts. Splitting them would walk `arg` twice and let
+ * the two disagree.
+ * @param arg   argv token under test
+ * @param name  option name, written without the leading dashes
+ */
+fn __joinedPrefixBytes(arg : string, name : string) : i64 {
+    let long : string = "--" + name + "=";
+    if (arg.startsWith(long)) {
+        return long.byteLength;
+    }
+    let short : string = "-" + name + "=";
+    if (arg.startsWith(short)) {
+        return short.byteLength;
+    }
+    return 0;
+}
 
 // ─── Flags ─────────────────────────────────────────────────────
 
@@ -19,7 +70,17 @@
  * use `argParseOption`).
  * @param name   flag name, written without the leading dashes
  */
-extern "C" fn argParseFlag(name : string) : bool;
+fn argParseFlag(name : string) : bool {
+    let total : i32 = argCount();
+    let i : i32 = 0;
+    while (i < total) {
+        if (__isFlagToken(__argAt(i), name)) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
 
 // ─── Options (value-bearing) ───────────────────────────────────
 
@@ -29,7 +90,26 @@ extern "C" fn argParseFlag(name : string) : bool;
  * "set to empty" via `argHasOption`.
  * @param name   option name, written without the leading dashes
  */
-extern "C" fn argParseOption(name : string) : string;
+fn argParseOption(name : string) : string {
+    let total : i32 = argCount();
+    let i : i32 = 0;
+    while (i < total) {
+        let arg : string = __argAt(i);
+        let joined : i64 = __joinedPrefixBytes(arg, name);
+        if (joined > 0) {
+            return __txtSubstr(arg, joined, arg.byteLength);
+        }
+        if (__isFlagToken(arg, name)) {
+            // The separated form: the value is whatever token follows.
+            // A trailing `--name` with nothing after it is an option with
+            // no value, which reads back as absent.
+            if (i + 1 < total) { return __argAt(i + 1); }
+            return "";
+        }
+        i = i + 1;
+    }
+    return "";
+}
 
 /**
  * True iff the option `--name` is present (in either the
@@ -37,7 +117,23 @@ extern "C" fn argParseOption(name : string) : string;
  * of `""` from an absent option.
  * @param name   option name, written without the leading dashes
  */
-extern "C" fn argHasOption(name : string) : bool;
+fn argHasOption(name : string) : bool {
+    let total : i32 = argCount();
+    let i : i32 = 0;
+    while (i < total) {
+        let arg : string = __argAt(i);
+        if (__joinedPrefixBytes(arg, name) > 0) {
+            return true;
+        }
+        if (__isFlagToken(arg, name)) {
+            // The separated form counts as an option only when a value
+            // follows it; a trailing `--name` is a flag.
+            return i + 1 < total;
+        }
+        i = i + 1;
+    }
+    return false;
+}
 
 // ─── Positionals ───────────────────────────────────────────────
 
@@ -47,4 +143,12 @@ extern "C" fn argHasOption(name : string) : bool;
  * dispatch (`axle build foo.axle` → first positional = "build").
  * Returns -1 if none.
  */
-extern "C" fn argFirstPositional() : i32;
+fn argFirstPositional() : i32 {
+    let total : i32 = argCount();
+    let i : i32 = 1;
+    while (i < total) {
+        if (!__argAt(i).startsWith("-")) { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
