@@ -256,23 +256,6 @@ expect_gate pass check_no_format_in_diag.sh \
     "${FIXTURES}/no_format_in_diag/good" \
     "the msg factory module, and a value-building format!, are accepted"
 
-# check_no_inline_ll_label — two independent holes. The pattern knew only
-# `format!`-minted labels, so a label spelled as a bare literal at the builder
-# call passed; and the scan root stopped at `axle_codegen/src`, so every label
-# the kernel mints sat outside the scan entirely. The good fixture pins both
-# legitimate vocabularies: `labels::LL_*` / `ll_*(…)` on the codegen side, and
-# a file-local `const` in the kernel, which cannot reach `axle_codegen::labels`
-# under R-09.
-expect_gate fail check_no_inline_ll_label.sh \
-    "${FIXTURES}/no_inline_ll_label/bad_bare_literal" \
-    "a bare string-literal label at the builder call is rejected"
-expect_gate fail check_no_inline_ll_label.sh \
-    "${FIXTURES}/no_inline_ll_label/bad_kernel_dir" \
-    "an inline label minted in the kernel is rejected (the dir hole)"
-expect_gate pass check_no_inline_ll_label.sh \
-    "${FIXTURES}/no_inline_ll_label/good" \
-    "the labels table, and the kernel's file-local label consts, are accepted"
-
 # check_no_hir_stmt_walk_wildcard — the wildcard is one spelling of a
 # non-exhaustive walk, not the thing itself. Rewriting a flagged `match` as a
 # run of `if let HirStmtKind::…` arms removes the wildcard and keeps the hole:
@@ -290,22 +273,6 @@ expect_gate fail check_no_hir_stmt_walk_wildcard.sh \
 expect_gate pass check_no_hir_stmt_walk_wildcard.sh \
     "${FIXTURES}/no_hir_stmt_walk_wildcard/good" \
     "a targeted router, and a visitor riding walk_hir_stmt, are accepted"
-
-# check_no_inline_abi_symbol — `__axle_*` was the only convention the pattern
-# knew, so the `llvm.*` intrinsic surface sat outside it: the same kind of
-# name under the same kind of contract, and LLVM does rename them across
-# releases. The `format!`-built bad fixture is the one that matters — the
-# suffix is the overload, so a spelling minted at the emit site can pick the
-# wrong one for its operand type, which links and then miscompiles.
-expect_gate fail check_no_inline_abi_symbol.sh \
-    "${FIXTURES}/no_inline_abi_symbol/bad_runtime_symbol" \
-    "an inline __axle_* runtime symbol is rejected"
-expect_gate fail check_no_inline_abi_symbol.sh \
-    "${FIXTURES}/no_inline_abi_symbol/bad_llvm_intrinsic" \
-    "an llvm.* intrinsic minted at the emit site is rejected, fixed or format!-built"
-expect_gate pass check_no_inline_abi_symbol.sh \
-    "${FIXTURES}/no_inline_abi_symbol/good" \
-    "the labels table, and call sites naming both tables, are accepted"
 
 # check_no_temporal_marker — the gate had no fixture at all, and its audit-ID
 # shape `[A-Z]-[0-9][0-9]` cannot tell an audit tag from `R-01`…`R-09`, the
@@ -431,8 +398,6 @@ expect_gate pass check_every_subject_has_a_producer.sh     "${FIXTURES}/every_su
 # --- The three CONV rules cited most often, and the layering rule the kernel
 # --- split rests on. Each was enforced for the life of the repository without
 # --- ever having been shown to reject anything.
-expect_gate fail check_no_dummy_span.sh                    "${FIXTURES}/no_dummy_span/bad"                    "a production Span::dummy() is rejected"
-expect_gate pass check_no_dummy_span.sh                    "${FIXTURES}/no_dummy_span/good"                   "Span::RuntimeSynth in production and Span::dummy() in tests are accepted"
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_type"                   "a kernel source naming HirProgram is rejected (R-09)"
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_dep"                    "a kernel Cargo.toml depending on axle_hir is rejected (R-09)"
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_kind"                   "a kernel source naming HirExprKind is rejected — a word-anchored HirExpr missed it"

@@ -23,7 +23,7 @@ pub struct Universe {
     pub error_codes: BTreeSet<String>,
     /// `CONV-001` … from the conventions file.
     pub conv_ids: BTreeSet<String>,
-    /// `check_no_dummy_span.sh` … from `tools/watchdogs/`.
+    /// `check_file_lengths.sh` … from `tools/watchdogs/`.
     pub watchdogs: BTreeSet<String>,
     /// `axle_sema`, `axle_codegen`, … from every crate manifest.
     pub crates: BTreeSet<String>,

@@ -36,7 +36,7 @@
 //! # Conventions
 //!
 //! - LLVM SSA labels go through [`crate::labels::LL_VEC_*`] — never
-//!   hand-typed strings, mirroring the `check_no_inline_ll_label.sh`
+//!   hand-typed strings, mirroring the `inline-symbol-literal`
 //!   watchdog.
 //! - Intrinsic names go through `ll_*_intrinsic` factories at
 //!   [`crate::labels`].

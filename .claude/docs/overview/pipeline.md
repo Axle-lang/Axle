@@ -98,13 +98,12 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 |---|---|
 | `check_layers.sh` | Cross-crate dependency layering (R-01 … R-09) |
 | `axle_internal_lint` `hir-visit-in-codegen` | Codegen never imports / impls `HirVisit` or `HirVisitMut` |
-| `check_no_inline_ll_label.sh` | LLVM labels come from `axle_codegen::labels::*` |
-| `check_no_inline_abi_symbol.sh` | FFI symbol literals (`"__axle_*"`) come from `axle_common::abi` |
+| `axle_internal_lint` `inline-symbol-literal` | LLVM labels come from `axle_codegen::labels::*` (or a file-local `const` in the kernel); FFI symbol literals (`"__axle_*"`) come from `axle_common::abi` |
 | `check_no_debug_format_in_diag.sh` | No `format!("{:?}", ty)` at diagnostic sites |
 | `check_no_format_in_diag.sh` | No multi-line `format!()` at diagnostic sites |
-| `check_no_dummy_span.sh` | No `Span::dummy()` in production code |
+| `axle_internal_lint` `no-dummy-span` | No `Span::dummy()` in production code |
 | `check_unsupported_in_codegen.sh` | `CodegenError::Unsupported` count stays at baseline |
-| `check_no_typeid_zero.sh` | No `TypeId::new(0)` / `TypeId(0)` literals — the sentinel-id slot is reserved for `axle_hir`'s pre-seeded types |
+| `axle_internal_lint` `no-typeid-zero` | No `TypeId::new(0)` / `TypeId::default()` — the sentinel-id slot is reserved for `axle_hir`'s pre-seeded types |
 | `check_file_lengths.sh` | Every production file ≤ 450 non-test lines |
 | `axle_internal_lint` `hir-walker-in-codegen` | Codegen has no `fn(&HirExpr/Block/Stmt) -> bool/Option/u64/u32/usize/String` — fact extraction belongs in sema |
 | `check_hir_read_is_confined.sh` | Every read of `cg.hir` in `axle_codegen` sits inside `hir_codegen/read/`, the reading surface carrying one function per stamped fact — a lowerer that cannot reach the HIR cannot re-derive a fact from it. Gates the *access*, not a helper signature, so the three shapes rustfmt gives `cg.hir` are all matched. Exempt: `hir_codegen/ctx/resolve.rs`, the addressing layer `read/` is built on |
@@ -118,7 +117,7 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 | `check_no_temporal_marker.sh` | No temporal / process markers in sema / codegen comments (audit IDs, `in this commit`, `TODO`/`FIXME`/`XXX`/`WIP`, `for now`) |
 | `check_no_raw_ptr_outside_unsafe.sh` | Every `… as ptr` cast in the stdlib `.axle` surface is confined to an `unsafe { … }` block (early-warning mirror of the sema E0707 gate) |
 | `check_no_handwritten_hir_function_literal.sh` | Test fixtures use `HirFunction::default()` + targeted overrides ; full struct literals would drift as fields are stamped by new analyses |
-| `check_static_fn_dispatch.sh` | `static fn` dispatch goes through the documented resolution path, no dummy `self` |
+| `axle_internal_lint` `static-fn-self-arg` | `static fn` dispatch goes through the documented resolution path, no dummy `self` |
 | `check_facade_delegates.sh` | A stateless static façade class never re-declares a `extern "C" fn` its module already exposes as a free fn — it delegates |
 | `check_single_libc_binding.sh` | Every libc/libm symbol has exactly one `@link_name` binding, under `ffi/`; consumers go through `use std::ffi::…` |
 | `check_no_vestigial_handle.sh` | A `handle : i64` field only lives on a real handle class (one with a constructor or methods that populate it) |

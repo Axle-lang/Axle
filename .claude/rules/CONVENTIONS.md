@@ -137,7 +137,7 @@ wrong symbol.
 `AbiResolver` backed by `axle_common::abi`.
 **❌**: `module.add_function("__axle_arena_allocate", …)` instead of
 importing the `const`.
-**Enforcement**: watchdog `tools/watchdogs/check_no_inline_abi_symbol.sh`.
+**Enforcement**: `axle_internal_lint`, rule `inline-symbol-literal`.
 
 ### CONV-006 — LLVM labels → `axle_codegen::labels`
 **Rule**: every label / global / intrinsic name handed to inkwell goes
@@ -149,7 +149,9 @@ consistent and dedup-able.
 **✅**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs`
 `labels::LL_HEAP_PTR_LOAD`.
 **❌**: `builder.build_load(ty, p, &format!("field.gep.{}", idx))`.
-**Enforcement**: watchdog `tools/watchdogs/check_no_inline_ll_label.sh`.
+**Enforcement**: `axle_internal_lint`, rule `inline-symbol-literal` — asked of
+a literal in **argument position**, because naming a label locally is the fix
+the kernel is given, not the fault.
 
 ### CONV-007 — Shared numeric thresholds → `axle_common::limits`
 **Rule**: every routing threshold sema and codegen must share
@@ -262,7 +264,7 @@ than the LLVM signature expects → assertion or ABI mismatch.
 **✅**: `hir_builder/expr/dispatch/calls/method.rs` dispatches a static
 call via `HirCallTarget::Function(fid)` with exactly the user arguments.
 **❌**: `if is_static { args.insert(0, ctx.make_expr(…, HirExprKind::SelfExpr)); }`.
-**Enforcement**: watchdog `tools/watchdogs/check_static_fn_dispatch.sh`.
+**Enforcement**: `axle_internal_lint`, rule `static-fn-self-arg`.
 
 ---
 
@@ -417,7 +419,7 @@ node); `Span::dummy()` is reserved for tests.
 the source.
 **✅**: synthesised codegen nodes → `Span::RuntimeSynth { … }`.
 **❌**: `SemanticError::… { span: Span::dummy(), … }` in production.
-**Enforcement**: watchdog `tools/watchdogs/check_no_dummy_span.sh`.
+**Enforcement**: `axle_internal_lint`, rule `no-dummy-span`.
 
 ---
 
@@ -435,7 +437,7 @@ feeding it to codegen silently corrupts GEP / vtable / alignment.
 **✅**: sema resolves the type via the naming table / stdlib metadata
 before constructing the `TypeId`.
 **❌**: `let placeholder = TypeId::new(0);` in a sema lowering.
-**Enforcement**: watchdog `tools/watchdogs/check_no_typeid_zero.sh`.
+**Enforcement**: `axle_internal_lint`, rule `no-typeid-zero`.
 
 ### CONV-026 — `HirFunction` via `..Default::default()` for analysis-phase fields
 **Rule**: a `HirFunction { … }` literal never explicitly sets the fields
@@ -698,14 +700,14 @@ Mapping:
 | CONV-002 | hard | `axle_internal_lint` `kind-match-outside-dispatcher` |
 | CONV-003 | hard (compile) | Rust exhaustiveness + `reviewer` |
 | CONV-004 | hard | `check_no_state_mirror_in_emit_state.sh` |
-| CONV-005 | hard | `check_no_inline_abi_symbol.sh` |
-| CONV-006 | hard | `check_no_inline_ll_label.sh` |
+| CONV-005 | hard | `axle_internal_lint` `inline-symbol-literal` |
+| CONV-006 | hard | `axle_internal_lint` `inline-symbol-literal` |
 | CONV-007 | hard | `check_no_inline_threshold.sh` |
 | CONV-008 | hard | `check_no_format_in_diag.sh`, `check_no_debug_format_in_diag.sh` |
 | CONV-009 | hard | `check_no_debug_format_in_diag.sh` |
 | CONV-010 | soft | `reviewer` |
 | CONV-011 | soft | `reviewer` |
-| CONV-012 | hard | `check_static_fn_dispatch.sh` |
+| CONV-012 | hard | `axle_internal_lint` `static-fn-self-arg` |
 | CONV-013 | soft | `reviewer` |
 | CONV-014 | soft | `reviewer` |
 | CONV-015 | soft | `reviewer` |
@@ -717,8 +719,8 @@ Mapping:
 | CONV-021 | hard | `axle_internal_lint` `no-unwrap` |
 | CONV-022 | hard (empty msg) + soft | `axle_internal_lint` `no-panic-family` + `reviewer` |
 | CONV-023 | hard | `axle_internal_lint` `no-panic-family` |
-| CONV-024 | hard | `check_no_dummy_span.sh` |
-| CONV-025 | hard | `check_no_typeid_zero.sh` |
+| CONV-024 | hard | `axle_internal_lint` `no-dummy-span` |
+| CONV-025 | hard | `axle_internal_lint` `no-typeid-zero` |
 | CONV-026 | hard | `check_no_handwritten_hir_function_literal.sh` |
 | CONV-027 | hard (assert) + soft | runtime `assert!` + `reviewer` |
 | CONV-028 | hard | `axle_internal_lint` `hir-visit-in-codegen` + exhaustiveness |

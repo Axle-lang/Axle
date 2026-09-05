@@ -13,9 +13,14 @@ use crate::report::{Report, Rule};
 pub mod hir_fact_call_in_codegen;
 pub mod hir_visit_in_codegen;
 pub mod hir_walker_in_codegen;
+pub mod inline_symbol_literal;
 pub mod kind_match_outside_dispatcher;
+pub mod no_dummy_span;
 pub mod no_panic_family;
+pub mod no_typeid_zero;
 pub mod no_unwrap;
+pub mod scope;
+pub mod static_fn_self_arg;
 
 /// One invariant, checked over the parsed corpus.
 pub trait Pass {
@@ -32,6 +37,10 @@ pub fn all() -> Vec<Box<dyn Pass>> {
         Box::new(hir_visit_in_codegen::HirVisitInCodegen),
         Box::new(hir_walker_in_codegen::HirWalkerInCodegen),
         Box::new(hir_fact_call_in_codegen::HirFactCallInCodegen),
+        Box::new(inline_symbol_literal::InlineSymbolLiteral),
+        Box::new(no_dummy_span::NoDummySpan),
+        Box::new(no_typeid_zero::NoTypeIdZero),
+        Box::new(static_fn_self_arg::StaticFnSelfArg),
     ]
 }
 
@@ -95,5 +104,86 @@ pub fn impl_item_is_test_gated(item: &syn::ImplItem) -> bool {
         syn::ImplItem::Fn(f) => is_test_gated(&f.attrs),
         syn::ImplItem::Const(c) => is_test_gated(&c.attrs),
         _ => false,
+    }
+}
+
+/// `true` when a call's callee path ends in the given segments.
+///
+/// `Span::dummy()`, `axle_diagnostics::Span::dummy()` and a `use`-shortened
+/// `dummy()` off an imported `Span` are the same construction; matching the
+/// tail is what makes the qualification a spelling rather than a hole.
+pub fn call_path_ends_with(call: &syn::ExprCall, tail: &[&str]) -> bool {
+    let syn::Expr::Path(p) = &*call.func else {
+        return false;
+    };
+    let segs = &p.path.segments;
+    if segs.len() < tail.len() {
+        return false;
+    }
+    segs.iter()
+        .skip(segs.len() - tail.len())
+        .zip(tail)
+        .all(|(s, want)| s.ident == *want)
+}
+
+/// `true` when an expression is exactly the given integer literal.
+pub fn is_int_literal(expr: &syn::Expr, want: u64) -> bool {
+    let syn::Expr::Lit(l) = expr else {
+        return false;
+    };
+    let syn::Lit::Int(i) = &l.lit else {
+        return false;
+    };
+    i.base10_parse::<u64>().is_ok_and(|v| v == want)
+}
+
+/// A walk that reports every free call a predicate accepts, skipping test items.
+///
+/// Several rules are "this construction does not belong here" and differ only
+/// in which construction. Sharing the traversal keeps the test-gating decision
+/// in one place rather than re-derived per rule.
+pub struct CallWalk<F> {
+    accept: F,
+    pub out: Vec<(usize, String)>,
+}
+
+impl<F: FnMut(&syn::ExprCall) -> Option<String>> CallWalk<F> {
+    pub fn new(accept: F) -> Self {
+        Self {
+            accept,
+            out: Vec::new(),
+        }
+    }
+}
+
+impl<'ast, F: FnMut(&syn::ExprCall) -> Option<String>> syn::visit::Visit<'ast> for CallWalk<F> {
+    fn visit_item(&mut self, item: &'ast syn::Item) {
+        if item_is_test_gated(item) {
+            return;
+        }
+        syn::visit::visit_item(self, item);
+    }
+
+    fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
+        if impl_item_is_test_gated(item) {
+            return;
+        }
+        syn::visit::visit_impl_item(self, item);
+    }
+
+    fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
+        if let Some(found) = (self.accept)(call) {
+            let line = match &*call.func {
+                syn::Expr::Path(p) => p
+                    .path
+                    .segments
+                    .last()
+                    .map(|s| line_of(s.ident.span()))
+                    .unwrap_or(0),
+                _ => 0,
+            };
+            self.out.push((line, found));
+        }
+        syn::visit::visit_expr_call(self, call);
     }
 }

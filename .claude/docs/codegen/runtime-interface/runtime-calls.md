@@ -130,7 +130,7 @@ size test out of the loop it guards; see
 
 No site calls `cg.mcg.module.add_function("axle_…", …)` directly.
 Every runtime declaration funnels through `RuntimeCall::new(...)` (or
-the two sibling helpers above). `tools/watchdogs/check_no_inline_abi_symbol.sh`
+the two sibling helpers above). `axle_internal_lint`'s `inline-symbol-literal`
 rejects any `"axle_*"` / `"__axle_*"` string literal outside
 `axle_common::abi::symbol`, which forces every site to import the
 typed constant.

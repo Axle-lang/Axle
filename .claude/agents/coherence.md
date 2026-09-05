@@ -262,7 +262,7 @@ crate/un module/une PR, tu t'y tiens — sinon tu prends tout et tu avances.
 ```bash
 tools/watchdogs/check_layers.sh            # R-01…R-08 — le verdict mécanique AVANT ton grep
 tools/watchdogs/check_file_lengths.sh      # ≤450 lignes (CONV-017)
-tools/watchdogs/check_no_inline_abi_symbol.sh   # SSOT symboles
+cargo run -p axle_internal_lint                 # SSOT symboles + labels
 cargo check --workspace && cargo clippy --workspace --all-targets -- -D warnings
 ```
 

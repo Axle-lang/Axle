@@ -104,9 +104,9 @@ is rejected. The gate carries fixtures proving it catches both forms
   raw `cg.mcg.builder`, inline **or** split across lines by rustfmt.
 - `tools/watchdogs/check_no_into_value_panic.sh` — no panicking inkwell
   `into_*_value()`; use the kernel's fallible `expect_*` family.
-- `tools/watchdogs/check_no_inline_abi_symbol.sh` — every runtime symbol name comes from
+- `axle_internal_lint` `inline-symbol-literal` — every runtime symbol name comes from
   `axle_common::abi::*`; no string literal at the call site.
-- `tools/watchdogs/check_no_inline_ll_label.sh` — every LLVM label is produced by
+- the same rule — every LLVM label is produced by
   `labels::*`, never inline `format!("then{}", i)`.
 - `tools/watchdogs/check_no_debug_format_in_diag.sh` — no `{:?}` in user-facing
   diagnostic strings.

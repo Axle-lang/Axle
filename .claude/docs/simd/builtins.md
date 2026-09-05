@@ -128,12 +128,12 @@ and fail-loud during testing.
 ## Conventions enforced by CI watchdogs
 
 - LLVM SSA labels (`"vec.fma"`, `"vec.load"`, …) live in
-  `axle_codegen::labels::LL_VEC_*`. `check_no_inline_ll_label.sh`
+  `axle_codegen::labels::LL_VEC_*`. `axle_internal_lint`'s `inline-symbol-literal`
   rejects any hand-typed `"vec.…"` string.
 - LLVM intrinsic names go through `labels::ll_*_intrinsic` factories.
 - Runtime trampoline symbol names go through
   `axle_common::abi::symbol::{SIMD_INIT, simd_fma_symbol, simd_reduce_symbol}`.
-  `check_no_inline_abi_symbol.sh` rejects any hand-typed
+  the same rule rejects any hand-typed
   `"__axle_simd_*"` string in compiler crates.
 - Lane scalar name (`"f32"`, `"i64"`, …) is always read from
   `VectorElem::name()` — never re-derived locally in either sema or

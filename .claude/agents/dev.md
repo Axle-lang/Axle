@@ -356,7 +356,8 @@ La checklist se passe EN ENTIER. Une case sautée = tâche pas faite.
 □ cargo run -p axle_internal_lint                      — zéro panic/unreachable/todo (no-panic-family)
 □ tools/watchdogs/check_layers.sh             — R-01…R-08 OK
 □ tools/watchdogs/check_file_lengths.sh       — ≤450 lignes/fichier
-□ tools/watchdogs/check_no_inline_abi_symbol.sh / _ll_label / _threshold  — SSOT
+□ cargo run -p axle_internal_lint             — SSOT symboles/labels (inline-symbol-literal)
+□ tools/watchdogs/check_no_inline_threshold.sh — SSOT seuils
 □ Dispatcher exhaustif (pas de _ prématuré)
 □ Discipline de mutation : & par défaut, &mut dans sa fenêtre, clone justifié,
   zéro écriture post-freeze, un écrivain par champ

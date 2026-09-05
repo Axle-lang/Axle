@@ -1,0 +1,37 @@
+//! Which crates a rule applies to, and the one place that is written down.
+//!
+//! Most conventions are not workspace-wide. Sema *must* match on
+//! `HirExprKind`; codegen must not. A diagnostic factory is a sema and codegen
+//! duty and says nothing about the runtime. Each rule therefore carries the
+//! crates it is about, and carries them as a named scope rather than as a
+//! literal list repeated in the pass — a repeated list is what drifted in the
+//! shell suite, where two sibling gates audited eleven crates of twenty-five
+//! and reported OK for the rest.
+
+use crate::corpus::SourceFile;
+
+/// The crates a rule reads.
+pub struct Scope(pub &'static [&'static str]);
+
+impl Scope {
+    pub fn covers(&self, file: &SourceFile) -> bool {
+        file.crate_name().is_some_and(|c| self.0.contains(&c))
+    }
+}
+
+/// Codegen alone — the side that transcribes.
+pub const CODEGEN: Scope = Scope(&["axle_codegen"]);
+
+/// Codegen and its L0 kernel: the emission surface, wherever it is written.
+pub const CODEGEN_AND_KERNEL: Scope = Scope(&["axle_codegen", "axle_codegen_kernel"]);
+
+/// The two phases that produce user-facing diagnostics and HIR.
+pub const SEMA_AND_CODEGEN: Scope = Scope(&["axle_sema", "axle_codegen"]);
+
+/// Everywhere an FFI symbol name could be written by hand.
+pub const ABI_WRITERS: Scope = Scope(&[
+    "axle_codegen",
+    "axle_codegen_kernel",
+    "axle_sema",
+    "axle_hir",
+]);

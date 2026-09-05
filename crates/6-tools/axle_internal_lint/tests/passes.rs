@@ -714,3 +714,189 @@ pub fn keeps_null_guard(stamped: bool) -> Result<bool, String> {
     ]);
     assert!(findings(&t, Rule::HirFactCallInCodegen).is_empty());
 }
+
+// ── CONV-024 / CONV-025 / CONV-012 / CONV-005 / CONV-006 — the SSOT lot ────
+
+#[test]
+fn test_dummy_span_in_production_is_rejected() {
+    let t = tree(&[(
+        "err.rs",
+        r#"
+use axle_diagnostics::Span;
+
+pub fn report() -> Span {
+    Span::dummy()
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::NoDummySpan).len(), 1);
+}
+
+/// The name in prose is not a construction. The text scanner subtracted lines
+/// that *begin* with `//`, so the rule's own explanation, written beside the
+/// code it governs, was a finding.
+#[test]
+fn test_dummy_span_named_in_prose_is_accepted() {
+    let t = tree(&[(
+        "err.rs",
+        r#"
+use axle_diagnostics::Span;
+
+/// Never `Span::dummy()` here — a synthesised node carries `RuntimeSynth`.
+pub fn report(function: String) -> Span {
+    let _ = "Span::dummy() is the tests' spelling";
+    Span::RuntimeSynth { function }
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::NoDummySpan).is_empty());
+}
+
+#[test]
+fn test_typeid_zero_in_both_spellings_is_rejected() {
+    let t = tree(&[(
+        "lower.rs",
+        r#"
+use axle_hir::TypeId;
+
+pub fn a() -> TypeId {
+    TypeId::new(0)
+}
+
+pub fn b() -> TypeId {
+    TypeId::default()
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::NoTypeIdZero).len(), 2);
+}
+
+#[test]
+fn test_typeid_of_a_resolved_index_is_accepted() {
+    let t = tree(&[(
+        "lower.rs",
+        r#"
+use axle_hir::TypeId;
+
+pub fn resolved(index: u32) -> TypeId {
+    TypeId::new(index)
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::NoTypeIdZero).is_empty());
+}
+
+#[test]
+fn test_static_call_with_a_prepended_self_is_rejected() {
+    let t = tree(&[(
+        "hir_builder/expr/calls.rs",
+        r#"
+pub fn dispatch(ctx: &mut Ctx, args: &mut Vec<Expr>, is_static: bool) {
+    if is_static {
+        args.insert(0, ctx.make_expr(ExprKind::SelfExpr));
+    }
+}
+
+pub struct Ctx;
+pub struct Expr;
+pub enum ExprKind {
+    SelfExpr,
+}
+
+impl Ctx {
+    fn make_expr(&mut self, _k: ExprKind) -> Expr {
+        Expr
+    }
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::StaticFnSelfArg).len(), 1);
+}
+
+#[test]
+fn test_an_ordinary_insert_at_zero_is_accepted() {
+    let t = tree(&[(
+        "hir_builder/expr/calls.rs",
+        r#"
+pub fn prepend(args: &mut Vec<u32>, first: u32) {
+    args.insert(0, first);
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::StaticFnSelfArg).is_empty());
+}
+
+/// An ABI symbol has one home, so a second copy is a violation wherever it is
+/// written — a private `const` included, because a rename does not reach it.
+#[test]
+fn test_abi_symbol_literal_is_rejected_even_in_a_const() {
+    let t = tree_at(&[(
+        &cg("alloc/arena.rs"),
+        r#"
+const ARENA: &str = "__axle_arena_allocate";
+
+pub fn name() -> &'static str {
+    ARENA
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::InlineSymbolLiteral).len(), 1);
+}
+
+/// A label spelled straight into a builder call has no author.
+#[test]
+fn test_label_literal_in_argument_position_is_rejected() {
+    let t = tree_at(&[(
+        &cg("mem/index.rs"),
+        r#"
+pub fn emit(b: &mut Vec<String>) {
+    b.push(load("arena.fast.ptr"));
+}
+
+fn load(name: &str) -> String {
+    name.to_string()
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::InlineSymbolLiteral).len(), 1);
+}
+
+/// A label bound to a name is the prescribed fix, not the fault: the kernel is
+/// language-agnostic and cannot reach `labels.rs`, so a file-local `const` is
+/// exactly what its own gate's message asks for.
+#[test]
+fn test_label_named_by_a_const_is_accepted() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen_kernel/src/builder/arith.rs",
+        r#"
+const MULHI_LO: &str = "mulhi.l128";
+
+pub fn emit(b: &mut Vec<String>) {
+    b.push(load(MULHI_LO));
+}
+
+fn load(name: &str) -> String {
+    name.to_string()
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::InlineSymbolLiteral).is_empty());
+}
+
+/// A diagnostic *about* an intrinsic is not a label. Matching a leading
+/// `llvm.` rather than the whole string reported three of these.
+#[test]
+fn test_a_message_about_an_intrinsic_is_accepted() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen_kernel/src/builder/prefetch.rs",
+        r#"
+pub fn check(rw: u32) -> Result<(), String> {
+    if rw > 1 {
+        return Err("llvm.prefetch rw operand is 0 (read) or 1 (write)".to_string());
+    }
+    Ok(())
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::InlineSymbolLiteral).is_empty());
+}

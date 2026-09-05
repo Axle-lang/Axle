@@ -31,6 +31,14 @@ pub enum Rule {
     HirWalkerInCodegen,
     /// CONV-001 - a codegen call to an `axle_hir` fact-from-`&HirExpr` helper.
     HirFactCallInCodegen,
+    /// CONV-005 / CONV-006 - an ABI symbol or an LLVM label spelled inline.
+    InlineSymbolLiteral,
+    /// CONV-024 - a `Span::dummy()` in production.
+    NoDummySpan,
+    /// CONV-025 - a fabricated `TypeId(0)`.
+    NoTypeIdZero,
+    /// CONV-012 - a synthetic `self` prepended to a static call.
+    StaticFnSelfArg,
 }
 
 impl Rule {
@@ -43,6 +51,10 @@ impl Rule {
             Rule::HirVisitInCodegen => "hir-visit-in-codegen",
             Rule::HirWalkerInCodegen => "hir-walker-in-codegen",
             Rule::HirFactCallInCodegen => "hir-fact-call-in-codegen",
+            Rule::InlineSymbolLiteral => "inline-symbol-literal",
+            Rule::NoDummySpan => "no-dummy-span",
+            Rule::NoTypeIdZero => "no-typeid-zero",
+            Rule::StaticFnSelfArg => "static-fn-self-arg",
         }
     }
 
@@ -56,6 +68,10 @@ impl Rule {
             Rule::HirVisitInCodegen => "CONV-001 / CONV-028",
             Rule::HirWalkerInCodegen => "CONV-001",
             Rule::HirFactCallInCodegen => "CONV-001",
+            Rule::InlineSymbolLiteral => "CONV-005 / CONV-006",
+            Rule::NoDummySpan => "CONV-024",
+            Rule::NoTypeIdZero => "CONV-025",
+            Rule::StaticFnSelfArg => "CONV-012",
         }
     }
 
@@ -68,6 +84,10 @@ impl Rule {
         Rule::HirVisitInCodegen,
         Rule::HirWalkerInCodegen,
         Rule::HirFactCallInCodegen,
+        Rule::InlineSymbolLiteral,
+        Rule::NoDummySpan,
+        Rule::NoTypeIdZero,
+        Rule::StaticFnSelfArg,
     ];
 }
 
