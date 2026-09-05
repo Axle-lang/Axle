@@ -35,12 +35,80 @@ pub(super) fn wide(text: &str) -> Option<Vec<u16>> {
 pub(super) fn command_line(command: &str, args: &[String]) -> Option<Vec<u16>> {
     let mut out: Vec<u16> = Vec::new();
     append_argument(&mut out, command, Quoting::Always)?;
+    // Which parser reads these back decides how they must be written — see
+    // `routes_through_cmd`. The program name itself is quoted the ordinary way
+    // either way: it is a path the OS resolves, not text the interpreter acts
+    // on.
+    let batch = routes_through_cmd(command);
     for arg in args {
         out.push(u16::from(b' '));
-        append_argument(&mut out, arg, Quoting::WhenNeeded)?;
+        if batch {
+            append_cmd_argument(&mut out, arg)?;
+        } else {
+            append_argument(&mut out, arg, Quoting::WhenNeeded)?;
+        }
     }
     out.push(0);
     Some(out)
+}
+/// Whether `CreateProcessW` will route this target through `cmd.exe`.
+///
+/// A `.bat` / `.cmd` is not an image the loader can start: the OS hands it to
+/// the command interpreter, whose parser runs **before** the C runtime's and
+/// obeys none of its rules. Everything [`append_argument`] does is undone
+/// there, so the target decides which encoder an argument gets.
+fn routes_through_cmd(command: &str) -> bool {
+    let lower = command.to_ascii_lowercase();
+    lower.ends_with(".bat") || lower.ends_with(".cmd")
+}
+
+/// Append one argument for a target the command interpreter will re-parse.
+///
+/// `cmd.exe` acts on `&`, `|`, `<`, `>`, `(`, `)`, `^` and `%` before any
+/// argument splitting happens, and backslash escaping means nothing to it. An
+/// argument carrying one of them is therefore not an argument: `addArg("x&
+/// calc")` against `build.bat` runs `calc`. That is CVE-2024-24576's shape.
+///
+/// Two answers, and the split is what can be undone reliably:
+///
+/// * A metacharacter is escaped with `^`, which the interpreter strips before
+///   acting, and the argument arrives whole.
+/// * `%` is **refused**, along with `\r` and `\n`. `%VAR%` expands inside
+///   quotes and outside them alike and `^%` does not stop it, so there is no
+///   spelling that carries a literal percent through; a newline ends the
+///   command line rather than sitting in it. Refusing gives the caller an
+///   error it can act on, where guessing gives it a different command than
+///   the one it wrote — the failure this whole module exists to prevent.
+fn append_cmd_argument(out: &mut Vec<u16>, arg: &str) -> Option<()> {
+    if arg.contains(['\u{0}', '\r', '\n', '%']) {
+        return None;
+    }
+    const QUOTE: u16 = b'"' as u16;
+    const CARET: u16 = b'^' as u16;
+
+    // Quoted whatever it holds: the interpreter splits on unquoted whitespace
+    // too, and a quoted empty argument is the only way to pass one at all.
+    out.push(CARET);
+    out.push(QUOTE);
+    for unit in arg.encode_utf16() {
+        let ch = char::from_u32(u32::from(unit));
+        let meta = matches!(
+            ch,
+            Some('&') | Some('|') | Some('<') | Some('>') | Some('(') | Some(')') | Some('^')
+        );
+        if meta {
+            out.push(CARET);
+        }
+        if unit == QUOTE {
+            // A quote would end the run the interpreter is reading; `^"`
+            // carries it and keeps the rest of the argument inside.
+            out.push(CARET);
+        }
+        out.push(unit);
+    }
+    out.push(CARET);
+    out.push(QUOTE);
+    Some(())
 }
 
 /// Whether an argument is wrapped in quotes even when nothing forces it.
@@ -161,6 +229,68 @@ fn upper_name(entry: &[u16]) -> Vec<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn line(command: &str, args: &[&str]) -> Option<String> {
+        let owned: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
+        command_line(command, &owned).map(|w| String::from_utf16_lossy(&w[..w.len() - 1]))
+    }
+
+    #[test]
+    fn test_a_batch_target_escapes_the_interpreter_metacharacters() {
+        // `CreateProcessW` hands a `.bat` to `cmd.exe`, whose parser runs
+        // before any argument splitting and obeys no backslash rule. An
+        // unescaped `&` here is a second command, not text — CVE-2024-24576.
+        let got = line("build.bat", &["x&calc"]).expect("a batch argument encodes");
+        assert!(
+            got.contains("^&"),
+            "the interpreter's `&` must be escaped, got: {got}"
+        );
+        assert!(
+            !got.contains("x&calc"),
+            "the raw metacharacter must not survive, got: {got}"
+        );
+    }
+
+    #[test]
+    fn test_the_same_argument_to_an_exe_keeps_the_c_runtime_rule() {
+        // The target decides the encoder: an `.exe` is read back by the C
+        // runtime, which does not act on `&`, so escaping it there would
+        // change the argument the program receives.
+        let got = line("build.exe", &["x&calc"]).expect("an exe argument encodes");
+        assert!(got.contains("x&calc"), "got: {got}");
+        assert!(
+            !got.contains("^&"),
+            "an exe argument must not be caret-escaped, got: {got}"
+        );
+    }
+
+    #[test]
+    fn test_a_batch_argument_carrying_a_percent_is_refused() {
+        // `%VAR%` expands inside quotes and outside them alike, and `^%` does
+        // not stop it — there is no spelling that carries a literal percent
+        // through the interpreter. A refusal the caller can act on beats a
+        // command other than the one it wrote.
+        assert!(line("build.bat", &["%PATH%"]).is_none());
+        assert!(line("build.cmd", &["a%b"]).is_none());
+        // The same text is ordinary for an image the loader starts.
+        assert!(line("build.exe", &["%PATH%"]).is_some());
+    }
+
+    #[test]
+    fn test_a_batch_argument_carrying_a_newline_is_refused() {
+        // A newline ends the command line rather than sitting in it.
+        assert!(line("run.CMD", &["a\nb"]).is_none());
+        assert!(line("run.bat", &["a\rb"]).is_none());
+    }
+
+    #[test]
+    fn test_the_batch_extension_is_matched_without_regard_to_case() {
+        // The loader does not care, so neither may this.
+        assert!(routes_through_cmd("Build.BAT"));
+        assert!(routes_through_cmd(r"C:\tools\Deploy.Cmd"));
+        assert!(!routes_through_cmd("build.exe"));
+        assert!(!routes_through_cmd("bat"));
+    }
 
     fn rendered(command: &str, args: &[&str]) -> String {
         let owned: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();

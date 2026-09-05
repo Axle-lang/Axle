@@ -25,6 +25,7 @@ mod handles;
 
 use std::os::raw::c_void;
 use std::ptr;
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use super::{Captured, SpawnPlan, SpawnRefusal, Stdio, NO_STATUS, READ_CHUNK_BYTES};
 use ffi::{
@@ -82,6 +83,37 @@ pub(super) struct Child {
     status: Option<i32>,
 }
 
+/// Serialises the window in which a pipe end is inheritable.
+///
+/// Inheritance is a property of the **handle**, not of the call: an
+/// inheritable handle reaches the child of *any* `CreateProcessW` made with
+/// `bInheritHandles`, whichever thread makes it. So while thread A holds its
+/// child's stdout write end open — it must, until `CreateProcessW` has
+/// duplicated it — a spawn on thread B inherits it too.
+///
+/// What that costs is not a leak but a hang, and one nothing reports. Child B
+/// holds A's write end, so when A exits the pipe still has a writer:
+/// `PeekNamedPipe` never reports end of file, the drain spins, and
+/// `waitFor()` on A never returns — while holding A's own lock, so
+/// `isAlive()` and `destroy()` on it block behind the same wall. A never
+/// finishes until B does.
+///
+/// The window runs from the first `pipe()` to the parent dropping its copies
+/// of the child's ends, which is the whole of `spawn`. Serialising it is the
+/// cheap answer; the precise one is `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`,
+/// which names the handles to inherit instead of taking every marked one, and
+/// wants `STARTUPINFOEX` and an attribute list this seam does not otherwise
+/// need. Spawning a process is already the expensive thing a program does, so
+/// the lock is not on any path that would notice it.
+fn spawn_gate() -> MutexGuard<'static, ()> {
+    static GATE: OnceLock<Mutex<()>> = OnceLock::new();
+    let lock = GATE.get_or_init(|| Mutex::new(()));
+    // A spawn that panicked between the two would otherwise refuse every
+    // later one; the handles it held are closed by their own `Owned` drops
+    // regardless, so there is nothing poisoned to protect.
+    lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 pub(super) fn spawn(plan: &SpawnPlan<'_>) -> Result<Child, SpawnRefusal> {
     let mut command_line = encode::command_line(plan.command, plan.args)
         .ok_or(SpawnRefusal::Unrepresentable("the command line"))?;
@@ -103,6 +135,9 @@ pub(super) fn spawn(plan: &SpawnPlan<'_>) -> Result<Child, SpawnRefusal> {
     // Held until after the spawn: the child's ends must still be open when
     // `CreateProcessW` duplicates them into it.
     let mut null_stdin = None;
+    // From here to the parent dropping the child's ends below, no other
+    // thread may be inside `CreateProcessW` — see `spawn_gate`.
+    let _gate = spawn_gate();
     if plan.stdio == Stdio::Capture {
         let (out_read, out_write) = pipe()?;
         let (err_read, err_write) = pipe()?;

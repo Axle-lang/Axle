@@ -289,6 +289,69 @@ mod tests {
         );
     }
 
+    /// Two spawns from two threads, each waited on to completion.
+    ///
+    /// Inheritance is a property of the handle, not of the call: while one
+    /// thread holds its child's stdout write end open — it must, until
+    /// `CreateProcessW` has duplicated it — a spawn on another thread inherits
+    /// it too. The pipe then has a writer after the first child exits, so its
+    /// drain never reaches end of file and `waitFor` never returns, while
+    /// holding that child's own lock so `isAlive` and `destroy` block behind
+    /// it.
+    ///
+    /// A hang is what this catches, so the assertion is that both threads
+    /// finish at all. `join` on a thread that never returns is a test that
+    /// never returns — the bounded wait below turns that into a failure with a
+    /// message instead of a run that has to be killed.
+    #[test]
+    fn test_two_concurrent_spawns_do_not_inherit_each_other_pipes() {
+        use std::sync::mpsc;
+        use std::time::{Duration, Instant};
+
+        let (tx, rx) = mpsc::channel();
+        let mut threads = Vec::new();
+        for i in 0..2 {
+            let tx = tx.clone();
+            threads.push(std::thread::spawn(move || {
+                let builder = builder_for("exit 0");
+                let child = __axle_stdlib_process_ProcessBuilder_start(builder, ptr::null_mut());
+                let status = if child == 0 {
+                    -1
+                } else {
+                    let s = __axle_stdlib_process_Process_waitFor(child);
+                    handles::release::<Mutex<ProcessState>>(child);
+                    s
+                };
+                handles::release::<Mutex<ProcessBuilderState>>(builder);
+                let _ = tx.send((i, status));
+            }));
+        }
+        drop(tx);
+
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut done = 0;
+        while done < 2 {
+            let left = deadline.saturating_duration_since(Instant::now());
+            assert!(
+                !left.is_zero(),
+                "a concurrent spawn did not finish: one child is holding the other's pipe open"
+            );
+            match rx.recv_timeout(left) {
+                Ok((_, status)) => {
+                    assert_eq!(status, 0, "the host shell must exit 0");
+                    done += 1;
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    panic!("a concurrent spawn did not finish within the deadline")
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        assert_eq!(done, 2, "both spawns must complete");
+        for t in threads {
+            let _ = t.join();
+        }
+    }
     #[test]
     fn test_wait_for_reports_the_child_exit_status() {
         let builder = builder_for("exit 3");
