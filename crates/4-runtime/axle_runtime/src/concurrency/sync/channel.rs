@@ -29,8 +29,10 @@
 use alloc::collections::VecDeque;
 use alloc::sync::Arc;
 use core::fmt;
+use core::time::Duration;
 
 use super::{Condvar, Mutex};
+use crate::os_time::Monotonic;
 
 /// A send that found no receiver left, carrying the message back so a caller
 /// that can retry elsewhere still owns it.
@@ -69,6 +71,25 @@ pub enum TryRecvError {
     Empty,
     /// Nothing queued and no sender remains.
     Disconnected,
+}
+
+/// Why a receive with a deadline produced nothing.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RecvTimeoutError {
+    /// The deadline passed with the queue empty and a sender still live.
+    /// Trying again may succeed.
+    Timeout,
+    /// Nothing queued and no sender remains. Trying again never will.
+    Disconnected,
+}
+
+impl fmt::Display for RecvTimeoutError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RecvTimeoutError::Timeout => f.write_str("receiving on a channel timed out"),
+            RecvTimeoutError::Disconnected => f.write_str("receiving on a channel with no sender"),
+        }
+    }
 }
 
 /// The queue and the two population counts, under one lock.
@@ -203,6 +224,39 @@ impl<T> Receiver<T> {
                 return Err(RecvError);
             }
             self.shared.filled.wait(&mut state);
+        }
+    }
+
+    /// Take the oldest message, waiting at most `timeout` for one.
+    ///
+    /// The deadline is computed once and re-read after every wake, rather than
+    /// the full `timeout` being re-armed each round: [`Condvar::wait_for`] may
+    /// return early having been notified of nothing, so re-arming would let a
+    /// channel that is woken repeatedly wait an unbounded total while still
+    /// calling itself bounded.
+    ///
+    /// **Which way an unreadable clock runs.** [`Monotonic::now`] answers its
+    /// maximum when the platform refuses the clock, so the deadline is already
+    /// behind and this reports [`RecvTimeoutError::Timeout`] without parking.
+    /// The caller is told nothing arrived, which it can retry; the other
+    /// direction would be a wait with no bound on a platform that has just
+    /// said it cannot measure one.
+    pub fn recv_timeout(&self, timeout: Duration) -> Result<T, RecvTimeoutError> {
+        let deadline = Monotonic::now().saturating_add(timeout);
+        let mut state = self.shared.state.lock();
+        loop {
+            if let Some(value) = state.queue.pop_front() {
+                self.shared.drained.notify_one();
+                return Ok(value);
+            }
+            if state.senders == 0 {
+                return Err(RecvTimeoutError::Disconnected);
+            }
+            let remaining = deadline.saturating_duration_since(Monotonic::now());
+            if remaining.is_zero() {
+                return Err(RecvTimeoutError::Timeout);
+            }
+            self.shared.filled.wait_for(&mut state, remaining);
         }
     }
 
@@ -473,5 +527,67 @@ mod tests {
         }
         seen.sort_unstable();
         assert_eq!(seen, vec![0, 1, 2, 3]);
+    }
+    /// A deadline that passes with nothing queued reports itself, and does so
+    /// having actually waited — a `recv_timeout` that returned instantly would
+    /// pass an "is it Err" assertion while bounding nothing.
+    #[test]
+    fn test_recv_timeout_reports_its_deadline_and_waits_for_it() {
+        let (tx, rx) = unbounded::<i32>();
+        let start = std::time::Instant::now();
+        assert_eq!(
+            rx.recv_timeout(Duration::from_millis(40)),
+            Err(RecvTimeoutError::Timeout)
+        );
+        assert!(
+            start.elapsed() >= Duration::from_millis(25),
+            "the deadline was not waited on",
+        );
+        drop(tx);
+    }
+
+    /// A message that arrives inside the window is delivered, and the call
+    /// returns on the message rather than on the deadline.
+    #[test]
+    fn test_recv_timeout_takes_a_message_that_arrives_inside_the_window() {
+        let (tx, rx) = unbounded();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(20));
+            tx.send(7).expect("a live receiver");
+        });
+        let start = std::time::Instant::now();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(7));
+        assert!(
+            start.elapsed() < Duration::from_secs(4),
+            "the call waited for the deadline instead of the message",
+        );
+    }
+
+    /// Every sender gone is not the same answer as a deadline passing: one is
+    /// worth retrying and the other never is.
+    #[test]
+    fn test_recv_timeout_separates_a_closed_channel_from_a_passed_deadline() {
+        let (tx, rx) = unbounded::<i32>();
+        drop(tx);
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(30)),
+            Err(RecvTimeoutError::Disconnected),
+            "a closed channel must not wait for the deadline",
+        );
+    }
+
+    /// A message queued before the last sender left is still delivered — the
+    /// same rule `recv` follows, checked here because `recv_timeout` tests the
+    /// two conditions in its own order.
+    #[test]
+    fn test_recv_timeout_drains_before_it_reports_a_closed_channel() {
+        let (tx, rx) = unbounded();
+        tx.send(3).expect("a live receiver");
+        drop(tx);
+        assert_eq!(rx.recv_timeout(Duration::from_millis(10)), Ok(3));
+        assert_eq!(
+            rx.recv_timeout(Duration::from_millis(10)),
+            Err(RecvTimeoutError::Disconnected)
+        );
     }
 }

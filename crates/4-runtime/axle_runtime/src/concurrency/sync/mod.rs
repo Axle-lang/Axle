@@ -55,7 +55,8 @@ mod rwlock;
 mod thread_id;
 
 pub use channel::{
-    bounded, unbounded, Receiver, RecvError, SendError, Sender, TryRecvError, TrySendError,
+    bounded, unbounded, Receiver, RecvError, RecvTimeoutError, SendError, Sender, TryRecvError,
+    TrySendError,
 };
 pub use condvar::Condvar;
 pub use mutex::{Mutex, RawMutex};

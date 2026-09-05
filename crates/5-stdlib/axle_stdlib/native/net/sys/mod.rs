@@ -91,6 +91,14 @@ pub(crate) enum SysError {
     },
     /// The deadline the caller set elapsed before the operation finished.
     TimedOut,
+    /// The lookup was never started: the platform refused the worker thread
+    /// the deadline is enforced with.
+    ///
+    /// Its own variant rather than folded onto [`SysError::TimedOut`], which
+    /// it superficially resembles: a timeout is worth retrying against a
+    /// slow resolver, and this is a machine out of threads, where the same
+    /// retry loop is what makes it worse.
+    NoWorker,
 }
 
 /// The result every operation in this module answers.
@@ -118,6 +126,9 @@ impl fmt::Display for SysError {
             },
             SysError::Lookup { code, reason } => write!(f, "{} (resolver code {})", reason, code),
             SysError::TimedOut => f.write_str("operation timed out"),
+            SysError::NoWorker => {
+                f.write_str("the platform refused a thread to bound the lookup with")
+            }
         }
     }
 }

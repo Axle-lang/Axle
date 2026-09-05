@@ -50,7 +50,7 @@ struct Shared<T> {
 /// the platform reclaims it on its own. That is the same bargain
 /// `std::thread::JoinHandle` offers, and the task table relies on it —
 /// entries are dropped wholesale when a thread's registry is torn down.
-pub(crate) struct JoinHandle<T> {
+pub struct JoinHandle<T> {
     thread: Option<sys::Thread>,
     shared: Arc<Shared<T>>,
 }
@@ -60,14 +60,14 @@ pub(crate) struct JoinHandle<T> {
 /// `Debug` so a test can `expect` on the `Result` and read what it got —
 /// the same courtesy `std::thread::Result` extends.
 #[derive(Debug)]
-pub(crate) struct Panicked;
+pub struct Panicked;
 
 impl<T> JoinHandle<T> {
     /// `false` while the body is still running.
     ///
     /// A non-consuming peek: it reads the published flag rather than
     /// asking the OS, so it is a load and never a syscall.
-    pub(crate) fn is_finished(&self) -> bool {
+    pub fn is_finished(&self) -> bool {
         self.shared.done.load(Ordering::Acquire)
     }
 
@@ -76,7 +76,7 @@ impl<T> JoinHandle<T> {
     /// The platform wait is what orders the body's writes before this
     /// read; the flag is for [`Self::is_finished`], not for this. `Err`
     /// when the body panicked — the value was never published.
-    pub(crate) fn join(mut self) -> Result<T, Panicked> {
+    pub fn join(mut self) -> Result<T, Panicked> {
         if let Some(t) = self.thread.take() {
             t.join();
         }
@@ -101,7 +101,7 @@ impl<T> Drop for JoinHandle<T> {
 /// name leaves the platform default. `None` when the platform refused to
 /// create the thread, which every caller here treats as fatal rather than
 /// silently running with fewer workers than it promised.
-pub(crate) fn spawn<T, F>(name: &str, body: F) -> Option<JoinHandle<T>>
+pub fn spawn<T, F>(name: &str, body: F) -> Option<JoinHandle<T>>
 where
     T: Send + 'static,
     F: FnOnce() -> T + Send + 'static,

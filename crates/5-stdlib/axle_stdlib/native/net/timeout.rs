@@ -1,54 +1,89 @@
-//! Shared timeout helpers for the net group.
+//! Shared deadline helpers for the net group.
 //!
-//! `std::net::ToSocketAddrs::to_socket_addrs` invokes the OS
-//! resolver synchronously with no time bound — a malicious or
-//! mis-configured DNS server can hang the calling thread forever.
-//! The functions here wrap the lookup in a worker thread + bounded
-//! `recv_timeout` so every net entry point either returns within
-//! the deadline or raises a clean `IOException`. The worker thread
-//! is leaked on timeout (the OS resolver keeps running until it
-//! eventually fails or succeeds, then the `send` is dropped); this
-//! is the standard trade-off — stdlib has no way to cancel a
-//! blocking syscall mid-flight without unsafe OS-specific kills.
+//! # Pipeline role
+//!
+//! The platform resolver ([`super::sys::resolve`]) has no time bound of its
+//! own — a mis-configured or hostile name server can hold the calling thread
+//! for as long as it likes. Every net entry point that resolves a name goes
+//! through here instead, so it either answers within the deadline or reports
+//! a clean timeout.
+//!
+//! # Why the thread and the channel are the runtime's
+//!
+//! `std::thread::spawn` and `std::sync::mpsc` would do the same job in fewer
+//! lines and would put `std` in the object every compiled program links: an
+//! archive fuses its codegen units, so one undefined `std` symbol here drags
+//! `std`'s own unit — the panic hook, the DWARF backtrace reader, the symbol
+//! demangler — into a binary that never calls any of it.
+//! [`axle_runtime::os_thread`] and [`axle_runtime::sync`] are the seams that
+//! answer the same two questions with no such edge.
+//!
+//! # Entry / exit invariants
+//!
+//! Entry: `host` is a name or a numeric literal; `port` is the port to attach
+//! to every address the lookup yields.
+//!
+//! Exit: the call returns within `timeout`, or answers
+//! [`SysError::TimedOut`](super::sys::SysError::TimedOut). The worker is
+//! detached and is *not* cancelled on a timeout: the platform resolver holds
+//! a blocking syscall that nothing short of an OS-specific kill can
+//! interrupt, so the worker runs to its own conclusion and its answer is
+//! dropped. That is the cost of the bound, and it is paid once per timed-out
+//! lookup rather than per call.
 
-use std::io;
-use std::net::{SocketAddr, ToSocketAddrs};
-use std::sync::mpsc;
-use std::thread;
-use std::time::Duration;
+use core::time::Duration;
 
-/// Default deadline for any net-stdlib resolver / connect.
-pub const DEFAULT_NET_TIMEOUT_SECS: u64 = 30;
+use axle_runtime::os_thread;
+use axle_runtime::sync::{unbounded, RecvTimeoutError};
 
-/// Resolve `target` (`"host:port"` shape) into one or more
-/// `SocketAddr`s, with a hard deadline. Returns a `TimedOut`
-/// `io::Error` when the deadline elapses.
-pub fn resolve_with_timeout(target: &str, timeout: Duration) -> io::Result<Vec<SocketAddr>> {
-    let owned = target.to_string();
-    let (tx, rx) = mpsc::channel();
-    // Worker is detached — see module comment for the trade-off.
-    thread::spawn(move || {
-        let result = owned.to_socket_addrs().map(|i| i.collect::<Vec<_>>());
-        let _ = tx.send(result);
+use super::addr::SocketAddr;
+use super::sys::{self, Lookup, SysError, SysResult};
+
+/// Default deadline for any net-stdlib resolver or connect.
+pub(crate) const DEFAULT_NET_TIMEOUT_SECS: u64 = 30;
+
+/// What a debugger and a profiler show for the detached resolver worker.
+const RESOLVER_THREAD_NAME: &str = "axle-net-resolve";
+
+/// Resolve `host` and `port` under a hard deadline.
+pub(crate) fn resolve_with_timeout(
+    host: &str,
+    port: u16,
+    timeout: Duration,
+) -> SysResult<Vec<SocketAddr>> {
+    let owned = host.to_string();
+    let (tx, rx) = unbounded();
+    // Detached — see the module header for why it cannot be cancelled. The
+    // handle is dropped straight away and its `Drop` hands the thread to the
+    // platform to reclaim, which is what detaching means here.
+    let started = os_thread::spawn(RESOLVER_THREAD_NAME, move || {
+        let _ = tx.send(sys::resolve(&owned, port, Lookup::Resolver));
     });
+    if started.is_none() {
+        // The worker never ran, so no answer is coming. Reported as itself:
+        // waiting out the deadline first would spend it proving something
+        // already known.
+        return Err(SysError::NoWorker);
+    }
     match rx.recv_timeout(timeout) {
-        Ok(Ok(addrs)) => Ok(addrs),
-        Ok(Err(e)) => Err(e),
-        Err(_) => Err(io::Error::new(
-            io::ErrorKind::TimedOut,
-            "DNS resolution timed out",
-        )),
+        Ok(found) => found,
+        // `Disconnected` cannot arrive before a send here — the sender lives
+        // in the worker and the worker sends before it ends — so both arms
+        // are the deadline being reached with nothing to show for it.
+        Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => Err(SysError::TimedOut),
     }
 }
 
-/// Convenience: resolve `host` (no port) using the dummy `:0`
-/// trick `to_socket_addrs` requires, then return the IP-only
-/// addrs.
-pub fn resolve_host_with_timeout(host: &str, timeout: Duration) -> io::Result<Vec<SocketAddr>> {
-    resolve_with_timeout(&format!("{}:0", host), timeout)
+/// Resolve `host` alone, with no port attached — the shape the `InetAddress`
+/// and DNS surfaces ask for, where only the address is read back.
+pub(crate) fn resolve_host_with_timeout(
+    host: &str,
+    timeout: Duration,
+) -> SysResult<Vec<SocketAddr>> {
+    resolve_with_timeout(host, 0, timeout)
 }
 
 /// The default deadline as a `Duration`.
-pub fn default_timeout() -> Duration {
+pub(crate) fn default_timeout() -> Duration {
     Duration::from_secs(DEFAULT_NET_TIMEOUT_SECS)
 }

@@ -121,9 +121,14 @@ pub(crate) mod io_poller;
 pub mod mutex;
 /// The single seam between this runtime and the platform's thread API —
 /// `std::thread::spawn` is deliberately not used (see the module header).
+///
+/// Public because the stdlib's natives need it for the same reason the
+/// runtime does: a `std::thread::spawn` in `axle_stdlib` is a link edge into
+/// `std` from the object every compiled program links, and the seam only
+/// removes it if what is on the other side of the boundary can reach it.
 #[allow(unsafe_code)]
 #[path = "concurrency/os_thread.rs"]
-pub(crate) mod os_thread;
+pub mod os_thread;
 /// The block a spawn's arguments and a coroutine's frame travel in — owned
 /// here rather than by `thread`, because a frame never involves a thread.
 #[allow(unsafe_code)]
