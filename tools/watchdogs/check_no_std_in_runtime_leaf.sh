@@ -25,12 +25,21 @@
 # is what says whether it has.
 #
 # **No allowlist, deliberately.** Each forbidden module already has its seam
-# inside the runtime — `ffi/os_time.rs` (clocks, sleep), `ffi/os_env.rs`
-# (environment), `ffi/fs_shims/` (filesystem), `concurrency/os_thread.rs`
+# inside the runtime — `ffi/os_time.rs` (clocks, sleep), `ffi/fs_shims/`
+# (filesystem), `ffi/process_args/` (the command line), `concurrency/os_thread.rs`
 # (threads), `concurrency/sync/sys_*.rs` (parking), `diag.rs` / `halt.rs`
 # (stderr and the two early stops). A new need is one of those seams to
 # extend, not an exception to grant here — an allowlist would be the door
 # through which the floor comes back.
+#
+# The environment is **two** seams and picking the wrong one voids a proof.
+# `ffi/os_env.rs` answers the runtime's own tuning knobs: names it declares
+# itself, read before a second thread exists and never again, into a bounded
+# stack buffer — `check_env_read_is_primed.sh` holds that precondition by
+# naming its call sites, and a user-driven read routed through it would void
+# the precondition rather than widen the seam. `ffi/process_env/` answers the
+# *language's* environment: arbitrary names, unbounded values, read whenever
+# the program says so, sound because a write is refused once a thread exists.
 #
 # `Duration` is the one name in these modules that costs nothing: it is
 # `core`'s, pure arithmetic over two integers, naming no symbol the linker has

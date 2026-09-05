@@ -179,10 +179,30 @@ pub mod os_time;
 /// behind them — the destination of every compiled `println`.
 #[path = "ffi/printf.rs"]
 pub mod printf;
+/// The command line this process was started with, taken from the platform
+/// rather than from `std::env::args` — one seam for the whole workspace, for
+/// the same reason `os_time` is one.
+#[allow(unsafe_code)]
+#[path = "ffi/process_args/mod.rs"]
+pub mod process_args;
+/// The process environment as the *language* exposes it — arbitrary names, a
+/// reader and a writer, for `axle_stdlib`'s `std/sys/process` env surface.
+///
+/// Separate from [`os_env`], whose bounded, primed contract is what makes it
+/// sound without a lock; this one earns the same property from the write
+/// latch instead. The module header argues both.
+#[allow(unsafe_code)]
+#[path = "ffi/process_env/mod.rs"]
+pub mod process_env;
 
 /// Shared "stderr-then-abort" diagnostic primitives for `extern "C"` entry
 /// points — see [`diag::diag_eprint`] / [`diag::abort_with_diag`].
-pub(crate) mod diag;
+///
+/// `pub` for [`diag::eprint_bytes`] alone: it is the crate's one write to
+/// libc's stderr, and `axle_stdlib`'s logger takes it rather than
+/// `std::io::stderr()`, whose thread-local destructor the linker keeps as a
+/// root into `std`'s panic printer.
+pub mod diag;
 
 /// The two early stops, `abort` and `exit`, spelled on libc so that neither
 /// links `std`'s panic printer into every compiled program.

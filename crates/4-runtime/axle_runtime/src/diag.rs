@@ -2,6 +2,12 @@
 //! panicking `eprintln!` on a broken stderr would unwind across the C-ABI
 //! boundary (UB, CONV-023).
 //!
+//! It is also the crate's **one** writer to stderr: [`eprint_bytes`] is what
+//! `axle_stdlib`'s leveled logger reaches for in place of `std::io::stderr()`,
+//! for the reason [`eprint_bytes`] itself gives. One `fwrite` site rather than
+//! one per caller, so the stream handle and the flush discipline cannot drift
+//! between two of them.
+//!
 //! **Nothing here allocates**, and that is a link-time property rather than a
 //! runtime nicety. A diagnostic path that builds a `String` names the
 //! allocator, the allocator's module carries a thread-local whose destructor
@@ -47,19 +53,28 @@ pub(crate) fn diag_eprint(args: fmt::Arguments<'_>) {
     // marker is the first thing dropped and the clipped line would read as
     // complete.
     line.mark_truncated(TRUNCATION_MARKER);
-    write_stderr(line.as_bytes());
+    eprint_bytes(line.as_bytes());
     // The terminator goes to the stream rather than into the buffer, for the
     // same reason: it must not be what the overrun eats. Without it the next
     // diagnostic — or the shell prompt — continues this line.
-    write_stderr(b"\n");
+    eprint_bytes(b"\n");
 }
 
-/// Write `bytes` to libc's stderr and flush.
+/// Write `bytes` to libc's stderr and flush, without allocating and without a
+/// failure path.
 ///
 /// libc's stream rather than `std::io::stderr()`: std's is reached through a
 /// thread-local with a destructor, which the linker keeps as a root reaching
-/// the panic printer — in every binary.
-fn write_stderr(bytes: &[u8]) {
+/// the panic printer — in every binary. The edge is followed at link time
+/// whether or not the write is ever reached at run time, so only not naming
+/// the symbol removes it.
+///
+/// The bytes are written **as given**: no bound, no terminator, no formatting.
+/// A caller that wants a line appends its own terminator, and a caller that
+/// wants a bounded line composes it in [`crate::stackfmt::StackStr`] first — which is
+/// what [`diag_eprint`] does. Nothing here truncates, so a logger handing this
+/// a long message loses none of it.
+pub fn eprint_bytes(bytes: &[u8]) {
     // A short or refused write is not reported: this is the path a failure
     // already on its way to `abort` takes, and there is nowhere left to report
     // to. The direction it runs is losing the message, never blocking or
@@ -88,7 +103,7 @@ pub(crate) fn abort_with_diag(args: fmt::Arguments<'_>) -> ! {
 mod tests {
     use super::*;
 
-    /// What [`diag_eprint`] hands [`write_stderr`], without the stream.
+    /// What [`diag_eprint`] hands [`eprint_bytes`], without the stream.
     fn composed(args: fmt::Arguments<'_>) -> Vec<u8> {
         let mut line = DiagLine::new();
         let _ = line.write_fmt(args);

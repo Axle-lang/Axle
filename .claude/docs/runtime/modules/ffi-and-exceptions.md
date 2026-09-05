@@ -92,8 +92,85 @@ Two answers, because they are not the same question:
   value nobody meant* — it forfeits telling a mis-set variable from an unset
   one, a distinction this runtime offers for neither.
 
-Callers: `host/llc.rs` (`AXLE_LLC_BYTES`) and `exception/verbose.rs`
-(`AXLE_VERBOSE`).
+Callers: `host/llc.rs` (`AXLE_LLC_BYTES`), `exception/verbose.rs`
+(`AXLE_VERBOSE`) and `profile/dump.rs` (the profile's destination).
+
+## `ffi/process_env/` — the environment as the *language* exposes it
+
+The second environment seam, and the split is deliberate. `os_env` above serves
+the runtime's **own** tuning knobs: names it declares itself, ASCII, bounded,
+read before a second thread exists. `std/sys/process`'s `getEnv` / `setEnv` fit
+none of that — the name is the user's, the value is unbounded, the call happens
+whenever the program says so, and there is a **writer**. Routing them through
+`os_env` would not widen that seam; it would void the precondition
+`check_env_read_is_primed.sh` exists to keep.
+
+`mod.rs` holds the policy and the two platform seams; `abi.rs` holds the four
+`extern "C"` entry points `std/env` and `std/sys/process` bind to —
+`axle_rt_env_get` (out-buffer pair, byte length or a negative code),
+`axle_rt_env_is_set` (exact, including for a variable set to the empty string),
+`axle_rt_env_set` and `axle_rt_env_unset` (`0`, or a refusal code).
+
+**Why a Rust seam rather than an Axle `@link_name` on `getenv`.** Windows keeps
+its environment as UTF-16 and only the **W** entry points read it without loss:
+the narrow view libc offers is that same table rendered through the process ANSI
+code page, so a value holding any character outside it comes back mangled — a
+home directory under an accented user name, most commonly. Axle has no UTF-16
+marshalling, so an `LPWSTR`-shaped API cannot be bound from `.axle`. Everything
+above the four symbols — which variable carries which convention, the
+empty-is-unset rule, the joins — is Axle.
+
+**What makes an unlocked read sound is the write latch, not a mutex.** `getenv`
+hands back a pointer *into* the environment table, and `setenv` frees the string
+it replaces; neither side takes a lock the other could join, so a read racing a
+write is a silent use-after-free. Three answers were available:
+
+| Answer | What it buys | What it costs |
+|---|---|---|
+| A mutex around this module | serialises *this crate's* reader against *this crate's* writer | a lock on every lookup, and it still leaves a `setenv` from linked C code unguarded — the hazard it appears to close |
+| A snapshot taken at startup | removes the race by answering from a copy | *diverges* from the OS (a variable a linked library sets is invisible) — a new wrong answer in place of a rare crash — and still needs a lock for the writer's overlay |
+| **Refusing the write once a thread exists** | the write window is single-threaded by construction, so no reader can hold a freed pointer | a program cannot set a variable after spawning; it is told so rather than corrupting a reader |
+
+The third is what ships: `set` / `unset` answer `WriteRefused::ThreadsExist`
+once `thread::threads_spawned()` reports a thread was created. It is the same
+property `os_env` obtains by priming, stated as a refusal instead of as a
+call-site rule — which is why it can serve an arbitrary caller where `os_env`
+cannot. **Which way it runs**: conservative against this language's reader
+racing this language's writer, which it closes completely; it does *not* guard a
+`setenv` issued by foreign C code on another thread, and nothing in the process
+could short of never reading the environment.
+
+A name or value carrying a NUL is refused (`WriteRefused::EmbeddedNul`) rather
+than cut at it — a cut would write a *different* variable, or a different value.
+
+## `ffi/process_args/` — the command line
+
+`std::env::args` is a link edge like the rest, so the command line is taken from
+the platform. `abi.rs` holds the two entry points `std/cli` and
+`std/sys/process` bind to — `axle_rt_arg_count` and `axle_rt_arg_at`
+(out-buffer pair, byte length or a negative code). Captured once and **leaked**, which is what lets `all()` hand out
+a `&'static [String]` instead of a clone per call: the vector lives as long as
+the process either way. POSIX defines no way to mutate `argv` after start, so a
+captured answer is observationally a live one.
+
+| Seam | Source |
+|---|---|
+| Linux / Android | `/proc/self/cmdline`, read through libc and split on NUL |
+| macOS | `_NSGetArgc` / `_NSGetArgv`, libSystem entry points every process links |
+| Other unix | nothing — an empty command line, the same refusal `fs_shims::current_exe` makes rather than guessing from `argv[0]` |
+| Windows | `GetCommandLineW`, split here |
+
+Windows hands a process one string, not a vector, so the split is the seam's
+own. It follows the rules `CommandLineToArgvW` is specified by and does not
+**call** it: that entry point lives in `shell32`, and naming it from the object
+every compiled program links would put a `shell32` import in each of their
+import tables. `argv[0]` is parsed by its own rules — up to the first separator,
+or to the closing quote when the line opens with one, with **no** backslash
+escaping — which is exactly where an installed path ending in a backslash before
+the closing quote would otherwise be mangled. An argument that is not
+well-formed is dropped rather than replaced, on both platforms: a mangled
+argument still matches a flag name and could be acted on, where an absent one is
+simply not found.
 
 ## `ffi/ffi.rs`, `ffi/marshal/` — the C calling convention and string layout
 
@@ -137,7 +214,7 @@ current_exe}` are link edges every compiled program follows
 | `axle_rt_path_mtime_ms` | Epoch ms or −1 | Symlinks followed; a pre-epoch stamp clamps to 0 |
 | `axle_rt_mkdir` / `axle_rt_mkdirs` | Status | `mkdir` fails on an existing directory, `mkdirs` tolerates one |
 | `axle_rt_remove_recursive` | 0 (success) or non-zero | Recursive delete; a missing *top-level* path is a failure, a child that vanished mid-walk is not |
-| `axle_rt_getcwd` / `axle_rt_exe_path` | Bytes written or −1 | Out-buffer pair, no NUL |
+| `axle_rt_getcwd` / `axle_rt_exe_path` | Bytes written or a `PathRefusal` code | Out-buffer pair, no NUL |
 
 Paths cross the boundary as NUL-terminated `i8*`. Bound Axle-side exactly once in `axle_stdlib/axle/ffi/runtime.axle`.
 
@@ -280,6 +357,13 @@ Native shims behind the `Object` / `Exception` user-facing classes. `Console` ha
 ## `diag.rs` — diagnostics at the C-ABI boundary
 
 Shared runtime-diagnostic primitives for `extern "C"` entry points: `diag_eprint` (a best-effort stderr write that never panics or unwinds across the C-ABI boundary) and `abort_with_diag` (that write followed by an unconditional `libc::abort`) — the shape for an unrecoverable failure reached off a C-ABI entry point (CONV-023).
+
+It is also the crate's **one** writer to stderr: `eprint_bytes` is `pub`, and
+`axle_stdlib`'s leveled logger takes it in place of `std::io::stderr()` — std's
+handle is reached through a thread-local with a destructor the linker keeps as a
+root into the panic printer. `eprint_bytes` writes the bytes **as given**: no
+bound, no terminator, no formatting, so a caller composing its own line loses
+nothing. The bounded, marked truncation is `diag_eprint`'s, not the writer's.
 
 **Nothing on this path allocates**, and that is a link-time property. A diagnostic that builds a `String` names the allocator; the allocator's module carries a thread-local whose destructor the linker keeps as a root; that root reaches `std`'s panic hook, its backtrace printer and the demangler — in every binary, because the edge is followed at link time whether or not the diagnostic is ever written. `diag_eprint` formats into a fixed stack buffer (`DIAG_LINE_BYTES`) through `core::fmt::Write`, truncating on a character boundary and marking the cut, so the chain ends at `core::fmt`. The second reason is the one the module was written for: this is the path an unrecoverable failure takes, and a report that needs the heap is one that may not be deliverable when it is most needed.
 
