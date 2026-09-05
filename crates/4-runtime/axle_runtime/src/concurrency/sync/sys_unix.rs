@@ -136,6 +136,13 @@ pub struct RawRwLock {
     /// [`RawRwLock::lock_shared`], which waits rather than joining the readers
     /// while it is non-zero — the whole of the fairness above.
     writers_waiting: AtomicU32,
+    /// Readers parked on [`Self::writers_waiting`] right now.
+    ///
+    /// Only so the writer that clears that count can skip its wake when
+    /// nobody is listening. Without it every **uncontended** write acquire
+    /// pays a `FUTEX_WAKE`: a lone writer always takes the count 1 -> 0, and
+    /// that path made no syscall at all before it had a reader to wake.
+    readers_parked: AtomicU32,
 }
 
 impl RawRwLock {
@@ -144,6 +151,7 @@ impl RawRwLock {
         Self {
             state: AtomicU32::new(0),
             writers_waiting: AtomicU32::new(0),
+            readers_parked: AtomicU32::new(0),
         }
     }
 
@@ -155,19 +163,29 @@ impl RawRwLock {
             // here would extend the very count the writer is waiting to see
             // reach zero.
             // Park on the word whose change ends the wait, carrying the value
-            // just read as the expected one. Waiting on `state` instead was a
-            // permanent park: a writer that took and released the lock between
-            // the two loads leaves `writers_waiting` at 0 and `state` at 0, and
-            // its wake — which goes to `state` — arrives before this thread is
-            // parked. The reader then parks on `state == 0` with the lock
-            // entirely free and nothing left to touch that word.
+            // just read as the expected one. A park on `state` would be a
+            // permanent one: a writer taking and releasing the lock between
+            // the two loads leaves both words at zero and sends its wake to
+            // `state` before this thread is parked, so the reader sleeps on a
+            // value that already holds, with the lock free and nothing left
+            // that will touch that word.
             //
-            // Same word, same value: if the writer's `fetch_sub` lands between
-            // this load and the wait, the futex returns immediately rather than
-            // parking, and the loop re-reads.
-            let waiting = self.writers_waiting.load(Ordering::Acquire);
+            // Same word, same value: a `fetch_sub` landing between this load
+            // and the wait makes the futex return instead of parking, so the
+            // wake cannot be missed.
+            //
+            // Announced before the load, and read by the writer after its own
+            // decrement — the two orders are what make the skip below safe.
+            // `SeqCst` on both sides: with weaker orderings each thread may
+            // see its own store after the other's load, and both conclude
+            // there is nobody to talk to.
+            self.readers_parked.fetch_add(1, Ordering::SeqCst);
+            let waiting = self.writers_waiting.load(Ordering::SeqCst);
             if waiting != 0 {
                 futex::wait(&self.writers_waiting, waiting, None);
+            }
+            self.readers_parked.fetch_sub(1, Ordering::SeqCst);
+            if waiting != 0 {
                 continue;
             }
             let seen = self.state.load(Ordering::Relaxed);
@@ -238,9 +256,18 @@ impl RawRwLock {
             {
                 // Readers park on this word while it is non-zero (see
                 // `lock_shared`), so the last writer to leave the queue must
-                // wake it. `unlock_exclusive`'s wake goes to `state` and does
-                // not reach them.
-                if self.writers_waiting.fetch_sub(1, Ordering::Release) == 1 {
+                // wake it — `unlock_exclusive`'s wake goes to `state` and
+                // does not reach them.
+                //
+                // Only when one is actually parked. The count reaching zero is
+                // every uncontended acquire, and a `FUTEX_WAKE` on an address
+                // nobody waits on is a syscall bought for nothing on the path
+                // that had none. Read after the decrement, against a reader
+                // that announces before its load: whichever of the two lands
+                // first, the other sees it.
+                if self.writers_waiting.fetch_sub(1, Ordering::SeqCst) == 1
+                    && self.readers_parked.load(Ordering::SeqCst) != 0
+                {
                     futex::wake(&self.writers_waiting, i32::MAX);
                 }
                 return;

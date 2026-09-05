@@ -253,4 +253,66 @@ mod tests {
         late.join().expect("the late reader thread");
         assert_eq!(*lock.read(), 1);
     }
+
+    /// Readers and writers cycling against each other until every one of them
+    /// has finished, under a deadline.
+    ///
+    /// The window this guards is narrow and needs a specific interleaving: a
+    /// reader that has observed a queued writer, and a writer that then takes
+    /// the lock, releases it and leaves the queue **before** the reader parks.
+    /// The reader is then asleep on a word nothing will touch again, on a lock
+    /// that is free. Its neighbour above cannot reach it — it keeps a read
+    /// hold live while the late reader parks, so the release always wakes it.
+    ///
+    /// Hammering is what finds it: every writer here is uncontended and short,
+    /// so it completes the whole take/release/leave sequence inside the gap a
+    /// reader leaves between observing the count and sleeping on it. One
+    /// parked reader never returns, its thread never joins, and the deadline
+    /// turns that into a red test rather than a run somebody has to kill.
+    #[test]
+    fn test_rwlock_readers_and_writers_cycling_all_finish() {
+        use std::sync::Arc;
+        use std::time::{Duration, Instant};
+
+        const READERS: usize = 4;
+        const WRITERS: usize = 4;
+        const ROUNDS: usize = 400;
+        const DEADLINE: Duration = Duration::from_secs(30);
+
+        let lock = Arc::new(RwLock::new(0u64));
+        let mut handles = Vec::new();
+
+        for _ in 0..WRITERS {
+            let lock = Arc::clone(&lock);
+            handles.push(std::thread::spawn(move || {
+                for _ in 0..ROUNDS {
+                    *lock.write() += 1;
+                }
+            }));
+        }
+        for _ in 0..READERS {
+            let lock = Arc::clone(&lock);
+            handles.push(std::thread::spawn(move || {
+                for _ in 0..ROUNDS {
+                    let _ = *lock.read();
+                }
+            }));
+        }
+
+        let start = Instant::now();
+        loop {
+            if handles.iter().all(std::thread::JoinHandle::is_finished) {
+                break;
+            }
+            assert!(
+                start.elapsed() < DEADLINE,
+                "a thread never finished: a reader is parked on a lock nobody will touch again"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        for h in handles {
+            h.join().expect("no thread panics");
+        }
+        assert_eq!(*lock.read(), (WRITERS * ROUNDS) as u64);
+    }
 }
