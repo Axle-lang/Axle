@@ -14,6 +14,8 @@
 #[cfg(not(target_os = "linux"))]
 use super::Ordering;
 use super::{AtomicU32, Duration};
+#[cfg(not(target_os = "linux"))]
+use crate::os_time::Monotonic;
 
 /// `FUTEX_WAIT` — park while the word still reads the expected value. A
 /// `linux/futex.h` opcode, not a tunable.
@@ -87,9 +89,16 @@ pub fn wake(word: &AtomicU32, count: i32) {
 /// "the deadline elapsed" would be wrong about a wait that never happened.
 /// So the deadline is honoured here and the nap only decides how often the
 /// word is looked at in the meantime.
+/// The clock is [`Monotonic`], not `std::time::Instant`: `Instant` is a `std`
+/// entry point, and one undefined `std` symbol in this object pulls `std`'s
+/// whole codegen unit into every program the compiler produces — the floor
+/// `check_no_std_in_runtime_leaf` exists to hold. `os_time` is the runtime's
+/// own seam for exactly this, and a clock that will not answer reads as the
+/// far future, which makes an unreadable clock end the wait rather than hang
+/// it.
 #[cfg(not(target_os = "linux"))]
 pub fn wait(word: &AtomicU32, expected: u32, timeout: Option<Duration>) {
-    let deadline = timeout.map(|t| std::time::Instant::now() + t);
+    let deadline = timeout.map(|t| Monotonic::now().saturating_add(t));
     loop {
         if word.load(Ordering::Relaxed) != expected {
             return;
@@ -100,7 +109,7 @@ pub fn wait(word: &AtomicU32, expected: u32, timeout: Option<Duration>) {
         let nap = match deadline {
             None => FALLBACK_NAP,
             Some(end) => {
-                let left = end.saturating_duration_since(std::time::Instant::now());
+                let left = end.saturating_duration_since(Monotonic::now());
                 if left.is_zero() {
                     return;
                 }
