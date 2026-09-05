@@ -28,6 +28,9 @@ syn = { workspace = true, features = ["visit"] }
 # enables it for the proc-macro crates too: a little more work inside
 # `proc-macro2`, no behaviour change anywhere.
 proc-macro2 = { workspace = true, features = ["span-locations"] }
+# Rendering an expression back to tokens is how two spellings of one value are
+# compared: `HirType::Unit` and `HirType :: Unit` are the same default.
+quote.workspace = true
 
 [dev-dependencies]
 # A pass is tested against source held as a string literal, not as a file

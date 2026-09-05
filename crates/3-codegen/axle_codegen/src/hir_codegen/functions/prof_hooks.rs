@@ -82,7 +82,7 @@ pub(in crate::hir_codegen) fn emit_exit(
     // The slot was written with the `i64` the entry hook answered, so this
     // is an integer by construction — asked fallibly all the same, because a
     // panicking downcast in codegen aborts the compiler instead of reporting
-    // (`check_no_into_value_panic.sh`).
+    // (`axle_internal_lint`'s `panicking-downcast`).
     let depth = expect_int(
         loaded,
         "the profiler's depth slot holds the i64 the entry hook returned",

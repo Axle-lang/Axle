@@ -39,6 +39,16 @@ pub enum Rule {
     NoTypeIdZero,
     /// CONV-012 - a synthetic `self` prepended to a static call.
     StaticFnSelfArg,
+    /// CONV-008 / CONV-009 - a message written at the site, or a `{:?}` type.
+    DiagMessageInline,
+    /// CONV-026 - an analysis-phase field written into a `HirFunction` literal.
+    HandwrittenHirFunction,
+    /// CONV-004 - an `EmitState` field mirroring a stamped HIR fact.
+    EmitStateMirror,
+    /// A panicking inkwell downcast outside the guarded door.
+    PanickingDowncast,
+    /// A production item written below the inline test module.
+    TestModuleIsLast,
 }
 
 impl Rule {
@@ -55,6 +65,11 @@ impl Rule {
             Rule::NoDummySpan => "no-dummy-span",
             Rule::NoTypeIdZero => "no-typeid-zero",
             Rule::StaticFnSelfArg => "static-fn-self-arg",
+            Rule::DiagMessageInline => "diag-message-inline",
+            Rule::HandwrittenHirFunction => "handwritten-hir-function",
+            Rule::EmitStateMirror => "emit-state-mirror",
+            Rule::PanickingDowncast => "panicking-downcast",
+            Rule::TestModuleIsLast => "test-module-is-last",
         }
     }
 
@@ -72,6 +87,11 @@ impl Rule {
             Rule::NoDummySpan => "CONV-024",
             Rule::NoTypeIdZero => "CONV-025",
             Rule::StaticFnSelfArg => "CONV-012",
+            Rule::DiagMessageInline => "CONV-008 / CONV-009",
+            Rule::HandwrittenHirFunction => "CONV-026",
+            Rule::EmitStateMirror => "CONV-004",
+            Rule::PanickingDowncast => "CONV-023",
+            Rule::TestModuleIsLast => "CONV-017",
         }
     }
 
@@ -88,6 +108,11 @@ impl Rule {
         Rule::NoDummySpan,
         Rule::NoTypeIdZero,
         Rule::StaticFnSelfArg,
+        Rule::DiagMessageInline,
+        Rule::HandwrittenHirFunction,
+        Rule::EmitStateMirror,
+        Rule::PanickingDowncast,
+        Rule::TestModuleIsLast,
     ];
 }
 

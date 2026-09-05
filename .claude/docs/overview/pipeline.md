@@ -99,8 +99,8 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 | `check_layers.sh` | Cross-crate dependency layering (R-01 … R-09) |
 | `axle_internal_lint` `hir-visit-in-codegen` | Codegen never imports / impls `HirVisit` or `HirVisitMut` |
 | `axle_internal_lint` `inline-symbol-literal` | LLVM labels come from `axle_codegen::labels::*` (or a file-local `const` in the kernel); FFI symbol literals (`"__axle_*"`) come from `axle_common::abi` |
-| `check_no_debug_format_in_diag.sh` | No `format!("{:?}", ty)` at diagnostic sites |
-| `check_no_format_in_diag.sh` | No multi-line `format!()` at diagnostic sites |
+| `axle_internal_lint` `diag-message-inline` | No `format!("{:?}", ty)` at diagnostic sites |
+| `axle_internal_lint` `diag-message-inline` | No multi-line `format!()` at diagnostic sites |
 | `axle_internal_lint` `no-dummy-span` | No `Span::dummy()` in production code |
 | `check_unsupported_in_codegen.sh` | `CodegenError::Unsupported` count stays at baseline |
 | `axle_internal_lint` `no-typeid-zero` | No `TypeId::new(0)` / `TypeId::default()` — the sentinel-id slot is reserved for `axle_hir`'s pre-seeded types |
@@ -110,13 +110,13 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 | `axle_internal_lint` `kind-match-outside-dispatcher` | A `match` / `matches!` naming a `HirExprKind` / `HirStmtKind` variant, only inside the declared dispatchers and variant-unpackers |
 | `check_no_hir_stmt_walk_wildcard.sh` | A hand-rolled HIR statement walk (covering ≥3 loop variants) outside an `impl HirVisit*` is exhaustive — every `HirStmtKind` is enumerated so a new variant breaks the build instead of being silently skipped. Both spellings of the hole are caught: a `match` closed by a wildcard arm, and a run of `if let HirStmtKind::…` arms, which has no wildcard because falling off the end of the chain *is* the wildcard |
 | `check_no_manual_full_hir_walk.sh` | Stricter than the wildcard gate: a statement-kind `match` covering ≥4 loop variants (the signature of a full statement walk) is rejected even when fully enumerated, unless it sits inside an `impl HirVisit* / HirStmtRewrite` or delegates descent to `walk_hir_stmt*` — re-rolling the descent skeleton by hand duplicates `axle_hir::visitor` |
-| `check_no_state_mirror_in_emit_state.sh` | `EmitState` cannot re-introduce HashMap mirrors of fields already stamped on `HirLocal` (`nonneg_locals`, `heap_buf_sizes`, `local_slot_classes`, `owned_ffi_string_locals`) |
+| `axle_internal_lint` `emit-state-mirror` | `EmitState` cannot re-introduce HashMap mirrors of fields already stamped on `HirLocal` (`nonneg_locals`, `heap_buf_sizes`, `local_slot_classes`, `owned_ffi_string_locals`) |
 | `check_no_inline_threshold.sh` | Compiler thresholds (`*_THRESHOLD` / `*_MAX_BYTES` / `*_MIN_BYTES`) live in `axle_common::limits` only |
 | `axle_internal_lint` `no-unwrap` | No bare `.unwrap()` in production, anywhere in the workspace |
 | `axle_internal_lint` `no-panic-family` | No `panic!` / `unreachable!` / `todo!` / `unimplemented!` (or empty `.expect("")`) in production code — a `const` initialiser excepted, where the compiler evaluates it |
 | `check_no_temporal_marker.sh` | No temporal / process markers in sema / codegen comments (audit IDs, `in this commit`, `TODO`/`FIXME`/`XXX`/`WIP`, `for now`) |
 | `check_no_raw_ptr_outside_unsafe.sh` | Every `… as ptr` cast in the stdlib `.axle` surface is confined to an `unsafe { … }` block (early-warning mirror of the sema E0707 gate) |
-| `check_no_handwritten_hir_function_literal.sh` | Test fixtures use `HirFunction::default()` + targeted overrides ; full struct literals would drift as fields are stamped by new analyses |
+| `axle_internal_lint` `handwritten-hir-function` | Test fixtures use `HirFunction::default()` + targeted overrides ; full struct literals would drift as fields are stamped by new analyses |
 | `axle_internal_lint` `static-fn-self-arg` | `static fn` dispatch goes through the documented resolution path, no dummy `self` |
 | `check_facade_delegates.sh` | A stateless static façade class never re-declares a `extern "C" fn` its module already exposes as a free fn — it delegates |
 | `check_single_libc_binding.sh` | Every libc/libm symbol has exactly one `@link_name` binding, under `ffi/`; consumers go through `use std::ffi::…` |
@@ -125,7 +125,7 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 | `check_platform_cross.sh` | The platform-bearing crates (`axle_runtime`, `axle_stdlib`) must `cargo check` for **both** `x86_64-pc-windows-gnu` and `x86_64-unknown-linux-gnu`; every OS-specific lives behind a single seam, so an import outside it fails the gate instead of breaking the other platform. `axle_tls` is out of scope: `ring` compiles C, so cross-checking it needs a cross `cc` |
 | `check_l0_purity.sh` | The L0 kernel crates (`axle_sema_kernel`, `axle_codegen_kernel`) reference no Axle domain type and depend only on `axle_common` / `inkwell` (R-09) |
 | `check_no_burst_builder.sh` | Every codegen IR op goes through the kernel's guarded `FnBuilder` (`cg.ir()`); no raw `cg.mcg.builder` use except the `unsafe` GEP builders the kernel cannot wrap |
-| `check_no_into_value_panic.sh` | No panicking inkwell `into_*_value()` / `into_*_type()` downcast in codegen — the kernel's fallible `expect_*` / `expect_*_type` families surface a typed `IrError::Shape` instead |
+| `axle_internal_lint` `panicking-downcast` | No panicking inkwell `into_*_value()` / `into_*_type()` downcast in codegen — the kernel's fallible `expect_*` / `expect_*_type` families surface a typed `IrError::Shape` instead |
 | `check_alloca_in_entry.sh` | Every stack allocation is emitted in the function entry block (`build_entry_alloca` → `FnBuilder::alloca_in_entry`); a body-positioned alloca re-allocates per loop iteration |
 | `check_no_std_in_runtime_leaf.sh` | `axle_runtime`'s production code names none of `std::{env, fs, io, net, process, thread, time}` — each is an entry point whose body reaches `panic!`, and a staticlib fuses its codegen units into one object, so a single edge loads `std`'s unit (panic hook, backtrace reader, demangler) into every compiled program. Every one of them has a seam in the runtime already (`ffi/os_time.rs`, `ffi/os_env.rs`, `ffi/fs_shims/`, `concurrency/os_thread.rs`, `concurrency/sync/sys_*.rs`, `diag.rs`), so the gate carries no allowlist. `Duration` is `core`'s and is spelled `core::time::Duration` for that reason |
 | `check_lld_invocation_is_confined.sh` | LLD is reached through `axle_codegen_kernel::lld` and nowhere else. Two ways back: a second caller naming the shim's `axle_lld_link_*` symbol, which skips the poison flag that stops a link running on state LLD declared spent; and a `Command::new` naming a linker again, which silently puts `lld-link` back on the user's `PATH` as a requirement. The Unix `cc` driver is exempt — it is not a linker, it supplies `crt1.o` and the sysroot paths |

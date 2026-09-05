@@ -1,9 +1,22 @@
 //! The one walk and the one parse every pass rides.
 //!
-//! Entry: a repository root. Exit: each `crates/*/*/src/**/*.rs` read once,
-//! parsed once, and handed to every pass. The shell suite this replaces did
-//! the opposite — thirty-three scripts, each walking the same seventeen
+//! Entry: a repository root. Exit: every `.rs` under each workspace crate read
+//! once, parsed once, and handed to every pass. The shell suite this replaces
+//! did the opposite — thirty-three scripts, each walking the same seventeen
 //! hundred files with its own `grep`.
+//!
+//! **What the crate compiles into itself**, which is `src/` *and* `native/`.
+//! The `native/` trees hold the FFI shims — production Rust that ships in
+//! every compiled program — and they sit beside `src/`, not inside it. A walk
+//! keyed on `src/` reads none of them, which would have quietly narrowed every
+//! rule that moved here from a gate walking `crates` flat.
+//!
+//! A **build script** is not in it, and that is a decision rather than an
+//! omission. `build.rs` and the modules it includes run on the host at build
+//! time: a `panic!` there is a build failure and not a crash, exactly as in a
+//! `const` initialiser, and a string like `"lld_shim.cpp"` is a real file name
+//! rather than a label somebody should have named once. Reading them reported
+//! all three.
 //!
 //! # Production code is a shape here, not a line range
 //!
@@ -65,6 +78,11 @@ impl SourceFile {
     }
 }
 
+/// The trees a crate compiles into itself. Everything else under the crate
+/// directory — a build script, its helper modules, generated output — runs at
+/// build time or is nobody's to fix.
+const COMPILED_TREES: [&str; 2] = ["src", "native"];
+
 /// Every file, parsed. Built once per run.
 pub struct Corpus {
     pub files: Vec<SourceFile>,
@@ -74,23 +92,32 @@ pub struct Corpus {
 }
 
 impl Corpus {
-    /// Read and parse every workspace crate's sources under `root`.
+    /// Read and parse every workspace crate's Rust under `root`.
     ///
-    /// The depth is what selects: the layout is `crates/<layer>/<crate>/src`,
-    /// and `crates/axle_fuzz` sits one level up because it is outside the
-    /// workspace — excluded by the same rule that includes the rest, exactly
-    /// as `workspace_src_dirs` does in the shell suite.
+    /// The depth is what selects the crates: the layout is
+    /// `crates/<layer>/<crate>`, and `crates/axle_fuzz` sits one level up
+    /// because it is outside the workspace — excluded by the same rule that
+    /// includes the rest. Within a crate the whole directory is read, so the
+    /// `native/` shims are covered like anything else.
     pub fn collect(root: &Path) -> Self {
         let mut files = Vec::new();
         let mut unparsed = Vec::new();
         let crates = root.join("crates");
         for layer in read_dir_sorted(&crates) {
             for krate in read_dir_sorted(&layer) {
-                let src = krate.join("src");
-                if !src.is_dir() {
+                // A workspace crate declares itself with a manifest at this
+                // depth. `crates/axle_fuzz` carries one a level up because it
+                // is outside the workspace, and is excluded by the same rule
+                // that includes the rest.
+                if !krate.join("Cargo.toml").is_file() {
                     continue;
                 }
-                collect_rs(&src, root, &mut files, &mut unparsed);
+                for tree in COMPILED_TREES {
+                    let dir = krate.join(tree);
+                    if dir.is_dir() {
+                        collect_rs(&dir, root, &mut files, &mut unparsed);
+                    }
+                }
             }
         }
         files.sort_by(|a, b| a.path.cmp(&b.path));

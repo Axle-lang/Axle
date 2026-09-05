@@ -113,7 +113,7 @@ bounds-checked table lookup decides nothing.
 7. **All allocations dispatch on the sema-stamped `HirAllocStrategy`** — codegen emits the matching sequence, never re-derives the tier from size/threshold.
 8. **Per-loop metadata attached at the latch branch**, never elsewhere.
 9. **All IR plumbing through `cg.ir()`** — the guarded `axle_codegen_kernel::FnBuilder`; the raw `cg.mcg.builder` is forbidden except the one `unsafe` general GEP (`tools/watchdogs/check_no_burst_builder.sh`).
-10. **All value & type downcasts through `expect_*` / `expect_*_type`** — inkwell's panicking `into_*_value()` and `into_*_type()` are banned in production (`tools/watchdogs/check_no_into_value_panic.sh`).
+10. **All value & type downcasts through `expect_*` / `expect_*_type`** — inkwell's panicking `into_*_value()` and `into_*_type()` are banned in production (`axle_internal_lint`'s `panicking-downcast`).
 11. **The HIR is read only through `hir_codegen/read/`** — a lowerer that cannot reach `cg.hir` cannot re-derive a fact from it (`tools/watchdogs/check_hir_read_is_confined.sh`).
 12. **All allocas in the entry block** — via `ProgramCodegen::build_entry_alloca` over the kernel's `alloca_in_entry` (`tools/watchdogs/check_alloca_in_entry.sh`).
 13. **LLVM's backend is invoked through one door, which verifies first** — `axle_codegen_kernel::verify_and_write`, reached from `binary::write_module` (`tools/watchdogs/check_object_emit_is_confined.sh`). A module written without verification produces an object the linker accepts.

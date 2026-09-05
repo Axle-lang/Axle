@@ -43,8 +43,39 @@ fn tree_at(sources: &[(&str, &str)]) -> TempDir {
         fs::create_dir_all(path.parent().expect("the file has a parent"))
             .expect("the fixture tree is writable");
         fs::write(&path, body).expect("the fixture file is writable");
+        write_manifest(dir.path(), rel);
     }
     dir
+}
+
+/// The `Cargo.toml` that makes `crates/<layer>/<crate>` a workspace crate.
+///
+/// The corpus reads the manifest to tell a member from `crates/axle_fuzz`,
+/// which carries its own one level up. A fixture without one is a tree the
+/// corpus declines — which is what `findings`' non-vacuity assertion caught
+/// the moment that rule was introduced, rather than a suite quietly passing
+/// over nothing.
+fn write_manifest(root: &std::path::Path, rel: &str) {
+    let parts: Vec<&str> = rel.split('/').collect();
+    if parts.len() < 4 || parts[0] != "crates" {
+        return;
+    }
+    let krate = root.join(parts[0]).join(parts[1]).join(parts[2]);
+    let manifest = krate.join("Cargo.toml");
+    if manifest.exists() {
+        return;
+    }
+    fs::create_dir_all(&krate).expect("the crate directory is writable");
+    fs::write(
+        &manifest,
+        format!(
+            "[package]
+name = \"{}\"
+",
+            parts[2]
+        ),
+    )
+    .expect("the manifest is writable");
 }
 
 /// A path under `axle_codegen`, where the CONV-001 / CONV-002 rules apply.
@@ -899,4 +930,225 @@ pub fn check(rw: u32) -> Result<(), String> {
 "#,
     )]);
     assert!(findings(&t, Rule::InlineSymbolLiteral).is_empty());
+}
+
+// ── CONV-008 / CONV-009 / CONV-026 / CONV-004 — the structure lot ─────────
+
+/// The four-line lookback becomes the nesting: the `format!` is an argument of
+/// the diagnostic construction, however the lines fall.
+#[test]
+fn test_inline_diagnostic_message_is_rejected() {
+    let t = tree(&[(
+        "check.rs",
+        r#"
+pub fn verify(name: &str) -> Result<(), String> {
+    Err(format!(
+        "the class {name} has no destructor to chain",
+    ))
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::DiagMessageInline).len(), 1);
+}
+
+#[test]
+fn test_a_factory_call_and_a_label_format_are_accepted() {
+    let t = tree(&[(
+        "check.rs",
+        r#"
+pub fn verify(name: &str) -> Result<(), String> {
+    Err(msg::no_destructor_to_chain(name))
+}
+
+/// Not a message: a label, which has no space in it.
+pub fn slot(n: u32) -> String {
+    format!("heap.slot.{n}")
+}
+
+mod msg {
+    pub fn no_destructor_to_chain(name: &str) -> String {
+        format!("the class {name} has no destructor to chain")
+    }
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::DiagMessageInline).is_empty());
+}
+
+#[test]
+fn test_debug_formatted_type_is_rejected() {
+    let t = tree(&[(
+        "check.rs",
+        r#"
+pub struct Slot {
+    pub ty: u32,
+}
+
+pub fn mismatch(expected: &Slot, found: &Slot) -> String {
+    format!("expected {:?}, found {:?}", expected.ty, found.ty)
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::DiagMessageInline).len(), 1);
+}
+
+/// CONV-026 forbids restating a *default*, not naming the field. A literal
+/// that carries a real value — and `..Default::default()` beside it — is the
+/// prescribed shape, and a first draft here reported four of them.
+#[test]
+fn test_handwritten_default_is_rejected_and_a_real_value_is_not() {
+    let t = tree(&[(
+        "build.rs",
+        r#"
+use axle_hir::{FpMode, HirFunction, HirType};
+
+pub fn restates_a_default() -> HirFunction {
+    HirFunction {
+        may_throw: false,
+        effective_return_type: HirType::Unit,
+        ..Default::default()
+    }
+}
+
+pub fn states_real_facts(symbol: String, fp: FpMode) -> HirFunction {
+    HirFunction {
+        link_name: Some(symbol),
+        fp_mode: fp,
+        ..Default::default()
+    }
+}
+"#,
+    )]);
+    let f = findings(&t, Rule::HandwrittenHirFunction);
+    assert_eq!(f.len(), 2, "only the two restated defaults: {f:?}");
+}
+
+#[test]
+fn test_emit_state_mirror_field_is_rejected() {
+    let t = tree_at(&[(
+        &cg("ctx/emit_state.rs"),
+        r#"
+use std::collections::HashSet;
+
+pub struct EmitState {
+    pub nonneg_locals: HashSet<u32>,
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::EmitStateMirror).len(), 1);
+}
+
+/// The name explaining why the mirror is forbidden is not the mirror. The text
+/// gate grepped the whole file, so its own rationale failed it.
+#[test]
+fn test_a_mirror_named_in_prose_is_accepted() {
+    let t = tree_at(&[(
+        &cg("ctx/emit_state.rs"),
+        r#"
+/// Carries no `nonneg_locals` map: the fact is read off `HirLocal` through
+/// `cg.current_local(id)`, because a codegen cache that re-stores HIR data
+/// reopens the drift channel.
+pub struct EmitState {
+    pub block_depth: u32,
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::EmitStateMirror).is_empty());
+}
+
+#[test]
+fn test_panicking_downcast_is_rejected_and_the_door_is_not() {
+    let bad = tree_at(&[(
+        &cg("mem/index.rs"),
+        r#"
+pub fn width(v: Value) -> u32 {
+    let _ = v.into_int_value();
+    0
+}
+
+pub struct Value;
+
+impl Value {
+    fn into_int_value(&self) -> u32 {
+        0
+    }
+}
+"#,
+    )]);
+    assert_eq!(findings(&bad, Rule::PanickingDowncast).len(), 1);
+
+    let door = tree_at(&[(
+        &cg("ops/mod.rs"),
+        r#"
+pub fn width(v: Value) -> u32 {
+    v.into_int_value()
+}
+
+pub struct Value;
+
+impl Value {
+    fn into_int_value(&self) -> u32 {
+        0
+    }
+}
+"#,
+    )]);
+    assert!(findings(&door, Rule::PanickingDowncast).is_empty());
+}
+
+#[test]
+fn test_production_below_an_inline_test_module_is_rejected() {
+    let t = tree(&[(
+        "lower.rs",
+        r#"
+pub fn above() -> u32 {
+    1
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn t() {
+        assert_eq!(super::above(), 1);
+    }
+}
+
+pub fn below() -> u32 {
+    2
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::TestModuleIsLast).len(), 1);
+}
+
+/// `#[cfg(any(test, feature = "…"))]` compiles into a real build whenever the
+/// feature is on, so what it guards is production code and the code beneath it
+/// is not "after the test module". Scanning the predicate for the word `test`
+/// reported nineteen correctly-written files.
+#[test]
+fn test_a_feature_gated_mirror_module_is_not_the_test_module() {
+    let t = tree(&[(
+        "lower.rs",
+        r#"
+#[cfg(any(test, feature = "test-mirror"))]
+mod last_raised {
+    pub fn get() -> u32 {
+        0
+    }
+}
+
+pub fn below() -> u32 {
+    2
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn t() {
+        assert_eq!(super::below(), 2);
+    }
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::TestModuleIsLast).is_empty());
 }

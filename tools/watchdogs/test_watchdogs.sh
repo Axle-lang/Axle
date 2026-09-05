@@ -95,19 +95,6 @@ expect_gate pass check_object_emit_is_confined.sh \
     "${FIXTURES}/object_emit_is_confined/good" \
     "the kernel's door and its one Axle-side caller are accepted"
 
-# check_no_into_value_panic — both the value-side (the original hazard) and
-# the type-side into_*_type() the pattern was widened to cover must be caught,
-# and the fallible expect_*/expect_*_type family must be accepted.
-expect_gate fail check_no_into_value_panic.sh \
-    "${FIXTURES}/no_into_value_panic/bad_value" \
-    "panicking into_int_value() is rejected"
-expect_gate fail check_no_into_value_panic.sh \
-    "${FIXTURES}/no_into_value_panic/bad_type" \
-    "panicking into_int_type() is rejected (the widened type-side coverage)"
-expect_gate pass check_no_into_value_panic.sh \
-    "${FIXTURES}/no_into_value_panic/good" \
-    "the fallible expect_int / expect_int_type family is accepted"
-
 # check_no_raw_newline_in_string — a `"…"` literal that spans a line break is
 # one character whose identity is the checkout's, not the author's. The two
 # accepted shapes are the escape and the backtick form, and the scanner has to
@@ -240,22 +227,6 @@ expect_gate pass check_no_raw_ptr_outside_unsafe.sh \
     "${FIXTURES}/no_raw_ptr_outside_unsafe/good" \
     "casts inside unsafe, and \`as ptr\` in comments, are accepted"
 
-# check_no_format_in_diag — the pattern used to require the `format!(` to be
-# left open at end of line, so it only ever saw messages long enough for
-# rustfmt to wrap. A short message inline on one line is exactly as
-# un-centralised, and was invisible. Both shapes are planted; the factory
-# module itself, and a `format!` that builds a value rather than a message,
-# must stay accepted.
-expect_gate fail check_no_format_in_diag.sh \
-    "${FIXTURES}/no_format_in_diag/bad_multi_line" \
-    "a wrapped diagnostic format! body is rejected"
-expect_gate fail check_no_format_in_diag.sh \
-    "${FIXTURES}/no_format_in_diag/bad_single_line" \
-    "a one-line diagnostic format! body is rejected (the shape the pattern missed)"
-expect_gate pass check_no_format_in_diag.sh \
-    "${FIXTURES}/no_format_in_diag/good" \
-    "the msg factory module, and a value-building format!, are accepted"
-
 # check_no_hir_stmt_walk_wildcard — the wildcard is one spelling of a
 # non-exhaustive walk, not the thing itself. Rewriting a flagged `match` as a
 # run of `if let HirStmtKind::…` arms removes the wildcard and keeps the hole:
@@ -288,14 +259,6 @@ expect_gate fail check_no_temporal_marker.sh \
 expect_gate pass check_no_temporal_marker.sh \
     "${FIXTURES}/no_temporal_marker/good" \
     "a comment citing the permanent layering rules is accepted"
-
-# check_test_module_is_last — the gate that keeps the OTHER gates honest, so
-# both blind spots it was written for must be caught, and a legitimate file
-# whose test module embeds Axle source (raw and plain string literals, whose
-# own column-0 `fn` / `}` must not read as Rust items) must be accepted.
-expect_gate fail check_test_module_is_last.sh     "${FIXTURES}/test_module_is_last/bad_trailing_item"     "an item after the test module is rejected (fuse_entries.rs: 650 lines uncounted)"
-expect_gate fail check_test_module_is_last.sh     "${FIXTURES}/test_module_is_last/bad_mid_file_helper"     "a mid-file #[cfg(test)] helper module is rejected (thread.rs: 400 lines uncounted)"
-expect_gate pass check_test_module_is_last.sh     "${FIXTURES}/test_module_is_last/good"     "a trailing test module embedding Axle source in string literals is accepted"
 
 # check_layers — R-01…R-08. The `bad_path_dep` fixture is the one that matters:
 # every in-workspace edge is a `path = "…"`, so a gate matching only the bare

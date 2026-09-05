@@ -78,7 +78,7 @@ coûteuse d'un compilateur, et CONV-001…004 n'existent que pour la rendre
 impossible — gardées par les règles `axle_internal_lint` `hir-walker-in-codegen`,
 `hir-visit-in-codegen`, `hir-fact-call-in-codegen`,
 `kind-match-outside-dispatcher`, et par les watchdogs
-`check_hir_read_is_confined.sh` + `check_no_state_mirror_in_emit_state.sh`.
+`check_hir_read_is_confined.sh` + la règle `emit-state-mirror`.
 
 ### Les deux kernels L0 — le mécanisme, séparé de la sémantique
 

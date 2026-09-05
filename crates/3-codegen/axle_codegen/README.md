@@ -102,15 +102,15 @@ is rejected. The gate carries fixtures proving it catches both forms
 
 - `tools/watchdogs/check_no_burst_builder.sh` — every IR op goes through `cg.ir()`; no
   raw `cg.mcg.builder`, inline **or** split across lines by rustfmt.
-- `tools/watchdogs/check_no_into_value_panic.sh` — no panicking inkwell
+- `axle_internal_lint` `panicking-downcast` — no panicking inkwell
   `into_*_value()`; use the kernel's fallible `expect_*` family.
 - `axle_internal_lint` `inline-symbol-literal` — every runtime symbol name comes from
   `axle_common::abi::*`; no string literal at the call site.
 - the same rule — every LLVM label is produced by
   `labels::*`, never inline `format!("then{}", i)`.
-- `tools/watchdogs/check_no_debug_format_in_diag.sh` — no `{:?}` in user-facing
+- `axle_internal_lint` `diag-message-inline` — no `{:?}` in user-facing
   diagnostic strings.
-- `tools/watchdogs/check_no_format_in_diag.sh` — no multi-line `format!(…)` at
+- the same rule — no inline `format!(…)` message at
   diagnostic sites; templates live in `error::msg::*`.
 - `axle_internal_lint` `hir-visit-in-codegen` — `HirVisit`/`HirVisitMut`
   belong to sema; codegen walks the HIR directly.

@@ -116,7 +116,7 @@ reads `owns_ffi_string` / `static_buf_count` directly off the
 `HirLocal`.
 **❌**: `struct EmitState { nonneg_locals: HashSet<u32>, … }`
 reintroducing a mirror.
-**Enforcement**: watchdog `tools/watchdogs/check_no_state_mirror_in_emit_state.sh`.
+**Enforcement**: `axle_internal_lint`, rule `emit-state-mirror`.
 
 ---
 
@@ -175,9 +175,9 @@ slightest wording change. The factory is the single point.
 `Err(unsupported(msg::top_level_global_unsupported(&name)))`.
 **❌**: `Err(CodegenError::Unsupported { message: format!("feature {} not\n supported in {}", f, ctx) })`
 at the site.
-**Enforcement**: watchdogs `tools/watchdogs/check_no_format_in_diag.sh`
-(multi-line) + `tools/watchdogs/check_no_debug_format_in_diag.sh` (forbids
-`format!("{:?}", *_ty)`, see CONV-009).
+**Enforcement**: `axle_internal_lint`, rule `diag-message-inline` — a
+`format!` holding prose, reached from a diagnostic construction, plus the
+`{:?}`-over-a-type half of CONV-009.
 
 ### CONV-009 — No `{:?}` on a type inside a diagnostic
 **Rule**: rendering a type for the user goes through
@@ -187,7 +187,7 @@ at the site.
 The diagnostic becomes unreadable.
 **✅**: `crates/2-sema/axle_sema/src/pretty/mod.rs` `pretty_type`.
 **❌**: `format!("expected {:?}, found {:?}", expected.ty, found.ty)`.
-**Enforcement**: watchdog `tools/watchdogs/check_no_debug_format_in_diag.sh`.
+**Enforcement**: `axle_internal_lint`, rule `diag-message-inline`.
 
 ---
 
@@ -448,7 +448,9 @@ absorbs their default via `..Default::default()`.
 field forces updating N sites instead of one.
 **✅**: `HirFunction { id, name, kind, params, return_type, body, …, ..Default::default() }`.
 **❌**: `HirFunction { …, may_throw: false, uses_arena: false, effective_return_type: HirType::Unit, inline_hint: InlineHint::None, … }`.
-**Enforcement**: watchdog `tools/watchdogs/check_no_handwritten_hir_function_literal.sh`.
+**Enforcement**: `axle_internal_lint`, rule `handwritten-hir-function` — asked
+of the **assigned value**, because restating a default is the debt and stating
+a real fact is not.
 
 ### CONV-027 — Function / id table is "write-once", frozen between passes
 **Rule**: an index addressed by `FunctionId.0` / `TypeId.0` is written in
@@ -699,12 +701,12 @@ Mapping:
 | CONV-001 | hard | `axle_internal_lint` `hir-walker-in-codegen`, `hir-visit-in-codegen`, `hir-fact-call-in-codegen` + `check_hir_read_is_confined.sh` |
 | CONV-002 | hard | `axle_internal_lint` `kind-match-outside-dispatcher` |
 | CONV-003 | hard (compile) | Rust exhaustiveness + `reviewer` |
-| CONV-004 | hard | `check_no_state_mirror_in_emit_state.sh` |
+| CONV-004 | hard | `axle_internal_lint` `emit-state-mirror` |
 | CONV-005 | hard | `axle_internal_lint` `inline-symbol-literal` |
 | CONV-006 | hard | `axle_internal_lint` `inline-symbol-literal` |
 | CONV-007 | hard | `check_no_inline_threshold.sh` |
-| CONV-008 | hard | `check_no_format_in_diag.sh`, `check_no_debug_format_in_diag.sh` |
-| CONV-009 | hard | `check_no_debug_format_in_diag.sh` |
+| CONV-008 | hard | `axle_internal_lint` `diag-message-inline` |
+| CONV-009 | hard | `axle_internal_lint` `diag-message-inline` |
 | CONV-010 | soft | `reviewer` |
 | CONV-011 | soft | `reviewer` |
 | CONV-012 | hard | `axle_internal_lint` `static-fn-self-arg` |
@@ -721,7 +723,7 @@ Mapping:
 | CONV-023 | hard | `axle_internal_lint` `no-panic-family` |
 | CONV-024 | hard | `axle_internal_lint` `no-dummy-span` |
 | CONV-025 | hard | `axle_internal_lint` `no-typeid-zero` |
-| CONV-026 | hard | `check_no_handwritten_hir_function_literal.sh` |
+| CONV-026 | hard | `axle_internal_lint` `handwritten-hir-function` |
 | CONV-027 | hard (assert) + soft | runtime `assert!` + `reviewer` |
 | CONV-028 | hard | `axle_internal_lint` `hir-visit-in-codegen` + exhaustiveness |
 | CONV-029 | soft | `reviewer` |
@@ -750,7 +752,7 @@ this list exists so nothing is reachable only by `ls`.
 | `check_no_hir_stmt_walk_wildcard.sh` | a hand-rolled statement walk carries no `_` arm |
 | `check_no_manual_full_hir_walk.sh` | and does not re-roll the visitor’s descent skeleton at all |
 | `check_no_burst_builder.sh` | every IR op goes through the kernel’s guarded `FnBuilder` |
-| `check_no_into_value_panic.sh` | no panicking inkwell downcast in codegen production |
+| `axle_internal_lint` `panicking-downcast` | no panicking inkwell downcast in codegen production |
 | `check_object_emit_is_confined.sh` | one place calls `TargetMachine::write_to_file`, and it verifies first |
 | `check_lld_invocation_is_confined.sh` | one place calls LLD, and it is the kernel's door — reaching the shim directly skips the poison flag that stops a link running on state LLD declared spent, and spawning a linker again puts `lld-link` back on the user's `PATH` |
 | `check_alloca_in_entry.sh` | every stack allocation is emitted in the entry block |
@@ -775,7 +777,7 @@ this list exists so nothing is reachable only by `ls`.
 | `check_staticlib_set_is_complete.sh` | a build line that assembles the Axle archives names every stem `abi::libraries` declares — a job that links programs with two of three fails at `RuntimeLibNotFound` |
 | `check_staticlib_toolchain_is_pinned.sh` | the archives on disk carry the toolchain their directory pins — the ordinary profiles `rust-toolchain.toml`'s, `release-libs` the nightly `tools/build-libs.sh` names. Cargo calls a pre-bump archive fresh, and a mixed set still links, so nothing else notices that every program is linking code the tree no longer holds |
 | `check_toolchain_llvm_matches.sh` | the `rust-toolchain.toml` pin, the dated nightly `tools/build-libs.sh` names, and the LLVM `axle_codegen` links all carry one major — a divergence still links (the archives carry native COFF beside their bitcode) and only stops cross-language LTO, silently |
-| `check_test_module_is_last.sh` | an inline test module is the last item in its file, so the length gate is not measuring blind |
+| `axle_internal_lint` `test-module-is-last` | an inline test module is the last item in its file, so the length gate is not measuring blind |
 | `track_hardcoded_strings.sh` | informational literal tracking, supports §2 |
 | `report_large_files.sh` | informational companion to `check_file_lengths.sh` |
 

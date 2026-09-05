@@ -10,6 +10,7 @@
 use crate::corpus::Corpus;
 use crate::report::{Report, Rule};
 
+pub mod diag_message_inline;
 pub mod hir_fact_call_in_codegen;
 pub mod hir_visit_in_codegen;
 pub mod hir_walker_in_codegen;
@@ -21,6 +22,7 @@ pub mod no_typeid_zero;
 pub mod no_unwrap;
 pub mod scope;
 pub mod static_fn_self_arg;
+pub mod structure;
 
 /// One invariant, checked over the parsed corpus.
 pub trait Pass {
@@ -41,16 +43,26 @@ pub fn all() -> Vec<Box<dyn Pass>> {
         Box::new(no_dummy_span::NoDummySpan),
         Box::new(no_typeid_zero::NoTypeIdZero),
         Box::new(static_fn_self_arg::StaticFnSelfArg),
+        Box::new(diag_message_inline::DiagMessageInline),
+        Box::new(structure::HandwrittenHirFunction),
+        Box::new(structure::EmitStateMirror),
+        Box::new(structure::PanickingDowncast),
+        Box::new(structure::TestModuleIsLast),
     ]
 }
 
-/// `true` when these attributes gate the item out of a non-test build.
+/// `true` when these attributes gate the item out of every non-test build.
 ///
-/// Matches `#[cfg(test)]` and the `#[test]` / `#[cfg(all(test, …))]` shapes
-/// around it. Asked of an *item*, so a whole module disappears with it and a
-/// production item written after that module does not — the distinction a line
-/// scanner has to reconstruct from markers and gets wrong in the direction of
-/// hiding production code.
+/// `#[test]`, `#[bench]`, `#[cfg(test)]` and `#[cfg(all(test, …))]` — each of
+/// which exists only while the test harness is compiled.
+///
+/// **`any(test, …)` is deliberately not one of them.**
+/// `#[cfg(any(test, feature = "test-mirror"))]` compiles into a real build
+/// whenever that feature is on, so its contents are production code and the
+/// code written below it is not "after the test module". A first draft here
+/// scanned the token stream for the word `test` and reported such a module,
+/// which is the same fault as a text scanner reading a name instead of a
+/// meaning — one level up.
 pub fn is_test_gated(attrs: &[syn::Attribute]) -> bool {
     attrs.iter().any(|a| {
         if a.path().is_ident("test") || a.path().is_ident("bench") {
@@ -59,21 +71,48 @@ pub fn is_test_gated(attrs: &[syn::Attribute]) -> bool {
         if !a.path().is_ident("cfg") {
             return false;
         }
-        // `cfg(test)`, `cfg(all(test, …))`, `cfg(any(test, …))` — the token
-        // stream is read rather than parsed into a predicate tree because the
-        // question is only whether `test` appears as a bare flag in it, and
-        // every spelling that gates on it contains one.
         a.meta
             .require_list()
-            .map(|l| {
-                l.tokens
-                    .clone()
-                    .into_iter()
-                    .any(|t| matches!(&t, proc_macro2::TokenTree::Ident(i) if i == "test"))
-                    || l.tokens.to_string().contains("test")
-            })
-            .unwrap_or(false)
+            .is_ok_and(|l| predicate_is_test_only(l.tokens.clone()))
     })
+}
+
+/// `true` when a `cfg` predicate holds only under `test`.
+///
+/// Read structurally: a bare `test`, or an `all(…)` one of whose operands is.
+/// An `any(…)` is false by construction — it holds when any operand does, and
+/// the others are ordinary build configurations.
+fn predicate_is_test_only(tokens: proc_macro2::TokenStream) -> bool {
+    let toks: Vec<proc_macro2::TokenTree> = tokens.into_iter().collect();
+    match toks.as_slice() {
+        [proc_macro2::TokenTree::Ident(i)] => i == "test",
+        [proc_macro2::TokenTree::Ident(head), proc_macro2::TokenTree::Group(g)]
+            if head == "all" =>
+        {
+            split_top_level(g.stream())
+                .into_iter()
+                .any(predicate_is_test_only)
+        }
+        _ => false,
+    }
+}
+
+/// A comma-separated token stream, split at the top level.
+fn split_top_level(tokens: proc_macro2::TokenStream) -> Vec<proc_macro2::TokenStream> {
+    let mut out = Vec::new();
+    let mut current = Vec::new();
+    for t in tokens {
+        match &t {
+            proc_macro2::TokenTree::Punct(p) if p.as_char() == ',' => {
+                out.push(current.drain(..).collect());
+            }
+            _ => current.push(t),
+        }
+    }
+    if !current.is_empty() {
+        out.push(current.into_iter().collect());
+    }
+    out
 }
 
 /// The 1-based source line a span starts on.

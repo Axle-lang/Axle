@@ -326,7 +326,7 @@ mod transfers;
 
 /// Declared beside the implementation modules rather than after the inline
 /// suite below: a `mod` item following a test module is what
-/// `check_test_module_is_last.sh` rejects, because it would sit outside the
+/// `axle_internal_lint`'s `test-module-is-last` rejects, because it would sit outside the
 /// production-line reading every line-scanning gate takes.
 #[cfg(test)]
 mod soundness_tests;

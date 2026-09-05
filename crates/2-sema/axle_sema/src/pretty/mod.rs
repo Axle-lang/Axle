@@ -9,7 +9,7 @@
 //! Recurses through pointer / collection wrappers so a
 //! `HeapOwned(User(TypeId(3)))` shows as `Point*`.
 //!
-//! `tools/watchdogs/check_no_debug_format_in_diag.sh` enforces zero `{:?}` on
+//! `axle_internal_lint`'s `diag-message-inline` enforces zero `{:?}` on
 //! types in user-facing strings.
 
 use axle_hir::{HirType, HirTypeDef, TypeId};

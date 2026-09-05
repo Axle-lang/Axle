@@ -118,7 +118,7 @@ HIR:
 
 Codegen accesses each through `cg.current_local(id)` so the
 `current_fn_id` lookup is the only indirection. The
-`check_no_state_mirror_in_emit_state.sh` watchdog refuses any
+`axle_internal_lint`'s `emit-state-mirror` rule refuses any
 re-introduction of these names.
 
 ### `scopes: ScopeStacks<'ctx>`
