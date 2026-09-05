@@ -149,7 +149,7 @@ impl RangeCtx {
     /// two positions codegen reads (a `Call` argument, a `Div`/`Mod`
     /// operand).
     pub(super) fn mark_nonneg(&self, id: HirNodeId, interval: Interval) {
-        if is_unkeyable(id) {
+        if !id.is_table_keyable() {
             return;
         }
         self.nonneg.borrow_mut().insert(id, interval);
@@ -158,7 +158,7 @@ impl RangeCtx {
     /// Record a `return` value's interval, whatever it is — see
     /// [`Self::ret_ranges`].
     pub(super) fn mark_return(&self, id: HirNodeId, interval: Interval) {
-        if is_unkeyable(id) {
+        if !id.is_table_keyable() {
             return;
         }
         self.ret_ranges.borrow_mut().insert(id, interval);
@@ -200,23 +200,6 @@ impl RangeCtx {
     }
 }
 
-/// `true` for the one id that must never become a table key.
-///
-/// [`HirNodeId::SYNTHETIC`] is what a node built outside lowering carries, and
-/// its own doc states the consequence: entering it into an id-keyed table hands
-/// that fact to every other synthetic node at once. The union in [`run`] is
-/// correct because "no id repeats across functions" — true of every *minted*
-/// id, and false of this one, which every unminted node shares. A wrong
-/// interval under that key is not a lost elision: codegen reads it to drop a
-/// bounds check, so the mark would remove a guard on a node nothing proved.
-///
-/// Refused at the recorder rather than asserted, and the direction is the
-/// deliberate one — a dropped mark costs an elision, a kept one costs the
-/// guard that elision removes.
-fn is_unkeyable(id: HirNodeId) -> bool {
-    id == HirNodeId::SYNTHETIC
-}
-
 /// Entry point — stamp `BoundsCheckPolicy::Elided` on every provably
 /// in-bounds index across the program's user functions. Skips native /
 /// async / carried-template bodies (mirrors `div_guard`): async frames are
@@ -227,8 +210,8 @@ pub(crate) fn run(program: &mut HirProgram) {
     // functions then assigned to `program.nonneg_values` after the
     // mutable-borrow loop closes. A flat union is correct because a *minted*
     // node-id is program-globally unique and never re-issued, so no key
-    // repeats across functions — `is_unkeyable` is what keeps the one id
-    // outside that space from being a key at all.
+    // repeats across functions — `HirNodeId::is_table_keyable` is what keeps
+    // the one id outside that space from being a key at all.
     let mut nonneg_all: HashMap<HirNodeId, Interval> = HashMap::new();
     for f in program.iter_user_functions_mut() {
         if f.is_async || f.carried_body {
