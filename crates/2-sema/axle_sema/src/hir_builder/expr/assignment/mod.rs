@@ -115,13 +115,12 @@ pub(crate) fn assign(
 ///
 /// One line, and that is the point: an assignment's target is a declared slot
 /// like any other, so it lowers through the function an annotated `let` and a
-/// struct literal's field already go through. This used to hold a second copy
-/// of the dynamic-`T[]` rule — a literal array stored into such a slot must
-/// carry the `[capacity|length]` header its free and bounds check read — and
-/// two copies of a rule is two answers: the copy here covered both array
-/// shapes and the one in [`into_slot`] covered only `[e0, …]`, so `i32[4](7)`
-/// into a struct field stayed headerless and its store was an internal
-/// codegen error.
+/// struct literal's field already go through. The dynamic-`T[]` rule — a
+/// literal array stored into such a slot must carry the `[capacity|length]`
+/// header its free and bounds check read — lives in [`into_slot`] alone. Two
+/// copies of that rule are two answers: one covering both array shapes and
+/// one covering only `[e0, …]` leaves `i32[4](7)` into a struct field
+/// headerless, and its store an internal codegen error.
 ///
 /// A `let` whose binding is re-bound later in the body reaches here too, for
 /// the same reason a field does: refusing to narrow its slot leaves it a

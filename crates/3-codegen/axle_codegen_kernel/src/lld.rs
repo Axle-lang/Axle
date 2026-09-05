@@ -1,8 +1,8 @@
 //! Linker invocation — driving LLD over a set of objects to produce an image.
 //!
 //! One place calls LLD, and it calls it **in this process**. `lld-link.exe` is
-//! the same code as `lldCOFF`, reached through a 69 MB executable that has to be
-//! on the user's `PATH` for `axle build` to work at all. Linked instead, the
+//! the same code as `lldCOFF`, reached through an executable that has to be on
+//! the user's `PATH` for `axle build` to work at all. Linked instead, the
 //! linker ships with the compiler and cannot be a version other than the one the
 //! compiler was built against.
 //!

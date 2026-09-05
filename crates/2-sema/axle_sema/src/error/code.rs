@@ -511,12 +511,13 @@ pub enum ErrorCode {
     /// to the trouble of returning, and one longer has nothing to bind.
     E0755,
     /// `use std::a::b::name;` where nothing under `std/a/b` exports `name`.
-    /// The path used to be read and discarded — only the leaf was kept, and
-    /// resolved against a flat view of the whole library — so a wrong path
-    /// and a name that existed nowhere both compiled, the second surfacing
-    /// at codegen as an internal error. A path nobody can be wrong about is
-    /// a path nobody shortens, which is why every stdlib import in the
-    /// corpus grew to its longest legal spelling.
+    ///
+    /// The whole path is resolved, not just its leaf. Reading the leaf alone
+    /// against a flat view of the library accepts a wrong path and a name
+    /// that exists nowhere alike — the second reaching codegen as an internal
+    /// error rather than a diagnostic. The cost of checking it is that every
+    /// stdlib import states its longest legal spelling, which is the point: a
+    /// path nobody can be wrong about is a path nobody shortens.
     E0756,
 }
 

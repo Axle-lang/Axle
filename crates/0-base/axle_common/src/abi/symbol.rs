@@ -25,12 +25,12 @@ pub const MEMSET: &str = "memset";
 /// ends on the same size classes — a block recycled into a class it is too
 /// small for is a heap overflow, so the pairing is not optional.
 ///
-/// Codegen's inlined clone fast path calls this where it used to call
+/// Codegen's inlined clone fast path allocates through this rather than
 /// [`MALLOC`], and stamps the same allocator attributes on it (`noalias`
-/// return, `allocsize(0)`) so LLVM keeps treating the result as fresh,
-/// non-aliasing storage — the property the whole point of inlining the clone
-/// rests on. It returns null on failure exactly as `malloc` did, so an
-/// out-of-memory stays a raised `IllegalStateException`.
+/// return, `allocsize(0)`) so LLVM treats the result as fresh, non-aliasing
+/// storage — the property inlining the clone rests on. Null on failure, the
+/// same answer `malloc` gives, so an out-of-memory stays a raised
+/// `IllegalStateException`.
 pub const STRING_POOL_ALLOC: &str = "axle_string_pool_alloc";
 /// The release half of [`STRING_POOL_ALLOC`]. `axle_string_free` calls it by a
 /// literal of the same spelling — that module compiles standalone into an

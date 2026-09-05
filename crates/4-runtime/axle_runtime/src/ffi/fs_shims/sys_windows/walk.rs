@@ -42,11 +42,10 @@ fn find_first(path: &CPath, data: &mut FindDataW) -> Handle {
 /// `RemoveDirectoryW` of the directory still holding it then fails, rather
 /// than a tree being claimed gone while an entry remains.
 ///
-/// The visitor takes the name alone. It used to be handed the path as well,
-/// so a recursive caller could extend it in place; the caller now addresses a
-/// child through the directory it holds open ([`super::descend`]), and a
-/// listing that also handed out a mutable path would be a second way to name
-/// the same child — the one whose second resolution the descent exists to
+/// The visitor takes the name alone. A caller addresses a child through the
+/// directory it holds open ([`super::descend`]), so a listing that also handed
+/// out a mutable path to extend in place would be a second way to name the
+/// same child — the one whose second resolution the descent exists to
 /// remove.
 pub(in crate::fs_shims) fn visit_entries(
     dir: &CPath,

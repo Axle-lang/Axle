@@ -222,8 +222,8 @@ mod tests {
     /// The set rule is what keeps one build from mixing two toolchains, and the
     /// question it asks of each search directory is all-or-nothing. A partial
     /// tree is not hypothetical: it is the shape every checkout has the moment
-    /// an archive is added, and answering there is what used to take the
-    /// missing one from somewhere else.
+    /// an archive is added, and a directory that answered for the ones it had
+    /// would take the missing one from somewhere else.
     ///
     /// Driven off [`ARCHIVES`] rather than a list written here, so a fifth
     /// archive is covered by this test the day it is declared — a test that

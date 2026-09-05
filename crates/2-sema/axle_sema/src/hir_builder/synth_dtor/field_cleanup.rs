@@ -295,8 +295,8 @@ mod tests {
 
     // Which field shapes a teardown releases, asked one variant at a time.
     //
-    // The match this exercises used to end in `_ => None`, and that arm is
-    // how a whole family of fields comes to leak: a variant nobody classified
+    // The match this exercises carries no `_ => None`, and that arm is how a
+    // whole family of fields comes to leak: a variant nobody classified
     // answers "owns nothing", which at the only place it is read is
     // indistinguishable from a variant somebody decided owns nothing. These
     // pin both sides — every shape that must be released, and every shape

@@ -10,9 +10,10 @@
 //! [`Walker::file_release`], which joins the backing the initialiser reaches
 //! before it claims: an alias, a container projection, a moved-out or
 //! explicitly-freed binding all come back refused, and only a granted claim
-//! reaches the scope stack. What used to be a per-shape skip list restated
-//! beside each branch is now the same three ledger operations for all of them
-//! — see the [`super::release`] module.
+//! reaches the scope stack. Every shape goes through the same three ledger
+//! operations — see the [`super::release`] module — rather than a per-shape
+//! skip list restated beside each branch, which is how two branches come to
+//! disagree about what a claim means.
 //!
 //! The exception is `HeapShared<T>`: its aliases are exactly-*balanced* by
 //! `refcount_balance`, not exactly-*once*, so each keeps its own dec and it

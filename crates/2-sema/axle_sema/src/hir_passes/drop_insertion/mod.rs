@@ -983,10 +983,9 @@ mod tests {
     /// it, `B` once at scope exit through the name that ends up holding it.
     ///
     /// The count is per buffer and not a total, and that distinction is the
-    /// whole point of this test. It used to assert a total of one, which was
-    /// read as "the shared buffer is not freed twice" and was in fact "`A` is
-    /// never freed at all": one free is what a leak and a correct single
-    /// release look like from a tally. The restriction that produced it —
+    /// whole point of this test. A total of one reads as "the shared buffer is
+    /// not freed twice" and is equally "`A` is never freed at all": one free
+    /// is what a leak and a correct single release look like from a tally. The restriction that produced it —
     /// `flow_extra_sites` declining every non-struct local whose stores are
     /// not all fresh — was kept in place *by* this test, so the guard was
     /// locking in the leak it was written to prevent. `.claude/roadmap`'s
