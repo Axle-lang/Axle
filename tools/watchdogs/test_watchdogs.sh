@@ -409,6 +409,7 @@ expect_gate fail check_handle_release_is_compiler_owned.sh     "${FIXTURES}/hand
 
 expect_gate fail check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_set_is_complete/bad_two_of_three"     "a build line naming two of the three archives is rejected"
 expect_gate pass check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_set_is_complete/good_all_three"     "a build line naming every archive is accepted, cargo xwin included"
+expect_gate fail check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_set_is_complete/bad_installer_ships_two"     "an installer manifest laying down a subset is rejected — no CI job installs a package"
 expect_gate pass check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_set_is_complete/good_single_rebuild"     "a targeted single-archive rebuild is accepted"
 
 # check_toolchain_llvm_matches — the gate for a break nothing else reports. A

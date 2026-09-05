@@ -85,6 +85,14 @@ while IFS= read -r rel; do
     done < <(grep -nE 'cargo([[:space:]]+\+[^[:space:]]+)?([[:space:]]+xwin)?[[:space:]]+build([[:space:]]|$)' "$ROOT/$rel" 2>/dev/null)
 done < <(cd "$ROOT" && find . \( -path './target' -o -path './web/node_modules' -o -path './.git' \) -prune -o \( -name '*.yml' -o -name '*.yaml' -o -name '*.md' \) -type f -printf '%P\n')
 
+# Drop the comment forms the scanned manifests use: `#` for TOML/YAML and
+# `<!-- … -->` for WiX. Line-based, so a block comment's opening and closing
+# lines go and its body does not — enough for the paragraph shapes here, and
+# the direction it errs is toward reporting, never toward silence.
+strip_comments() {
+    sed -e 's/<!--.*-->//' -e '/<!--/,/-->/d' -e 's/[[:space:]]*#.*$//' "$1" 2>/dev/null
+}
+
 # ── Rule 2: a job that *ships* the archives ships all of them ───────────────
 #
 # Building the set is not the same duty as publishing it, and the second is the
@@ -95,12 +103,24 @@ done < <(cd "$ROOT" && find . \( -path './target' -o -path './web/node_modules' 
 #
 # Counted per file rather than per line, because one `cp` names one archive:
 # the question is whether a job that copies any of them copies all of them.
+#
+# **A CI job is not the only thing that ships.** An installer manifest does
+# too, and it reaches users by a path no pipeline exercises: nothing in CI
+# installs a package and compiles with it, so a `.deb` whose `assets` names
+# two archives and a `.msi` whose `<File>` list names two are both green
+# forever and both hand the user a toolchain that fails on its first build.
+# Scanning `*.yml` alone missed exactly that — hence `Cargo.toml`
+# (cargo-deb's `[package.metadata.deb] assets`) and the WiX sources.
 copy_violations=""
 while IFS= read -r rel; do
     named=0
     missing=""
     for stem in "${STEMS[@]}"; do
-        if grep -Eq -- "(lib${stem}\.a|${stem}\.lib)([^A-Za-z0-9_]|$)" "$ROOT/$rel" 2>/dev/null; then
+        # Prose does not ship. A profile comment naming two archives, or a
+        # header paragraph naming three, would otherwise be counted as a
+        # shipping list and make this gate cry wolf on a file that publishes
+        # nothing — which is how a gate gets switched off.
+        if strip_comments "$ROOT/$rel"             | grep -Eq -- "(lib${stem}\.a|${stem}\.lib)([^A-Za-z0-9_]|$)"; then
             named=$((named + 1))
         else
             missing="${missing} ${stem}"
@@ -109,7 +129,7 @@ while IFS= read -r rel; do
     if [ "$named" -ge 2 ] && [ "$named" -lt "${#STEMS[@]}" ]; then
         copy_violations+="    ${rel}: ships ${named} of ${#STEMS[@]} archives, missing:${missing}"$'\n'
     fi
-done < <(cd "$ROOT" && find . \( -path './target' -o -path './web/node_modules' -o -path './.git' -o -path './tools/watchdogs/fixtures' \) -prune -o \( -name '*.yml' -o -name '*.yaml' \) -type f -printf '%P\n')
+done < <(cd "$ROOT" && find . \( -path './target' -o -path './web/node_modules' -o -path './.git' -o -path './tools/watchdogs/fixtures' \) -prune -o \( -name '*.yml' -o -name '*.yaml' -o -name 'Cargo.toml' -o -name '*.wxs' -o -name '*.wxs.in' \) -type f -printf '%P\n')
 
 if [ -n "$copy_violations" ]; then
     echo "${GATE}: FAIL — a job publishes the Axle archives and leaves one out"

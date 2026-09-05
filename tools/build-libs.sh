@@ -31,6 +31,12 @@ TOOLCHAIN="${AXLE_LIBS_TOOLCHAIN:-nightly-2026-01-15}"
 # `cargo` on a Windows host; `cargo xwin` when CI cross-builds the MSVC target
 # from Linux. Word-split deliberately — it is a command, not a path.
 CARGO="${AXLE_LIBS_CARGO:-cargo}"
+# rustup's proxy strips a leading `+toolchain` only when it is argv[1]. With
+# `AXLE_LIBS_CARGO="cargo xwin"` the toolchain must land *between* the two
+# words — `cargo +tc xwin build`, never `cargo xwin +tc build`, which hands
+# `+tc` to cargo-xwin's own parser as an unknown subcommand.
+CARGO_BIN="${CARGO%% *}"
+CARGO_REST="${CARGO#"$CARGO_BIN"}"
 PROFILE="${AXLE_LIBS_PROFILE:-release-libs}"
 TARGET="${AXLE_LIBS_TARGET:-x86_64-pc-windows-msvc}"
 
@@ -44,10 +50,16 @@ PKGS="-p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor"
 # paths — must be carried across or it is silently dropped, and the
 # `/failifmismatch: RuntimeLibrary` that follows names neither. Reading them
 # keeps one copy: the config stays the one place the SDK version is edited.
+# Answers nothing — not a failure — for a target the config does not mention:
+# a Linux host has no `[target.<its triple>]` section, and `grep`'s exit 1 under
+# `set -o pipefail` would otherwise kill this script with an empty log. Both
+# bracket spellings are matched; cargo accepts `[target."triple"]` too, and a
+# pattern that missed it would drop the flags **silently** — the one outcome
+# this function exists to prevent.
 config_rustflags_for() {
-    sed -n "/^\[target\.$1\]/,/^\[/p" .cargo/config.toml 2>/dev/null \
+    sed -n "/^\[target\.\"\?$1\"\?\]/,/^\[/p" .cargo/config.toml 2>/dev/null \
         | sed -n '/rustflags *= *\[/,/^]/p' \
-        | grep -oE '"[^"]*"' | tr -d '"'
+        | { grep -oE '"[^"]*"' || true; } | tr -d '"'
 }
 
 HOST_TRIPLE="$(rustc "+$TOOLCHAIN" -vV | sed -n 's/^host: //p')"
@@ -79,13 +91,13 @@ export CARGO_ENCODED_RUSTFLAGS
 HOST_FLAGS="$(config_rustflags_for "$HOST_TRIPLE" | sed "s/.*/'&'/" | paste -sd, -)"
 
 if [ -n "$HOST_FLAGS" ]; then
-    exec $CARGO "+$TOOLCHAIN" build --profile "$PROFILE" --target "$TARGET" \
+    exec "$CARGO_BIN" "+$TOOLCHAIN" $CARGO_REST build --profile "$PROFILE" --target "$TARGET" \
         -Z build-std=std,panic_abort \
         -Z host-config -Z target-applies-to-host \
         --config 'target-applies-to-host=false' \
         --config "host.rustflags=[$HOST_FLAGS]" \
         $PKGS "$@"
 else
-    exec $CARGO "+$TOOLCHAIN" build --profile "$PROFILE" --target "$TARGET" \
+    exec "$CARGO_BIN" "+$TOOLCHAIN" $CARGO_REST build --profile "$PROFILE" --target "$TARGET" \
         -Z build-std=std,panic_abort $PKGS "$@"
 fi
