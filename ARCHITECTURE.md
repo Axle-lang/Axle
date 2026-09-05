@@ -45,7 +45,7 @@ Exceptions, strings, and generics are **not** separate phases — they are HIR v
 
 ## The layered workspace
 
-Twenty-four crates form a strict descending hierarchy. Dependencies always point **down**: L4 → L3 → L2 → L1 → L0. An upward or cross-layer edge is a CI failure.
+Twenty-five crates form a strict descending hierarchy. Dependencies always point **down**: L4 → L3 → L2 → L1 → L0. An upward or cross-layer edge is a CI failure.
 
 ```
 L4  DRIVERS       axle_cli · axle_lsp · axle_bench · axle_doc · axle_doccheck · axle_mcp

@@ -249,13 +249,14 @@ désormais séparés — `axle build --verbose` :
 | `link` | 78 ms | 6 % |
 | **total** | **1,26 s** | |
 
-**Le linker est hors de cause.** `lld-link` seul, chronométré à part, fait
-41 ms. Et l'archive `axle_runtime.lib` que la ligne de commande passe en
-second n'apporte **aucun** symbole que `axle_stdlib.lib` ne définisse déjà
-(12 386 sur 12 386 en doublon, `llvm-nm --defined-only` comparés par
-`comm`) — mais les archives se lisent paresseusement, alors la retirer
-mesure **~1 ms**. C'est de l'hygiène de ligne de commande, pas un levier ;
-qui la retire ne doit rien promettre.
+**Le linker est hors de cause**, et l'est davantage depuis qu'il tourne dans
+le processus du compilateur plutôt que derrière un `lld-link.exe` à lancer.
+L'archive `axle_runtime.lib` que la ligne de commande passe en second n'apporte
+par ailleurs **aucun** symbole que `axle_stdlib.lib` ne définisse déjà (12 386
+sur 12 386 en doublon, `llvm-nm --defined-only` comparés par `comm`) — mais les
+archives se lisent paresseusement, alors la retirer ne rend presque rien. C'est
+de l'hygiène de ligne de commande, pas un levier ; qui la retire ne doit rien
+promettre.
 
 **Aucune passe LLVM ne se comporte mal.** `llc -time-passes` sur le même
 module : sélection d'instructions X86 DAG→DAG 30 %, ordonnanceur machine
@@ -410,135 +411,52 @@ Reste ouvert, et c'est maintenant le chantier principal :
 
 ---
 
-#### 6.9 Le plancher d'un binaire : le reactor est lié dans un programme qui n'a pas de socket
+#### 6.9 Le plancher d'un binaire : ce qui reste après le sevrage
 
-Plancher mesuré, cible Windows x86-64, archives `release-libs` (celles qui sont
-livrées) : **104 960** octets pour un `fn main() : i32 { return 0; }` dont
-l'objet Axle fait 375 octets. `clang -O2` sur `hello.c`, même cible, même
-toolchain : 111 104. L'écart au C n'est pas le sujet ; le sujet est ce qui
-compose ce plancher.
+Le plancher est tenu par `panic = "immediate-abort"` sur les quatre archives
+(`tools/build-libs.sh`), qui retire le rapport de panique de `std`. Ce qui suit
+est ce que ce levier **ne** couvre pas.
 
-**Ce chiffre est à re-mesurer**, et il montera. Il a été pris avec
-`/ENTRY:main`, qui faisait du `main` Axle le point d'entrée du *programme* et
-sautait donc le démarrage et l'extinction du CRT — dont le `atexit` par lequel
-`axle profile` écrit son dump et par lequel `stdout` est vidé. La ligne de lien
-passe désormais par `mainCRTStartup`, qui les exécute, et le prix est le
-démarrage du CRT dans chaque binaire. Le mécanisme, pas la mesure : lier le
-même objet vide contre `release-libs` et relire la taille est ce qui donne le
-nouveau plancher.
+**La mesure, et son piège.** L'unité est l'**objet**, pas l'archive :
+`axle_stdlib.lib` embarque `polling`, `ring`, `rustls` et `axle_reactor`, dont
+les arêtes vers `std` sont réelles mais ne sont pas les siennes. C'est l'objet
+`axle_stdlib…cgu.0` qu'il faut lire, ce que fait
+[`tools/perf/std_edges.sh`](../../tools/perf/std_edges.sh). Et rien ne bouge
+avant la **dernière** arête : un correctif qui en retire cinq se mesure sur la
+*liste*, jamais sur la taille.
 
-**Le mécanisme, lu dans la carte du linker et non supposé.**
-`lld-link /verbose` sur cet objet vide donne la chaîne exacte :
+Second piège, plus coûteux : reconstruire `-p axle_runtime` seul rend toute
+preuve par mutation silencieusement inopérante — le lien résout tout depuis
+`axle_stdlib.lib`, qui embarque sa propre copie de l'objet runtime. Rien
+n'échoue, rien ne rougit, la mutation n'atteint jamais le binaire.
+`-p axle_runtime -p axle_stdlib` est le minimum.
 
-```
-Loaded axle_stdlib.lib(axle_runtime…cgu.0.rcgu.o)      for __axle_exit
-Loaded axle_stdlib.lib(std…cgu.0.rcgu.o)               for std::sys::thread_local::destructors::list::register
-Loaded axle_stdlib.lib(alloc…cgu.0.rcgu.o)             for alloc::raw_vec::handle_error
-```
+**État par objet** : `axle_runtime` **0**, `axle_stdlib` **0**,
+`axle_reactor` 3 (`io::Error::new`), `polling` 52, `axle_tls` 42 puis
+`rustls` 35. Le cliquet
+[`check_no_std_in_runtime_leaf.sh`](../../tools/watchdogs/check_no_std_in_runtime_leaf.sh)
+tient le runtime, sans allowlist. Il vient sur la stdlib quand la liste
+ci-dessous tombe, pas avant : posé aujourd'hui il serait rouge à l'arrivée et
+désactivé dans la semaine.
 
-Trois faits qu'il faut avoir en tête avant toute mesure :
+**Ce qui reste côté `axle_runtime`, et qui n'est pas du `std` :**
 
-1. **C'est `axle_stdlib.lib` qui fournit tout**, y compris le runtime : un
-   staticlib embarque ses dépendances, et l'archive du runtime passée en second
-   sur la ligne de liaison n'apporte aucun symbole (cf. §6.8). Un garde qui
-   inspecterait `axle_runtime.lib` regarderait la mauvaise archive.
-2. **« Un staticlib fusionne ses CGU en un objet unique » n'est vrai que sous
-   LTO.** En `release-libs` (`lto = "thin"`), `axle_runtime` *est* un objet
-   (`axle_runtime….axle_runtime.…-cgu.0.rcgu.o`) — d'où le tout-ou-rien. En
-   `debug`, l'archive porte des milliers d'objets et le linker n'en charge
-   qu'une poignée ; les deux profils ne se raisonnent pas pareil, et c'est la
-   configuration livrée qui décide.
-3. **Ce n'est donc pas « une classe » d'API mais un objet.** Lier `__axle_exit`
-   charge l'objet entier, et *toutes* ses références indéfinies avec. La
-   question n'est pas « quelle API `std` panique » mais « quelles arêtes sortent
-   de cet objet ».
-
-**La conséquence à dire avant de commencer : aucun octet ne bouge avant la
-dernière.** Tant qu'une seule arête subsiste, l'objet tire `std` et le plancher
-est le même. Un correctif qui en retire cinq se mesure sur la *liste*, pas sur
-la taille — et une entrée qui ne le dirait pas ferait passer un travail correct
-pour un travail sans effet. L'instrument est
-[`tools/perf/std_edges.sh`](../../tools/perf/std_edges.sh), qui compte par objet
-et nomme les fonctions ; son en-tête porte le même avertissement, parce que
-c'est là qu'on le lit au moment de conclure.
-
-**État mesuré** (objets propres, profil `release-libs`) : `axle_runtime` **0**,
-`axle_stdlib` **0**. Les deux archives dont ce dépôt écrit le code ne nomment
-plus `std`.
-
-**Et le plancher n'a pas bougé d'un octet** — hello world pèse toujours
-114 176 octets. Ce n'est pas un démenti de la règle « seule la dernière arête
-paie » : c'est que la liste à vider n'était pas celle qu'on comptait.
-
-**La fermeture transitive du lien, mesurée** (objets réellement chargés pour un
-`fn main` qui imprime une ligne) : **33 objets**, dont `polling` 16,
-`axle_reactor` 7, `axle_runtime` 1, puis `std`, `core`, `alloc`,
-`rustc_demangle`, `panic_abort`, `hashbrown`, `compiler_builtins`.
-
-La chaîne, symbole par symbole :
-
-1. l'objet utilisateur demande `__axle_exit` et `axle_printf_s` → charge
-   l'unique objet d'`axle_runtime` (**0 arête `std`**) ;
-2. cet objet nomme `axle_reactor_{arm,disarm,forget_dropped,has_armed,rearm,`
-   `teardown,wait}` **sans condition** — `io_poller` traverse la frontière C
-   par symbole — → charge 7 objets d'`axle_reactor` (**0 arête `std`** depuis
-   que ses trois accès TLS passent par `try_with`) ;
-3. ceux-ci nomment `polling::Poller::wait` et
-   `polling::iocp::Events::with_capacity` → chargent 16 objets de `polling` ;
-4. **`polling` nomme `std` 17 fois dans un seul de ses objets**, et c'est là
-   que l'unité `std` entre, avec le hook de panique, le lecteur de backtrace
-   et `rustc_demangle`.
-
-Autrement dit : le sevrage du code de ce dépôt est terminé, et ce qui reste est
-une **dépendance Rust externe tirée par une référence dure**. Vider les
-archives `axle_reactor.lib` et `axle_tls.lib` ne change rien — `axle_stdlib.lib`
-les embarque, donc le reactor entre par elle.
-
-| Archive | Arêtes `std`, par objet |
+| Arête | Ce qu'il faudrait |
 |---|---|
-| `axle_runtime` | **0** |
-| `axle_stdlib` (objet propre) | **0** |
-| `axle_reactor` (objet propre) | 6, puis `polling` 52 |
-| `axle_tls` (objet propre) | 42, puis `rustls` 35 |
+| `alloc::{handle_alloc_error, raw_vec::handle_error, RawVec::grow_one}` | atteint depuis toute croissance de `Vec`/`String`/`HashMap`. Fermer demande des conteneurs `no_std` faillibles — ~75 `Vec<`, 113 `String`, 21 `HashMap`, 8 `VecDeque`, concentrés dans `concurrency/`. C'est ce qui rendrait le `no_std` atteignable **sans nightly** |
+| `alloc::sync::Arc::drop_slow` | `Arc<OffloadSlot>`, `Arc<Pool>`, `os_thread::Payload` — réellement partagés entre threads |
 
-**Ce qu'il reste à faire, et ce n'est plus du sevrage mais de la ligne de liaison.**
-
-Ce qu'il reste à faire pour que le plancher bouge, et c'est une question de
-**ligne de liaison**, plus de sevrage : `axle_runtime` référence
-`axle_reactor_{arm,disarm,forget_dropped,has_armed,rearm,teardown,wait}` en
-symboles indéfinis dans son objet, donc l'archive du reactor est chargée
-inconditionnellement. Tant qu'elle l'est, `polling` et `std` le sont aussi, et
-les zéros ci-dessus ne se voient pas.
-
-Les deux formes de réponse, et elles ne coûtent pas la même chose :
-
-* **Rendre la référence faible ou indirecte** — une table de fonctions que le
-  runtime lit et qu'un programme utilisant `net` remplit, plutôt que sept
-  symboles nommés à l'édition de liens. Le coût est un appel indirect sur le
-  chemin d'E/S asynchrone, où il se perd dans le syscall.
-* **Ne passer l'archive que si le programme la référence** — décidé au moment
-  où le compilateur construit la ligne de liaison. Se heurte à
-  `check_staticlib_set_is_complete.sh`, qui tient aujourd'hui que toute ligne
-  nomme les quatre archives ; ce garde existe parce qu'un sous-ensemble
-  arbitraire échouait à `RuntimeLibNotFound`, et il faudrait qu'il tienne
-  « la ligne nomme les archives que le programme référence » à la place.
-
-Mesure : `llvm-nm -u` sur l'objet propre de chaque archive de
-`target/release-libs/`, et la taille de `hello.exe` construit avec
-`AXLE_LIB_DIR` pointant dessus.
-
-**Ce que le sevrage a appris sur ce qui reste en Rust.** Trois raisons seulement,
-et aucune n'est la plateforme — `@target(os = …)` la couvre :
+**Trois raisons seulement de rester en Rust**, et aucune n'est la plateforme —
+`@target(os = …)` la couvre :
 
 * **L'UTF-16 de Windows.** L'environnement et la ligne de commande y vivent en
-  UTF-16, et seules les entrées `W` les lisent sans perte ; la vue étroite de
-  libc est la même table rendue par la page de code ANSI. Axle ne marshalle pas
-  l'UTF-16, donc `env` et `argv` gardent une couture Rust.
+  UTF-16, et seules les entrées `W` les lisent sans perte. Axle ne marshalle
+  pas l'UTF-16, donc `env` et `argv` gardent une couture Rust.
 * **L'agrégat de disposition C.** `posix_spawn_file_actions_t`, `STARTUPINFOW`
-  et consorts sont des structs passés par pointeur ; Axle permute la disposition
-  de ses propres champs et n'a pas de `sizeof` d'un type étranger. Ajouté à
-  `bufferAddr` qui ne prend qu'un `i8[]`, donc pas de `char *const argv[]`
-  constructible, c'est ce qui épingle le spawn en Rust.
+  sont des structs passés par pointeur ; Axle permute la disposition de ses
+  propres champs et n'a pas de `sizeof` d'un type étranger. Avec `bufferAddr`
+  qui ne prend qu'un `i8[]` — donc pas de `char *const argv[]` constructible —
+  c'est ce qui épingle le spawn en Rust.
 * **L'état global mutable.** Le seuil de niveau de `system/log.rs`. La langue
   n'a pas de global écrivable — entrée ouverte de `features.md`.
 
@@ -546,47 +464,14 @@ Et deux du côté runtime, signalées et non comblées : `register_io` n'a **pas
 de spelling C-ABI (donc tout l'async de `net/` est épinglé en Rust), et un
 `Future` calculé sur un worker d'offload ne peut pas produire sa valeur en Axle.
 
-**Compter sur la bonne unité.** `llvm-nm -u` sur `axle_stdlib.lib` entière
-répond à une autre question que celle posée : l'archive embarque aussi les
-objets de `polling`, `ring`, `rustls` et — depuis que la stdlib nomme le
-reactor — d'`axle_reactor`. Leurs arêtes vers `std` sont réelles mais ne sont
-pas les siennes, et un total agrégé bouge quand une dépendance change sans que
-le sevrage ait avancé d'un pas. La mesure est **par objet**, ce que
-[`tools/perf/std_edges.sh`](../../tools/perf/std_edges.sh) fait déjà : c'est
-l'objet `axle_stdlib…cgu.0` qu'il faut lire.
-
-**Ce que le sevrage de la stdlib a appris, et qui change l'ordre.** Les
-horloges (`SystemTime::now`, `Instant::now`) et la sortie de processus étaient
-des sites **déjà couverts** par `axle_runtime::{os_time, halt}` — cinq et un —
-et leur migration ne demandait aucun mécanisme neuf. C'est la famille à épuiser
-avant toute autre : elle ne coûte qu'une relecture.
-
-Deux choses que le compte par module cachait :
-
-* **`std::env::consts::OS` / `ARCH` ne sont pas des arêtes.** Ce sont des
-  constantes résolues à la compilation, pas des points d'entrée. Un décompte
-  fait sur les sources en voit trois de plus que le lien.
-* **`AxleError::Io` n'est pas un site indépendant.** Rien ne le construit par
-  son nom ; c'est le `?` de `net/` qui le convertit depuis `io::Error`. Le
-  variant — et l'unique arête d'`errors.rs` — tombe *avec* `std::net`, jamais
-  avant. Le retirer d'abord ne fait que casser la compilation.
-
-**Et `os_env` n'est pas la couture d'`env`.** `sys/env.rs` est le plus gros
-bloc restant après `net/`, et le réflexe — le router vers
-`axle_runtime::os_env` — est faux : cette couture est bornée à des noms ASCII
-lus **avant qu'un second thread existe**, parce que `setenv` libère la chaîne
-qu'un lecteur tient (`check_env_read_is_primed.sh` tient cette précondition).
-La surface `getProperty` / `setProperty` de la stdlib est arbitraire, appelée à
-tout moment, et **porte un écrivain**. Elle demande donc sa propre couture, avec
-son verrou, ou un modèle d'instantané documenté — c'est une décision de
-conception, pas un routage.
-
-**Ce qui reste côté `axle_runtime`, et qui n'est pas du `std` :**
-
-| Arête | Ce qu'il faudrait |
-|---|---|
-| `alloc::{handle_alloc_error, raw_vec::handle_error}` | atteint depuis toute croissance de `Vec`/`String`/`HashMap` du crate. Fermer demande des conteneurs faillibles `no_std`, pas une ligne |
-| `alloc::sync::Arc::drop_slow` | `Arc<OffloadSlot>`, `Arc<Pool>`, `os_thread::Payload` — réellement partagés entre threads |
+**`os_env` n'est pas la couture d'`env`.** `sys/env.rs` est le plus gros bloc
+restant après `net/`, et le réflexe — le router vers `axle_runtime::os_env` —
+est faux : cette couture est bornée à des noms ASCII lus **avant qu'un second
+thread existe**, parce que `setenv` libère la chaîne qu'un lecteur tient
+(`check_env_read_is_primed.sh` tient cette précondition). La surface
+`getProperty` / `setProperty` est arbitraire, appelée à tout moment, et **porte
+un écrivain**. Elle demande sa propre couture, avec son verrou ou un modèle
+d'instantané documenté — une décision de conception, pas un routage.
 
 **La contrainte vivante laissée par la fermeture de
 `std::thread::local::panic_access_error`**, parce qu'elle se rouvre sans bruit :
@@ -595,73 +480,26 @@ stockage *eager* — leur accesseur est infaillible. Ce qui faisait vivre l'arê
 est le bras `Err` de `LocalKey::with` : quand le `R` de la closure porte une
 **niche** que l'optimiseur ne peut pas décharger (une enum, un
 `io::Result<usize>`), l'aller-retour par `Result<R, AccessError>` laisse une
-comparaison vivante sur cette niche et le bras avec. D'où cinq sites sur des
-dizaines de `.with`, et d'où les accesseurs rendant un `i64` restés intacts.
-**Tout futur `LocalKey::with` dont la closure rend un type à niche rouvre
-l'arête** — la sortie retenue est un `Option<R>` à l'accesseur.
-
-**Piège de méthode, à lire avant tout A/B.** Reconstruire `-p axle_runtime`
-seul rend une preuve par mutation **silencieusement inopérante** : le lien
-résout tout depuis `axle_stdlib.lib`, qui embarque sa propre copie de l'objet
-runtime. Rien n'échoue, rien ne rougit, la mutation n'atteint simplement jamais
-le binaire. `cargo build -p axle_runtime -p axle_stdlib` est le minimum.
+comparaison vivante sur cette niche et le bras avec. **Tout futur
+`LocalKey::with` dont la closure rend un type à niche rouvre l'arête** — la
+sortie retenue est un `Option<R>` à l'accesseur.
 
 **Trois seams ne sont vérifiés qu'à la compilation.**
 `concurrency/sync/sys_unix.rs`, `ffi/fs_shims/` et `ffi/os_env.rs` :
 `check_platform_cross.sh` fait un `cargo check`, pas une exécution, donc le
 mutex futex, le rwlock futex, l'arithmétique de délai du `FUTEX_WAIT` et le
 masquage `S_IFMT` de `stat`/`opendir`/`readlink` n'ont jamais tourné sous ce
-gate. Le gate compile bien ces fichiers — vérifié en y plaçant une erreur de
-type, rejetée puis retirée — mais compiler n'est pas exécuter ; c'est la moitié
-Windows que les tests et le corpus exercent, et la moitié unix que la CI Linux
-exécute. Le repli unix-non-Linux, lui, n'est atteint par **aucun** gate : il n'y
-a pas de cross-check macOS/BSD dans la suite, donc ce bras n'est ni exécuté ni
-même compilé quelque part. `current_exe` a en revanche ses deux sources :
-`/proc/self/exe` là où il y a un `procfs`, `_NSGetExecutablePath` sur Darwin,
-et un `Unavailable` explicite sur l'unix qui n'a ni l'un ni l'autre — pas de
-repli sur `argv[0]`, qui ment plus qu'il n'aide.
+gate. Le repli unix-non-Linux n'est atteint par **aucun** gate : il n'y a pas
+de cross-check macOS/BSD dans la suite, donc ce bras n'est ni exécuté ni même
+compilé quelque part.
 
-**Le cliquet est posé sur le runtime.**
-[`check_no_std_in_runtime_leaf.sh`](../../tools/watchdogs/check_no_std_in_runtime_leaf.sh)
-interdit `std::{env, fs, io, net, process, thread, time}` en production
-d'`axle_runtime`, et **sans allowlist** : chacun de ces modules a déjà sa
-couture dans le crate, donc un besoin nouveau est une couture à étendre et non
-une exception à accorder — une allowlist serait la porte par laquelle le
-plancher revient. Le seul nom de cette liste qui ne coûte rien est `Duration`,
-qui est celui de `core` ; il est écrit `core::time::Duration` dans le runtime
-pour que le gate n'ait pas à le dire. Les deux fixtures qui le font échouer
-sont l'appel qualifié et le `use std::{env, ptr}` groupé — la forme que rustfmt
-écrit d'elle-même et qu'un motif en chemin lit sans la voir.
-
-Posé sur `axle_stdlib`, il rougirait sur les sites listés ci-dessus et serait
-désactivé dans la semaine — donc il vient sur la stdlib quand cette liste
-tombe, et pas avant. La mesure qui l'accompagne : relier le même objet vide
-contre `release-libs` et lire la taille.
-
-**La sortie alternative est bloquée, et le blocage est vérifiable en deux
-commandes.** `panic_immediate_abort` recompilerait `std` sans son rapport de
-panique et couperait le rapport d'un coup — mais il exige `-Z build-std`, donc
-nightly, et :
-
-```
-rustc +1.92.0 --version --verbose | grep LLVM   # LLVM version: 21.1.3
-rustc +nightly --version --verbose | grep LLVM  # LLVM version: 22.1.6
-```
-
-`rust-toolchain.toml` épingle 1.92.0 précisément parce que son LLVM doit
-correspondre au LLVM 21 contre lequel Axle lie : c'est ce qui rend le bitcode
-LTO d'`axle_runtime` consommable par le lien inkwell/lld-21. Construire les
-staticlibs sous nightly produirait du bitcode LLVM 22 pour un lien LLVM 21 —
-exactement la divergence que l'épinglage existe pour empêcher.
-
-Ce qui rouvrirait la piste : un nightly daté dont le LLVM est encore 21 (les
-nightlies autour du point de branchement de 1.92), au prix d'une date figée dans
-la CI qui périme sans rien dire ; ou la montée d'Axle à LLVM 22, qui est un autre
-chantier. Aucune des deux n'est un détour.
-
-**Donc la liste ci-dessus est le chemin**, et pas un des deux chemins. Ce n'est
-pas une aggravation : le sevrage est ce qui réduit réellement la dépendance,
-`panic_immediate_abort` n'en aurait retiré aucune ligne.
+**Le reactor écrit à la main n'est pas un levier de taille.** Retirer
+`polling` et `axle_reactor` des archives — A/B fait par `llvm-ar d` plus un
+objet C muet — laisse le binaire **au même octet près**. Leur code n'est même
+pas dans l'image : `/OPT:REF` l'a déjà jeté, et il n'y a ni chaîne `Afd`, ni
+`epoll`, ni import `ws2_32`. Un epoll/IOCP `no_std` à la main (~2 400 lignes
+dont l'essentiel est l'interface NT non documentée) est un prérequis lointain
+du `no_std`, jamais une réponse à la taille.
 
 #### 5.8 Scalar-optimisation transform follow-ups
 
@@ -704,6 +542,101 @@ profile data) deserves a dedicated tracking pass when -O0 perf
 work resumes.
 
 ---
+
+#### 6.11 Le LTO inter-langage : inliner le cache d'allocation dans le code utilisateur
+
+**Ce qui est déjà inliné, et n'a pas besoin du LTO.**
+`axle_runtime/build.rs` porte `NATIVE_IR_LEAVES` : chaque entrée est un fichier
+Rust compilé **seul** en IR, qu'`axle_codegen` plie dans le module utilisateur
+en `available_externally`. C'est par fonction, donc sans couplage de version
+LLVM. Vérifié à `-O2` : `axle_shared_alloc` n'est plus un `declare`, son corps
+est inliné. Le gate est `-O ≥ 1` (`pipeline.rs::import_native_ir`) — une
+lecture faite à `-O0` conclut à tort que rien n'est inliné.
+
+**La frontière que ce mécanisme ne peut pas franchir.** L'en-tête de
+`mem/shared_cache.rs` la nomme : le cache thread-local ne peut pas être un
+leaf, parce qu'un `thread_local!` de crate porte un symbole mangué avec le hash
+du crate — compilé isolément, le leaf en nommerait un **autre** que celui du
+staticlib lié. Deux caches, corruption. D'où les deux symboles `#[no_mangle]`
+`axle_shared_cache_{alloc,free}` et un appel hors ligne délibéré.
+
+**Ce que le franchir vaut.** Prototypé à la main sur
+`tests/bench/memory/shared_rc_micro` (5 M allocations `shared` avec
+retain/release réels), sortie identique :
+
+| variante | temps | taille |
+|---|---|---|
+| sans LTO | 46,2 ms | 118 272 |
+| **avec LTO** | **36,0 ms (−22 %)** | **24 576** |
+
+C'est un **plafond** : le bench est saturé en allocation. Sur `voxel`, qui ne
+l'est pas, l'effet serait proche de zéro — le levier vise le code alloc-bound,
+pas le programme moyen.
+
+**Et sur un vrai programme, il ne rapporte peut-être rien.** `voxel` à `-O2`
+laisse 35 symboles indéfinis vers le runtime, et
+`axle_shared_cache_{alloc,free}` **n'en font pas partie** : il n'alloue pas de
+`Shared` sur ses chemins chauds. Le gain ci-dessus lui est étranger. Ce qu'il
+appelle vraiment, par nombre de sites : `axle_panic_oob` 1432 et
+`axle_panic_msg` 368 — mais ce sont des **trappes froides**, qui coûtent de la
+taille (§6.8) et pas du temps — puis `axle_string_pool_free` 366,
+`axle_has_exception` 160, `__axle_runtime_huge_free` 145.
+
+**Le motif que ça révèle, et qui ferme la porte aux demi-mesures.** Des trois
+derniers, deux sont bloqués par la même chose que le cache :
+`axle_string_pool_free` tient un `CACHE.with(…)` et `axle_has_exception` un
+`CURRENT_EXCEPTION.with(…)`. Ce n'est pas une coïncidence : **ce qui reste
+chaud derrière la frontière l'est parce que c'est un cache ou un slot par
+thread**, et le `thread_local` est exactement ce qui interdit d'en faire un
+leaf. L'ensemble « encore chaud » et l'ensemble « hors de portée des leaves »
+sont le même. On ne grignote pas ce mur en ajoutant des leaves.
+
+La seule exception est `__axle_runtime_huge_free`, qui ne touche aucun TLS et
+pourrait être un leaf — mais son corps se réduit sous Windows à
+`if (p) free(p)`, donc l'inliner sur 145 sites échange de la taille de code
+contre un gain de temps que **§58 empêche de mesurer** (pas de chemin
+instrumenté sans élévation). Un troc à l'aveugle contre ce que §6.8 identifie
+comme le coût dominant : à ne pas faire avant que §58 tombe.
+
+**Ce qui est en place.**
+[`import_bitcode_as_available_externally`](../../crates/3-codegen/axle_codegen_kernel/src/link.rs)
+prend un blob bitcode entier et le plie en `available_externally`, globales
+comprises. `available_externally` **et pas** une fusion verbatim suivie
+d'`internalize` : les deux passent le lien, une seule est correcte. Internaliser
+donne au module utilisateur sa propre copie de l'état du runtime à côté de celle
+de l'archive — le thread-local du cache de blocs avec — et deux caches sur un
+thread n'est ni une erreur de lien ni un plantage : les blocs migrent en
+silence et le teardown n'en draine qu'un.
+
+Deux pièges payés en route, gardés parce qu'ils se represcrivent seuls. Le
+relabel ne traitait que les **fonctions** : un leaf d'un fichier ne porte pas de
+globale à initialiseur, un crate entier si, et la première tentative est morte
+sur `duplicate symbol: axle_runtime::RUNTIME_BITCODE`. Et le bitcode est
+**délimité par sa longueur**, aligné sur quatre octets : ses zéros de fin sont
+du padding, pas un terminateur. Lui en ajouter un décale la longueur et donne
+`Invalid bitcode signature` — un message qui ressemble à une incompatibilité de
+version sans en être une.
+
+**Reste à construire :** la source du bitcode (livrée à côté des archives, dans
+la **même** compilation pour qu'elle ne puisse pas dériver), son chargement
+depuis `AXLE_LIB_DIR`, et l'appel dans `prepare_user_module` — l'architecture
+s'y prête, elle fusionne déjà le bitcode de la stdlib et importe déjà les
+leaves. Trois questions restent ouvertes, et deux sont des mesures :
+
+* **Le coût en temps de compilation** de fusionner 39 644 lignes d'IR dans
+  chaque module à `-O ≥ 2`.
+* **L'effet sur un vrai programme.** Voxel ne touche pas le cache ; le gain
+  mesuré est un plafond obtenu sur un microbench saturé en allocation.
+* **Un cinquième artefact livré, avec un mode de panne inédit.** Une release
+  qui oublie le `.bc` compile, lie et tourne — sans LTO. Les quatre archives
+  échouent bruyamment à `RuntimeLibNotFound` ; celui-ci ne dit rien.
+  `check_staticlib_set_is_complete.sh` tient quatre stems, pas cinq.
+
+*Gap d'outillage bloquant la deuxième mesure :* `--emit bitcode` ne porte pas
+la stdlib Axle fusionnée — un programme appelant `std::sys::process::argc`
+échoue au lien sur `__axle_stdlib_process_argc`. Tant qu'il tient, l'effet sur
+voxel ne se mesure qu'en ayant implémenté le reste, ce qui est l'ordre inverse
+du bon.
 
 #### 6.10 La densité d'une hiérarchie de classes est laissée sur la table
 

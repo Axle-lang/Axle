@@ -8,7 +8,7 @@ canonical files; this file points to them rather than restating them:
 
 | Question | Canonical source |
 |---|---|
-| *How is the compiler structured?* (pipeline, 24 crates, L0–L4 layering, R-01…R-09) | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| *How is the compiler structured?* (pipeline, 25 crates, L0–L4 layering, R-01…R-09) | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | *How do I write the code?* (CONV-001…036 + generic Rust hygiene, SSOT, error handling) | [.claude/rules/CONVENTIONS.md](.claude/rules/CONVENTIONS.md) |
 | *How do I get to a green PR?* (prerequisites, definition of done, workflow) | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
@@ -40,7 +40,7 @@ documented once in **[ARCHITECTURE.md](ARCHITECTURE.md)** — read it first. The
 repository around it:
 
 ```
-crates/            The 24 workspace crates (+ axle_fuzz, outside the workspace).
+crates/            The 25 workspace crates (+ axle_fuzz, outside the workspace).
                    Each has its own README. Layer + role: ARCHITECTURE.md.
 tools/watchdogs/   The CI watchdog suite: one check_*.sh per invariant, their
                    fixtures/, lib/, and test_watchdogs.sh. Authoritative list:
