@@ -131,8 +131,9 @@ pub use globals::{get_or_define_tls_global, GlobalScope};
 pub use intrinsics::{get_or_create_global, get_or_declare_fn};
 pub use layout::AbiLayout;
 pub use link::{
-    import_ir_as_available_externally, import_ir_as_linkonce_odr, link_bitcode_module,
-    ModuleLinkError, LL_ATTR_TARGET_CPU, LL_ATTR_TARGET_FEATURES,
+    import_bitcode_as_available_externally, import_ir_as_available_externally,
+    import_ir_as_linkonce_odr, link_bitcode_module, ModuleLinkError, LL_ATTR_TARGET_CPU,
+    LL_ATTR_TARGET_FEATURES,
 };
 pub use metadata::{branch_weights_node, kind_id, md_node, md_string, set_metadata, MdNode};
 pub use native_ir::{NativeIrFoldError, NativeIrLeaf, NativeIrRegistry};

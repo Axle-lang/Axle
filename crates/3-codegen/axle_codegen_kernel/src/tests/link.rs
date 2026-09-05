@@ -15,8 +15,9 @@
 //! it — rather than a hand-typed byte string.
 
 use crate::link::{
-    import_ir_as_available_externally, import_ir_as_linkonce_odr, link_bitcode_module,
-    ModuleLinkError, LL_ATTR_TARGET_CPU, LL_ATTR_TARGET_FEATURES,
+    import_bitcode_as_available_externally, import_ir_as_available_externally,
+    import_ir_as_linkonce_odr, link_bitcode_module, ModuleLinkError, LL_ATTR_TARGET_CPU,
+    LL_ATTR_TARGET_FEATURES,
 };
 use inkwell::attributes::AttributeLoc;
 use inkwell::context::Context;
@@ -225,4 +226,89 @@ fn test_import_ir_malformed_text_is_a_parse_error() {
     let r = import_ir_as_available_externally(&dest, &ctx, b"this is not llvm ir\0", "leaf");
 
     assert!(matches!(r, Err(ModuleLinkError::Parse(_))));
+}
+
+/// A whole-crate blob differs from a leaf in one way that decides whether the
+/// link succeeds: it defines **globals**. Merging a second definition of one
+/// the archive already defines is a `duplicate symbol`, which is what the
+/// function-only relabel produced — the crate's `RUNTIME_BITCODE` byte array
+/// collided before a single body had a chance to inline.
+fn crate_shaped_bitcode(ctx: &Context) -> Vec<u8> {
+    let m = ctx.create_module("crate_shaped");
+    let i64t = ctx.i64_type();
+
+    // A defined global (the shape that collides) and a defined function.
+    let g = m.add_global(i64t, None, "crate_global");
+    g.set_initializer(&i64t.const_int(7, false));
+
+    let f = m.add_function("leaf", i64t.fn_type(&[i64t.into()], false), None);
+    let builder = ctx.create_builder();
+    builder.position_at_end(ctx.append_basic_block(f, "entry"));
+    let loaded = builder
+        .build_load(i64t, g.as_pointer_value(), "g")
+        .expect("a load from a module global builds");
+    builder.build_return(Some(&loaded)).expect("ret builds");
+
+    // The producer the back-end is fed: its buffer already carries the
+    // trailing NUL the guard checks for, so it is copied out as-is. Appending
+    // a second one corrupts the signature.
+    m.write_bitcode_to_memory().as_slice().to_vec()
+}
+
+#[test]
+fn test_import_bitcode_as_available_externally_retags_globals_not_only_functions() {
+    let ctx = Context::create();
+    let dest = dest_calling_leaf(&ctx);
+    let bc = crate_shaped_bitcode(&ctx);
+
+    import_bitcode_as_available_externally(&dest, &ctx, &bc, "crate")
+        .expect("a well-formed crate-shaped blob folds in");
+
+    let g = dest
+        .get_global("crate_global")
+        .expect("the global crossed into the destination");
+    assert_eq!(
+        g.get_linkage(),
+        Linkage::AvailableExternally,
+        "a defined global must not be emitted beside the archive's copy — that is the duplicate symbol"
+    );
+    let f = dest.get_function("leaf").expect("the body crossed too");
+    assert_eq!(
+        f.get_linkage(),
+        Linkage::AvailableExternally,
+        "the function half must still be retagged"
+    );
+}
+
+#[test]
+fn test_import_bitcode_as_available_externally_takes_the_whole_blob() {
+    let ctx = Context::create();
+    let dest = dest_calling_leaf(&ctx);
+    let bc = crate_shaped_bitcode(&ctx);
+
+    // Bitcode is length-delimited and four-byte aligned: its trailing zeros
+    // are padding, not a terminator. This entry point must therefore pass the
+    // slice whole — trimming a byte to make it look NUL-terminated shifts the
+    // length off the boundary and fails as `Invalid bitcode signature`.
+    import_bitcode_as_available_externally(&dest, &ctx, &bc, "crate")
+        .expect("the blob folds in as-is");
+    let r = import_bitcode_as_available_externally(&dest, &ctx, &bc[..bc.len() - 1], "trimmed");
+
+    assert!(
+        matches!(r, Err(ModuleLinkError::Parse(_))),
+        "a trimmed blob is refused, which is why nothing here appends a terminator"
+    );
+}
+
+#[test]
+fn test_import_bitcode_as_available_externally_empty_blob_is_a_parse_error() {
+    let ctx = Context::create();
+    let dest = dest_calling_leaf(&ctx);
+
+    let r = import_bitcode_as_available_externally(&dest, &ctx, &[], "crate");
+
+    assert!(
+        matches!(r, Err(ModuleLinkError::Parse(_))),
+        "a missing file read as a present one is a typed refusal, not a panic"
+    );
 }
