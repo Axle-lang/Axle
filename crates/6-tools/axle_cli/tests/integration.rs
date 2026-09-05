@@ -240,3 +240,15 @@ mod upsert_idiom_ir;
 
 #[path = "integration/profile_deadline.rs"]
 mod profile_deadline;
+
+#[path = "integration/field_len_ir.rs"]
+mod field_len_ir;
+
+#[path = "integration/codegen_unit_equivalence.rs"]
+mod codegen_unit_equivalence;
+
+#[path = "integration/incremental_workspace.rs"]
+mod incremental_workspace;
+
+#[path = "integration/harness_is_wired.rs"]
+mod harness_is_wired;
