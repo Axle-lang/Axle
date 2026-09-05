@@ -79,7 +79,7 @@ fn readChunk() : i64 {
  * @return      a buffer of at least `min(want, cap)` bytes, holding
  *              `buf[0..used)`
  */
-fn grow(buf : i8[], used : i64, want : i64, cap : i64) : i8[] {
+fn grow(own buf : i8[], used : i64, want : i64, cap : i64) : i8[] {
     let size : i64 = used * 2;
     if (size < want) { size = want; }
     if (size < readChunk()) { size = readChunk(); }
@@ -93,6 +93,14 @@ fn grow(buf : i8[], used : i64, want : i64, cap : i64) : i8[] {
         next[i] = buf[i];
         i = i + 1;
     }
+    // `own`, and freed here rather than left to the caller's rebind. The
+    // caller writes `out = grow(out, …)`, whose old value is read *by this
+    // call* — and the reclaim that would release it is spliced before the
+    // store, so it would free the buffer this copy is still reading. Taking
+    // the buffer makes the handover explicit: the caller's implicit release
+    // is suppressed, nothing is freed until the copy is done, and no buffer
+    // outlives the call unreleased.
+    free(buf);
     return next;
 }
 
