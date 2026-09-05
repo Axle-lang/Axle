@@ -1,8 +1,8 @@
 //! Type-Based Alias Analysis metadata (`!tbaa`).
 //!
-//! 5-10 % win on cache-friendly workloads. Without TBAA, LLVM must
-//! assume every load aliases every store, which kills CSE / LICM /
-//! vectorisation in tight loops.
+//! A win on cache-friendly workloads. Without TBAA, LLVM must assume every
+//! load aliases every store, which kills CSE / LICM / vectorisation in tight
+//! loops.
 //!
 //! ## Two layered schemes
 //!

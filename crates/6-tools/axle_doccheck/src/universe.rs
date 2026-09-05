@@ -4,8 +4,8 @@
 //! that "not in the set" means "does not exist" rather than "my scanner did
 //! not find it". That restraint is the design: a checker that also guessed at
 //! open namespaces (every Rust `fn`, every field) would report the backticked
-//! prose that is ordinary English — measured at 87% of all backticked spans —
-//! and a noisy gate is a gate somebody turns off.
+//! prose that is ordinary English, which is most of what a page contains, and
+//! a noisy gate is a gate somebody turns off.
 //!
 //! Each set is derived from the file that *defines* it, never from a list kept
 //! here. A hand-kept list is the same drift one level up.

@@ -5,7 +5,7 @@
 //! things with that spelling is enumerable from the source. A page writing
 //! `` `resolve_import` `` is not: the set of Rust function names is open, and
 //! a checker that guessed would report the backticked prose that is ordinary
-//! English — 87% of all spans, measured — and be switched off within a week.
+//! English, which is most of every page, and be switched off within a week.
 //!
 //! So the token scanner recognises exactly the four shapes
 //! [`crate::universe::Namespace`] enumerates, and everything else is left

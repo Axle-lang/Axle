@@ -15,8 +15,8 @@
 //! *decidable from a closed set*: does this file exist, does this heading
 //! exist, is `E0756` in the catalogue. Nothing here guesses at open sets —
 //! a scanner that also verified every backticked Rust identifier would report
-//! the 87% of spans that are ordinary English prose, and a gate that cries
-//! wolf is a gate somebody adds `|| true` to.
+//! the great majority of spans, which are ordinary English prose, and a gate
+//! that cries wolf is a gate somebody adds `|| true` to.
 //!
 //! Both trees are scanned: `.claude/docs/` (the design source of truth) and
 //! `docs/` (the user-facing tree), because CONV-035 makes them one duty.

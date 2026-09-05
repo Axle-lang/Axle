@@ -46,8 +46,8 @@
 //! # Why the string path is not AES-NI
 //!
 //! `aesenc` is a full diffusion round in about one cycle per 16 bytes, so
-//! an aHash-style hasher built on it would recover the 17% to 27% that
-//! SipHash-1-3 costs on hash-dominated workloads. It is deliberately not
+//! an aHash-style hasher built on it would recover what SipHash-1-3 costs on
+//! hash-dominated workloads. It is deliberately not
 //! taken, and the reason is a property rather than an effort estimate: the
 //! aHash family has **no proof**; its author states it is DoS-resistant by
 //! construction. Trading an analysed primitive for a fast plausible one is

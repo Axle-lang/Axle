@@ -10,8 +10,9 @@
 //! 1. **The hint is emitted** on a gather. A recognition that narrowed would
 //!    leave this file green everywhere else and silently stop optimising.
 //! 2. **The size test is emitted with it, and hoisted out of the loop.** A hint
-//!    without its guard is the *measured regression* — 30-40 % on every gather
-//!    over a table that fits in cache — and a guard left inside the body is a
+//!    without its guard is the regression this file exists for: a large one on
+//!    every gather over a table that fits in cache. A guard left inside the
+//!    body is a
 //!    call and a compare per iteration. Both are invisible to a behavioural
 //!    test, which is why they are asserted on the IR.
 //! 3. **The hint is absent** where the shape is refused. Asserted because the

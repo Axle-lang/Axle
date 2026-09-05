@@ -84,10 +84,10 @@ pub(crate) fn internalize_post_link(module: &Module<'_>, exported: &HashSet<Stri
 /// pointer has no remaining uses anywhere in the module. Eager
 /// prelude synthesis in `axle_sema` and the unconditional
 /// `link_extra_bitcodes` merge both pull external declares the
-/// user program never references; without this pass roughly 70 %
-/// of the externs in a typical `--emit llvm -O0` output are dead
-/// (popcount32 / leadingZeros32 / the entire ascii / process /
-/// random / system facades…). Deleting them keeps the IR readable
+/// user program never references, so most of the externs in a
+/// `--emit llvm -O0` output are dead (popcount32 / leadingZeros32 /
+/// the entire ascii / process / random / system facades…).
+/// Deleting them keeps the IR readable
 /// and shrinks the input the `-O0` emit has to walk.
 ///
 /// Safe at every optimisation level: external defines / used

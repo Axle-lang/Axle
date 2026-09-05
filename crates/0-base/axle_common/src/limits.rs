@@ -162,13 +162,14 @@ pub const INLINE_HINT_STMT_THRESHOLD: usize = 32;
 /// requested explicitly here — LLVM's cost-model inliner never runs.
 ///
 /// A *moderate* budget: large enough to fold a hot leaf helper with a loop,
-/// small enough to bound code growth and compile time. Measured in both
-/// directions — raising it to 48 cost `hashmap_mixed` 15.7% (a large body folded
-/// into a hot loop pays more in I-cache than the call it replaced), and the
-/// **expanded** count cannot drive this tier at all: every body whose expansion
+/// small enough to bound code growth and compile time. Both directions cost:
+/// raising it folds a large body into a hot loop, which pays more in I-cache
+/// than the call it replaces, and the **expanded** count cannot drive this
+/// tier at all: every body whose expansion
 /// is pathological is one `-O0` still wants folded, because `-O0` has no cost
 /// model to weigh the growth against the call it removes. Demoting
-/// `StringBuilder.append` (own 6, expanded 17) cost `churn` 157%.
+/// `StringBuilder.append` (own 6, expanded 17) is a large regression on an
+/// append-heavy program.
 pub const INLINE_ALWAYS_STMT_THRESHOLD: usize = 16;
 
 /// Maximum count `N` for sema to stack-promote a `T[N]` literal in

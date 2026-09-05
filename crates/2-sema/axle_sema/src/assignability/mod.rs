@@ -8,9 +8,9 @@
 //!
 //! ## Fast path
 //!
-//! The first check is always `from == to`. That covers >80 % of real
-//! call sites — every HIR builder that already unified two operands
-//! before calling us gets an O(1) yes.
+//! The first check is always `from == to`. That covers most real call
+//! sites — every HIR builder that already unified two operands before
+//! calling us gets an O(1) yes.
 //!
 //! ## Module layout
 //!

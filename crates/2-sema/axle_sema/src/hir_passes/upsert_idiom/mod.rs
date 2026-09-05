@@ -8,11 +8,11 @@
 //! ```
 //!
 //! is the counting idiom, and it hashes the key twice, walks the probe chain
-//! twice, and compares the key twice. Measured on `word_freq_topk` (three
-//! million updates over two hundred thousand distinct keys), the second probe
-//! alone is **166 ms of 425** — and no allocator work touches it. The key copy
-//! `put` takes on a key that is already present is another 32 ms, and it goes
-//! the same way here, without this pass mentioning copies at all.
+//! twice, and compares the key twice. On an update-heavy workload the second
+//! probe is a large share of the whole run — and no allocator work touches it,
+//! so nothing about allocation can remove it. The key copy `put` takes on a
+//! key that is already present goes the same way here, without this pass
+//! mentioning copies at all.
 //!
 //! # What it rewrites to
 //!

@@ -9,10 +9,10 @@
 //! | `None` | anything larger | |
 //!
 //! The expanded count is [`super::inline_expansion`]'s: what a body becomes once
-//! every `Always` callee is folded in. Measured, it cannot drive the `Always`
-//! tier — every body whose expansion is pathological is one `-O0` still wants
-//! folded. `StringBuilder.append` reads as 6 statements and expands to 17;
-//! withdrawing its stamp cost `churn` 157%.
+//! every `Always` callee is folded in. It cannot drive the `Always` tier —
+//! every body whose expansion is pathological is one `-O0` still wants folded.
+//! `StringBuilder.append` reads as 6 statements and expands to 17, and
+//! withdrawing its stamp is a large regression on an append-heavy program.
 //!
 //! What it *does* fix is the `Hint` tier, which used to count top-level
 //! statements only. Two tiers then ranked the same body on two scales, and the
