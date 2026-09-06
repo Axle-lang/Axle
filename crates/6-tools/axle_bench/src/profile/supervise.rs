@@ -88,10 +88,14 @@ pub fn run_supervised(cmd: &mut Command, deadline: Duration) -> io::Result<Super
     }
 
     INTERRUPTED.store(false, Ordering::SeqCst);
+    // Through a pointer, not straight to an integer: a function *item* is
+    // zero-sized, so casting it directly is a coercion the compiler has to
+    // infer rather than a value the code names.
+    let handler = on_sigint as *const ();
     // SAFETY: `on_sigint` is an `extern "C"` fn that touches one atomic and
     // returns — the only shape a handler may have. The previous disposition
     // is restored before returning.
-    let previous = unsafe { libc::signal(libc::SIGINT, on_sigint as libc::sighandler_t) };
+    let previous = unsafe { libc::signal(libc::SIGINT, handler as libc::sighandler_t) };
 
     // The child keeps the terminal: it is a program the user is watching,
     // and a game with its output swallowed is a game that looks hung.
