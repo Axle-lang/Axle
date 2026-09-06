@@ -1,0 +1,345 @@
+/**
+ * std/net/httpbytes — the byte primitives every HTTP reader is built on,
+ * and the bounds every one of them is held to.
+ *
+ * Entry: a raw buffer, or a field value a peer wrote.
+ * Exit: an index, a slice, or a number that has been checked before it is
+ * believed.
+ *
+ * Two rules run through this whole group of modules, and they start here.
+ *
+ * **Everything is measured in bytes, the head included.** A field value
+ * may carry obs-text (RFC 9110), so the head is not reliably ASCII, and
+ * `string`'s `substring` / `indexOf` count *characters*. Every index in
+ * these modules therefore comes from `byteAt` or a raw-buffer scan, and a
+ * slice is taken with [`byteSlice`] / [`sliceToString`]. Mixing the two
+ * units shifts every field after the first non-ASCII byte. A body is
+ * arbitrary octets and never becomes a `string` on this path at all —
+ * that conversion is the caller's choice, at the point where it knows the
+ * media type.
+ *
+ * **Everything is bounded, by a named constant.** A peer we did not write
+ * is on the other end of the socket, and every count it sends is a request
+ * to allocate. A length field is a claim, not a fact: it is checked before
+ * it is believed. The bounds are deliberately generous enough that no
+ * honest server trips them and small enough that a hostile one cannot
+ * exhaust memory.
+ */
+
+use std::text::bytesToString;
+
+// ─── Bounds — every one of them a refusal to allocate on trust ───────
+
+/** Longest start line accepted (request line or status line). */
+fn maxStartLine() : i64 {
+    return 8192;
+}
+
+/** Largest complete header block, start line included. */
+fn maxHeadBytes() : i64 {
+    return 65536;
+}
+
+/** Most header fields accepted in one message. */
+fn maxHeaderCount() : i64 {
+    return 100;
+}
+
+/** Largest body accepted, whether framed by length, chunks or EOF. */
+fn maxBodyBytes() : i64 {
+    return 8388608;
+}
+
+/** Largest single chunk accepted in a chunked body. */
+fn maxChunkBytes() : i64 {
+    return 1048576;
+}
+
+/** Read granularity. One socket read never asks for more than this. */
+fn readChunk() : i64 {
+    return 8192;
+}
+
+// ─── Byte-buffer helpers ────────────────────────────────────────────
+
+/**
+ * Grow `buf` past `used` bytes, copying them into the result.
+ *
+ * Doubling rather than exact-fit: a head or a body arrives in an unknown
+ * number of reads, and growing by the read size would make assembling one
+ * a quadratic copy. Capacity is read back off the answer with `.length` —
+ * a caller that tracked its own figure would be free to disagree with the
+ * allocation, and the direction that disagreement runs is a write past the
+ * end.
+ *
+ * @param buf   current buffer
+ * @param used  bytes of `buf` that carry data
+ * @param want  minimum capacity required
+ * @param cap   hard ceiling; the result never exceeds it
+ * @return      a buffer of at least `min(want, cap)` bytes, holding
+ *              `buf[0..used)`
+ */
+fn grow(own buf : i8[], used : i64, want : i64, cap : i64) : i8[] {
+    let size : i64 = used * 2;
+    if (size < want) { size = want; }
+    if (size < readChunk()) { size = readChunk(); }
+    if (size > cap) { size = cap; }
+    // The copy below is bounded by `used`: a ceiling under it would be a
+    // write past the new buffer's end, not a smaller buffer.
+    if (size < used) { size = used; }
+    let next : i8[] = malloc<i8>(size);
+    let i : i64 = 0;
+    while (i < used) {
+        next[i] = buf[i];
+        i = i + 1;
+    }
+    // `own`, and freed here rather than left to the caller's rebind. The
+    // caller writes `out = grow(out, …)`, whose old value is read *by this
+    // call* — and the reclaim that would release it is spliced before the
+    // store, so it would free the buffer this copy is still reading. Taking
+    // the buffer makes the handover explicit: the caller's implicit release
+    // is suppressed, nothing is freed until the copy is done, and no buffer
+    // outlives the call unreleased.
+    free(buf);
+    return next;
+}
+
+/** Capacity of a buffer, as the `i64` every count in these modules is. */
+fn capacityOf(buf : i8[]) : i64 {
+    return buf.length as i64;
+}
+
+/**
+ * Index of the first `\r\n\r\n` at or after `from` in `buf[0..used)`,
+ * or -1. Scans the raw bytes rather than a `string`, because the body
+ * that follows the head may hold any octet and must not have been
+ * through a UTF-8 decode to be found.
+ *
+ * @param buf   buffer to scan
+ * @param used  valid byte count in `buf`
+ * @param from  first index to consider
+ */
+fn findHeadEnd(buf : i8[], used : i64, from : i64) : i64 {
+    let i : i64 = from;
+    if (i < 0) { i = 0; }
+    while (i + 3 < used) {
+        if (buf[i] == 13 && buf[i + 1] == 10 && buf[i + 2] == 13 && buf[i + 3] == 10) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/**
+ * Index of the first `\r\n` at or after `from` in `buf[0..used)`, or -1.
+ *
+ * @param buf   buffer to scan
+ * @param used  valid byte count in `buf`
+ * @param from  first index to consider
+ */
+fn findCrLf(buf : i8[], used : i64, from : i64) : i64 {
+    let i : i64 = from;
+    if (i < 0) { i = 0; }
+    while (i + 1 < used) {
+        if (buf[i] == 13 && buf[i + 1] == 10) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/**
+ * The bytes `[from, to)` of `buf`, decoded as text.
+ *
+ * `bytesToString` only ever reads from index 0, so a slice that does not
+ * start there has to be copied first. Bounds are clamped rather than
+ * raised on: every caller here derives them from a scan of this same
+ * buffer, so an out-of-range pair is a bug in these modules, and an empty
+ * answer is what makes it visible as a missing field.
+ */
+fn sliceToString(buf : i8[], from : i64, to : i64) : string {
+    let lo : i64 = from;
+    let hi : i64 = to;
+    if (lo < 0) { lo = 0; }
+    if (hi <= lo) { return ""; }
+    let out : i8[] = malloc<i8>(hi - lo + 1);
+    let i : i64 = lo;
+    while (i < hi) {
+        out[i - lo] = buf[i];
+        i = i + 1;
+    }
+    return bytesToString(out, hi - lo);
+}
+
+/**
+ * The bytes `[from, to)` of `s`, as a string.
+ *
+ * **Bytes, and that is the whole point.** `substring` counts *characters*
+ * while every index in these modules comes from `byteAt`, so mixing the
+ * two shifts every field after the first non-ASCII byte — which RFC 9110
+ * permits in a field value (obs-text) and which deployed servers send in
+ * `Server`, `Set-Cookie` and `Content-Disposition`. The shift reads as a
+ * wrong `Content-Length`, or as an `IndexOutOfBoundsException` raised out
+ * of a function that declares only `! IOException`.
+ *
+ * Clamped for the same reason as [`sliceToString`]: the caller scanned
+ * this very string to obtain the pair.
+ */
+fn byteSlice(s : string, from : i64, to : i64) : string {
+    let n : i64 = s.byteLength;
+    let lo : i64 = from;
+    let hi : i64 = to;
+    if (lo < 0) { lo = 0; }
+    if (hi > n) { hi = n; }
+    if (hi <= lo) { return ""; }
+    let out : i8[] = malloc<i8>(hi - lo + 1);
+    let i : i64 = lo;
+    while (i < hi) {
+        out[i - lo] = s.byteAt(i) as i8;
+        i = i + 1;
+    }
+    return bytesToString(out, hi - lo);
+}
+
+/**
+ * An empty spill — the answer of a reader that read nothing past its
+ * message. Sized to one byte because `malloc<i8>(0)` has no address to
+ * hand a copy loop that will not run.
+ */
+fn noSpill() : i8[] {
+    return malloc<i8>(1);
+}
+
+/**
+ * Copy `[from, from + len)` out of `buf` into a buffer of its own.
+ *
+ * The one shape a spill is ever built in: every reader hands back what it
+ * read past its message, and every one of those hand-offs is this copy.
+ * A copy and not the array itself, because a spill is *owned* by the
+ * result that carries it — aliasing the source would give one allocation
+ * two owners and the second teardown would free what the first released.
+ *
+ * @param buf   source buffer
+ * @param from  first byte to take
+ * @param len   how many; a non-positive count answers [`noSpill`]
+ */
+fn spillFrom(buf : i8[], from : i64, len : i64) : i8[] {
+    if (len <= 0) { return noSpill(); }
+    let out : i8[] = malloc<i8>(len + 1);
+    let i : i64 = 0;
+    while (i < len) {
+        out[i] = buf[from + i];
+        i = i + 1;
+    }
+    return out;
+}
+
+// ─── Numbers a peer wrote ───────────────────────────────────────────
+
+/**
+ * Interpret `s` as a non-negative decimal integer, or -1 when it is not
+ * one. Used for `Content-Length`, where a value that is not a plain
+ * decimal is a framing error rather than a number to guess at.
+ *
+ * @param s  candidate text
+ */
+fn parseDecimal(s : string) : i64 {
+    let n : i64 = s.byteLength;
+    if (n <= 0) { return -1; }
+    let value : i64 = 0;
+    let i : i64 = 0;
+    while (i < n) {
+        let c : i32 = s.byteAt(i);
+        if (c < 48 || c > 57) { return -1; }
+        // Refuse before overflowing rather than after: the bound is what
+        // makes the result usable as an allocation size.
+        if (value > 900000000000000000) { return -1; }
+        value = value * 10 + ((c - 48) as i64);
+        i = i + 1;
+    }
+    return value;
+}
+
+/**
+ * Interpret `s` as a chunk-size line: hexadecimal digits, optionally
+ * followed by `;` and chunk extensions. Returns -1 when it is not one.
+ *
+ * @param s  the chunk-size line, without its trailing CRLF
+ */
+fn parseChunkSize(s : string) : i64 {
+    let n : i64 = s.byteLength;
+    let value : i64 = 0;
+    let digits : i64 = 0;
+    let i : i64 = 0;
+    while (i < n) {
+        let c : i32 = s.byteAt(i);
+        // A `;` opens chunk extensions, which carry no framing meaning.
+        if (c == 59) { break; }
+        if (c == 32 || c == 9) { break; }
+        let d : i32 = -1;
+        if (c >= 48 && c <= 57) { d = c - 48; }
+        if (c >= 97 && c <= 102) { d = c - 87; }
+        if (c >= 65 && c <= 70) { d = c - 55; }
+        if (d < 0) { return -1; }
+        if (value > 100000000) { return -1; }
+        value = value * 16 + (d as i64);
+        digits = digits + 1;
+        i = i + 1;
+    }
+    if (digits <= 0) { return -1; }
+    return value;
+}
+
+/**
+ * Whether `s` carries a byte no field value or request target may:
+ * CR, LF, or NUL.
+ *
+ * The check that keeps a caller's data out of the *framing*. A header
+ * value or a URL path holding `\r\n` does not become a malformed request
+ * — it becomes a well-formed one the caller did not write, with whatever
+ * fields, and whatever second request, the byte sequence spells. That is
+ * request splitting, and the only place to stop it is before the bytes
+ * reach the wire.
+ *
+ * @param s  candidate text
+ */
+fn hasControlByte(s : string) : bool {
+    let n : i64 = s.byteLength;
+    let i : i64 = 0;
+    while (i < n) {
+        let c : i32 = s.byteAt(i);
+        if (c == 13 || c == 10 || c == 0) { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+/**
+ * Whether `s` carries a byte the request line cannot hold: a control byte,
+ * or the SP / HTAB that delimit its three fields.
+ *
+ * Distinct from [`hasControlByte`] because a header *value* may hold a
+ * space and a request target may not: `GET /q?a b HTTP/1.1` is read by one
+ * hop as a target `/q?a` and a version `b HTTP/1.1`, and by a lenient hop
+ * behind it as something else — two readers of one line disagreeing about
+ * what was asked for, which is the desync the CR/LF check exists to close.
+ *
+ * @param s  a request target or an authority
+ */
+fn hasRequestLineDelimiter(s : string) : bool {
+    return hasControlByte(s) || hasSpaceOrTab(s);
+}
+
+/** Whether `s` carries a space or a horizontal tab. */
+fn hasSpaceOrTab(s : string) : bool {
+    let n : i64 = s.byteLength;
+    let i : i64 = 0;
+    while (i < n) {
+        let c : i32 = s.byteAt(i);
+        if (c == 32 || c == 9) { return true; }
+        i = i + 1;
+    }
+    return false;
+}

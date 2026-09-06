@@ -329,7 +329,7 @@ pub(super) fn register_external_ctor(
     class_name: &str,
     module_path: &str,
     method_idx: u32,
-    ctor_params_meta: &[axle_hir::stdlib_metadata::HirTypeRef],
+    class_export: &axle_hir::stdlib_metadata::HirClassExport,
     span: Span,
 ) -> FunctionId {
     use axle_hir::{HirBlock, HirFunction, HirFunctionKind};
@@ -338,6 +338,15 @@ pub(super) fn register_external_ctor(
         class_name,
         axle_hir::naming::CTOR_NAME,
     );
+    // The declaration's own error set. Resolved from names, because that is
+    // the only form that survives the trip: a stdlib module is compiled alone,
+    // so a cross-module exception is `HirType::Error` in its HIR.
+    //
+    // It is read here rather than defaulted to empty, and that is the whole
+    // point — `may_throw::compute` reads `HirFunction.throws`, so a
+    // constructor reported as infallible has its call site compiled with no
+    // landing pad, and a `throw` in its body lands nowhere.
+    let throws = super::type_ref::resolve_throws_names(ctx, &class_export.ctor_throws, span);
     let fid = with_saved_fn_counters(ctx, |ctx| {
         let self_id = ctx.alloc_param_id();
         // `HeapOwned(User(_))` self lowers to a struct pointer (the
@@ -345,19 +354,21 @@ pub(super) fn register_external_ctor(
         // ctor compiled into `stdlib.bc`. The helper enforces the
         // pointer shape for this non-handle class.
         let mut params = vec![ctor_self_param(ctx, class_id, self_id, span)];
-        push_ctor_arg_params(ctx, &mut params, ctor_params_meta, span);
+        push_ctor_arg_params(ctx, &mut params, &class_export.ctor_params, span);
         let mut hf = HirFunction {
             id: FunctionId::new(0),
             // Keep the canonical `Class::__ctor` name so
-            // `may_throw::compute`'s by-name ctor lookup resolves this
-            // ctor and reads its real (empty) `throws` — otherwise every
-            // `new C()` caller is conservatively tainted as may-throw.
+            // `may_throw::compute`'s by-name ctor lookup resolves this ctor
+            // and reads the `throws` above — the declaration's own, so a
+            // constructor that cannot fail does not taint every `new C()`
+            // caller, and one that can is called through a landing pad.
             name: axle_hir::naming::ctor_of(class_name),
             kind: HirFunctionKind::Constructor {
                 class: class_id,
                 self_param: self_id,
             },
             params,
+            throws,
             return_type: HirType::Unit,
             body: HirBlock::empty(span),
             is_native: true,

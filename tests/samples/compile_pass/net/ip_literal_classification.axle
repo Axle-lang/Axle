@@ -1,0 +1,74 @@
+// EXPECTED_EXIT: 0
+// The IP-literal predicates, on the spellings that decide whether the
+// classifier is right rather than merely present.
+//
+// These three answers are arithmetic over the bytes of a string and ask the
+// network nothing, so they are written in Axle over `byteAt` — this sample is
+// what holds them to what an address actually is. Every case below is one a
+// looser reading would accept and a stricter one would reject:
+//
+//   * a leading zero is an octal reading to some resolvers and a decimal one
+//     to others, so `010.0.0.1` is refused rather than given two meanings;
+//   * `::` stands for at least one elided group, so an address that already
+//     names eight has nothing left for it to mean;
+//   * a dotted-quad is only ever an address's *last* element;
+//   * loopback is the whole `127.0.0.0/8` range and exactly `::1`, not the
+//     one address each that a spot check would cover.
+//
+// exit codes:
+//   1..9   — an IPv4 spelling was classified wrongly
+//   10..19 — an IPv6 spelling was classified wrongly
+//   20..29 — a loopback answer was wrong
+
+use std::net::dns::{isIpv4Literal, isIpv6Literal, isLoopback};
+
+fn main() : i32 {
+    // ── IPv4 ─────────────────────────────────────────────────────────
+    if (!isIpv4Literal("0.0.0.0")) { return 1; }
+    if (!isIpv4Literal("255.255.255.255")) {
+        return 2;
+    }
+    if (isIpv4Literal("256.0.0.1")) { return 3; }
+    // A leading zero: one spelling must not name two addresses.
+    if (isIpv4Literal("010.0.0.1")) { return 4; }
+    if (isIpv4Literal("127.0.0.01")) { return 5; }
+    if (isIpv4Literal("1.2.3")) { return 6; }
+    if (isIpv4Literal("1.2.3.4.5")) { return 7; }
+    if (isIpv4Literal("1.2.3.")) { return 8; }
+    if (isIpv4Literal("")) { return 9; }
+
+    // ── IPv6 ─────────────────────────────────────────────────────────
+    if (!isIpv6Literal("::")) { return 10; }
+    if (!isIpv6Literal("::1")) { return 11; }
+    if (!isIpv6Literal("1::")) { return 12; }
+    if (!isIpv6Literal("2001:db8::1")) { return 13; }
+    if (!isIpv6Literal("1:2:3:4:5:6:7:8")) {
+        return 14;
+    }
+    // The elision must stand for at least one group.
+    if (isIpv6Literal("1:2:3:4:5:6:7:8::")) {
+        return 15;
+    }
+    if (isIpv6Literal("1:2:3:4:5:6:7::8")) {
+        return 16;
+    }
+    // Two elisions leave the arity undecidable.
+    if (isIpv6Literal("1::2::3")) { return 17; }
+    // A dotted-quad ends an address or it is not one.
+    if (!isIpv6Literal("::ffff:1.2.3.4")) {
+        return 18;
+    }
+    if (isIpv6Literal("1.2.3.4::")) { return 19; }
+
+    // ── Loopback ─────────────────────────────────────────────────────
+    if (!isLoopback("localhost")) { return 20; }
+    if (!isLoopback("LocalHost")) { return 21; }
+    if (!isLoopback("127.0.0.1")) { return 22; }
+    // The whole range, not just its first address.
+    if (!isLoopback("127.99.42.1")) { return 23; }
+    if (!isLoopback("::1")) { return 24; }
+    if (isLoopback("::2")) { return 25; }
+    if (isLoopback("8.8.8.8")) { return 26; }
+    if (isLoopback("example.com")) { return 27; }
+    return 0;
+}

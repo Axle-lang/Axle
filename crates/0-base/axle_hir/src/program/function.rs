@@ -194,8 +194,8 @@ pub struct HirFunction {
     /// resolution belongs to the entry crate.
     pub crate_id: CrateId,
     /// Free / Method / Constructor / Destructor + class & self param.
-    /// Replaces the former pattern of re-parsing the function name
-    /// to recover the class context.
+    /// The class context is read from here, never recovered by re-parsing the
+    /// function name.
     pub kind: HirFunctionKind,
     pub params: Vec<HirParameter>,
     /// How the `self` receiver crosses the ABI — see [`crate::SelfAbiKind`].
@@ -578,6 +578,15 @@ pub struct HirFunction {
     /// gate, never silently defaulted).
     #[serde(default)]
     pub closure_env: Option<ClosureEnvLayout>,
+    /// Statement count after `alwaysinline` callees are folded in — the size the
+    /// backend works on. Stamped by `hir_analyses::inline_decision`, read by
+    /// codegen to weigh a function when splitting across codegen units.
+    ///
+    /// A wrong value costs a worse-balanced partition, never a different
+    /// program. Never serialised: a generic stdlib body is monomorphised in the
+    /// consuming compilation, which runs the pass itself.
+    #[serde(skip)]
+    pub expanded_size: u32,
 }
 
 /// Compiler hint to the LLVM inliner — set by sema, read by codegen.

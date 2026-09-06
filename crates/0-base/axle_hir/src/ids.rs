@@ -149,6 +149,15 @@ impl FunctionId {
     pub const fn new(id: u32) -> Self {
         Self(id)
     }
+
+    /// This id as a position in `HirProgram::functions`, which is what it is:
+    /// `push_function` mints the id from the vector's length. Written as a
+    /// method so a consumer indexing a parallel table — a codegen unit's body
+    /// roles, a per-function side vector — says which table it means rather
+    /// than spelling `id.0 as usize` at the site.
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
 }
 
 /// Identifier of a method declared on a class/trait. Scoped to
@@ -223,6 +232,22 @@ impl HirNodeId {
 
     pub const fn new(id: u32) -> Self {
         Self(id)
+    }
+
+    /// Whether a fact may be filed against this id.
+    ///
+    /// The answer is no for exactly [`Self::SYNTHETIC`], and its own doc says
+    /// why: every node no minter issued carries it, so an entry under that key
+    /// answers for all of them at once. The predicate lives here rather than at
+    /// each table because the invariant is this type's, and a table that spells
+    /// its own version of it is free to spell a different one.
+    ///
+    /// Ask it at the *recorder*, not at the reader: a fact refused costs
+    /// whatever the fact bought, and a fact kept costs whatever reading it
+    /// wrongly does — for `nonneg_values`, a bounds check removed from a node
+    /// nothing proved.
+    pub const fn is_table_keyable(self) -> bool {
+        self.0 != Self::SYNTHETIC.0
     }
 }
 

@@ -141,6 +141,8 @@ fn main() {
             target_features,
             pie,
             alloc_stats,
+            profile_hooks,
+            codegen_units,
             incremental,
             features,
         }) => {
@@ -180,7 +182,9 @@ fn main() {
                     target_features,
                     pie,
                     alloc_stats,
+                    profile: profile_hooks,
                     features: features.clone(),
+                    codegen_units,
                 };
                 if let Err(e) =
                     build_project_command(&dir, output, emit, opts, link_lib, lib_path, incremental)
@@ -213,7 +217,9 @@ fn main() {
                     target_features,
                     pie,
                     alloc_stats,
+                    profile: profile_hooks,
                     features: features.clone(),
+                    codegen_units,
                 };
                 if let Err(e) = build_command(&input, &output_name, emit, opts, incremental) {
                     if !e.is_empty() {
@@ -251,7 +257,14 @@ fn main() {
                     // program's stderr, which `run` interleaves with its own
                     // output. Build it, then run the binary.
                     alloc_stats: false,
+                    // `run` and `check` never carry the profiler's hooks:
+                    // `axle profile` is the one command that asks for them,
+                    // and it asks through `build`.
+                    profile: false,
                     features: features.clone(),
+                    // `run` has no `--codegen-units` either: it builds to run,
+                    // so the default — sized from the program — is the answer.
+                    codegen_units: None,
                 };
                 // `run` always builds fresh — the incremental cache is a
                 // `build`-only opt-in, so a stale-looking binary is never
@@ -302,7 +315,14 @@ fn main() {
                     // program's stderr, which `run` interleaves with its own
                     // output. Build it, then run the binary.
                     alloc_stats: false,
+                    // `run` and `check` never carry the profiler's hooks:
+                    // `axle profile` is the one command that asks for them,
+                    // and it asks through `build`.
+                    profile: false,
                     features: features.clone(),
+                    // `run` has no `--codegen-units` either: it builds to run,
+                    // so the default — sized from the program — is the answer.
+                    codegen_units: None,
                 };
                 if let Err(e) = run_command(&input, opts, &args) {
                     eprintln!("{}", format!("error: {}", e).red());
@@ -391,9 +411,31 @@ fn main() {
             frequency,
             output,
             timeout,
+            top,
+            features,
+            sample,
+            args,
         }) => {
-            if let Err(e) = profile_command(input, opt_level, frequency, output, timeout) {
-                eprintln!("{}", format!("error: {}", e).red());
+            // The same three cases `build` and `run` read: a file, a
+            // directory, or nothing — and nothing means the project here.
+            // Decided once, at the dispatch, so a profile and a build never
+            // disagree about what "." names.
+            let input = input.unwrap_or_else(|| PathBuf::from("."));
+            let spec = commands::ProfileRequest {
+                input,
+                opt_level,
+                frequency,
+                output,
+                timeout,
+                top,
+                features,
+                args,
+                sample,
+            };
+            if let Err(e) = profile_command(spec) {
+                if !e.is_empty() {
+                    eprintln!("{}", format!("error: {}", e).red());
+                }
                 std::process::exit(1);
             }
         }

@@ -1,0 +1,59 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// The IPv6 classifier takes an eight-slot buffer before it knows whether the
+// text is an address, and most of its exits are refusals.
+//
+// `isIpv6Literal` and `isLoopback` both `malloc<i32>(IPV6_GROUPS)` and then
+// leave through an early `return false` — two elisions, a dotted-quad that is
+// not last, a name that is not a literal. Those returns are where a release is
+// easiest to forget, and a leak on one of them is invisible to an exit code:
+// the program answers correctly and returns 0.
+//
+// `// ALLOC_BALANCED` is what reads it, by counting the allocator instead of
+// the answer. These three predicates are the right shape to count: they
+// allocate an `i32[]` and return a `bool`, so nothing they do goes through the
+// string pool, whose allocations and releases are counted by different
+// populations and whose excess would drown the reading.
+//
+// The loop is what makes the count unambiguous — one leaked buffer among a
+// thousand rounds is a rounding error in a total, a thousand of them is not.
+//
+// exit codes:
+//   1..9 — a classifier answer changed, so the loop was not counting the
+//          paths this sample names
+
+use std::net::dns::{isIpv4Literal, isIpv6Literal, isLoopback};
+
+/** How many times each path is walked. */
+const ROUNDS : i64 = 1000;
+
+fn main() : i32 {
+    let i : i64 = 0;
+    while (i < ROUNDS) {
+        // ── The refusing exits ───────────────────────────────────────
+        // Two elisions leave the arity undecidable.
+        if (isIpv6Literal("1::2::3")) { return 1; }
+        // Not an address at all: the buffer is taken, the walk refuses.
+        if (isIpv6Literal("not-an-address")) { return 2; }
+        // A dotted-quad ends an address or it is not one.
+        if (isIpv6Literal("1.2.3.4::")) { return 3; }
+        // A leading zero is an octal reading to some resolvers.
+        if (isIpv4Literal("010.0.0.1")) { return 4; }
+        // A name reaches the IPv6 walk and comes back refused.
+        if (isLoopback("example.com")) { return 5; }
+        // A well-formed address that is simply not loopback: the walk
+        // succeeds and the answer is still `false`, which is a different exit
+        // from the ones above.
+        if (isLoopback("2001:db8::1")) { return 6; }
+
+        // ── The accepting exits ──────────────────────────────────────
+        //
+        // Without these the loop would prove only that a constant `false`
+        // never changes.
+        if (!isIpv6Literal("::1")) { return 7; }
+        if (!isLoopback("127.0.0.1")) { return 8; }
+        if (!isLoopback("::1")) { return 9; }
+        i = i + 1;
+    }
+    return 0;
+}

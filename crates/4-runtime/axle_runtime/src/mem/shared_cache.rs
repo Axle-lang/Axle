@@ -107,17 +107,10 @@ thread_local! {
 /// `total` (or one rounding to the same class) so the dealloc layout matches.
 #[no_mangle]
 pub unsafe extern "C" fn axle_shared_cache_alloc(total: usize) -> *mut u8 {
-    // `try_with`, not `with`: the cache now has a destructor (it returns what
-    // it holds when the thread ends), and a `thread_local!` that needs dropping
-    // cannot be reached during its own teardown. A release running there falls
-    // back to the global allocator, which hands out the same layout this cache
-    // would — so a block taken on either side is freed correctly on either.
-    //
-    // SAFETY: single-mutator TLS, no re-entrancy (see module doc).
-    match CACHE.try_with(|c| unsafe { (*c.get()).alloc(total) }) {
-        Ok(p) => p,
-        Err(_) => unsafe { Cache::direct_alloc_or_abort(total) },
-    }
+    // SAFETY: single-mutator TLS, no re-entrancy (see module doc). The slot
+    // carries no drop glue, so it is reachable at every point in a thread's
+    // life, `teardown` included.
+    CACHE.with(|c| unsafe { (*c.get()).alloc(total) })
 }
 
 /// Return a `total`-byte block (its **base** pointer) to this thread's
@@ -131,16 +124,16 @@ pub unsafe extern "C" fn axle_shared_cache_alloc(total: usize) -> *mut u8 {
 /// referenced by anyone.
 #[no_mangle]
 pub unsafe extern "C" fn axle_shared_cache_free(base: *mut u8, total: usize) {
-    // See the allocation side: `try_with` because the cache has a destructor,
-    // and the fallback frees at the same class layout the cache would have.
-    //
-    // SAFETY: single-mutator TLS, no re-entrancy (see module doc).
-    if CACHE
-        .try_with(|c| unsafe { (*c.get()).free(base, total) })
-        .is_err()
-    {
-        unsafe { Cache::direct_free(base, total) }
-    }
+    // SAFETY: as on the allocation side.
+    CACHE.with(|c| unsafe { (*c.get()).free(base, total) });
+}
+
+/// Return every block this thread still holds to the global allocator — a
+/// participant of [`crate::thread_teardown::run`]. Idempotent, and the cache
+/// is usable again afterwards.
+pub(crate) fn teardown() {
+    // SAFETY: as on the allocation side.
+    CACHE.with(|c| unsafe { (*c.get()).drain() });
 }
 
 #[cfg(test)]

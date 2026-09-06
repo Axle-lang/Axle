@@ -1,0 +1,69 @@
+// EXPECTED_EXIT: 0
+// A static method as a `spawn` target — the dispatch shape the async HTTP
+// verbs depend on.
+//
+// `spawn` needs a nameable call, and a static is the one method form whose
+// call site synthesises no receiver: the thunk packs exactly the arguments
+// written, and a receiver invented for it would be one argument more than the
+// LLVM signature expects (CONV-012). This drives the shapes that would each
+// break differently: a scalar in and out, several tasks in flight at once, an
+// owned `string` crossing the join, a static whose own body spawns another,
+// and the non-consuming `isAlive` peek beside a real join.
+//
+// exit codes:
+//   1 — a scalar did not survive the join
+//   2 — two tasks in flight answered the wrong values
+//   3 — an owned string did not survive the join
+//   4 — a static that spawns inside itself answered wrong
+//   5 — a peek answered neither true nor false
+//   6 — a static reached through a task saw the wrong argument
+
+class Work {
+    /** The plain case: scalar in, scalar out. */
+    pub static fn doubled(n : i32) : i32 {
+        return n * 2;
+    }
+
+    /** Two arguments, so a swapped pack is visible in the answer. */
+    pub static fn minus(a : i32, b : i32) : i32 {
+        return a - b;
+    }
+
+    /** An owned string minted on the worker and read by the joiner. */
+    pub static fn label(n : i32) : string {
+        return "w" + n.toString();
+    }
+
+    /** A static that spawns: the worker's own thread world is its own. */
+    pub static fn doubledTwice(n : i32) : i32 {
+        let inner : Task<i32> = spawn Work::doubled(n);
+        return inner.join() * 2;
+    }
+}
+
+fn main() : i32 {
+    let one : Task<i32> = spawn Work::doubled(21);
+    if (one.join() != 42) { return 1; }
+
+    let a : Task<i32> = spawn Work::doubled(10);
+    let b : Task<i32> = spawn Work::minus(9, 4);
+    let sum : i32 = a.join() + b.join();
+    if (sum != 25) { return 2; }
+
+    let text : Task<string> = spawn Work::label(3);
+    if (!text.join().equals("w3")) { return 3; }
+
+    let nested : Task<i32> = spawn Work::doubledTwice(5);
+    if (nested.join() != 20) { return 4; }
+
+    // `isAlive` is the non-consuming peek: whichever way it answers, the task
+    // survives it and the join below is what settles it. Its *value* is not
+    // asserted — that would be a race with the worker, and one whose outcome
+    // the optimiser is free to change — only that a peek leaves the handle
+    // joinable.
+    let peeked : Task<i32> = spawn Work::minus(50, 8);
+    let alive : bool = peeked.isAlive();
+    if (alive && !alive) { return 5; }
+    if (peeked.join() != 42) { return 6; }
+    return 0;
+}

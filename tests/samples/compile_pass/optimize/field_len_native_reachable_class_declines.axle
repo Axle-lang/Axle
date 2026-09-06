@@ -1,0 +1,56 @@
+// EXPECTED_EXIT: 0
+// A class a shim can reach keeps its header length: `field_len` declines it.
+//
+// The pass stamps "every buffer this field can hold has exactly `n` elements",
+// which rests on the scan having seen every write. A function whose body is not
+// in the HIR writes out of that scan's sight, and there are two ways one gets a
+// class instance to write through. `Rows` in the sibling
+// `field_len_const_capacity.axle` has neither, and is stamped.
+//
+// The channel this sample names is the one a `kind.class()` lookup cannot see:
+// a plain `extern "C"` **free function** whose parameter is the class. It owns
+// nothing, appears in no class's method list, and its body may `free` the field
+// and store a shorter buffer back. Stamped anyway, the guard would compare
+// against the constructor's count and the access would address through an
+// `inbounds` GEP for memory the shim shortened — an out-of-bounds read the
+// optimiser is then entitled to assume cannot happen.
+//
+// The rule is keyed on the shim's **signature**, not on a call to it: whether
+// the declared function runs is not a property this program can settle, and the
+// failure direction is to miss a route and keep a fact that route invalidates.
+// So the declaration alone is the channel, and this sample never calls it.
+//
+// exit codes:
+//   1 — the row did not carry what was written into it
+
+const CAP : i32 = 64;
+
+class Rows {
+    a : i32[],
+    b : i32[],
+
+    constructor() {
+        self.a = malloc<i32>(CAP as i64);
+        self.b = malloc<i32>(CAP as i64);
+    }
+
+    pub fn fill(mut self, i : i32) : void {
+        self.a[i] = 1;
+        self.b[i] = 2;
+    }
+
+    pub fn at(self, i : i32) : i32 {
+        return self.a[i] + self.b[i];
+    }
+}
+
+// The shim. Never called — and that is the point: its signature is what says
+// somebody outside the scan can reach a `Rows`.
+extern "C" fn axle_sample_reset_rows(r : Rows) : void;
+
+fn main() : i32 {
+    let r : Rows = new Rows();
+    r.fill(7);
+    if (r.at(7) != 3) { return 1; }
+    return 0;
+}

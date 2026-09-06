@@ -2,6 +2,8 @@
 //! `Compiler::link_extra_bitcodes` folds `stdlib.bc` in, before
 //! LLVM's `default<OX>` pipeline.
 
+use crate::hir_codegen::shared_state;
+use crate::units::{BodyRole, UnitPlan};
 use inkwell::module::{Linkage, Module};
 use inkwell::values::BasicValue;
 use std::collections::HashSet;
@@ -27,11 +29,16 @@ use std::collections::HashSet;
 /// Globals: a global with no initializer is a `declare`-only extern
 /// reference to data defined in another TU — internalizing it would
 /// leave an internal global with no definition (invalid IR) and break
-/// the link, so it is skipped; as with functions, an already
-/// non-`External` global is left untouched.
+/// the link, so it is skipped. A global named in `exported` is skipped for the
+/// mirror reason: another module of the same binary resolves against this
+/// definition. As with functions, an already non-`External` global is left
+/// untouched.
 ///
-/// Safe because the final lld step links one Axle module into one
-/// executable; no other TU references these symbols at link time.
+/// Safe because every symbol another object of the same binary resolves
+/// against is in `exported` (`link_visible_symbols`): the unit's own owned
+/// definitions, the `extern "C"` exports, and the binary's shared module
+/// state. What is left is referenced by this module alone, and a
+/// single-module build exports nothing but `main` and the C exports.
 pub(crate) fn internalize_post_link(module: &Module<'_>, exported: &HashSet<String>) {
     for f in module.get_functions() {
         if f.count_basic_blocks() == 0 {
@@ -60,6 +67,12 @@ pub(crate) fn internalize_post_link(module: &Module<'_>, exported: &HashSet<Stri
         if g.get_initializer().is_none() {
             continue;
         }
+        // A global the rest of the binary references: this module holds the
+        // one definition, so demoting it lets `globaldce` delete what the
+        // other modules resolve against.
+        if g.get_name().to_str().is_ok_and(|n| exported.contains(n)) {
+            continue;
+        }
         if !matches!(g.get_linkage(), Linkage::External) {
             continue;
         }
@@ -71,10 +84,10 @@ pub(crate) fn internalize_post_link(module: &Module<'_>, exported: &HashSet<Stri
 /// pointer has no remaining uses anywhere in the module. Eager
 /// prelude synthesis in `axle_sema` and the unconditional
 /// `link_extra_bitcodes` merge both pull external declares the
-/// user program never references; without this pass roughly 70 %
-/// of the externs in a typical `--emit llvm -O0` output are dead
-/// (popcount32 / leadingZeros32 / the entire ascii / process /
-/// random / system facades…). Deleting them keeps the IR readable
+/// user program never references, so most of the externs in a
+/// `--emit llvm -O0` output are dead (popcount32 / leadingZeros32 /
+/// the entire ascii / process / random / system facades…).
+/// Deleting them keeps the IR readable
 /// and shrinks the input the `-O0` emit has to walk.
 ///
 /// Safe at every optimisation level: external defines / used
@@ -137,18 +150,44 @@ pub(crate) fn apply_section_partitioning(module: &Module<'_>) {
     }
 }
 
-/// The link-time names of every `extern "C"` export in `hir`.
+/// Every symbol `internalize_post_link` must leave visible to the linker.
 ///
-/// Read off the HIR rather than recovered from the module, because the
-/// *decision* to export is sema's and the LLVM symbol is only its
-/// consequence — and because `@link_name` means the emitted name is not
-/// always the declared one.
-pub(crate) fn exported_symbols(hir: &axle_hir::HirProgram) -> std::collections::HashSet<String> {
-    hir.functions
+/// Two sources, and they answer different questions:
+///
+/// * **`extern "C"` exports** — this program defines the symbol *for* something
+///   outside it. Read off the HIR rather than recovered from the module,
+///   because the decision to export is sema's and the LLVM symbol is only its
+///   consequence — and because `@link_name` means the emitted name is not
+///   always the declared one.
+/// * **The unit's own definitions**, when the program is split across codegen
+///   units. Another unit calls them through a `declare`, so demoting them here
+///   would leave that call resolving against nothing. A whole-program unit adds
+///   none of these: there is no other unit, and internalising every ordinary
+///   function is precisely what lets `globaldce` drop the unreached stdlib.
+///
+/// The binary's [shared module state](shared_state) is in the set for the same
+/// reason: the owning unit defines those globals `external`, and demoting them
+/// lets `globaldce` delete what the other units resolve against.
+pub(crate) fn link_visible_symbols(hir: &axle_hir::HirProgram, unit: &UnitPlan) -> HashSet<String> {
+    let mut names: HashSet<String> = hir
+        .functions
         .iter()
         .filter(|f| f.c_export)
         .map(|f| f.link_name.clone().unwrap_or_else(|| f.name.clone()))
-        .collect()
+        .collect();
+    if !unit.is_whole_program() {
+        names.extend(
+            hir.functions
+                .iter()
+                .enumerate()
+                // Owned only: a replicated body is `internal` in every unit,
+                // which this pass leaves alone anyway.
+                .filter(|(i, _)| unit.bodies.role(*i) == BodyRole::Owned)
+                .map(|(_, f)| f.link_name.clone().unwrap_or_else(|| f.name.clone())),
+        );
+        names.extend(shared_state::SYMBOLS.iter().map(|s| (*s).to_string()));
+    }
+    names
 }
 
 #[cfg(test)]

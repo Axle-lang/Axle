@@ -77,10 +77,29 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
             let idx = lower_expr(cx, index);
             concat(vec![obj, text("["), idx, text("]")])
         }
-        ExpressionKind::ScopedPath { namespace, name } => concat(vec![
-            sub(cx, namespace, 29, false),
-            text(format!("::{}", name)),
-        ]),
+        // `Box<i32>::kindName` — the arguments qualify the **namespace**, not
+        // the leaf, so they print between it and the `::`. Dropping them is
+        // not a formatting difference: `Box` is the template and `Box<i32>`
+        // the instantiation, and only an instantiation has a body to call, so
+        // the shorter form is refused by E0759. A `..` here once let the field
+        // be added without breaking this arm, and the formatter quietly
+        // rewrote working programs into ones that do not compile.
+        ExpressionKind::ScopedPath {
+            namespace,
+            name,
+            generic_args,
+        } => {
+            let gens = if generic_args.is_empty() {
+                String::new()
+            } else {
+                let inner: Vec<String> = generic_args.iter().map(type_str).collect();
+                format!("<{}>", inner.join(", "))
+            };
+            concat(vec![
+                sub(cx, namespace, 29, false),
+                text(format!("{gens}::{name}")),
+            ])
+        }
         // `name: value` — the label prints with the value it labels, so a
         // named argument round-trips through the formatter unchanged.
         ExpressionKind::NamedArg { name, value, .. } => {

@@ -77,7 +77,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
             eval(ctx, env, &mut i.receiver, stamp);
             let idx_iv = eval(ctx, env, &mut i.idx, stamp);
             if stamp {
-                maybe_elide(ctx, &i.receiver, idx_iv, &mut i.check);
+                maybe_elide(&i.receiver, idx_iv, i.len_source, &mut i.check);
             }
             Interval::top()
         }
@@ -423,11 +423,17 @@ mod tests {
     };
 
     fn ctx() -> RangeCtx {
-        RangeCtx::for_test(Default::default(), Default::default())
+        RangeCtx::for_test(Default::default())
     }
 
+    /// An `i64` node at the lowest id a minter issues.
+    ///
+    /// Not `HirNodeId::new(0)`: that is `HirNodeId::SYNTHETIC`, which no minter
+    /// hands out and which the recorders refuse as a key. A test tree carrying
+    /// it asserts against a key real sema never files under — the hand-built-HIR
+    /// trap, in the smallest possible form.
     fn node(kind: HirExprKind) -> HirExpr {
-        HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
+        HirExpr::new(HirNodeId::FIRST, Span::dummy(), HirType::I64, kind)
     }
 
     /// An `i64` node with an explicit id — the recording map is keyed by id, so
@@ -515,7 +521,10 @@ mod tests {
                 idx: Box::new(node_at(22, HirExprKind::Local(LocalId::new(1)))),
                 idx_signedness: axle_hir::IndexSignedness::Signed,
                 check: BoundsCheckPolicy::Checked,
-                len_source: axle_hir::HirLenSource::Unknown,
+                // The stamp lowering gives a static `i32[8]` receiver. The
+                // pass reads it, so a fixture without one would exercise a
+                // shape sema never produces.
+                len_source: axle_hir::HirLenSource::Const(8),
             }),
         );
         eval(&ctx, &mut env, &mut e, true);
@@ -604,12 +613,15 @@ mod tests {
         let ctx = ctx();
         let mut env = Env::new();
         env.set(LocalId::new(0), Interval::range(0, i128::from(u32::MAX)));
-        let arg = node(HirExprKind::BitBinary(axle_hir::HirBitBinary {
-            signedness: Default::default(),
-            op: BitOp::And,
-            lhs: Box::new(node(HirExprKind::Local(LocalId::new(0)))),
-            rhs: Box::new(int_lit(1023)),
-        }));
+        let arg = node_at(
+            42,
+            HirExprKind::BitBinary(axle_hir::HirBitBinary {
+                signedness: Default::default(),
+                op: BitOp::And,
+                lhs: Box::new(node(HirExprKind::Local(LocalId::new(0)))),
+                rhs: Box::new(int_lit(1023)),
+            }),
+        );
         let arg_id = arg.id;
         let mut call = call_with_arg(arg);
         eval(&ctx, &mut env, &mut call, true);

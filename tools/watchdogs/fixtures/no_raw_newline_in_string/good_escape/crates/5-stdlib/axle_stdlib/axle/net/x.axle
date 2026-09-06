@@ -1,0 +1,7 @@
+/** A doc comment carrying a lone " quote, which is prose, not a literal. */
+fn addHeader(block : string, name : string, value : string) : string {
+    // A "//" inside a literal is not the start of a comment.
+    if (name.startsWith("//")) { return block; }
+    let prefix : string = "http" + "://" + name;
+    return block + prefix + ": " + value + "\r\n";
+}

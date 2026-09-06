@@ -8,19 +8,35 @@
 //! a park wakes on the exact fds that fired, and [`advance_io_round`]
 //! attempts only those — O(ready), never a rescan of every pending fd.
 
-use std::cell::RefCell;
-use std::time::{Duration, Instant};
+use core::time::Duration;
+
+use crate::lazy_slot::LazySlot;
+use crate::os_time::Monotonic;
 
 use crate::coro::offload;
+use crate::coro::types::ResultDrop;
+use crate::coro::IoPollable;
 use crate::coro::{StashedException, THREAD_POLL_TICK};
-use crate::thread::{next_handle, with_tasks, TaskEntry};
+use crate::io_poller::{disarm, forget_dropped, rearm, Armed};
+use crate::thread::{file_into_tasks, next_handle, with_tasks, TaskEntry};
 
 thread_local! {
     /// The IO handles this thread's most recent [`park_with_cap`] found
     /// ready, drained by the next [`advance_io_round`]. Thread-local, not
     /// global: each event-loop thread parks and advances in its own
     /// sequential order, so one thread's ready set never clobbers another's.
-    static READY: RefCell<Vec<i64>> = const { RefCell::new(Vec::new()) };
+    ///
+    /// In a [`LazySlot`] rather than held directly, because a `Vec` has a
+    /// destructor and a thread-local that must be dropped costs every
+    /// binary its floor (see [`crate::lazy_slot`]). [`teardown`] returns
+    /// it at the end of the thread body.
+    static READY: LazySlot<Vec<i64>> = const { LazySlot::new() };
+}
+
+/// Return this thread's ready set. Called by
+/// [`crate::thread_teardown::run`]; a thread that never parked has none.
+pub(crate) fn teardown() {
+    READY.with(|s| s.clear());
 }
 
 /// Attempt only the IO futures the last [`park_with_cap`] reported ready.
@@ -35,18 +51,21 @@ thread_local! {
 /// every pending fd. An empty set (no park since the last drain) is the
 /// common no-op path during an active progress burst.
 pub(crate) fn advance_io_round() -> bool {
-    let ready = READY.with(|r| std::mem::take(&mut *r.borrow_mut()));
+    let ready = READY.with(|s| s.with_existing(std::mem::take).unwrap_or_default());
     if ready.is_empty() {
         return false;
     }
     // Acquire #1: take each ready IO out of the table (a stale id — already
     // settled or cancelled since the park — is skipped).
-    let taken: Vec<(i64, Box<dyn crate::coro::IoPollable>)> = with_tasks(|table| {
+    // With no table there is nothing to take, so the round advances nothing
+    // and reports no progress — the driver parks and looks again.
+    let taken: Vec<(i64, Box<dyn IoPollable>)> = with_tasks(|table| {
         ready
             .into_iter()
             .filter_map(|id| table.remove_io(id).map(|io| (id, io)))
             .collect()
-    });
+    })
+    .unwrap_or_default();
     // Attempt each lock-free (the completion syscall AND the epoll_ctl
     // re-arm/disarm must not be serialised behind the task-table lock), then
     // reinsert all outcomes under a single second acquisition.
@@ -57,13 +76,25 @@ pub(crate) fn advance_io_round() -> bool {
             let interest = io.interest();
             match settle_io(io) {
                 // Spurious / partial: re-arm the oneshot so it fires again.
-                TaskEntry::Io(io) => {
-                    crate::io_poller::rearm(id, interest);
-                    (id, TaskEntry::Io(io))
-                }
+                TaskEntry::Io(io) => match rearm(id, interest) {
+                    Armed::Watching => (id, TaskEntry::Io(io)),
+                    // The oneshot is spent and the queue would not take a new
+                    // one, so no later round can be told this fd is ready.
+                    // Settle it as a raise the awaiter receives instead of
+                    // reinserting a future the loop can never advance.
+                    Armed::Unwatched => {
+                        forget_dropped(interest.socket);
+                        crate::marshal::raise(
+                            axle_common::lang::exception_name::ILLEGAL_STATE,
+                            "async IO: the event queue dropped this socket's registration",
+                        );
+                        progressed = true;
+                        (id, capture_done(0))
+                    }
+                },
                 // Settled: the fd is done, drop its registration.
                 done => {
-                    crate::io_poller::disarm(interest.socket);
+                    disarm(interest.socket);
                     progressed = true;
                     (id, done)
                 }
@@ -71,7 +102,7 @@ pub(crate) fn advance_io_round() -> bool {
         })
         .collect();
     // Acquire #2: reinsert / settle all at once (waking waiters).
-    with_tasks(|table| {
+    file_into_tasks(|table| {
         for (id, entry) in outcomes {
             table.insert_settled(id, entry);
         }
@@ -88,11 +119,12 @@ pub(crate) fn advance_io_round() -> bool {
 ///
 /// Must run with NO task-table lock held (the syscall inside
 /// `try_complete` must not be serialised behind it).
-pub(crate) fn settle_io(mut io: Box<dyn crate::coro::IoPollable>) -> TaskEntry {
+pub(crate) fn settle_io(mut io: Box<dyn IoPollable>) -> TaskEntry {
     // `try_complete` runs stdlib-native poll code across the `extern "C"` await
-    // boundary; it is expected to `raise`, never unwind. Catch a stray panic
-    // and funnel it into a settled exception rather than let it cross the
-    // boundary (UB), mirroring `settle_io`'s ordinary raise capture.
+    // boundary; it is expected to `raise`, never unwind. A stray panic is
+    // funnelled into the same settled exception an ordinary raise produces,
+    // rather than let across the boundary (UB) — so the awaiter gets a
+    // diagnosable throw either way.
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| io.try_complete())) {
         Ok(Some(result)) => capture_done(result),
         Ok(None) => TaskEntry::Io(io),
@@ -145,7 +177,7 @@ fn capture_done(result: i64) -> TaskEntry {
         // IO / offload future results carry no `ResultDrop` here (the
         // classification rides `axle_coro_create`, the coroutine path);
         // their cancel-time release is a separate, still-open follow-up.
-        result_drop: crate::coro::types::ResultDrop::None,
+        result_drop: ResultDrop::None,
     }
 }
 
@@ -165,7 +197,7 @@ pub(crate) fn settle_value(result: i64) -> TaskEntry {
 pub fn register_ready(result: i64) -> i64 {
     let id = next_handle();
     let entry = settle_value(result);
-    with_tasks(|t| t.insert_settled(id, entry));
+    file_into_tasks(|t| t.insert_settled(id, entry));
     id
 }
 
@@ -180,7 +212,7 @@ pub(crate) fn park_idle() {
 }
 
 /// [`park_idle`] capped by an external deadline (`wait_for`).
-pub(crate) fn park_idle_until(cap: Instant) {
+pub(crate) fn park_idle_until(cap: Monotonic) {
     park_with_cap(Some(cap));
 }
 
@@ -190,8 +222,8 @@ pub(crate) fn park_idle_until(cap: Instant) {
 /// running `poll(2)`), trading a periodic wakeup for bounded responsiveness.
 const MAX_PARK: Duration = Duration::from_millis(50);
 
-fn park_with_cap(cap: Option<Instant>) {
-    let now = Instant::now();
+fn park_with_cap(cap: Option<Monotonic>) {
+    let now = Monotonic::now();
     // A pending offload's worker publishes into its slot and then notifies
     // `offload::wait_for_completion`'s condvar (see `crate::coro::offload`),
     // so when one is outstanding the no-timer fallback can stretch to
@@ -207,7 +239,7 @@ fn park_with_cap(cap: Option<Instant>) {
     };
     let mut until = match nearest_timer_deadline() {
         Some(d) => d,
-        None => now + idle_tick,
+        None => now.saturating_add(idle_tick),
     };
     if let Some(cap) = cap {
         until = until.min(cap);
@@ -215,7 +247,7 @@ fn park_with_cap(cap: Option<Instant>) {
     if until <= now {
         return;
     }
-    let timeout = (until - now).min(MAX_PARK);
+    let timeout = until.saturating_duration_since(now).min(MAX_PARK);
     if !crate::io_poller::has_armed() {
         // No fd to watch — a timer, an offload, or a thread-join is the only
         // pending work; wait on the offload's completion notify or sleep to
@@ -223,15 +255,17 @@ fn park_with_cap(cap: Option<Instant>) {
         if has_offload {
             offload::wait_for_completion(timeout);
         } else {
-            std::thread::sleep(timeout);
+            crate::os_time::sleep_at_least(timeout);
         }
         return;
     }
     // Block on the event queue; only the fds that fired come back, into READY
     // for the next `advance_io_round`.
-    READY.with(|r| crate::io_poller::wait_ready(timeout, &mut r.borrow_mut()));
+    READY.with(|s| s.with(Vec::new, |r| crate::io_poller::wait_ready(timeout, r)));
 }
 
-fn nearest_timer_deadline() -> Option<Instant> {
-    with_tasks(|t| t.nearest_timer())
+fn nearest_timer_deadline() -> Option<Monotonic> {
+    // No table is no deadline: the park then runs to its own cap, which is a
+    // bounded wait and never a hang.
+    with_tasks(|t| t.nearest_timer()).flatten()
 }

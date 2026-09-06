@@ -36,8 +36,20 @@ pub(crate) fn function_call(
                 IdentTarget::Target(target) => target,
             }
         }
-        ExpressionKind::ScopedPath { namespace, name } => {
-            return scoped_path_call(ctx, namespace, name, callee, args, span);
+        ExpressionKind::ScopedPath {
+            namespace,
+            name,
+            generic_args,
+        } => {
+            return super::scoped_call::scoped_path_call(
+                ctx,
+                namespace,
+                name,
+                generic_args,
+                callee,
+                args,
+                span,
+            );
         }
         // Any other callee shape is lowered as a value; if it types as a
         // function it is called indirectly (`arr[i](x)`, `makeFn()(x)`, a
@@ -249,120 +261,9 @@ fn resolve_identifier_target(
     }
 }
 
-/// Lower `path::name(args)`. A module-qualified or cross-crate function
-/// call is resolved first; otherwise the path is an enum-variant
-/// constructor (`Enum::Variant(args)`). Anything else is not callable.
-fn scoped_path_call(
-    ctx: &mut LowerCtx,
-    namespace: &AstExpression,
-    name: &str,
-    callee: &AstExpression,
-    args: &[AstExpression],
-    span: Span,
-) -> HirExpr {
-    // Rust-style module imports: when the leftmost identifier of the
-    // chain is a registered module alias (`use std::math;` → `math`),
-    // flatten to `"a::b::c::name"` and resolve against `functions_by_name`
-    // (the qualified entries were pre-synthesised by
-    // `synthesize_module_namespace`). The cross-crate case mirrors it
-    // against a declared dependency's exported functions.
-    if let Some(segments) = flatten_scoped_path(namespace, name) {
-        let root = &segments[0];
-        if ctx.naming.ids.lookup_module_alias(root).is_some() {
-            return module_alias_call(ctx, &segments, callee, args, span);
-        }
-        if let Some(&dep_id) = ctx.dep_aliases.get(root) {
-            return cross_crate_call(ctx, dep_id, root, &segments, callee, args, span);
-        }
-    }
-    if let Some(call) = super::enum_ctor::try_path(ctx, namespace, name, args, span) {
-        return call;
-    }
-    // Class static method via `::` — `ClassName::staticMethod(args)`,
-    // `Console::println(…)`, `Shared::wrap(x)`, … When the namespace is a
-    // bare identifier naming a class / intrinsic / builtin / vector type,
-    // route to the same static dispatch as the legacy `ClassName.method()`
-    // dot form. Sits after the enum-variant check so `Enum::Variant` is
-    // not mistaken for a (missing) static method.
-    if let ExpressionKind::Identifier(class_name) = &namespace.kind {
-        if let Some(call) =
-            crate::hir_builder::expr::dispatch::calls::static_call::static_identifier_call(
-                ctx,
-                class_name,
-                name,
-                callee.span,
-                args,
-                span,
-            )
-        {
-            return call;
-        }
-    }
-    // Not an enum variant or static method — diagnose the args, then the
-    // bad callee.
-    let _ = convert_expression(ctx, callee);
-    ctx.walk_args_for_errors(args);
-    ctx.err(SemanticError::callee_not_callable(callee.span));
-    ctx.make_error(span, HirType::Unit)
-}
-
-/// Resolve `alias::…::leaf(args)` against the pre-synthesised qualified
-/// function table.
-fn module_alias_call(
-    ctx: &mut LowerCtx,
-    segments: &[String],
-    callee: &AstExpression,
-    args: &[AstExpression],
-    span: Span,
-) -> HirExpr {
-    let qualified = segments.join("::");
-    let Some(fid) = ctx.naming.ids.lookup_function(&qualified) else {
-        ctx.err(SemanticError::undefined_function(&qualified, callee.span));
-        ctx.walk_args_for_errors(args);
-        return ctx.make_error(span, HirType::Unit);
-    };
-    build_function_call(ctx, fid, callee, args, span)
-}
-
-/// Resolve `dep::…::leaf(args)` against the declared dependency's exports,
-/// rejecting a private or missing item.
-fn cross_crate_call(
-    ctx: &mut LowerCtx,
-    dep_id: axle_hir::CrateId,
-    root: &str,
-    segments: &[String],
-    callee: &AstExpression,
-    args: &[AstExpression],
-    span: Span,
-) -> HirExpr {
-    use crate::hir_builder::exports::CrateItem;
-    let item = segments.last().cloned().unwrap_or_default();
-    match ctx.exports.resolve(dep_id, &item) {
-        CrateItem::Function(fid) => build_function_call(ctx, fid, callee, args, span),
-        CrateItem::Private => {
-            ctx.err(SemanticError::crate_item_not_public(
-                root,
-                &item,
-                callee.span,
-            ));
-            ctx.walk_args_for_errors(args);
-            ctx.make_error(span, HirType::Unit)
-        }
-        _ => {
-            ctx.err(SemanticError::crate_item_not_found(
-                root,
-                &item,
-                callee.span,
-            ));
-            ctx.walk_args_for_errors(args);
-            ctx.make_error(span, HirType::Unit)
-        }
-    }
-}
-
 /// Lower a resolved-`fid` call: convert args, run arity/widening checks,
 /// build the `Call` node typed by the callee's return type.
-fn build_function_call(
+pub(super) fn build_function_call(
     ctx: &mut LowerCtx,
     fid: axle_hir::FunctionId,
     callee: &AstExpression,
@@ -398,31 +299,6 @@ fn callee_name(callee: &AstExpression) -> String {
         ExpressionKind::ScopedPath { name, .. } => name.clone(),
         _ => String::new(),
     }
-}
-
-/// Flatten a `ScopedPath` chain (`a::b::c::name`) into its segment
-/// list `["a","b","c","name"]`. Returns `None` if any link in the
-/// chain is not a bare identifier or another `ScopedPath` — the
-/// caller falls back to the existing enum-variant / not-callable
-/// diagnostics.
-fn flatten_scoped_path(ns: &AstExpression, leaf: &str) -> Option<Vec<String>> {
-    let mut segments: Vec<String> = vec![leaf.to_string()];
-    let mut current = ns;
-    loop {
-        match &current.kind {
-            ExpressionKind::Identifier(n) => {
-                segments.push(n.clone());
-                break;
-            }
-            ExpressionKind::ScopedPath { namespace, name } => {
-                segments.push(name.clone());
-                current = namespace;
-            }
-            _ => return None,
-        }
-    }
-    segments.reverse();
-    Some(segments)
 }
 
 #[cfg(test)]

@@ -34,7 +34,7 @@
 //! included. Exit: an [`Acquisition`], or `None`.
 
 use axle_hir::{HirExpr, HirExprKind, HirType, LocalId};
-use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
+use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc, is_fresh_owned_alloc_with};
 use axle_hir_facts::place::alias::peel_transparent;
 use axle_sema_kernel::ownership::Origin;
 
@@ -124,6 +124,19 @@ impl Walker<'_> {
                 } else {
                     None
                 }
+            }
+            // A struct literal written here. `is_fresh_owned_alloc` is what
+            // decides: a literal whose owning fields were all allocated at it
+            // is storage this body obtained, and one handed a buffer from
+            // elsewhere is not — the same question a return path and a store
+            // ask, answered in one place.
+            HirExprKind::StructInit(_) => {
+                // Asked **with** this function's temps: lowering parks a
+                // producer in one before a literal takes it over, so the field
+                // reads a local and the expression alone cannot say the buffer
+                // was fresh.
+                is_fresh_owned_alloc_with(leaf, &self.sole_use_temps)
+                    .then_some(Acquisition::Allocated)
             }
             _ => None,
         }

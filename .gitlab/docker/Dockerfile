@@ -22,7 +22,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # the MSVC-compatible linker without yet another download.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential pkg-config ca-certificates curl wget xz-utils \
-      make cmake ninja-build \
+      git make cmake ninja-build \
       gnupg debsigs \
       gettext-base jq \
       libssl-dev zlib1g-dev libxml2-dev \
@@ -32,7 +32,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-21 main" \
        > /etc/apt/sources.list.d/llvm-21.list \
     && apt-get update && apt-get install -y --no-install-recommends \
-      llvm-21-dev clang-21 lld-21 libclang-21-dev libpolly-21-dev \
+      llvm-21-dev clang-21 lld-21 liblld-21-dev libclang-21-dev libpolly-21-dev \
       libstdc++-12-dev \
     && update-alternatives --install /usr/bin/lld-link lld-link /usr/bin/lld-link-21 100 \
     && update-alternatives --install /usr/bin/lld lld /usr/bin/lld-21 100 \
@@ -67,16 +67,20 @@ ENV LLVM_SYS_211_PREFIX=/usr/lib/llvm-21
 # and the YAML can't drift — bake-time install means fuzz jobs skip
 # the ~60s `rustup toolchain install nightly` on every cold runner.
 #
-# `--profile minimal` on the nightly side keeps the layer small;
-# `--component rust-src` would only be needed for `-Zbuild-std`, which
-# we don't use.
+# `--profile minimal` on the nightly side keeps the layer small, plus
+# `rust-src`: `tools/build-libs.sh` needs it, because `-Zbuild-std`
+# recompiles `std` from source to strip its panic reporter out of the
+# shipped archives.
 # Pinned to the Rust release whose bundled LLVM matches Axle's own LLVM 21
-# (1.92.0 → LLVM 21.1.3), so `axle_runtime`'s LTO bitcode is version-compatible
+# (1.94.1 → LLVM 21.1.8), so `axle_runtime`'s LTO bitcode is version-compatible
 # with the inkwell/lld-21 final link (cross-language LTO of the runtime into
 # user code). MUST stay in lock-step with `rust-toolchain.toml`, and only move
-# to a release still shipping LLVM 21 — a newer LLVM (rustc ≥ 1.94 → LLVM 22)
-# would emit bitcode the LLVM-21 linker cannot read.
-ARG RUST_VERSION=1.92.0
+# to a release still shipping LLVM 21 — a producer past it emits bitcode this
+# linker refuses outright ("Unknown attribute kind"). The boundary is a date,
+# not a version number: rustc carried LLVM 21 into 1.94, and `nightly` crossed
+# to LLVM 22 somewhere between 2026-01 and 2026-04, which is why the nightly
+# below is dated. `check_toolchain_llvm_matches.sh` holds all three together.
+ARG RUST_VERSION=1.94.1
 ARG NIGHTLY_TOOLCHAIN=nightly-2026-01-15
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
       | sh -s -- -y --default-toolchain ${RUST_VERSION} --profile minimal \
@@ -84,7 +88,7 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
                   --component llvm-tools-preview \
     && rustup target add x86_64-unknown-linux-gnu \
     && rustup target add x86_64-pc-windows-msvc \
-    && rustup toolchain install --profile minimal "${NIGHTLY_TOOLCHAIN}"
+    && rustup toolchain install --profile minimal --component rust-src "${NIGHTLY_TOOLCHAIN}"
 
 # ── Layer 3: cargo helpers (deb / xwin / nextest) ──────────
 # Pin the binary versions so the image is reproducible across rebuilds.
@@ -180,51 +184,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       msitools wixl \
     && rm -rf /var/lib/apt/lists/*
 
-# ── Layer 7: git from source ────────────────────────────────────────
-# Bookworm's stock `git` is 2.39, which GitHub's remote refuses. The
-# base image cannot move to a suite packaging a newer one: this image
-# also *builds* the released Linux binary, which links against its
-# glibc, so a newer base raises the floor above what the shipped `.deb`
-# promises (`libc6 (>= 2.34)`, `axle_cli/Cargo.toml`) and the compiler
-# stops loading on the Debian 12 the install docs point users at.
-# Building git in place leaves that floor exactly where it is.
-#
-# It sits after the Rust layer because it needs it: git links a
-# `gitcore` staticlib that cargo builds, and the Makefile's `NO_RUST`
-# escape hatch is documented as going away in Git 3.0. That crate
-# declares no dependencies and an MSRV of 1.49, so layer 3's toolchain
-# builds it without touching the network, and this layer puts no
-# constraint on which Rust that layer pins.
-#
-# Being last also means a git bump rebuilds only itself, where the same
-# bump at the top would re-run rustup, every `cargo install` and the
-# xwin splat.
-#
-# The apt package is deliberately not installed: `/usr/local/bin`
-# precedes `/usr/bin` on PATH, so a second git would be resolved by
-# ordering alone, and which one a job got would depend on whether the
-# runner kept that PATH. One git in the image, or none.
-#
-# `NO_GETTEXT` drops the translation catalogues — CI reads English.
-# `NO_TCLTK` drops `gitk` / `git-gui`, which have no display to open.
-# Both flags are passed to `all` and `install` in one `make`: git
-# records them in GIT-BUILD-OPTIONS, and a second invocation carrying a
-# different set rebuilds what the first just produced.
-ARG GIT_VERSION=2.55.0
-ARG GIT_SHA256=457fdb04dc8728e007d4688695e6912e6f680727920f2a40bf11eacc17505357
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      libcurl4-openssl-dev libexpat1-dev libpcre2-dev \
-    && cd /tmp \
-    && curl -fsSL -o git.tar.xz \
-       "https://mirrors.edge.kernel.org/pub/software/scm/git/git-${GIT_VERSION}.tar.xz" \
-    && echo "${GIT_SHA256}  git.tar.xz" | sha256sum -c - \
-    && tar -xJf git.tar.xz \
-    && make -C "git-${GIT_VERSION}" -j"$(nproc)" \
-         prefix=/usr/local NO_TCLTK=1 NO_GETTEXT=1 USE_LIBPCRE2=1 \
-         all install \
-    && rm -rf git.tar.xz "git-${GIT_VERSION}" \
-    && rm -rf /var/lib/apt/lists/*
-
 # ── Sanity: print the toolchain versions at image build time ────────
 # Debian's `llvm-21-dev` ships the versioned `llvm-config-21` on PATH;
 # the unversioned `llvm-config` lives under `$LLVM_SYS_211_PREFIX/bin/`
@@ -241,7 +200,6 @@ RUN rustc --version && cargo --version \
     && cargo deny --version \
     && cargo "+${NIGHTLY_TOOLCHAIN}" fuzz --version \
     && sccache --version \
-    && git --version \
     && wixl --version
 
 WORKDIR /work

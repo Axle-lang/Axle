@@ -1,0 +1,231 @@
+/**
+ * std/net/httpxchg — one request over one connection.
+ *
+ * Entry: a URL and the pieces of a request.
+ * Exit: an [`HttpResponse`], with everything this module opened closed
+ * again — on the exception path too.
+ *
+ * Two transports, one set of framing rules. The `Wire` the parser reads
+ * through is what carries that: `exchange` opens a socket, `exchangeSecure`
+ * opens a TLS connection, and from `speak` downwards neither is named
+ * again.
+ */
+
+use std::net::{Socket, SocketInputStream, SocketOutputStream, Wire};
+use std::net::tls::{tlsClose, tlsConnect, tlsLastError};
+use std::net::httpbytes::{noSpill, parseDecimal, spillFrom};
+use std::net::httphead::{HttpHead, headerValue, headerValuesAgree, readHead};
+use std::net::httpbody::{HttpBody, readChunkedBody, readEofBody, readSizedBody};
+use std::net::httpreq::{HttpResponse, defaultPort, parseStatus, renderHead, urlIsFramingSafe};
+use std::text::url::{urlHost, urlPort, urlScheme};
+use std::lang::IOException;
+
+/**
+ * Interim responses tolerated before the final one.
+ *
+ * A `1xx` is not the answer to a request: RFC 9110 has the client discard
+ * it and keep reading. `103 Early Hints` is sent unsolicited by deployed
+ * CDNs, so this is an ordinary exchange rather than an edge case — but a
+ * peer that only ever sends `1xx` is a peer that never answers, and the
+ * bound is what makes that a failure instead of a loop.
+ */
+fn maxInterim() : i32 {
+    return 8;
+}
+
+/**
+ * One request/response exchange over one connection.
+ *
+ * Everything opened here is closed here, on the exception path too:
+ * a client that leaked a descriptor per failed request would run out
+ * within a retry loop.
+ */
+fn exchange(
+    timeoutMillis : i32,
+    url : string,
+    method : string,
+    headers : string,
+    body : string
+) : HttpResponse ! IOException {
+    let scheme : string = urlScheme(url);
+    let secure : bool = scheme.equalsIgnoreCase("https");
+    if (!secure && !scheme.isEmpty() && !scheme.equalsIgnoreCase("http")) {
+        throw IOException("unsupported URL scheme: " + scheme);
+    }
+    let host : string = urlHost(url);
+    if (host.isEmpty()) {
+        throw IOException("URL names no host: " + url);
+    }
+    // Before anything is opened. A URL that cannot be written should cost no
+    // connection — and a peer must never see the head this one would spell.
+    if (!urlIsFramingSafe(url)) {
+        throw IOException("URL carries a byte that would split the HTTP request: " + url);
+    }
+    let port : i32 = urlPort(url);
+    if (port < 0) { port = defaultPort(scheme); }
+
+    if (secure) {
+        return exchangeSecure(timeoutMillis, url, method, headers, body, host, port);
+    }
+
+    let sock : Socket = new Socket(host, port);
+    defer sock.close();
+    // The deadline covers the whole exchange, so it starts at the name: a
+    // request bounded at 300 ms that spent the default network deadline
+    // resolving a host has not been bounded at all.
+    sock.connectWithin(timeoutMillis);
+    // And then the live connection, before a single byte is sent. A server
+    // that accepts and then says nothing is otherwise an unbounded wait —
+    // every other limit in this client bounds what an answer may contain,
+    // and this one bounds waiting for it at all.
+    if (timeoutMillis > 0) {
+        sock.setTimeoutMillis(timeoutMillis);
+    }
+
+    let out : SocketOutputStream = sock.getOutputStream();
+    defer out.close();
+    let inp : SocketInputStream = sock.getInputStream();
+    defer inp.close();
+
+    let wire : Wire = new Wire(out.rawHandle(), false);
+    let reader : Wire = new Wire(inp.rawHandle(), false);
+    speak(wire, url, method, headers, body);
+    return listen(reader, method);
+}
+
+/**
+ * The same exchange over TLS.
+ *
+ * A twin rather than a branch inside [`exchange`], because the two open
+ * different things: `axle_tls` owns its socket end to end, so there is no
+ * `Socket` here to hand it, and no pair of stream handles to close.
+ */
+fn exchangeSecure(
+    timeoutMillis : i32,
+    url : string,
+    method : string,
+    headers : string,
+    body : string,
+    host : string,
+    port : i32
+) : HttpResponse ! IOException {
+    let handle : i64 = tlsConnect(host, port, timeoutMillis);
+    if (handle == 0) {
+        throw IOException(tlsLastError());
+    }
+    defer tlsClose(handle);
+    let wire : Wire = new Wire(handle, true);
+    speak(wire, url, method, headers, body);
+    return listen(wire, method);
+}
+
+/**
+ * Render the request head and send it, followed by the body if there is
+ * one.
+ *
+ * The head is rendered from values, not from a request object. Two
+ * reasons, and both are load-bearing: assigning an owned string into
+ * another class's field gives one allocation two owners, and the second
+ * teardown frees what the first released — a segfault the moment the
+ * response is read; and a redirect that changes origin has to send a
+ * *different* header block from the one the caller built, without
+ * changing the request the caller still holds.
+ */
+fn speak(
+    wire : Wire,
+    url : string,
+    method : string,
+    headers : string,
+    body : string
+) : void ! IOException {
+    wire.writeString(renderHead(method, url, headers, body));
+    if (body.byteLength > 0) {
+        wire.writeString(body);
+    }
+}
+
+/**
+ * Read heads until one of them is an answer, then read the body it frames.
+ *
+ * A `1xx` is an interim status — the server is still working on the
+ * request — and the client's job is to discard it and read the next head.
+ * It carries no body, so what it leaves on the wire is the final response,
+ * handed to the next `readHead` as its spill. Treating one as the answer
+ * instead reads the real response as *its* body, and a caller asking for
+ * a page is told `103` about one that returned `200`.
+ *
+ * The first head starts with no spill: this client sends `Connection: close`
+ * and opens one connection per exchange, so nothing precedes the response on
+ * the wire. A caller that reused a connection would pass the previous body's
+ * leftover instead.
+ */
+fn listen(wire : Wire, method : string) : HttpResponse ! IOException {
+    let spill : i8[] = noSpill();
+    let have : i64 = 0;
+    let interim : i32 = 0;
+
+    while (interim < maxInterim()) {
+        let head : HttpHead = readHead(wire, spill, have);
+        let status : i32 = parseStatus(head.startLine);
+        if (status < 0) {
+            throw IOException("malformed HTTP status line: " + head.startLine);
+        }
+        let payload : HttpBody = readBody(wire, head, status, method);
+        if (status >= 200) {
+            return new HttpResponse(status, head.headers, payload.data, payload.len);
+        }
+        // An interim response has no body, so `payload.spill` is exactly what
+        // the head's read pulled past the blank line: the next head's bytes.
+        spill = spillFrom(payload.spill, 0, payload.spillLen);
+        have = payload.spillLen;
+        interim = interim + 1;
+    }
+    throw IOException("HTTP server sent only interim responses");
+}
+
+/**
+ * Read the response body under the framing the head declared.
+ *
+ * A message that declares its length twice is refused rather than
+ * arbitrated: RFC 9112 §6.3 names both `Transfer-Encoding` beside
+ * `Content-Length` and two `Content-Length` values that disagree as the
+ * shape of request smuggling and response splitting — a peer sending them
+ * is making two readers end the message in different places, and whichever
+ * this one picked, the leftover would be the head of a message nobody
+ * framed. A `HEAD` response, a `1xx`, a 204 and a 304 carry no body
+ * whatever their headers claim.
+ */
+fn readBody(inp : Wire, head : HttpHead, status : i32, method : string) : HttpBody ! IOException {
+    let empty : bool = method.equals("HEAD") || status < 200 || status == 204 || status == 304;
+    if (empty) {
+        // Every byte the head's read pulled past the blank line belongs to the
+        // next message, since this one has no body at all. Copied rather than
+        // handed over: `HttpHead` owns its spill and `HttpBody` owns the one it
+        // is given, and one allocation with two owners is a double free.
+        return new HttpBody(
+            malloc<i8>(1),
+            0,
+            spillFrom(head.spill, 0, head.spillLen),
+            head.spillLen
+        );
+    }
+    let encoding : string = headerValue(head.headers, "Transfer-Encoding");
+    let declared : string = headerValue(head.headers, "Content-Length");
+    if (!encoding.isEmpty() && !declared.isEmpty()) {
+        throw IOException("HTTP message declares both Transfer-Encoding and Content-Length");
+    }
+    if (!headerValuesAgree(head.headers, "Content-Length")) {
+        throw IOException("HTTP message declares two different Content-Length values");
+    }
+    if (encoding.toLowerCase().contains("chunked")) {
+        return readChunkedBody(inp, head.spill, head.spillLen);
+    }
+    if (!declared.isEmpty()) {
+        let n : i64 = parseDecimal(declared);
+        if (n < 0) {
+            throw IOException("malformed HTTP Content-Length: " + declared);
+        }
+        return readSizedBody(inp, head.spill, head.spillLen, n);
+    }
+    return readEofBody(inp, head.spill, head.spillLen);
+}

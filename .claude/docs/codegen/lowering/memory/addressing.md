@@ -206,7 +206,7 @@ implementations agreeing.
 Every fact the index GEP needs — widening signedness, bounds policy, length
 source — is read off the node sema stamped (CONV-001); the `match
 &operand.kind` sits in `assignment/mod.rs`, which
-`check_no_kind_match_outside_dispatcher.sh` declares an addressing unpacker
+`axle_internal_lint`'s `kind-match-outside-dispatcher` declares an addressing unpacker
 (CONV-002).
 
 ### Why projections have their own rows

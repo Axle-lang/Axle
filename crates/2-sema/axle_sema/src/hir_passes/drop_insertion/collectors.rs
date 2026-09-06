@@ -26,7 +26,7 @@ pub(crate) use axle_hir_facts::place::receiver::{
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    HirType, HirTypeDef, LocalId, MethodId, ParamId, TypeId,
+    HirType, HirTypeDef, LocalId, ParamId, TypeId,
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::alias;
@@ -130,52 +130,6 @@ pub(super) fn collect_explicit_freed(body: &HirBlock) -> HashSet<LocalId> {
     let mut v = ExplicitFreeCollector::default();
     v.visit_block(body);
     v.freed
-}
-
-/// Collect every handle-class local whose own `close` teardown method is
-/// invoked explicitly in the body (`h.close()`). Such a call already hands
-/// back the handle's single `i64` registry slot, so registering a scope-exit
-/// `CloseStdlibHandle` for the same local double-releases it (`handles::release`
-/// reconstructs a `Box` — a double-free / SIGSEGV, not a silent no-op). The
-/// declaration gate already skips a `moved_out` / `explicit_freed` handle for
-/// exactly this reason; this is the method-call teardown shape that gate could
-/// not see (`collect_explicit_freed` only recognises `HirStmtKind::Free`).
-/// `handle_teardown_methods` is the `(class, method)` identity of each handle
-/// class's `close`, resolved once in `run` from `stdlib_handle_teardowns`.
-pub(super) fn collect_explicit_handle_closes(
-    body: &HirBlock,
-    handle_teardown_methods: &HashSet<(TypeId, MethodId)>,
-) -> HashSet<LocalId> {
-    let mut v = ExplicitHandleCloseCollector {
-        teardowns: handle_teardown_methods,
-        closed: HashSet::new(),
-    };
-    v.visit_block(body);
-    v.closed
-}
-
-struct ExplicitHandleCloseCollector<'a> {
-    teardowns: &'a HashSet<(TypeId, MethodId)>,
-    closed: HashSet<LocalId>,
-}
-
-impl HirVisit for ExplicitHandleCloseCollector<'_> {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        // A handle method call carries its receiver as the first argument
-        // (`h.close()` → `Method{class, method}` with `args = [Local(h)]`).
-        if let HirExprKind::Call(c) = &expr.kind {
-            if let HirCallTarget::Method { class, method } = c.target {
-                if self.teardowns.contains(&(class, method)) {
-                    if let Some(recv) = c.args.first() {
-                        if let HirExprKind::Local(id) = recv.kind {
-                            self.closed.insert(id);
-                        }
-                    }
-                }
-            }
-        }
-        walk_hir_expr(self, expr);
-    }
 }
 
 struct ExitEscapeCollector<'a> {

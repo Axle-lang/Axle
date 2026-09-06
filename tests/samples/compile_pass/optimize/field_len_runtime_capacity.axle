@@ -1,0 +1,28 @@
+// The control for `field_len_const_capacity.axle`: the same three buffers and
+// the same three stores, sized by a constructor argument instead of a
+// constant. No count folds, the accesses keep their `Header` stamp, and each
+// store carries its own guard against its own buffer's header.
+
+class Rows {
+    a : i32[],
+    b : i32[],
+    c : i32[],
+
+    constructor(cap : i32) {
+        self.a = malloc<i32>(cap as i64);
+        self.b = malloc<i32>(cap as i64);
+        self.c = malloc<i32>(cap as i64);
+    }
+
+    pub fn fill(mut self, i : i32) : void {
+        self.a[i] = 1;
+        self.b[i] = 2;
+        self.c[i] = 3;
+    }
+}
+
+fn main() : i32 {
+    let r : Rows = new Rows(64);
+    r.fill(7);
+    return 0;
+}

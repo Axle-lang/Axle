@@ -7,7 +7,7 @@
 > **Cible primaire** : agents LLM (Claude Code, etc.) opérant sur des projets Axle. Cible secondaire : développeurs humains.
 >
 > **Recouvrement à trancher avant de reprendre** : le dépôt sert déjà des agents par un
-> **serveur MCP** (`crates/6-tools/axle_mcp/`) — familles `health`, `sandbox`, `compile`,
+> **serveur MCP** (`crates/7-dev/axle_mcp/`) — familles `health`, `sandbox`, `compile`,
 > `ir`, plus `axle_facts` / `axle_verify` / `axle_matrix`. Les familles `search.*` /
 > `api.*` / `docs.*` restées non construites sont recensées dans
 > [`AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md`](AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md).

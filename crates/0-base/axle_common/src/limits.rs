@@ -162,13 +162,14 @@ pub const INLINE_HINT_STMT_THRESHOLD: usize = 32;
 /// requested explicitly here — LLVM's cost-model inliner never runs.
 ///
 /// A *moderate* budget: large enough to fold a hot leaf helper with a loop,
-/// small enough to bound code growth and compile time. Measured in both
-/// directions — raising it to 48 cost `hashmap_mixed` 15.7% (a large body folded
-/// into a hot loop pays more in I-cache than the call it replaced), and the
-/// **expanded** count cannot drive this tier at all: every body whose expansion
+/// small enough to bound code growth and compile time. Both directions cost:
+/// raising it folds a large body into a hot loop, which pays more in I-cache
+/// than the call it replaces, and the **expanded** count cannot drive this
+/// tier at all: every body whose expansion
 /// is pathological is one `-O0` still wants folded, because `-O0` has no cost
 /// model to weigh the growth against the call it removes. Demoting
-/// `StringBuilder.append` (own 6, expanded 17) cost `churn` 157%.
+/// `StringBuilder.append` (own 6, expanded 17) is a large regression on an
+/// append-heavy program.
 pub const INLINE_ALWAYS_STMT_THRESHOLD: usize = 16;
 
 /// Maximum count `N` for sema to stack-promote a `T[N]` literal in
@@ -518,12 +519,16 @@ const _: () = assert!(SIMD_BASELINE_LANE_BITS >= 64);
 /// and sized on another would answer neither question.
 pub const CODEGEN_UNIT_MIN_WEIGHT: u64 = 10_000;
 
-/// Hard ceiling on codegen units, whatever the machine reports.
+/// Hard ceiling on codegen units, whatever the machine reports and whatever
+/// `--codegen-units` asks for.
 ///
 /// The wall clock of a split build is bounded below by its single largest
 /// function, so past a handful of units the extra ones buy nothing and each
-/// still pays the per-unit stdlib merge, its own object file, and a longer
-/// linker command line.
+/// still pays the per-unit stdlib merge, its own LLVM context on its own
+/// thread, its own object file, and a longer linker command line. Applied in
+/// `axle_codegen::units::plan`, the one door both the derived count and an
+/// explicit request go through, so an explicit request cannot open an
+/// unbounded number of threads.
 pub const CODEGEN_UNITS_MAX: usize = 8;
 
 const _: () = assert!(SIMD_AVX2_LANE_BITS.count_ones() == 1);
@@ -550,3 +555,12 @@ const _: () = assert!(SMALL_TRIP_MAX > 0);
 // a zero floor would split every hello-world.
 const _: () = assert!(CODEGEN_UNITS_MAX > 0);
 const _: () = assert!(CODEGEN_UNIT_MIN_WEIGHT > 0);
+
+/// Largest byte count a single `readAsync` may ask the reactor for, whatever
+/// the caller passed.
+///
+/// A ceiling and not a measurement: it bounds one allocation made on behalf of
+/// a caller who may have computed the size from a network peer's number, so a
+/// hostile length becomes a short read instead of a megabyte-scale allocation
+/// per pending future. A caller wanting more issues a second read.
+pub const ASYNC_READ_MAX_BYTES: i32 = 1 << 20;

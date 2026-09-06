@@ -1,0 +1,35 @@
+// EXPECT_ERROR: E0005
+// A stdlib constructor's `! …` reaches the caller, so a function that
+// neither catches nor declares it is refused here rather than at run time.
+//
+// It was not. `HirClassExport` carried the constructor's parameters, their
+// names and its doc — everything the LSP popup needed — and not its `throws`,
+// and `collect_throws_names` walked `ClassMember::Method` only, so a
+// `ClassMember::Constructor` was never even read. The user-side ctor was then
+// synthesised with an empty `throws`: `may_throw::compute` saw a constructor
+// that cannot fail, the call site was compiled with no landing pad, and a
+// `throw` in the body went nowhere — the caller kept a zero-initialised object
+// where it had asked for a refusal. `ConstructorDecl::throws` said all along
+// that `new X(...)` propagates to its caller exactly like a call.
+//
+// A `FileInputStream` over a path that cannot exist: the constructor declares
+// `! FileNotFoundException`, and this function admits to neither.
+
+use std::io::FileInputStream;
+
+fn openOrDie() : i64 {
+    let f = new FileInputStream("Z:/no/such/path/here.txt");
+    // The close is handled here so the constructor is the **only** call this
+    // function leaves unaccounted for. Without that, `close`'s own
+    // `IOException` would raise the same E0005 and the sample would have been
+    // green before the fix as well as after it.
+    try {
+        f.close();
+    } catch e : IOException {
+    }
+    return 1;
+}
+
+fn main() : i32 {
+    return openOrDie() as i32;
+}

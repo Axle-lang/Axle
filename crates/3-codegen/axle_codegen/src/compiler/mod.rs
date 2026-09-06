@@ -14,7 +14,9 @@
 //! in [`emit`]. Bitcode linking + multi-bitcode merge live in
 //! `super::linker`.
 
+mod codegen_options;
 mod emit;
+mod parallel;
 mod pipeline;
 
 pub(crate) use pipeline::module_link_error;
@@ -104,6 +106,22 @@ pub struct Compiler {
     /// that has never heard of the flag — the redirect is the whole mechanism,
     /// so there is nothing to pay for when it does not run.
     alloc_stats: bool,
+    /// Intent bit: this build carries the profiler's entry / exit hooks, and
+    /// its allocations are charged to the call path that made them.
+    ///
+    /// Implies the allocator redirect: the memory half of a profile is read
+    /// through the same counting shims `alloc_stats` installs, so asking for
+    /// one asks for the other. Off by default, and off leaves the emitted IR
+    /// byte-identical — the hooks are the whole mechanism.
+    profile: bool,
+    /// How many object files the binary path emits, when the caller pinned a
+    /// number. `None` — the default — lets [`Compiler::unit_plans`] size the
+    /// split from the program's own weight and the machine's parallelism, and
+    /// a small program stays at one unit either way.
+    ///
+    /// `Some(1)` is not merely "one unit": it is the pre-split path, the same
+    /// single module and the same code every non-binary emit takes.
+    codegen_units: Option<usize>,
 }
 
 impl Compiler {
@@ -129,6 +147,8 @@ impl Compiler {
             target_cpu: None,
             target_features: None,
             alloc_stats: false,
+            profile: false,
+            codegen_units: None,
         }
     }
 
@@ -143,8 +163,40 @@ impl Compiler {
     }
 
     /// Whether the allocator redirect runs on the linked module.
+    ///
+    /// True for a profiling build too: the memory half of a profile is read
+    /// through the same shims, so the two intents share one mechanism rather
+    /// than installing a second set of stand-ins beside the first.
     pub(crate) fn alloc_stats(&self) -> bool {
-        self.alloc_stats
+        self.alloc_stats || self.profile
+    }
+
+    /// Emit the profiler's entry / exit hooks into every function this build
+    /// lowers, and charge its allocations to the call path.
+    ///
+    /// A diagnostic build, and a heavier one than `--alloc-stats`: two clock
+    /// reads and a lock per call. What it buys is the one thing a sampler
+    /// cannot get here — a name for every frame, including the ones the
+    /// optimiser inlined, because the hooks are emitted before it runs.
+    pub fn with_profile(mut self, on: bool) -> Self {
+        self.profile = on;
+        self
+    }
+
+    /// Whether the profiler's hooks are emitted.
+    pub(crate) fn profile(&self) -> bool {
+        self.profile
+    }
+
+    /// Pin the number of codegen units the binary path emits.
+    ///
+    /// `Some(1)` forces the single-module build; `None` restores the size- and
+    /// parallelism-derived default. Only the binary path splits — every other
+    /// emit (`llvm`, `asm`, `object`, `bitcode`) is one module by definition,
+    /// because its artefact is one file.
+    pub fn with_codegen_units(mut self, units: Option<usize>) -> Self {
+        self.codegen_units = units;
+        self
     }
 
     /// Add an external library to link (e.g. `SDL2`), decorated per

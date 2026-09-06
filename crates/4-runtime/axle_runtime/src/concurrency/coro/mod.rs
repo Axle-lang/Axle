@@ -46,7 +46,7 @@ pub(crate) mod types;
 // ── Public re-exports (stdlib + tests reach these on the `coro::` path) ──
 
 pub use io::{register_io, register_io_eager, IoPollable, PollInterest, RawSocketHandle};
-pub use offload::{register_offload, OffloadOutcome};
+pub use offload::{has_pending, pool_is_started, register_offload, OffloadOutcome};
 pub use types::{CoroTask, StashedException, PARK_DEP, RESUMING, THREAD_POLL_TICK};
 
 /// Internal to the runtime (unlike the rest of this re-export block, which is
@@ -62,12 +62,13 @@ pub use consume::{axle_coro_await, axle_future_cancel, axle_future_wait_for};
 pub use join::{axle_join_begin, axle_join_finish, axle_join_step, axle_join_take_raw};
 
 use crate::task_table::TaskEntry;
-use crate::thread::{next_handle, with_tasks};
+use crate::thread::{file_into_tasks, next_handle, with_tasks};
 use axle_common::abi::{
     ASYNC_RESULT_DROP_OWNED, ASYNC_RESULT_DROP_SHARED, ASYNC_RESULT_DROP_STRING,
 };
 use axle_common::lang::exception_name as exception_class_name;
-use std::time::{Duration, Instant};
+
+use crate::os_time::Monotonic;
 
 /// Register a coroutine and return its `Future<T>` handle. Lazy: nothing runs
 /// until some `await` enters the event loop — once it does, every registered
@@ -84,7 +85,7 @@ use std::time::{Duration, Instant};
 /// # Safety
 ///
 /// `resume` must be a valid state-machine function for the lifetime of the
-/// handle; `frame` must point at a [`crate::thread::axle_spawn_args_alloc`]
+/// handle; `frame` must point at a [`crate::spawn_args::axle_spawn_args_alloc`]
 /// allocation of `frame_size` bytes whose word 0 is the state field.
 /// Ownership of the frame transfers to the runtime. `result_dtor`, when
 /// non-null, must be a valid `extern "C" fn(*mut u8)` for the process
@@ -123,7 +124,7 @@ pub unsafe extern "C" fn axle_coro_create(
         types::ResultDrop::None
     };
     let id = next_handle();
-    with_tasks(|t| {
+    file_into_tasks(|t| {
         t.insert_coro(
             id,
             CoroTask {
@@ -151,20 +152,19 @@ pub unsafe extern "C" fn axle_coro_create(
 #[no_mangle]
 pub unsafe extern "C" fn axle_timer_create(ms: i64) -> i64 {
     let id = next_handle();
-    with_tasks(|t| t.insert_timer(id, saturating_deadline(ms)));
+    file_into_tasks(|t| t.insert_timer(id, saturating_deadline(ms)));
     id
 }
 
-/// A deadline `ms` milliseconds from now, saturating rather than panicking on
-/// overflow. `std`'s `Instant + Duration` panics past the representable range,
-/// and `ms` is user-controlled (`Timer.after(hugeValue)`, `wait_for`), so a
-/// value near `i64::MAX` must park effectively forever, not unwind across the
-/// `extern "C"` boundary (CONV-023).
-pub(crate) fn saturating_deadline(ms: i64) -> Instant {
-    let now = Instant::now();
-    now.checked_add(Duration::from_millis(ms.max(0) as u64))
-        // ~1 year out — unreachable within any process lifetime, i.e. "never".
-        .unwrap_or_else(|| now + Duration::from_secs(60 * 60 * 24 * 365))
+/// A deadline `ms` milliseconds from now, clamped at the representable end
+/// rather than wrapping past it. `ms` is user-controlled
+/// (`Timer.after(hugeValue)`, `wait_for`), so a value near `i64::MAX` must
+/// park effectively forever; a wrap would land the deadline in the past and
+/// resolve the timer at once, and a panic would unwind across the
+/// `extern "C"` boundary (CONV-023). A non-positive delay is already past,
+/// which is what makes `ms <= 0` resolve immediately.
+pub(crate) fn saturating_deadline(ms: i64) -> Monotonic {
+    Monotonic::now().saturating_add_millis(ms.max(0) as u64)
 }
 
 /// Non-driving readiness peek — the re-entry guard codegen plants at every
@@ -180,13 +180,16 @@ pub(crate) fn saturating_deadline(ms: i64) -> Instant {
 pub unsafe extern "C" fn axle_future_is_done(handle: i64) -> bool {
     let done = with_tasks(|t| match t.get(&handle) {
         Some(TaskEntry::Done { .. }) => true,
-        Some(TaskEntry::Timer { deadline }) => Instant::now() >= *deadline,
+        Some(TaskEntry::Timer { deadline }) => Monotonic::now() >= *deadline,
         Some(TaskEntry::Thread(jh)) => jh.is_finished(),
         Some(TaskEntry::Offload(slot)) => slot.is_finished(),
         // Io advances in the loop's rounds, Coro in its resumes — a peek
         // never drives either.
         Some(TaskEntry::Io(_)) | Some(TaskEntry::Coro(_)) | None => false,
-    });
+    })
+    // A readiness peek with no table answers "not ready": the caller parks
+    // and re-checks rather than consuming a handle nothing holds.
+    .unwrap_or(false);
     // A `false` check at a re-entry guard *during a resume* means the machine
     // is about to yield blocked on `handle`. Record it so the scheduler parks
     // the machine on `handle` rather than re-resuming it each round.
@@ -200,7 +203,7 @@ pub unsafe extern "C" fn axle_future_is_done(handle: i64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::thread::axle_spawn_args_alloc;
+    use crate::spawn_args::axle_spawn_args_alloc;
     use axle_common::abi::{ASYNC_STATE_DONE, ASYNC_STATE_START};
     use std::sync::Mutex;
 
@@ -482,7 +485,7 @@ mod tests {
             assert!(crate::exception::axle_has_exception());
             crate::exception::axle_take_exception();
             // Release the test allocation (create did not take ownership).
-            crate::thread::axle_spawn_args_free(frame, 8);
+            crate::spawn_args::axle_spawn_args_free(frame, 8);
         }
     }
 
@@ -515,10 +518,11 @@ mod tests {
         // touch its `i64` result (it is a plain value there).
         let raw = crate::marshal::AxleString::from_rust("cancel me".to_string()).into_raw_i64();
         let id = crate::thread::next_handle();
-        with_tasks(|t| t.insert_done(id, raw, None, types::ResultDrop::String));
+        with_tasks(|t| t.insert_done(id, raw, None, types::ResultDrop::String))
+            .expect("a live thread always has a task table");
         unsafe { axle_future_cancel(id) };
         assert!(
-            with_tasks(|t| t.get(&id).is_none()),
+            with_tasks(|t| t.get(&id).is_none()).expect("a live thread always has a task table"),
             "cancel must remove the Done entry"
         );
         // Second cancel: entry gone → no free, no double-free.
@@ -526,9 +530,12 @@ mod tests {
 
         // A plain-i64 Done (`ResultDrop::None`) is untouched by cancel.
         let plain = crate::thread::next_handle();
-        with_tasks(|t| t.insert_done(plain, 12345, None, types::ResultDrop::None));
+        with_tasks(|t| t.insert_done(plain, 12345, None, types::ResultDrop::None))
+            .expect("a live thread always has a task table");
         unsafe { axle_future_cancel(plain) };
-        assert!(with_tasks(|t| t.get(&plain).is_none()));
+        assert!(
+            with_tasks(|t| t.get(&plain).is_none()).expect("a live thread always has a task table")
+        );
     }
 
     /// A resolved `Future<Shared<T>>` cancelled (not awaited) must release
@@ -549,10 +556,11 @@ mod tests {
         assert!(!ptr.is_null());
         crate::refcount::axle_refcount_increment(ptr);
         let id = crate::thread::next_handle();
-        with_tasks(|t| t.insert_done(id, ptr as i64, None, types::ResultDrop::Shared(None)));
+        with_tasks(|t| t.insert_done(id, ptr as i64, None, types::ResultDrop::Shared(None)))
+            .expect("a live thread always has a task table");
         unsafe { axle_future_cancel(id) };
         assert!(
-            with_tasks(|t| t.get(&id).is_none()),
+            with_tasks(|t| t.get(&id).is_none()).expect("a live thread always has a task table"),
             "cancel must remove the Done entry"
         );
         // This thread's own extra strong ref (the `axle_refcount_increment`
@@ -597,10 +605,11 @@ mod tests {
                 None,
                 types::ResultDrop::Owned(Some(owned_result_dtor)),
             )
-        });
+        })
+        .expect("a live thread always has a task table");
         unsafe { axle_future_cancel(id) };
         assert!(
-            with_tasks(|t| t.get(&id).is_none()),
+            with_tasks(|t| t.get(&id).is_none()).expect("a live thread always has a task table"),
             "cancel must remove the Done entry"
         );
         assert!(
@@ -641,7 +650,8 @@ mod tests {
     fn test_future_handle_is_thread_local() {
         let _guard = serialize();
         let h = crate::thread::next_handle();
-        with_tasks(|t| t.insert_done(h, 42, None, types::ResultDrop::None));
+        with_tasks(|t| t.insert_done(h, 42, None, types::ResultDrop::None))
+            .expect("a live thread always has a task table");
         // On THIS (main) thread the handle is present and done.
         assert!(
             unsafe { axle_future_is_done(h) },

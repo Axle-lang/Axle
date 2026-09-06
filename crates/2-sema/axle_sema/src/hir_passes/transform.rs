@@ -106,8 +106,8 @@ impl Transform {
             // release for every one double-frees eleven samples, registering
             // none leaks thirteen.
             Transform::EscapeAnalyse => PassTier::Lower,
-            // Rewrites the confined ones off the heap. It no longer carries the
-            // *fact* — `escape_analyse` above does, and `drop_insertion` reads
+            // Rewrites the confined ones off the heap. It carries no *fact* of
+            // its own — `escape_analyse` above does, and `drop_insertion` reads
             // that — so what keeps it mandatory is only its **position**: it
             // must precede `drop_insertion`, which plans cleanups against the
             // final shape, and every position before `drop_insertion` also

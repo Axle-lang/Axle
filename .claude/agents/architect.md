@@ -75,9 +75,10 @@ Pourquoi cette sévérité : si codegen redérive un fait que sema connaît déj
 deux peuvent diverger **en silence**. Le binaire cesse d'honorer la sémantique
 vérifiée, sans un diagnostic, sans un test rouge. C'est la dérive la plus
 coûteuse d'un compilateur, et CONV-001…004 n'existent que pour la rendre
-impossible — gardées par `check_no_hir_walker_in_codegen.sh`,
-`check_no_kind_match_outside_dispatcher.sh`, `check_hir_read_is_confined.sh`,
-`check_no_state_mirror_in_emit_state.sh`.
+impossible — gardées par les règles `axle_internal_lint` `hir-walker-in-codegen`,
+`hir-visit-in-codegen`, `hir-fact-call-in-codegen`,
+`kind-match-outside-dispatcher`, et par les watchdogs
+`check_hir_read_is_confined.sh` + la règle `emit-state-mirror`.
 
 ### Les deux kernels L0 — le mécanisme, séparé de la sémantique
 

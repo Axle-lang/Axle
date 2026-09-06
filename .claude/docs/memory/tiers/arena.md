@@ -12,8 +12,12 @@ axle_arena_reset(…)                → return all chunks to freelist (memory l
 axle_arena_free_all()              → free every chunk (thread shutdown)
 ```
 
-Source: `axle_runtime/src/mem/arena.rs` (the `axle_runtime::arena`
-module path stays flat via a `#[path]` alias in `lib.rs`).
+Source: `axle_runtime/src/mem/arena/` (the `axle_runtime::arena` module path
+stays flat via a `#[path]` alias in `lib.rs`) — `mod.rs` holds the C surface
+above, `state.rs` this thread's arena and the one borrow that reaches it,
+`chunk.rs` the fixed-size block, `bump.rs` the cursor and the two ways an
+oversized request is served, and `finalizers.rs` the destructors a rewind runs
+before recycling the bytes under them.
 
 **The mark and the common reset are inlined — no FFI call on the hot
 path** (the win lands at `-O0`). Codegen packs the mark from three
@@ -222,7 +226,7 @@ a choice rather than the only way to get cleanup out of an arena.
   codegen wraps the body between the inlined mark and the inlined reset.
   Peak arena RSS stays bounded by one
   iteration's footprint rather than growing across the loop. The two
-  primitives are exposed by the runtime (`axle_runtime/src/mem/arena.rs`).
+  primitives are exposed by the runtime (`axle_runtime/src/mem/arena/`).
 
   The escape verdict keys on allocation **origin**, not on the `ArenaRef`
   type. Auto-promotion (`escape::arena::promote`) rewrites a

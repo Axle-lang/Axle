@@ -1,0 +1,65 @@
+// EXPECTED_EXIT: 0
+// A field's declared type reaches its value — written in the literal or read
+// off the declaration, through the same door.
+//
+// A default stands in for source the author would otherwise have repeated
+// inside the literal, so it must be built in the shape the slot asks for,
+// exactly as a written value is. Two shapes have no type of their own until
+// the slot gives them one, and each one is an internal codegen error when the
+// slot does not reach it:
+//
+//   * `i32 | null` is the tagged `{ i1 present, T }` pair over a value
+//     payload. A bare `T` stored into it lands on the present flag, so the
+//     flag reads as the low bit of the value and the value reads as 0.
+//   * `T[N]` / `T[N](v)` into a dynamic `T[]` slot must carry the
+//     `[capacity|length]` header that slot's free and bounds check read;
+//     the headerless inline form is a `[N x T]` stored where a `ptr` lives.
+//
+// The second is checked on a *written* field, because that is where the shape
+// is legal: an array default allocates a buffer nothing frees, and is E0760.
+//
+// exit codes:
+//   1 — a wide literal default wrapped to the declared width
+//   2 — a nullable default did not arrive as present
+//   3 — a nullable default's payload was misread
+//   4 — a written `T[N](v)` field did not carry its contents
+//   5 — a written `[e, …]` field did not carry its contents
+//   6 — a default did not survive being passed by value
+
+struct Slots {
+    pub big  : i64        = 600851475143;
+    pub opt  : i32 | null = 5;
+    pub tag  : i8         = -85;
+    pub need : i32;
+}
+
+struct Buffers {
+    pub repeated : i32[];
+    pub listed   : i32[];
+}
+
+/** Read a nullable through a call, so the tagged pair crosses a boundary. */
+fn readOptional(o : i32 | null) : i32 {
+    if (o == null) { return -1; }
+    return o as i32;
+}
+
+/** The record passed by value — the defaults travel with it. */
+fn sumOf(s : Slots) : i64 {
+    return s.big + s.need as i64 + s.tag as i64;
+}
+
+fn main() : i32 {
+    let s : Slots = Slots { need: 3 };
+    if (s.big != 600851475143) { return 1; }
+    if (s.opt == null) { return 2; }
+    if (readOptional(s.opt) != 5) { return 3; }
+
+    let b : Buffers = Buffers { repeated: i32[4](7), listed: [1, 2, 3] };
+    if (b.repeated[0] != 7 || b.repeated[3] != 7) { return 4; }
+    if (b.listed[0] != 1 || b.listed[2] != 3) { return 5; }
+
+    // 600851475143 + 3 + (-85)
+    if (sumOf(s) != 600851475061) { return 6; }
+    return 0;
+}

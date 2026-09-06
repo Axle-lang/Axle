@@ -155,12 +155,6 @@ pattern never having been shown to fire. The harness prints the ratio it
 achieves on every run, so the size of the gap is read off the run rather
 than off a number written here, which would rot.
 
-One fixture directory is not wired: `tools/watchdogs/fixtures/no_local_id_in_metadata_label/`
-exists and no `expect_gate` line names it, so the harness's ratio counts it
-against the gap and nothing exercises it. A fixture nobody runs proves exactly
-as much as a gate nobody watched fail — which is the whole subject of this
-entry, one level up.
-
 The cost of that is measured, not hypothetical. `check_no_burst_builder.sh`
 reported OK over 68 raw `cg.mcg.builder` calls because it grepped a dotted
 chain on one line and rustfmt splits it across three.
@@ -176,10 +170,9 @@ proves nothing. Write the pattern against the *rustfmt-formatted* shape of
 what it forbids.
 
 Priority order for the remaining gates, by what a blind spot costs:
-`check_no_unwrap.sh` / `check_no_panic_family.sh` (a surviving panic crosses
-the FFI edge), `check_no_kind_match_outside_dispatcher.sh` and
-`check_no_hir_walker_in_codegen.sh` (CONV-001 drift — the miscompile class),
-`check_no_inline_threshold.sh` (SSOT drift), then the rest.
+`check_no_inline_threshold.sh` (SSOT drift), then the rest. The CONV-001 /
+CONV-002 gates are gone from this list because they are no longer text
+scanners: they are `axle_internal_lint` passes, tested against source held in the test.
 
 #### 16.6 Residue of the responsibility campaign
 

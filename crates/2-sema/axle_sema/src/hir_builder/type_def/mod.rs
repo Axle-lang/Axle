@@ -14,7 +14,9 @@
 mod alias;
 mod class;
 mod class_inherit;
+mod class_methods;
 mod enum_;
+mod field_default;
 pub(in crate::hir_builder) mod layout;
 mod layout_decl;
 mod struct_;
@@ -26,6 +28,7 @@ mod when_methods;
 
 pub(in crate::hir_builder) use alias::alias_def;
 pub(in crate::hir_builder) use class::class_def;
+pub(in crate::hir_builder) use class_methods::{class_methods, Diagnostics};
 pub(in crate::hir_builder) use enum_::enum_def;
 pub(in crate::hir_builder) use struct_::struct_def;
 pub(in crate::hir_builder) use trait_def::{

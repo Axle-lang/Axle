@@ -1,0 +1,26 @@
+// EXPECT_ERROR: E0760
+// A struct default that calls a function is refused.
+//
+// Two things are wrong with it at once, and either alone is enough. The call
+// runs once per construction rather than once per declaration, so a default
+// that reads a clock or a counter gives a different value to every literal
+// that omits the field. And the callee is resolved in the literal's scope, so
+// a module that has its own `mk` in scope builds a different struct from the
+// same declaration.
+//
+// The value has to be computed? Compute it in the literal, where the reader
+// can see it happen.
+
+fn mk() : i32 {
+    return 3;
+}
+
+struct S {
+    a    : i32 = mk();
+    need : i32;
+}
+
+fn main() : i32 {
+    let s = S { need: 1 };
+    return s.a;
+}

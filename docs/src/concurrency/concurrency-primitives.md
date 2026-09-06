@@ -210,7 +210,7 @@ fn main() : i32 {
 Methods :
 - `lock()` — block until acquired
 - `tryLock()` — non-blocking, returns `bool`
-- `unlock()` — release ; only the holder may call
+- `unlock()` — release ; only the holder may call, and a call from any other thread is refused rather than obeyed
 - `isLocked()` — query, no synchronization (advisory)
 
 Pair `lock()` / `tryLock()` with `defer unlock()` immediately.

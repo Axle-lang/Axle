@@ -62,22 +62,27 @@ class Random {
     pub static fn seed(seedValue : i64) : void {
         seed(seedValue);
     }
+
     /** Next uniform `i32` over the full range — see `nextI32`. */
     pub static fn nextI32() : i32 {
         return nextI32();
     }
+
     /** Next uniform `i64` over the full range — see `nextI64`. */
     pub static fn nextI64() : i64 {
         return nextI64();
     }
+
     /** Next uniform `f64` in `[0.0, 1.0)` — see `nextF64`. */
     pub static fn nextF64() : f64 {
         return nextF64();
     }
+
     /** Next `bool`, 50/50 — see `nextBool`. */
     pub static fn nextBool() : bool {
         return nextBool();
     }
+
     /**
      * Next uniform `i32` in `[min, max)` — see `nextRangeI32`.
      * @param min  inclusive lower bound
@@ -86,6 +91,7 @@ class Random {
     pub static fn nextRangeI32(min : i32, max : i32) : i32 {
         return nextRangeI32(min, max);
     }
+
     /**
      * Next uniform `i64` in `[min, max)` — see `nextRangeI64`.
      * @param min  inclusive lower bound

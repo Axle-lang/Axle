@@ -1,0 +1,5 @@
+[package]
+name = "axle_newcomer"
+
+[dependencies]
+axle_sema.workspace = true

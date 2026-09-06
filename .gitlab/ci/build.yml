@@ -1,10 +1,11 @@
 # Build stage — produces the four artefacts the compiler ships with,
 # for both Linux and Windows targets.
 #
-# Linux (native): `axle`, `axle-lsp`, `libaxle_stdlib.a`, `libaxle_runtime.a`
+# Linux (native): `axle`, `axle-lsp`, `libaxle_stdlib.a`, `libaxle_runtime.a`,
+#                 `libaxle_tls.a`
 # Windows (cross via cargo-xwin):
 #                 `axle.exe`, `axle-lsp.exe`,
-#                 `axle_stdlib.lib`, `axle_runtime.lib`
+#                 `axle_stdlib.lib`, `axle_runtime.lib`, `axle_tls.lib`
 #
 # Tag-only — the test stage already gates non-release pushes. Building
 # the full release on every commit would chew runner minutes for no
@@ -47,17 +48,25 @@ build:linux-x64:
     # The LSP ships under `release-lsp` (panic = "unwind") so its
     # `catch_unwind` request guard is live; everything else stays `abort`.
     - cargo build --profile release-lsp --target x86_64-unknown-linux-gnu -p axle_lsp
-    # The staticlibs ship under `release-libs` (lto = "thin"). They are linked
-    # into every compiled Axle program, so LTO on them is user-facing runtime,
-    # not build time — worth ~10% on the staticlib-heavy benchmarks. `release`
-    # itself has no LTO, which is what makes the compiler's own link cheap.
-    - cargo build --profile release-libs --target x86_64-unknown-linux-gnu -p axle_runtime -p axle_stdlib
+    # The staticlibs ship under `release-libs` (lto = "thin") and are built by
+    # `tools/build-libs.sh`, not by a bare cargo line: they need a *second*,
+    # dated nightly for `-Zbuild-std`, which is what recompiles `std` without
+    # its panic reporter. The recipe and the reasons live in that script; the
+    # nightly it names is held to the linked LLVM by
+    # `check_toolchain_llvm_matches.sh`.
+    - AXLE_LIBS_TARGET=x86_64-unknown-linux-gnu tools/build-libs.sh
     - sccache --show-stats
     - mkdir -p artifacts/linux-x64
     - cp target/x86_64-unknown-linux-gnu/release/axle              artifacts/linux-x64/
     - cp target/x86_64-unknown-linux-gnu/release-lsp/axle-lsp      artifacts/linux-x64/
     - cp target/x86_64-unknown-linux-gnu/release-libs/libaxle_stdlib.a  artifacts/linux-x64/
     - cp target/x86_64-unknown-linux-gnu/release-libs/libaxle_runtime.a artifacts/linux-x64/
+    # The last two are passed on every link line and pulled only by a program
+    # that names an `__axle_tls_*` / `axle_reactor_*` symbol. `axle build`
+    # refuses to run without any of them, so a release that ships a subset
+    # compiles nothing at all — the set is `axle_common::abi::libraries`.
+    - cp target/x86_64-unknown-linux-gnu/release-libs/libaxle_tls.a     artifacts/linux-x64/
+    - cp target/x86_64-unknown-linux-gnu/release-libs/libaxle_reactor.a artifacts/linux-x64/
     # Belt-and-braces: even with `strip = "symbols"` in the release
     # profile, `strip` here trims any leftover debug info that snuck in
     # via build-deps — saves a couple of MB on the staticlibs.
@@ -124,13 +133,18 @@ build:windows-x64-cross:
     # The LSP ships under `release-lsp` (panic = "unwind") so its
     # `catch_unwind` request guard is live; everything else stays `abort`.
     - cargo xwin build --profile release-lsp --target x86_64-pc-windows-msvc -p axle_lsp
-    # See the Linux job: the staticlibs ship with LTO, the compiler without.
-    - cargo xwin build --profile release-libs --target x86_64-pc-windows-msvc -p axle_runtime -p axle_stdlib
+    # See the Linux job: the staticlibs go through `tools/build-libs.sh`, which
+    # carries the dated nightly and the `-Zbuild-std` recipe. `AXLE_LIBS_CARGO`
+    # is what lets the same recipe cross-build through xwin.
+    - AXLE_LIBS_CARGO="cargo xwin" AXLE_LIBS_TARGET=x86_64-pc-windows-msvc tools/build-libs.sh
     - mkdir -p artifacts/windows-x64
     - cp target/x86_64-pc-windows-msvc/release/axle.exe          artifacts/windows-x64/
     - cp target/x86_64-pc-windows-msvc/release-lsp/axle-lsp.exe  artifacts/windows-x64/
     - cp target/x86_64-pc-windows-msvc/release-libs/axle_stdlib.lib   artifacts/windows-x64/
     - cp target/x86_64-pc-windows-msvc/release-libs/axle_runtime.lib  artifacts/windows-x64/
+    # See the Linux job: the whole archive set, or nothing links.
+    - cp target/x86_64-pc-windows-msvc/release-libs/axle_tls.lib      artifacts/windows-x64/
+    - cp target/x86_64-pc-windows-msvc/release-libs/axle_reactor.lib  artifacts/windows-x64/
     - ls -lh artifacts/windows-x64/
   artifacts:
     name: "axle-windows-x64-$CI_COMMIT_TAG"

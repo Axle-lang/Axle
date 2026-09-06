@@ -8,6 +8,8 @@
       artifacts/windows-x64/axle-lsp.exe
       artifacts/windows-x64/axle_stdlib.lib
       artifacts/windows-x64/axle_runtime.lib
+      artifacts/windows-x64/axle_tls.lib
+      artifacts/windows-x64/axle_reactor.lib
       LICENSE
       README.md
 
@@ -82,6 +84,26 @@
                   KeyPath="yes"/>
           </Component>
 
+          <!-- All four archives, and the set is not negotiable: `lib_lookup`
+               resolves them together and refuses with `RuntimeLibNotFound`
+               when one is absent, so an installer that omits any hands the
+               user a compiler whose first build fails. No CI job installs a
+               package and compiles with it, so only
+               `check_staticlib_set_is_complete.sh` catches this. -->
+          <Component Id="AxleTlsLib" Guid="C5A2B3D4-E5F6-7890-ABCD-EF0123456789">
+            <File Id="axle_tls_lib"
+                  Source="artifacts/windows-x64/axle_tls.lib"
+                  Name="axle_tls.lib"
+                  KeyPath="yes"/>
+          </Component>
+
+          <Component Id="AxleReactorLib" Guid="C6A2B3D4-E5F6-7890-ABCD-EF0123456789">
+            <File Id="axle_reactor_lib"
+                  Source="artifacts/windows-x64/axle_reactor.lib"
+                  Name="axle_reactor.lib"
+                  KeyPath="yes"/>
+          </Component>
+
           <Component Id="AxleLicense" Guid="C5A2B3D4-E5F6-7890-ABCD-EF0123456789">
             <File Id="axle_license"
                   Source="LICENSE"
@@ -124,6 +146,8 @@
       <ComponentRef Id="AxleLsp"/>
       <ComponentRef Id="AxleStdlibLib"/>
       <ComponentRef Id="AxleRuntimeLib"/>
+      <ComponentRef Id="AxleTlsLib"/>
+      <ComponentRef Id="AxleReactorLib"/>
       <ComponentRef Id="AxleLicense"/>
       <ComponentRef Id="AxleReadme"/>
       <ComponentRef Id="InstallDirRegistry"/>

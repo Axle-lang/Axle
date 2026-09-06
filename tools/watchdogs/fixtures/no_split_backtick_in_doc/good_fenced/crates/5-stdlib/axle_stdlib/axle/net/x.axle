@@ -1,0 +1,14 @@
+class Client {
+    /**
+     * The head this renders, in the shape it goes on the wire:
+     *
+     * ```
+     * GET /path HTTP/1.1
+     * Host: example.com
+     * ```
+     *
+     * A fence shows; a `span` names. The three backticks above are not a
+     * span, and the breaks inside them are what this comment asked for.
+     */
+    pub fn render(self) : string { return ""; }
+}

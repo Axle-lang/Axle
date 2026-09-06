@@ -215,29 +215,30 @@ worker thread; the driving loop suspends until each resolves.
 
 ## HTTP
 
-`HttpClient::getAsync` and `postAsync` run the full HTTP round-trip
-(including DNS + TLS + body) on a worker thread:
+`HttpClient::getAsync` and `postAsync` run the full HTTP round-trip —
+connect, request, response — on a worker thread, and answer a
+`Task<string>` you `join()`:
 
 ```axle
 use std::net::HttpClient;
 
-// `! IOException`: minting a future with `getAsync` is itself a
+// `! IOException`: starting the work with `getAsync` is itself a
 // throwing call (its signature declares it), so the call sites need the
-// error set; the per-future error at the `await` is handled by the `try`.
+// error set; the per-request error at the `join()` is handled by the `try`.
 fn main() : i32 ! IOException {
     let urls : string[] = [
         "https://api.service-a.com/data",
         "https://api.service-b.com/data",
         "https://api.service-c.com/data",
     ];
-    let futures : Future<string>[3];
+    let pending : Task<string>[3];
     for (i of 0..3) {
-        futures[i] = HttpClient::getAsync(urls[i]);   // all requests in flight
+        pending[i] = HttpClient::getAsync(urls[i]);   // all requests in flight
     }
     let ok : i32 = 0;
-    for (j of 0..3) {                                 // plain fn: await-in-loop ok
+    for (j of 0..3) {
         try {
-            let body : string = await futures[j];
+            let body : string = pending[j].join();
             if (body.length > 0) { ok = ok + 1; }
         } catch e : IOException {
             // skip the failed endpoint
@@ -249,8 +250,18 @@ fn main() : i32 ! IOException {
 
 | Method | Returns | Notes |
 |---|---|---|
-| `HttpClient::getAsync(url)` | `Future<string>` | GET; body as string |
-| `HttpClient::postAsync(url, body)` | `Future<string>` | POST with body |
+| `HttpClient::getAsync(url)` | `Task<string>` | GET; body as string |
+| `HttpClient::postAsync(url, body)` | `Task<string>` | POST with body |
+
+A `Task<T>`, not a `Future<T>`: a future is what calling an `async fn`
+mints, and these are ordinary static functions handing work to a thread.
+Inside an `async fn`, `join()` suspends like an `await` does — so both
+compose with the event loop.
+
+Both `http://` and `https://` are served. TLS verifies the server against a
+trust store compiled into the runtime, so a program that connects on one
+machine connects on all of them; a certificate the store does not vouch
+for raises `IOException` naming the reason.
 
 ---
 
@@ -273,11 +284,16 @@ async fn reliableResolve(host : string) : string {
     }
 }
 
-async fn reliableFetch(url : string) : string {
+// HTTP carries its own deadline, on the request rather than on the
+// wait: `.timeout(ms)` belongs to `Future<T>`, and `getAsync` answers a
+// `Task<T>`. The socket deadline is the stronger guarantee anyway — it
+// bounds a peer that accepts and then says nothing.
+fn reliableFetch(url : string) : string {
     try {
-        return HttpClient::getAsync(url).timeout(3000);
-    } catch e : TimeoutException {
-        return "";
+        return HttpClient::request(url)
+            .timeoutMillis(3000)
+            .get()
+            .body();
     } catch e : IOException {
         return "";
     }
@@ -286,6 +302,7 @@ async fn reliableFetch(url : string) : string {
 
 If the deadline hits, the future is cancelled and `TimeoutException`
 is thrown. The same `try`/`catch` catches both timeout and IO errors.
+For HTTP, the deadline rides the request and surfaces as `IOException`.
 
 ---
 
@@ -299,7 +316,7 @@ use std::net::HttpClient;
 
 async fn safeGet(url : string) : string {
     try {
-        return await HttpClient::getAsync(url);
+        return HttpClient::getAsync(url).join();
     } catch e : IOException {
         return "error: " + e.message;
     }

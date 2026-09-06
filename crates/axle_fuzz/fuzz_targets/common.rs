@@ -12,11 +12,11 @@ use std::sync::OnceLock;
 /// re-deserialising on every fuzz call would dominate the wall
 /// clock and starve the corpus.
 ///
-/// Goes through `StdlibMetadata::{encode,decode}` (the canonical
-/// bincode-2 + varint config pair) — the previous code reached
-/// directly for `bincode::deserialize` (bincode 1.3 fixed-int
-/// config), which silently mismatched the build-script encoder and
-/// would `UnexpectedEof` on the first byte of every blob.
+/// Goes through `StdlibMetadata::{encode,decode}` — the canonical
+/// bincode-2 + varint config pair. Reaching directly for
+/// `bincode::deserialize` picks bincode 1.3's fixed-int config, which
+/// silently mismatches the build-script encoder and `UnexpectedEof`s on the
+/// first byte of every blob.
 pub fn merged_stdlib_metadata() -> &'static axle_hir::stdlib_metadata::StdlibMetadata {
     static CELL: OnceLock<axle_hir::stdlib_metadata::StdlibMetadata> = OnceLock::new();
     CELL.get_or_init(|| {

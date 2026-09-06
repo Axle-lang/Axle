@@ -17,10 +17,10 @@
 //! Once `escaped` flips to `true` the loop body becomes a no-op, but
 //! the loop still spends `N - escape_iter` iterations propagating
 //! identical phi values through the back-edge. Modern OoO cores
-//! pipeline these "shuffle iters" cheaply, but they're still wasted
-//! cycles — on `mandelbrot.axle` (16 M pixels × avg n=7.6 → ~42 wasted
-//! iters/pixel × ~2 cycles each ≈ 85 ms at 4 GHz, ~30 % of the
-//! current 314 ms wall-clock).
+//! pipeline these "shuffle iters" cheaply, but they are still wasted
+//! cycles, and they scale with the trip count rather than with the work: a
+//! kernel like `mandelbrot.axle` escapes early on most pixels and then spins
+//! the remainder of every row's iteration space for nothing.
 //!
 //! LLVM doesn't transform `for { if !flag: … }` to its `break`-form
 //! equivalent because the bodies have different semantics in the

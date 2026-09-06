@@ -1,0 +1,234 @@
+# Codegen units — one program, several object files
+
+`crates/3-codegen/axle_codegen/src/units.rs` (the plan),
+`crates/3-codegen/axle_codegen/src/compiler/parallel.rs` (the workers),
+`crates/3-codegen/axle_codegen/src/compiler/emit.rs` (the entry point that
+chooses between them).
+
+A binary build may lower the program into **K LLVM modules** instead of one,
+build them concurrently, and link the K object files together. Only the binary
+path splits: `--emit={llvm,asm,object,bitcode,hir,ast}` each produce one file,
+so their artefact is one module by definition.
+
+## Why the cut is at the HIR
+
+LLVM's `Context` owns every type and value derived from it and is not `Send`, so
+a `Module` built on one thread cannot be used on another. Each worker therefore
+creates its own context and lowers **its own module from the shared HIR**.
+Splitting an already-built module instead would need `llvm::SplitModule`, which
+inkwell does not expose.
+
+The consequence is the useful one: lowering per unit parallelises the HIR→IR
+build and the LLVM pass pipeline, not only the backend.
+
+Each worker builds, optimises and writes its own module and hands back only
+what it measured: no LLVM value crosses a thread boundary, and the object goes
+out through `binary::write_module`, the same door — and therefore the same
+`Module::verify` — every other emit path takes
+([`object-emit.md`](object-emit.md)). A worker that fails or unwinds is
+reported by index and the link never runs, so a build one object short cannot
+reach the linker.
+
+The cut itself is one line of pass 3. `ProgramCodegen::compile` declares **every**
+type (pass 1) and **every** function signature (pass 2) in every unit, and emits
+only its own bodies (pass 3). A call to a function another unit owns therefore
+lowers against a `declare`, which the linker resolves — no cross-unit machinery
+beyond linkage.
+
+## The four things a split has to get right
+
+### 1. Which bodies go where
+
+Round-robin is unusable: a real program concentrates its cost in a few
+functions, and an assignment that ignores size can put the two heaviest in one
+unit and leave the wall clock where it was.
+
+Each function is charged its stamped
+[`HirFunction::expanded_size`](../../sema/analyses/tail-call-inline.md) — the
+statement count its body reaches once every `alwaysinline` callee has been
+folded into it, which is the size the backend works on. A body's own count is
+not that number and is not a usable proxy: a function that reads as a few dozen
+statements arrives as tens of thousands of IR lines once the Axle-side folding
+has happened.
+
+Placement is longest-processing-time-first: heaviest function into the lightest
+unit so far. The sort key is `(weight descending, index ascending)` and ties
+between equally-loaded units go to the lowest unit index, so the same program
+at the same unit count always yields the same partition, the same objects,
+and the same binary. The derived count follows the machine's parallelism, so
+across machines that is one program per thread count; `--incremental` folds
+the parallelism into its key for the same reason, and `--codegen-units N` pins
+it.
+
+**What this cannot do.** The wall clock of a split build is bounded below by its
+single largest function. No unit count divides one function.
+
+**What a split costs at the call.** `fastcc` is stamped on a free function
+that is internal to its module — in a whole-program build every one the
+`internal_linkage_default` knob makes internal, in a split build only the
+replicated bodies. An owned body is called across object files through a
+declaration and keeps the C convention on both sides
+(`optimization/attrs/call_conv.rs` is the one predicate both the definition
+and the call site read).
+
+**`alwaysinline` bodies are replicated, not partitioned.** An `alwaysinline`
+callee has to be a *definition* in the module that calls it — a `declare` cannot
+be inlined — and below `-O2` the always-inliner is the only inliner that runs. A
+body stamped `InlineHint::Always` therefore carries `BodyRole::Replicated`:
+every unit emits it, with `internal` linkage so K copies are not K definitions
+of one symbol, and `globaldce` drops the copies a unit never calls before the
+backend sees them. Without this a split build silently emits out-of-line calls
+where a whole-program build inlines, which no exit-code guard would notice. An
+`extern "C"` export and the entry point are excluded: the binary owes the outside
+world exactly one of each.
+
+### 2. Only live bodies are partitioned
+
+A whole-program build internalises every ordinary function and lets `globaldce`
+delete the ones nothing reaches. On a real program that is most of what sema
+handed codegen — every stdlib facade and every pre-monomorphised instantiation
+arrives whether the program calls it or not.
+
+A split build cannot internalise a body another unit may call, so it cannot rely
+on that deletion happening afterwards. The reachability question is therefore
+answered **before** the partition: the binary path builds the whole-program
+module first, and reads the names it was left with
+(`emit::defined_symbols` → `units::EmittedSet::from_defined_symbols`). Bodies
+nothing reaches are then lowered by no unit at all, rather than by one of them
+and deleted.
+
+That module is not thrown away when the answer is "one unit": it *is* the
+single-module build, continued from `run_passes` onwards. A one-unit build
+therefore makes exactly the calls it made before units existed.
+
+Every body a unit does define is live, so it keeps `External` linkage:
+`internalize_post_link` is handed the unit's own definitions as names to spare
+(`post_link::link_visible_symbols`), and goes on internalising and
+dead-stripping the merged stdlib exactly as before.
+
+### 3. Module-scope state that the binary shares
+
+Two things codegen puts in module globals are **state**, not data:
+
+- the arena fast path's five thread-locals (`@axle_arena_cursor`,
+  `@axle_arena_chunk_base`, `@axle_arena_chunk_end`, `@axle_arena_chunks_len`,
+  `@axle_arena_bigs_len`) — the cursor and the chunk-table mirror that every
+  allocation and every rewind read and write, against one Rust chunk pool;
+- the two hash-key words (`@axle_hash_seed_lo` / `_hi`), written once from
+  `main`'s prologue and read by every `hash_key`.
+
+`internal` linkage in two modules is two slots. Two arena cursors over one chunk
+pool hand out overlapping memory; two hash keys mean a key inserted in one
+module is unfindable from the other. Both are valid IR with no diagnostic.
+
+So the linkage follows the unit's
+[`GlobalScope`](../../../../crates/3-codegen/axle_codegen_kernel/src/globals.rs):
+`Module` (`internal`) when one module is the whole binary, and one
+`BinaryOwner` (`external`, with the initializer) plus N `BinaryImport`
+(`external`, declaration only) when it is not. Unit 0 is the owner, and it
+defines all seven unconditionally — it is chosen before the partition is known,
+so it may draw no arena allocation and no hash at all, and the importers'
+declarations still have to resolve against something.
+
+The two binary-wide scopes also pin the thread-local model to **local-exec**. An
+`external` thread-local otherwise gets a general-dynamic access sequence — a
+`__tls_get_addr` call per reference — and these globals exist precisely to keep
+the allocator's fast path free of calls. Local-exec is sound because the
+definition is linked into the executable, never into a shared object loaded
+later.
+
+**Read-only globals are the opposite case and are deliberately duplicated.**
+String literals are emitted `private constant unnamed_addr`: `unnamed_addr` is
+codegen's own statement that the global has identity by contents and not by
+address, which is what lets lld fold equal-content literals in a single-module
+build already. Axle never compares strings by address — `string == string`
+routes to the stdlib `__stringEquals` content compare
+(`hir_codegen/ops/cmp.rs`), and a codegen unit test asserts it must not lower to
+a pointer `icmp`. So a per-unit copy costs bytes the linker can fold and
+observes nothing.
+
+### 4. The stdlib merge is paid per unit
+
+Each unit merges the stdlib and runtime bitcode into its own module and prunes
+it. K units pay that K times, concurrently. The same applies to any merged
+stdlib body two units both reach: each keeps its own internalised copy, so the
+binary grows.
+
+That fixed cost is the reason a small program must not split.
+`units::unit_count_for` holds the floor: below
+`axle_common::limits::CODEGEN_UNIT_MIN_WEIGHT` of expanded statements the build
+stays at one unit, and above it the count grows with the work, capped by
+`std::thread::available_parallelism` and by
+`axle_common::limits::CODEGEN_UNITS_MAX`. Units past the thread count add fixed
+cost and cannot add throughput.
+
+`units::plan` holds the ceiling itself, on the one path both the derived
+count and an explicit `--codegen-units N` go through: the count is lowered to
+`CODEGEN_UNITS_MAX` and to the number of bodies there are to own, and a count
+that lands at one is the whole-program plan. An explicit request is therefore
+a ceiling, not a command — every unit runs its own LLVM `Context` on its own
+thread and re-merges the stdlib, so an unbounded `N` would be that many
+threads and that many merges at once, and a unit with no body to own would
+pay both for an empty object.
+
+## The link line
+
+`link_to_executable` takes the objects as a slice and passes them in unit
+order, ahead of the four Axle archives. That tail order is load-bearing for its
+own reason (`axle_reactor` and `axle_tls` after `axle_runtime`, or their
+`__rust_alloc` shim reinstalls the system allocator — see
+[`linker.md`](linker.md)); several user objects in front of it changes nothing
+about it.
+
+Inside the scratch dir the objects are `module.obj`, `module.1.obj`, … — index 0
+keeps the name a one-object build has always used.
+
+## What `axle build --verbose` reports
+
+A split build reports the same rows a single-module build does —
+`ir-build`, `llvm-opt`, `obj-emit` — as the **per-stage maximum across units**,
+which is the wall clock of a stage every unit runs at once. Summing would report
+CPU time and read as a regression against the serial build the row exists to be
+compared with. `link` is the one link, unchanged.
+
+```
+reach-probe            the whole-program module, lowered serially
+emit+link
+├── ir-build           max across units
+├── llvm-opt           max
+├── obj-emit           max
+└── link               the one link
+```
+
+Two things about that shape. The three maxima sit one level below `emit+link`
+because in a split build that is where they happen — the workers run inside
+it — and a row filed at its parent's depth renders as work done *beside* the
+parent. And the probe has a row of its own rather than a second `ir-build`:
+it is a cost only a split build pays, and two rows under one name leave no way
+to tell which is which.
+
+Which of the two names the whole-program module is filed under is decided
+**before** it is built, by `Compiler::may_split` reading the HIR alone. That
+estimate only ever over-counts — it weighs every emittable body, and asking the
+built module for reachability can only remove some — so a "no" is final. The
+point of deciding early is the memory column: `Profiler::time` samples RSS
+around the block it wraps, and a duration measured first and named afterwards
+has no such block, so it would render `—` where every other stage renders a
+figure. A build that could have split and did not is filed under `reach-probe`,
+which is what it was built to answer.
+
+Every row name and depth is in
+`crates/3-codegen/axle_codegen/src/timings.rs`, because four modules record
+into this one table and a row spelled differently in one of them does not
+fail — it prints a second row nobody compares against the first.
+
+## The flag
+
+```
+axle build --codegen-units N <project>
+```
+
+`1` pins the single-module build — the reference every split build is compared
+against, and the shape the IR-text tests go through. Omitting the flag lets the
+count follow the program's weight and the machine's parallelism. A larger `N`
+is bounded by `CODEGEN_UNITS_MAX` and by the body count, as above.

@@ -196,7 +196,7 @@ fn save(body : string) : void {
 }
 
 fn longDownload(url : string) : string ! IOException {
-    return HttpClient::get(url);      // blocks the worker thread
+    return HttpClient::get(url).body();   // blocks the worker thread
 }
 
 // `spawn`ing a throwing function carries its error set to the caller,
@@ -398,7 +398,7 @@ use std::net::HttpClient;
 
 async fn check(url : string) : bool {
     try {
-        let body : string = await HttpClient::getAsync(url);
+        let body : string = HttpClient::getAsync(url).join();
         return body.length > 0;
     } catch e : IOException {
         return false;
@@ -501,13 +501,16 @@ cancelled and `TimeoutException` is thrown:
 ```axle
 use std::net::HttpClient;
 
-async fn fetchWithFallback(url : string) : string {
+fn fetchWithFallback(url : string) : string {
     try {
-        // `.timeout(ms)` already awaits with a deadline — no extra `await`.
-        return HttpClient::getAsync(url).timeout(2000);
+        // A request carries its own deadline, so nothing here waits on a
+        // `Task` to bound it: `timeoutMillis` belongs to this request and
+        // the verb closes it.
+        return HttpClient::request(url)
+            .timeoutMillis(2000)
+            .get()
+            .body();
     } catch e : IOException {
-        return "";
-    } catch e : TimeoutException {
         return "";
     }
 }
@@ -523,7 +526,7 @@ use std::net::HttpClient;
 
 async fn fetchSafe(url : string) : string {
     try {
-        return await HttpClient::getAsync(url);
+        return HttpClient::getAsync(url).join();   // join() suspends
     } catch e : IOException {       // getAsync declares `! IOException`
         return "";
     }
@@ -547,7 +550,7 @@ fn compress(data : string) : string {
 }
 
 async fn processRequest(raw : string) : string ! IOException {
-    let extra : string = await HttpClient::getAsync("https://config/schema");
+    let extra : string = HttpClient::getAsync("https://config/schema").join();
     let worker : Task<string> = spawn compress(raw + extra);
     return worker.join();            // suspends — loop keeps running
 }

@@ -50,6 +50,14 @@ pub(crate) fn method_call(
         }
     }
     let receiver = convert_expression(ctx, object);
+    // A receiver whose own lowering already failed carries the poisoned type.
+    // Dispatching on it would report a second fault — "method not found on
+    // `<type error>`" — about a type no source wrote, which buries the
+    // diagnostic that actually explains the program.
+    if matches!(receiver.ty, HirType::Error) {
+        ctx.walk_args_for_errors(args);
+        return ctx.make_error(span, HirType::Error);
+    }
     // Strict null discipline, the method-call half of the rule
     // `access::field_access` applies to a field read. Every dispatch below
     // reaches through the receiver — a class method loads the object, a trait

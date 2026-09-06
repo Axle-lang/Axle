@@ -92,11 +92,15 @@ The residual leaf-classification facts — TBAA leaf
 (`optimization/metadata/tbaa/`), pointer alignment, Bool/Char range — are
 matched on `&HirType`/the registered layout but are a pure total function
 of the type (no competing sema decision), so there is nothing to diverge
-today. Path-aware struct-field TBAA (per-`(TypeId, field offset)` access
-tags, clang's struct-path scheme) is landed codegen-locally in
+today. Path-aware struct-field TBAA (per-`(type name, field offset)`
+access tags, clang's struct-path scheme) is landed codegen-locally in
 `tbaa/plan.rs`: the offsets come from the same `TargetData` oracle the
 field GEPs use, so the tag can never claim an offset the GEP disagrees
-with. The remaining "sema decides" win is scoped `noalias` (§6.3): once
+with. The node is keyed on the type's declaring module plus its declared
+name and never on its `TypeId`, because a `TypeId` is minted per
+compilation and this metadata outlives one — LLVM unifies TBAA type nodes
+by name after the stdlib's per-module blobs are merged
+(`check_no_local_id_in_metadata_label.sh`). The remaining "sema decides" win is scoped `noalias` (§6.3): once
 an aliasing analysis stamps disjoint-provenance facts, stamp an
 `AliasScope` on the access nodes and thread it to
 `typed_load`/`typed_store`.
@@ -229,6 +233,274 @@ behaviour change.
   real `-O0` win — LLVM does not const-fold the surviving branch at
   `-O0`.
 
+#### 6.8 Le temps de build est le backend LLVM, et le backend est les bounds-checks
+
+Mesuré sur `netaudit` (release, à chaud, min de 3), avec les compteurs
+désormais séparés — `axle build --verbose` :
+
+| étage | temps | part du build |
+|---|---:|---:|
+| front-end (`lex` + `parse` + `sema`) | 356 ms | 28 % |
+| `ir-build` | 37 ms | 3 % |
+| `llvm-opt` | 120 ms | 9 % |
+| **`obj-emit` → `backend`** | **769 ms** | **61 %** |
+| `obj-emit` → `verify` | 6,5 ms | 0,5 % |
+| `obj-emit` → `machine` | 30 µs | — |
+| `link` | 78 ms | 6 % |
+| **total** | **1,26 s** | |
+
+**Le linker est hors de cause**, et l'est davantage depuis qu'il tourne dans
+le processus du compilateur plutôt que derrière un `lld-link.exe` à lancer.
+L'archive `axle_runtime.lib` que la ligne de commande passe en second n'apporte
+par ailleurs **aucun** symbole que `axle_stdlib.lib` ne définisse déjà (12 386
+sur 12 386 en doublon, `llvm-nm --defined-only` comparés par `comm`) — mais les
+archives se lisent paresseusement, alors la retirer ne rend presque rien. C'est
+de l'hygiène de ligne de commande, pas un levier ; qui la retire ne doit rien
+promettre.
+
+**Aucune passe LLVM ne se comporte mal.** `llc -time-passes` sur le même
+module : sélection d'instructions X86 DAG→DAG 30 %, ordonnanceur machine
+13 %, allocateur de registres greedy 9 %, coalescer 5 %, live intervals
+4 %. Ce sont exactement les passes dont le coût suit le nombre
+d'instructions et de blocs. Le module est simplement gros.
+
+**Ce qui le rend gros.** 65 fonctions — le DCE fait son travail, il ne
+reste aucun résidu stdlib — pour **89 636 lignes d'IR, 11 669 blocs de
+base, 9 687 branchements et 2 614 appels**. Sur ces 2 614 appels,
+**1 555 sont `axle_panic_oob`** : 60 % de tous les appels du programme
+sont des trappes de bounds-check. Chacune coûte un GEP d'en-tête, un
+`load`, un `icmp`, un branchement et un **bloc dédié** — soit ~13 % des
+blocs et ~16 % des branchements du programme. Deux fonctions concentrent
+42 000 lignes : `run()` (21 299 lignes, 2 947 blocs, 370 `axle_panic_oob`)
+et `drawCard()`.
+
+**Et elles ne se déchargent pas toutes seules.** Sur un cas idéal
+(`for (i of 0..n) a[i]` avec `a = malloc<i64>(n)`) les passes `bounds_dom`
+/ `bounds_redundancy` / `range` en laissent **1**. Sur netaudit elles en
+laissent 1 555, et LLVM à `-O2` n'en retire que 167 de plus (11 %) pour
++3,5 s de compilation. Ni sema ni LLVM ne savent borner ces indices : le
+levier existe mais il se paie en travail sema par forme d'accès, pas en
+réglage.
+
+**La distribution, mesurée.** `axle_why not:"bounds check"` sur netaudit —
+chaque passe de bornes dépose une `Decision`, et `Declined(Blocker)` nomme la
+prémisse manquante. **3 909 refus, sur 765 sites HIR distincts** :
+
+| `Blocker` | refus | sites | ce qui débloquerait |
+|---|---:|---:|---|
+| `NoRecognisedLengthAccessor` | 2 448 | 671 | un accesseur de taille que l'analyse reconnaît |
+| `ObligationNeverPosed` | 799 | 0 | rien — l'accès n'a jamais atteint le domaine |
+| `NoUpperRelation` | 590 | 580 | relier l'index à la borne (garde, ou précondition d'appelant) |
+| `LoopContainsCall` | 71 | 71 | hisser l'appel, ou accepter la garde par itération |
+| `BoundNotLoopInvariant` | 1 | 1 | empêcher le corps d'écrire ce que la borne lit |
+
+Par passe (appliqué / refusé) : `range` 26/1 777, `len_source` 0/799,
+`bounds_dom` 0/685, `relational` 5/556, `loop_bounds_hoist` 41/86,
+`bounds_redundancy` 1/6. Aucun mélange — chaque passe file un blocker dominant
+unique.
+
+**Quatre choses que cette mesure corrige au-dessus.**
+
+1. **« Classer les 1 555 » supposait une correspondance 1:1 qui n'existe pas.**
+   Un refus est filé *par passe et par obligation* : six passes posent la
+   question sur le même accès. Lire 3 909 comme « le nombre d'accès à
+   travailler » surestime d'un facteur ~5.
+2. **765 sites HIR pour ~1 555 trappes émises.** Le facteur ~2 est de la
+   duplication en aval du HIR — un site inliné est émis une fois par copie. Le
+   levier n'est donc pas 1 555 preuves à faire, c'est **765 sites**.
+3. **Et 671 d'entre eux échouent sur la même prémisse.**
+   `NoRecognisedLengthAccessor` fait 63 % des refus : ce n'est pas « ni sema ni
+   LLVM ne savent borner ces indices », c'est *sema ne sait pas lire la longueur
+   du receveur*. Un seul chantier couvre 671 des 765 sites — un ordre de
+   grandeur plus favorable que « payer par forme d'accès ».
+4. **Un cinquième des refus paraissait n'être localisable par rien, et c'était
+   l'instrument.** `len_source` dépose ses verdicts sans nœud (« no local in this
+   function carries a known element count ») : ils concluent sur une fonction
+   entière. `distinct_sites` ne comptait que les nœuds et rendait donc 0 pour
+   eux, ce qui se lit comme « ces refus ne désignent aucun endroit » alors que
+   seul le localisateur fin manquait. Un verdict sans nœud est désormais placé
+   par sa fonction, et `decision_json` imprime les deux localisateurs — la
+   ligne est lisible, et un verdict qui ne porte ni l'un ni l'autre ne compte
+   toujours pour rien, parce qu'il est réellement impossible à situer.
+
+**L'émission est parallélisée, et c'était le levier orthogonal que cette entrée
+ne voyait pas.** Il n'y avait aucun parallélisme dans `axle_codegen` : un
+`write_to_file` sur un module. Le découpage est au niveau HIR (le `Context`
+d'inkwell n'est pas `Send`), donc `ir-build`, `llvm-opt` **et** `obj-emit` se
+parallélisent. netaudit, release, à chaud, min de 3 :
+
+| étage | CU=1 | auto (4 unités) |
+|---|---:|---:|
+| `llvm-opt` | 123,9 ms | 44,7 ms |
+| `obj-emit` → backend | 896,5 ms | 344,3 ms |
+| `link` | 63,8 ms | 64,4 ms |
+| **codegen** | **1,14 s** | **542 ms** |
+| **total** | **1,33 s** | **733 ms** |
+
+2,10× sur codegen à `-O1`, **3,8× à `-O2`** (où `llvm-opt` pèse 2,83 s et tombe
+à 673 ms). Le balayage du compte plafonne à ~340 ms dès 4 unités : c'est la plus
+grosse fonction seule, et aucun découpage ne la divise — le plafond annoncé.
+`link` reste plat, le linker reste hors de cause.
+
+Trois choses que la mise en œuvre a apprises, et qui valent plus que le chiffre :
+
+* **Le poids d'une fonction n'est pas la taille de son corps.** `drawCard` fait
+  36 lignes de HIR et 20 550 lignes d'IR, exactement comme `groupRow` (36 →
+  2 327) : c'est l'expansion des callees `alwaysinline` qui décide. Le poids est
+  donc estampé par `hir_analyses::inline_decision`, qui construisait déjà la
+  table et la jetait.
+* **90 % du HIR émissible est mort.** 799 fonctions, 78 survivent au
+  `globaldce`. Garder tout en `External` pour permettre l'appel inter-unité
+  aurait décuplé le code émis ; le chemin binaire construit donc d'abord le
+  module whole-program, lit les symboles qui restent, et ne partitionne que
+  ceux-là — ce qui rend aussi `--codegen-units=1` littéralement l'ancien chemin.
+* **Deux globals sont de l'état, pas de la donnée** : les curseurs d'arène et
+  les deux mots de clé de hash. Deux curseurs distribuent de la mémoire qui se
+  recouvre, deux clés rendent introuvable une clé insérée ailleurs — de l'IR
+  valide, sans diagnostic. Le doc-comment d'`arena_inline.rs` l'avait écrit
+  d'avance ; `GlobalScope` le tient.
+
+**La longueur est lue, et ce que ça rend.** `field_len` (analyse `Optimise`)
+prouve qu'un champ dont *toute* assignation alloue le même compte constant porte
+ce compte dans chaque instance, et `bounds_dom` clé désormais sur le **prédicat
+émis** plutôt que sur la forme du receveur : pour un `Const(n)`, le pointeur de
+base est dans le GEP et jamais dans la comparaison, donc une garde contre `n`
+couvre tout accès ultérieur contre le même `n`, quel que soit le tableau lu — ce
+n'est pas une preuve nouvelle, c'est la même comparaison des deux mêmes valeurs.
+`range` lit l'estampe au lieu de redériver la longueur du type (CONV-001 :
+c'était un canal de dérive à côté du champ sur lequel codegen dispatche).
+
+| netaudit | avant | après |
+|---|---:|---:|
+| trappes `axle_panic_oob` (IR brut) | 696 | **498** (−28 %) |
+| chargements d'en-tête `%idx.len` | 2 701 | **337** (−87 %) |
+| trappes après pipeline `-O2` | 1 424 | **611** (−57 %) |
+
+`Endpoints.copySlot` passe de 48 à 2. `Rhythm.copyFrom` reste à 10 : sa capacité
+est un **paramètre** de constructeur, correctement disqualifiée.
+
+Deux trous trouvés en chemin : **une constante nommée défait tout le chemin des
+comptes constants** — `malloc<i64>(MAX_ENDPOINTS as i64)` s'abaisse en
+`Cast(Global)` et `static_array_count` n'accepte qu'un `IntLiteral` nu ;
+`HirLocal::static_buf_count` a le même trou. Et `HirFieldExpr::origin` porte le
+type **statique** du receveur, pas la classe déclarante, donc sous héritage un
+même champ physique se clé différemment dans une méthode de base et dans une
+sous-classe — d'où la disqualification en bloc de toute classe ayant une base ou
+étant la base d'une autre.
+
+Reste ouvert, et c'est maintenant le chantier principal :
+
+1. **Les invariants de classe `count <= capacity`** — ce que la mesure désigne
+   désormais : 601 sites lisent leur longueur et ne savent toujours pas borner
+   leur index, parce que celui-ci est un champ scalaire séparé.
+2. **Ne pas chercher le gain côté forme d'émission.** Fusionner les blocs de
+   panique en un par fonction demanderait deux φ à ~24 entrées en moyenne et
+   garderait `idx` et `len` vivants jusqu'au point de jonction : c'est de la
+   pression de registres échangée contre des blocs, dans la passe qui coûte
+   déjà 9 %.
+3. `axle_matrix` n'accepte que `inline` / `file` : il ne sait pas mesurer un
+   programme multi-crate, donc la comparaison HIR↔IR sur netaudit ne lui est pas
+   accessible. À élargir avant de vouloir chiffrer ce qu'une passe a gagné sur
+   ce programme.
+4. Le découpage réduit l'inlining inter-unité de LLVM à `-O2`/`-O3`, compromis
+   classique des CGU. Les corps `alwaysinline` sont protégés par réplication —
+   sans elle le binaire rétrécit de 4,5 %, parce que des appels restent
+   out-of-line là où le build mono-module inline. Le reste ne l'est pas, et
+   aucun garde par code de sortie ne verrait cette régression : c'est de la
+   qualité de code généré, pas du comportement.
+
+---
+
+#### 6.9 Le plancher d'un binaire : ce qui reste après le sevrage
+
+Le plancher est tenu par `panic = "immediate-abort"` sur les quatre archives
+(`tools/build-libs.sh`), qui retire le rapport de panique de `std`. Ce qui suit
+est ce que ce levier **ne** couvre pas.
+
+**La mesure, et son piège.** L'unité est l'**objet**, pas l'archive :
+`axle_stdlib.lib` embarque `polling`, `ring`, `rustls` et `axle_reactor`, dont
+les arêtes vers `std` sont réelles mais ne sont pas les siennes. C'est l'objet
+`axle_stdlib…cgu.0` qu'il faut lire, ce que fait
+[`tools/perf/std_edges.sh`](../../tools/perf/std_edges.sh). Et rien ne bouge
+avant la **dernière** arête : un correctif qui en retire cinq se mesure sur la
+*liste*, jamais sur la taille.
+
+Second piège, plus coûteux : reconstruire `-p axle_runtime` seul rend toute
+preuve par mutation silencieusement inopérante — le lien résout tout depuis
+`axle_stdlib.lib`, qui embarque sa propre copie de l'objet runtime. Rien
+n'échoue, rien ne rougit, la mutation n'atteint jamais le binaire.
+`-p axle_runtime -p axle_stdlib` est le minimum.
+
+**État par objet** : `axle_runtime` **0**, `axle_stdlib` **0**,
+`axle_reactor` 3 (`io::Error::new`), `polling` 52, `axle_tls` 42 puis
+`rustls` 35. Le cliquet
+[`check_no_std_in_runtime_leaf.sh`](../../tools/watchdogs/check_no_std_in_runtime_leaf.sh)
+tient le runtime, sans allowlist. Il vient sur la stdlib quand la liste
+ci-dessous tombe, pas avant : posé aujourd'hui il serait rouge à l'arrivée et
+désactivé dans la semaine.
+
+**Ce qui reste côté `axle_runtime`, et qui n'est pas du `std` :**
+
+| Arête | Ce qu'il faudrait |
+|---|---|
+| `alloc::{handle_alloc_error, raw_vec::handle_error, RawVec::grow_one}` | atteint depuis toute croissance de `Vec`/`String`/`HashMap`. Fermer demande des conteneurs `no_std` faillibles — ~75 `Vec<`, 113 `String`, 21 `HashMap`, 8 `VecDeque`, concentrés dans `concurrency/`. C'est ce qui rendrait le `no_std` atteignable **sans nightly** |
+| `alloc::sync::Arc::drop_slow` | `Arc<OffloadSlot>`, `Arc<Pool>`, `os_thread::Payload` — réellement partagés entre threads |
+
+**Trois raisons seulement de rester en Rust**, et aucune n'est la plateforme —
+`@target(os = …)` la couvre :
+
+* **L'UTF-16 de Windows.** L'environnement et la ligne de commande y vivent en
+  UTF-16, et seules les entrées `W` les lisent sans perte. Axle ne marshalle
+  pas l'UTF-16, donc `env` et `argv` gardent une couture Rust.
+* **L'agrégat de disposition C.** `posix_spawn_file_actions_t`, `STARTUPINFOW`
+  sont des structs passés par pointeur ; Axle permute la disposition de ses
+  propres champs et n'a pas de `sizeof` d'un type étranger. Avec `bufferAddr`
+  qui ne prend qu'un `i8[]` — donc pas de `char *const argv[]` constructible —
+  c'est ce qui épingle le spawn en Rust.
+* **L'état global mutable.** Le seuil de niveau de `system/log.rs`. La langue
+  n'a pas de global écrivable — entrée ouverte de `features.md`.
+
+Et deux du côté runtime, signalées et non comblées : `register_io` n'a **pas**
+de spelling C-ABI (donc tout l'async de `net/` est épinglé en Rust), et un
+`Future` calculé sur un worker d'offload ne peut pas produire sa valeur en Axle.
+
+**`os_env` n'est pas la couture d'`env`.** `sys/env.rs` est le plus gros bloc
+restant après `net/`, et le réflexe — le router vers `axle_runtime::os_env` —
+est faux : cette couture est bornée à des noms ASCII lus **avant qu'un second
+thread existe**, parce que `setenv` libère la chaîne qu'un lecteur tient
+(`check_env_read_is_primed.sh` tient cette précondition). La surface
+`getProperty` / `setProperty` est arbitraire, appelée à tout moment, et **porte
+un écrivain**. Elle demande sa propre couture, avec son verrou ou un modèle
+d'instantané documenté — une décision de conception, pas un routage.
+
+**La contrainte vivante laissée par la fermeture de
+`std::thread::local::panic_access_error`**, parce qu'elle se rouvre sans bruit :
+`TASKS` et consorts sont des `thread_local!` `const`, sans destructeur, donc en
+stockage *eager* — leur accesseur est infaillible. Ce qui faisait vivre l'arête
+est le bras `Err` de `LocalKey::with` : quand le `R` de la closure porte une
+**niche** que l'optimiseur ne peut pas décharger (une enum, un
+`io::Result<usize>`), l'aller-retour par `Result<R, AccessError>` laisse une
+comparaison vivante sur cette niche et le bras avec. **Tout futur
+`LocalKey::with` dont la closure rend un type à niche rouvre l'arête** — la
+sortie retenue est un `Option<R>` à l'accesseur.
+
+**Trois seams ne sont vérifiés qu'à la compilation.**
+`concurrency/sync/sys_unix.rs`, `ffi/fs_shims/` et `ffi/os_env.rs` :
+`check_platform_cross.sh` fait un `cargo check`, pas une exécution, donc le
+mutex futex, le rwlock futex, l'arithmétique de délai du `FUTEX_WAIT` et le
+masquage `S_IFMT` de `stat`/`opendir`/`readlink` n'ont jamais tourné sous ce
+gate. Le repli unix-non-Linux n'est atteint par **aucun** gate : il n'y a pas
+de cross-check macOS/BSD dans la suite, donc ce bras n'est ni exécuté ni même
+compilé quelque part.
+
+**Le reactor écrit à la main n'est pas un levier de taille.** Retirer
+`polling` et `axle_reactor` des archives — A/B fait par `llvm-ar d` plus un
+objet C muet — laisse le binaire **au même octet près**. Leur code n'est même
+pas dans l'image : `/OPT:REF` l'a déjà jeté, et il n'y a ni chaîne `Afd`, ni
+`epoll`, ni import `ws2_32`. Un epoll/IOCP `no_std` à la main (~2 400 lignes
+dont l'essentiel est l'interface NT non documentée) est un prérequis lointain
+du `no_std`, jamais une réponse à la taille.
+
 #### 5.8 Scalar-optimisation transform follow-ups
 
 The post-check scalar optimisers (`self_tail_call`, `licm`, `cse`,
@@ -270,6 +542,101 @@ profile data) deserves a dedicated tracking pass when -O0 perf
 work resumes.
 
 ---
+
+#### 6.11 Le LTO inter-langage : inliner le cache d'allocation dans le code utilisateur
+
+**Ce qui est déjà inliné, et n'a pas besoin du LTO.**
+`axle_runtime/build.rs` porte `NATIVE_IR_LEAVES` : chaque entrée est un fichier
+Rust compilé **seul** en IR, qu'`axle_codegen` plie dans le module utilisateur
+en `available_externally`. C'est par fonction, donc sans couplage de version
+LLVM. Vérifié à `-O2` : `axle_shared_alloc` n'est plus un `declare`, son corps
+est inliné. Le gate est `-O ≥ 1` (`pipeline.rs::import_native_ir`) — une
+lecture faite à `-O0` conclut à tort que rien n'est inliné.
+
+**La frontière que ce mécanisme ne peut pas franchir.** L'en-tête de
+`mem/shared_cache.rs` la nomme : le cache thread-local ne peut pas être un
+leaf, parce qu'un `thread_local!` de crate porte un symbole mangué avec le hash
+du crate — compilé isolément, le leaf en nommerait un **autre** que celui du
+staticlib lié. Deux caches, corruption. D'où les deux symboles `#[no_mangle]`
+`axle_shared_cache_{alloc,free}` et un appel hors ligne délibéré.
+
+**Ce que le franchir vaut.** Prototypé à la main sur
+`tests/bench/memory/shared_rc_micro` (5 M allocations `shared` avec
+retain/release réels), sortie identique :
+
+| variante | temps | taille |
+|---|---|---|
+| sans LTO | 46,2 ms | 118 272 |
+| **avec LTO** | **36,0 ms (−22 %)** | **24 576** |
+
+C'est un **plafond** : le bench est saturé en allocation. Sur `voxel`, qui ne
+l'est pas, l'effet serait proche de zéro — le levier vise le code alloc-bound,
+pas le programme moyen.
+
+**Et sur un vrai programme, il ne rapporte peut-être rien.** `voxel` à `-O2`
+laisse 35 symboles indéfinis vers le runtime, et
+`axle_shared_cache_{alloc,free}` **n'en font pas partie** : il n'alloue pas de
+`Shared` sur ses chemins chauds. Le gain ci-dessus lui est étranger. Ce qu'il
+appelle vraiment, par nombre de sites : `axle_panic_oob` 1432 et
+`axle_panic_msg` 368 — mais ce sont des **trappes froides**, qui coûtent de la
+taille (§6.8) et pas du temps — puis `axle_string_pool_free` 366,
+`axle_has_exception` 160, `__axle_runtime_huge_free` 145.
+
+**Le motif que ça révèle, et qui ferme la porte aux demi-mesures.** Des trois
+derniers, deux sont bloqués par la même chose que le cache :
+`axle_string_pool_free` tient un `CACHE.with(…)` et `axle_has_exception` un
+`CURRENT_EXCEPTION.with(…)`. Ce n'est pas une coïncidence : **ce qui reste
+chaud derrière la frontière l'est parce que c'est un cache ou un slot par
+thread**, et le `thread_local` est exactement ce qui interdit d'en faire un
+leaf. L'ensemble « encore chaud » et l'ensemble « hors de portée des leaves »
+sont le même. On ne grignote pas ce mur en ajoutant des leaves.
+
+La seule exception est `__axle_runtime_huge_free`, qui ne touche aucun TLS et
+pourrait être un leaf — mais son corps se réduit sous Windows à
+`if (p) free(p)`, donc l'inliner sur 145 sites échange de la taille de code
+contre un gain de temps que **§58 empêche de mesurer** (pas de chemin
+instrumenté sans élévation). Un troc à l'aveugle contre ce que §6.8 identifie
+comme le coût dominant : à ne pas faire avant que §58 tombe.
+
+**Ce qui est en place.**
+[`import_bitcode_as_available_externally`](../../crates/3-codegen/axle_codegen_kernel/src/link.rs)
+prend un blob bitcode entier et le plie en `available_externally`, globales
+comprises. `available_externally` **et pas** une fusion verbatim suivie
+d'`internalize` : les deux passent le lien, une seule est correcte. Internaliser
+donne au module utilisateur sa propre copie de l'état du runtime à côté de celle
+de l'archive — le thread-local du cache de blocs avec — et deux caches sur un
+thread n'est ni une erreur de lien ni un plantage : les blocs migrent en
+silence et le teardown n'en draine qu'un.
+
+Deux pièges payés en route, gardés parce qu'ils se represcrivent seuls. Le
+relabel ne traitait que les **fonctions** : un leaf d'un fichier ne porte pas de
+globale à initialiseur, un crate entier si, et la première tentative est morte
+sur `duplicate symbol: axle_runtime::RUNTIME_BITCODE`. Et le bitcode est
+**délimité par sa longueur**, aligné sur quatre octets : ses zéros de fin sont
+du padding, pas un terminateur. Lui en ajouter un décale la longueur et donne
+`Invalid bitcode signature` — un message qui ressemble à une incompatibilité de
+version sans en être une.
+
+**Reste à construire :** la source du bitcode (livrée à côté des archives, dans
+la **même** compilation pour qu'elle ne puisse pas dériver), son chargement
+depuis `AXLE_LIB_DIR`, et l'appel dans `prepare_user_module` — l'architecture
+s'y prête, elle fusionne déjà le bitcode de la stdlib et importe déjà les
+leaves. Trois questions restent ouvertes, et deux sont des mesures :
+
+* **Le coût en temps de compilation** de fusionner 39 644 lignes d'IR dans
+  chaque module à `-O ≥ 2`.
+* **L'effet sur un vrai programme.** Voxel ne touche pas le cache ; le gain
+  mesuré est un plafond obtenu sur un microbench saturé en allocation.
+* **Un cinquième artefact livré, avec un mode de panne inédit.** Une release
+  qui oublie le `.bc` compile, lie et tourne — sans LTO. Les quatre archives
+  échouent bruyamment à `RuntimeLibNotFound` ; celui-ci ne dit rien.
+  `check_staticlib_set_is_complete.sh` tient quatre stems, pas cinq.
+
+*Gap d'outillage bloquant la deuxième mesure :* `--emit bitcode` ne porte pas
+la stdlib Axle fusionnée — un programme appelant `std::sys::process::argc`
+échoue au lien sur `__axle_stdlib_process_argc`. Tant qu'il tient, l'effet sur
+voxel ne se mesure qu'en ayant implémenté le reste, ce qui est l'ordre inverse
+du bon.
 
 #### 6.10 La densité d'une hiérarchie de classes est laissée sur la table
 

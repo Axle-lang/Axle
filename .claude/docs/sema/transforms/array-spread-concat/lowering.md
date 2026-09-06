@@ -307,7 +307,7 @@ Ordered by dependency:
 3. **Parser** — `parse_array_literal` wraps `...` elements; `test_parse_*`.
 4. **HIR** — `HirExprKind::ArrayConcat` + `HirArraySegment`; add to
    `HirVisit`/`HirVisitMut` + `hir_dump`. _Watchdogs_:
-   `check_no_hir_visit_in_codegen.sh`, workspace build (exhaustiveness).
+   `axle_internal_lint` `hir-visit-in-codegen`, workspace build (exhaustiveness).
 5. **Sema lowering** — `build_array_concat`, spread routing in
    `collections`, `route_add` array branch, `.concat` method, E0735 in the
    generic dispatcher.
@@ -316,7 +316,7 @@ Ordered by dependency:
    path). _Watchdog_: `check_no_inline_threshold.sh`.
 8. **drop_insertion** — register `ArrayConcat` as owned-array producer.
 9. **Codegen** — `aggregates::array::concat` + dispatcher arm. _Watchdogs_:
-   `check_no_hir_walker_in_codegen.sh`, `check_no_kind_match_outside_dispatcher.sh`,
+   `axle_internal_lint` `hir-walker-in-codegen`, `kind-match-outside-dispatcher`,
    `check_alloca_in_entry.sh`.
 10. **Samples + invariants** — keep files ≤450 production lines (CONV-017);
     `cargo test -p axle_cli --test integration` (the double-free tripwire) must stay green.

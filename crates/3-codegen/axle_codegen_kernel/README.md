@@ -103,6 +103,32 @@ Centralising `unsafe` is what `unsafe` encapsulation is for; `deny` rather than
   that attaches it, and the one that refuses an operand LLVM would reject (a
   malformed `align`, a slot past the function's arity).
 
+- **`emit`** — `verify_and_write`, the one place either codegen crate names
+  `TargetMachine::write_to_file`. It verifies the module and *then* writes it,
+  and returns the two durations rather than letting a caller run one without
+  the other: `write_to_file` accepts an invalid module, writes an object the
+  linker takes, and the build stays green until the program does not.
+  `tools/watchdogs/check_object_emit_is_confined.sh` gates the call, because a
+  rule about verifying has nothing to grep — the path that skipped it is the
+  path with no `verify` line to find.
+
+- **`units`** — `emit_units`, the thread + `Context` mechanism behind building
+  one program as several object files. Each worker gets its own `Context`
+  (LLVM's is not `Send`, so no `Module` may cross a thread), the caller's
+  closure owns everything in between, and results come back **in unit order**
+  whatever order the workers finish in — the link line is a function of the
+  partition, not of the scheduler. Every failing unit is collected rather than
+  raced, and a worker that unwinds is reported by index instead of leaving the
+  build one object short. What a unit *is*, and which functions it holds, is
+  the back-end's decision.
+
+- **`globals`** — `get_or_define_tls_global` and `GlobalScope`
+  (`Module` / `BinaryOwner` / `BinaryImport`): whether a module-scope global is
+  private to this module or one slot the whole binary shares, plus the
+  local-exec TLS model the two binary-wide scopes pin. The distinction only
+  bites for *state* — an allocator cursor, a hash key — where two `internal`
+  copies agree on the symbol and disagree on the storage.
+
 - **`scoped_cache`** — `ScopedCacheSet`, which invalidates a group of value
   caches by the scope each one declares (`BlockScoped` / `FnScoped` wrappers,
   transparent by `Deref`). `live_entries()` is what makes a flush test honest:

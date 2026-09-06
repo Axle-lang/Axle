@@ -43,8 +43,37 @@ const CATCH_BINDING_POWER: u8 = 1;
 
 impl Parser {
     /// Parse expression (entry point).
+    ///
+    /// Every bracketed context — a call's arguments, an index, a group, an
+    /// array element — comes through here, and that is what clears the
+    /// head-position restriction: inside brackets a `{` cannot be a body, so
+    /// `if f(P { a: 1 }) { }` reads its literal while the head it sits in
+    /// stays restricted. See [`Parser::brace_opens_block`].
     pub fn parse_expression(&mut self) -> Result<Expression, ParseError> {
-        self.parse_expression_bp(0)
+        let restricted = std::mem::replace(&mut self.brace_opens_block, false);
+        let parsed = self.parse_expression_bp(0);
+        self.brace_opens_block = restricted;
+        parsed
+    }
+
+    /// The expression at the head of a construct whose body is a block — a
+    /// condition, a scrutinee, an iterable.
+    ///
+    /// `parenthesised` says whether the caller has already consumed the `(`
+    /// that ends the ambiguity: `if (P { a: 1 }.ok) { }` names a literal and
+    /// `if P { }` names an identifier followed by the body, and the bracket is
+    /// the only thing that separates the two readings.
+    pub(crate) fn parse_head_expression(
+        &mut self,
+        parenthesised: bool,
+    ) -> Result<Expression, ParseError> {
+        if parenthesised {
+            return self.parse_expression();
+        }
+        let restricted = std::mem::replace(&mut self.brace_opens_block, true);
+        let parsed = self.parse_expression_bp(0);
+        self.brace_opens_block = restricted;
+        parsed
     }
 
     /// Parse a turbofish call `f<T, …>(args)` — the callee is already

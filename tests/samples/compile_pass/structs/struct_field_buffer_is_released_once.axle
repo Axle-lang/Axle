@@ -1,0 +1,98 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A struct field may hold a buffer, and the buffer is released exactly once.
+//
+// A struct is a value: no header, no counter, and nothing about the value
+// says who frees what its fields hold. The answer comes from where the value
+// was built. A literal written at a `let` allocated those buffers here, so
+// this scope is the last moment they are reachable and the struct's
+// synthesised destructor releases them before the frame pops — the same
+// `StackDtor` a stack-promoted class takes.
+//
+// Every other shape is refused by the release door rather than by a list this
+// sample would have to keep: a copy of another struct lands on that struct's
+// backing and comes back held, a literal handed a buffer from elsewhere never
+// states an origin, a field read is the container's.
+//
+// `ALLOC_BALANCED` is the assertion that matters here: an exit code is blind
+// to a leak, and blind to a double free the allocator absorbs. The count is
+// not.
+//
+// exit codes:
+//   1 — a written buffer field did not carry its contents
+//   2 — a defaulted buffer field did not take its default
+//   3 — a copy did not see the same buffer
+//   4 — a value returned out of a function lost its buffer
+//   5 — a struct built over a borrowed buffer disturbed the owner
+//   6 — the loop's values did not each carry their own buffer
+
+struct Written {
+    pub a : i32[];
+    pub n : i32;
+}
+
+struct Defaulted {
+    pub listed   : i32[] = [1, 2, 3];
+    pub repeated : i32[] = i32[4](7);
+    pub n        : i32   = 0;
+}
+
+struct Borrowing {
+    pub view : i32[];
+    pub n    : i32;
+}
+
+/** Built here, handed back — the caller's to release. */
+fn forge(v : i32) : Written {
+    let s = Written { a: [v, v + 1], n: v };
+    return s;
+}
+
+/** Reads through a by-value parameter; a parameter is never released here. */
+fn total(s : Written) : i32 {
+    return s.a[0] + s.a[1] + s.n;
+}
+
+/** The buffer belongs to the caller, so the struct built over it owns nothing. */
+fn viewOf(src : i32[]) : Borrowing {
+    return Borrowing { view: src, n: src.length as i32 };
+}
+
+fn main() : i32 {
+    // Written at the literal: allocated here, released here.
+    let w : Written = Written { a: [4, 5], n: 6 };
+    if (w.a[0] != 4 || w.a[1] != 5) { return 1; }
+
+    // Defaulted: the declaration's literals are lowered at this site, so the
+    // buffers are this value's exactly as a written one's would be.
+    let d : Defaulted = Defaulted { };
+    if (d.listed[2] != 3) { return 2; }
+    if (d.repeated[3] != 7) { return 2; }
+
+    // A copy reaches the same buffer. One release, not two.
+    let copy : Written = w;
+    if (copy.a[1] != 5) { return 3; }
+
+    // Out of a call, by value.
+    let forged : Written = forge(7);
+    if (forged.a[1] != 8) { return 4; }
+    if (total(forged) != 22) { return 4; }
+
+    // Over a buffer this scope owns: the struct must not free it, and the
+    // owner must still read it afterwards.
+    let owned : i32[] = [9, 10, 11];
+    let borrowed : Borrowing = viewOf(owned);
+    if (borrowed.n != 3) { return 5; }
+    if (owned[2] != 11) { return 5; }
+
+    // Many, so a missing release accumulates and a double release has
+    // repeated chances to land.
+    let k : i32 = 0;
+    while (k < 500) {
+        let each : Written = Written { a: [k, k + 1], n: k };
+        let alias : Written = each;
+        if (alias.a[1] != k + 1) { return 6; }
+        k = k + 1;
+    }
+    return 0;
+}

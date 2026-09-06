@@ -112,6 +112,30 @@ pub enum ErrorCode {
     /// a declaration can be checked against the manifest that declares
     /// the feature. Raised by `hir_builder::passes::target_filter`.
     E0757,
+    /// A class declares a `static fn` and an instance method under one
+    /// name, both taking the same number of arguments the caller writes.
+    /// Neither call form can then reach the static: `C::m(args)` desugars
+    /// to `(new C()).m(args)`, and `c.m(args)` names the instance one
+    /// outright — so the static body is unreachable code. An overload of a
+    /// different arity is unaffected, and remains the way to offer both.
+    /// Raised by `hir_builder::type_def::class_methods`.
+    E0758,
+    /// `Template::method(…)` on a class that declares type parameters and
+    /// was given none. Only an instantiation carries a body — the template's
+    /// own methods are never emitted — so the call would name a symbol
+    /// nothing defines, which LLVM refuses at verification rather than at a
+    /// span. Raised by
+    /// `hir_builder::expr::dispatch::calls::static_call`.
+    E0759,
+    /// A `struct` field's `= <expr>` default reads something the expression
+    /// alone does not settle — a name, a call, an aggregate the site would
+    /// have to build. A struct default is lowered at **each literal's site**,
+    /// so a default naming `g` takes whatever `g` means there: a local of
+    /// that name in one function and a module binding in another, with the
+    /// declaration saying neither. A class field is unaffected — its default
+    /// is lowered in the constructor, which is one place. Raised by
+    /// `hir_builder::type_def::field_default`.
+    E0760,
     // E0295 (unprovable index) is unused: sema's `range_check` accepts
     // silently when the bound can't be proven. The slot is reserved
     // for a future opt-in strict-mode bounds check.
@@ -487,12 +511,13 @@ pub enum ErrorCode {
     /// to the trouble of returning, and one longer has nothing to bind.
     E0755,
     /// `use std::a::b::name;` where nothing under `std/a/b` exports `name`.
-    /// The path used to be read and discarded — only the leaf was kept, and
-    /// resolved against a flat view of the whole library — so a wrong path
-    /// and a name that existed nowhere both compiled, the second surfacing
-    /// at codegen as an internal error. A path nobody can be wrong about is
-    /// a path nobody shortens, which is why every stdlib import in the
-    /// corpus grew to its longest legal spelling.
+    ///
+    /// The whole path is resolved, not just its leaf. Reading the leaf alone
+    /// against a flat view of the library accepts a wrong path and a name
+    /// that exists nowhere alike — the second reaching codegen as an internal
+    /// error rather than a diagnostic. The cost of checking it is that every
+    /// stdlib import states its longest legal spelling, which is the point: a
+    /// path nobody can be wrong about is a path nobody shortens.
     E0756,
 }
 
@@ -533,7 +558,8 @@ error_code_wire!(
     E0707, E0708, E0709, E0710, E0711, E0712, E0713, E0714, E0715, E0716, E0717, E0718, E0719,
     E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728, E0729, E0730, E0731, E0732,
     E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741, E0742, E0743, E0744, E0745,
-    E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753, E0754, E0755, E0756, E0757,
+    E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753, E0754, E0755, E0756, E0757, E0758,
+    E0759, E0760,
 );
 
 impl fmt::Display for ErrorCode {

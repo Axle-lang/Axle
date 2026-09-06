@@ -1,0 +1,22 @@
+[package]
+name = "axle_reactor"
+version.workspace = true
+edition = "2021"
+license.workspace = true
+authors.workspace = true
+
+# Its own crate, and that is the whole point — the same argument `axle_tls`
+# makes, for a different reason. A staticlib bundles one object per crate, so
+# keeping the event queue here is what lets `axle_runtime` name no dependency
+# that reaches `std`: the queue is reached across a C boundary, by symbol,
+# never as a Rust item. That is the property the runtime's own `no_std` future
+# rests on, and it is also what makes `polling` swappable for a hand-written
+# epoll/IOCP without touching a line of the runtime.
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+# Portable event queue: epoll (Linux) / kqueue (BSD, macOS) / event ports
+# (illumos) / IOCP (Windows), behind one API. The single reason this crate
+# exists as a separate archive.
+polling.workspace = true

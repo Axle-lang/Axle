@@ -1,8 +1,8 @@
 //! Bitwise and shift transfer functions for [`Interval`].
 //!
-//! A third `impl Interval` block, split from the arithmetic in `transfers.rs` for
-//! the same reason that file was split from the lattice core: one family per
-//! file. The family is cohesive — every member reasons about *which bits a result
+//! A third `impl Interval` block, sitting beside the arithmetic in
+//! `transfers.rs` under the rule that splits both from the lattice core: one
+//! family per file. The family is cohesive — every member reasons about *which bits a result
 //! can carry* rather than about magnitudes.
 //!
 //! Each operation takes **intervals**, including the two a caller might expect to

@@ -1,8 +1,8 @@
 //! A stray character inside a class body must stay a *local* parse error.
-//! Reproduces the editor report where one mistyped token reddened the whole
-//! file: the parser used to drop the entire enclosing class, so every
-//! reference to it (its type, its methods) became an undefined-name error
-//! across the merged compilation unit — colours and resolution collapsed.
+//! One mistyped token must not redden the whole file. A parser that drops the
+//! enclosing class turns every reference to it — its type, its methods — into
+//! an undefined-name error across the merged compilation unit, and colours and
+//! resolution collapse with it.
 //!
 //! With per-member recovery the class keeps its other members, its name stays
 //! registered, and downstream references still resolve. The stray token is the

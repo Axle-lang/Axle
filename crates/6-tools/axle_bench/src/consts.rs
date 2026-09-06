@@ -75,6 +75,12 @@ pub(crate) const PERF_DATA_FILENAME: &str = "perf.data";
 
 // ── Scratch file names ────────────────────────────────────────────
 
+/// The hidden `axle build` flag that asks for the profiler's hooks.
+pub(crate) const FLAG_PROFILE_HOOKS: &str = "--profile-hooks";
+
+/// Where an instrumented run writes its call tree.
+pub(crate) const ENV_PROFILE_OUT: &str = "AXLE_PROFILE_OUT";
+
 pub(crate) const PROFILED_BIN_NAME: &str = "profiled_bin";
 pub(crate) const PROFILED_BIN_NAME_WIN: &str = "profiled_bin.exe";
 pub(crate) const BENCH_BIN_SUFFIX_UNIX: &str = "_bench";

@@ -172,7 +172,30 @@ pub(crate) fn compile_sample_to_exe_at(
     source_path: &str,
     opt: OptLevel,
 ) -> ScratchExe {
-    use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
+    use axle_cli::pipeline::PipelineOptions;
+    compile_sample_to_exe_with(
+        name,
+        source,
+        source_path,
+        PipelineOptions {
+            opt_level: opt,
+            ..PipelineOptions::default()
+        },
+    )
+}
+
+/// [`compile_sample_to_exe`] with the whole option set chosen by the caller.
+///
+/// The scratch path is keyed on the options that change the artefact (level and
+/// codegen units), so a caller building one sample two ways never races itself.
+pub(crate) fn compile_sample_to_exe_with(
+    name: &str,
+    source: &str,
+    source_path: &str,
+    opts: axle_cli::pipeline::PipelineOptions,
+) -> ScratchExe {
+    use axle_cli::pipeline::compile_to_binary_with_opts;
+    let opt = opts.opt_level;
     let stem = std::path::Path::new(name)
         .file_stem()
         .unwrap_or_default()
@@ -186,7 +209,14 @@ pub(crate) fn compile_sample_to_exe_at(
         .unwrap_or(0);
     // The level joins the stem so the two builds of one sample never race for
     // the same path when a caller compiles both.
-    let exe_stem = format!("{}_{:?}_{}_{}", stem, opt, std::process::id(), nonce);
+    let exe_stem = format!(
+        "{}_{:?}_cu{}_{}_{}",
+        stem,
+        opt,
+        opts.codegen_units.unwrap_or(0),
+        std::process::id(),
+        nonce
+    );
     // `.exe` only matters on Windows; on Unix the executable carries
     // no extension.
     let exe_name = if cfg!(windows) {
@@ -196,10 +226,6 @@ pub(crate) fn compile_sample_to_exe_at(
     };
     let exe = ScratchExe::new(out_dir.join(exe_name));
     let out_str = exe.path().to_string_lossy().to_string();
-    let opts = PipelineOptions {
-        opt_level: opt,
-        ..PipelineOptions::default()
-    };
     compile_to_binary_with_opts(source, source_path, &out_str, opts)
         .unwrap_or_else(|_| panic!("compile_to_binary failed for {} at {:?}", name, opt));
     exe

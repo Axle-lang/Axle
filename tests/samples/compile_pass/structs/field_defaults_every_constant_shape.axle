@@ -1,0 +1,72 @@
+// EXPECTED_EXIT: 0
+// Every shape a struct field default may take, and what each one is worth.
+//
+// A default stands in for what the author would otherwise have written inside
+// the literal, so it is restricted to expressions the spelling alone settles:
+// a literal, operators over literals, a `::` path (which no local can
+// shadow), and a literal of another struct built from those. Everything else
+// is E0760, held by the three `compile_fail/structs/field_default_*` samples.
+//
+// This one reads each accepted shape back off a value built with **no** field
+// supplied but the one that has no default, which is the only way to know a
+// default was applied rather than a slot left zero.
+//
+// exit codes:
+//   1 — an integer default did not arrive
+//   2 — a negative float default did not arrive
+//   3 — a string default did not arrive
+//   4 — a bool default did not arrive
+//   5 — a folded arithmetic default did not arrive
+//   6 — an enum-path default did not arrive
+//   7 — a nested struct-literal default did not arrive
+//   8 — a char default did not arrive
+//   9 — a supplied field was overwritten by its own default
+
+enum Mode { Off, On, Draft }
+
+struct Inner {
+    z : i32 = 7;
+    w : i32 = 8;
+}
+
+struct Every {
+    count   : i32    = 5;
+    ratio   : f64    = -1.5;
+    label   : string = "unnamed";
+    enabled : bool   = true;
+    folded  : i32    = 2 + 3 * 4;
+    mode    : Mode   = Mode::Draft;
+    nested  : Inner  = Inner { z: 1, w: 2 };
+    initial : char   = 'a';
+    need    : i32;
+}
+
+fn main() : i32 {
+    let e = Every { need: 42 };
+
+    if (e.count != 5) { return 1; }
+    if (e.ratio > -1.4 || e.ratio < -1.6) { return 2; }
+    if (!e.label.equals("unnamed")) { return 3; }
+    if (!e.enabled) { return 4; }
+    if (e.folded != 14) { return 5; }
+    if (e.mode != Mode::Draft) { return 6; }
+    if (e.nested.z != 1 || e.nested.w != 2) { return 7; }
+    if (e.initial != 'a') { return 8; }
+    if (e.need != 42) { return 9; }
+
+    // A field the literal *does* supply keeps what the literal said, and the
+    // default is not applied on top of it.
+    let named = Every { need: 1, label: "given", count: 99 };
+    if (!named.label.equals("given")) { return 9; }
+    if (named.count != 99) { return 9; }
+    // And the fields it left out still take theirs.
+    if (named.folded != 14) { return 5; }
+
+    // A nested literal that supplies one of the inner struct's fields gets
+    // the inner declaration's default for the other.
+    let partial = Every { need: 1, nested: Inner { z: 3 } };
+    if (partial.nested.z != 3) { return 7; }
+    if (partial.nested.w != 8) { return 7; }
+
+    return 0;
+}

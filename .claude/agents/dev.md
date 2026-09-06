@@ -75,9 +75,10 @@ Pourquoi cette sévérité : si codegen redérive un fait que sema connaît déj
 deux peuvent diverger **en silence**. Le binaire cesse d'honorer la sémantique
 vérifiée, sans un diagnostic, sans un test rouge. C'est la dérive la plus
 coûteuse d'un compilateur, et CONV-001…004 n'existent que pour la rendre
-impossible — gardées par `check_no_hir_walker_in_codegen.sh`,
-`check_no_kind_match_outside_dispatcher.sh`, `check_hir_read_is_confined.sh`,
-`check_no_state_mirror_in_emit_state.sh`.
+impossible — gardées par les règles `axle_internal_lint` `hir-walker-in-codegen`,
+`hir-visit-in-codegen`, `hir-fact-call-in-codegen`,
+`kind-match-outside-dispatcher`, et par les watchdogs
+`check_hir_read_is_confined.sh` + la règle `emit-state-mirror`.
 
 ### Les deux kernels L0 — le mécanisme, séparé de la sémantique
 
@@ -351,11 +352,12 @@ La checklist se passe EN ENTIER. Une case sautée = tâche pas faite.
 □ cargo check --workspace           — compile
 □ cargo clippy --workspace --all-targets -- -D warnings   — zéro warning
 □ cargo test --workspace            — vert, samples inclus
-□ tools/watchdogs/check_no_unwrap.sh          — zéro unwrap prod
-□ tools/watchdogs/check_no_panic_family.sh    — zéro panic/unreachable/todo
+□ cargo run -p axle_internal_lint                      — zéro unwrap prod (no-unwrap)
+□ cargo run -p axle_internal_lint                      — zéro panic/unreachable/todo (no-panic-family)
 □ tools/watchdogs/check_layers.sh             — R-01…R-08 OK
 □ tools/watchdogs/check_file_lengths.sh       — ≤450 lignes/fichier
-□ tools/watchdogs/check_no_inline_abi_symbol.sh / _ll_label / _threshold  — SSOT
+□ cargo run -p axle_internal_lint             — SSOT symboles/labels (inline-symbol-literal)
+□ tools/watchdogs/check_no_inline_threshold.sh — SSOT seuils
 □ Dispatcher exhaustif (pas de _ prématuré)
 □ Discipline de mutation : & par défaut, &mut dans sa fenêtre, clone justifié,
   zéro écriture post-freeze, un écrivain par champ

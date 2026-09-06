@@ -1,0 +1,32 @@
+// Struct-of-arrays with a compile-time capacity: `field_len` folds the field's
+// element count into the access, and `bounds_dom` then lets one guard against
+// that constant cover the whole row of same-length buffers.
+//
+// The paired control is `field_len_runtime_capacity.axle`, identical except
+// that the capacity arrives as a constructor argument.
+
+const CAP : i32 = 64;
+
+class Rows {
+    a : i32[],
+    b : i32[],
+    c : i32[],
+
+    constructor() {
+        self.a = malloc<i32>(CAP as i64);
+        self.b = malloc<i32>(CAP as i64);
+        self.c = malloc<i32>(CAP as i64);
+    }
+
+    pub fn fill(mut self, i : i32) : void {
+        self.a[i] = 1;
+        self.b[i] = 2;
+        self.c[i] = 3;
+    }
+}
+
+fn main() : i32 {
+    let r : Rows = new Rows();
+    r.fill(7);
+    return 0;
+}

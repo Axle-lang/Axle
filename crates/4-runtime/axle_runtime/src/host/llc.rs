@@ -27,13 +27,14 @@
 //! regression below the cache, and forfeits the gain above it**: a host whose
 //! cache cannot be read behaves exactly as it did before this feature existed.
 //! The opposite sentinel — `0`, meaning hint everything — would be
-//! conservative in name and a measured 30-40 % regression in fact.
+//! conservative in name and a regression in fact: a prefetch issued below the
+//! last-level cache spends bandwidth it cannot recover.
 
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicI64, Ordering};
 
-/// Environment override, read once. Wins over every probe: it is the answer for
-/// a host none of them can read, and the lever a test uses to put the guard on
-/// either side of its threshold deliberately.
+/// Environment override. Wins over every probe: it is the answer for a host
+/// none of them can read, and the lever a test uses to put the guard on either
+/// side of its threshold deliberately.
 const OVERRIDE_VAR: &str = "AXLE_LLC_BYTES";
 
 /// "The size of this host's last-level cache could not be established."
@@ -42,7 +43,17 @@ const OVERRIDE_VAR: &str = "AXLE_LLC_BYTES";
 /// module header for which failure each direction opens.
 const UNKNOWN: i64 = i64::MAX;
 
-static LLC_BYTES: OnceLock<i64> = OnceLock::new();
+/// The probed size, cached for the life of the process. `0` is "not probed
+/// yet" — never an answer, since [`probe`] accepts only a strictly positive
+/// figure and falls back to [`UNKNOWN`].
+///
+/// A plain atomic rather than a `OnceLock`: `std`'s once-cell reaches the
+/// futex `Once`, which is a link edge every compiled program follows (see
+/// [`crate::os_env`]). Two threads racing here both walk the chain and both
+/// store the same figure — the chain reads the environment and the CPU, and
+/// writes neither, so a duplicated probe costs a `cpuid` and can produce no
+/// second answer.
+static LLC_BYTES: AtomicI64 = AtomicI64::new(0);
 
 /// Size in bytes of the host's last-level data-carrying cache, or [`UNKNOWN`].
 ///
@@ -53,12 +64,34 @@ static LLC_BYTES: OnceLock<i64> = OnceLock::new();
 /// behind it is not reachable from the program.
 #[no_mangle]
 pub extern "C" fn __axle_llc_bytes() -> i64 {
-    *LLC_BYTES.get_or_init(probe)
+    let cached = LLC_BYTES.load(Ordering::Relaxed);
+    if cached != 0 {
+        return cached;
+    }
+    let bytes = probe();
+    LLC_BYTES.store(bytes, Ordering::Relaxed);
+    bytes
 }
 
-/// Walk the chain once. Only a strictly positive answer is accepted from any
+/// Force the figure to be cached, so no later reader queries the environment.
+///
+/// Called from [`crate::os_thread::spawn`] before a second thread exists; the
+/// reason is in [`crate::os_env`]'s header. It also pays the `cpuid` and
+/// operating-system halves of the probe there rather than at the first
+/// prefetch site — once per process, on the thread that is about to create
+/// another one.
+pub(crate) fn prime() {
+    let _ = __axle_llc_bytes();
+}
+
+/// Walk the chain. Only a strictly positive answer is accepted from any
 /// source: zero is what every one of them reports for "I have no figure", and
 /// treating it as a size would hint on every table in the program.
+///
+/// Every source is a read — the environment, `cpuid`, the operating system's
+/// cache report — so the walk is repeatable and two threads that both take it
+/// reach the same figure. That is what lets the cache above be a plain atomic
+/// instead of a once-cell.
 fn probe() -> i64 {
     // The filter sits on each source rather than on the chain's result. On the
     // result it would only ever see the *first* source that answered, so a
@@ -74,7 +107,8 @@ fn probe() -> i64 {
 
 /// The `AXLE_LLC_BYTES` override, when it is set to a positive integer.
 fn from_env() -> Option<i64> {
-    parse_override(std::env::var(OVERRIDE_VAR).ok().as_deref())
+    let mut buf = [0u8; crate::os_env::MAX_VALUE_BYTES];
+    parse_override(crate::os_env::read_ascii(OVERRIDE_VAR, &mut buf))
 }
 
 /// What the override means, apart from where it is read.
@@ -107,24 +141,24 @@ fn from_cpuid() -> Option<i64> {
     /// happens to hold.
     const ECX_TOPOEXT: u32 = 1 << 22;
 
-    // SAFETY: leaf 0 is architecturally present on every x86_64 — it is the
-    // leaf whose whole purpose is reporting which others are.
-    let max_basic = unsafe { __cpuid(0) }.eax;
+    // Leaf 0 is architecturally present on every x86_64 — it is the leaf
+    // whose whole purpose is reporting which others are.
+    let max_basic = __cpuid(0).eax;
     if max_basic >= 4 {
         if let Some(bytes) = cache_leaf_largest(4) {
             return Some(bytes);
         }
     }
 
-    // SAFETY: the extended-range query is likewise architecturally present. A
-    // CPU with no extended leaves answers with a value below 0x80000000, which
+    // The extended-range query is likewise architecturally present. A CPU
+    // with no extended leaves answers with a value below 0x80000000, which
     // the comparison below rejects before any extended leaf is read.
-    let max_ext = unsafe { __cpuid(0x8000_0000) }.eax;
+    let max_ext = __cpuid(0x8000_0000).eax;
     if max_ext < 0x8000_001D {
         return None;
     }
-    // SAFETY: leaf 0x80000001 is inside the range just established.
-    let topo_ext = unsafe { __cpuid(0x8000_0001) }.ecx & ECX_TOPOEXT != 0;
+    // Leaf 0x80000001 is inside the range just established.
+    let topo_ext = __cpuid(0x8000_0001).ecx & ECX_TOPOEXT != 0;
     if !topo_ext {
         return None;
     }
@@ -151,10 +185,10 @@ fn cache_leaf_largest(leaf: u32) -> Option<i64> {
 
     let mut best: Option<(u32, i64)> = None;
     for subleaf in 0..MAX_SUBLEAVES {
-        // SAFETY: the caller established that `leaf` is within the range this
-        // CPU reports supporting, and an out-of-range sub-leaf of an in-range
+        // The caller established that `leaf` is within the range this CPU
+        // reports supporting, and an out-of-range sub-leaf of an in-range
         // leaf reports the null type rather than faulting.
-        let regs = unsafe { __cpuid_count(leaf, subleaf) };
+        let regs = __cpuid_count(leaf, subleaf);
         let kind = regs.eax & 0x1f;
         if kind == TYPE_NULL {
             break;

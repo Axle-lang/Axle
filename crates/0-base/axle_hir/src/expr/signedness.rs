@@ -66,7 +66,9 @@ pub enum BoundsCheckPolicy {
 /// [`Header`](Self::Header) or [`Const`](Self::Const), and every synthesised
 /// access to such a buffer stamps the source it knows. `Unknown` is a statement
 /// about the receiver, not an admission of ignorance about it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
 pub enum HirLenSource {
     /// No length exists for this receiver — a bare pointer with no header and
     /// no count. Codegen emits no guard (there is nothing to compare against)

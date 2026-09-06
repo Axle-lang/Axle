@@ -1,0 +1,83 @@
+// EXPECTED_EXIT: 0
+// A static method's argument and return surface, one scalar family at a time.
+//
+// A static takes exactly the arguments the call site writes — no receiver is
+// synthesised, and the FFI signature carries no leading pointer — so every
+// widening, every narrowing and every by-value scalar has to land in the slot
+// the declaration named. The shapes that would each fail differently: an
+// integer pair (argument order), a float (a different register class), a bool
+// (a byte the ABI widens), a string (an owned pointer the callee hands back),
+// self-recursion (the static's own symbol), a call out to a free function, and
+// a call in to a private static of the same class (visibility, not dispatch).
+//
+// exit codes:
+//   1 — an integer pair came back wrong, or arrived swapped
+//   2 — a float argument or return did not survive
+//   3 — a bool did not survive the widening
+//   4 — an owned string handed back by a static is wrong
+//   5 — a static did not recurse on itself
+//   6 — a static could not reach a free function
+//   7 — a static could not reach a private static of its own class
+//   8 — a named-argument call bound the wrong slot
+
+class Scalars {
+    /** Two arguments of one type: the pair a swapped ABI would hide. */
+    pub static fn minus(a : i32, b : i32) : i32 {
+        return a - b;
+    }
+
+    /** A different register class from the integers above. */
+    pub static fn scale(x : f64, on : bool) : f64 {
+        if (on) {
+            return x * 2.0;
+        }
+        return x;
+    }
+
+    /** An owned `string` the caller receives and releases. */
+    pub static fn label(n : i64) : string {
+        return "n=" + n.toString();
+    }
+
+    /** The static's own symbol, reached from its own body. */
+    pub static fn countdown(n : i32) : i32 {
+        if (n <= 0) {
+            return 0;
+        }
+        return 1 + Scalars::countdown(n - 1);
+    }
+
+    /** Out to a free function: a static is not confined to its class. */
+    pub static fn viaFree(n : i32) : i32 {
+        return doubled(n);
+    }
+
+    /** In to a static the class does not export. */
+    pub static fn viaPrivate(n : i32) : i32 {
+        return Scalars::hidden(n);
+    }
+
+    /** Not `pub`: reachable from this class and this file, and no further. */
+    static fn hidden(n : i32) : i32 {
+        return n - 1;
+    }
+}
+
+fn doubled(n : i32) : i32 {
+    return n * 2;
+}
+
+fn main() : i32 {
+    if (Scalars::minus(9, 4) != 5) { return 1; }
+    if (Scalars::scale(1.5, true) != 3.0) { return 2; }
+    if (Scalars::scale(1.5, false) != 1.5) { return 3; }
+    if (!Scalars::label(7).equals("n=7")) { return 4; }
+    if (Scalars::countdown(5) != 5) { return 5; }
+    if (Scalars::viaFree(21) != 42) { return 6; }
+    if (Scalars::viaPrivate(8) != 7) { return 7; }
+    // Named arguments label the declaration's slots in order (E0745 refuses
+    // any other order), and a static has no hidden first slot to shift them
+    // by: `a` is argument 1 at the call site and parameter 1 in the body.
+    if (Scalars::minus(a: 9, b: 4) != 5) { return 8; }
+    return 0;
+}

@@ -65,7 +65,7 @@
 mod array_elems;
 mod facts;
 
-use axle_hir::visitor::{
+pub(crate) use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
 use axle_hir::{
@@ -73,7 +73,7 @@ use axle_hir::{
     HirStmtKind, HirType, LocalId,
 };
 use axle_hir_facts::place::addr_taken;
-use facts::OwnedStringFacts;
+pub(crate) use facts::OwnedStringFacts;
 use std::collections::HashSet;
 
 /// Collect every candidate `Local` read anywhere in `expr`'s subtree
@@ -228,7 +228,7 @@ fn collect_candidates(body: &axle_hir::HirBlock, facts: &OwnedStringFacts, out: 
 /// settles ownership: without flagging it the awaited request/response
 /// string never enters the frame teardown descriptor and leaks one buffer
 /// per suspension.
-fn produces_owned_string(expr: &HirExpr, facts: &OwnedStringFacts) -> bool {
+pub(crate) fn produces_owned_string(expr: &HirExpr, facts: &OwnedStringFacts) -> bool {
     match &expr.kind {
         HirExprKind::StringConcat { .. } => true,
         HirExprKind::Call(call) => facts
@@ -1075,9 +1075,9 @@ mod tests {
     /// annotation to capture it. Freeing the buffer at the caller's scope exit
     /// would dangle that field, so the caller must stay disqualified.
     ///
-    /// The body is what decides it. This used to be asserted of *any* method
-    /// with a body, empty ones included — which cost one leaked string per
-    /// call at every reading method (see the sibling test).
+    /// The body is what decides it, and *having* a body is not enough:
+    /// asserting this of any method with one, empty bodies included, costs a
+    /// leaked string per call at every reading method (see the sibling test).
     #[test]
     fn passed_to_bodied_method_that_stores_the_arg_not_flagged() {
         let mut prog = HirProgram::new();
@@ -1154,8 +1154,8 @@ mod tests {
         )
     }
 
-    /// The other half, and the leak that used to be: a method with an Axle
-    /// body that does **not** store its argument keeps the caller's release.
+    /// The other half, and the one that pays: a method with an Axle body that
+    /// does **not** store its argument keeps the caller's release.
     ///
     /// Without the proof, a method whose body merely reads the argument
     /// retains one string per call — a leak that scales with call count. The

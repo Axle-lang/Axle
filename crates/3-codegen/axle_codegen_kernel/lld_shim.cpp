@@ -1,0 +1,91 @@
+// LLD's library entry point, behind a C signature Rust can call.
+//
+// `lld::lldMain` is C++: it takes `llvm::ArrayRef` and writes through
+// `llvm::raw_ostream`. Neither crosses an `extern "C"` boundary, so this file
+// exists to turn them into a pointer, a length and a malloc'd string — and to
+// be the only place that knows they were ever C++.
+//
+// Two properties are load-bearing and neither is visible from the Rust side.
+//
+// `exitEarly = false`. LLD's default on a fatal error is to call `exit()`,
+// which inside a compiler would end the process with no diagnostic, mid-build,
+// leaving whatever the caller was about to report unsaid. Passing `false` makes
+// it return a code instead.
+//
+// `catch (...)`. An exception escaping into Rust is undefined behaviour — the
+// same hazard CONV-023 names in the other direction, where a Rust panic unwinds
+// into C. LLD is not supposed to throw, and "not supposed to" is exactly the
+// claim a boundary exists to stop relying on.
+//
+// The caller owns the report and frees it through `axle_lld_free_report`. It is
+// `malloc`'d rather than handed back as a `std::string` because a `std::string`
+// freed on the Rust side is a heap mismatch, and the two heaps are already the
+// subject of enough of this project's link line.
+
+#include "lld/Common/Driver.h"
+#include "llvm/Support/raw_ostream.h"
+
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+LLD_HAS_DRIVER(coff)
+
+namespace {
+
+/// Copy `text` into a `malloc`'d NUL-terminated buffer, or null when it is
+/// empty or the allocation fails. A missing report is not a failure: the return
+/// code is what says whether the link succeeded.
+char *dup_report(const std::string &text) {
+  if (text.empty()) {
+    return nullptr;
+  }
+  char *buf = static_cast<char *>(std::malloc(text.size() + 1));
+  if (buf == nullptr) {
+    return nullptr;
+  }
+  std::memcpy(buf, text.data(), text.size());
+  buf[text.size()] = '\0';
+  return buf;
+}
+
+} // namespace
+
+extern "C" {
+
+/// Link a COFF image. Returns LLD's own code — zero on success.
+///
+/// `argv[0]` is the program name LLD reports in its diagnostics, exactly as on
+/// a command line; the caller supplies it.
+///
+/// `report_out` receives LLD's diagnostics, or null when it said nothing.
+/// `can_run_again` receives zero when LLD declares its state unusable for the
+/// rest of the process — the caller must not call again.
+int axle_lld_link_coff(int argc, const char *const *argv, char **report_out,
+                       int *can_run_again) {
+  *report_out = nullptr;
+  *can_run_again = 1;
+  try {
+    std::vector<const char *> args(argv, argv + argc);
+    std::string report;
+    llvm::raw_string_ostream stderr_os(report);
+    const lld::DriverDef drivers[] = {{lld::WinLink, &lld::coff::link}};
+    const lld::Result result =
+        lld::lldMain(args, llvm::nulls(), stderr_os, drivers);
+    stderr_os.flush();
+    *can_run_again = result.canRunAgain ? 1 : 0;
+    *report_out = dup_report(report);
+    return result.retCode;
+  } catch (...) {
+    // Nothing about LLD's state is known after this, so the caller is told it
+    // may not run again rather than being left to find out.
+    *can_run_again = 0;
+    return -1;
+  }
+}
+
+/// Release a report handed back by `axle_lld_link_coff`.
+void axle_lld_free_report(char *report) { std::free(report); }
+
+} // extern "C"

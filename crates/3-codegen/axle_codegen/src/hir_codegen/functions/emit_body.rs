@@ -85,6 +85,11 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
 
     bind_parameters(&mut emit, llvm_fn, f)?;
 
+    // The profiler's entry hook, before the body and after the parameters:
+    // the depth it answers is stored in an entry-block slot every exit reads.
+    // Emits nothing at all unless this is a profiling build.
+    emit.state.bindings.prof_depth_slot = super::prof_hooks::emit_enter(emit.cg, f)?;
+
     // Snapshot the arena position this frame inherits, while the
     // builder is still in the entry block: the mark must dominate
     // every exit edge that rewinds to it. Emitted before any body

@@ -1,0 +1,5 @@
+[package]
+name = "axle_hir"
+
+[dependencies]
+axle_sema.workspace = true

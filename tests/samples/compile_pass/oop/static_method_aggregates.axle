@@ -1,0 +1,114 @@
+// EXPECTED_EXIT: 0
+// What a static method may take and hand back beyond a scalar: an array, a
+// tuple, an object, and an array of owned strings.
+//
+// Each one is a different ownership answer, and a static is where the answer
+// has no receiver to hide behind. A buffer a static allocates belongs to the
+// caller that named it; a buffer the caller allocates is only read; a tuple is
+// a by-value aggregate the ABI may return in registers or through a slot; an
+// object a static builds is an ordinary allocation, and the class it builds is
+// its own. The `string[]` case is the one that leaks quietly if the element
+// slots are not released with the array.
+//
+// exit codes:
+//   1 — a static could not read a caller's array
+//   2 — a buffer a static allocated came back wrong
+//   3 — a tuple did not survive being returned
+//   4 — a tuple did not survive being passed
+//   5 — a static factory built the wrong object
+//   6 — a static could not read an object it was handed
+//   7 — an array of owned strings joined wrong
+
+class Cell {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+
+    pub fn doubled(self) : i32 {
+        return self.v * 2;
+    }
+}
+
+class Aggregates {
+    /** Reads a buffer the caller owns; allocates nothing. */
+    pub static fn sum(xs : i32[]) : i64 {
+        let total : i64 = 0;
+        let i : i64 = 0;
+        while (i < xs.length) {
+            total = total + (xs[i] as i64);
+            i = i + 1;
+        }
+        return total;
+    }
+
+    /** Allocates a buffer the **caller** then owns and releases. */
+    pub static fn upTo(n : i64) : i32[] {
+        let out : i32[] = malloc<i32>(n);
+        let i : i64 = 0;
+        while (i < n) {
+            out[i] = (i as i32) + 1;
+            i = i + 1;
+        }
+        return out;
+    }
+
+    /** A by-value aggregate out. */
+    pub static fn divide(n : i32, by : i32) : (i32, i32) {
+        return (n / by, n % by);
+    }
+
+    /** And the same aggregate back in. */
+    pub static fn recombine(parts : (i32, i32), by : i32) : i32 {
+        return parts.0 * by + parts.1;
+    }
+
+    /** A factory: the object it builds outlives the call. */
+    pub static fn cell(v : i32) : Cell {
+        return new Cell(v);
+    }
+
+    /** An instance method reached through a parameter, not a receiver. */
+    pub static fn doubleOf(c : Cell) : i32 {
+        return c.doubled();
+    }
+
+    /** Every element is an owned string the array holds. */
+    pub static fn joinAll(parts : string[]) : string {
+        let out : string = "";
+        let i : i64 = 0;
+        while (i < parts.length) {
+            out = out + parts[i];
+            i = i + 1;
+        }
+        return out;
+    }
+}
+
+fn main() : i32 {
+    let mine : i32[] = malloc<i32>(4);
+    mine[0] = 1;
+    mine[1] = 2;
+    mine[2] = 3;
+    mine[3] = 4;
+    if (Aggregates::sum(mine) != 10) { return 1; }
+
+    let theirs : i32[] = Aggregates::upTo(4);
+    if (Aggregates::sum(theirs) != 10) { return 2; }
+
+    let split : (i32, i32) = Aggregates::divide(17, 5);
+    if (split.0 != 3 || split.1 != 2) { return 3; }
+    if (Aggregates::recombine(split, 5) != 17) { return 4; }
+
+    let c : Cell = Aggregates::cell(21);
+    if (c.v != 21) { return 5; }
+    if (Aggregates::doubleOf(c) != 42) { return 6; }
+
+    let parts : string[] = malloc<string>(3);
+    parts[0] = "a";
+    parts[1] = "b";
+    parts[2] = "c";
+    if (!Aggregates::joinAll(parts).equals("abc")) { return 7; }
+    return 0;
+}

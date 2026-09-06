@@ -93,6 +93,7 @@ fn builtin_class_method_call_uses_real_return_type() {
         ExpressionKind::ScopedPath {
             namespace: Box::new(namespace),
             name: "string_byte_len".into(),
+            generic_args: Vec::new(),
         },
         sp(),
         NodeId::new(0),

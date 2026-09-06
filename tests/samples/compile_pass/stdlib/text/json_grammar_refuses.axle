@@ -1,0 +1,98 @@
+// EXPECTED_EXIT: 0
+// The refusal half of the JSON grammar — the sibling of
+// `json_grammar_accepts.axle`, and the half that keeps it honest.
+//
+// A validator is only worth its name if it says **no**. Widening a bound to
+// admit a document it wrongly refused is the change most likely to admit ones
+// it should not, so every widening lands with this file green as well.
+//
+// Exit code = the numbered case that was wrongly accepted.
+
+use std::text::json::jsonValidate;
+
+fn no(doc : string, code : i32) : i32 {
+    if (jsonValidate(doc)) { return code; }
+    return 0;
+}
+
+fn main() : i32 {
+    let r : i32 = 0;
+
+    // ── Nothing, and trailing content ───────────────────────────────
+    r = no("", 1);                if (r != 0) { return r; }
+    r = no("   ", 2);             if (r != 0) { return r; }
+    r = no("{} {}", 3);           if (r != 0) { return r; }
+    r = no("1 2", 4);             if (r != 0) { return r; }
+    r = no("nullx", 5);           if (r != 0) { return r; }
+    r = no("[]]", 6);             if (r != 0) { return r; }
+
+    // ── Unbalanced and truncated ────────────────────────────────────
+    r = no("{", 10);              if (r != 0) { return r; }
+    r = no("}", 11);              if (r != 0) { return r; }
+    r = no("[", 12);              if (r != 0) { return r; }
+    r = no("]", 13);              if (r != 0) { return r; }
+    r = no("{\"a\":1", 14);       if (r != 0) { return r; }
+    r = no("[1,2", 15);           if (r != 0) { return r; }
+    r = no("{\"a\":", 16);        if (r != 0) { return r; }
+    r = no("{\"a\"}", 17);        if (r != 0) { return r; }
+    r = no("[1,]", 18);           if (r != 0) { return r; }
+    r = no("{\"a\":1,}", 19);     if (r != 0) { return r; }
+
+    // ── Keys and separators ─────────────────────────────────────────
+    r = no("{a:1}", 20);          if (r != 0) { return r; }
+    r = no("{'a':1}", 21);        if (r != 0) { return r; }
+    r = no("{1:2}", 22);          if (r != 0) { return r; }
+    r = no("{\"a\" 1}", 23);      if (r != 0) { return r; }
+    r = no("{\"a\";1}", 24);      if (r != 0) { return r; }
+    r = no("[1 2]", 25);          if (r != 0) { return r; }
+    r = no("[,1]", 26);           if (r != 0) { return r; }
+    r = no("{,}", 27);            if (r != 0) { return r; }
+
+    // ── Literals are case-sensitive and complete ────────────────────
+    r = no("True", 30);           if (r != 0) { return r; }
+    r = no("NULL", 31);           if (r != 0) { return r; }
+    r = no("nul", 32);            if (r != 0) { return r; }
+    r = no("tru", 33);            if (r != 0) { return r; }
+    r = no("undefined", 34);      if (r != 0) { return r; }
+    r = no("NaN", 35);            if (r != 0) { return r; }
+    r = no("Infinity", 36);       if (r != 0) { return r; }
+    r = no("-Infinity", 37);      if (r != 0) { return r; }
+
+    // ── Numbers JSON does not admit ─────────────────────────────────
+    r = no("01", 40);             if (r != 0) { return r; }
+    r = no("-01", 41);            if (r != 0) { return r; }
+    r = no("+1", 42);             if (r != 0) { return r; }
+    r = no(".5", 43);             if (r != 0) { return r; }
+    r = no("1.", 44);             if (r != 0) { return r; }
+    r = no("1e", 45);             if (r != 0) { return r; }
+    r = no("1e+", 46);            if (r != 0) { return r; }
+    r = no("--1", 47);            if (r != 0) { return r; }
+    r = no("1.2.3", 48);          if (r != 0) { return r; }
+    r = no("0x10", 49);           if (r != 0) { return r; }
+
+    // ── Strings ─────────────────────────────────────────────────────
+    r = no("\"unterminated", 50);   if (r != 0) { return r; }
+    r = no("'single'", 51);         if (r != 0) { return r; }
+    // A raw control character inside a string. `"\n"` here is the newline
+    // itself, not the two-character escape the accept sibling passes.
+    r = no("\"a\nb\"", 52);         if (r != 0) { return r; }
+    r = no("\"a\tb\"", 53);         if (r != 0) { return r; }
+    r = no("\"a\rb\"", 54);         if (r != 0) { return r; }
+    // A trailing backslash escapes the closing quote, so the string never ends.
+    r = no("\"a\\\"", 55);          if (r != 0) { return r; }
+    // \u must carry four hex digits.
+    r = no("\"\\u00\"", 56);        if (r != 0) { return r; }
+    r = no("\"\\uZZZZ\"", 57);      if (r != 0) { return r; }
+    r = no("\"\\q\"", 58);          if (r != 0) { return r; }
+
+    // ── Non-ASCII does not make a malformed document well-formed ────
+    // The bound widened from codepoints to bytes to accept these characters;
+    // that widening must not swallow a missing brace with them.
+    r = no("{\"city\":\"café\"", 60);   if (r != 0) { return r; }
+    r = no("{\"café\"}", 61);           if (r != 0) { return r; }
+    r = no("[\"日本\",]", 62);          if (r != 0) { return r; }
+    r = no("{\"😀\":}", 63);            if (r != 0) { return r; }
+    r = no("\"é", 64);                  if (r != 0) { return r; }
+
+    return 0;
+}

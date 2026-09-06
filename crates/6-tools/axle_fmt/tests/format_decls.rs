@@ -512,3 +512,41 @@ fn test_author_broken_argument_list_stays_broken() {
     let flat = "fn f() : i32 {\n    return g(1, 2, 3);\n}\n";
     assert_eq!(fmt(flat), flat, "a flat list must not be stacked");
 }
+
+/// A `pub` method keeps its visibility.
+///
+/// A class member is lowered straight to its own kind and never travels
+/// through the declaration path that prepends the marker, so the marker has to
+/// be put back on the member path. Dropped, the formatter rewrites a library's
+/// public surface into a private one and reports success — which is what it did
+/// to every `pub fn` in the standard library's containers.
+#[test]
+fn test_class_method_keeps_its_pub_marker() {
+    let src = "class C {\n    pub fn size(self) : i32 {\n        return 0;\n    }\n}\n";
+    assert_formats(src, src);
+}
+
+/// And so does a `pub` method on a `struct`, which reaches the same renderer by
+/// a second path — a fix applied to one is not applied to the other.
+#[test]
+fn test_struct_method_keeps_its_pub_marker() {
+    let src = "struct S {\n    x : i32;\n\n    pub fn get(self) : i32 {\n        return self.x;\n    }\n}\n";
+    assert_formats(src, src);
+}
+
+/// A statement-position `match type` takes no `;`.
+///
+/// It ends with its own `}` and the parser refuses a terminator after it, so
+/// appending one hands back a source that does not parse. The guard that
+/// already knew this named only the value `match`; `match type` is its own
+/// expression variant and fell through to the branch that adds the terminator.
+#[test]
+fn test_statement_match_type_takes_no_terminator() {
+    let src = "fn f<T>() : void {\n    match type T {\n        i32 => g(),\n        _ => h(),\n    }\n}\n";
+    let out = fmt(src);
+    assert!(
+        !out.contains("};"),
+        "a statement-position `match type` must not gain a `;`: {out}"
+    );
+    assert_eq!(fmt(&out), out, "the terminator-free form is idempotent");
+}

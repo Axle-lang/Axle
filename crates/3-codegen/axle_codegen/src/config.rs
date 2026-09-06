@@ -150,24 +150,24 @@ impl OptLevel {
             // this spec removes a value computed twice, and codegen emits such
             // pairs by construction: the sign-correction sequence of a `/` and a
             // `%` on the same operands, a `sext` for a read GEP and the same
-            // `sext` for the write GEP beside it. Measured on the post-pipeline
-            // module — `dijkstra_heap` -19%, `graph_bfs_hashset` and
-            // `arraylist_intensive` -12%, `lru_cache` -11%.
+            // `sext` for the write GEP beside it.
             //
-            // It pays for itself: the whole `-O0` pipeline costs 1.13 ms against
-            // 252 ms of `emit+link`, and a linear single-pass CSE shrinks exactly
-            // what that 252 ms has to write. `instcombine` stays out — run
+            // It pays for itself: a linear single-pass CSE is a fraction of what
+            // the backend then spends, and what it removes is exactly what the
+            // backend would otherwise have to select and write. `instcombine`
+            // stays out — run
             // standalone it asserts a 1-iteration fixpoint LLVM only guarantees
             // inside `default<O…>`.
             //
             // ## Why the spec stops here, and what the budget actually is
             //
             // The obvious next step is arithmetic: `simplifycfg` runs last and
-            // exposes what nothing then folds, so adding a second `early-cse,
+            // exposes what nothing then folds, so a second `early-cse,
             // simplifycfg` round, or `sccp` + `instcombine<no-verify-fixpoint>`
-            // (the parameter that disarms the fixpoint assert above), removes a
-            // measured 0.5% / 5.7% of instructions across `tests/bench` for
-            // ~0.1 ms. Both are rejected, and the reason is not compile time.
+            // (the parameter that disarms the fixpoint assert above), would fold
+            // arithmetic this spec leaves standing, for a small share of a
+            // pipeline that is itself a small share of the build. Both are
+            // rejected, and the reason is not compile time.
             //
             // `-O0` is the **measurement instrument** for every guard that a
             // sema pass proved something. Those tests assert on the shape of
@@ -175,8 +175,9 @@ impl OptLevel {
             // size that must carry no product, a bounds trap that must still be
             // there in the control sample. They can only tell "sema stamped it"
             // from "LLVM found it anyway" while the backend is too weak to find
-            // it. Measured, not supposed: `sccp` + `instcombine` reds 11 of
-            // them, and a second `simplifycfg` alone reds 2 — including
+            // it. Run against those guards rather than argued about: `sccp` +
+            // `instcombine` reds a batch of them, and a second `simplifycfg`
+            // alone reds several — including
             // `relational_growfactor_ir`'s control, where the pass deletes an
             // `axle_panic_oob` that sema deliberately did **not** elide. That
             // guard does not fail loudly afterwards; it passes, blind, against

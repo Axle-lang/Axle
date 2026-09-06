@@ -5,9 +5,9 @@
 //! physical struct field). Codegen does not classify: a TBAA tag is a claim
 //! that two accesses never alias, LLVM reorders on it, and a wrong class is a
 //! miscompile with no diagnostic — so the partition is a semantic fact and
-//! belongs to sema (CONV-001). It used to live here as a `fn(&HirType) -> Self`
-//! with a `_ => Unknown` arm, which meant a new pointer-shaped `HirType`
-//! variant would join the "aliases everything" bucket silently.
+//! belongs to sema (CONV-001). Written here as a `fn(&HirType) -> Self` with a
+//! `_ => Unknown` arm, it would put every new pointer-shaped `HirType` variant
+//! in the "aliases everything" bucket silently.
 //!
 //! What remains here is the only genuinely LLVM-side part: the identifier each
 //! class carries in the emitted metadata tree.

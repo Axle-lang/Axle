@@ -1,25 +1,39 @@
-//! `Socket` (TCP client) and `ServerSocket` (TCP listener).
+//! `Socket` — the TCP client half of `std/net`.
 //!
-//! Both wrap stdlib `TcpStream` / `TcpListener` under `parking_lot::Mutex`
-//! at the handle registry so mutating methods (`connect`, `bind`, `close`,
-//! …) can take exclusive access.
+//! # Pipeline role
 //!
-//! `Socket.getInputStream()` / `getOutputStream()` hand out the readable /
+//! Wraps an owned [`Sock`] under the runtime's `Mutex` at the handle registry
+//! so mutating methods (`connect`, `close`, …) can take exclusive access.
+//! `Socket.getInputStream()` / `getOutputStream()` hand out the readable and
 //! writable stream objects defined in [`super::stream`]; each shares this
-//! socket's inner [`SharedStream`] so they all drive one live `TcpStream`.
+//! socket's inner [`SharedStream`], so all three drive one live connection.
+//!
+//! The operating system is not visible from here: every call goes through
+//! [`super::sys`], which is the group's one platform seam.
+//!
+//! # Entry / exit invariants
+//!
+//! Entry: a `Socket` is created unconnected and holds no descriptor until a
+//! connect lands; `connected` and the presence of a `Sock` move together.
+//!
+//! Exit: `close()` shuts both directions and drops the socket, so the peer
+//! observes a clean end-of-stream rather than the abortive reset a bare drop
+//! with unread data would send. Every error is a typed [`AxleError`] carrying
+//! the platform's own wording.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use std::io::{Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::Arc;
+use std::time::Duration;
 
 use axle_common::lang::exception_name as exception_class_name;
 use axle_runtime::marshal::{AxleException, AxleString};
+use axle_runtime::sync::Mutex;
 use axle_stdlib_macros::axle_native;
-use parking_lot::Mutex;
 
-use super::stream::{InputStream, OutputStream};
+use super::addr::SocketAddr;
+use super::stream::{SocketInputStream, SocketOutputStream};
+use super::sys::{Shutdown, Sock, SysError};
 use crate::native::errors::{AxleError, AxleResult};
 use crate::native::handles;
 
@@ -27,48 +41,51 @@ pub(crate) const SOCKET_CLASS: &str = "Socket";
 pub(crate) const SERVER_SOCKET_CLASS: &str = "ServerSocket";
 
 pub(crate) type LockedSocket = Mutex<Socket>;
-pub(crate) type LockedServerSocket = Mutex<ServerSocket>;
+pub(crate) type LockedServerSocket = Mutex<super::server_socket::ServerSocket>;
 
-/// The inner `TcpStream` mutex shared between a `Socket` and the
-/// `InputStream` / `OutputStream` it hands out. `Option` because `close()`
-/// takes the stream to drop it; `Arc` so the streams keep it alive
+/// How much a blocking `getInputStream()` reads in one call.
+const READ_CHUNK_BYTES: usize = 4096;
+
+/// The inner socket mutex shared between a `Socket` and the
+/// `SocketInputStream` / `SocketOutputStream` it hands out. `Option` because
+/// `close()` takes the socket to drop it; `Arc` so the streams keep it alive
 /// independently of the socket handle.
-pub(crate) type SharedStream = Arc<Mutex<Option<TcpStream>>>;
+pub(crate) type SharedStream = Arc<Mutex<Option<Sock>>>;
 
 // ============================================================================
 // Class impls
 // ============================================================================
 
-/// TCP client socket
+/// TCP client socket.
 pub struct Socket {
     stream: SharedStream,
     host: String,
     port: u16,
     connected: bool,
-    /// `true` once the async path has switched the stream to
-    /// non-blocking. `set_nonblocking` is idempotent but each call is a
-    /// syscall (`ioctl(FIONBIO)`); the flag makes the async read/write
-    /// ops issue it exactly once instead of per operation.
+    /// `true` once the async path has switched the socket to non-blocking.
+    /// Setting the mode is idempotent but each call is a syscall; the flag
+    /// makes the async read/write ops issue it once per socket instead of
+    /// once per operation.
     nonblocking: bool,
 }
 
 impl Socket {
-    /// Run `f` on the live stream, switching it non-blocking on the
-    /// first call only. The async read/write ops' access path — the
-    /// flag collapses one `ioctl(FIONBIO)` per operation to one per
-    /// socket. `None` when not connected.
+    /// Run `f` on the live socket, switching it non-blocking on the first
+    /// call only — the async read/write ops' access path. `None` when not
+    /// connected.
     pub(crate) fn ensure_nonblocking_then<R>(
         &mut self,
-        f: impl FnOnce(&TcpStream) -> Option<R>,
+        f: impl FnOnce(&Sock) -> Option<R>,
     ) -> Option<R> {
         let guard = self.stream.lock();
-        let stream = guard.as_ref()?;
+        let sock = guard.as_ref()?;
         if !self.nonblocking {
-            stream.set_nonblocking(true).ok()?;
+            sock.set_nonblocking(true).ok()?;
             self.nonblocking = true;
         }
-        f(stream)
+        f(sock)
     }
+
     /// Target host for the async connect path.
     pub(crate) fn host_for_async(&self) -> String {
         self.host.clone()
@@ -79,34 +96,31 @@ impl Socket {
         self.port
     }
 
-    /// Run `f` on the live stream (None when not connected) — the
-    /// async read/write ops' access path.
-    pub(crate) fn with_stream_for_async<R>(
-        &self,
-        f: impl FnOnce(&TcpStream) -> Option<R>,
-    ) -> Option<R> {
+    /// Run `f` on the live socket (None when not connected) — the async
+    /// read/write ops' access path.
+    pub(crate) fn with_stream_for_async<R>(&self, f: impl FnOnce(&Sock) -> Option<R>) -> Option<R> {
         self.stream.lock().as_ref().and_then(f)
     }
 
-    /// Install the stream a finished `connectAsync` produced and
-    /// mark the socket connected.
-    pub(crate) fn install_async_stream(&mut self, stream: TcpStream) {
-        *self.stream.lock() = Some(stream);
+    /// Install the socket a finished `connectAsync` produced and mark this
+    /// one connected.
+    pub(crate) fn install_async_stream(&mut self, sock: Sock) {
+        *self.stream.lock() = Some(sock);
         self.connected = true;
     }
 
-    /// Wrap a freshly `accept`ed peer stream (async accept path).
-    pub(crate) fn from_accepted(stream: TcpStream, addr: std::net::SocketAddr) -> Self {
+    /// Wrap a freshly accepted peer connection.
+    pub(crate) fn from_accepted(sock: Sock, addr: SocketAddr) -> Self {
         Self {
-            stream: Arc::new(Mutex::new(Some(stream))),
-            host: addr.ip().to_string(),
-            port: addr.port(),
+            stream: Arc::new(Mutex::new(Some(sock))),
+            host: addr.ip.to_string(),
+            port: addr.port,
             connected: true,
             nonblocking: false,
         }
     }
 
-    /// Create a new socket (not yet connected)
+    /// Create a new socket (not yet connected).
     pub fn new(host: &str, port: u16) -> Self {
         Self {
             stream: Arc::new(Mutex::new(None)),
@@ -117,179 +131,118 @@ impl Socket {
         }
     }
 
-    /// Clone the inner stream `Arc` so an `InputStream` or `OutputStream`
-    /// can share the live `TcpStream` without copying or owning it.
+    /// Clone the inner socket `Arc` so a `SocketInputStream` or
+    /// `SocketOutputStream` can share the live connection without owning it.
     pub(crate) fn clone_stream_arc(&self) -> SharedStream {
         Arc::clone(&self.stream)
     }
 
-    /// Connect to remote host. Both DNS resolution and per-addr
-    /// `connect_timeout` use the default net deadline — unbounded
-    /// `TcpStream::connect` could hang on a black-hole IP.
+    /// Connect to the remote host, under the default net deadline.
     pub fn connect(&mut self) -> AxleResult<()> {
-        let timeout = crate::native::net::timeout::default_timeout();
-        let target = format!("{}:{}", self.host, self.port);
-        let addrs = crate::native::net::timeout::resolve_with_timeout(&target, timeout)
-            .map_err(|e| AxleError::Network(format!("resolve {}: {}", target, e)))?;
-        let mut last_err: Option<std::io::Error> = None;
+        self.connect_within(super::timeout::default_timeout())
+    }
+
+    /// Connect under `timeout`, which bounds **both** phases: name resolution
+    /// and the per-address connect. An unbounded connect hangs on a
+    /// black-hole IP, and a caller that asked for a deadline meant the whole
+    /// wait — a request bounded at a fraction of a second that spends the
+    /// default net deadline resolving a name has not been bounded at all.
+    pub fn connect_within(&mut self, timeout: Duration) -> AxleResult<()> {
+        let addrs = super::timeout::resolve_with_timeout(&self.host, self.port, timeout)
+            .map_err(|e| self.network_error("resolve", &e.to_string()))?;
+        let mut last: Option<SysError> = None;
         for addr in addrs {
-            match TcpStream::connect_timeout(&addr, timeout) {
-                Ok(stream) => {
-                    *self.stream.lock() = Some(stream);
+            match Sock::connect_timeout(&addr, timeout) {
+                Ok(sock) => {
+                    *self.stream.lock() = Some(sock);
                     self.connected = true;
                     return Ok(());
                 }
-                Err(e) => last_err = Some(e),
+                Err(e) => last = Some(e),
             }
         }
-        Err(AxleError::Network(format!(
-            "connect {}: {}",
-            target,
-            last_err
-                .map(|e| e.to_string())
-                .unwrap_or_else(|| "no address resolved".to_string()),
-        )))
+        let reason = last
+            .map(|e| e.to_string())
+            .unwrap_or_else(|| "no address resolved".to_string());
+        Err(self.network_error("connect", &reason))
     }
 
-    /// Get input stream for reading
+    /// A failure naming this socket's target, so a caller reading the message
+    /// knows which host it is about.
+    fn network_error(&self, verb: &str, reason: &str) -> AxleError {
+        AxleError::Network(format!("{} {}:{}: {}", verb, self.host, self.port, reason))
+    }
+
+    /// Bound how long a blocking read or write may wait, in milliseconds;
+    /// `0` restores the OS default (wait forever).
+    ///
+    /// Both directions, because a peer that stops reading hangs a write
+    /// exactly as a peer that stops writing hangs a read. Applied to the live
+    /// socket, so it is set after `connect()`.
+    pub fn set_timeout_millis(&mut self, millis: i32) -> AxleResult<()> {
+        let wait = (millis > 0).then(|| Duration::from_millis(millis as u64));
+        let guard = self.stream.lock();
+        let sock = guard
+            .as_ref()
+            .ok_or_else(|| AxleError::Network("setTimeoutMillis: not connected".to_string()))?;
+        sock.set_timeouts(wait)
+            .map_err(|e| AxleError::Network(format!("setTimeoutMillis: {}", e)))
+    }
+
+    /// Read the next chunk of inbound bytes.
     pub fn get_input_stream(&self) -> AxleResult<Vec<u8>> {
         if !self.connected {
             return Err(AxleError::Network("Socket not connected".into()));
         }
-        let mut stream_guard = self.stream.lock();
-        if let Some(stream) = stream_guard.as_mut() {
-            let mut buf = vec![0u8; 4096];
-            let n = stream.read(&mut buf)?;
-            buf.truncate(n);
-            Ok(buf)
-        } else {
-            Err(AxleError::Network("No stream available".into()))
-        }
+        let guard = self.stream.lock();
+        let sock = guard
+            .as_ref()
+            .ok_or_else(|| AxleError::Network("No stream available".into()))?;
+        let mut buf = vec![0u8; READ_CHUNK_BYTES];
+        let read = sock
+            .recv(&mut buf)
+            .map_err(|e| AxleError::Network(e.to_string()))?;
+        buf.truncate(read);
+        Ok(buf)
     }
 
-    /// Get output stream for writing
+    /// Write every byte of `data` to the peer.
     pub fn write_bytes(&self, data: &[u8]) -> AxleResult<()> {
         if !self.connected {
             return Err(AxleError::Network("Socket not connected".into()));
         }
-        let mut stream_guard = self.stream.lock();
-        if let Some(stream) = stream_guard.as_mut() {
-            stream.write_all(data)?;
-            Ok(())
-        } else {
-            Err(AxleError::Network("No stream available".into()))
-        }
+        let guard = self.stream.lock();
+        let sock = guard
+            .as_ref()
+            .ok_or_else(|| AxleError::Network("No stream available".into()))?;
+        sock.send_all(data)
+            .map_err(|e| AxleError::Network(e.to_string()))
     }
 
-    /// Check if connected
+    /// Whether a connect has landed.
     pub fn is_connected(&self) -> bool {
         self.connected
     }
 
-    /// Get remote host
+    /// The remote host, as it was named or as the peer's address reads.
     pub fn get_inet_address(&self) -> &str {
         &self.host
     }
 
-    /// Get remote port
+    /// The remote port.
     pub fn get_port(&self) -> u16 {
         self.port
     }
 
-    /// Close socket. `shutdown(Both)` first, so the peer observes a clean
-    /// FIN even when unread data sits in the receive buffer (a bare drop
-    /// would send an abortive RST in that case); then drop the single-owner
-    /// `TcpStream`, which `close(2)`s the fd.
+    /// Close the socket. Both directions are shut down first, so the peer
+    /// observes a clean end-of-stream even when unread data sits in the
+    /// receive buffer — a bare drop would send an abortive reset in that
+    /// case. Dropping the single-owner `Sock` then releases the descriptor.
     pub fn close(&mut self) -> AxleResult<()> {
-        if let Some(stream) = self.stream.lock().take() {
-            let _ = stream.shutdown(Shutdown::Both);
+        if let Some(sock) = self.stream.lock().take() {
+            let _ = sock.shutdown(Shutdown::Both);
         }
         self.connected = false;
-        Ok(())
-    }
-}
-
-/// TCP server socket
-pub struct ServerSocket {
-    listener: Option<TcpListener>,
-    port: u16,
-    listening: bool,
-    /// `true` once the async accept path has switched the listener to
-    /// non-blocking — same one-`ioctl`-per-socket gate as [`Socket`].
-    nonblocking: bool,
-}
-
-impl ServerSocket {
-    /// Run `f` on the live listener, switching it non-blocking on the
-    /// first call only — the async accept path. `None` when not
-    /// listening.
-    pub(crate) fn with_listener_nonblocking<R>(
-        &mut self,
-        f: impl FnOnce(&TcpListener) -> Option<R>,
-    ) -> Option<R> {
-        let listener = self.listener.as_ref()?;
-        if !self.nonblocking {
-            listener.set_nonblocking(true).ok()?;
-            self.nonblocking = true;
-        }
-        f(listener)
-    }
-
-    /// One non-blocking accept attempt. `None` = not listening;
-    /// `Some(Err(WouldBlock))` = no peer yet.
-    pub(crate) fn try_accept_nonblocking(
-        &self,
-    ) -> Option<std::io::Result<(TcpStream, std::net::SocketAddr)>> {
-        Some(self.listener.as_ref()?.accept())
-    }
-
-    /// Create a new server socket
-    pub fn new(port: u16) -> AxleResult<Self> {
-        Ok(Self {
-            listener: None,
-            port,
-            listening: false,
-            nonblocking: false,
-        })
-    }
-
-    /// Bind and start listening. Port `0` requests an ephemeral
-    /// port from the OS — `self.port` is updated to the real bound
-    /// port so `getLocalPort()` reports something connectable.
-    pub fn bind(&mut self) -> AxleResult<()> {
-        let listener = TcpListener::bind(("127.0.0.1", self.port))?;
-        self.port = listener.local_addr()?.port();
-        self.listener = Some(listener);
-        self.listening = true;
-        Ok(())
-    }
-
-    /// Accept an incoming connection (blocking)
-    pub fn accept(&self) -> AxleResult<Socket> {
-        let listener = self
-            .listener
-            .as_ref()
-            .ok_or_else(|| AxleError::Network("ServerSocket not listening".to_string()))?;
-
-        let (stream, addr) = listener.accept()?;
-        Ok(Socket {
-            stream: Arc::new(Mutex::new(Some(stream))),
-            host: addr.ip().to_string(),
-            port: addr.port(),
-            connected: true,
-            nonblocking: false,
-        })
-    }
-
-    /// Get listening port
-    pub fn get_local_port(&self) -> u16 {
-        self.port
-    }
-
-    /// Close server socket
-    pub fn close(&mut self) -> AxleResult<()> {
-        self.listening = false;
-        self.listener = None;
         Ok(())
     }
 }
@@ -313,6 +266,23 @@ fn __axle_stdlib_net_Socket_connect(handle: i64, _err: *mut AxleException) {
     );
 }
 
+/// `connect()` under a caller's deadline. `0` keeps the default, so the
+/// shim answers for both spellings and the Axle side needs no branch.
+#[axle_native]
+fn __axle_stdlib_net_Socket_connectWithin(handle: i64, millis: i32, _err: *mut AxleException) {
+    let timeout = if millis > 0 {
+        Duration::from_millis(millis as u64)
+    } else {
+        super::timeout::default_timeout()
+    };
+    handles::with_or_raise::<LockedSocket, _, _>(
+        handle,
+        handles::HandleRaise::io(SOCKET_CLASS),
+        (),
+        |s| s.lock().connect_within(timeout),
+    );
+}
+
 #[axle_native]
 fn __axle_stdlib_net_Socket_getInputStream(handle: i64, _err: *mut AxleException) -> i64 {
     handles::with_or_raise::<LockedSocket, _, _>(
@@ -326,7 +296,7 @@ fn __axle_stdlib_net_Socket_getInputStream(handle: i64, _err: *mut AxleException
                     "Socket.getInputStream(): socket not connected".to_string(),
                 ));
             }
-            Ok(handles::register(InputStream::from_shared(
+            Ok(handles::register(SocketInputStream::from_shared(
                 socket.clone_stream_arc(),
             )))
         },
@@ -346,11 +316,21 @@ fn __axle_stdlib_net_Socket_getOutputStream(handle: i64, _err: *mut AxleExceptio
                     "Socket.getOutputStream(): socket not connected".to_string(),
                 ));
             }
-            Ok(handles::register(OutputStream::from_shared(
+            Ok(handles::register(SocketOutputStream::from_shared(
                 socket.clone_stream_arc(),
             )))
         },
     )
+}
+
+#[axle_native]
+fn __axle_stdlib_net_Socket_setTimeoutMillis(handle: i64, millis: i32, _err: *mut AxleException) {
+    handles::with_or_raise::<LockedSocket, _, _>(
+        handle,
+        handles::HandleRaise::io(SOCKET_CLASS),
+        (),
+        |s| s.lock().set_timeout_millis(millis),
+    );
 }
 
 #[axle_native]
@@ -373,65 +353,37 @@ fn __axle_stdlib_net_Socket_close(handle: i64, _err: *mut AxleException) {
     // Close even if the handle is unknown — the registry side may
     // have already dropped, that's not an error.
     let res = handles::with::<LockedSocket, AxleResult<()>>(handle, |s| s.lock().close());
+    if let Some(Err(e)) = res {
+        AxleException::raise(exception_class_name::IO_EXCEPTION, &e.to_string());
+    }
+}
+
+#[axle_native]
+fn __axle_stdlib_net_Socket___release(handle: i64) {
     handles::release::<LockedSocket>(handle);
-    if let Some(Err(e)) = res {
-        AxleException::raise(exception_class_name::IO_EXCEPTION, &e.to_string());
-    }
-}
-
-// ============================================================================
-// FFI — ServerSocket
-// ============================================================================
-
-#[axle_native]
-fn __axle_stdlib_net_ServerSocket_new(port: i32, _err: *mut AxleException) -> i64 {
-    match ServerSocket::new(port as u16) {
-        Ok(ss) => handles::register_locked(ss),
-        Err(e) => {
-            AxleException::raise(exception_class_name::IO_EXCEPTION, &e.to_string());
-            0
-        }
-    }
-}
-
-#[axle_native]
-fn __axle_stdlib_net_ServerSocket_bind(handle: i64, _err: *mut AxleException) {
-    handles::with_or_raise::<LockedServerSocket, _, _>(
-        handle,
-        handles::HandleRaise::io(SERVER_SOCKET_CLASS),
-        (),
-        |s| s.lock().bind(),
-    );
-}
-
-#[axle_native]
-fn __axle_stdlib_net_ServerSocket_accept(handle: i64, _err: *mut AxleException) -> i64 {
-    handles::with_or_raise::<LockedServerSocket, _, _>(
-        handle,
-        handles::HandleRaise::io(SERVER_SOCKET_CLASS),
-        0,
-        |s| s.lock().accept().map(handles::register_locked),
-    )
-}
-
-#[axle_native]
-fn __axle_stdlib_net_ServerSocket_getLocalPort(handle: i64) -> i32 {
-    handles::with_locked::<ServerSocket, i32>(handle, 0, |s| s.get_local_port() as i32)
-}
-
-#[axle_native]
-fn __axle_stdlib_net_ServerSocket_close(handle: i64, _err: *mut AxleException) {
-    let res = handles::with::<LockedServerSocket, AxleResult<()>>(handle, |s| s.lock().close());
-    handles::release::<LockedServerSocket>(handle);
-    if let Some(Err(e)) = res {
-        AxleException::raise(exception_class_name::IO_EXCEPTION, &e.to_string());
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::native::net::server_socket::ServerSocket;
     use std::ptr;
+
+    /// A bound listener and a client connected to it — the pair every test
+    /// below drives, built through this group's own socket seam rather than
+    /// through a second networking stack.
+    fn loopback_pair() -> (Socket, Socket) {
+        let mut server = ServerSocket::new(0).expect("ServerSocket::new should succeed");
+        server.bind().expect("bind a loopback listener");
+        let port = server.get_local_port();
+
+        let mut client = Socket::new("127.0.0.1", port);
+        client
+            .connect_within(Duration::from_secs(5))
+            .expect("connect to the loopback listener");
+        let peer = server.accept().expect("accept the client");
+        (client, peer)
+    }
 
     #[test]
     fn test_socket_new_records_host_and_port() {
@@ -456,45 +408,34 @@ mod tests {
     /// `IOException` (not connected) and return the 0 sentinel.
     #[test]
     fn test_get_input_stream_on_unconnected_socket_raises_io_exception() {
-        let h = crate::native::handles::register_locked(Socket::new("127.0.0.1", 0));
+        let h = handles::register_locked(Socket::new("127.0.0.1", 0));
         let result = __axle_stdlib_net_Socket_getInputStream(h, ptr::null_mut());
         assert_eq!(
             result, 0,
             "getInputStream must return the 0 sentinel when the socket is not connected"
         );
-        crate::native::handles::release::<LockedSocket>(h);
+        handles::release::<LockedSocket>(h);
     }
 
     /// `getOutputStream` on a valid but unconnected socket must raise
     /// `IOException` (not connected) and return the 0 sentinel.
     #[test]
     fn test_get_output_stream_on_unconnected_socket_raises_io_exception() {
-        let h = crate::native::handles::register_locked(Socket::new("127.0.0.1", 0));
+        let h = handles::register_locked(Socket::new("127.0.0.1", 0));
         let result = __axle_stdlib_net_Socket_getOutputStream(h, ptr::null_mut());
         assert_eq!(
             result, 0,
             "getOutputStream must return the 0 sentinel when the socket is not connected"
         );
-        crate::native::handles::release::<LockedSocket>(h);
+        handles::release::<LockedSocket>(h);
     }
 
     /// A loopback accept produces a connected socket; `getInputStream` and
     /// `getOutputStream` on that socket must return non-zero handles.
     #[test]
     fn test_get_streams_on_connected_socket_returns_nonzero_handles() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback listener");
-        let port = listener.local_addr().expect("local_addr").port();
-
-        // Connect before accepting so the OS completes the handshake.
-        let client_tcp =
-            std::net::TcpStream::connect(("127.0.0.1", port)).expect("connect to loopback");
-        let (server_tcp, _addr) = listener.accept().expect("accept");
-
-        // Build a connected Socket from the client side.
-        let mut client = Socket::new("127.0.0.1", port);
-        *client.stream.lock() = Some(client_tcp);
-        client.connected = true;
-        let ch = crate::native::handles::register_locked(client);
+        let (client, peer) = loopback_pair();
+        let ch = handles::register_locked(client);
 
         let is_h = __axle_stdlib_net_Socket_getInputStream(ch, ptr::null_mut());
         let os_h = __axle_stdlib_net_Socket_getOutputStream(ch, ptr::null_mut());
@@ -502,10 +443,67 @@ mod tests {
         assert!(is_h != 0, "getInputStream must return a non-zero handle");
         assert!(os_h != 0, "getOutputStream must return a non-zero handle");
 
-        // Clean up: drop the peer tcp stream, then release handles.
-        drop(server_tcp);
-        crate::native::handles::release::<InputStream>(is_h);
-        crate::native::handles::release::<OutputStream>(os_h);
-        crate::native::handles::release::<LockedSocket>(ch);
+        drop(peer);
+        handles::release::<SocketInputStream>(is_h);
+        handles::release::<SocketOutputStream>(os_h);
+        handles::release::<LockedSocket>(ch);
+    }
+
+    /// The bytes a connected socket writes reach the peer verbatim, and the
+    /// peer's own write comes back the same way.
+    #[test]
+    fn test_connected_socket_carries_bytes_both_ways() {
+        let (client, peer) = loopback_pair();
+        client.write_bytes(b"ping").expect("write to the peer");
+        let arrived = peer
+            .get_input_stream()
+            .expect("the peer reads what was sent");
+        assert_eq!(&arrived, b"ping");
+
+        peer.write_bytes(b"pong").expect("the peer answers");
+        let back = client.get_input_stream().expect("read the answer");
+        assert_eq!(&back, b"pong");
+    }
+
+    /// A deadline set on a connected socket must end a read the peer never
+    /// answers. Without it the read blocks for as long as the peer holds the
+    /// connection open, which is the whole failure the request timeout exists
+    /// to bound.
+    #[test]
+    fn test_set_timeout_millis_ends_a_read_no_peer_answers() {
+        let (mut client, _peer) = loopback_pair();
+        client
+            .set_timeout_millis(150)
+            .expect("a connected socket accepts a deadline");
+
+        let started = std::time::Instant::now();
+        let read = client.get_input_stream();
+        assert!(
+            read.is_err(),
+            "a silent peer must surface as an error, not as bytes: {read:?}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "the read returned only because the deadline fired, not because the peer closed"
+        );
+    }
+
+    /// The deadline is refused on a socket that has no live connection to
+    /// carry it — a caller that sets one before `connect()` must hear so
+    /// rather than believe a limit is in force.
+    #[test]
+    fn test_set_timeout_millis_on_an_unconnected_socket_is_an_error() {
+        let mut sock = Socket::new("127.0.0.1", 9);
+        assert!(sock.set_timeout_millis(100).is_err());
+    }
+
+    /// A connect to a host no resolver knows fails, and says so.
+    #[test]
+    fn test_connect_to_an_unresolvable_host_is_an_error() {
+        let mut sock = Socket::new("no-such-host.invalid", 80);
+        let err = sock
+            .connect_within(Duration::from_secs(5))
+            .expect_err("an unknown host cannot be connected to");
+        assert!(err.to_string().contains("no-such-host.invalid"));
     }
 }

@@ -37,38 +37,18 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{
-    CrateId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirParameter,
-    HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, NodeIdAllocator, ParamId,
-    StringElemOwnership, TypeId,
+    CrateId, HirFunction, HirFunctionKind, HirParameter, HirProgram, HirStmtKind, HirType,
+    HirTypeDef, ParamId, TypeId,
 };
 
 pub(crate) mod field_cleanup;
+pub(crate) mod owned_string_fields;
+mod plan;
 mod stamp;
 
-use field_cleanup::{field_cleanup_stmt, is_owned_heap_field, owned_field_cleanup, OwnedField};
+use field_cleanup::is_owned_heap_field;
+use plan::{base_dtor_chain_stmt, build_body, plan_for_class, DtorPlan};
 use stamp::stamp_dtor_origins;
-
-/// A class that needs a synthesised destructor, with everything the
-/// body builder needs — collected under a shared borrow of the
-/// program, then drained once the mutable `push_function` phase
-/// begins.
-struct DtorPlan {
-    class_id: TypeId,
-    class_name: String,
-    span: axle_diagnostics::Span,
-    owned: Vec<OwnedField>,
-    /// Nearest ancestor with a destructor — invoked on the same object
-    /// pointer after this class's own fields are released. `None` for
-    /// a chain root.
-    chain_base: Option<TypeId>,
-    /// Crate the class belongs to, so the synthesised dtor is mangled
-    /// like every other symbol of a dependency crate. `HirTypeDef::Class`
-    /// carries no crate id, so it is read from any function bound to the
-    /// class (method / ctor / static); [`CrateId::ROOT`] when the class
-    /// exposes none (a heap-field class with no functions — degenerate,
-    /// and ROOT keeps the single-crate behaviour unchanged).
-    crate_id: CrateId,
-}
 
 /// Map every class to the crate it belongs to, inferred from any
 /// function whose kind is bound to that class (`Method` / `StaticMethod`
@@ -102,6 +82,13 @@ pub(crate) fn run(program: &mut HirProgram) {
         })
         .collect();
 
+    // Which `string` fields hold an allocation this object owes a release for
+    // — the one owning shape a field's *type* cannot answer. Computed before
+    // the own-heap-field flag below, which has to count them: a class whose
+    // only owning field is a string owes a teardown exactly as one holding a
+    // buffer does.
+    let owned_strings = owned_string_fields::owned_string_fields(program);
+
     // Per-class base edge, flattened-layout length, and own-heap-field
     // flag, snapshotted so the chain walks below never re-borrow
     // `program.types`.
@@ -109,15 +96,75 @@ pub(crate) fn run(program: &mut HirProgram) {
     let mut fields_len: HashMap<TypeId, usize> = HashMap::new();
     let mut owns_heap: HashSet<TypeId> = HashSet::new();
     for (tid, def) in &program.types {
-        if let HirTypeDef::Class { base, fields, .. } | HirTypeDef::Exception { base, fields, .. } =
-            def
-        {
-            bases.insert(*tid, *base);
-            fields_len.insert(*tid, fields.len());
-            if fields.iter().any(|f| is_owned_heap_field(&f.ty)) {
-                owns_heap.insert(*tid);
+        // A struct joins on the same terms and with no base: it is a value,
+        // but a field of it can still hold an allocation, and the value going
+        // out of scope is the only moment that allocation stops being
+        // reachable. Left out, its fields are storage no pass ever decides
+        // about — which is a leak with nothing to say so.
+        let (base, fields) = match def {
+            HirTypeDef::Class { base, fields, .. } | HirTypeDef::Exception { base, fields, .. } => {
+                (*base, fields)
             }
+            HirTypeDef::Struct { fields, .. } => (None, fields),
+            HirTypeDef::Trait { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => {
+                continue
+            }
+        };
+        bases.insert(*tid, base);
+        fields_len.insert(*tid, fields.len());
+        let owns = fields
+            .iter()
+            .enumerate()
+            .any(|(i, f)| is_owned_heap_field(&f.ty) || owned_strings.contains(&(*tid, i as u32)));
+        if owns {
+            owns_heap.insert(*tid);
         }
+    }
+
+    // A field holding a **value** whose own type owns heap storage makes this
+    // type own it too, one level up: the inner value has no binding of its
+    // own, so nothing but the outer teardown can reach it. Closed to a
+    // fixpoint because the chain has no bound — `A { b: B }`, `B { c: C }`,
+    // `C { buf: i32[] }` — and asking the question one level deep would leave
+    // `A` walking past `b`.
+    //
+    // Separate from `is_owned_heap_field`, which answers from the type alone:
+    // this answer depends on the set being built, so it is built here rather
+    // than asked circularly there.
+    let value_fields: HashMap<TypeId, Vec<TypeId>> = program
+        .types
+        .iter()
+        .filter_map(|(tid, def)| {
+            let fields = match def {
+                HirTypeDef::Struct { fields, .. }
+                | HirTypeDef::Class { fields, .. }
+                | HirTypeDef::Exception { fields, .. } => fields,
+                HirTypeDef::Trait { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => {
+                    return None
+                }
+            };
+            let held: Vec<TypeId> = fields
+                .iter()
+                .filter_map(|f| match &f.ty {
+                    HirType::User(inner) => Some(*inner),
+                    _ => None,
+                })
+                .collect();
+            (!held.is_empty()).then_some((*tid, held))
+        })
+        .collect();
+    loop {
+        let grew: Vec<TypeId> = value_fields
+            .iter()
+            .filter(|(tid, held)| {
+                !owns_heap.contains(tid) && held.iter().any(|h| owns_heap.contains(h))
+            })
+            .map(|(tid, _)| *tid)
+            .collect();
+        if grew.is_empty() {
+            break;
+        }
+        owns_heap.extend(grew);
     }
 
     // Every class this run leaves with a destructor: the explicit set,
@@ -186,6 +233,7 @@ pub(crate) fn run(program: &mut HirProgram) {
                 &explicit,
                 &all_dtors,
                 &owned_string,
+                &owned_strings,
                 own_from,
                 chain_base,
             )?;
@@ -266,157 +314,13 @@ pub(crate) fn run(program: &mut HirProgram) {
     stamp_dtor_origins(program);
 }
 
-/// The destructor plan for one type definition, or `None` when it
-/// needs no synthesised destructor: not a class, already declares one,
-/// or has neither own heap fields to release nor an ancestor
-/// destructor to chain to.
-///
-/// `explicit` gates the skip (never synthesise a second dtor for a
-/// class that already has one); `all_dtors` drives per-element cleanup
-/// classification (so a `T[]` whose element is a class getting a
-/// synthesised dtor this run routes through `DtorThenFree`).
-#[allow(clippy::too_many_arguments)]
-fn plan_for_class(
-    tid: TypeId,
-    def: &HirTypeDef,
-    explicit: &HashSet<TypeId>,
-    all_dtors: &HashSet<TypeId>,
-    owned_string: &HashSet<(TypeId, u32)>,
-    own_from: usize,
-    chain_base: Option<TypeId>,
-) -> Option<DtorPlan> {
-    // An `exception` shares the class dtor path — it is a heap aggregate
-    // that can own heap fields (`exception E { items: i32[] }`), so it needs
-    // the same field-cleanup + base-chain teardown. It is non-generic, so it
-    // never hits the template skip below.
-    let (name, fields, span, is_generic_template) = match def {
-        HirTypeDef::Class {
-            name,
-            fields,
-            span,
-            type_params,
-            ..
-        } => (name, fields, span, !type_params.is_empty()),
-        HirTypeDef::Exception {
-            name, fields, span, ..
-        } => (name, fields, span, false),
-        _ => return None,
-    };
-    if explicit.contains(&tid) {
-        return None;
-    }
-    // A generic *template* (`class ArrayList<T>`, `type_params` non-empty)
-    // is never instantiated as a value: only its monomorphised copies
-    // (empty `type_params`, concrete `type_args`) are constructed and
-    // dropped. Synthesising a dtor for the raw template would classify a
-    // `T[]` field on a `TypeParam` element — a cleanup that can never run
-    // — and pollute the destructor registry `drop_insertion`/escape read.
-    // Skip it: the concrete instantiations still get their own dtors.
-    if is_generic_template {
-        return None;
-    }
-    // `fields` is the base-first FLATTENED layout (`prepend_base_fields`);
-    // the inherited prefix (`..own_from`, the base's own flattened length)
-    // is skipped — those fields belong to the chained ancestor destructor,
-    // which releases them exactly once. The layout index (`i`) stays the
-    // flattened one: the field GEP addresses the full object layout.
-    let owned: Vec<OwnedField> = fields
-        .iter()
-        .enumerate()
-        .skip(own_from)
-        .filter_map(|(i, f)| {
-            let string_elems = if owned_string.contains(&(tid, i as u32)) {
-                StringElemOwnership::Owned
-            } else {
-                StringElemOwnership::Borrowed
-            };
-            owned_field_cleanup(&f.ty, all_dtors, string_elems).map(|cleanup| OwnedField {
-                index: i as u32,
-                ty: f.ty.clone(),
-                cleanup,
-            })
-        })
-        .collect();
-    if owned.is_empty() && chain_base.is_none() {
-        return None;
-    }
-    Some(DtorPlan {
-        class_id: tid,
-        class_name: name.clone(),
-        span: *span,
-        owned,
-        chain_base,
-        // Overwritten in `run` once `program` is in scope (`plan_for_class`
-        // holds no program handle); ROOT is the single-crate fallback.
-        crate_id: CrateId::ROOT,
-    })
-}
-
-/// Build the destructor body: one cleanup statement per owned field,
-/// in reverse declaration order (LIFO, mirroring scope-exit cleanup),
-/// then the base-destructor chain call — derived releases before base,
-/// mirroring construction order.
-fn build_body(
-    ids: &mut NodeIdAllocator,
-    class_id: TypeId,
-    span: axle_diagnostics::Span,
-    owned: &[OwnedField],
-    chain_base: Option<TypeId>,
-) -> HirBlock {
-    let mut stmts: Vec<HirStmt> = owned
-        .iter()
-        .rev()
-        .map(|field| field_cleanup_stmt(ids, class_id, span, field))
-        .collect();
-    if let Some(base) = chain_base {
-        stmts.push(base_dtor_chain_stmt(
-            ids,
-            class_id,
-            ParamId::new(0),
-            base,
-            span,
-        ));
-    }
-    HirBlock::new(stmts, span)
-}
-
-/// `StackDtor { class: base, ptr: this }` — invoke the nearest
-/// ancestor's destructor on the same object pointer. `StackDtor` is
-/// dtor-only (no free): the releasing site that invoked the
-/// most-derived dtor still owns the allocation, and each dtor in the
-/// chain releases only its own fields, so every field is freed exactly
-/// once. Only emitted when the base has (or receives this run) a
-/// registered destructor — codegen's `lower_stack_dtor` errors on a
-/// missing registry entry.
-fn base_dtor_chain_stmt(
-    ids: &mut NodeIdAllocator,
-    class_id: TypeId,
-    self_param: ParamId,
-    base: TypeId,
-    span: axle_diagnostics::Span,
-) -> HirStmt {
-    let this = HirExpr::new(
-        ids.fresh(),
-        span,
-        HirType::heap_owned_class(class_id),
-        HirExprKind::Param(self_param),
-    );
-    HirStmt::new(
-        HirStmtKind::StackDtor {
-            class: base,
-            ptr: this,
-        },
-        span,
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArrayElementCleanup, ArraySize, DtorOrigin, Finalization, HirField, HirFunctionKind,
-        Visibility,
+        ArrayElementCleanup, ArraySize, DtorOrigin, Finalization, HirBlock, HirExprKind, HirField,
+        HirFunctionKind, Visibility,
     };
 
     fn class_with_fields(name: &str, fields: Vec<(&str, HirType)>) -> HirTypeDef {

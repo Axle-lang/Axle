@@ -135,7 +135,7 @@ pub(crate) fn build_stdlib_metadata(
                 HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. }
                     if is_own_class(name) =>
                 {
-                    class_export(hir, def, module_docs)
+                    class_export(hir, def, module_docs, throws_by_fn)
                 }
                 HirTypeDef::Class { .. }
                 | HirTypeDef::Exception { .. }
@@ -219,7 +219,7 @@ pub(crate) fn build_stdlib_metadata(
         // the export is filtered to enums this module actually declares —
         // `is_own_enum` — otherwise a sibling re-exports an enum it borrows.
         let is_own_enum = |name: &str| -> bool { own.enums.contains(name) };
-        let types: Vec<HirTypeExport> = hir
+        let mut types: Vec<HirTypeExport> = hir
             .types
             .iter()
             .filter_map(|(_, def)| match def {
@@ -261,6 +261,21 @@ pub(crate) fn build_stdlib_metadata(
             })
             .collect();
 
+        // A `struct` export is carried over from the AST prediscovery pass
+        // rather than rebuilt here. The lowered `HirTypeDef::Struct` keeps a
+        // field's name, type and rung but not its `= <literal>` default —
+        // that is source, evaluated at each literal — so a second producer on
+        // this side could only emit a record whose defaults were all absent,
+        // and a struct that silently lost them is worse than one that never
+        // crossed.
+        types.extend(own.structs.iter().cloned());
+
+        // Carried over from prediscovery for the same reason a struct export
+        // is: the value is source, and the lowered `HirGlobal` folded it into
+        // a `HirConstValue` whose string payload is a `StringId` into this
+        // build's own table.
+        let consts = own.consts.clone();
+
         modules.push(StdlibModule {
             path: path.clone(),
             hir: HirModuleExport {
@@ -268,6 +283,7 @@ pub(crate) fn build_stdlib_metadata(
                 functions,
                 classes,
                 traits,
+                consts,
             },
         });
     }
@@ -326,6 +342,7 @@ fn class_export(
     hir: &axle_hir::HirProgram,
     def: &axle_hir::HirTypeDef,
     module_docs: Option<&doc_index::ModuleDocs>,
+    throws_by_fn: &ModuleThrows,
 ) -> Option<axle_hir::stdlib_metadata::HirClassExport> {
     // Exceptions export through the same class-shaped metadata entry so
     // user sema can `use` and catch them; which circuit the declaration
@@ -366,7 +383,7 @@ fn class_export(
         .iter()
         .map(|m| module_docs.and_then(|d| d.for_method(name, m)))
         .collect();
-    let (ctor_params, ctor_param_names) = class_ctor_params(hir, methods);
+    let ctor = class_ctor(hir, methods, throws_by_fn);
     Some(axle_hir::stdlib_metadata::HirClassExport {
         name: name.clone(),
         fields: export_fields(hir, fields),
@@ -376,8 +393,9 @@ fn class_export(
             .iter()
             .filter_map(|i| type_name_of(hir, *i))
             .collect(),
-        ctor_params,
-        ctor_param_names,
+        ctor_params: ctor.params,
+        ctor_param_names: ctor.param_names,
+        ctor_throws: ctor.throws,
         ctor_doc: module_docs.and_then(|d| d.for_ctor(name)),
         generic_params: type_params.clone(),
         method_docs,
@@ -425,31 +443,59 @@ fn class_method_names(hir: &axle_hir::HirProgram, methods: &[axle_hir::FunctionI
         .collect()
 }
 
-/// The constructor's user-facing parameter types and names, index-aligned, with
-/// the synthetic `self` at index 0 dropped.
-fn class_ctor_params(
+/// What a class export says about its explicit `constructor(...)`.
+///
+/// One value rather than three returns: the three are read together at the
+/// call site, and they answer for one declaration — the signature `new C(...)`
+/// is checked against, and the error set that call propagates.
+#[derive(Default)]
+struct CtorExport {
+    /// Parameter types, `self` dropped.
+    params: Vec<axle_hir::stdlib_metadata::HirTypeRef>,
+    /// Their source names, index-aligned with `params`.
+    param_names: Vec<String>,
+    /// Exception class names declared after the `!`.
+    throws: Vec<String>,
+}
+
+/// Read the explicit constructor of a class out of its lowered methods.
+///
+/// The constructor is picked by its **kind**, not by its name: `__ctor` is a
+/// spelling and `HirFunctionKind::Constructor` is the fact, and a lowering that
+/// renamed the one would silently stop matching the other.
+///
+/// `throws` comes from the by-name AST table rather than `f.throws`, for the
+/// reason `HirFunctionExport::throws` gives: a stdlib module is compiled alone,
+/// so a cross-module exception is `HirType::Error` here and only its name
+/// survives. The table is keyed by the same `naming::ctor_of` the lowering
+/// gives this function, so the two cannot spell the key differently.
+fn class_ctor(
     hir: &axle_hir::HirProgram,
     methods: &[axle_hir::FunctionId],
-) -> (Vec<axle_hir::stdlib_metadata::HirTypeRef>, Vec<String>) {
-    let user_params: Vec<&axle_hir::HirParameter> = methods
+    throws_by_fn: &ModuleThrows,
+) -> CtorExport {
+    let Some(ctor) = methods
         .iter()
         .filter_map(|&mid| hir.functions.get(mid.0 as usize))
-        .find(|f| f.name.ends_with(axle_hir::naming::CTOR_SUFFIX))
-        .map(|f| {
-            f.params
-                .iter()
-                .enumerate()
-                .filter(|(i, p)| *i != 0 || p.name != axle_hir::naming::SELF_PARAM_NAME)
-                .map(|(_, p)| p)
-                .collect()
-        })
-        .unwrap_or_default();
-    let types = user_params
+        .find(|f| matches!(f.kind, axle_hir::HirFunctionKind::Constructor { .. }))
+    else {
+        return CtorExport::default();
+    };
+    let user_params: Vec<&axle_hir::HirParameter> = ctor
+        .params
         .iter()
-        .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
+        .enumerate()
+        .filter(|(i, p)| *i != 0 || p.name != axle_hir::naming::SELF_PARAM_NAME)
+        .map(|(_, p)| p)
         .collect();
-    let names = user_params.iter().map(|p| p.name.clone()).collect();
-    (types, names)
+    CtorExport {
+        params: user_params
+            .iter()
+            .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
+            .collect(),
+        param_names: user_params.iter().map(|p| p.name.clone()).collect(),
+        throws: throws_by_fn.get(&ctor.name).cloned().unwrap_or_default(),
+    }
 }
 
 /// Slot→method-name table for a generic class (empty otherwise) — user-side

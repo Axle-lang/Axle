@@ -187,7 +187,7 @@ fn lower_kind<'ctx, 'hir>(
         }
         HirExprKind::StringConcat { parts } => strings::string_concat(cg, parts),
 
-        HirExprKind::Spawn(inner) => concurrency::spawn_expr(cg, inner),
+        HirExprKind::Spawn(inner) => concurrency::spawn_expr(cg, inner, expr.id),
         HirExprKind::AsyncBlock(b) => stubs::async_block(cg, b),
         HirExprKind::Await(a) => {
             concurrency::await_expr(cg, &a.future, a.runtime, &expr.ty, expr.id)

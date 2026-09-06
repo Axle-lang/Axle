@@ -107,7 +107,8 @@ mod local_reclaim;
 mod own_params;
 mod realias;
 mod release;
-mod returns_fresh;
+pub(in crate::hir_passes) mod returns_fresh;
+mod sole_use_temps;
 mod terminates;
 #[cfg(test)]
 mod test_support;
@@ -122,8 +123,8 @@ pub(crate) use walker_ops::collect_throwing_site_ids;
 use std::collections::{HashMap, HashSet};
 
 use collectors::{
-    collect_explicit_freed, collect_explicit_handle_closes, collect_locals, collect_moved_out,
-    collect_owning_enums, collect_transition_consumed, PlaceRoot, TeardownFacts,
+    collect_explicit_freed, collect_locals, collect_moved_out, collect_owning_enums,
+    collect_transition_consumed, PlaceRoot, TeardownFacts,
 };
 
 use crate::hir_analyses::alloc_routing::classify_array_buffer_init;
@@ -140,8 +141,7 @@ use axle_hir::visitor::{HirStmtRewrite, HirVisit};
 use axle_hir::NodeBuilder;
 use axle_hir::{
     FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirNodeId,
-    HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId, MethodId, NodeIdAllocator,
-    TypeId, TypeIndices,
+    HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, TypeId, TypeIndices,
 };
 
 /// The environment-teardown layout a caller's `DropClosureEnv` needs: the
@@ -361,27 +361,30 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // `DropEnumPayload` at scope exit to free the active variant's owned
     // fields. A payload-free / scalar-only enum has nothing to drop.
     let owning_enums = collect_owning_enums(program);
+    // Every `TypeId` that names a **struct**. A struct local's teardown takes
+    // the local's *address*: the value is the storage, where a class local
+    // holds a pointer to it, and a destructor's `self` always crosses as a
+    // pointer.
+    let struct_values: HashSet<TypeId> = program
+        .types
+        .iter()
+        .filter(|(_, def)| matches!(def, axle_hir::HirTypeDef::Struct { .. }))
+        .map(|(tid, _)| *tid)
+        .collect();
     // The `close` teardown FunctionId of every handle class — read here
     // (a disjoint field from the `&mut program.functions` loop below) so a
     // handle local's scope-exit `CloseStdlibHandle` carries the resolved id.
     let handle_teardowns = &program.stdlib_handle_teardowns;
-    // The `(class, method)` identity of every handle class's `close`,
-    // resolved once here from `stdlib_handle_teardowns` (a `TypeId → close
-    // FunctionId` map). A user's explicit `h.close()` is a `Method` call, not
-    // a `HirStmtKind::Free`, so `collect_explicit_freed` cannot see it; this
-    // set lets `collect_explicit_handle_closes` mark the receiver so the
-    // scope-exit auto-close is skipped and the handle is `close`d once.
-    let handle_teardown_methods = resolve_handle_teardown_methods(program);
     let tables = ProgramTables {
         destructors: &destructors,
         owning_enums: &owning_enums,
+        struct_values: &struct_values,
         facts: &facts,
         returns_owned_fresh: &returns_owned_fresh,
         native_fns: &native_fns,
         opaque_returns: &opaque_returns,
         returns_owned_closure: &returns_owned_closure,
         handle_teardowns,
-        handle_teardown_methods: &handle_teardown_methods,
     };
     // Per-call-site owned-local cleanup snapshots, collected across the
     // function loop and handed to the program once the (mutable) loop
@@ -449,6 +452,8 @@ impl axle_hir::visitor::HirVisitMut for UnwindStamper<'_> {
 struct ProgramTables<'a> {
     destructors: &'a HashSet<TypeId>,
     owning_enums: &'a HashSet<TypeId>,
+    /// Every `TypeId` that names a struct — see [`Walker::struct_values`].
+    struct_values: &'a HashSet<TypeId>,
     facts: &'a OwnershipFacts,
     returns_owned_fresh: &'a [ReturnedStorage],
     /// `returns_owned_closure[fid.0]` — see [`compute_returns_owned_closure`].
@@ -465,36 +470,6 @@ struct ProgramTables<'a> {
     /// ([`HirProgram::stdlib_handle_teardowns`]). Gates the scope-exit
     /// `CloseStdlibHandle` a handle local receives.
     handle_teardowns: &'a HashMap<TypeId, FunctionId>,
-    /// The `(class, method)` identity of every handle class's `close`
-    /// teardown, resolved from [`Self::handle_teardowns`]. Lets
-    /// `collect_explicit_handle_closes` recognise a user's `h.close()`
-    /// method call so the receiver skips its scope-exit auto-close.
-    handle_teardown_methods: &'a HashSet<(TypeId, MethodId)>,
-}
-
-/// Resolve each handle class's `close` teardown `FunctionId`
-/// ([`HirProgram::stdlib_handle_teardowns`]) to its `(class, MethodId)`
-/// identity by locating the method slot that holds that id
-/// (`MethodId.0` indexes `HirTypeDef::Class.methods` directly). A handle
-/// class carries its `close` as a method, so a user-written `h.close()`
-/// surfaces as `HirCallTarget::Method`; this set is what makes that call
-/// recognisable to `collect_explicit_handle_closes`.
-fn resolve_handle_teardown_methods(program: &HirProgram) -> HashSet<(TypeId, MethodId)> {
-    program
-        .stdlib_handle_teardowns
-        .iter()
-        .filter_map(|(&class, &close_fid)| {
-            // Indexed lookup (`MethodId.0` indexes `Class.methods`; `types`
-            // is `TypeId`-indexed) — the fallible form the panicking
-            // `type_def` would abort on for a synthetic class id.
-            let (_, def) = program.types.get(class.0 as usize)?;
-            let HirTypeDef::Class { methods, .. } = def else {
-                return None;
-            };
-            let idx = methods.iter().position(|&fid| fid == close_fid)?;
-            Some((class, MethodId::new(idx as u32)))
-        })
-        .collect()
 }
 
 /// The locals whose release this body performs somewhere other than a scope
@@ -505,18 +480,8 @@ fn resolve_handle_teardown_methods(program: &HirProgram) -> HashSet<(TypeId, Met
 /// that keeps both indexes of the fact (the storage it closes, and the name it
 /// was written against), so nothing here holds a second copy that could
 /// disagree with it.
-fn withheld_by_name(
-    f: &HirFunction,
-    moved_out: &HashSet<LocalId>,
-    handle_teardown_methods: &HashSet<(TypeId, MethodId)>,
-) -> Vec<(LocalId, Withheld)> {
-    let by_hand =
-        collect_explicit_freed(&f.body)
-            .into_iter()
-            .chain(collect_explicit_handle_closes(
-                &f.body,
-                handle_teardown_methods,
-            ));
+fn withheld_by_name(f: &HirFunction, moved_out: &HashSet<LocalId>) -> Vec<(LocalId, Withheld)> {
+    let by_hand = collect_explicit_freed(&f.body).into_iter();
     moved_out
         .iter()
         .copied()
@@ -541,8 +506,8 @@ fn withheld_by_name(
 /// * **moved out** — passed as an `own` argument, stored into an outliving
 ///   place, spawned. The new holder releases it;
 /// * **explicitly released** — `free(local)`, or a handle the author
-///   `close()`s by hand. A second `handles::release` on the same `i64`
-///   reconstructs a `Box`, so it is a double free rather than a no-op;
+///   `free(local)`. A `close()` is not one of them: it releases the
+///   resource, never the registration, which the compiler owns and stamps;
 /// * **consumed by a transition** — `Shared::wrap(x)` / `Shared::try_unwrap(s)`
 ///   reclaim the operand's storage in their own lowering;
 /// * **held by the caller** — every parameter whose convention is not `own`.
@@ -606,13 +571,33 @@ fn rewrite_function(
             rebound_locals: &rebound_locals,
         },
     );
-    let reclaim_locals = local_reclaim::eligible_reassigned_locals(f, tables.facts, &moved_out);
-    let reclaim_flow_sites = local_reclaim::flow_extra_sites(f, tables.facts, &moved_out);
+    // A struct whose type carries a teardown is reclaimable too: the local is
+    // the storage, so a re-assignment overwrites its fields and what they held
+    // loses its last name at that store.
+    let value_dtors: HashSet<TypeId> = tables
+        .struct_values
+        .intersection(tables.destructors)
+        .copied()
+        .collect();
+    let reclaim_locals = local_reclaim::eligible_reassigned_locals(
+        f,
+        tables.facts,
+        tables.returns_owned_fresh,
+        &moved_out,
+        &value_dtors,
+    );
+    let reclaim_flow_sites = local_reclaim::flow_extra_sites(
+        f,
+        tables.facts,
+        tables.returns_owned_fresh,
+        &moved_out,
+        &value_dtors,
+    );
     // Read off the source, before the entry bindings below exist — which is
     // what makes "the body hands this parameter on" a statement about what the
     // author wrote.
     let owned_params = own_params::owned_param_verdicts(f);
-    let released_by_name = withheld_by_name(f, &moved_out, tables.handle_teardown_methods);
+    let released_by_name = withheld_by_name(f, &moved_out);
     let mut walker = Walker {
         ids,
         scopes: Vec::new(),
@@ -637,6 +622,8 @@ fn rewrite_function(
         // `Return` arm of `handle_stmt`) can't collide with a binding the
         // body already uses.
         owning_enums: tables.owning_enums,
+        struct_values: tables.struct_values,
+        sole_use_temps: sole_use_temps::SoleUseTemps::of(f),
         minter: LocalMinter::for_function(f),
         releases: withheld_ledger(f, &released_by_name),
         facts: tables.facts,
@@ -748,6 +735,13 @@ pub(super) struct Walker<'a> {
     /// Enum `TypeId`s with at least one owning (`string`) payload field. A
     /// local of such an enum owes a scope-exit `DropEnumPayload`.
     pub(super) owning_enums: &'a HashSet<TypeId>,
+    /// Every `TypeId` that names a struct. A struct local *is* its storage, so
+    /// its `StackDtor` is handed the local's address; a class local already
+    /// holds a pointer and its read is the operand.
+    pub(super) struct_values: &'a HashSet<TypeId>,
+    /// The `string` temps this function parked a producer in, whose value a
+    /// struct literal may take over — see [`sole_use_temps`].
+    pub(super) sole_use_temps: sole_use_temps::SoleUseTemps,
     /// Mints hoisted return-value temps — checked, seeded past every existing
     /// local in [`rewrite_function`] — and buffers them until the walk ends,
     /// when they are appended to the function's `locals`.
@@ -984,18 +978,27 @@ mod tests {
         }
     }
 
-    /// A tail-**result** re-aliasing assign `{ let a; let b; a = b }` between
-    /// two single-owner dynamic-array locals frees the shared libc buffer
-    /// exactly ONCE. Unlike the statement path (defused explicitly by
-    /// `defuse_realiased_assigns`), the block **result** path is safe by a
-    /// different mechanism: the result reads `b` (a frame binding), so
-    /// `finalize_block_tail` always HOISTS it into a temp and
-    /// `hoist_result_past_decs` skips the escaping alias
-    /// (`collect_exit_escaping_locals`), emitting a single `FreeArray`. This
-    /// test pins that safety so a future hoist/escape refactor cannot silently
-    /// reintroduce the double-free (the 0xC0000409 family).
+    /// A tail-**result** re-aliasing assign `{ let a = A; let b = B; a = b }`
+    /// frees **each** buffer exactly once — `A` at the store that displaces
+    /// it, `B` once at scope exit through the name that ends up holding it.
+    ///
+    /// The count is per buffer and not a total, and that distinction is the
+    /// whole point of this test. A total of one reads as "the shared buffer is
+    /// not freed twice" and is equally "`A` is never freed at all": one free
+    /// is what a leak and a correct single release look like from a tally. The restriction that produced it —
+    /// `flow_extra_sites` declining every non-struct local whose stores are
+    /// not all fresh — was kept in place *by* this test, so the guard was
+    /// locking in the leak it was written to prevent. `.claude/roadmap`'s
+    /// entry called the placement unsafe on the strength of it.
+    ///
+    /// What the emitted order actually is: the reclaim lands in the statement
+    /// list, before `finalize_block_tail` hoists the result, so the free of
+    /// `A` precedes the store that overwrites it. The escaping half is
+    /// unchanged — `hoist_result_past_decs` still skips the binding the result
+    /// reads (`collect_exit_escaping_locals`), which is what keeps `B` from
+    /// being released under a caller.
     #[test]
-    fn test_free_array_reassign_as_block_result_freed_once() {
+    fn test_free_array_reassign_as_block_result_frees_each_buffer_once() {
         let (a, b) = (LocalId::new(0), LocalId::new(1));
         let assign = HirExpr::new(
             HirNodeId::new(0),
@@ -1024,12 +1027,18 @@ mod tests {
         let mut errors = Vec::new();
         run_analysed(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        let freed = freed_pointers(&prog.functions[0].body);
         assert_eq!(
-            count_free_arrays(&prog.functions[0].body),
-            1,
-            "a tail-result re-aliasing assign between two dynamic-array locals \
-             must free the shared buffer once, not once per alias (double-free)"
+            freed,
+            vec![a, a],
+            "each of the two buffers is freed once, and both releases are \
+             addressed through `a`: the first before the store that displaces \
+             `a`'s own buffer, the second at scope exit on the buffer `a` then \
+             holds. `b` is not released here — the result reads it, so \
+             `hoist_result_past_decs` skips it."
         );
+        assert_eq!(count_free_arrays(&prog.functions[0].body), 2);
+        let _ = b;
     }
 
     fn shared_ty() -> HirType {
@@ -1294,6 +1303,26 @@ mod tests {
                 HirExprKind::ArrayInit(Vec::new()),
             ),
         )
+    }
+
+    /// Which local each `FreeArray` in `block` releases, in emission order.
+    ///
+    /// The companion to `count_free_arrays`, and the one to reach for when the
+    /// question is whether a *buffer* is freed twice. A tally cannot tell two
+    /// buffers freed once each from one buffer freed twice, and reading it as
+    /// if it could is how a leak got pinned as a safety property.
+    fn freed_pointers(block: &HirBlock) -> Vec<LocalId> {
+        block
+            .stmts
+            .iter()
+            .filter_map(|s| match &s.kind {
+                HirStmtKind::FreeArray { ptr, .. } => match &ptr.kind {
+                    HirExprKind::Local(id) => Some(*id),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
     }
 
     fn count_free_arrays(block: &HirBlock) -> usize {

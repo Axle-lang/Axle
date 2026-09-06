@@ -34,8 +34,8 @@ Axle is a modern programming language compiler combining TypeScript syntax,
 Rust-like ownership, and LLVM-backed performance. This package ships:
   * the `axle` compiler driver
   * the `axle-lsp` language server
-  * the runtime static archives (libaxle_stdlib.a, libaxle_runtime.a) the
-    compiler links into every user binary it produces.
+  * the four runtime static archives (libaxle_stdlib.a, libaxle_runtime.a,
+    libaxle_tls.a, libaxle_reactor.a) the compiler passes on every link line.
 """
 section = "devel"
 priority = "optional"
@@ -56,6 +56,12 @@ assets = [
     ["../../../target/x86_64-unknown-linux-gnu/release/axle-lsp", "usr/bin/", "755"],
     ["../../../target/x86_64-unknown-linux-gnu/release/libaxle_stdlib.a", "usr/lib/axle/", "644"],
     ["../../../target/x86_64-unknown-linux-gnu/release/libaxle_runtime.a", "usr/lib/axle/", "644"],
+    # All four, and the set is not negotiable: `lib_lookup` resolves them
+    # together and refuses with `RuntimeLibNotFound` when one is absent, so a
+    # package that omits any ships a compiler whose first build fails. Held by
+    # `check_staticlib_set_is_complete.sh`.
+    ["../../../target/x86_64-unknown-linux-gnu/release/libaxle_tls.a", "usr/lib/axle/", "644"],
+    ["../../../target/x86_64-unknown-linux-gnu/release/libaxle_reactor.a", "usr/lib/axle/", "644"],
     ["../../../README.md", "usr/share/doc/axle/README.md", "644"],
     ["../../../LICENSE", "usr/share/doc/axle/LICENSE", "644"],
     ["../../../CHANGELOG.md", "usr/share/doc/axle/changelog", "644"],
@@ -75,11 +81,12 @@ axle_hir.workspace = true
 # report; the RSS probe that feeds it is the per-OS block below.
 axle_common.workspace = true
 # Pulls in the `pub const STDLIB_BITCODE` / `STDLIB_METADATA`
-# statics that axle.exe embeds via `include_bytes!`. `net` is enabled
-# here (the workspace default is off) so the `libaxle_stdlib.a` the CLI
-# links into user programs carries the HTTP client symbols — under
-# `--workspace` feature unification this is what keeps `net` compiled.
-axle_stdlib = { workspace = true, features = ["net"] }
+# statics that axle.exe embeds via `include_bytes!`.
+axle_stdlib.workspace = true
+# The startup guard's question — are those two statics still the sources on
+# disk? Its own crate because re-hashing the tree names `std::fs`, which
+# cannot live in the archive every compiled program links.
+axle_stdlib_drift.workspace = true
 # The runtime carries the `Object` / `Exception` root skeletons
 # that user sema must see alongside
 # stdlib metadata. `RUNTIME_METADATA` is empty until the runtime

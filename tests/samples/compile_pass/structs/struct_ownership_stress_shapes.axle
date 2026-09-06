@@ -1,0 +1,132 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// The awkward shapes a struct's buffer can be reached through.
+//
+// The exit code below proves the program computes; `ALLOC_BALANCED` proves it
+// releases what it allocates, which no exit code can see. Each block is a way
+// a second name comes to reach one buffer, or a way the only name disappears
+// early — the two directions a teardown gets wrong.
+//
+// exit codes:
+//   1  — a value built in a nested block lost its buffer
+//   2  — an early return did not carry the value out
+//   3  — a branch-built value read wrong
+//   4  — a loop with `break` mis-read
+//   5  — a rebound binding read wrong
+//   6  — a nested owner read wrong
+//   7  — a chain of returns lost the buffer
+//   8  — a borrowed view disturbed its owner
+//   9  — a value stored through two names read wrong
+//   10 — the defaulted and written forms disagreed
+
+struct Buf {
+    pub a : i32[];
+    pub n : i32;
+}
+
+struct Pair {
+    pub left  : Buf;
+    pub right : Buf;
+}
+
+struct Defaulted {
+    pub d : i32[] = [1, 2, 3];
+    pub n : i32   = 0;
+}
+
+/** One hop. */
+fn make(v : i32) : Buf {
+    return Buf { a: [v, v + 1], n: v };
+}
+
+/** Two hops — the verdict has to travel the call graph. */
+fn remake(v : i32) : Buf {
+    return make(v);
+}
+
+/** Builds nothing: hands back what it was given, so the caller keeps owning. */
+fn passthrough(b : Buf) : i32 {
+    return b.a[0];
+}
+
+/** A view over a buffer the caller owns — this struct owns nothing. */
+fn viewOf(src : i32[]) : Buf {
+    return Buf { a: src, n: 0 };
+}
+
+fn earlyOut(v : i32) : i32 {
+    let b : Buf = Buf { a: [v, v], n: v };
+    if (b.a[0] == v) { return b.n; }
+    return -1;
+}
+
+fn main() : i32 {
+    // A nested block: the value dies at the inner brace, not the outer.
+    let outer : i32 = 0;
+    {
+        let inner : Buf = Buf { a: [1, 2], n: 3 };
+        if (inner.a[1] != 2) { return 1; }
+        outer = inner.n;
+    }
+    if (outer != 3) { return 1; }
+
+    // An early return out of a function that built one.
+    if (earlyOut(5) != 5) { return 2; }
+
+    // Built on one branch only — the other path allocates nothing.
+    let flag : bool = true;
+    if (flag) {
+        let branch : Buf = Buf { a: [6, 7], n: 8 };
+        if (branch.a[0] != 6) { return 3; }
+    }
+
+    // A loop that leaves early: the value of the last iteration still dies.
+    let i : i32 = 0;
+    while (i < 100) {
+        let each : Buf = Buf { a: [i, i], n: i };
+        if (each.n >= 9) { break; }
+        i = i + 1;
+    }
+    if (i != 9) { return 4; }
+
+    // A binding written again. The value the store supersedes loses its last
+    // name at that store, so it is released there; the final value is
+    // released at scope exit. Two allocations, two releases, and the teardown
+    // must not run over the first — the local is the storage, so it releases
+    // whatever the fields hold at the moment it runs.
+    let rebound : Buf = Buf { a: [10, 11], n: 12 };
+    rebound = Buf { a: [13, 14], n: 15 };
+    if (rebound.a[1] != 14) { return 5; }
+
+    // A struct whose fields are themselves owning structs.
+    let pair : Pair = Pair {
+        left:  Buf { a: [16, 17], n: 18 },
+        right: Buf { a: [19, 20], n: 21 },
+    };
+    if (pair.left.a[1] != 17 || pair.right.a[0] != 19) { return 6; }
+
+    // Through two returns.
+    let chained : Buf = remake(22);
+    if (chained.a[1] != 23) { return 7; }
+    if (passthrough(chained) != 22) { return 7; }
+
+    // A view: the struct must not free what it was handed, and the owner must
+    // still read it afterwards.
+    let mine : i32[] = [24, 25, 26];
+    let view : Buf = viewOf(mine);
+    if (view.a[2] != 26) { return 8; }
+    if (mine[0] != 24) { return 8; }
+
+    // Two names, one buffer.
+    let first : Buf = Buf { a: [27, 28], n: 29 };
+    let second : Buf = first;
+    let third : Buf = second;
+    if (third.a[1] != 28) { return 9; }
+
+    // The defaulted form must reach the same place as the written one.
+    let byDefault : Defaulted = Defaulted { };
+    let written : Defaulted = Defaulted { d: [1, 2, 3], n: 0 };
+    if (byDefault.d[2] != written.d[2]) { return 10; }
+
+    return 0;
+}

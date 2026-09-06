@@ -44,6 +44,22 @@ pub struct Parser {
     /// so pathological input returns a `ParseError` instead of overflowing the
     /// OS stack (a DoS on the `axle build` / LSP public entry).
     pub(super) depth: usize,
+    /// Whether a `{` at the cursor opens a **block** rather than a struct
+    /// literal — true only in a head position, where a construct's body
+    /// follows its expression with nothing between them (`if x { }`,
+    /// `while x { }`, `match x { }`, `for a of xs { }`).
+    ///
+    /// This is the whole answer to `Name {`. The alternative is to look at
+    /// what is *inside* the braces, and every such rule has to guess: a
+    /// literal written entirely in shorthand carries no colon, an empty one
+    /// carries nothing at all, and `Opts { }` is then indistinguishable from
+    /// `if flag { }` by content alone. Position is not a guess — the parser
+    /// knows which construct it is reading.
+    ///
+    /// Cleared by [`parse_expression`](Self::parse_expression), which every
+    /// bracketed context goes through, so `if f(P { a: 1 }) { }` reads the
+    /// literal it contains while the head itself stays restricted.
+    pub(super) brace_opens_block: bool,
 }
 
 impl Parser {
@@ -55,6 +71,7 @@ impl Parser {
             next_node_id: 0,
             token_splits: vec![],
             depth: 0,
+            brace_opens_block: false,
         }
     }
 

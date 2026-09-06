@@ -564,8 +564,41 @@ fn main() : i32 {
 
 The value comes from the first source that supplies it — the literal, then
 `..base`, then the default. The base is evaluated once, however many fields
-come out of it. Class fields take no default: a class is built by its
-constructor, so assign it there.
+come out of it.
+
+A struct whose fields all carry a default is written `S { }` — the literal
+that names nothing and means all of them:
+
+```axle
+struct Opts { retries : i32 = 3; label : string = "none"; }
+
+let quiet = Opts { };                   // retries 3, label "none"
+```
+
+Those braces are a literal because of **where** they are. A `{` opens a block
+only at the head of a construct that has one — `if x { }`, `while x { }`,
+`match x { }`, `for a of xs { }` — so an identifier there stays an
+identifier. A bracket ends the ambiguity and the literal reads again:
+`if (P { a: 1 }.ok) { … }` and `if check(P { a: 1 }) { … }` are both fine.
+
+A struct's default must be a **constant**: a literal, operators over
+literals, a `::` path such as `Mode::On`, or a literal of another struct
+built from those. Anything else is **E0760**, reported at the declaration.
+The reason is where the default is lowered — at *each literal's site*, in
+that scope, because it stands in for what you would otherwise have typed
+there. A default reading a name would therefore read whatever that name
+means at the site, and one that calls would run once per construction,
+resolving the callee in the site's scope.
+
+An array literal — `[e, …]` or `T[N](v)` — is a constant by that measure and
+is accepted. It is settled by its spelling, a default is evaluated once per
+literal so two values never share one buffer, and the struct's teardown
+releases what each value holds.
+
+A **class** field may carry a default too, and it is not restricted: a class
+is built by its constructor, so its default is prepended to every constructor
+body — one place, one scope. `px : i32[] = malloc<i32>(8)` is legal on a
+class and E0760 on a struct.
 
 And the constructor must *actually* assign the fields that need it. A field
 whose type is a reference — `Shared<T>`, `Weak<T>`, an owned object, an array,

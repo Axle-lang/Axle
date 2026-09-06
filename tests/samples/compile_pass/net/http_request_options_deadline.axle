@@ -1,0 +1,108 @@
+// EXPECTED_EXIT: 0
+// The option record's two scalars, each read where it can be believed.
+//
+// `timeoutMillis` is read off the **clock**, not off the raise: a silent
+// server that eventually hangs up makes the client raise either way, so a
+// sample asserting only the raise would pass with no deadline at all. What
+// the record changes is *when* — the server holds for 1500 ms, the record
+// says 300, and the call has to come back well inside the hold.
+//
+// `contentType` is caller data and can carry a byte that would split the
+// request. On the chain, `header()` refuses it where it is set, with an
+// `IllegalArgumentException`. Through the record there is no such moment:
+// the refusal is the request's, at the point it would go out, and it is an
+// `IOException` — so the one-call form still needs the one `catch` its verb
+// already needs. This checks that the refusal happens and that its type is
+// the verb's, not a second one.
+//
+// exit codes:
+//   1 — the record's deadline did not bound the call
+//   2 — a wide deadline against a responsive server failed
+//   3 — the answered exchange returned the wrong status or body
+//   4 — a server worker failed
+//   5 — a content type carrying CRLF was not refused
+//   6 — the refusal happened before the record was even built
+
+use std::net::{HttpClient, HttpResponse, ServerSocket, Socket};
+use std::net::{SocketInputStream, SocketOutputStream};
+use std::net::httpcall::RequestOptions;
+use std::sys::{nanoTime, sleep};
+
+/** Milliseconds since `start`, read off the monotonic clock. */
+fn millisSince(start : i64) : i64 {
+    return (nanoTime() - start) / 1000000;
+}
+
+/** Accept, read the request, and answer nothing until the client is gone. */
+fn stall(srv : ServerSocket) : i32 ! IOException {
+    let peer : Socket = srv.accept();
+    let inp : SocketInputStream = peer.getInputStream();
+    inp.readString(64) catch _ { ""; };
+    sleep(1500);
+    inp.close();
+    peer.close();
+    return 1;
+}
+
+/** Accept and answer at once. */
+fn answer(srv : ServerSocket) : i32 ! IOException {
+    let peer : Socket = srv.accept();
+    let inp : SocketInputStream = peer.getInputStream();
+    let out : SocketOutputStream = peer.getOutputStream();
+    inp.readString(512) catch _ { ""; };
+    out.writeString("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+    out.flush();
+    inp.close();
+    out.close();
+    peer.close();
+    return 1;
+}
+
+fn main() : i32 ! IOException {
+    let srv : ServerSocket = new ServerSocket(0) catch _ { return 4; };
+    srv.bind() catch _ { return 4; };
+    let url : string = "http://127.0.0.1:" + srv.getLocalPort().toString() + "/x";
+    let client : HttpClient = new HttpClient();
+
+    // A 300 ms deadline carried by the record, against a server holding
+    // 1500 ms. The call must come back on its own deadline.
+    let silent : Task<i32> = spawn stall(srv);
+    let started : i64 = nanoTime();
+    let waited : i64 = 0;
+    try {
+        client.get(url, RequestOptions { timeoutMillis: 300 });
+        waited = millisSince(started);
+    } catch e : IOException {
+        waited = millisSince(started);
+    }
+    if (silent.join() != 1) { return 4; }
+    if (waited > 700) { return 1; }
+
+    // And a bound wide enough for a server that answers at once, so the
+    // first half cannot be passed by a deadline that fires regardless.
+    let responsive : Task<i32> = spawn answer(srv);
+    let res : HttpResponse = client.get(url, RequestOptions { timeoutMillis: 5000 })
+        catch _ { return 2; };
+    if (responsive.join() != 1) { return 4; }
+    if (res.status != 200) { return 3; }
+    if (!res.body().equals("ok")) { return 3; }
+
+    // A content type that would split the request. Building the record is
+    // not the moment anything is refused — it holds a string like any other
+    // — and the verb is. Nothing listens for this half, deliberately: the
+    // refusal has to come before a byte is written. Which is also why the
+    // message is read and not merely the raise — a call that reached the
+    // socket would raise too, on the connect, so a sample asking only
+    // whether *something* was thrown would pass with no check at all.
+    srv.close();
+    let splitting = RequestOptions { contentType: "text/plain\r\nX-Injected: 1" };
+    if (splitting.contentType.length < 1) { return 6; }
+    let refused : bool = false;
+    try {
+        client.post(url, "body", splitting);
+    } catch e : IOException {
+        refused = e.message.contains("split the request");
+    }
+    if (!refused) { return 5; }
+    return 0;
+}

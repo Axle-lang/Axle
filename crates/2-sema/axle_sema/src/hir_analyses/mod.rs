@@ -38,6 +38,7 @@ pub(crate) mod enumerated_calls;
 pub mod ffi_string_ownership;
 pub mod field_inline;
 pub mod field_layout;
+pub mod field_len;
 pub mod hash_key_usage;
 pub mod index_signedness;
 pub mod inline_decision;

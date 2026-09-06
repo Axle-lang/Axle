@@ -18,7 +18,10 @@ impl Parser {
         if self.match_token(&Token::TypeAlias) {
             return self.parse_match_type_expr(start);
         }
-        let value = Box::new(self.parse_expression()?);
+        // No parenthesis is consumed here: `match (x) { … }` reaches the
+        // group through the prefix parser, which clears the restriction on
+        // its way in, so the head is always the unparenthesised case.
+        let value = Box::new(self.parse_head_expression(false)?);
         self.expect(Token::LBrace)?;
         let arms = self.parse_match_arms(false)?;
         self.expect(Token::RBrace)?;

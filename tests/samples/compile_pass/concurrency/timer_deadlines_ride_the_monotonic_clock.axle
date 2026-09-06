@@ -1,0 +1,64 @@
+// EXPECTED_EXIT: 0
+// The event loop's timers are ordered, parked on, and expired against the
+// runtime's monotonic clock. This sample drives all three in one program, so
+// a clock that reads, orders or scales wrongly shows up as an exit code
+// rather than as a test that merely took longer.
+//
+// What each half catches:
+//
+//   * Two timers registered long-first and awaited long-first. The deadline
+//     index is a sorted map keyed on a clock reading, so a key type that
+//     ordered wrongly would hand the loop the *short* timer when it asked
+//     for the nearest one — and the long await would return early.
+//   * The elapsed span across the long await. A clock scaled by a factor of
+//     a thousand in either direction reads here: too small a span means the
+//     loop returned without parking, too large means it parked on a deadline
+//     it could not reach.
+//   * The second await, on a timer that has already expired. It must cost
+//     nothing: an expired deadline compared as "still ahead" re-parks, and
+//     the program pays the wait twice.
+//   * A delay past the representable end of the clock. It must clamp into
+//     the future, not wrap into the past — a wrapped deadline is already
+//     behind, so the timer the program asked to be effectively never would
+//     resolve at once and `timeout` would return a value instead of
+//     throwing.
+//
+// exit codes:
+//  1 — the long await returned before its deadline
+//  2 — the long await never parked on a reachable deadline
+//  3 — awaiting an already-expired timer parked again
+//  4 — an unreachable delay resolved, i.e. the deadline wrapped into the past
+//  5 — the whole program took pathologically long
+
+async fn afterUnreachableDelay() : i32 {
+    // Milliseconds far past what the clock can represent once scaled to its
+    // own unit — the value a `Timer.after(hugeValue)` reaches the runtime as.
+    await Async::sleep(9_000_000_000_000_000);
+    return 1;
+}
+
+fn main() : i32 {
+    let started : i64 = now();
+
+    let slow : Future<void> = Async::sleep(120);
+    let quick : Future<void> = Async::sleep(20);
+
+    await slow;
+    let afterSlow : i64 = now() - started;
+
+    await quick;
+    let afterQuick : i64 = now() - started;
+
+    if (afterSlow < 100) { return 1; }
+    if (afterSlow > 10_000) { return 2; }
+    if (afterQuick - afterSlow > 60) { return 3; }
+
+    if (now() - started > 20_000) { return 5; }
+
+    try {
+        let unreachable : i32 = afterUnreachableDelay().timeout(60);
+        return 4;
+    } catch e : TimeoutException {
+        return 0;
+    }
+}

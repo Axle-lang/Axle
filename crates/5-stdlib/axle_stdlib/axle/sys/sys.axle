@@ -13,6 +13,8 @@
  * via `use std::sys::osName;` and friends.
  */
 
+use std::sys::target::{TargetOs, TargetArch};
+
 // ─── Clocks ─────────────────────────────────────────────────
 
 /**
@@ -29,27 +31,101 @@ extern "C" fn nanoTime() : i64;
 
 // ─── OS / runtime introspection ─────────────────────────────
 
+/*
+ * The five constants below are the build's own target, read as a value.
+ * `target::os` and `target::arch` are substituted while the program is
+ * lowered, so each `match` has a known scrutinee and the backend keeps
+ * one arm — no call at runtime, and no second answer to "which OS"
+ * living in a native shim beside this one.
+ *
+ * A `match` and not `@target(…)`: every arm here typechecks on every
+ * target, which is the line between the two tools. `@target` is for a
+ * declaration that could not typecheck elsewhere.
+ */
+
 /** Host OS family — `"Windows"`, `"Linux"`, or `"macOS"`. */
-extern "C" fn osName() : string; // "Windows" / "Linux" / "macOS"
+fn osName() : string {
+    match target::os {
+        TargetOs::WINDOWS => {
+            return "Windows";
+        },
+        TargetOs::MACOS => {
+            return "macOS";
+        },
+        TargetOs::LINUX => {
+            return "Linux";
+        },
+    }
+}
 
 /** CPU architecture — `"x86_64"`, `"aarch64"`, etc. */
-extern "C" fn osArch() : string; // "x86_64" / "aarch64"
+fn osArch() : string {
+    match target::arch {
+        TargetArch::X86_64 => {
+            return "x86_64";
+        },
+        TargetArch::AARCH64 => {
+            return "aarch64";
+        },
+    }
+}
 
 /** Platform line ending — `"\n"` on Unix, `"\r\n"` on Windows. */
-extern "C" fn lineSeparator() : string; // "\n" or "\r\n"
+fn lineSeparator() : string {
+    match target::os {
+        TargetOs::WINDOWS => {
+            return "\r\n";
+        },
+        TargetOs::MACOS => {
+            return "\n";
+        },
+        TargetOs::LINUX => {
+            return "\n";
+        },
+    }
+}
 
 /** Platform path component separator — `"/"` on Unix, `"\\"` on Windows. */
-extern "C" fn fileSeparator() : string; // "/" or "\\"
+fn fileSeparator() : string {
+    match target::os {
+        TargetOs::WINDOWS => {
+            return "\\";
+        },
+        TargetOs::MACOS => {
+            return "/";
+        },
+        TargetOs::LINUX => {
+            return "/";
+        },
+    }
+}
 
 /** Platform `$PATH` list separator — `":"` on Unix, `";"` on Windows. */
-extern "C" fn pathSeparator() : string; // ":" or ";"
+fn pathSeparator() : string {
+    match target::os {
+        TargetOs::WINDOWS => {
+            return ";";
+        },
+        TargetOs::MACOS => {
+            return ":";
+        },
+        TargetOs::LINUX => {
+            return ":";
+        },
+    }
+}
 
 // ─── Process lifecycle ──────────────────────────────────────
 
 /**
  * Terminate the process immediately with status `code`.
+ *
+ * The runtime's own departure, bound straight to it: a compiled program
+ * already leaves through this symbol, and a second spelling of the same
+ * stop would be a second answer to what flushes and in what order.
  * @param code  exit status reported to the parent (`0` = success).
  */
+@link_name("__axle_exit")
 extern "C" fn exit(code : i32) : void;
 
 /**
@@ -68,11 +144,33 @@ extern "C" fn sleep(ms : i64) : void;
  * compatibility with callers porting code over.
  */
 
-/** Best-effort host OS version string; format is host-dependent. */
-extern "C" fn osVersion() : string;
+/**
+ * The OS's own version string, or `""` when it will not answer. The
+ * seam, not the surface — `osVersion` is what source calls.
+ */
+extern "C" fn osVersionRaw() : string;
 
-/** No-op (Axle has no GC); accepted for source compatibility. */
-extern "C" fn gc() : void;
+/**
+ * Best-effort host OS version string; format is host-dependent.
+ * Falls back to `osName()` when the platform declines to answer, so a
+ * caller always has something printable.
+ */
+fn osVersion() : string {
+    let version : string = osVersionRaw();
+    if (version.length > 0) { return version; }
+    return osName();
+}
+
+/**
+ * No-op: Axle has no garbage collector. Heap-shared objects are
+ * refcounted and arena objects are freed when their scope ends, so
+ * there is no collection to ask for and nothing this could start.
+ *
+ * Kept so source ported from a collected language compiles rather than
+ * failing on an unknown identifier; it will gain meaning only if a
+ * generational collector ever lands.
+ */
+fn gc() : void {}
 
 // ─── In-process properties (key/value, distinct from env) ──
 

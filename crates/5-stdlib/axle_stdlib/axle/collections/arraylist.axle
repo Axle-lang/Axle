@@ -306,8 +306,12 @@ class ArrayList<T> {
      */
     pub fn sort(mut self, dir : Sort) : void {
         match dir {
-            Sort::Up => { self.sort(); },
-            Sort::Down => { self.sortDescending(); },
+            Sort::Up => {
+                self.sort();
+            },
+            Sort::Down => {
+                self.sortDescending();
+            },
         }
     }
 
@@ -374,17 +378,27 @@ class ArrayList<T> {
      *  `[j+1, hi]`. */
     fn __partition(mut self, lo : i64, hi : i64) : i64 {
         let mid : i64 = lo + (hi - lo) / 2;
-        if (compare(self.data[mid], self.data[lo]) < 0) { self.__swap(mid, lo); }
-        if (compare(self.data[hi], self.data[lo]) < 0)  { self.__swap(hi, lo); }
-        if (compare(self.data[hi], self.data[mid]) < 0) { self.__swap(hi, mid); }
+        if (compare(self.data[mid], self.data[lo]) < 0) {
+            self.__swap(mid, lo);
+        }
+        if (compare(self.data[hi], self.data[lo]) < 0) {
+            self.__swap(hi, lo);
+        }
+        if (compare(self.data[hi], self.data[mid]) < 0) {
+            self.__swap(hi, mid);
+        }
         let pivot : T = self.data[mid];
         let i : i64 = lo - 1;
         let j : i64 = hi + 1;
         while (true) {
             i = i + 1;
-            while (compare(self.data[i], pivot) < 0) { i = i + 1; }
+            while (compare(self.data[i], pivot) < 0) {
+                i = i + 1;
+            }
             j = j - 1;
-            while (compare(self.data[j], pivot) > 0) { j = j - 1; }
+            while (compare(self.data[j], pivot) > 0) {
+                j = j - 1;
+            }
             if (i >= j) { return j; }
             self.__swap(i, j);
         }
@@ -431,11 +445,15 @@ class ArrayList<T> {
         while (true) {
             let child : i64 = 2 * r + 1;
             if (child >= count) { return; }
-            if (child + 1 < count
-                && compare(self.data[lo + child], self.data[lo + child + 1]) < 0) {
+            if (child + 1 < count && compare(
+                self.data[lo + child],
+                self.data[lo + child + 1]
+            ) < 0) {
                 child = child + 1;
             }
-            if (compare(self.data[lo + r], self.data[lo + child]) >= 0) { return; }
+            if (compare(self.data[lo + r], self.data[lo + child]) >= 0) {
+                return;
+            }
             self.__swap(lo + r, lo + child);
             r = child;
         }
@@ -507,13 +525,17 @@ class ArrayList<T> {
                 unsafe {
                     if (fromData) {
                         while (i < n) {
-                            let b : i64 = ((sortKey(getUnchecked(self.data, i)) ^ keyMask) >> shift) & 255;
+                            let b : i64 = ((sortKey(
+                                getUnchecked(self.data, i)
+                            ) ^ keyMask) >> shift) & 255;
                             count[b] = count[b] + 1;
                             i = i + 1;
                         }
                     } else {
                         while (i < n) {
-                            let b : i64 = ((sortKey(getUnchecked(scratch, i)) ^ keyMask) >> shift) & 255;
+                            let b : i64 = ((sortKey(
+                                getUnchecked(scratch, i)
+                            ) ^ keyMask) >> shift) & 255;
                             count[b] = count[b] + 1;
                             i = i + 1;
                         }

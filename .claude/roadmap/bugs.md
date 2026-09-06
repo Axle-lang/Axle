@@ -669,3 +669,55 @@ seconde est la petite, et elle est celle qui ne ment pas.
 **Le garde qui manquera** : aucun échantillon n'exerce aujourd'hui un
 `HeapOwned<T>` scalaire indexé hors bornes ; la preuve que le repliement mord
 demande un test-IR à `-O2`, pas un code de sortie.
+
+---
+
+## §57 — Sur un unix sans `futex`, l'attente des primitives de synchronisation est une sieste 🟡
+
+`concurrency/sync/sys_unix.rs` ne parque un thread que sous Linux
+(`SYS_futex`). Le repli des autres unix — macOS d'abord — est une sieste de
+`FALLBACK_NAP` (200 µs) et un `wake` vide. `Condvar::wait` sans borne revient
+donc toutes les 200 µs : les quatre workers du pool d'offload, une fois parqués,
+reprennent le mutex de la file, revérifient, et se rendorment, à raison de
+plusieurs milliers de réveils par seconde et par worker pour toute la vie d'un
+programme qui a déchargé une opération une fois. `Pool::wait_for_completion` et
+`RawMutex::lock_contended` se dégradent de la même façon.
+
+L'en-tête du module annonce le compromis mais en sous-estime le coût : les
+primitives `std` / `parking_lot` qu'il remplace parquaient correctement sur
+macOS. Le repli juste est `pthread_mutex_t` + `pthread_cond_t` (dans `libc`,
+sans `std`), ou `__ulock_wait` / `__ulock_wake` sur Darwin.
+
+**Le garde qui manquera** : rien ne mesure les réveils d'un pool inactif. Un
+test du runtime qui compte les tours de `worker_loop` sur un pool sans travail
+pendant une durée fixe, exécuté sur la matrice macOS, est ce qui empêchera un
+retour à la sieste.
+
+---
+
+## §58 — Sous Windows, `axle profile` n'a que le chemin échantillonné, qui exige l'élévation 🟡
+
+`profile/windows.rs` ne lit ni `spec.instrument` ni `spec.dump_path` : il pose
+`dump_path: None` sur ses deux sorties (lignes 96 et 139) et n'exporte jamais
+`ENV_PROFILE_OUT` au processus fils, là où `profile/linux.rs:68` le fait. Le
+chemin instrumenté — les deux hooks émis par le compilateur, l'arbre d'appels,
+le flamegraph mémoire — n'existe donc pas sur cette plateforme.
+
+Ce qui reste est `blondie`, et une session ETW noyau demande
+`SeSystemProfilePrivilege`. Depuis un shell ordinaire — le cas courant — la
+commande répond `no samples: blondie ETW session failed (NotAnAdmin)` et rend
+la montre du superviseur, pas un profil. Le CHANGELOG annonce l'inverse (« rien
+n'est demandé au noyau : pas de session ETW élevée »), ce qui est vrai du
+mécanisme et faux de cette plateforme.
+
+**Ce que ça demande** : refléter dans `windows.rs` la branche instrumentée de
+`linux.rs` — compiler avec les hooks, poser `ENV_PROFILE_OUT` sur l'enfant,
+relire le dump, rendre `dump_path: Some(..)`. Le côté runtime est déjà
+multiplateforme : `profile/dump.rs` lit sa destination par `os_env` et écrit
+par un hook `libc::atexit`, tous deux disponibles sous Windows.
+
+**Le garde qui manquera** : `test_profile_names_the_functions_in_its_call_tree`
+est aujourd'hui le seul témoin, et il échoue sous Windows pour cause de
+privilège — donc il ne distingue pas « ETW refusé » de « chemin instrumenté
+absent ». Un test du chemin instrumenté, qui ne demande aucune élévation, est
+ce qui fermerait les deux questions à la fois.

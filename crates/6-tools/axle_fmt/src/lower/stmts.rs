@@ -11,6 +11,7 @@ use crate::lower::decls::{destructure_doc, lower_decl, var_decl_doc};
 use crate::lower::exprs::lower_expr;
 use crate::lower::types::type_str;
 use crate::lower::{lower_block, punctuated, LowerCtx};
+use axle_ast::VectorizeHint;
 use axle_ast::{
     Block, CatchClause, ExpressionKind, ForPattern, ResourceDecl, Statement, StatementKind,
 };
@@ -21,11 +22,19 @@ pub fn lower_stmt(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
         StatementKind::VariableDecl(v) => var_decl_doc(cx, v, true),
         StatementKind::Destructure(d) => destructure_doc(cx, d),
         StatementKind::Expression(e) => {
-            // A `match` in statement position ends with its own `}` — the
-            // parser refuses a `;` after it, so appending one hands back
-            // a source that does not parse. Every other expression
-            // statement takes the terminator.
-            if matches!(e.kind, ExpressionKind::Match { .. }) {
+            // An expression that ends with its own `}` takes no terminator in
+            // statement position — the parser refuses a `;` after it, so
+            // appending one hands back a source that does not parse. Every
+            // other expression statement takes it.
+            //
+            // Both match forms, because the property is the trailing brace and
+            // not the keyword: `match type T { … }` is its own variant, and a
+            // guard naming only `Match` let it through to the `else` and wrote
+            // `};` into the stdlib's own containers.
+            if matches!(
+                e.kind,
+                ExpressionKind::Match { .. } | ExpressionKind::MatchType { .. }
+            ) {
                 lower_expr(cx, e)
             } else {
                 concat(vec![lower_expr(cx, e), text(";")])
@@ -46,13 +55,13 @@ pub fn lower_stmt(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
             condition,
             update,
             body,
-            ..
-        } => for_loop(cx, init, condition, update, body),
+            vectorize_hint,
+        } => hinted(*vectorize_hint, for_loop(cx, init, condition, update, body)),
         StatementKind::ForOf {
             pattern,
             iterable,
             body,
-            ..
+            vectorize_hint,
         } => {
             // Parenthesise the header: a bare `for x of expr {` lets the
             // iterable swallow the body brace as a struct literal
@@ -64,17 +73,21 @@ pub fn lower_stmt(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
                 lower_expr(cx, iterable),
                 text(")"),
             ]);
-            with_block(cx, head, body)
+            hinted(*vectorize_hint, with_block(cx, head, body))
         }
         StatementKind::While {
-            condition, body, ..
+            condition,
+            body,
+            vectorize_hint,
         } => {
             let head = concat(vec![text("while ("), lower_expr(cx, condition), text(")")]);
-            with_block(cx, head, body)
+            hinted(*vectorize_hint, with_block(cx, head, body))
         }
         StatementKind::DoWhile {
-            body, condition, ..
-        } => do_while(cx, body, condition),
+            body,
+            condition,
+            vectorize_hint,
+        } => hinted(*vectorize_hint, do_while(cx, body, condition)),
         StatementKind::Break => text("break;"),
         StatementKind::Continue => text("continue;"),
         StatementKind::Defer(inner) => concat(vec![text("defer "), lower_stmt(cx, inner)]),
@@ -108,6 +121,28 @@ pub fn lower_stmt(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
         }
         StatementKind::Declaration(d) => lower_decl(cx, d),
     }
+}
+
+/// Put a loop's `@vectorize` / `@unroll` decorator back above it.
+///
+/// The hint is not a general annotation: the parser folds it into a field on
+/// the loop statement, so nothing in the annotation path re-emits it, and a
+/// renderer that ignores the field drops the decorator. What is lost is a
+/// directive the back-end acts on — the loop keeps compiling, and quietly
+/// vectorises or unrolls against the author's instruction.
+///
+/// `UnrollDisable` is deliberately not printed: codegen attaches it to loops it
+/// chose itself, it has no source spelling, and inventing one would write a
+/// decorator the parser cannot read back.
+fn hinted(hint: Option<VectorizeHint>, loop_doc: Doc) -> Doc {
+    let spelling = match hint {
+        Some(VectorizeHint::Enable) => "@vectorize".to_string(),
+        Some(VectorizeHint::Disable) => "@vectorize(disable)".to_string(),
+        Some(VectorizeHint::Width(n)) => format!("@vectorize(width: {n})"),
+        Some(VectorizeHint::Unroll(n)) => format!("@unroll({n})"),
+        Some(VectorizeHint::UnrollDisable) | None => return loop_doc,
+    };
+    concat(vec![text(spelling), Doc::HardLine, loop_doc])
 }
 
 /// An `if (cond) { … }` chain with its `else if` / `else` tails.

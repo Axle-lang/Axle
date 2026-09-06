@@ -1,0 +1,305 @@
+/**
+ * std/net/http — an HTTP/1.1 client, in Axle.
+ *
+ * Entry: an [`HttpClient`], a URL, and the verb as the method you call.
+ * Exit: an [`HttpResponse`], or an `IOException` that says what went wrong.
+ *
+ * No Rust HTTP library underneath: what goes on the wire is what these
+ * modules wrote. The work is split across seven of them, and this one is
+ * the surface:
+ *
+ * * [`std::net::httpcall`]  — one request, built and sent, and the redirect policy
+ * * [`std::net::httpreq`]   — the head rendered, the response handed back
+ * * [`std::net::httpxchg`]  — one exchange over one connection
+ * * [`std::net::httphead`]  — reading and looking up a head
+ * * [`std::net::httpbody`]  — the three body framings
+ * * [`std::net::httpline`]  — one CRLF-terminated line, and where it left the stream
+ * * [`std::net::httpbytes`] — the byte primitives and every named bound
+ *
+ * Two ways in, and the short one is for a request that configures nothing:
+ *
+ * ```
+ * HttpClient::get(url).body()
+ *
+ * HttpClient::request(url)
+ *     .header("Accept", "application/json")
+ *     .query("page", "2")
+ *     .postJson(body)
+ * ```
+ *
+ * What it does: `GET` / `POST` / `PUT` / `DELETE` / `PATCH` / `HEAD` /
+ * `OPTIONS`, request and response headers, bodies framed by
+ * `Content-Length`, by `Transfer-Encoding: chunked`, or by end of
+ * stream, and bounded redirects.
+ *
+ * `https://` goes over `std::net::tls`, which owns its own connection —
+ * the switch lives in the `Wire` the parser reads through, so the framing
+ * code above is the same on both transports.
+ *
+ * What it does not: HTTP/2, and connection reuse. A request opens a
+ * connection and closes it, which is why every request carries
+ * `Connection: close`.
+ */
+
+use std::net::httpcall::{HttpRequest, RequestOptions, runExchange};
+use std::net::httphead::headerBlockWithout;
+use std::net::httpreq::{HttpResponse, renderHeaderLine};
+use std::lang::{IllegalArgumentException, IOException};
+
+// ─── HttpClient ─────────────────────────────────────────────────────
+
+/**
+ * A blocking HTTP/1.1 client. Stateless: it holds no connection pool,
+ * so an instance is free to create and safe to share.
+ */
+class HttpClient {
+    /**
+     * What the caller sets once and every request from this client
+     * inherits — the base a request starts from, before whatever it
+     * spells for itself.
+     */
+    defaultHeaders : string;
+    timeout        : i32;
+
+    constructor() {
+        self.defaultHeaders = "";
+        self.timeout = 0;
+    }
+
+    /**
+     * Bound every request from this client. `0` means the OS default.
+     *
+     * Answers the client, so configuration chains and a caller writes one
+     * expression rather than three statements over a binding that exists
+     * only to be configured. The receiver is a reference, so what comes
+     * back *is* this client and not a copy of it — the shape
+     * `StringBuilder::append` already uses.
+     */
+    pub fn timeoutMillis(mut self, millis : i32) : HttpClient {
+        self.timeout = millis;
+        return self;
+    }
+
+    /**
+     * Set a header every request from this client carries, replacing any
+     * it already set under that name.
+     *
+     * Replacing rather than appending: a block is lines, so a second
+     * `Accept` is a second line, and a server reading the first sees a
+     * value the caller thought they had overwritten.
+     *
+     * A `\r`, `\n` or NUL in either half is refused **here**, at the point
+     * the caller supplies it, and not later while the head is rendered. An
+     * appended value carrying `\r\n` is indistinguishable from a field the
+     * caller meant to add: the block is lines, and the injected bytes are
+     * lines. This is the last moment the difference still exists, and what
+     * it prevents is a caller's data becoming the request's *framing*,
+     * spelling whatever further fields, and whatever second request, the
+     * bytes happen to spell.
+     *
+     * Answers the client, so configuration chains — see `timeoutMillis`.
+     *
+     * @param name   field name
+     * @param value  field value
+     * @throws IllegalArgumentException if either half carries CR, LF or NUL.
+     */
+    pub fn header(mut self, name : string, value : string) : HttpClient ! IllegalArgumentException {
+        self.defaultHeaders = headerBlockWithout(
+            self.defaultHeaders,
+            name
+        ) + renderHeaderLine(name, value);
+        return self;
+    }
+
+    /**
+     * A request to `url`, carrying what this client configures.
+     *
+     * The entry point of the chain: a request is named before it is
+     * configured, and the verb closes it.
+     *
+     * ```
+     * HttpClient::request(url)
+     *     .header("Accept", "application/json")
+     *     .query("page", "2")
+     *     .timeoutMillis(5000)
+     *     .postJson(body)
+     * ```
+     *
+     * What is set on the request belongs to that request; what is set on
+     * the client is what several requests share. The one-call verbs below
+     * are the short form for a request that configures nothing.
+     */
+    pub fn request(mut self, url : string) : HttpRequest {
+        return new HttpRequest(url, self.defaultHeaders, self.timeout);
+    }
+
+    /** `GET url`. */
+    pub fn get(mut self, url : string) : HttpResponse ! IOException {
+        return runExchange("GET", url, "", self.defaultHeaders, self.timeout);
+    }
+
+    /**
+     * `GET url`, with what `opts` sets for this call alone — the one-call
+     * form of the chain, for a request whose options are scalars.
+     */
+    pub fn get(mut self, url : string, opts : RequestOptions) : HttpResponse ! IOException {
+        return self.request(url).applying(opts).get();
+    }
+
+    /** `HEAD url` — the head a `GET` would answer, with no body. */
+    pub fn head(mut self, url : string) : HttpResponse ! IOException {
+        return runExchange("HEAD", url, "", self.defaultHeaders, self.timeout);
+    }
+
+    /**
+     * `HEAD url`, with what `opts` sets for this call alone — the one-call
+     * form of the chain, for a request whose options are scalars.
+     */
+    pub fn head(mut self, url : string, opts : RequestOptions) : HttpResponse ! IOException {
+        return self.request(url).applying(opts).head();
+    }
+
+    /** `POST url` with `body`. */
+    pub fn post(mut self, url : string, body : string) : HttpResponse ! IOException {
+        return runExchange("POST", url, body, self.defaultHeaders, self.timeout);
+    }
+
+    /** `POST url` with `body`, under `opts` — see [`get`]. */
+    pub fn post(
+        mut self,
+        url : string,
+        body : string,
+        opts : RequestOptions
+    ) : HttpResponse ! IOException {
+        return self.request(url).applying(opts).post(body);
+    }
+
+    /** `PUT url` with `body`. */
+    pub fn put(mut self, url : string, body : string) : HttpResponse ! IOException {
+        return runExchange("PUT", url, body, self.defaultHeaders, self.timeout);
+    }
+
+    /** `PUT url` with `body`, under `opts` — see [`get`]. */
+    pub fn put(
+        mut self,
+        url : string,
+        body : string,
+        opts : RequestOptions
+    ) : HttpResponse ! IOException {
+        return self.request(url).applying(opts).put(body);
+    }
+
+    /** `PATCH url` with `body`. */
+    pub fn patch(mut self, url : string, body : string) : HttpResponse ! IOException {
+        return runExchange("PATCH", url, body, self.defaultHeaders, self.timeout);
+    }
+
+    /** `PATCH url` with `body`, under `opts` — see [`get`]. */
+    pub fn patch(
+        mut self,
+        url : string,
+        body : string,
+        opts : RequestOptions
+    ) : HttpResponse ! IOException {
+        return self.request(url).applying(opts).patch(body);
+    }
+
+    /** `DELETE url`. */
+    pub fn delete(mut self, url : string) : HttpResponse ! IOException {
+        return runExchange("DELETE", url, "", self.defaultHeaders, self.timeout);
+    }
+
+    /**
+     * `DELETE url`, with what `opts` sets for this call alone — the one-call
+     * form of the chain, for a request whose options are scalars.
+     */
+    pub fn delete(mut self, url : string, opts : RequestOptions) : HttpResponse ! IOException {
+        return self.request(url).applying(opts).delete();
+    }
+
+    /** `OPTIONS url` — what the origin says it accepts. */
+    pub fn options(mut self, url : string) : HttpResponse ! IOException {
+        return runExchange("OPTIONS", url, "", self.defaultHeaders, self.timeout);
+    }
+
+    /**
+     * `OPTIONS url`, with what `opts` sets for this call alone — the one-call
+     * form of the chain, for a request whose options are scalars.
+     */
+    pub fn options(mut self, url : string, opts : RequestOptions) : HttpResponse ! IOException {
+        return self.request(url).applying(opts).options();
+    }
+
+    /**
+     * `GET url` on a worker thread, answering a joinable task.
+     *
+     * Static, and that is load-bearing: an instance form would make the
+     * call site synthesise a receiver the shim has no slot for.
+     * `async_http_static_dispatch.axle` locks the dispatch. The task
+     * carries the body as text rather than the response, because the
+     * response owns a buffer and crossing a thread with it needs an
+     * ownership answer this shortcut does not have.
+     */
+    pub static fn getAsync(url : string) : Task<string> ! IOException {
+        return spawn blockingGet(url);
+    }
+
+    /**
+     * `GET url` on a worker thread, under what `opts` sets for this call.
+     *
+     * The record reaches the async path too, so a caller does not lose the
+     * ability to bound a request by choosing to run it off-thread — which is
+     * the request most worth bounding.
+     */
+    pub static fn getAsync(url : string, opts : RequestOptions) : Task<string> ! IOException {
+        return spawn blockingGetWith(url, opts);
+    }
+
+    /** `POST url` with `body`, on a worker thread. */
+    pub static fn postAsync(url : string, body : string) : Task<string> ! IOException {
+        return spawn blockingPost(url, body);
+    }
+
+    /** `POST url` with `body`, on a worker thread, under `opts` — see
+     *  [`getAsync`]. */
+    pub static fn postAsync(
+        url : string,
+        body : string,
+        opts : RequestOptions
+    ) : Task<string> ! IOException {
+        return spawn blockingPostWith(url, body, opts);
+    }
+}
+
+/**
+ * The blocking half the two `…Async` statics hand to a worker.
+ *
+ * A free function and not a closure: `spawn` takes a call, and the work has
+ * to be nameable for the task to carry it. The exchange itself is the same
+ * one the synchronous path runs — one connection, opened and closed here.
+ */
+fn blockingGet(url : string) : string ! IOException {
+    return runExchange("GET", url, "", "", 0).body();
+}
+
+/** The blocking half of [`HttpClient::postAsync`]. */
+fn blockingPost(url : string, body : string) : string ! IOException {
+    return runExchange("POST", url, body, "", 0).body();
+}
+
+/**
+ * The blocking half of the record-taking `getAsync`.
+ *
+ * Goes through the request rather than straight to `runExchange`, because
+ * that is where `applying` lives — one place decides what a record does, and
+ * the async path gets the same answer as the synchronous one instead of a
+ * second reading of the same two fields.
+ */
+fn blockingGetWith(url : string, opts : RequestOptions) : string ! IOException {
+    return new HttpRequest(url, "", 0).applying(opts).get().body();
+}
+
+/** The blocking half of the record-taking `postAsync`. */
+fn blockingPostWith(url : string, body : string, opts : RequestOptions) : string ! IOException {
+    return new HttpRequest(url, "", 0).applying(opts).post(body).body();
+}

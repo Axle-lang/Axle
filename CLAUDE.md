@@ -8,7 +8,7 @@ canonical files; this file points to them rather than restating them:
 
 | Question | Canonical source |
 |---|---|
-| *How is the compiler structured?* (pipeline, 21 crates, L0–L4 layering, R-01…R-09) | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| *How is the compiler structured?* (pipeline, 25 crates, L0–L4 layering, R-01…R-09) | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | *How do I write the code?* (CONV-001…036 + generic Rust hygiene, SSOT, error handling) | [.claude/rules/CONVENTIONS.md](.claude/rules/CONVENTIONS.md) |
 | *How do I get to a green PR?* (prerequisites, definition of done, workflow) | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
@@ -40,8 +40,14 @@ documented once in **[ARCHITECTURE.md](ARCHITECTURE.md)** — read it first. The
 repository around it:
 
 ```
-crates/            The 21 workspace crates (+ axle_fuzz, outside the workspace).
+crates/            The 26 workspace crates (+ axle_fuzz, outside the workspace).
                    Each has its own README. Layer + role: ARCHITECTURE.md.
+                   `6-tools/` is what the release ships or what a shipped
+                   binary links; `7-dev/` is what only a contributor runs —
+                   the doc watchdog, the conventions lint, the reference
+                   generator, the MCP server. Nothing in `7-dev/` is a
+                   dependency of anything in `6-tools/`, which is the line
+                   that keeps it a category rather than a preference.
 tools/watchdogs/   The CI watchdog suite: one check_*.sh per invariant, their
                    fixtures/, lib/, and test_watchdogs.sh. Authoritative list:
                    CONVENTIONS.md §11.
@@ -103,7 +109,9 @@ The asymmetry is the whole argument: a page costs one paragraph to fix in the
 commit that invalidated it, and costs every later reader a wrong conclusion held
 with confidence. An absent page at least sends them to the source.
 
-`cargo run -p axle_doccheck` is the mechanical half of that duty: every link,
+`cargo run -p axle_doccheck` is the mechanical half of that duty, and it reads
+the Rust comments as well as the two markdown trees — a `//!` citing a path, a
+line, an `E0xxx` or a `check_*.sh` is the same claim a page makes. Every link,
 `#anchor`, backticked repository path, `file.rs:120` citation and
 closed-namespace name in both trees must resolve, and `--full` adds the mesh
 and coverage readings. It runs with the workspace tests and in CI; the design
@@ -127,8 +135,8 @@ export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)  # macOS
 
 # The compile-AND-RUN corpus — the anti-double-free tripwire
 # (a double-free shows up as a wrong exit code / SIGSEGV).
-# The two staticlibs are separate targets: nothing builds them for you.
-cargo build -p axle_stdlib -p axle_runtime
+# The four staticlibs are separate targets: nothing builds them for you.
+cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
 cargo test -p axle_cli --test integration
 
 # Inspect any intermediate pipeline stage
@@ -136,6 +144,15 @@ cargo run -p axle_cli -- build file.axle --emit={ast,hir,llvm,bitcode,asm,object
 
 # Benchmarks (crates/6-tools/axle_bench/README.md)
 cargo run --release -p axle_bench -- bench tests/debug/intensive.axle
+
+# The SHIPPED staticlibs — a different build from the one above, and a
+# different toolchain. `tools/build-libs.sh` carries the dated nightly and the
+# `-Zbuild-std` recipe that recompiles `std` without its panic reporter; the
+# `cargo build` above produces dev archives, which keep their panic messages.
+# A locally built compiler therefore links binaries an order of magnitude
+# larger than what ships — the same bounded discrepancy `[profile.release-libs]`
+# already documents for LTO. Build with this before quoting a binary size.
+tools/build-libs.sh
 ```
 
 The full **definition of done** (fmt + clippy + test + every watchdog +
@@ -144,10 +161,20 @@ The full **definition of done** (fmt + clippy + test + every watchdog +
 suite on every push/PR.
 
 **Gotchas** — stale or missing staticlibs are the usual clean-tree failure:
-- `RuntimeLibNotFound` → the compiler passes **two** archives on every
-  link line (`axle_stdlib`, `axle_runtime`) and refuses to run without
-  either. `cargo test -p axle_cli` does not build a staticlib:
-  `cargo build -p axle_stdlib -p axle_runtime` first.
+- `RuntimeLibNotFound` → the compiler passes **four** archives on every
+  link line (`axle_stdlib`, `axle_runtime`, `axle_tls`, `axle_reactor`) and
+  refuses to run without any of them. `cargo test -p axle_cli` does not build a staticlib:
+  `cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor` first.
+  `check_staticlib_set_is_complete.sh` holds every line that builds **or
+  ships** the set to the whole set — a release that copies a subset compiles
+  nothing, which is how the fourth archive first went missing.
+- Tests green against behaviour you removed → an archive from before a
+  toolchain bump. The four are separate targets and cargo calls each fresh for
+  the toolchain that built it, so a partial rebuild leaves the others in place
+  and a mixed set still links — nothing goes red.
+  `check_staticlib_toolchain_is_pinned.sh` reads the version out of the
+  archives; the ordinary profiles must carry `rust-toolchain.toml`'s pin, and
+  `target/release-libs/` the nightly `tools/build-libs.sh` names.
 - `axle_rt_*` link failures → stale runtime staticlib: `cargo build -p axle_runtime` first.
 - Phantom "undefined symbol" / "declare-only" after a stdlib edit → the CLI
   embeds the stdlib bitcode at build time: rebuild `-p axle_cli`, not just

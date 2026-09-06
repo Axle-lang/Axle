@@ -23,7 +23,9 @@ class Pipe : Closeable {
 A local of such a type that reaches the end of its scope without a `close()` —
 and without being returned, or handed to a function that consumes it — is
 **E0511**. Standard-library handle classes get their scope-exit teardown from
-the same pair.
+a *different* method — `__release`, which hands the registry slot back and which
+only the compiler names ([`../runtime/lang.md`](../runtime/lang.md)). `close()`
+releases the resource this check is about, and stays idempotent.
 
 Reserved means the compiler holds both names: they are part of the language, not
 of the library that declares them. Implement the trait to opt a type in; there

@@ -31,47 +31,28 @@
 //! re-stashes it into the joiner's exception slot, where the await site's
 //! post-call poll routes it to the enclosing `catch` — the same single
 //! channel coroutines use. A Rust-level panic in the worker is distinct:
-//! `std::thread::Result::Err` surfaces as an `IllegalStateException` raised
-//! at the join.
+//! [`crate::os_thread::JoinHandle::join`] answers `Err(Panicked)` and
+//! `axle_thread_await` raises it as an `IllegalStateException` at the join.
 
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use std::thread;
+use crate::os_thread::JoinHandle;
+use crate::task_table::ThreadOutcome;
+use crate::{halt, os_thread};
+use std::sync::atomic::{AtomicI64, Ordering};
 
+/// The single-threaded latch lives in [`crate::spawn_latch`]; the stdlib
+/// reads it through this module, so the names resolve here unchanged.
+pub use crate::spawn_latch::{
+    mark_threads_spawned, retract_threads_spawned, threads_spawned, LatchBefore,
+};
 /// Re-export so all existing import sites (`coro.rs`, `coro_scheduler.rs`)
 /// continue to resolve `crate::thread::TaskEntry` without change.
 pub(crate) use crate::task_table::TaskEntry;
 
-/// `true` once the process has spawned at least one OS thread.
-///
-/// Flipped (and never cleared) by [`axle_thread_spawn`] *before* the
-/// thread is launched. Single-threaded programs leave it `false`
-/// forever — `axle_stdlib`'s collection handles read it to skip
-/// `Mutex` locking entirely while the process is provably
-/// single-threaded (see `handles::with_mut`). Once a thread is
-/// spawned, all collection access falls back to real locking, so
-/// the fast path is only ever taken when no second thread can
-/// exist to race with.
-static THREADS_SPAWNED: AtomicBool = AtomicBool::new(false);
-
-/// Read the [`THREADS_SPAWNED`] flag. `Acquire` so a reader that
-/// sees `true` also sees every write made before the corresponding
-/// `spawn` (which stored the flag with `Release`).
-pub fn threads_spawned() -> bool {
-    #[cfg(test)]
-    if let Some(forced) = test_override::get() {
-        return forced;
-    }
-    THREADS_SPAWNED.load(Ordering::Acquire)
-}
-
-/// Latch [`THREADS_SPAWNED`] to `true`. Any code that creates an OS thread
-/// calls this — `axle_thread_spawn` and the offload worker pool alike — so the
-/// single-threaded fast paths that elide synchronisation (`handles::with_mut`,
-/// the thread-local `frame_pool`) stop doing so before a second thread runs.
-/// `Release` so a reader that sees `true` also sees the thread's creation.
-pub fn mark_threads_spawned() {
-    THREADS_SPAWNED.store(true, Ordering::Release);
-}
+/// What a debugger and a profiler show for a thread a user program
+/// `spawn`ed. One name for all of them: they run whatever the program
+/// asked for, and there is nothing per-thread to say that the handle does
+/// not say better.
+const WORKER_THREAD_NAME: &str = "axle-worker";
 
 thread_local! {
     /// This thread's async task registry. Populated by [`axle_thread_spawn`] /
@@ -88,8 +69,20 @@ thread_local! {
     /// same id). This is what makes the thread-per-core model lock-free between
     /// loops. `E0729` already forbids a `Task`/`Future` handle from crossing a
     /// `spawn` boundary at compile time; the runtime miss is the backstop.
-    static TASKS: std::cell::RefCell<crate::task_table::TaskTable> =
-        std::cell::RefCell::new(crate::task_table::TaskTable::default());
+    /// In a [`LazySlot`](crate::lazy_slot::LazySlot) rather than held
+    /// directly: the table owns live `JoinHandle`s, so it has a
+    /// destructor, and a thread-local that must be dropped costs every
+    /// binary its floor (see [`crate::lazy_slot`]). [`teardown`] releases
+    /// it at the end of the thread body.
+    static TASKS: crate::lazy_slot::LazySlot<crate::task_table::TaskTable> =
+        const { crate::lazy_slot::LazySlot::new() };
+}
+
+/// Release this thread's task table. Called by
+/// [`crate::thread_teardown::run`], after the body has run and therefore
+/// after every handle this thread minted has been consumed or abandoned.
+pub(crate) fn teardown() {
+    TASKS.with(|s| s.clear());
 }
 
 /// Monotonic handle allocator — **global** across all threads. Starts at `1`
@@ -99,13 +92,41 @@ thread_local! {
 static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
 
 /// Run `f` with exclusive access to THIS thread's task table. Per-thread, so
-/// no lock is taken — a plain `RefCell` borrow. The closure must not re-enter
+/// no lock is taken — a plain borrow. The closure must not re-enter
 /// [`with_tasks`] (a syscall, a native callback, or a coroutine `resume` — all
 /// of which may touch the table — must run with the borrow released; every
-/// call site already drops its lock before such a call, the invariant the
-/// former non-reentrant `Mutex` also required).
-pub(crate) fn with_tasks<R>(f: impl FnOnce(&mut crate::task_table::TaskTable) -> R) -> R {
-    TASKS.with(|t| f(&mut t.borrow_mut()))
+/// call site already drops its borrow before such a call).
+///
+/// `None` means this thread has no task table. [`TASKS`] is `const`-built and
+/// carries no destructor, so its storage always answers and the case does not
+/// arise — but the answer has to be *reported* rather than asserted. The
+/// assertion is `LocalKey::with`'s own, and it is a `std` entry point: whenever
+/// `R` carries a niche the optimiser cannot prove impossible — an enum, an
+/// `io::Result`, a pointer — the unreachable arm survives as a call, and the
+/// linker follows that edge into `std` in every program the compiler produces
+/// (`.claude/roadmap/perf.md` §6.9).
+///
+/// So each caller names the answer it gives with no table, and the direction
+/// each one runs is written at the call site. A caller that only *files*
+/// something uses [`file_into_tasks`], which carries that reasoning once.
+pub(crate) fn with_tasks<R>(f: impl FnOnce(&mut crate::task_table::TaskTable) -> R) -> Option<R> {
+    TASKS
+        .try_with(|slot| slot.with(crate::task_table::TaskTable::default, f))
+        .ok()
+}
+
+/// File `f`'s effect into this thread's task table, or drop it.
+///
+/// The drop is the honest answer for a caller that only writes: the handle the
+/// effect concerns then reads as **absent** to the consuming verb, and every
+/// consuming verb answers an absent key by raising `IllegalStateException` —
+/// so the failure is loud at the point a program can catch it, never a park
+/// that never ends. And what is dropped is a widened `i64` with no `Drop` of
+/// its own, which makes the loss a leak and never a double free.
+///
+/// A caller that must *observe* the miss uses [`with_tasks`] directly.
+pub(crate) fn file_into_tasks<R>(f: impl FnOnce(&mut crate::task_table::TaskTable) -> R) {
+    let _unfiled = with_tasks(f);
 }
 
 /// Allocate a fresh task handle. Shared by thread spawn and coroutine
@@ -114,7 +135,7 @@ pub(crate) fn with_tasks<R>(f: impl FnOnce(&mut crate::task_table::TaskTable) ->
 pub(crate) fn next_handle() -> i64 {
     let id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
     if id < 0 {
-        std::process::abort();
+        halt::abort();
     }
     id
 }
@@ -133,23 +154,23 @@ pub(crate) fn next_handle() -> i64 {
 /// # When the OS refuses
 ///
 /// Thread creation fails on a real limit — `RLIMIT_NPROC`, an exhausted
-/// address space, a container's pid cap — and the refusal is unrecoverable
-/// *at this boundary*, for two reasons that are properties of the ABI rather
-/// than of the failure:
+/// address space, a container's pid cap. The refusal is raised as an
+/// `IllegalStateException` into this thread's exception slot, and the
+/// sentinel handle `0` is answered: codegen polls the slot right after the
+/// spawn call, so the raise reaches the enclosing `catch` before the handle
+/// is used, and a program that hits a thread limit can back off rather than
+/// die. Two things follow from the ABI rather than from the failure:
 ///
-/// - the signature answers a bare handle, so there is no value that means
-///   "no thread"; handle `0` is the never-spawned sentinel, and codegen emits
-///   the spawn site's handle use unconditionally;
+/// - no handle is filed for a body that will never run — `axle_thread_await`
+///   would block on it forever;
 /// - the args block cannot be released here. `axle_spawn_args_free` needs the
 ///   `size` that allocated it, and only the thunk — which never runs — holds
-///   it. Answering a sentinel would leak that block on the very path taken
-///   when the process is already out of resources.
+///   it. One leaked block on a path the process is already failing on is the
+///   safe direction against a free of the wrong length.
 ///
-/// So the refusal aborts with a diagnostic naming the OS error, the same
-/// contract [`axle_spawn_args_alloc`] takes on an allocator failure and
-/// [`next_handle`] on handle exhaustion. What this replaces is worse than an
-/// abort and not a choice: `std::thread::spawn` **panics** on refusal, and an
-/// unwind crossing `extern "C"` is undefined behaviour.
+/// `std::thread::spawn` is not on this path: it **panics** on refusal, and an
+/// unwind crossing `extern "C"` is undefined behaviour, which is why the
+/// platform seam ([`crate::os_thread::spawn`]) answers `None` instead.
 #[no_mangle]
 pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg: *mut u8) -> i64 {
     // The counter is `AtomicI64` because handle 0 doubles as a "never
@@ -164,13 +185,14 @@ pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg
     // access (in any thread) takes the locked path — the spawned
     // thread can only observe `true` (the `thread::spawn` below is
     // a happens-before edge), and this thread, having done the
-    // store itself, sees `true` on its own subsequent reads.
-    mark_threads_spawned();
+    // store itself, sees `true` on its own subsequent reads. What the
+    // latch held is kept for the refusal path below.
+    let announced = mark_threads_spawned();
     // Pointers aren't `Send`; launder through `usize` and reconstitute
     // on the worker side. Safety of the target object is the thunk /
     // caller's contract.
     let arg_addr = arg as usize;
-    let spawned = thread::Builder::new().spawn(move || {
+    let spawned = os_thread::spawn(WORKER_THREAD_NAME, move || {
         let p = arg_addr as *mut u8;
         let result = f(p);
         // A `throw` inside the spawned function arms THIS worker thread's
@@ -180,15 +202,39 @@ pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg
         // re-stashes. Without this channel the throw is lost (the awaiter's
         // `catch` never fires).
         let exception = crate::coro_scheduler::capture_pending();
+        // Everything this worker cached per-thread is returned here, at
+        // the last point the thread still exists. The alternative is a
+        // destructor on each thread-local, and a thread-local with drop
+        // glue emits a TLS teardown callback the PE's TLS directory makes
+        // a linker root — one that reaches std's panic printer, in every
+        // binary the compiler produces, because the edge is followed at
+        // link time (`.claude/roadmap/perf.md` §6.9). The runtime creates this
+        // thread, so it has a point of its own to free at; the main
+        // thread needs none, since process exit reclaims the same memory.
+        crate::thread_teardown::run();
         (result, exception)
     });
-    let jh = match spawned {
-        Ok(jh) => jh,
-        Err(e) => crate::diag::abort_with_diag(format_args!(
-            "Axle runtime: the OS refused to create a thread ({e})"
-        )),
+    let Some(jh) = spawned else {
+        // The platform refused the thread. A handle whose work will never
+        // run must not be filed: `axle_thread_await` would block on a body
+        // that does not exist, so the caller is told at the spawn instead.
+        //
+        // The announcement is withdrawn first: a program that catches the
+        // raise and stays single-threaded would otherwise pay the locked
+        // path for the rest of the process, for a thread that never ran.
+        retract_threads_spawned(announced);
+        //
+        // `arg` is leaked rather than freed. Its size lives in the thunk, not
+        // here, and `axle_spawn_args_free` needs it — so the choice is a leak
+        // of one args block on a path the process is already failing on,
+        // against a free of the wrong length. The leak is the safe direction.
+        crate::marshal::raise(
+            axle_common::lang::exception_name::ILLEGAL_STATE,
+            "axle_thread_spawn: the operating system refused to create a thread",
+        );
+        return 0;
     };
-    with_tasks(|t| t.insert_plain(id, TaskEntry::Thread(jh)));
+    file_into_tasks(|t| t.insert_plain(id, TaskEntry::Thread(jh)));
     id
 }
 
@@ -203,6 +249,8 @@ pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg
 /// `handle` is read-only here; any i64 is acceptable input.
 #[no_mangle]
 pub unsafe extern "C" fn axle_task_is_alive(handle: i64) -> bool {
+    // No table is the same answer as no entry: nothing of this thread's is
+    // running under a handle it never filed.
     with_tasks(|t| match t.get(&handle) {
         Some(TaskEntry::Thread(jh)) => !jh.is_finished(),
         // A coroutine isn't an OS thread — nothing is "running" until
@@ -215,6 +263,7 @@ pub unsafe extern "C" fn axle_task_is_alive(handle: i64) -> bool {
         | Some(TaskEntry::Offload(_))
         | None => false,
     })
+    .unwrap_or(false)
 }
 
 /// Wait for the task identified by `handle` to finish and return
@@ -231,7 +280,7 @@ pub unsafe extern "C" fn axle_thread_await(handle: i64) -> i64 {
     // Decide + remove under the borrow; raise/join happen after it is
     // released (the borrow must not be held across a `raise` or a `join`).
     enum Consumed {
-        Join(std::thread::JoinHandle<crate::task_table::ThreadOutcome>),
+        Join(JoinHandle<ThreadOutcome>),
         WrongVerb,
         Unknown,
     }
@@ -245,7 +294,10 @@ pub unsafe extern "C" fn axle_thread_await(handle: i64) -> i64 {
         // entry in place — a failed consumption attempt does not consume it.
         Some(_) => Consumed::WrongVerb,
         None => Consumed::Unknown,
-    });
+    })
+    // With no table the handle is by definition not one this thread minted,
+    // which is the loud arm: it raises rather than returning a fabricated 0.
+    .unwrap_or(Consumed::Unknown);
     let jh = match consumed {
         Consumed::Join(j) => j,
         Consumed::WrongVerb => {
@@ -293,139 +345,10 @@ pub unsafe extern "C" fn axle_thread_await(handle: i64) -> i64 {
     }
 }
 
-/// Count of outstanding (spawned but not yet awaited) tasks.
-/// Exposed for tests.
-#[doc(hidden)]
-pub fn live_task_count() -> usize {
-    with_tasks(|t| t.len())
-}
-
-/// 8-byte-aligned raw heap allocation used by the codegen to ferry
-/// an args struct from a spawn site into its worker thread. Mirror
-/// of `std::alloc::alloc` with a C-stable signature.
-///
-/// # Safety
-///
-/// `size` must be `> 0`. Returned pointer must be freed exactly once
-/// via [`axle_spawn_args_free`] with the same `size`.
-#[no_mangle]
-pub unsafe extern "C" fn axle_spawn_args_alloc(size: i64) -> *mut u8 {
-    if size <= 0 {
-        return std::ptr::null_mut();
-    }
-    // SAFETY: `size > 0` (checked); the pool hands back a block of
-    // exactly `size` bytes, recycling a thread-local parked one when
-    // available and falling through to `std::alloc` otherwise.
-    let p = crate::frame_pool::alloc(size as usize);
-    if p.is_null() {
-        // Codegen writes through this block immediately (the `__state`
-        // store), so a null would be an unconditional segfault. An
-        // allocator failure here is unrecoverable — abort
-        // deterministically, the same contract as `next_handle`'s
-        // overflow guard, rather than hand back a null.
-        crate::diag::abort_with_diag(format_args!(
-            "Axle runtime: out of memory allocating a {size}-byte coroutine/spawn frame"
-        ));
-    }
-    p
-}
-
-/// Pair of [`axle_spawn_args_alloc`]. `size` must match the original alloc.
-///
-/// # Safety
-///
-/// `ptr` must have been returned by [`axle_spawn_args_alloc`] with the same
-/// `size`, and must not have been freed already. Null pointers are a
-/// no-op.
-#[no_mangle]
-pub unsafe extern "C" fn axle_spawn_args_free(ptr: *mut u8, size: i64) {
-    if ptr.is_null() || size <= 0 {
-        return;
-    }
-    // SAFETY: `ptr` came from `axle_spawn_args_alloc` (→ the pool) with
-    // this exact `size`; the caller relinquishes ownership. The pool
-    // parks it for reuse or releases it when its bucket is full.
-    crate::frame_pool::free(ptr, size as usize);
-}
-
-/// Tear down a finished or cancelled coroutine frame: free its owned
-/// `AxleString` fields, then release the shell. The single teardown path —
-/// shared by completion, exception, and cancellation — so an owned string
-/// built in an `async fn` is never leaked and the order is fixed in one place.
-///
-/// `offsets` (length `count`) are byte-offsets into `frame` of `*const c_char`
-/// slots: codegen nulls them at frame creation and the body assigns them, so
-/// an unset slot frees null (a no-op).
-///
-/// # Safety
-/// `frame`/`frame_size` came from `axle_spawn_args_alloc`; `offsets`/`count`
-/// are the codegen descriptor for this frame. Run exactly once per frame.
-pub(crate) unsafe fn teardown_coro_frame(
-    frame: *mut u8,
-    frame_size: i64,
-    offsets: *const i64,
-    count: i64,
-) {
-    if !frame.is_null() && !offsets.is_null() && count > 0 {
-        for i in 0..count as usize {
-            let off = *offsets.add(i);
-            // Bound each offset against the frame: a corrupt or drifted
-            // descriptor whose `off` lands outside the allocation would
-            // make `frame.add(off)` an out-of-bounds pointer and the
-            // following `axle_string_free(*slot)` a free of an arbitrary
-            // address. An owned-string slot is a `*const c_char` (8 bytes),
-            // so the slot is in-bounds only when `off + 8 <= frame_size`.
-            // An out-of-range offset is skipped, not dereferenced. `checked_add`
-            // guards the `off + 8` against an `i64` overflow: an `off` near
-            // `i64::MAX` (the very corruption this defends against) would
-            // otherwise wrap negative and slip past the `<= frame_size` test.
-            if off >= 0 && off.checked_add(8).is_some_and(|end| end <= frame_size) {
-                let slot = frame.add(off as usize) as *mut *const std::os::raw::c_char;
-                crate::marshal::axle_string_free(*slot);
-                *slot = std::ptr::null();
-            }
-        }
-    }
-    axle_spawn_args_free(frame, frame_size);
-}
-
-/// Per-thread override of [`threads_spawned`] for unit tests only.
-///
-/// `THREADS_SPAWNED` is a process-global latch that never clears, so a
-/// test that depends on a specific value cannot rely on it under parallel
-/// test execution (a sibling test's `spawn` flips it permanently). The
-/// override is thread-local, so one test pins the value it needs on its
-/// own thread without disturbing any other.
-#[cfg(test)]
-pub(crate) mod test_override {
-    use std::cell::Cell;
-
-    thread_local! {
-        static FORCED: Cell<Option<bool>> = const { Cell::new(None) };
-    }
-
-    pub(crate) fn get() -> Option<bool> {
-        FORCED.with(Cell::get)
-    }
-
-    /// RAII guard that pins `threads_spawned()` to `value` on this thread
-    /// and restores the previous override on drop.
-    pub(crate) struct Guard(Option<bool>);
-
-    pub(crate) fn force(value: bool) -> Guard {
-        let prev = FORCED.with(|c| c.replace(Some(value)));
-        Guard(prev)
-    }
-
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            FORCED.with(|c| c.set(self.0));
-        }
-    }
-}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::spawn_args::{axle_spawn_args_alloc, axle_spawn_args_free};
 
     extern "C" fn returns_42(_arg: *mut u8) -> i64 {
         42
@@ -469,14 +392,6 @@ mod tests {
     }
 
     #[test]
-    fn raw_alloc_zero_size_returns_null() {
-        unsafe {
-            assert!(axle_spawn_args_alloc(0).is_null());
-            assert!(axle_spawn_args_alloc(-1).is_null());
-        }
-    }
-
-    #[test]
     fn many_concurrent_tasks_all_resolve() {
         unsafe {
             let handles: Vec<i64> = (0..32)
@@ -495,32 +410,6 @@ mod tests {
         unsafe {
             let bogus = i64::MAX - 1;
             assert_eq!(axle_thread_await(bogus), 0);
-        }
-    }
-
-    #[test]
-    fn test_teardown_ignores_offset_past_frame_end() {
-        // A drifted descriptor whose offset lands at/after the frame end
-        // (or whose slot would straddle the boundary) must be skipped, not
-        // dereferenced — otherwise `axle_string_free` would free an
-        // arbitrary address. The frame here holds no real owned strings;
-        // every offset is out of range, so teardown must touch none of
-        // them and simply release the shell without crashing.
-        unsafe {
-            let frame_size = 16i64;
-            let frame = axle_spawn_args_alloc(frame_size);
-            assert!(!frame.is_null());
-            // Zero the frame so any erroneously-followed slot would read a
-            // null pointer (a benign free) rather than garbage — keeps the
-            // test about the bound, not about heap contents.
-            std::ptr::write_bytes(frame, 0, frame_size as usize);
-            // off == frame_size: slot fully past the end.
-            // off == frame_size - 4: slot (8 bytes) straddles the end.
-            // off way past the end: clearly out of bounds.
-            let offsets: [i64; 3] = [frame_size, frame_size - 4, 1_000_000];
-            // Must not panic, segfault, or free out-of-bounds; it only
-            // releases the frame shell.
-            teardown_coro_frame(frame, frame_size, offsets.as_ptr(), offsets.len() as i64);
         }
     }
 }

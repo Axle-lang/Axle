@@ -24,10 +24,10 @@ HIR) and whenever a blocking check errored.
   retains_arg_async` encodes; the escape pass and
   `drop_insertion::collect_moved_out` both take it, so the two never
   diverge. The failure it prevents: a handle-class local passed to an
-  async handler (`handle(peer)`) that closes it would be closed a
-  **second** time by the caller's fall-through `CloseStdlibHandle` — a
-  double `handles::release` (double-free), since the frame teardown
-  frees only owned *strings*, never a captured handle.
+  async handler (`handle(peer)`) that owns it would have its registry slot
+  handed back a **second** time by the caller's fall-through
+  `CloseStdlibHandle` — a double `handles::release` (double-free), since the
+  frame teardown frees only owned *strings*, never a captured handle.
 - `run_post_check` (incl. `slot_class`, last) annotates the **final
   machine shape**; `run_analyses` (`may_throw`, …) computes over it.
 

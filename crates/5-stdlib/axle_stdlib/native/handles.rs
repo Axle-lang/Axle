@@ -21,8 +21,12 @@
 //!   reachable through a compiler bug, never user code — the same
 //!   trust level codegen already places in every other lowering.
 //! - **Lifetime** — `release::<T>` reconstructs and drops the
-//!   `Box<T>`. Use-after-`release` is UB; deterministic scope-end
-//!   `close()` emission (codegen) is the planned structural guard.
+//!   `Box<T>`, so it must run exactly once. It is therefore unreachable
+//!   from Axle source: a handle class exposes it as `__release`, and
+//!   `axle_sema`'s `drop_insertion` stamps one call at the sole owner's
+//!   scope exit. A class's `close()` releases the *resource* and never the
+//!   registration — the split is what makes the idempotence the `Closeable`
+//!   contract promises true rather than merely stated.
 //! - **Null** — every accessor null-checks the handle first, so a
 //!   default-constructed (`handle = 0`) instance fails cleanly
 //!   instead of dereferencing null.
@@ -30,6 +34,7 @@
 use crate::native::diagnostics;
 use axle_common::lang::exception_name as exception_class_name;
 use axle_runtime::marshal::{AxleException, AxleString};
+use axle_runtime::sync::Mutex;
 
 /// Heap-`Box` `value` and return its address as an `i64` handle.
 /// Never returns `0` for a real allocation.
@@ -52,7 +57,7 @@ pub fn register<T: Send + Sync + 'static>(value: T) -> i64 {
 /// the `Mutex<T>` header as a `T` — immediate UB. Pair `register_locked`
 /// only with the locking accessors.
 pub fn register_locked<T: Send + 'static>(value: T) -> i64 {
-    register(parking_lot::Mutex::new(value))
+    register(Mutex::new(value))
 }
 
 /// Run `f` with a shared reference to the `T` behind `handle`.
@@ -252,13 +257,13 @@ pub fn with_mut<T: 'static, R>(handle: i64, f: impl FnOnce(&mut T) -> R) -> Opti
     }
     if axle_runtime::thread::threads_spawned() {
         // SAFETY: live `Mutex<T>` address; shared `&` + real lock.
-        let m = unsafe { &*(handle as *const parking_lot::Mutex<T>) };
+        let m = unsafe { &*(handle as *const Mutex<T>) };
         Some(f(&mut m.lock()))
     } else {
         // SAFETY: process is single-threaded — no other thread
         // holds this `Mutex`, and (see contract) no overlapping
         // `&mut` can exist. `get_mut` skips all synchronisation.
-        let m = unsafe { &mut *(handle as *mut parking_lot::Mutex<T>) };
+        let m = unsafe { &mut *(handle as *mut Mutex<T>) };
         Some(f(m.get_mut()))
     }
 }
@@ -358,10 +363,10 @@ mod tests {
 
     #[test]
     fn with_locked_mutates_in_place() {
-        let h = register(parking_lot::Mutex::new(10_i32));
+        let h = register(Mutex::new(10_i32));
         with_locked::<i32, ()>(h, (), |v| *v += 5);
-        let got = with::<parking_lot::Mutex<i32>, i32>(h, |m| *m.lock()).expect("hit");
+        let got = with::<Mutex<i32>, i32>(h, |m| *m.lock()).expect("hit");
         assert_eq!(got, 15);
-        release::<parking_lot::Mutex<i32>>(h);
+        release::<Mutex<i32>>(h);
     }
 }

@@ -415,7 +415,7 @@ mod tests {
     use std::collections::HashMap;
 
     fn ctx() -> RangeCtx {
-        RangeCtx::for_test(Default::default(), Default::default())
+        RangeCtx::for_test(Default::default())
     }
 
     /// A `RangeCtx` carrying an explicit widening threshold ladder — the
@@ -426,7 +426,6 @@ mod tests {
     fn ctx_with_thresholds(widen_thresholds: Vec<i128>) -> RangeCtx {
         RangeCtx {
             poisoned: HashSet::new(),
-            buf_counts: HashMap::new(),
             local_ranges: HashMap::new(),
             widen_thresholds,
             param_ranges: HashMap::new(),

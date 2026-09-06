@@ -72,8 +72,9 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§6.4` | Codegen perf (open) | [`perf.md`](perf.md) |
 | `§6.5` | Codegen emission shape | [`perf.md`](perf.md) |
 | `§6.8` | Le temps de build est le backend LLVM, et le backend est les bounds-checks | [`perf.md`](perf.md) |
-| `§6.9` | Le plancher d'un binaire : 27 arêtes vers `std` | [`perf.md`](perf.md) |
+| `§6.9` | Le plancher d'un binaire : ce qui reste après le sevrage | [`perf.md`](perf.md) |
 | `§6.10` | La densité d'une hiérarchie de classes est laissée sur la table | [`perf.md`](perf.md) |
+| `§6.11` | Le LTO inter-langage : inliner le cache d'allocation | [`perf.md`](perf.md) |
 | `§6.6` | Other open codegen items | [`refactor.md`](refactor.md) |
 | `§6.7` | Deferred-with-rationale (each has a doc-comment at source) | [`refactor.md`](refactor.md) |
 | `§6.1b` | Tier arène — dette résiduelle | [`perf.md`](perf.md) |
@@ -145,6 +146,9 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§42` | Les deux côtés du compteur d'allocations ne couvrent pas les mêmes chemins | [`tooling.md`](tooling.md) |
 | `§46` | Une liaison `T[]` promue en stockage inline garde son slot quand on la re-lie | [`bugs.md`](bugs.md) |
 | `§47` | Un `inbounds` est revendiqué sur un indice qu'aucune longueur ne borne | [`bugs.md`](bugs.md) |
+| `§53` | Aucun gate ne compile les blocs ` ```axle ` de `docs/` | [`docs.md`](docs.md) |
+| `§57` | Sur un unix sans `futex`, l'attente des primitives de synchronisation est une sieste | [`bugs.md`](bugs.md) |
+| `§58` | Sous Windows, `axle profile` n'a que le chemin échantillonné, qui exige l'élévation | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 

@@ -1,0 +1,110 @@
+// EXPECTED_EXIT: 0
+// A `string` field written twice releases the buffer the second write
+// supersedes.
+//
+// The sibling `class_string_field_is_released_once.axle` covers the *final*
+// value: the destructor frees what the field still holds. This covers every
+// value before it. A field is a place that outlives each allocation it holds,
+// so a rebind displaces one — and the destructor never sees it. Left
+// unreleased, a hot rename loop is one buffer per iteration held to exit,
+// which is a footprint that grows with the work and nothing that goes red.
+//
+// The field is eligible for the reclaim only because every store into it,
+// program-wide, writes a fresh producer: that is what `owned_string_fields`
+// establishes, and the reason `set` here never assigns a parameter or a
+// literal. `Mixed` below is the other half of the pair — one literal store is
+// enough to make the field borrowed, and a reclaim there would free static
+// storage.
+//
+// Not `ALLOC_BALANCED`, for the reason the sibling's header states: a string
+// is allocated through a path the counter's redirect does not cover and freed
+// through one it does, so the two counters count different populations.
+//
+// What is asserted is the exit code and a clean run: freeing a superseded
+// buffer twice faults on the second release, and freeing a literal faults on
+// static storage. Both shapes are exercised, so either would show.
+//
+// exit codes:
+//   1 — a rebound field did not carry its newest text
+//   2 — a rebind disturbed the object's other field
+//   3 — a field with one literal store read wrong
+//   4 — a field rebound from its own value read wrong
+
+class Slot {
+    pub t : string;
+    pub n : i32;
+
+    constructor(seed : i32) {
+        self.t = "seed-" + seed.toString();
+        self.n = seed;
+    }
+
+    // Every store is a fresh producer, so the slot owns each value it holds
+    // and the previous one is the reclaim's to release.
+    pub fn set(mut self, v : i32) : void {
+        self.t = "value-" + v.toString();
+        self.n = v;
+    }
+}
+
+class Mixed {
+    pub t : string;
+
+    constructor() {
+        self.t = "a literal, and static storage";
+    }
+
+    // One store that is not a producer, and the whole field is borrowed —
+    // the reclaim must not fire here at all.
+    pub fn set(mut self, v : i32) : void {
+        self.t = "another literal";
+    }
+}
+
+class SelfRead {
+    pub t : string;
+
+    constructor() {
+        self.t = "base" + "-0";
+    }
+
+    // The new value reads the old one. The buffer being freed is the one this
+    // concatenation is still reading, so the reclaim must decline rather than
+    // reorder.
+    pub fn grow(mut self) : void {
+        self.t = self.t + "+";
+    }
+}
+
+fn main() : i32 {
+    // A rename loop: 500 superseded buffers, none of which the destructor
+    // will ever see.
+    let s : Slot = new Slot(0);
+    let i : i32 = 0;
+    while (i < 500) {
+        s.set(i);
+        i = i + 1;
+    }
+    if (s.t.length < 7) { return 1; }
+    if (s.n != 499) { return 2; }
+
+    // The literal half: rebinding must free nothing.
+    let m : Mixed = new Mixed();
+    let j : i32 = 0;
+    while (j < 100) {
+        m.set(j);
+        j = j + 1;
+    }
+    if (m.t.length != 15) { return 3; }
+
+    // A value built out of the value it replaces.
+    let g : SelfRead = new SelfRead();
+    let k : i32 = 0;
+    while (k < 50) {
+        g.grow();
+        k = k + 1;
+    }
+    if (g.t.length != 56) { return 4; }
+
+    return 0;
+}

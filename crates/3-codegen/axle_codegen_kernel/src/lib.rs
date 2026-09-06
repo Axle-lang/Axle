@@ -44,6 +44,9 @@
 //!   [`link::link_bitcode_module`]): parse a buffer into a fresh module and
 //!   `link_in_module` it, with the import path re-tagging definitions
 //!   `available_externally` so the optimiser inlines them.
+//! - [`lld`] — linker invocation ([`lld::link`]): LLD driven **in this
+//!   process** rather than spawned, so the linker ships with the compiler and
+//!   cannot be a version other than the one it was built against.
 //! - [`native_ir`] — [`native_ir::NativeIrRegistry`], the named-leaf
 //!   bookkeeping wrapped around `link`'s import path: a back-end registers
 //!   [`native_ir::NativeIrLeaf`]s (a name + a textual-IR blob, possibly
@@ -59,18 +62,20 @@
 //!   plus [`target::MachineCache`], the per-owner memo that amortises the
 //!   (non-free) LLVM subtarget scrape across same-config builds.
 
-// `deny` rather than `forbid` so three audited modules can carry an
+// `deny` rather than `forbid` so four audited modules can carry an
 // `#[allow(unsafe_code)]`, each for an operation LLVM offers no safe path to:
 // `builder/gep.rs` (inkwell marks `build_gep` / `build_in_bounds_gep`
 // `unsafe` — the in-bounds proof is the caller's and no wrapper can discharge
 // it), `builder/flags.rs` (no constructor builds an `add` carrying both `nsw`
-// and `nuw`; the flag bits are set through `llvm-sys`), and
+// and `nuw`; the flag bits are set through `llvm-sys`),
 // `metadata/distinct.rs` (a self-referential node needs an operand rewritten
-// in place). In each case the choice is where the `unsafe` lives: in one
-// audited module here, or re-derived at every back-end call site that needs
-// the operation. Centralising it is what `unsafe` encapsulation is for, and it
-// lets the guarded surface stay whole with no exception carved out of it. No
-// other module may repeat the `allow`.
+// in place), and `lld.rs` (LLD's entry point is C++: `llvm::ArrayRef` and
+// `llvm::raw_ostream` do not cross an `extern "C"` boundary, so the call goes
+// through a shim, and reaching the shim is `unsafe`). In each case the choice
+// is where the `unsafe` lives: in one audited module here, or re-derived at
+// every back-end call site that needs the operation. Centralising it is what
+// `unsafe` encapsulation is for, and it lets the guarded surface stay whole
+// with no exception carved out of it. No fifth module may repeat the `allow`.
 #![deny(unsafe_code)]
 
 pub mod alloc;
@@ -81,16 +86,19 @@ pub mod builtins;
 pub mod counted_loop;
 pub mod dense_map;
 pub mod diamond;
+pub mod emit;
 pub mod globals;
 pub mod intrinsics;
 pub mod layout;
 pub mod link;
+pub mod lld;
 pub mod metadata;
 pub mod native_ir;
 pub mod redirect;
 pub mod scoped_cache;
 pub mod strength_reduce;
 pub mod target;
+pub mod units;
 
 #[cfg(test)]
 mod tests;
@@ -118,12 +126,14 @@ pub use builtins::{Arity, BuiltinDispatcher};
 pub use counted_loop::{CountedLoop, CountedLoopLabels};
 pub use dense_map::DenseMap;
 pub use diamond::{Diamond, NullGuard, NullGuardLabels};
-pub use globals::get_or_define_tls_global;
-pub use intrinsics::{get_or_create_internal_global, get_or_declare_fn};
+pub use emit::{verify_and_write, BackendError, EmitTimings};
+pub use globals::{get_or_define_tls_global, GlobalScope};
+pub use intrinsics::{get_or_create_global, get_or_declare_fn};
 pub use layout::AbiLayout;
 pub use link::{
-    import_ir_as_available_externally, import_ir_as_linkonce_odr, link_bitcode_module,
-    ModuleLinkError, LL_ATTR_TARGET_CPU, LL_ATTR_TARGET_FEATURES,
+    import_bitcode_as_available_externally, import_ir_as_available_externally,
+    import_ir_as_linkonce_odr, link_bitcode_module, ModuleLinkError, LL_ATTR_TARGET_CPU,
+    LL_ATTR_TARGET_FEATURES,
 };
 pub use metadata::{branch_weights_node, kind_id, md_node, md_string, set_metadata, MdNode};
 pub use native_ir::{NativeIrFoldError, NativeIrLeaf, NativeIrRegistry};
@@ -133,3 +143,4 @@ pub use target::{
     build_machine, build_machine_for_key, MachineCache, MachineKey, TargetMachineError,
     DEFAULT_CODE_MODEL, DEFAULT_RELOC,
 };
+pub use units::{emit_units, UnitEmitError};

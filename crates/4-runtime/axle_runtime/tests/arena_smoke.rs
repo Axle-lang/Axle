@@ -7,6 +7,15 @@
 //! point is the right place to lock the *public* ABI surface that
 //! codegen-emitted IR calls into.
 
+/// The reactor's archive, for this test binary.
+///
+/// It links `axle_runtime`'s rlib, whose object carries `axle_reactor_*` as
+/// undefined symbols — the event queue is reached across the C boundary. A
+/// test binary has no compiler to put `libaxle_reactor.a` on its link line,
+/// so it names the crate here: as `_`, because nothing is imported from it,
+/// and without this line rustc drops an rlib no Rust item references.
+extern crate axle_reactor as _;
+
 use axle_runtime::arena::{axle_arena_allocate, axle_arena_free_all};
 
 /// Multiple small allocations from the legacy path must return

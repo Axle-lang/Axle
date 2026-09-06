@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0745
+// Named arguments label a call's slots in order; they do not reorder it.
+//
+// On a static this is the whole check: with no receiver in front, argument 1
+// is parameter 1, so a label that names parameter 2 there is naming a slot the
+// call does not put it in — and the two `i32` here would swap silently.
+class Span {
+    pub static fn minus(a : i32, b : i32) : i32 {
+        return a - b;
+    }
+}
+
+fn main() : i32 {
+    return Span::minus(b: 4, a: 9);
+}

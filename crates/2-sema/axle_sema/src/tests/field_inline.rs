@@ -58,10 +58,10 @@ fn test_field_inline_accepts_a_child_only_reached_through() {
 
 /// A child handed to a callee that only *reads* it stays inlinable.
 ///
-/// This is the clause the gate used to refuse outright, and refusing it is what
-/// made the whole feature miss a composition root — a class that owns its parts
-/// and passes them to helpers is the shape it exists for, and `p.a.method()` is
-/// a call with the child as argument zero.
+/// Refusing this clause outright makes the whole feature miss a composition
+/// root — a class that owns its parts and passes them to helpers is the shape
+/// it exists for, and `p.a.method()` is a call with the child as argument
+/// zero.
 ///
 /// What makes it admissible is not a new proof but two the compiler already
 /// had: `nocapture` on the parameter (`param_ref_attrs`) says no copy of the

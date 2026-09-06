@@ -8,8 +8,11 @@
 //! sequencing; the synthetic zero-width span carries only the position.
 
 use crate::doc::{concat, indent, text, Doc};
-use crate::lower::decls::{function_decl_doc, generic_params, params_doc, throws_doc};
+use crate::lower::decls::{
+    annotation_doc, function_decl_doc, generic_params, params_doc, throws_doc,
+};
 use crate::lower::exprs::lower_expr;
+use crate::lower::member_span::{member_start, struct_item_start};
 use crate::lower::types::type_str;
 use crate::lower::{
     blank_lines_before, lower_block, lower_seq, lower_seq_spaced, LowerCtx, SeqLevel,
@@ -129,7 +132,7 @@ fn class_head(c: &ClassDecl) -> Doc {
 fn member_doc(cx: &mut LowerCtx, m: &ClassMember) -> Doc {
     match m {
         ClassMember::Field(f) => field_doc(cx, f),
-        ClassMember::Method(fd) => function_decl_doc(cx, fd),
+        ClassMember::Method(fd) => method_doc(cx, fd),
         ClassMember::Constructor(c) => constructor_doc(cx, c),
         ClassMember::Destructor(b) => {
             let body = lower_block(cx, b);
@@ -275,7 +278,7 @@ fn variant_doc(cx: &mut LowerCtx, v: &EnumVariant) -> Doc {
 }
 
 /// A struct member — a field or a method — addressed for the sequencer.
-enum StructItem<'a> {
+pub(super) enum StructItem<'a> {
     Field(&'a StructField),
     Method(&'a axle_ast::FunctionDecl),
 }
@@ -284,111 +287,32 @@ enum StructItem<'a> {
 fn struct_item_doc(cx: &mut LowerCtx, it: &StructItem) -> Doc {
     match it {
         StructItem::Field(f) => field_doc(cx, f),
-        StructItem::Method(m) => function_decl_doc(cx, m),
+        StructItem::Method(m) => method_doc(cx, m),
     }
 }
 
-/// The source start offset of a struct member.
-fn struct_item_start(src: &str, it: &StructItem) -> u32 {
-    match it {
-        StructItem::Field(f) => f.span.start(),
-        StructItem::Method(m) => method_start(src, m),
-    }
-}
-
-/// The source start offset of a class member.
-fn member_start(src: &str, m: &ClassMember) -> u32 {
-    match m {
-        ClassMember::Field(f) => f.span.start(),
-        ClassMember::Method(fd) => decl_start(src, method_start(src, fd)),
-        ClassMember::Constructor(c) => decl_start(src, c.body.span.start()),
-        ClassMember::Destructor(b) => decl_start(src, b.span.start()),
-    }
-}
-
-/// The first byte of the member whose body opens at `anchor`.
+/// A method, with the annotations and the visibility a top-level declaration
+/// gets from [`lower_decl`](crate::lower::decls::lower_decl).
 ///
-/// A method, a constructor and a destructor are all anchored on their
-/// body's `{`, which is where their trivia is drained from. That is the
-/// wrong place to count blank lines from: the author's blank line sits
-/// before the `fn` / `constructor` / `drop` keyword, and there is never
-/// one between a signature and its own brace — so measuring at the brace
-/// reads every member as glued to the one above it and deletes the
-/// separation the author wrote.
-fn decl_start(src: &str, anchor: u32) -> u32 {
-    let b = src.as_bytes();
-    let mut i = prev_boundary(src, anchor) as usize;
-    let stop = (anchor as usize).min(b.len());
-    while i < stop {
-        if (b[i] as char).is_ascii_whitespace() {
-            i += 1;
-        } else if b[i] == b'/' && i + 1 < stop && b[i + 1] == b'/' {
-            // A line comment before the keyword is trivia the sequence
-            // drains itself; stepping over it keeps `take_before` able to.
-            while i < stop && b[i] != b'\n' {
-                i += 1;
-            }
-        } else if b[i] == b'/' && i + 1 < stop && b[i + 1] == b'*' {
-            i += 2;
-            while i + 1 < stop && !(b[i] == b'*' && b[i + 1] == b'/') {
-                i += 1;
-            }
-            i = (i + 2).min(stop);
-        } else {
-            break;
-        }
+/// A method does not travel through that path — a class member is lowered
+/// straight to its own kind — so both have to be put back here or they are
+/// dropped, and each loss is silent in its own way. A formatter that drops
+/// `pub` rewrites the library's public surface into a private one; one that
+/// drops an annotation removes a directive the compiler acts on — `@upsert`,
+/// `@vectorize(disable)` — leaving source that still compiles and no longer
+/// says what it meant. Neither can live in `fn_modifiers` instead: the
+/// top-level path emits both already, and a function would carry them twice.
+fn method_doc(cx: &mut LowerCtx, fd: &axle_ast::FunctionDecl) -> Doc {
+    let mut parts: Vec<Doc> = Vec::new();
+    for ann in &fd.annotations {
+        parts.push(annotation_doc(cx, ann));
+        parts.push(Doc::HardLine);
     }
-    i as u32
-}
-
-/// A method's start offset for sequencing. A concrete method anchors on
-/// its body's `{`. A `extern "C"` / `abstract` method has an empty body whose
-/// span is the *next* token after the terminating `;` — and since the
-/// lexer skips doc comments, that token is the following member's
-/// declaration keyword, *past* its leading doc. Anchoring there would
-/// drain the next member's doc onto this one (breaking idempotency), so a
-/// no-body method anchors just after its own `;` instead, found by
-/// scanning back to the previous member boundary (skipping any block
-/// comment in between).
-fn method_start(src: &str, fd: &axle_ast::FunctionDecl) -> u32 {
-    let anchor = fd.body.span.start();
-    if matches!(fd.extern_link, Some(axle_ast::ExternLink::Import(_))) {
-        prev_boundary(src, anchor)
-    } else {
-        anchor
+    if let Some(marker) = fd.visibility.marker() {
+        parts.push(text(format!("{marker} ")));
     }
-}
-
-/// Scan back from `pos` to the byte just after the nearest member
-/// boundary (`;`, `{`, or `}`), stepping over any `/* … */` block so a
-/// `;` inside a doc comment is not mistaken for the terminator.
-fn prev_boundary(src: &str, pos: u32) -> u32 {
-    let b = src.as_bytes();
-    let mut i = (pos as usize).min(b.len());
-    while i > 0 {
-        i -= 1;
-        if i >= 1 && b[i] == b'/' && b[i - 1] == b'*' {
-            i = skip_block_back(b, i - 1);
-            continue;
-        }
-        if matches!(b[i], b';' | b'{' | b'}') {
-            return (i + 1) as u32;
-        }
-    }
-    0
-}
-
-/// Given `close` pointing at the `*` of a closing `*/`, return the index
-/// of the `/` opening the matching `/*` (or 0 if unterminated).
-fn skip_block_back(b: &[u8], close: usize) -> usize {
-    let mut i = close;
-    while i >= 1 {
-        i -= 1;
-        if b[i] == b'/' && i + 1 < b.len() && b[i + 1] == b'*' {
-            return i;
-        }
-    }
-    0
+    parts.push(function_decl_doc(cx, fd));
+    concat(parts)
 }
 
 /// Wrap a brace-delimited body around `head`, honouring the brace-

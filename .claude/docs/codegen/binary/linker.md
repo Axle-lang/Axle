@@ -1,14 +1,39 @@
-# Linker — `lld-link` / `ld.lld` subprocess
+# Linker — LLD in process, `ld.lld` through `cc`
 
-`crates/3-codegen/axle_codegen/src/binary/linker.rs` — invokes the linker as a
-subprocess to turn the object file into an executable. The linker is
-selected by **target** (not host), so cross-compiling to Windows uses
-`lld-link.exe` even from a Linux runner.
+`crates/3-codegen/axle_codegen/src/binary/linker.rs` — turns the object files
+into an executable. The linker is selected by **target** (not host), so
+cross-compiling to Windows links a PE image even from a Linux runner.
+
+The two platforms reach LLD differently, and the asymmetry is the point.
+
+A **Windows** image is linked **in this process**, through
+`axle_codegen_kernel::lld`: LLD is a library as well as an executable, and the
+argv this stage builds is already the complete `lld-link` command line, so a
+subprocess would add nothing. Linking it in is what lets a user compile with no
+`lld-link.exe` on their `PATH` — the linker ships inside the compiler and cannot
+be a version other than the one it was built against.
+
+A **Unix** link still spawns `cc / gcc / clang`. That driver is not the linker:
+it is what supplies `crt1.o`, the dynamic loader and the sysroot search paths,
+none of which Axle synthesises. LLD remains the linker underneath, through
+`-fuse-ld=lld`. On Linux the dependency is owned by the distribution anyway
+(`apt install lld`), so nothing is bought by removing it.
+
+The command line itself is built by `linker/argv.rs`, as a `Vec<OsString>`, for
+both platforms and by neither consumer — which is what lets the ordering
+invariants be asserted by a test that reads a vector rather than a process.
 
 ## Inputs
 
-Both platform paths share `LinkInputs { obj_file, output, axle_stdlib,
-axle_runtime }` — the staticlib paths come from
+Both platform paths share `LinkInputs { objects, output, axle_stdlib,
+axle_runtime, axle_reactor, axle_tls }`. The two trailing archives are passed on
+every link and pulled by none but the programs naming an `axle_reactor_*` or
+`__axle_tls_*` symbol, and both come **after** `axle_runtime`: each archive is a
+Rust `staticlib` carrying its own `__rust_alloc` shim, the linker takes the
+first definition it meets, and only the runtime's routes to the libc allocator
+the stdlib allocates against. `objects` is a slice: one user object normally, and
+one per codegen unit when the program was split
+([`codegen-units.md`](codegen-units.md)). The staticlib paths come from
 [`lib-lookup.md`](lib-lookup.md). User libraries arrive as `LinkConfig
 { libs, paths }`, populated from `Compiler::with_link_lib` /
 `with_lib_path` (which the CLI fills from `--link-lib` / `--lib-path`
@@ -18,19 +43,35 @@ and the project manifest's `[link]` table); empty by default.
 
 Command anatomy, in order:
 
-1. `<obj> <libaxle_stdlib.lib> <libaxle_runtime.lib>`
-2. `/out:<exe>` `/ENTRY:main` `/SUBSYSTEM:console` `/OPT:REF,ICF`
+1. `<obj…> <libaxle_stdlib.lib> <libaxle_runtime.lib>` — every user object, in
+   unit order, ahead of the archives
+2. `/out:<exe>` `/SUBSYSTEM:console` `/OPT:REF,ICF`
    (drop dead sections + fold identical COFF sections — the lld-link
-   analogue of Unix `--gc-sections` + `--icf`)
+   analogue of Unix `--gc-sections` + `--icf`). **No `/ENTRY`**, so the
+   program is entered through the CRT's own `mainCRTStartup`, which
+   initialises the C runtime, calls `main`, and turns its return into the
+   exit code. `/ENTRY:main` makes the Axle `main` the program's entry and
+   skips both halves of that: `axle profile`'s dump is written from an
+   `atexit` hook and buffered `stdout` is flushed on the same path, neither
+   of which runs. Axle's `main` takes no arguments and the startup passes
+   three — the C convention leaves them to the caller, so they are ignored.
 3. `/DEBUG` — only when the `AXLE_DEBUG_INFO` env var is set (sidecar
    `.pdb` from the COFF public-symbol table; consumed by `axle
    profile` / blondie)
 4. Ten system `/DEFAULTLIB:` entries pulled in by Rust std +
    transitive deps: `kernel32`, `ntdll`, `user32`, `ws2_32`,
    `advapi32`, `userenv`, `ucrt`, `msvcrt`, `vcruntime`, `bcrypt`
-   (the last for `BCryptGenRandom`, pulled in by `getrandom`; `libcmt`
-   — the static CRT — stays out: mutually exclusive with `msvcrt`)
-5. User `/LIBPATH:<dir>` + `/DEFAULTLIB:<lib>.lib` (a name already
+   (the last for `BCryptGenRandom`, pulled in by `getrandom`)
+5. `/NODEFAULTLIB:` for `libcmt`, `libucrt` and `libvcruntime` — the static
+   CRT, **refused** rather than merely not asked for. The Axle archives are
+   compiled `+crt-static` (`.cargo/config.toml` forces it so the compiler's
+   heap matches the `/MT` LLVM libraries it links), so each of their objects
+   carries its own `/DEFAULTLIB` directive naming that CRT. Two CRTs in one
+   image is two heaps, and a block allocated through one and freed through
+   the other is a corruption no diagnostic reports. Refusing them by name
+   makes the choice above binding and fails the *link* when the two
+   disagree.
+6. User `/LIBPATH:<dir>` + `/DEFAULTLIB:<lib>.lib` (a name already
    ending in `.lib` passes verbatim)
 
 On a Linux host, `lld-link.exe` is usually absent (distro `lld`
@@ -125,10 +166,23 @@ missing DLL is fine — static and system libs have none.
 
 ## Timeout
 
-No subprocess timeout (`cmd.output()` blocks until the linker exits).
-lld hangs are vanishingly rare; adding a watchdog needs a
+The Unix path spawns, and has no subprocess timeout (`cmd.output()` blocks until
+the driver exits). lld hangs are vanishingly rare; adding a watchdog needs a
 `wait-timeout` dep or a thread+pipe pattern. Tracked in
 [`../../../roadmap/README.md`](../../../roadmap/README.md).
+
+The Windows path has no timeout to give: an in-process call cannot be
+interrupted from the thread that made it.
+
+## Re-entrance, on the in-process path
+
+`lld::lldMain` reports whether it can be called again, and one compiler process
+links more than once — a workspace with several binaries, and the MCP server,
+which compiles in a loop. When LLD says its state is spent, the kernel's door
+raises a process-wide flag and every later link is refused with a diagnostic
+naming the remedy (run the command again) rather than run on state LLD has
+disowned. The direction is deliberate: a refused build is recoverable, an image
+linked from corrupt state is not, and nothing about it looks wrong.
 
 ## See also
 

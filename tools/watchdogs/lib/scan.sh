@@ -98,3 +98,45 @@ scan_production_hits() {
     shift
     grep -rnE --include='*.rs' -- "$pattern" "$@" 2>/dev/null | filter_production_hits
 }
+
+# Every workspace crate's `src/` directory, derived rather than listed.
+#
+# A hand-maintained target list is a gate that stops at the crate someone
+# forgot to add, and says OK about the rest. The two `.unwrap()` / panic gates
+# named eleven crates of twenty-five before they moved to `axle_internal_lint`: the whole
+# runtime, both kernels, the stdlib and six tools were code no gate read, and
+# nothing said so — a report ends in "OK", not "OK for the eleven I looked at".
+# Deriving the list means a crate is covered the day it is created, which is the
+# only moment anyone would have remembered to add it.
+#
+# The layout is `crates/<layer>/<crate>/src`, so the depth is what selects:
+# `crates/axle_fuzz` sits one level up because it is outside the workspace,
+# and is excluded by the same rule that includes the rest.
+workspace_src_dirs() {
+    local root="${1:-$(pwd)}"
+    find "${root}/crates" -mindepth 3 -maxdepth 3 -name src -type d 2>/dev/null | sort
+}
+
+# `find` prune arguments for every git submodule, as declared by `.gitmodules`.
+#
+# A gate holds *this* repository's sources to *this* repository's rules. A
+# submodule is another repository, vendored at a pinned commit: its style is
+# its own, a finding there cannot be fixed from here, and the checkout it lives
+# in decides whether the directory has any content at all.
+#
+# Both directions of that are wrong to leave in. With submodules initialised a
+# developer running the documented full-suite command gets a red gate over
+# source they do not own; without them the same gate scans an empty directory
+# and reports OK, so it certifies a corpus it never read. Pruning by
+# declaration makes the answer the same either way, and makes it honest.
+#
+# Echoed as a word list for `find`, so a caller splices it in:
+#   find "$tree" $(submodule_prunes "$ROOT") -name '*.axle' -print
+submodule_prunes() {
+    local root="${1:-$(pwd)}" line path
+    [[ -f "${root}/.gitmodules" ]] || return 0
+    while IFS= read -r line; do
+        path="${line#*= }"
+        [[ -n "$path" ]] && printf -- '-path %s -prune -o ' "${root}/${path}"
+    done < <(grep -E '^[[:space:]]*path[[:space:]]*=' "${root}/.gitmodules" 2>/dev/null)
+}

@@ -332,8 +332,8 @@ mod visibility_tests {
 
     #[test]
     fn test_java_public_spelling_no_longer_a_visibility_marker() {
-        // `public` was removed as a keyword — it is now a plain identifier,
-        // so `public fn …` no longer parses as a `pub` item.
+        // `public` is a plain identifier, not a visibility marker, so
+        // `public fn …` does not parse as an item.
         assert!(parse_one("public fn legacy() : i32 { return 0; }").is_err());
     }
 

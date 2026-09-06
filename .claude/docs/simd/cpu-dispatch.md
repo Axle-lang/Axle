@@ -234,7 +234,7 @@ pub fn simd_reduce_symbol(op_tag: &str, elem_tag: &str, lanes: u32) -> String {
   returns `Some("fadd"/"fmax"/"fmin")` for the three reductions,
   `None` for everything else.
 - The factories are the only place that knows the trampoline naming
-  scheme. The CI watchdog `check_no_inline_abi_symbol.sh` rejects any
+  scheme. `axle_internal_lint`'s `inline-symbol-literal` rejects any
   `"__axle_simd_*"` literal in compiler crates.
 
 ## Codegen call shape

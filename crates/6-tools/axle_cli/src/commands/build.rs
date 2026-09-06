@@ -32,25 +32,51 @@ pub(crate) fn build_command(
     // the expensive codegen + link. A miss always rebuilds.
     let cache_key =
         incremental.then(|| axle_cli::build_cache::build_key(&files, output, emit, &opts));
-    if let Some(key) = &cache_key {
+    let hit = cached_emit(cache_key.as_deref(), output, || {
+        pipeline::compile_emit_unit(&files, output, emit, opts).map_err(|_| String::new())
+    })?;
+
+    report(hit);
+    Ok(())
+}
+
+/// Skip when the stamp beside `output` names this exact `key`; otherwise run
+/// `emit` and stamp the result. Returns whether the build was skipped.
+///
+/// One place for the skip/stamp order, shared by all three build paths: the
+/// stamp is written **after** a successful emit, because a stamp recorded
+/// beside a failed or absent artefact would name a build that never happened —
+/// and this cache's whole contract is that it can cost a needless rebuild but
+/// never serve a stale artefact. A stamp that cannot be written forfeits the
+/// next skip and nothing else, so it warns rather than failing the build.
+fn cached_emit(
+    key: Option<&str>,
+    output: &str,
+    emit: impl FnOnce() -> Result<(), String>,
+) -> Result<bool, String> {
+    if let Some(key) = key {
         if axle_cli::build_cache::up_to_date(output, key) {
-            use colored::*;
-            println!("{}", "✓ Up to date (cached)".green());
-            return Ok(());
+            return Ok(true);
         }
     }
-
-    pipeline::compile_emit_unit(&files, output, emit, opts).map_err(|_| String::new())?;
-
-    if let Some(key) = &cache_key {
+    emit()?;
+    if let Some(key) = key {
         if let Err(e) = axle_cli::build_cache::record(output, key) {
             eprintln!("warning: could not write build cache stamp: {e}");
         }
     }
+    Ok(false)
+}
 
+/// The one line a finished build prints, in the two words that distinguish a
+/// skip from an emit — the only signal a caller has that the cache answered.
+fn report(cache_hit: bool) {
     use colored::*;
-    println!("{}", "✓ Build successful".green());
-    Ok(())
+    if cache_hit {
+        println!("{}", "✓ Up to date (cached)".green());
+    } else {
+        println!("{}", "✓ Build successful".green());
+    }
 }
 
 /// Default artefact path for a project build: `target/<name>` with the
@@ -157,33 +183,18 @@ pub(crate) fn build_project_command(
     axle_cli::port_audit::declared_directories(&ws)?;
     axle_cli::port_audit::promised_coverage(&ws)?;
 
-    if ws.crates.len() == 1 {
+    let hit = if ws.crates.len() == 1 {
         // Single crate, no dependencies — the legacy local-merge path,
         // byte-for-byte identical to before the workspace machinery.
         let entry = manifest.entry_path(project_dir);
         let (files, seams) =
             axle_cli::project::unit_with_seams(&entry, &root_ports).map_err(|_| String::new())?;
         axle_cli::port_audit::completeness(root, &root.ports, &seams)?;
-        // Incremental caching covers the single-crate path (one resolved
-        // source feeds the key). The multi-crate path is not yet wired —
-        // its key would need every crate's merged source folded in.
         let cache_key =
             incremental.then(|| axle_cli::build_cache::build_key(&files, &out, emit, &opts));
-        if let Some(key) = &cache_key {
-            if axle_cli::build_cache::up_to_date(&out, key) {
-                use colored::*;
-                println!("{}", "✓ Up to date (cached)".green());
-                return Ok(out);
-            }
-        }
-
-        pipeline::compile_emit_unit(&files, &out, emit, opts).map_err(|_| String::new())?;
-
-        if let Some(key) = &cache_key {
-            if let Err(e) = axle_cli::build_cache::record(&out, key) {
-                eprintln!("warning: could not write build cache stamp: {e}");
-            }
-        }
+        cached_emit(cache_key.as_deref(), &out, || {
+            pipeline::compile_emit_unit(&files, &out, emit, opts).map_err(|_| String::new())
+        })?
     } else {
         // Multi-crate: each crate keeps its own namespace; sema resolves
         // cross-crate `use` and mangles per-crate symbols.
@@ -195,11 +206,27 @@ pub(crate) fn build_project_command(
             };
             axle_cli::port_audit::completeness(node, &crate_source.ports, &crate_source.seams)?;
         }
-        pipeline::compile_workspace_emit(&sources, ws.root, &out, emit, &opts)
-            .map_err(|_| String::new())?;
-    }
+        // Resolution runs before the cache is consulted, and that is the
+        // point: the key is the crate graph as it stands on disk *now*, so an
+        // edit in any member — not only the root — is seen. Resolving costs a
+        // read and a parse per crate; the skip it guards is codegen and the
+        // link.
+        let cache_key = incremental.then(|| {
+            axle_cli::build_cache::workspace_key(
+                &sources,
+                ws.root,
+                &project_dir.to_string_lossy(),
+                &out,
+                emit,
+                &opts,
+            )
+        });
+        cached_emit(cache_key.as_deref(), &out, || {
+            pipeline::compile_workspace_emit(&sources, ws.root, &out, emit, &opts)
+                .map_err(|_| String::new())
+        })?
+    };
 
-    use colored::*;
-    println!("{}", "✓ Build successful".green());
+    report(hit);
     Ok(out)
 }

@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// The paren-less classic `for` is documented at `statements/loops.rs`, and its
+// update slot is a *head* position: the `{` that follows it opens the body.
+//
+// An update ending in an identifier is the shape that distinguishes the two
+// readings. `i = i + 1` ends in a literal, so nothing can take the following
+// `{` for a struct literal and the form survives a parser that forgot to
+// restrict it; `i = i + step` ends in a name, and a parser reading `step { … }`
+// as a struct initialiser swallows the loop body whole. That is why the form
+// with the literal is not a substitute for this one.
+//
+// Both are here so a regression in either direction is named by its exit code.
+
+fn main() : i32 {
+    let n : i64 = 5;
+    let step : i64 = 1;
+
+    let total : i64 = 0;
+    let i : i64 = 0;
+    for i = 0; i < n; i = i + step {
+        total = total + i;
+    }
+    if (total != 10) { return 1; }
+
+    let plain : i64 = 0;
+    let j : i64 = 0;
+    for j = 0; j < n; j = j + 1 {
+        plain = plain + j;
+    }
+    if (plain != 10) { return 2; }
+
+    return 0;
+}

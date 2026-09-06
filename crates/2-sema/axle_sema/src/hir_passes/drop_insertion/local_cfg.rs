@@ -40,8 +40,26 @@ pub(super) struct NodeEffect {
     pub(super) defs: Vec<usize>,
     /// Candidate indices set to `Aliased` (a value escape).
     pub(super) escapes: Vec<usize>,
-    /// `Some((cand, assign_id))` when this node is a `cand = <fresh>` store
-    /// eligible for a reclaim, keyed by the assignment expression's id.
+    /// Candidate indices whose slot is `Aliased` **after** this node without
+    /// the node having captured the value it displaced.
+    ///
+    /// Separate from [`Self::escapes`] because the two are read for different
+    /// questions and one of them disqualifies a store. `s = new C(s)` puts `s`
+    /// in `escapes`: the right-hand side captured the old value, so it is not
+    /// free to reclaim even though the slot arrived `Unique`. `s = other`
+    /// captures nothing of `s` — the displaced value is still uniquely owned
+    /// and reclaimable — and yet `s` must not be `Unique` afterwards, because
+    /// what it now holds is somebody else's.
+    pub(super) aliases_after: Vec<usize>,
+    /// `Some((cand, assign_id))` when this node stores into a candidate and is
+    /// eligible for a reclaim of what that store displaces, keyed by the
+    /// assignment expression's id.
+    ///
+    /// Whether the *incoming* value is fresh does not enter it: what a reclaim
+    /// frees is the value being **overwritten**, and that value's safety is
+    /// the slot's state on entry. The incoming value decides only what the
+    /// slot becomes — [`Self::defs`] when it is fresh,
+    /// [`Self::aliases_after`] when it is not.
     pub(super) store: Option<(usize, HirNodeId)>,
 }
 
@@ -158,6 +176,7 @@ impl Effects<'_> {
         NodeEffect {
             defs,
             escapes,
+            aliases_after: Vec::new(),
             store,
         }
     }
@@ -171,13 +190,29 @@ impl Effects<'_> {
     fn expr_effect(&self, e: &HirExpr) -> NodeEffect {
         let mut escapes = Vec::new();
         let mut defs = Vec::new();
+        let mut aliases_after = Vec::new();
         let mut store = None;
         if let HirExprKind::Assign(a) = &e.kind {
             if let HirLValue::Local(LocalId(id)) = &a.target {
                 if let Some(&c) = self.cand_index.get(id) {
+                    // The store is a reclaim site either way: what it frees is
+                    // the value it overwrites, and whether *that* is safe is
+                    // the slot's state on entry.
+                    store = Some((c, e.id));
                     if is_fresh_owned_alloc(&a.value) {
                         defs.push(c);
-                        store = Some((c, e.id));
+                    } else {
+                        // The slot now holds a value this store did not
+                        // allocate — a name somebody else may still reach it
+                        // through. Not an escape of the *displaced* value, so
+                        // the reclaim above stands.
+                        aliases_after.push(c);
+                        // `s = other`: the source's value is now reachable
+                        // through two names, so reclaiming the source's next
+                        // superseded value would free what this slot reads.
+                        // A bare local is not an escape in nested position by
+                        // design, so it is noted here.
+                        self.note_top(&a.value, &mut escapes);
                     }
                 }
             }
@@ -186,6 +221,7 @@ impl Effects<'_> {
         NodeEffect {
             defs,
             escapes,
+            aliases_after,
             store,
         }
     }
@@ -210,6 +246,7 @@ impl Effects<'_> {
         NodeEffect {
             defs: Vec::new(),
             escapes,
+            aliases_after: Vec::new(),
             store: None,
         }
     }

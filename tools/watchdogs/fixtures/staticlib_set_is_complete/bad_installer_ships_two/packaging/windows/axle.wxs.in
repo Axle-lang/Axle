@@ -1,0 +1,8 @@
+<Wix>
+  <Component Id="AxleStdlibLib">
+    <File Source="artifacts/windows-x64/axle_stdlib.lib" Name="axle_stdlib.lib"/>
+  </Component>
+  <Component Id="AxleRuntimeLib">
+    <File Source="artifacts/windows-x64/axle_runtime.lib" Name="axle_runtime.lib"/>
+  </Component>
+</Wix>

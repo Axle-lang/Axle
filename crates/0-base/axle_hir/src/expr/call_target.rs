@@ -73,6 +73,31 @@ impl HirCallTarget {
             | HirCallTarget::Import(_) => None,
         }
     }
+
+    /// A short, stable name for this target — what a tool prints when it has
+    /// to say *which call* a value was handed to.
+    ///
+    /// Each variant is named by its ids or by its kind, and the match is
+    /// exhaustive on purpose (CONV-003): a `{:?}` fallback would print an
+    /// `Indirect` call's whole callee sub-tree as if it were a name, and a
+    /// variant added later would silently join it.
+    pub fn describe(&self) -> String {
+        match self {
+            HirCallTarget::Function(f) => format!("fn#{}", f.0),
+            HirCallTarget::Method { class, method } => {
+                format!("method#{}.{}", class.0, method.0)
+            }
+            HirCallTarget::TraitMethod {
+                trait_id,
+                method_index,
+            } => format!("trait#{}.{}", trait_id.0, method_index),
+            HirCallTarget::Builtin(b) => format!("builtin#{b:?}"),
+            HirCallTarget::Constructor(t) => format!("ctor#{}", t.0),
+            HirCallTarget::VectorBuiltin { shape, op } => format!("vector#{shape:?}.{op:?}"),
+            HirCallTarget::Indirect(_) => "indirect call".to_string(),
+            HirCallTarget::Import(i) => format!("import#{}", i.0),
+        }
+    }
 }
 
 /// Left-hand side of an assignment / compound-assignment / inc-dec.
@@ -173,5 +198,40 @@ mod tests {
         );
         assert_eq!(HirLValue::Param(ParamId::new(0)).as_local(), None);
         assert_eq!(HirLValue::Error.as_local(), None);
+    }
+}
+
+#[cfg(test)]
+mod call_target_tests {
+    use super::*;
+
+    /// Every target names itself by its ids or its kind, and an indirect
+    /// call by the fact that it is one: its callee is a whole expression
+    /// tree, and dumping that as a "name" is what the exhaustive match
+    /// replaced.
+    #[test]
+    fn test_describe_names_every_target_without_dumping_a_subtree() {
+        let cases = [
+            (HirCallTarget::Function(FunctionId::new(7)), "fn#7"),
+            (
+                HirCallTarget::Method {
+                    class: TypeId::new(2),
+                    method: MethodId::new(3),
+                },
+                "method#2.3",
+            ),
+            (
+                HirCallTarget::TraitMethod {
+                    trait_id: TypeId::new(4),
+                    method_index: 1,
+                },
+                "trait#4.1",
+            ),
+            (HirCallTarget::Constructor(TypeId::new(9)), "ctor#9"),
+            (HirCallTarget::Import(ImportId::new(5)), "import#5"),
+        ];
+        for (target, expected) in cases {
+            assert_eq!(target.describe(), expected);
+        }
     }
 }

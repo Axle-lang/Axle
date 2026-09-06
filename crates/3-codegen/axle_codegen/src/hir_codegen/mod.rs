@@ -30,7 +30,7 @@
 //!   `lower_switch`) are also named `lower_<stmt>` even though
 //!   they return `()` — dispatcher consistency trumps the strict
 //!   rule because every entry in [`stmt::dispatcher::lower`] maps
-//!   `HirStmtKind::Foo => lower_foo(…)`.
+//!   `HirStmtKind::Return => lower_return(…)`.
 //!
 //! - **`emit_*`** — pure side-effect on the builder. Returns
 //!   `Result<(), CodegenError>` or `()`. Reserved for helpers
@@ -66,6 +66,7 @@ pub(crate) mod optimization;
 pub(crate) mod read;
 pub(crate) mod rtti_tag;
 pub(crate) mod runtime;
+pub(crate) mod shared_state;
 pub(crate) mod slot;
 pub(crate) mod spill;
 pub(crate) mod stmt;
@@ -150,6 +151,18 @@ pub struct CodegenOptions {
     /// `None` means the host — the right answer for a native build and for
     /// every caller that never asked for a target.
     pub target: Option<crate::TargetSpec>,
+    /// Which function bodies this module emits, and where the module-scope
+    /// state the whole binary shares lives. Defaults to the whole program in
+    /// one module with private state — the shape every emit path but a split
+    /// binary build uses, and the shape that predates codegen units.
+    pub unit: crate::units::UnitPlan,
+    /// Emit the profiler's entry / exit hooks into every function this module
+    /// lowers.
+    ///
+    /// Default `false`, and `false` leaves the IR byte-identical to a build
+    /// that has never heard of profiling: the hooks are the whole mechanism,
+    /// so there is nothing to pay for when they are not emitted.
+    pub profile: bool,
 }
 
 /// Compile an HIR program into a fresh LLVM module (empty stdlib metadata).

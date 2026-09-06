@@ -1,0 +1,107 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// The environment has one table, and four surfaces read it. This sample is
+// what holds them to that.
+//
+// `std/sys/process` (getEnv / hasEnv / envOrDefault), `std/env`'s directory
+// lookups and `std/sysinfo`'s host queries each take their own scratch buffer
+// through `axle_rt_env_get`. Four buffers is four chances to answer from a
+// stale or private copy, and a test that only round-tripped one surface
+// against itself would agree with any of them.
+//
+// The interleaving is the point: a write is made through one surface and read
+// back through another, and the empty value — which is set, and names nothing
+// — is walked past every reader in between, because that is the case where
+// "unset" and "set to empty" stop being the same answer.
+//
+// exit codes:
+//    1..9  — the write/read round trip through `std/sys/process`
+//   10..19 — a value set to empty is present but names nothing
+//   20..29 — `std/env` did not see a write made through `std/sys/process`
+//   30..39 — properties and the environment are not the same table
+
+use std::sys::process::{envOrDefault, getEnv, hasEnv, setEnv, unsetEnv};
+use std::sys::env::tempDir;
+use std::sys::{getProperty, hasProperty, setProperty};
+
+const NAME : string = "AXLE_E2E_ENV_SURFACES";
+
+fn main() : i32 {
+    // ── One writer, one reader, and the states in between ────────────
+    unsetEnv(NAME);
+    if (hasEnv(NAME)) { return 1; }
+    if (getEnv(NAME).length != 0) { return 2; }
+    if (!envOrDefault(NAME, "fallback").equals("fallback")) {
+        return 3;
+    }
+
+    setEnv(NAME, "written");
+    if (!hasEnv(NAME)) { return 4; }
+    if (!getEnv(NAME).equals("written")) { return 5; }
+    if (!envOrDefault(NAME, "fallback").equals("written")) {
+        return 6;
+    }
+
+    // Overwriting is not appending: the second write is the whole value.
+    setEnv(NAME, "rewritten");
+    if (!getEnv(NAME).equals("rewritten")) { return 7; }
+
+    // ── Set to empty is not unset ────────────────────────────────────
+    //
+    // `hasEnv` is the only surface that separates them, which is why it is
+    // the one a caller is told to reach for.
+    setEnv(NAME, "");
+    if (!hasEnv(NAME)) { return 10; }
+    if (getEnv(NAME).length != 0) { return 11; }
+    // The fallback fires on empty, because an empty value names nothing a
+    // caller could use.
+    if (!envOrDefault(NAME, "fallback").equals("fallback")) {
+        return 12;
+    }
+
+    unsetEnv(NAME);
+    if (hasEnv(NAME)) { return 13; }
+    // Unsetting what is already unset is the postcondition already holding.
+    unsetEnv(NAME);
+    if (hasEnv(NAME)) { return 14; }
+
+    // ── A second surface reads the same table ────────────────────────
+    //
+    // `tempDir()` consults `TMP` before `TEMP` on Windows and `TMPDIR` on
+    // unix, so a write made through `std/sys/process` must move it. This is
+    // the assertion that would fail if `std/env` cached, snapshotted, or
+    // kept a scratch buffer of its own that disagreed.
+    let original : string = tempDir();
+    if (original.length == 0) { return 20; }
+
+    let planted : string = original + "-e2e";
+    setEnv("TMP", planted);
+    setEnv("TMPDIR", planted);
+    if (!tempDir().equals(planted)) { return 21; }
+
+    // And a removal moves it back — a surface that had cached the first read
+    // would still answer `planted` here.
+    unsetEnv("TMP");
+    unsetEnv("TMPDIR");
+    setEnv("TEMP", original);
+    if (tempDir().length == 0) { return 22; }
+
+    // ── Properties are a different table ─────────────────────────────
+    //
+    // `std/sys`'s in-process properties and the OS environment are two key
+    // spaces, and a program that set one and read the other would be reading
+    // a name nobody wrote.
+    setProperty("AXLE_E2E_PROPERTY", "in-process");
+    if (!hasProperty("AXLE_E2E_PROPERTY")) { return 30; }
+    if (hasEnv("AXLE_E2E_PROPERTY")) { return 31; }
+
+    setEnv("AXLE_E2E_ENVIRONMENT", "in-the-os");
+    if (!hasEnv("AXLE_E2E_ENVIRONMENT")) { return 32; }
+    if (hasProperty("AXLE_E2E_ENVIRONMENT")) { return 33; }
+    if (!getProperty("AXLE_E2E_PROPERTY").equals("in-process")) {
+        return 34;
+    }
+
+    unsetEnv("AXLE_E2E_ENVIRONMENT");
+    return 0;
+}

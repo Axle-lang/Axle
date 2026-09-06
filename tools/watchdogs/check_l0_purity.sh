@@ -63,7 +63,7 @@ for crate in "${L0_CRATES[@]}"; do
     # NAME and never starts a line inside it. A window opened only on
     # `^[dependencies]` reads all of those as absent, and the platform-table
     # form is exactly how this repository introduces OS-specific code (see
-    # check_windows_cross.sh).
+    # check_platform_cross.sh).
     if [[ -f "$manifest" ]]; then
         bad_dep=$(awk -v crates="$FORBIDDEN_CRATES" '
             /^[[:space:]]*\[/ {

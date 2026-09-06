@@ -5,6 +5,11 @@ edition = "2021"
 license.workspace = true
 authors.workspace = true
 
+# Compiles `lld_shim.cpp`, the C++ translation unit that holds LLD's
+# library entry point. Build-time only — nothing links `cc` itself.
+[build-dependencies]
+cc.workspace = true
+
 [dependencies]
 inkwell.workspace = true
 axle_common.workspace = true

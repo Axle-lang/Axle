@@ -1,0 +1,3 @@
+test:unit:
+  script:
+    - cargo build -p axle_cli

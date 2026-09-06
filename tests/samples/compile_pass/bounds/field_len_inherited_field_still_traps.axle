@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 1
+// An inherited array field, written from the subclass and read from the base.
+//
+// `HirFieldExpr::origin` is the *receiver's static type*, not the class that
+// declares the field. `Base::put` keys `self.data` under `Base`; `Sub::shrink`
+// keys the same physical field under `Sub`. Two keys, one slot — so a scan that
+// trusted the key would see `Base::data` written once, with eight, and never
+// see the write that replaced the buffer with two.
+//
+// `field_len` refuses the whole shape rather than reconciling the keys: a class
+// with a base, and a class that is anyone's base, are both excluded. This
+// sample is what makes that exclusion a fact rather than a claim.
+//
+// exit 1  — the field was not keyed, the stamp stayed `Header`, and the guard
+//           read the live buffer's real length: correct.
+// exit 42 — the base's eight was believed and seven ran four elements past a
+//           two-element buffer with no trap: an out-of-bounds write.
+
+class Base {
+    pub(derived) data : i32[],
+
+    constructor() {
+        self.data = malloc<i32>(8);
+    }
+
+    pub fn put(mut self, i : i32, v : i32) : void {
+        self.data[i] = v;
+    }
+}
+
+class Sub : Base {
+    constructor() {
+        super();
+    }
+
+    pub fn shrink(mut self) : void {
+        self.data = malloc<i32>(2);
+    }
+}
+
+fn main() : i32 {
+    let s : Sub = new Sub();
+    s.put(7, 1);
+    s.shrink();
+
+    // Must trap: the live buffer holds two elements.
+    s.put(7, 1);
+
+    return 42;
+}

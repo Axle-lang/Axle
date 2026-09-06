@@ -11,10 +11,9 @@
 //! That is not hypothetical. The recogniser demanded a literally single
 //! `self.<D>[i] = v` statement, which no real container's setter is: the stdlib's
 //! binds a slot, reads the previous element, stores, and returns the previous
-//! value. The only sample exercising this channel declared its own class written
-//! to the expected shape, so the channel was green for years while never having
-//! fired on a real container. These tests pin the shapes directly, so that
-//! failure mode cannot recur silently.
+//! value. A sample that declares its own class written to the expected shape
+//! keeps the channel green while never firing on a real container. These tests
+//! pin the shapes directly, so that failure mode cannot hide.
 //!
 //! Every rejection below is a soundness test, not a missed-optimisation one: an
 //! accepted shape whose tail does more than one store would have that extra

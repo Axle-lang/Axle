@@ -77,39 +77,44 @@ pub(crate) struct ChunkSlots<'ctx> {
 /// Idempotent across allocation sites: every `arena_alloc`
 /// emission reuses the same `@axle_arena_cursor` etc.
 ///
-/// **INVARIANT — single-module-per-binary.** The kernel gives these
-/// globals `internal` linkage, so every Axle binary owns its own arena
-/// state. A future multi-TU compilation mode that links several Axle
-/// modules together would give each module its own globals,
-/// desynchronising the chunk pool from the cursor. Open a follow-up
-/// before introducing such a mode.
+/// **INVARIANT — one arena state per binary, not per module.** These five
+/// globals are the cursor and the chunk-table mirror that every allocation and
+/// every rewind read and write; the Rust chunk pool behind them is one per
+/// thread, process-wide. Two modules each holding an `internal` copy would bump
+/// two cursors over one pool and hand out overlapping memory, with valid IR and
+/// no diagnostic. So the linkage follows the unit's
+/// [`GlobalScope`](axle_codegen_kernel::GlobalScope): private when one module
+/// is the whole binary, and one owner plus N importers when it is not.
 pub(super) fn arena_globals<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<ArenaGlobals<'ctx>, CodegenError> {
     if let Some(g) = cg.mcg.arena_globals {
         return Ok(g);
     }
+    let scope = cg.opts.unit.shared_state;
     let i64_ty = cg.context.i64_type().as_basic_type_enum();
     let ptr_ty = cg.opaque_ptr_type().as_basic_type_enum();
     let module = &cg.mcg.module;
 
-    let cursor = get_or_define_tls_global(module, symbol::ARENA_CURSOR, i64_ty)?;
-    cursor.set_initializer(&cg.context.i64_type().const_zero());
-
-    let chunk_base = get_or_define_tls_global(module, symbol::ARENA_CHUNK_BASE, ptr_ty)?;
-    chunk_base.set_initializer(&cg.opaque_ptr_type().const_null());
-
-    let chunk_end = get_or_define_tls_global(module, symbol::ARENA_CHUNK_END, i64_ty)?;
-    chunk_end.set_initializer(&cg.context.i64_type().const_zero());
-
+    let cursor = get_or_define_tls_global(module, symbol::ARENA_CURSOR, i64_ty, scope)?;
+    let chunk_base = get_or_define_tls_global(module, symbol::ARENA_CHUNK_BASE, ptr_ty, scope)?;
+    let chunk_end = get_or_define_tls_global(module, symbol::ARENA_CHUNK_END, i64_ty, scope)?;
     // Chunk / big-alloc counts — the mirror the mark packs and the reset fast
     // path compares, so neither needs an FFI call. Init 0: before the first
     // `ArenaAlloc` the arena holds no chunks / bigs, matching the runtime.
-    let chunks_len = get_or_define_tls_global(module, symbol::ARENA_CHUNKS_LEN, i64_ty)?;
-    chunks_len.set_initializer(&cg.context.i64_type().const_zero());
+    let chunks_len = get_or_define_tls_global(module, symbol::ARENA_CHUNKS_LEN, i64_ty, scope)?;
+    let bigs_len = get_or_define_tls_global(module, symbol::ARENA_BIGS_LEN, i64_ty, scope)?;
 
-    let bigs_len = get_or_define_tls_global(module, symbol::ARENA_BIGS_LEN, i64_ty)?;
-    bigs_len.set_initializer(&cg.context.i64_type().const_zero());
+    // An importing unit leaves all five as declarations: an initializer there
+    // would be a second definition of the same symbol, and the link would take
+    // whichever it saw first.
+    if scope.defines_storage() {
+        cursor.set_initializer(&cg.context.i64_type().const_zero());
+        chunk_base.set_initializer(&cg.opaque_ptr_type().const_null());
+        chunk_end.set_initializer(&cg.context.i64_type().const_zero());
+        chunks_len.set_initializer(&cg.context.i64_type().const_zero());
+        bigs_len.set_initializer(&cg.context.i64_type().const_zero());
+    }
 
     let g = ArenaGlobals {
         cursor,
@@ -120,6 +125,19 @@ pub(super) fn arena_globals<'ctx, 'hir>(
     };
     cg.mcg.arena_globals = Some(g);
     Ok(g)
+}
+
+/// Materialise the arena state in the unit that owns it, whether or not this
+/// unit allocates.
+///
+/// The owner is fixed before the partition is known, so it may well emit no
+/// `ArenaAlloc` at all — and the importers' declarations still have to resolve
+/// against something. Creating the definitions unconditionally is what makes
+/// the owner's role independent of which bodies it drew.
+pub(in crate::hir_codegen) fn define_shared_state(
+    cg: &mut ProgramCodegen,
+) -> Result<(), CodegenError> {
+    arena_globals(cg).map(|_| ())
 }
 
 // ─────────────────────────────────────────────────────────────────

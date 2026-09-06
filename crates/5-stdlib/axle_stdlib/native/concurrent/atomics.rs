@@ -6,7 +6,7 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use std::sync::atomic::{
+use core::sync::atomic::{
     AtomicBool as StdAtomicBool, AtomicI32 as StdAtomicI32, AtomicI64 as StdAtomicI64,
     Ordering as AtomicOrdering,
 };
@@ -181,6 +181,21 @@ fn __axle_stdlib_concurrent_AtomicBoolean_compareAndSet(
         )
         .is_ok()
     })
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_AtomicI32___release(handle: i64) {
+    handles::release::<AtomicI32>(handle);
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_AtomicI64___release(handle: i64) {
+    handles::release::<AtomicI64>(handle);
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_AtomicBoolean___release(handle: i64) {
+    handles::release::<AtomicBoolean>(handle);
 }
 
 #[cfg(test)]

@@ -11,10 +11,9 @@
 //! its index stays `Checked`. The two range-specific concerns the kernel
 //! lattice does not carry live here: the two's-complement store clamp
 //! (`env_set`) and the modulus / mask threshold widening (`widen_env`, the loop
-//! termination guarantee), alongside the receiver static-length lookup codegen
-//! mirrors.
+//! termination guarantee).
 
-use axle_hir::{HirExpr, HirExprKind, LocalId};
+use axle_hir::LocalId;
 use axle_sema_kernel::interval::{Interval, POS_INF};
 use axle_sema_kernel::MapLattice;
 
@@ -124,42 +123,16 @@ pub(crate) fn widen_interval(old: Interval, new: Interval, thresholds: &[i128]) 
     }
 }
 
-/// The compile-time element count codegen uses as the bounds length for
-/// `receiver`, or `None` when it has no statically-known count.
-///
-/// Mirrors codegen's `compute_index_gep` length source exactly —
-/// `direct_array.and_then(static_array_len).or(static_buf_count)`: the
-/// static-array element count of the (pointer-peeled) receiver type first,
-/// then a `Local` receiver's `static_buf_count` (a `T[N]` / `malloc<T>(N)`
-/// const-count buffer). Reading the identical source is what makes an
-/// elision sound — proving `idx < N` here bounds the exact `N` codegen
-/// builds the `inbounds` GEP against, so the trap can be dropped.
-pub(crate) fn receiver_static_len(
-    ctx: &crate::hir_analyses::range::RangeCtx,
-    receiver: &HirExpr,
-) -> Option<u64> {
-    receiver
-        .ty
-        .peel_array()
-        .filter(|t| t.is_static_array())
-        .and_then(|t| t.static_array_len())
-        .or_else(|| match &receiver.kind {
-            HirExprKind::Local(id) => ctx.buf_count(*id),
-            _ => None,
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::hir_analyses::range::RangeCtx;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirNodeId, HirType};
+    use axle_hir::HirType;
     use axle_sema_kernel::interval::{Interval, NEG_INF};
     use std::collections::HashMap;
 
     fn empty_ctx() -> RangeCtx {
-        RangeCtx::for_test(Default::default(), Default::default())
+        RangeCtx::for_test(Default::default())
     }
 
     #[test]
@@ -216,64 +189,11 @@ mod tests {
     fn test_env_get_poisoned_local_is_top() {
         let mut poisoned = std::collections::HashSet::new();
         poisoned.insert(LocalId::new(7));
-        let ctx = RangeCtx::for_test(poisoned, Default::default());
+        let ctx = RangeCtx::for_test(poisoned);
         let mut e = Env::new();
         // Even a stored value is masked by the poison set.
         e.set(LocalId::new(7), Interval::range(0, 1));
         assert_eq!(env_get(&e, &ctx, LocalId::new(7)), Interval::top());
-    }
-
-    fn arr_static(n: u64) -> HirType {
-        HirType::Array {
-            elem: Box::new(HirType::I32),
-            size: axle_hir::ArraySize::Static(n),
-        }
-    }
-
-    #[test]
-    fn test_receiver_static_len_from_static_array_type() {
-        let ctx = empty_ctx();
-        let recv = HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            arr_static(16),
-            HirExprKind::Local(LocalId::new(0)),
-        );
-        assert_eq!(receiver_static_len(&ctx, &recv), Some(16));
-    }
-
-    #[test]
-    fn test_receiver_static_len_from_local_buf_count() {
-        // A `HeapOwned<i32>` local carrying `static_buf_count = 20000`
-        // (a `T[N]` / `malloc<T>(N)` buffer) — the length codegen reads
-        // off the binding, not the type.
-        let mut counts = HashMap::new();
-        counts.insert(LocalId::new(3), 20000u64);
-        let ctx = RangeCtx::for_test(Default::default(), counts);
-        let recv = HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::HeapOwned(Box::new(HirType::I32)),
-            HirExprKind::Local(LocalId::new(3)),
-        );
-        assert_eq!(receiver_static_len(&ctx, &recv), Some(20000));
-    }
-
-    #[test]
-    fn test_receiver_static_len_dynamic_array_is_none() {
-        // A dynamic `T[]` receiver has no compile-time length → never
-        // elided by this pass.
-        let ctx = empty_ctx();
-        let recv = HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::Array {
-                elem: Box::new(HirType::I32),
-                size: axle_hir::ArraySize::Dynamic,
-            },
-            HirExprKind::Local(LocalId::new(0)),
-        );
-        assert_eq!(receiver_static_len(&ctx, &recv), None);
     }
 
     /// A ctx where local `id` is declared with `ty`'s integer width — the
@@ -365,7 +285,7 @@ mod tests {
     fn test_env_set_poisoned_local_is_never_stored() {
         let mut poisoned = std::collections::HashSet::new();
         poisoned.insert(LocalId::new(0));
-        let ctx = RangeCtx::for_test(poisoned, Default::default());
+        let ctx = RangeCtx::for_test(poisoned);
         let mut e = Env::new();
         env_set(&mut e, &ctx, LocalId::new(0), Interval::range(0, 5));
         assert_eq!(e.get(&LocalId::new(0)), Interval::top());
@@ -490,52 +410,5 @@ mod tests {
         assert_eq!(w.get(&k0), Interval::range(0, POS_INF));
         assert_eq!(w.get(&k1), Interval::top());
         assert_eq!(w.len(), 1);
-    }
-
-    /// The static-array type length wins over a `static_buf_count` on the same
-    /// `Local` — the `.or_else` fallback order, which must mirror codegen's
-    /// `compute_index_gep` exactly. Proving `idx < N` against the wrong `N`
-    /// would elide a guard the GEP is not built for.
-    #[test]
-    fn test_receiver_static_len_static_array_type_wins_over_buf_count() {
-        let mut counts = HashMap::new();
-        counts.insert(LocalId::new(0), 99u64);
-        let ctx = RangeCtx::for_test(Default::default(), counts);
-        let recv = HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            arr_static(16),
-            HirExprKind::Local(LocalId::new(0)),
-        );
-        assert_eq!(receiver_static_len(&ctx, &recv), Some(16));
-    }
-
-    /// A non-`Local` receiver with no static-array type has no length source at
-    /// all — the `buf_count` fallback keys on the binding, so a field read
-    /// cannot reach it.
-    #[test]
-    fn test_receiver_static_len_non_local_receiver_is_none() {
-        let ctx = empty_ctx();
-        let recv = HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::HeapOwned(Box::new(HirType::I32)),
-            HirExprKind::Param(axle_hir::ParamId::new(0)),
-        );
-        assert_eq!(receiver_static_len(&ctx, &recv), None);
-    }
-
-    /// A `Local` with neither a static-array type nor a recorded buf count is
-    /// likewise `None` — the both-sources-miss path.
-    #[test]
-    fn test_receiver_static_len_untracked_local_is_none() {
-        let ctx = empty_ctx();
-        let recv = HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::HeapOwned(Box::new(HirType::I32)),
-            HirExprKind::Local(LocalId::new(5)),
-        );
-        assert_eq!(receiver_static_len(&ctx, &recv), None);
     }
 }

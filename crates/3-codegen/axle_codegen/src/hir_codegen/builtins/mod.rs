@@ -34,7 +34,9 @@ mod sortkey;
 mod string_clone;
 mod strings;
 
-pub(in crate::hir_codegen) use hash::emit_hash_seed_init;
+pub(in crate::hir_codegen) use hash::{
+    define_shared_seed as define_shared_hash_seed, emit_hash_seed_init,
+};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

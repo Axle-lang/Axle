@@ -54,7 +54,7 @@ that can leave a builder mid-block — is therefore crate-private.
 
 Two watchdogs enforce the funnel:
 - `check_no_burst_builder.sh` — every IR op goes through `cg.ir()`, no raw `cg.mcg.builder`
-- `check_no_into_value_panic.sh` — no panicking `into_*_value()` / `into_*_type()` in codegen
+- `axle_internal_lint` `panicking-downcast` — no panicking `into_*_value()` / `into_*_type()` in codegen
 
 ## `diamond` — φ-join for 2-way splits
 

@@ -18,8 +18,14 @@
 //!
 //! - `build.rs` (`#[path]`) — hashes the tree it is about to compile and
 //!   stamps the digest into the rlib as `AXLE_STDLIB_SOURCE_FINGERPRINT`.
-//! - `src/lib.rs` (`#[path]`) — re-hashes the tree at run time and compares
-//!   it against the stamped digest ([`SourceDrift`]).
+//! - `axle_stdlib_drift` (`#[path]`) — re-hashes the tree at run time and
+//!   compares it against the stamped digest ([`SourceDrift`]).
+//!
+//! The consumer is a separate crate and not `axle_stdlib`'s own `lib.rs`,
+//! because the walk below names `std::fs` and `std::path`: `axle_stdlib`
+//! also produces the staticlib linked into every compiled Axle program, and
+//! an archive is taken all or nothing, so one such name there costs every
+//! binary `std`'s panic hook and backtrace reader.
 //!
 //! [`SOURCE_ROOTS`] serves both the fingerprint and `build.rs`'s
 //! `cargo:rerun-if-changed=` list, so cargo's rebuild trigger and this

@@ -1,0 +1,117 @@
+/**
+ * std/net/httpline — one CRLF-terminated line off a transport, and the
+ * bytes that came with it.
+ *
+ * Entry: a `Wire` and whatever a previous read left over.
+ * Exit: the line, the new leftover, and whether the stream ended before a
+ * terminator arrived.
+ *
+ * That last flag is the whole reason this is its own module rather than a
+ * helper inside the chunked reader. A close before a CRLF means opposite
+ * things in the two places a line is read — a truncated message inside a
+ * body, a conforming ending after the last chunk — and only the caller
+ * knows which it is standing in. Reporting the fact instead of deciding it
+ * is what lets one reader serve both.
+ */
+
+use std::net::Wire;
+use std::net::httpbytes::{capacityOf, findCrLf, grow, maxStartLine, noSpill, readChunk, spillFrom};
+use std::text::bytesToString;
+use std::lang::IOException;
+
+/**
+ * One line, plus the reader's position: what was read past it, and
+ * whether the stream ended first.
+ */
+class LineRead {
+    /** The line, without its CRLF. Empty when [`atEof`] is set. */
+    line     : string;
+
+    /** Bytes read past the line — the next read's first bytes. */
+    spill    : i8[];
+
+    /** Valid byte count in [`spill`]. */
+    spillLen : i64;
+
+    /**
+     * The peer closed before a CRLF arrived, so `line` is not a line.
+     *
+     * Whether that is an error depends on where the read happened, and only
+     * the caller knows: inside a chunked body it is a truncated message, in
+     * the trailer that follows the last chunk it is how a conforming exchange
+     * ends. Reporting the fact instead of deciding it is what lets one reader
+     * serve both.
+     */
+    atEof    : bool;
+
+    constructor(line : string, spill : i8[], spillLen : i64, atEof : bool) {
+        self.line = line;
+        self.spill = spill;
+        self.spillLen = spillLen;
+        self.atEof = atEof;
+    }
+}
+
+/**
+ * Pull one CRLF-terminated line out of `spill`, reading more when it is
+ * not there yet. Bounded by `maxStartLine` so a peer that never sends a
+ * terminator cannot make this grow without end.
+ *
+ * A peer that closes before a terminator arrives is **reported**, not
+ * refused: the result carries `atEof` and the caller decides. A read that
+ * ends mid-message is a truncated message; the same read after the last
+ * chunk is a conforming end, and a reader that threw could not tell the
+ * caller apart from the stream.
+ *
+ * The scan resumes one byte behind where the last one stopped rather than
+ * restarting at zero — one back because a CRLF may straddle two reads.
+ * Restarting would re-walk the whole buffer per read, and a peer choosing
+ * how many bytes to send at a time is choosing how many times that
+ * happens: a line delivered one byte at a time would cost the square of
+ * its length, under this function's own bound, for free.
+ *
+ * @param inp    connected stream to read from
+ * @param spill  bytes already read past the previous line
+ * @param have   valid byte count in `spill`
+ * @throws IOException on a line longer than `maxStartLine`, or on a
+ *         transport failure the stream itself reports.
+ */
+fn readLine(inp : Wire, spill : i8[], have : i64) : LineRead ! IOException {
+    let cap : i64 = maxStartLine() + readChunk();
+    let buf : i8[] = malloc<i8>(have + readChunk());
+    let used : i64 = 0;
+    while (used < have) {
+        buf[used] = spill[used];
+        used = used + 1;
+    }
+    let end : i64 = findCrLf(buf, used, 0);
+    let scanned : i64 = used;
+
+    while (end < 0) {
+        if (used > maxStartLine()) {
+            throw IOException("HTTP line exceeds the maximum accepted length");
+        }
+        if (used >= capacityOf(buf)) {
+            buf = grow(buf, used, used + readChunk(), cap);
+        }
+        let got : i64 = inp.readBytes(buf, used, capacityOf(buf) - used);
+        if (got <= 0) {
+            // No terminator, and no more bytes are coming. Hand back what is
+            // known — the stream ended — and let the caller say whether that
+            // was allowed here.
+            return new LineRead("", noSpill(), 0, true);
+        }
+        used = used + got;
+        end = findCrLf(buf, used, scanned - 1);
+        scanned = used;
+    }
+
+    let restStart : i64 = end + 2;
+    let restLen : i64 = used - restStart;
+    return new LineRead(
+        bytesToString(buf, end),
+        spillFrom(buf, restStart, restLen),
+        restLen,
+        false
+    );
+}

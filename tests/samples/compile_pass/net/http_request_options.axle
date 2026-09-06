@@ -1,0 +1,88 @@
+// EXPECTED_EXIT: 0
+// The one-call option record, read off the bytes the server receives.
+//
+// `HttpClient::post(url, body, RequestOptions { … })` is the short form of
+// the chain: everything it sets belongs to that one call, and a field left
+// out keeps the default the declaration gives it. Checked against the head
+// a server actually gets rather than against the API's own account:
+//
+//   * `contentType` reaches the wire as a `Content-Type` line, and
+//     **replaces** the one the client declared instead of adding a second;
+//   * a field the literal omits takes its default — `timeoutMillis` is
+//     absent here, so the client's own deadline still stands;
+//   * the record configures one call: the client that made it is unchanged
+//     afterwards, and a second request under no options carries neither
+//     the media type nor the deadline of the first.
+//
+// exit codes:
+//   1 — the record's media type did not reach the server
+//   2 — it did not replace the client's line of the same name
+//   3 — the body did not arrive
+//   4 — the record leaked into the next request off the same client
+//   5 — a server worker failed
+//   6 — the omitted field did not take its default
+
+use std::net::{HttpClient, ServerSocket, Socket};
+use std::net::{SocketInputStream, SocketOutputStream};
+use std::net::httpcall::RequestOptions;
+
+/** Read one request, answer 200, and hand the request text back. */
+fn capture(srv : ServerSocket) : string ! IOException {
+    let peer : Socket = srv.accept();
+    let inp : SocketInputStream = peer.getInputStream();
+    let out : SocketOutputStream = peer.getOutputStream();
+    // A head and its body are two writes, and one `readString` answers
+    // whatever arrived first — read until the body is in hand.
+    let text : string = "";
+    let reads : i32 = 0;
+    while (reads < 8 && !text.contains("}")) {
+        let part : string = inp.readString(2048) catch _ { ""; };
+        if (part.isEmpty()) { reads = 8; } else { text = text + part; }
+        reads = reads + 1;
+    }
+    out.writeString("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+    out.flush();
+    inp.close();
+    out.close();
+    peer.close();
+    return text;
+}
+
+// `IllegalArgumentException` is the *client* header's, not the record's:
+// `header()` refuses a value that would split the request where it is set,
+// and the record instead reports it as an `IOException` when the request
+// goes out — so the one-call form needs the one `catch` and this sample
+// declares the second only because it also sets a header the long way.
+fn main() : i32 ! IOException, IllegalArgumentException {
+    let opts = RequestOptions { contentType: "application/xml" };
+    // The omitted field, read before anything is sent: the declaration's
+    // default is what a literal that names one field gets for the other.
+    if (opts.timeoutMillis != 0) { return 6; }
+
+    let srv : ServerSocket = new ServerSocket(0);
+    srv.bind();
+    let url : string = "http://127.0.0.1:" + srv.getLocalPort().toString() + "/items";
+
+    let worker : Task<string> = spawn capture(srv);
+    let client : HttpClient = new HttpClient();
+    client.header("Content-Type", "text/plain");
+    let first = client.post(url, "{\"name\":\"x\"}", opts);
+    let sent : string = worker.join();
+
+    if (first.status != 200) { return 5; }
+    if (!sent.contains("Content-Type: application/xml")) { return 1; }
+    if (sent.contains("Content-Type: text/plain")) { return 2; }
+    if (!sent.contains("{\"name\":\"x\"}")) { return 3; }
+
+    // The same client again, under no options: what the record set was for
+    // that call and is gone from this one.
+    let again : Task<string> = spawn capture(srv);
+    let second = client.post(url, "{\"name\":\"y\"}");
+    let sentAgain : string = again.join();
+    srv.close();
+
+    if (second.status != 200) { return 5; }
+    if (sentAgain.contains("application/xml")) { return 4; }
+    if (!sentAgain.contains("Content-Type: text/plain")) { return 4; }
+    return 0;
+}

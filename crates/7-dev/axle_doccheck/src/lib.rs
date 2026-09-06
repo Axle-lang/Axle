@@ -1,0 +1,166 @@
+//! Layer: L4 — Handlers — user entry points.
+//! Depends on: nothing in-workspace.
+//!
+//! `axle_doccheck` — the watchdog for the documentation trees.
+//!
+//! The repository already guards its code with `tools/watchdogs/check_*.sh`.
+//! The docs had no equivalent, and they carry claims that rot exactly the way
+//! code does: a page cites `crates/2-sema/…/mod.rs:296`, the file is split,
+//! and the citation now points at a blank line with nothing to notice it. This
+//! crate is that gate.
+//!
+//! **What it checks, and what it deliberately does not.** Three reference
+//! checks (links, repository paths, closed-namespace symbols) plus two health
+//! readings (mesh, coverage). Every check answers a question that is
+//! *decidable from a closed set*: does this file exist, does this heading
+//! exist, is `E0756` in the catalogue. Nothing here guesses at open sets —
+//! a scanner that also verified every backticked Rust identifier would report
+//! the great majority of spans, which are ordinary English prose, and a gate
+//! that cries wolf is a gate somebody adds `|| true` to.
+//!
+//! Both trees are scanned: `.claude/docs/` (the design source of truth) and
+//! `docs/` (the user-facing tree), because CONV-035 makes them one duty.
+
+pub mod checks;
+pub mod corpus;
+pub mod coverage;
+pub mod exceptions;
+pub mod mesh;
+pub mod report;
+pub mod rust_comments;
+pub mod universe;
+
+use corpus::Page;
+use exceptions::Exceptions;
+use report::Report;
+use std::path::{Path, PathBuf};
+use universe::Universe;
+
+/// What a run is pointed at.
+pub struct Config {
+    /// Repository root. Every path in the report is relative to it.
+    pub repo: PathBuf,
+    /// Documentation trees to scan, repository-relative. The first is the one
+    /// the mesh and coverage readings describe — it is the source of truth,
+    /// and the user tree is checked for broken references, not for shape.
+    pub roots: Vec<String>,
+    /// Trees of Rust sources whose **comments** are read as documentation.
+    ///
+    /// A `//!` block cites the same things a page does — a repository path, a
+    /// `file.rs:120` line, an `E0xxx`, a `check_*.sh` — and those rot the same
+    /// way. Empty skips the Rust pass entirely.
+    pub rust_roots: Vec<String>,
+    /// The allowlist, repository-relative.
+    pub exceptions: String,
+    pub want_mesh: bool,
+    pub want_coverage: bool,
+}
+
+impl Config {
+    /// The defaults every invocation uses unless told otherwise.
+    pub fn for_repo(repo: PathBuf) -> Self {
+        Self {
+            repo,
+            roots: vec![".claude/docs".to_string(), "docs".to_string()],
+            rust_roots: vec!["crates".to_string()],
+            exceptions: "tools/doccheck.toml".to_string(),
+            want_mesh: false,
+            want_coverage: false,
+        }
+    }
+}
+
+/// Everything the checks read: the corpus, the compiler's closed namespaces,
+/// and the allowlist. Assembled once so a check is a pure function of it.
+pub struct Scan {
+    pub repo: PathBuf,
+    pub pages: Vec<Page>,
+    pub universe: Universe,
+    pub exceptions: Exceptions,
+    /// Repository-relative prefix of the tree the readings describe.
+    pub primary_root: String,
+}
+
+impl Scan {
+    /// Load the corpus and the namespaces for `cfg`.
+    pub fn load(cfg: &Config) -> Self {
+        let mut pages = Vec::new();
+        for root in &cfg.roots {
+            pages.extend(corpus::load_tree(&cfg.repo, &cfg.repo.join(root)));
+        }
+        // Rust comments join the same corpus rather than getting a second
+        // pipeline: the universe of closed namespaces, the exception file and
+        // the three checks are the same question asked of the same kind of
+        // claim, and a second copy of any of them would be free to disagree.
+        for root in &cfg.rust_roots {
+            pages.extend(rust_comments::load_tree(&cfg.repo, &cfg.repo.join(root)));
+        }
+        Self {
+            universe: Universe::scan(&cfg.repo),
+            exceptions: Exceptions::load(&cfg.repo.join(&cfg.exceptions)),
+            primary_root: cfg.roots.first().cloned().unwrap_or_default(),
+            repo: cfg.repo.clone(),
+            pages,
+        }
+    }
+
+    /// The pages of the primary tree, which the mesh and coverage describe.
+    pub fn primary(&self) -> Vec<&Page> {
+        self.pages
+            .iter()
+            .filter(|p| p.rel.starts_with(&self.primary_root))
+            .collect()
+    }
+}
+
+/// Run every check, plus whichever readings were asked for.
+pub fn run(cfg: &Config) -> Report {
+    let scan = Scan::load(cfg);
+    let mut report = Report {
+        pages_scanned: scan.pages.len(),
+        universe_populated: scan.universe.is_populated(),
+        exceptions_declared: scan.exceptions.len(),
+        ..Report::default()
+    };
+
+    for check in [
+        checks::links::check,
+        checks::paths::check,
+        checks::symbols::check,
+    ] {
+        let (findings, examined) = check(&scan);
+        report.findings.extend(findings);
+        report.references_checked += examined;
+    }
+    report.findings.sort();
+
+    if cfg.want_mesh {
+        let primary = scan.primary();
+        let root = index_of(&scan.primary_root);
+        report.mesh = Some(mesh::Mesh::build(&primary, &root));
+    }
+    if cfg.want_coverage {
+        report.coverage = Some(coverage::Coverage::measure(&scan.universe, &scan.primary()));
+    }
+    report.stale_exceptions = scan.exceptions.stale();
+    report
+}
+
+/// The entry page of a tree — its `README.md`, by convention.
+fn index_of(root: &str) -> String {
+    format!("{root}/README.md")
+}
+
+/// Walk up from `start` until a directory holding a workspace `Cargo.toml`
+/// and a `.claude/` is found, so the tool works from any subdirectory.
+pub fn find_repo_root(start: &Path) -> Option<PathBuf> {
+    let mut here = start.to_path_buf();
+    loop {
+        if here.join("Cargo.toml").is_file() && here.join(".claude").is_dir() {
+            return Some(here);
+        }
+        if !here.pop() {
+            return None;
+        }
+    }
+}

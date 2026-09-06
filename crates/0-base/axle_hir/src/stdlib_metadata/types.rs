@@ -50,7 +50,7 @@ where
 /// mis-decode would have cost — lives beside this file in
 /// `METADATA_VERSIONS.md`. **Read it before bumping, and add an entry when you
 /// do**: the number alone says a blob is stale, not which shape moved under it.
-pub const CURRENT_SCHEMA_VERSION: u32 = 37;
+pub const CURRENT_SCHEMA_VERSION: u32 = 40;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
@@ -125,6 +125,10 @@ pub struct HirModuleExport {
     /// deserialise as "no traits".
     #[serde(default)]
     pub traits: Vec<HirTraitExport>,
+    /// Module-level `pub const` declarations. `#[serde(default)]` so a blob
+    /// built before they crossed deserialises as "no constants".
+    #[serde(default)]
+    pub consts: Vec<HirConstExport>,
 }
 
 /// A type declared in a stdlib module (`struct`, `enum`,
@@ -149,8 +153,15 @@ pub struct HirTypeExport {
 /// blobs built before the change.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum HirTypeExportKind {
-    /// Struct with named fields.
-    Struct { fields: Vec<(String, HirTypeRef)> },
+    /// Struct with its declared fields, in layout order.
+    ///
+    /// The field record carries what a *literal* of the struct needs on the
+    /// other side of the boundary, which is more than the type: the rung
+    /// that decides whether a user may name the field, and the constant a
+    /// field left out of the literal falls back to. Without the second, a
+    /// stdlib struct is only writable by naming every field (E0743), which
+    /// is exactly what a defaulted record exists to avoid.
+    Struct { fields: Vec<HirStructFieldExport> },
     /// Enum with its backing integer type and `(variant, discriminant)`
     /// pairs in declaration order. The discriminants are carried (not
     /// re-derived positionally) so an explicit `Red = 5` survives the
@@ -164,6 +175,61 @@ pub enum HirTypeExportKind {
     /// Opaque: user code never sees the inside — e.g. runtime
     /// handles represented as `i64` or `i32`.
     Opaque,
+}
+
+/// One field of an exported struct.
+///
+/// Separate from [`HirFieldExport`], which a class uses: a class's fields are
+/// written by its constructor, so no default crosses with them. A struct's are
+/// written by a literal, and the literal is on the other side.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HirStructFieldExport {
+    pub name: String,
+    pub ty: HirTypeRef,
+    pub visibility: Visibility,
+    /// The declaration's `= <literal>`, when it has one.
+    ///
+    /// A constant and not an expression: what crosses is a value the
+    /// consuming side re-materialises as a literal at each construction
+    /// site, and an arbitrary expression would need its whole environment —
+    /// the names it reads, the functions it calls — to come with it. A
+    /// stdlib struct whose default is not a literal is refused at build
+    /// time rather than exported half-way.
+    #[serde(default)]
+    pub default: Option<ConstDefault>,
+}
+
+/// A field default that survives the boundary: one literal.
+///
+/// The four shapes a stdlib option record needs. Anything else is a build
+/// error where the struct is declared, so the refusal names the field rather
+/// than surfacing as a missing default in somebody's user program.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum ConstDefault {
+    Int(i128),
+    Float(f64),
+    Bool(bool),
+    Text(String),
+}
+
+/// A module-level `pub const` a stdlib module declares.
+///
+/// The fourth thing a `use` leaf can name, after a function, a class and a
+/// type. It was missing, so a constant was writable in the module that
+/// declared it and nowhere else — and a sibling that needed the value had to
+/// copy it, which is the drift the constant existed to prevent.
+///
+/// The value crosses as a [`ConstDefault`], for the reason a field default
+/// does: what the consuming side re-materialises is a literal, and an
+/// arbitrary expression would need its whole environment to come with it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HirConstExport {
+    pub name: String,
+    pub ty: HirTypeRef,
+    pub value: ConstDefault,
+    /// Raw `/** … */` doc text, for the LSP.
+    #[serde(default)]
+    pub doc: Option<String>,
 }
 
 /// A class declared in a stdlib module, carrying its method
@@ -210,6 +276,25 @@ pub struct HirClassExport {
     /// field deserialise as "no names".
     #[serde(default)]
     pub ctor_param_names: Vec<String>,
+    /// Exception class names the explicit constructor declares after its
+    /// `!`, index-free — the error set a `new C(...)` propagates.
+    ///
+    /// Carried here rather than read back from the module function exports
+    /// because a constructor is not one of them: they are filtered to names
+    /// the AST declares at top level, and `Class::__ctor` is not. Carried as
+    /// **names** for the reason [`HirFunctionExport::throws`] is: a stdlib
+    /// module is compiled alone, so a cross-module exception degrades to
+    /// `HirType::Error` in the HIR and only the name survives the trip.
+    ///
+    /// Empty means the constructor declares nothing — and it must only mean
+    /// that. Read as "nothing" when it is really "not carried", the
+    /// user-side ctor is synthesised as infallible, its call site compiles
+    /// with no landing pad, and a `throw` in the body is swallowed.
+    ///
+    /// `#[serde(default)]` so an older blob deserialises as "declares
+    /// nothing".
+    #[serde(default)]
+    pub ctor_throws: Vec<String>,
     /// Raw `/** … */` doc text of the explicit `constructor(...)`
     /// declaration. Backs the LSP's `new ClassName(` popup: its
     /// description becomes the signature-level documentation and each

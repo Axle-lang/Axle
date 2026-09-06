@@ -109,7 +109,18 @@ is_known() {
 declares_dep() {
     local block="$1" forbidden="$2" line
     while IFS= read -r line; do
+        # `axle_sema = "…"` / `axle_sema = { … }` — the bare key.
         [[ "$line" =~ ^[[:space:]]*${forbidden}[[:space:]]*= ]] && return 0
+        # `axle_sema.workspace = true`, and any other dotted sub-key
+        # (`.version`, `.features`, `.optional`). **This is the form every
+        # dependency in this workspace takes**, and a pattern that required
+        # the `=` to follow the name immediately matched none of them: the
+        # gate reported "OK … 48 crates checked" over a tree it had not read,
+        # and a planted `axle_ast -> axle_sema` — the very pair the table
+        # names — passed. A rule that cannot see the spelling in front of it
+        # certifies nothing.
+        [[ "$line" =~ ^[[:space:]]*${forbidden}[[:space:]]*\. ]] && return 0
+        # `{ path = "../../2-sema/axle_sema" }` — a path dependency naming it.
         [[ "$line" =~ path[[:space:]]*=[[:space:]]*\"[^\"]*${forbidden}\" ]] && return 0
     done <<<"$block"
     return 1
@@ -156,6 +167,86 @@ for rule in "${RULES[@]}"; do
         fi
     fi
 done
+
+# ── Derived pass: every crate, not only the ones somebody enumerated ────────
+#
+# The table above names 48 pairs over 9 subject crates. A crate nobody thought
+# to add is checked by none of them, and reports "OK" — which is how the three
+# crates this repository gained most recently came to have no layer rule at
+# all. The rule is not a list, it is a comparison: a dependency's declared
+# layer must not be *above* its dependent's.
+#
+# Same-layer edges are not violations. `axle_parser -> axle_lexer`,
+# `axle_hir -> axle_common` and eleven more are how the tiers are actually
+# built; "dependencies point down" forbids climbing, not sharing a rung.
+#
+# The layer comes from the `//! Layer: LN` line `check_layer_declaration.sh`
+# already holds to the manifest, so the two gates read the same source: that
+# one says the declaration is honest, this one says the edge descends.
+declare -A LAYER_OF=()
+for crate in "${!MANIFEST[@]}"; do
+    lib="${MANIFEST[$crate]%/Cargo.toml}/src/lib.rs"
+    [[ -f "$lib" ]] || continue
+    n=$(grep -m1 -oE '^//! Layer: L[0-9]' "$lib" 2>/dev/null | grep -oE '[0-9]$' || true)
+    [[ -n "$n" ]] && LAYER_OF[$crate]=$n
+done
+
+# Upward edges that are declared and accepted, each "<crate>:<dep>". An entry
+# here is a claim somebody made, not a hole: both kernels reach `axle_common`
+# for the constants and ABI names the whole workspace shares, and say so in
+# their own `//! Depends on:` line. Whether that is the right shape is an
+# architectural question — this gate's job is to keep it *visible* rather than
+# let the next one in be silent.
+DECLARED_UPWARD=(
+    "axle_sema_kernel:axle_common"
+    "axle_codegen_kernel:axle_common"
+)
+
+is_declared_upward() {
+    local key="$1" k
+    for k in "${DECLARED_UPWARD[@]}"; do [[ "$k" == "$key" ]] && return 0; done
+    return 1
+}
+
+DERIVED_CHECKED=0
+for crate in "${!LAYER_OF[@]}"; do
+    load_deps "$crate" "${MANIFEST[$crate]}"
+    block=${DEPS[$crate]}
+    [[ -z "$block" ]] && continue
+    DERIVED_CHECKED=$((DERIVED_CHECKED + 1))
+    for dep in "${!LAYER_OF[@]}"; do
+        [[ "$dep" == "$crate" ]] && continue
+        declares_dep "$block" "$dep" || continue
+        (( LAYER_OF[$dep] > LAYER_OF[$crate] )) || continue
+        key="${crate}:${dep}"
+        if is_declared_upward "$key"; then
+            echo "[WARN — declared upward edge] ${crate} (L${LAYER_OF[$crate]}) -> ${dep} (L${LAYER_OF[$dep]})"
+            WARN_COUNT=$((WARN_COUNT + 1))
+        else
+            echo "[LAYER VIOLATION] ${crate} (L${LAYER_OF[$crate]}) -> ${dep} (L${LAYER_OF[$dep]})"
+            echo "                  a dependency must not name a higher layer"
+            NEW_COUNT=$((NEW_COUNT + 1))
+            EXIT=1
+        fi
+    done
+done
+
+# The derived pass reads layers off `lib.rs`; if none resolved it checked
+# nothing, exactly the drift `MATCHED_CRATES` guards for the table above.
+#
+# Two ways to read nothing, and only one is drift. A tree with no `lib.rs` at
+# all is a manifest-only fixture exercising the enumerated table — there is no
+# layer to read and nothing is wrong. A tree that *has* library sources and
+# still yields no layer is the `//! Layer: LN` line having moved or gone, and
+# that must be loud: it is the input this whole pass is computed from.
+LIB_COUNT=0
+for crate in "${!MANIFEST[@]}"; do
+    [[ -f "${MANIFEST[$crate]%/Cargo.toml}/src/lib.rs" ]] && LIB_COUNT=$((LIB_COUNT + 1))
+done
+if (( DERIVED_CHECKED == 0 && LIB_COUNT > 0 )); then
+    echo "FAIL: ${LIB_COUNT} crate(s) have a src/lib.rs and none declares '//! Layer: LN' — the derived layer pass read nothing."
+    exit 1
+fi
 
 # Tripwire: if not a single rule's crate manifest resolved, the gate scanned
 # nothing and its green is meaningless (a path drift like the crate reorg).

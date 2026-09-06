@@ -685,6 +685,10 @@ fn emit_metadata(
                 functions,
                 classes,
                 traits,
+                // The runtime's `.axle` surface declares no module-level
+                // constant; the ABI codes it *returns* are the stdlib's to
+                // spell, beside the declarations that return them.
+                consts: Vec::new(),
             },
         });
     }

@@ -30,7 +30,7 @@ pub use span::{SourceSpan, Span, SyntheticReason};
 - **No `Span::dummy()` in production.** Every diagnostic carries a real typed
   `Span` (`Source` for source bytes, `Inherited` / `RuntimeSynth` for synthesised
   nodes). `dummy()` is reserved for tests (CONV-024, enforced by
-  `tools/watchdogs/check_no_dummy_span.sh`).
+  `axle_internal_lint`'s `no-dummy-span`).
 - The `Span` variant is load-bearing: it tells a reader (and ariadne) where to
   point — a wrong variant points the diagnostic at the wrong place.
 - Pure: no I/O beyond reading the `SourceMap` it is handed; no `inkwell`.

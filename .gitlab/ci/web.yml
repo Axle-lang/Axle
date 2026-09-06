@@ -45,7 +45,7 @@
       changes:
         - "web/**/*"
         - "docs/**/*"
-        - "crates/6-tools/axle_doc/**/*"
+        - "crates/7-dev/axle_doc/**/*"
         - "crates/5-stdlib/axle_stdlib/axle/**/*"
         - "Cargo.toml"
         - ".gitlab/ci/web.yml"
@@ -72,7 +72,7 @@ web:reference:
       changes:
         - "web/**/*"
         - "docs/**/*"
-        - "crates/6-tools/axle_doc/**/*"
+        - "crates/7-dev/axle_doc/**/*"
         - "crates/5-stdlib/axle_stdlib/axle/**/*"
         - "Cargo.toml"
         - ".gitlab/ci/web.yml"
@@ -172,8 +172,8 @@ web:bench:
     # target/release/. Building -p axle_cli alone produces only the
     # compiler (the stdlib bitcode is embedded at build time, but the
     # `.a` archive is a separate cargo target) — every bench then fails
-    # with "libaxle_stdlib.a not found". Build the three together.
-    - cargo build --release -p axle_cli -p axle_stdlib -p axle_runtime
+    # with "libaxle_stdlib.a not found". Build the four together.
+    - cargo build --release -p axle_cli -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
     - sccache --show-stats
     # One BenchReport JSON per program, keyed by the .axle stem.
     # http_server is excluded (long-running server, not a one-shot exec).

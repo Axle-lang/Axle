@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 1
+// The same-constant-length coverage rule, against a moving index.
+//
+// `bounds_dom` may let one array's constant-length guard stand in for
+// another's, but only for the same index *value*: the two predicates are the
+// same comparison only while nothing between them writes what the index reads.
+// A write to the index binding clears every proof.
+//
+// exit 1  — the reassignment dropped the proof and `b[i]` trapped: correct.
+// exit 42 — the proof survived a write to `i` and nine ran past a
+//           four-element array: an out-of-bounds write.
+
+fn main() : i32 {
+    let a : i32[4] = i32[4];
+    let b : i32[4] = i32[4];
+    let i : i64 = 0;
+
+    a[i] = 7;
+
+    i = 9;
+
+    // Must trap.
+    b[i] = 1;
+
+    return 42;
+}

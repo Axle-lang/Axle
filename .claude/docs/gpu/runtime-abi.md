@@ -22,7 +22,7 @@ axle_gpu_memcpy_h2d / d2h / d2d
 
 ## Handle table
 
-Mirrors the `thread.rs` design — an `OnceLock`-lazy `parking_lot::Mutex` around the task registry (`task_table::TaskTable`), monotonic atomic id.
+Mirrors the `thread.rs` design — a per-thread task registry (`task_table::TaskTable`) behind a `const`-built thread-local, monotonic atomic id. A lazy gate, if one is ever needed, is the runtime's own `sync::Mutex` and never a `OnceLock` (see [`../runtime/modules/concurrency.md`](../runtime/modules/concurrency.md)).
 
 Reuse is intentional: the awaiter contract is identical (`await f` on a `Future<T>` doesn't distinguish a thread handle from a GPU handle).
 

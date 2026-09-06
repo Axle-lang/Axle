@@ -250,6 +250,14 @@ pub(crate) struct BindingState<'ctx> {
     /// The function's entry basic block — dominance reference for
     /// the function-wide heap-pointer cache.
     pub(crate) entry_block: Option<BasicBlock<'ctx>>,
+    /// The entry-block slot holding the shadow-stack depth the profiler's
+    /// exit hook unwinds to. `None` in every build but a profiling one, and
+    /// `None` for a function whose entry hook was not emitted.
+    ///
+    /// One slot per function rather than a value threaded to each exit: a
+    /// function has one entry and many exits, and the exits are emitted from
+    /// several places that do not share a path.
+    pub(crate) prof_depth_slot: Option<PointerValue<'ctx>>,
 }
 
 /// Per-function scope stacks. Reset between functions via

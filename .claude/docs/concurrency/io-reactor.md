@@ -23,15 +23,27 @@ pub trait IoPollable: Send {
 }
 ```
 
-### The persistent poller (`io_poller`)
+### The persistent poller (`io_poller` → `axle_reactor`)
 
 Readiness comes from the OS event queue via the `polling` crate (epoll on
 Linux, kqueue on BSD/macOS, event ports on illumos, IOCP on Windows — one
-API, no per-OS reactor code). `io_poller` holds one persistent `Poller`, an
-`ARMED` count of live registrations and a reusable `Events` buffer — all
-three `thread_local!`, one reactor per event-loop thread, matching the
-per-thread `TaskTable` ([`handle-space.md`](handle-space.md)). An IO
-future's fd is registered **oneshot**, keyed by the future's `i64` handle:
+API, no per-OS reactor code) — and it lives in a **crate of its own**,
+[`axle_reactor`](../../../crates/4-runtime/axle_reactor/README.md), which
+`axle_runtime` reaches by C symbol rather than by a Rust dependency. `polling`
+reaches `std`, and the runtime is being taken to `#![no_std]` so a compiled
+Axle program carries no Rust standard library; across a C boundary the queue is
+invisible to the runtime's dependency graph, and the archive weighs nothing in a
+program that names no `axle_reactor_*` symbol. The same seam makes the queue
+swappable: a hand-written epoll / kqueue / IOCP would change that crate and not
+one line of the runtime.
+
+`io_poller` is therefore a declaration file — seven `extern "C"` entry points,
+the `Armed` verdict, and the handle widening — while the state it used to hold
+(the persistent `Poller`, the count of live registrations, the reusable event
+buffer) sits behind the boundary, still `thread_local!` and still one reactor
+per event-loop thread, matching the per-thread `TaskTable`
+([`handle-space.md`](handle-space.md)). An IO future's fd is registered
+**oneshot**, keyed by the future's `i64` handle:
 
 - **`arm(id, interest)`** — `poller.add(fd, {read|write}(id))` when the op
   first parks (a fd already registered degrades to `rearm`, never an error).
@@ -41,6 +53,12 @@ future's fd is registered **oneshot**, keyed by the future's `i64` handle:
   is cancelled (`axle_future_cancel`).
 - **`wait_ready(timeout, out)`** — `poller.wait` → appends only the handles
   the OS reports **ready**. O(ready), never a rescan of every pending fd.
+
+Each is a thin widening over the matching `axle_reactor_*` entry point; the
+`poller.*` call named beside it is what that entry point runs on the far side.
+Handles cross the boundary as `i64` on both platforms — a reinterpretation, not
+a value conversion — so the declarations need no `cfg` and the reactor casts
+straight back to the platform's own type.
 
 ### Registration
 
@@ -79,24 +97,33 @@ the timeout (nearest timer, capped by `MAX_PARK`) and, when `io_poller::
 has_armed()`, calls `io_poller::wait_ready` — one `epoll_pwait`/`kevent`/
 `GetQueuedCompletionStatus` that returns only the ready handles into `READY`.
 When no fd is armed (only offload / thread joins), it blocks on the offload
-completion notify or `thread::sleep(timeout)`. The reactor logic is
-OS-agnostic; the only per-OS code is `io_poller`'s raw-handle trio
-(`add_raw` / `modify_raw` / `delete_raw`, `#[cfg(unix)]` vs
-`#[cfg(windows)]`) over the `RawSocketHandle` alias — a Unix `RawFd`, a
-Windows `SOCKET` as `u64` (`coro/io.rs`).
+completion notify or `os_time::sleep_at_least(timeout)` — which rounds a
+sub-millisecond wait up, since the platform sleep is millisecond-granular and
+rounding down would turn this park into a busy loop. The timeout itself is the
+distance between two `os_time::Monotonic` readings. The reactor logic is
+OS-agnostic; the only per-OS code is one line in `axle_reactor`'s `platform.rs`
+— the raw handle borrowed as a source the queue accepts, `#[cfg(unix)]` vs
+`#[cfg(windows)]`. The runtime's own side of the seam has none: the
+`RawSocketHandle` alias (a Unix `RawFd`, a Windows `SOCKET` as `u64`,
+`coro/io.rs`) widens to the boundary's `i64` and no `cfg` reaches
+`io_poller.rs`.
 
-### Platform seam
+### Where the platform is
 
-`async_io_sys.rs` in the stdlib (`native/net/`) wraps the platform-specific
-socket setup:
-- **Unix**: `O_NONBLOCK` + `SOCK_NONBLOCK`; connect raises `EINPROGRESS` →
-  IO future watching for writability.
-- **Windows**: blocking connect on a worker offload (identical `Future`
-  semantics, no `WSA_IO_PENDING` complexity needed at this layer).
+Not in the connect. `connect.rs` (`native/net/`) starts a non-blocking connect
+and registers **one** IO future on every platform, watched for writability;
+the verdict is then the socket's own `SO_ERROR`, because a refused connection
+reports through the same readiness a successful one does. Starting the connect
+and reading the verdict are both the stdlib's socket seam
+(`native/net/sys/sys_unix/`, `native/net/sys/sys_windows/`), which is where
+the per-OS spelling lives and the only place it does.
 
-This seam covers the IP-literal connect bootstrap; a hostname
-`connectAsync` resolves + connects on an offload worker above the seam
-(platform-neutral), so a slow `getaddrinfo` never blocks the event loop.
+A **hostname** `connectAsync` still resolves and connects on an offload
+worker, above that seam and platform-neutral, because a name lookup blocks for
+as long as a resolver takes and must not run on the event-loop thread. What
+distinguishes the two is a numeric-only lookup, which refuses a name outright
+and so cannot reach the network — the literal test and the address it needs
+are one call rather than a parser beside a resolver.
 
 ---
 
@@ -117,7 +144,7 @@ the consuming thread if `error.is_some()`.
 Used for: DNS resolution (`net/dns.rs`), `HttpClient` async get/post
 (`net/http_async.rs`), a **hostname** `Socket.connectAsync` (the
 `getaddrinfo` + connect run on the worker so the lookup never blocks the
-loop, `net/async_io_sys.rs`), and the blocking-fallback socket write
+loop, `net/async_io.rs`), and the blocking-fallback socket write
 (`net/async_io.rs`) — any operation where no readiness fd is available.
 
 ### Error propagation
@@ -143,6 +170,7 @@ receives it as a normal `string` value and frees it at scope exit.
 - [`async-world.md`](async-world.md) — event loop and scheduler
 - [`handle-space.md`](handle-space.md) — `TaskEntry::Io` and `TaskEntry::Offload`
 - `crates/4-runtime/axle_runtime/src/concurrency/coro/io.rs` — `IoPollable`, `register_io*`
-- `crates/4-runtime/axle_runtime/src/concurrency/coro/offload.rs` — `OffloadOutcome`, `register_offload`
-- `crates/5-stdlib/axle_stdlib/native/net/async_io_sys.rs` — platform seam
+- `crates/4-runtime/axle_runtime/src/concurrency/coro/offload/` — `OffloadOutcome`, `register_offload`
+- `crates/5-stdlib/axle_stdlib/native/net/sys/mod.rs` — the socket seam
+- `crates/5-stdlib/axle_stdlib/native/net/connect.rs` — the pending `connectAsync`
 - `crates/5-stdlib/axle_stdlib/native/net/async_io.rs` — `Socket.readAsync/writeAsync`

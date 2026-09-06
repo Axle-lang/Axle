@@ -13,7 +13,7 @@
 //! These shims are never called by an ordinary build. `axle build
 //! --alloc-stats` redirects the module's allocator declarations onto them
 //! (`axle_codegen_kernel::redirect::redirect_allocators`, whose
-//! `ALLOCATOR_REDIRECTS` table is where the pairing with these names lives),
+//! `ALLOC_STATS_REDIRECTS` table is where the pairing with these names lives),
 //! which is what makes the counting free when it is off: the emitted code calls
 //! `malloc` exactly as before, and the linker drops everything here. Because
 //! the redirect covers the *linked* module, the count includes stdlib and
@@ -30,11 +30,9 @@
 //! wall-clock belongs to a build with the flag off. Reading a stats run's
 //! duration as the program's duration is the one misuse this module invites.
 
+use crate::alloc_track::{track_alloc, track_free, FOREIGN_FREES};
 use libc::c_void;
-use std::cell::Cell;
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex};
 
 /// One bucket per power of two, `[2^i, 2^(i+1))`, plus bucket 0 for a
 /// zero-byte request. Sizes at or above `2^(BUCKETS-1)` land in the last
@@ -77,138 +75,6 @@ fn bucket(size: u64) -> usize {
     band.min(BUCKETS - 1)
 }
 
-/// What the tracker last saw at an address.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Slot {
-    /// Handed out and not yet returned.
-    Live,
-    /// Returned. Kept rather than erased, because an erased address and an
-    /// address never seen are the same absence — and they are opposite
-    /// answers: the first is a double free, the second is a block this
-    /// process allocated somewhere the redirect does not cover.
-    Freed,
-}
-
-/// Every address the counting shims have handed out or taken back.
-///
-/// A lock rather than atomics, and that is the reason this tracking is a
-/// diagnostic build and not a permanent one: the map is the only structure
-/// here that cannot be a per-address atomic.
-static TRACKED: LazyLock<Mutex<HashMap<usize, Slot>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
-/// Blocks returned through a shim that never handed them out.
-///
-/// Not an error. The redirect covers the linked module, so a block the
-/// process allocated before it — or through a path it does not cover, a
-/// pooled string among them — comes back through a counted `free` having
-/// never been counted out. Reported as a number instead of guessed at.
-static FOREIGN_FREES: AtomicU64 = AtomicU64::new(0);
-
-thread_local! {
-    /// Whether this thread is already inside a shim.
-    ///
-    /// The load-bearing guard, and the one a first attempt at this leaves
-    /// out. The shims sit on the allocator's path, and [`TRACKED`] allocates
-    /// when it grows — through Rust's global allocator, which calls
-    /// `libc::malloc`, which the redirect covers because it redirects the
-    /// *linked module* and not merely user code. An `insert` that grows would
-    /// re-enter the shim and take the same lock: a deadlock, in a diagnostic
-    /// build, somewhere nobody would look for one.
-    ///
-    /// `const` initialiser so the thread-local itself allocates nothing on
-    /// first touch — the same hazard one level down.
-    static IN_SHIM: Cell<bool> = const { Cell::new(false) };
-}
-
-/// Run `f` unless this thread is already inside a shim.
-///
-/// The re-entrant call is *dropped*, not queued: it is the tracker's own
-/// bookkeeping allocation, which is not part of the program's memory
-/// behaviour and must not be counted as if it were.
-fn outside_shim(f: impl FnOnce()) {
-    IN_SHIM.with(|flag| {
-        if flag.get() {
-            return;
-        }
-        flag.set(true);
-        f();
-        flag.set(false);
-    });
-}
-
-/// Record that `ptr` was handed out.
-///
-/// Overwrites a tombstone: an allocator reuses addresses, so the same address
-/// coming back out is a new block and its predecessor's tombstone must go —
-/// or the first legitimate `free` of the recycled block reads as a double one.
-fn track_alloc(ptr: *mut c_void) {
-    if ptr.is_null() {
-        return;
-    }
-    outside_shim(|| {
-        if let Ok(mut map) = TRACKED.lock() {
-            map.insert(ptr as usize, Slot::Live);
-        }
-    });
-}
-
-/// Record that `ptr` was returned, and abort if it was returned already.
-///
-/// The abort is the point. A double free is undefined behaviour from the
-/// moment it happens, and what it does afterwards is the allocator's choice —
-/// glibc often notices and aborts with a message about its own internals,
-/// and often does not. Stopping here says which address, on the call that did
-/// it, before the heap is in a state nobody can read.
-fn track_free(ptr: *mut c_void) {
-    if ptr.is_null() {
-        return;
-    }
-    outside_shim(|| {
-        let Ok(mut map) = TRACKED.lock() else {
-            return;
-        };
-        match verdict(map.insert(ptr as usize, Slot::Freed)) {
-            Release::Balanced => {}
-            Release::Double => {
-                eprintln!(
-                    "axle-alloc-stats: DOUBLE FREE of {ptr:p} — this block was already \
-                     returned to the allocator. Aborting at the second release."
-                );
-                std::process::abort();
-            }
-            Release::Foreign => {
-                FOREIGN_FREES.fetch_add(1, Ordering::Relaxed);
-            }
-        }
-    });
-}
-
-/// What a release of an address the tracker last saw as `previous` is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Release {
-    /// The block was handed out and is coming back. The ordinary case.
-    Balanced,
-    /// It came back already.
-    Double,
-    /// It was never handed out through a counted shim.
-    Foreign,
-}
-
-/// Classify a release from what the tracker last recorded at its address.
-///
-/// Split out from the shim it serves so the three answers can be exercised:
-/// the shim cannot be called from a test — its double-free arm aborts the
-/// process, which is the whole point of it — and a refusal never shown to
-/// fire is not a refusal.
-fn verdict(previous: Option<Slot>) -> Release {
-    match previous {
-        Some(Slot::Live) => Release::Balanced,
-        Some(Slot::Freed) => Release::Double,
-        None => Release::Foreign,
-    }
-}
-
 /// Record one allocation of `size` bytes.
 fn note_alloc(size: u64) {
     ALLOC_CALLS.fetch_add(1, Ordering::Relaxed);
@@ -226,7 +92,7 @@ fn note_alloc(size: u64) {
 pub unsafe extern "C" fn __axle_stats_malloc(size: usize) -> *mut c_void {
     note_alloc(size as u64);
     let p = libc::malloc(size);
-    track_alloc(p);
+    track_alloc(p, size as u64);
     p
 }
 
@@ -239,9 +105,10 @@ pub unsafe extern "C" fn __axle_stats_malloc(size: usize) -> *mut c_void {
 /// product that would overflow is reported as large instead of as small.
 #[no_mangle]
 pub unsafe extern "C" fn __axle_stats_calloc(nmemb: usize, size: usize) -> *mut c_void {
-    note_alloc((nmemb as u64).saturating_mul(size as u64));
+    let bytes = (nmemb as u64).saturating_mul(size as u64);
+    note_alloc(bytes);
     let p = libc::calloc(nmemb, size);
-    track_alloc(p);
+    track_alloc(p, bytes);
     p
 }
 
@@ -261,7 +128,7 @@ pub unsafe extern "C" fn __axle_stats_realloc(ptr: *mut c_void, size: usize) -> 
     // `track_alloc` overwrites its tombstone.
     track_free(ptr);
     let p = libc::realloc(ptr, size);
-    track_alloc(p);
+    track_alloc(p, size as u64);
     p
 }
 
@@ -291,7 +158,7 @@ pub unsafe extern "C" fn __axle_stats_free(ptr: *mut c_void) {
 pub unsafe extern "C" fn __axle_stats_huge_alloc(size: usize) -> *mut c_void {
     note_alloc(size as u64);
     let p = crate::memory::__axle_runtime_huge_alloc(size);
-    track_alloc(p);
+    track_alloc(p, size as u64);
     p
 }
 
@@ -302,9 +169,10 @@ pub unsafe extern "C" fn __axle_stats_huge_alloc(size: usize) -> *mut c_void {
 /// Forwards unchanged; the caller's obligations are the huge allocator's own.
 #[no_mangle]
 pub unsafe extern "C" fn __axle_stats_huge_calloc(nmemb: usize, size: usize) -> *mut c_void {
-    note_alloc((nmemb as u64).saturating_mul(size as u64));
+    let bytes = (nmemb as u64).saturating_mul(size as u64);
+    note_alloc(bytes);
     let p = crate::memory::__axle_runtime_huge_calloc(nmemb, size);
-    track_alloc(p);
+    track_alloc(p, bytes);
     p
 }
 
@@ -358,18 +226,39 @@ pub unsafe extern "C" fn __axle_stats_string_pool_free(base: *mut c_void, total:
 
 /// Write the tally to stderr, or nothing at all when no shim ever ran.
 ///
-/// Called from `__axle_exit`, the single point every compiled program leaves
-/// through. Two lines, `key=value` throughout, so a bench harness can parse it
-/// without the format becoming a negotiation. The histogram prints only its
-/// non-empty buckets: a line of thirty zeroes says less than the six numbers
-/// that are not.
+/// Called from `__axle_stats_exit`, which the same redirect table swaps in for
+/// `__axle_exit` — so a build that did not ask to be measured never names this
+/// function and the linker drops it, with the `eprintln!` formatting and the
+/// panic-with-backtrace path behind it.
+///
+/// The `calls == 0` early return stays, and is a different guarantee: it is
+/// what makes a *measured* build print nothing when the redirect reached no
+/// allocator. It is not what keeps the cost off an unmeasured one — a runtime
+/// guard cannot, which is why the decision moved to codegen.
+///
+/// Two lines, `key=value` throughout, so a bench harness can parse it without
+/// the format becoming a negotiation. The histogram prints only its non-empty
+/// buckets: a line of thirty zeroes says less than the six numbers that are
+/// not.
 pub fn report() {
+    // A profiling build redirects the allocators through these shims to
+    // charge each call path, and its own report supersedes this tally. Two
+    // reports of the same run, in different shapes, on the same stream is
+    // noise on top of an answer.
+    if crate::profile::is_active() {
+        return;
+    }
     let calls = ALLOC_CALLS.load(Ordering::Relaxed);
     if calls == 0 {
         return;
     }
     let bytes = ALLOC_BYTES.load(Ordering::Relaxed);
-    eprintln!(
+    // Through libc's stderr, not `eprintln!`. The codegen redirect keeps this
+    // function out of an unmeasured build's *call* graph, and the link graph is
+    // a different graph: `__axle_stats_exit` names `report` whether or not
+    // anything calls it, so an `std::io::stderr` here is an undefined `std`
+    // symbol in every program's link.
+    crate::diag::diag_eprint(format_args!(
         "axle-alloc-stats: allocs={} bytes={} frees={} reallocs={} mean_bytes={} \
          sized_freed_bytes={}",
         calls,
@@ -378,28 +267,43 @@ pub fn report() {
         REALLOC_CALLS.load(Ordering::Relaxed),
         bytes / calls,
         FREED_BYTES.load(Ordering::Relaxed),
-    );
+    ));
     let foreign = FOREIGN_FREES.load(Ordering::Relaxed);
     if foreign > 0 {
         // Named rather than folded into `frees`: a block returned through a
         // counted shim having never been handed out by one is a fact about
         // *coverage*, not about the program's balance, and reading it as a
         // double free is exactly the mistake this counter exists to prevent.
-        eprintln!("axle-alloc-stats: foreign_frees={foreign}");
+        crate::diag::diag_eprint(format_args!("axle-alloc-stats: foreign_frees={foreign}"));
     }
-    let mut line = String::from("axle-alloc-stats: hist");
-    for (i, slot) in HISTOGRAM.iter().enumerate() {
-        let n = slot.load(Ordering::Relaxed);
-        if n == 0 {
-            continue;
+    // Built by `Display`, not by pushing onto a `String`: the histogram line
+    // travels the same non-allocating path as the one above, and a `String`
+    // here would restore the link edge to the allocator that the first line
+    // just left.
+    crate::diag::diag_eprint(format_args!("axle-alloc-stats: hist{}", Histogram));
+}
+
+/// The non-empty buckets of [`HISTOGRAM`], rendered on demand.
+///
+/// A line of thirty zeroes says less than the six numbers that are not, so
+/// only the occupied bands print.
+struct Histogram;
+
+impl core::fmt::Display for Histogram {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        for (i, slot) in HISTOGRAM.iter().enumerate() {
+            let n = slot.load(Ordering::Relaxed);
+            if n == 0 {
+                continue;
+            }
+            // The power of two the band starts at, not the bucket index:
+            // `16=1000` says a thousand allocations of 16..31 bytes, which is a
+            // fact about the program; `5=1000` is a fact about this array.
+            let band_start = if i == 0 { 0u64 } else { 1u64 << (i - 1) };
+            write!(f, " {}={}", band_start, n)?;
         }
-        // The power of two the band starts at, not the bucket index: `16=1000`
-        // says a thousand allocations of 16..31 bytes, which is a fact about
-        // the program; `5=1000` is a fact about this array.
-        let band_start = if i == 0 { 0u64 } else { 1u64 << (i - 1) };
-        line.push_str(&format!(" {}={}", band_start, n));
+        Ok(())
     }
-    eprintln!("{line}");
 }
 
 #[cfg(test)]
@@ -438,59 +342,5 @@ mod tests {
              contract can only be observed on a fresh counter"
         );
         report();
-    }
-
-    /// The three answers, which is the whole of the classification. A release
-    /// of a live block is ordinary; of a tombstoned one is the abort; of an
-    /// address never handed out is coverage, not a defect — the redirect
-    /// covers the linked module, so a block allocated outside it comes back
-    /// through a counted `free` having never been counted out.
-    #[test]
-    fn test_verdict_tells_the_three_releases_apart() {
-        assert_eq!(verdict(Some(Slot::Live)), Release::Balanced);
-        assert_eq!(verdict(Some(Slot::Freed)), Release::Double);
-        assert_eq!(verdict(None), Release::Foreign);
-    }
-
-    /// An allocator reuses addresses, so a tombstone must be lifted when the
-    /// same address comes back out — or the first legitimate release of the
-    /// recycled block reads as a double one. The map is the mechanism: an
-    /// `insert` of `Live` overwrites whatever was there.
-    #[test]
-    fn test_a_reallocated_address_is_live_again_not_a_double_free() {
-        let mut map: HashMap<usize, Slot> = HashMap::new();
-        let addr = 0x1000usize;
-
-        assert_eq!(verdict(map.insert(addr, Slot::Live)), Release::Foreign);
-        assert_eq!(verdict(map.insert(addr, Slot::Freed)), Release::Balanced);
-        assert_eq!(verdict(map.insert(addr, Slot::Freed)), Release::Double);
-
-        // The allocator hands the same address back out.
-        map.insert(addr, Slot::Live);
-        assert_eq!(
-            verdict(map.insert(addr, Slot::Freed)),
-            Release::Balanced,
-            "a recycled block's first release is not its predecessor's second"
-        );
-    }
-
-    /// The guard the tracker cannot work without: a shim that re-enters —
-    /// which is what the map's own growth allocation does — must be dropped,
-    /// not queued. Queued, it would take a lock this thread already holds.
-    #[test]
-    fn test_outside_shim_drops_a_re_entrant_call() {
-        let mut outer = 0;
-        let mut inner = 0;
-        outside_shim(|| {
-            outer += 1;
-            outside_shim(|| inner += 1);
-        });
-        assert_eq!(outer, 1);
-        assert_eq!(inner, 0, "the re-entrant call must not run");
-
-        // And the flag is cleared on the way out, or every later call is lost.
-        let mut after = 0;
-        outside_shim(|| after += 1);
-        assert_eq!(after, 1);
     }
 }

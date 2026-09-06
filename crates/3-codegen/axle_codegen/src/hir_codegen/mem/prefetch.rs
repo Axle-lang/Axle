@@ -30,9 +30,10 @@
 //! dominates every prefetch site and sits outside every loop by construction —
 //! so the body keeps a compare and a branch and no call at all. That placement
 //! is deliberate and not an optimisation: `-O1` is the default level and runs no
-//! LLVM pipeline, so there is no LICM to lift a per-site call, and leaving one in
-//! a gather loop measured **~2.4x slower than no hint at all** on a table the
-//! size test then declines to hint.
+//! LLVM pipeline, so there is no LICM to lift a per-site call, and one left in a
+//! gather loop costs a call per iteration to decide something that cannot change
+//! — **slower than issuing no hint at all**, on a table the size test then
+//! declines to hint anyway.
 //!
 //! `memory(none)` still earns its place above `-O1`, where it lets the rest of
 //! the comparison hoist and fold with it. `axle_cli`'s `gather_prefetch_opt`
@@ -133,8 +134,8 @@ fn table_exceeds_llc<'ctx, 'hir>(
 /// — and, crucially, it is outside every loop without anything having to hoist
 /// it. That distinction is the whole reason this is not a plain call at the
 /// site: `-O1` is the default level and runs no LLVM pipeline at all, so LICM is
-/// not there to lift it, and a call per iteration of a gather loop measured ~2.4x
-/// slower than no hint at all — on a table the size test then declines to hint.
+/// not there to lift it, and a call per iteration of a gather loop is slower
+/// than issuing no hint at all — on a table the size test then declines to hint.
 ///
 /// At `-O2`+ this changes nothing the optimiser would not have done; it is the
 /// level below it that could not.

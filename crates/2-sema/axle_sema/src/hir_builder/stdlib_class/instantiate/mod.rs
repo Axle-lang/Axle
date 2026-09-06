@@ -499,9 +499,9 @@ mod tests {
         // `Shared<Point>` lowers to `HeapShared<HeapOwned<User>>` — a nested
         // ownership wrapping around a class. It is a 64-bit refcounted
         // pointer, so it flattens to the `i64` dimension (the first step
-        // toward collections of `Shared` elements). The old one-level check
-        // rejected this shape as "no flat ABI"; `peel_class_id` reaches the
-        // class through the nesting.
+        // toward collections of `Shared` elements). Reaching the class needs
+        // `peel_class_id`: a one-level check answers "no flat ABI" for this
+        // shape.
         let shared_owned_class = HirType::HeapShared(Box::new(HirType::HeapOwned(Box::new(
             HirType::User(tid(5)),
         ))));

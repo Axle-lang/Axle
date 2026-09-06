@@ -1,0 +1,29 @@
+// EXPECT_ERROR: E0759
+// A static called on a generic class with no type arguments is refused.
+//
+// Only an instantiation carries bodies — `Box<i32>`'s methods are emitted,
+// the template `Box`'s are not — so this call named a symbol nothing defines
+// and the module failed LLVM's verifier with `Global is external, but doesn't
+// have external or weak linkage! ptr @Box.kindName`: a fault with no span, on
+// a program sema had accepted.
+class Box<T> {
+    v : T;
+
+    constructor(v : T) {
+        self.v = v;
+    }
+
+    pub fn get(self) : T {
+        return self.v;
+    }
+
+    pub static fn kindName() : string {
+        return "box";
+    }
+}
+
+fn main() : i32 {
+    let b : Box<i32> = new Box<i32>(5);
+    if (b.get() != 5) { return 1; }
+    return Box::kindName().length as i32;
+}

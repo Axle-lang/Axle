@@ -16,8 +16,29 @@
 //! [`note_index`] writes [`BoundsCheckPolicy::Elided`] and never `Checked`,
 //! and only for an access whose signature is *already* in the set — one an
 //! earlier access on the same path guarded with the identical predicate
-//! against the identical compile-time length. Any access it cannot match
-//! keeps the conservative guard.
+//! against the identical length. Any access it cannot match keeps the
+//! conservative guard.
+//!
+//! The length comes from the stamped [`HirLenSource`], the very field codegen
+//! dispatches its guard on, so "same length" is read rather than re-derived
+//! (CONV-001) — and the two sources it recognises make *different* signatures,
+//! because they emit different predicates.
+//!
+//! A `Const(n)` guard is `icmp uge idx, n`. The base pointer appears in the
+//! GEP and **not in the predicate**, so the signature does not name it: an
+//! earlier `a[i]` guarded against `n` covers a later `b[i]` against the same
+//! `n`, whatever `a` and `b` are. That is not a new proof — it is the same
+//! comparison of the same two values — and it is what makes the
+//! struct-of-arrays shape (one index, a row of same-capacity buffers) cost one
+//! guard instead of one per array.
+//!
+//! A `Header` guard is `icmp uge idx, load(base - 8)`, so the base *is* part of
+//! the predicate and the signature carries it. The two sites read the same word
+//! because the base place is identical and no path between them may rewrite it
+//! (a binding, field or deref write, an `&`, or any call clears the set), and
+//! because a buffer's header length is written once at allocation — the same
+//! premise codegen already asserts to LLVM by marking that load
+//! `!invariant.load`.
 
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::Reason;
@@ -39,11 +60,10 @@ fn note(node: HirNodeId, outcome: Outcome, detail: &'static str) {
 }
 
 use axle_hir::{
-    ArithOp, BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, HirNodeId, LocalId,
+    ArithOp, BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, HirLenSource, HirNodeId, LocalId,
     ScalarSignedness, UnaryOp,
 };
 use axle_sema_kernel::scope::ScopeStack;
-use std::collections::HashMap;
 
 /// The dominator set live on the evaluation path currently walked — a set
 /// of `(base, index)` signatures each already guarded by an earlier
@@ -93,27 +113,27 @@ pub(crate) fn drop_proofs_reading(seen: &mut Domset, local: LocalId) {
 /// `Checked` duplicate is flipped to `Elided` (an already-`Elided` first
 /// occurrence is a proven-safe dominator and still covers the duplicate).
 pub(crate) fn note_index(
-    buf_counts: &HashMap<LocalId, u64>,
     seen: &mut Domset,
     receiver: &HirExpr,
     idx: &HirExpr,
+    len_source: HirLenSource,
     check: &mut BoundsCheckPolicy,
 ) {
     // The receiver anchors the verdict to a node a reader can find: an access
     // is reached from an expression and from an assignment target, and only
     // the receiver is an addressable HIR node on both paths.
     let node = receiver.id;
-    if !receiver_has_const_len(receiver, buf_counts) {
-        // The receiver's element count is not a compile-time constant, so no
-        // dominating access can stand in for this one.
+    if matches!(len_source, HirLenSource::Unknown) {
+        // Codegen emits no guard at all for this receiver, so there is no
+        // predicate for a dominator to stand in for.
         note(
             node,
             Outcome::Declined(Blocker::NoRecognisedLengthAccessor),
-            "receiver has no constant element count",
+            "receiver has no element count codegen guards against",
         );
         return;
     }
-    let (Some(base), Some(index)) = (base_of(receiver), idx_of(idx)) else {
+    let Some(sig) = Sig::of(receiver, idx, len_source) else {
         note(
             node,
             Outcome::Declined(Blocker::NoUpperRelation),
@@ -121,7 +141,6 @@ pub(crate) fn note_index(
         );
         return;
     };
-    let sig = Sig { base, index };
     if seen.contains(&sig) {
         if matches!(*check, BoundsCheckPolicy::Checked) {
             *check = BoundsCheckPolicy::Elided;
@@ -154,39 +173,43 @@ pub(crate) fn target_invalidates(lv: &HirLValue) -> bool {
     )
 }
 
-/// `true` when codegen guards `receiver` against a compile-time length —
-/// mirrors codegen's `compute_index_gep` length source and
-/// `hir_analyses::range::receiver_static_len`: a static-array element count
-/// (peeling pointer wrappers), else a `Local` receiver's const
-/// `static_buf_count`. A runtime-length `T[]` returns `false`.
-fn receiver_has_const_len(receiver: &HirExpr, buf_counts: &HashMap<LocalId, u64>) -> bool {
-    if receiver
-        .ty
-        .peel_array()
-        .filter(|t| t.is_static_array())
-        .is_some()
-    {
-        return true;
-    }
-    matches!(&receiver.kind, HirExprKind::Local(id) if buf_counts.contains_key(id))
-}
-
-/// A dominated-guard signature: an addressable base place plus a stable
-/// index expression. Two accesses share a signature only when codegen
-/// resolves the same base pointer and the same index value, so the guard
-/// the second would emit is the identical predicate on the identical value
-/// as the one the first already emitted.
+/// A dominated-guard signature — the *predicate* codegen emits, in the terms
+/// that decide it. Two accesses share a signature only when the second's guard
+/// would be the identical comparison of the identical values as the first's.
+///
+/// The two variants are the two guard shapes, and they differ in whether the
+/// base pointer is one of those values (see the module doc).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct Sig {
-    base: Base,
-    index: Idx,
+pub(crate) enum Sig {
+    /// `icmp uge index, n` — no base, because the predicate names none.
+    ConstLen { n: u64, index: Idx },
+    /// `icmp uge index, load(base - 8)`.
+    HeaderLen { base: Base, index: Idx },
 }
 
 impl Sig {
-    /// `true` when either half of the signature reads `local`, so a
-    /// rebinding of `local` changes what this signature denotes.
+    /// The signature of one access, or `None` when the receiver has no length
+    /// codegen guards against, or when either half is a shape this walk cannot
+    /// key on.
+    fn of(receiver: &HirExpr, idx: &HirExpr, len_source: HirLenSource) -> Option<Sig> {
+        let index = idx_of(idx)?;
+        match len_source {
+            HirLenSource::Const(n) => Some(Sig::ConstLen { n, index }),
+            HirLenSource::Header => Some(Sig::HeaderLen {
+                base: base_of(receiver)?,
+                index,
+            }),
+            HirLenSource::Unknown => None,
+        }
+    }
+
+    /// `true` when any value the signature names reads `local`, so a rebinding
+    /// of `local` changes what this signature denotes.
     fn reads_local(&self, local: LocalId) -> bool {
-        self.base.reads_local(local) || self.index.reads_local(local)
+        match self {
+            Sig::ConstLen { index, .. } => index.reads_local(local),
+            Sig::HeaderLen { base, index } => base.reads_local(local) || index.reads_local(local),
+        }
     }
 }
 
@@ -194,7 +217,7 @@ impl Sig {
 /// field projection of one. `SafeField` is excluded: a null-guarded
 /// receiver need not resolve to the same pointer.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum Base {
+pub(crate) enum Base {
     Local(u32),
     Param(u32),
     SelfExpr,
@@ -221,7 +244,7 @@ impl Base {
 /// `None` and is never tracked, so a signature's value cannot shift between
 /// two accesses that share it (barring a reassignment, which clears the set).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum Idx {
+pub(crate) enum Idx {
     Lit(i128),
     Local(u32),
     Param(u32),
@@ -320,7 +343,7 @@ mod tests {
     use super::*;
 
     fn sig(base: u32, index: u32) -> Sig {
-        Sig {
+        Sig::HeaderLen {
             base: Base::Local(base),
             index: Idx::Local(index),
         }
@@ -415,7 +438,7 @@ mod tests {
     /// `i`, so rebinding `i` must drop it.
     #[test]
     fn test_drop_proofs_reading_searches_a_nested_index_tree() {
-        let nested = Sig {
+        let nested = Sig::HeaderLen {
             base: Base::Local(0),
             index: Idx::Neg(Box::new(Idx::Arith {
                 op: ArithOp::Add,

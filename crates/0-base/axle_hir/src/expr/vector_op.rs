@@ -197,10 +197,10 @@ impl VectorElem {
     /// Project to the equivalent [`crate::ty::HirType`] scalar — a bijection
     /// with [`from_hir_type`](Self::from_hir_type), signedness included.
     ///
-    /// It used to answer the *bit* type (`U8 → I8`) and leave signedness to a
-    /// flag on the enclosing `Vec`. That made the projection lossy and the
-    /// lane's identity a pair of fields that could disagree; now the scalar
-    /// type says everything the lane kind says.
+    /// The scalar type carries everything the lane kind carries, signedness
+    /// included. Answering the *bit* type (`U8 → I8`) and leaving signedness
+    /// to a flag on the enclosing `Vec` makes the projection lossy and the
+    /// lane's identity a pair of fields free to disagree.
     pub fn to_hir_type(self) -> crate::ty::HirType {
         match self {
             VectorElem::I8 => crate::ty::HirType::I8,

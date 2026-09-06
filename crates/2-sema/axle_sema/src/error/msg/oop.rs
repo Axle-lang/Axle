@@ -198,6 +198,22 @@ impl SemanticError {
     );
 
     def_error!(
+        struct_field_default_not_constant(name: &str, field: &str) = E0760,
+        "the default for `{name}.{field}` is not a constant — a struct \
+         default is evaluated at every literal that omits the field, in \
+         that literal's scope, so one that reads a name or calls a \
+         function means whatever it means *there* rather than what the \
+         declaration says",
+        hint = "Write a value the expression alone settles: a literal, \
+                operators over literals, a `::` path such as \
+                `Mode::On`, or a literal of another struct built from \
+                those. If the value has to be computed, compute it in the \
+                literal instead — `{name} {{ {field}: … }}`. A class field \
+                keeps the freedom, because its default runs in the \
+                constructor rather than at each site."
+    );
+
+    def_error!(
         struct_literal_duplicate_field(name: &str, field: &str) = E0744,
         "`{name} {{ ... }}` sets `{field}` twice — both writes reach the same \
          slot, so one value is discarded and which one survives is decided by \
@@ -212,6 +228,27 @@ impl SemanticError {
         hint = "The spread reads each unsupplied field out of the base by \
                 slot, so two different structs have no correspondence to read \
                 across. Spread a `{expected}`, or write the fields out."
+    );
+
+    def_error!(
+        static_call_on_generic_template(class: &str, method: &str, params: &str) = E0759,
+        "`{class}::{method}(…)` names a generic class with no type arguments \
+         — `{class}` declares `<{params}>`, and only an instantiation has a \
+         body to call",
+        hint = "Call it through an instance of an instantiation \
+                (`new {class}<T>(…).{method}(…)`), or make `{method}` a free \
+                function if it does not depend on `<{params}>`."
+    );
+
+    def_error!(
+        static_shadowed_by_instance_method(class: &str, method: &str, arity: usize) = E0758,
+        "`{class}` declares both a `static fn {method}` and an instance \
+         method `{method}`, each taking {arity} argument(s) — the static one \
+         cannot be called",
+        hint = "`{class}::{method}(…)` builds a receiver and calls the \
+                instance method, and `x.{method}(…)` names it outright, so \
+                the static body is unreachable. Rename one, or give them \
+                different arities."
     );
 
     def_error!(

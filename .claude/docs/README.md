@@ -39,7 +39,7 @@ Files without a marker describe production code.
 
 ## Per-crate docs
 
-The workspace has 21 crates. Two more — `axle_fuzz` and
+The workspace has 24 crates. Two more — `axle_fuzz` and
 `axle_fuzz_kernel` — sit outside it (`exclude` in the root `Cargo.toml`)
 because they are nightly-only `cargo-fuzz` targets. Each crate carries its
 own README :
@@ -64,8 +64,8 @@ own README :
 | `axle_cli` | `crates/6-tools/axle_cli/README.md` |
 | `axle_lsp` | `crates/6-tools/axle_lsp/README.md` |
 | `axle_bench` | `crates/6-tools/axle_bench/README.md` |
-| `axle_doc` | `crates/6-tools/axle_doc/README.md` |
-| `axle_doccheck` | `crates/6-tools/axle_doccheck/README.md` |
-| `axle_mcp` | `crates/6-tools/axle_mcp/README.md` |
+| `axle_doc` | `crates/7-dev/axle_doc/README.md` |
+| `axle_doccheck` | `crates/7-dev/axle_doccheck/README.md` |
+| `axle_mcp` | `crates/7-dev/axle_mcp/README.md` |
 | `axle_fuzz` | `crates/axle_fuzz/README.md` |
 | `axle_fuzz_kernel` | `crates/axle_fuzz_kernel/README.md` |

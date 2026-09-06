@@ -1,61 +1,129 @@
 /**
- * std/sys/process — process state and lifecycle.
+ * std/sys/process — what a program knows about its own invocation, and
+ * how it starts another one.
  *
- * Hosts everything the user program knows about *its own*
- * invocation: command-line arguments, working directory,
- * environment variables, process identity, abnormal termination.
+ * Command-line arguments, working directory, environment variables,
+ * process identity, abnormal termination — and `ProcessBuilder` /
+ * `Process` for a child.
  *
- * Distinct from `std/sys`, which exposes runtime-wide constants
- * and primitives (clock, OS info). Process termination itself is
- * `exit`, declared once in `std/sys` and reachable bare from the
- * prelude — this module does not redeclare it.
+ * Distinct from `std/sys`, which exposes runtime-wide constants and
+ * primitives (clock, OS info). Normal termination is `exit`, declared
+ * once in `std/sys` and reachable bare from the prelude; this module
+ * does not redeclare it.
  *
- * **API shape**: free functions, some auto-imported via the
- * prelude (argc, hasEnv, pid, parentPid), the rest reachable via
+ * **Where the platform lives.** Nowhere in this file, for the two
+ * questions that have a stable C answer: the process id is `getpid` on
+ * unix and `_getpid` on the Windows CRT, so each is bound under
+ * `@target(…)` beside the one function that calls it. Everything else
+ * that diverges is resolved once in the runtime and reached here as one
+ * symbol per question — argv and the environment are UTF-16 on Windows
+ * and only the wide entry points read them without loss, so `std/ffi/runtime`
+ * is what this module reads them through rather than libc's narrow view.
+ *
+ * **API shape**: free functions, some auto-imported via the prelude
+ * (argc, hasEnv, pid, parentPid), the rest reachable via
  * `use std::sys::process::…;`.
  */
 
+use std::ffi::libc::proc::libcAbort;
+use std::ffi::runtime::{argAtInto, argCount, envGet, envIsSet, getCwd, setCwd};
+use std::ffi::runtime::{ARG_BYTES, CWD_MOVED, ENV_DOES_NOT_FIT, ENV_VALUE_BYTES, ENV_VALUE_MAX_BYTES, PATH_BYTES};
+use std::text::{addrAsPtr, bufferAddr, bytesToString};
+
 // ─── Working directory ─────────────────────────────────────
 
-/** Absolute path of the process's current working directory. */
-extern "C" fn cwd() : string;
+/**
+ * Absolute path of the process's current working directory.
+ *
+ * `""` when the platform will not answer — the cwd was deleted out from
+ * under the process, or its path is not representable. Not a `throws`:
+ * this is read by a diagnostic or a path join, and forcing a try/catch
+ * around a primitive that essentially never fails would cost every call
+ * site more than the case is worth.
+ */
+fn cwd() : string {
+    let buf : i8[] = malloc<i8>(PATH_BYTES);
+    let n : i64 = getCwd(addrAsPtr(bufferAddr(buf)), PATH_BYTES);
+    if (n <= 0) { return ""; }
+    return bytesToString(buf, n);
+}
 
 /**
  * Change the process's working directory to `path`.
+ *
+ * The platform answers only whether it moved, so the raise says what was
+ * asked rather than why it was refused: the reasons — no such directory,
+ * not a directory, no permission to enter it — are not distinguished by
+ * the call, and inventing one of them would be worse than naming none.
  * @param path  target directory (absolute or relative to the current cwd).
  * @throws IOException when `path` does not exist or is not a directory.
  */
-extern "C" fn chdir(path : string) : void ! IOException;
+fn chdir(path : string) : void ! IOException {
+    if (setCwd(path) != CWD_MOVED) {
+        throw IOException("chdir(" + path + "): the directory could not be entered");
+    }
+}
 
 // ─── Command-line arguments ────────────────────────────────
 
 /**
- * `argc` returns the total count INCLUDING the program name at
- * index 0 (Node / TS convention). `programName` is a shortcut
- * for `argAt(0)`. Bounds-check yourself or use the built-in
- * out-of-range exception path.
+ * `argc` counts the whole vector, the program name at index `0`
+ * included, which is the convention `argAt(0)` and `programName` are
+ * written against.
  */
 
 /** Number of command-line arguments, including the program name at index `0`. */
-extern "C" fn argc() : i32;
+fn argc() : i32 {
+    return argCount();
+}
+
+/**
+ * The argument at `index`, or `""` when there is none or it outruns the
+ * scratch buffer. Private: `argAt` is the checked form and is what
+ * source calls, so the sentinel never reaches a caller who did not ask
+ * for it.
+ * @param index  position in argv; `0` is the program name
+ */
+fn __argAt(index : i32) : string {
+    let buf : i8[] = malloc<i8>(ARG_BYTES);
+    let n : i64 = argAtInto(index, addrAsPtr(bufferAddr(buf)), ARG_BYTES);
+    if (n <= 0) { return ""; }
+    return bytesToString(buf, n);
+}
 
 /**
  * The argument at `index` in `argv`.
  * @param index  position in `argv`; `0` is the program name.
  * @throws IndexOutOfBoundsException when `index` is `< 0` or `>= argc()`.
  */
-extern "C" fn argAt(index : i32) : string ! IndexOutOfBoundsException;
+fn argAt(index : i32) : string ! IndexOutOfBoundsException {
+    if (index < 0 || index >= argCount()) {
+        throw IndexOutOfBoundsException(
+            "argAt(" + index.toString() + ") out of bounds - argc is " + argCount().toString()
+        );
+    }
+    return __argAt(index);
+}
 
-/** The program name — shortcut for `argAt(0)`. */
-extern "C" fn programName() : string;
+/**
+ * The program name — `argv[0]`, or `""` where the platform supplied
+ * none.
+ *
+ * Non-throwing where `argAt(0)` throws: a usage banner and a diagnostic
+ * prefix are what read it, and neither has a `catch` to offer.
+ */
+fn programName() : string {
+    if (argCount() == 0) { return ""; }
+    return __argAt(0);
+}
 
 // ─── Environment variables ─────────────────────────────────
 
 /**
- * `getEnv` returns the empty string when the variable is unset
- * — `hasEnv` is the unambiguous existence check. The mutating
- * pair `setEnv` / `unsetEnv` is process-wide; child processes
- * inherit the modified environment.
+ * `getEnv` returns the empty string when the variable is unset —
+ * `hasEnv` is the unambiguous existence check, and it is also the one
+ * that sees a value too long to render. The mutating pair `setEnv` /
+ * `unsetEnv` is process-wide and inherited by children.
  */
 
 /**
@@ -63,16 +131,46 @@ extern "C" fn programName() : string;
  * @param key  environment variable name to look up.
  * @return its value, or `""` when unset — use `hasEnv` to disambiguate.
  */
-extern "C" fn getEnv(key : string) : string;
+fn getEnv(key : string) : string {
+    // Grow and retry rather than fold the refusal into `""`. The seam reports
+    // that a value did not fit but not how much room it wanted, and `""` is
+    // this surface's spelling for *unset* — so a value past the scratch size
+    // would read exactly like an absent one while `hasEnv` answered true. A CI
+    // secret or a certificate handed over in a variable is the shape that
+    // outruns the default, and substituting the empty string for it is a wrong
+    // answer acted on, not an error reported.
+    let size : i64 = ENV_VALUE_BYTES;
+    while (size <= ENV_VALUE_MAX_BYTES) {
+        let buf : i8[] = malloc<i8>(size);
+        let n : i64 = envGet(key, addrAsPtr(bufferAddr(buf)), size);
+        if (n > 0) {
+            return bytesToString(buf, n);
+        }
+        // Any refusal that is not "too small" is final: unset, or a value the
+        // platform will not render. Only the first is worth a bigger buffer.
+        if (n != ENV_DOES_NOT_FIT) {
+            return "";
+        }
+        size = size * 2;
+    }
+    return "";
+}
 
 /**
  * True iff environment variable `key` is present (even if empty).
  * @param key  environment variable name to test for existence.
  */
-extern "C" fn hasEnv(key : string) : bool;
+fn hasEnv(key : string) : bool {
+    return envIsSet(key) != 0;
+}
 
 /**
  * Set environment variable `key` to `value`; inherited by child processes.
+ *
+ * **Refused once the program has created a thread**, and silently: a
+ * reader holds a pointer into the environment table and a write frees
+ * what it replaces, with no lock either side could join. Set what a
+ * program needs before it spawns.
  * @param key    environment variable name to assign.
  * @param value  value to bind; overwrites any prior binding.
  */
@@ -80,45 +178,84 @@ extern "C" fn setEnv(key : string, value : string) : void;
 
 /**
  * Remove environment variable `key` from this process's environment.
+ * Refused after a thread exists, for the reason `setEnv` gives.
  * @param key  environment variable name to remove; a no-op when already unset.
  */
 extern "C" fn unsetEnv(key : string) : void;
 
+/**
+ * Read environment variable `key`, falling back when it is unset OR set
+ * to the empty string.
+ *
+ * The two cases are indistinguishable through `getEnv`, and a caller
+ * that wants a fallback wants it for both — which is what saves an
+ * `if (!hasEnv("X"))` guard at every call site.
+ * @param key       environment variable to read.
+ * @param fallback  value returned when `key` is unset or empty.
+ */
+fn envOrDefault(key : string, fallback : string) : string {
+    let value : string = getEnv(key);
+    if (value.length > 0) { return value; }
+    return fallback;
+}
+
 // ─── Process identity ──────────────────────────────────────
 
-/** This process's own process ID. */
-extern "C" fn pid() : i64;
+/** The unix spelling of this process's own id. */
+@target(os=[linux, macos])
+@link_name("getpid")
+extern "C" fn __getProcessId() : i32;
 
-/** The parent process's ID. */
-extern "C" fn parentPid() : i64;
+/** The unix spelling of the id of the process that started this one. */
+@target(os=[linux, macos])
+@link_name("getppid")
+extern "C" fn __getParentProcessId() : i32;
+
+/** The Windows CRT's spelling of the same query. */
+@target(os=windows)
+@link_name("_getpid")
+extern "C" fn __getProcessId() : i32;
+
+/** This process's own process ID. */
+fn pid() : i64 {
+    return __getProcessId() as i64;
+}
+
+/**
+ * The parent process's ID, or `0` where the platform keeps none a
+ * process can read.
+ *
+ * Windows is that case: the id of the creating process lives in a
+ * structure only the snapshot API walks, and that walk names a *reused*
+ * id as readily as a live one — a parent that has exited leaves its
+ * number to somebody else. `0` is the honest answer, not a placeholder
+ * for one that could be looked up.
+ */
+@target(os=[linux, macos])
+fn parentPid() : i64 {
+    return __getParentProcessId() as i64;
+}
+
+/** See the unix arm: this platform keeps no readable link to a parent. */
+@target(os=windows)
+fn parentPid() : i64 {
+    return 0;
+}
 
 // ─── Lifecycle ─────────────────────────────────────────────
 
 /**
- * Process termination is `exit` (declared in `std/sys`, bare in
- * the prelude). `abort` is the one lifecycle capability specific
- * to this module: it raises SIGABRT for unrecoverable failures,
- * skipping the normal exit path.
+ * Process termination is `exit` (declared in `std/sys`, bare in the
+ * prelude). `abort` is the one lifecycle capability specific to this
+ * module: it stops the process without flushing and without running a
+ * destructor, for a failure where continuing would be worse than
+ * stopping uncleanly.
  */
 
 /** Abnormally terminate the process by raising `SIGABRT`. */
-extern "C" fn abort() : void;
-
-// ─── Env helpers (with-default form) ───────────────────────
-
-/**
- * `envOrDefault` is the common case of "lookup, fall back to a
- * constant when missing" — saves an `if (!hasEnv("X"))` guard at
- * every call site. The single-call form folds well at codegen
- * time when both args are literals.
- */
-
-/**
- * Read environment variable `key`, falling back when it is unset.
- * @param key       environment variable to read.
- * @param fallback  value returned when `key` is unset.
- */
-extern "C" fn envOrDefault(key : string, fallback : string) : string;
+fn abort() : void {
+    libcAbort();
+}
 
 // ─── ProcessBuilder + Process — spawn child processes ──────
 
@@ -126,9 +263,9 @@ extern "C" fn envOrDefault(key : string, fallback : string) : string;
  * Pattern: build the command with `ProcessBuilder`, call
  * `start()` to spawn, then drive the child through `Process`.
  * stdout/stderr are captured by default; the user reads them
- * after `waitFor()` returns. argv is set via `setCommand(cmd)`
- * + repeated `addArg(arg)` because Axle has no variadic / array
- * marshalling at the FFI boundary.
+ * after `waitFor()` returns. The program is named to the constructor and
+ * every further argv entry is one `addArg(arg)`, because Axle marshals no
+ * array of strings across the FFI boundary.
  */
 class ProcessBuilder {
     handle : i64;
@@ -172,6 +309,13 @@ class ProcessBuilder {
      * @throws IOException when the binary is not found or cannot be executed.
      */
     pub extern "C" fn start(self) : Process ! IOException;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 /**
@@ -207,9 +351,19 @@ class Process : Closeable {
     pub extern "C" fn getStderr(self) : string;
 
     /**
-     * `close()` aliases `destroy()` so a try-resources binding
-     * can clean up a child process on scope exit. Both signal
-     * termination + reap the child.
+     * `close()` aliases `destroy()` so a try-resources binding can clean
+     * up a child process on scope exit. Pure Axle over `destroy`: the
+     * two are the same act, and one of them being a second FFI symbol
+     * would be a second place for that to stop being true.
      */
-    pub extern "C" fn close(self) : void ! IOException;
+    fn close(self) : void ! IOException {
+        self.destroy();
+    }
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }

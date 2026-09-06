@@ -1,0 +1,162 @@
+// EXPECTED_EXIT: 0
+// Two complete HTTP messages read off one connection.
+//
+// A reader pulls in bites, not in messages: the read that finds the first
+// head routinely carries the whole second message with it. Every body reader
+// hands that leftover back on `HttpBody.spill`, and this is the other half —
+// `readHead(inp, spill, have)` accepts it as the next head's first bytes.
+// Without that parameter the leftover has nowhere to go: the second head
+// would have to be re-read from the socket, where it no longer is, and the
+// reader blocks or sees a truncated message.
+//
+// The server writes both responses in one `writeString` on purpose, so the
+// second message is in the first reader's spill rather than still on the
+// wire. That is the case a reader cannot recover from by reading harder.
+//
+// Two exchanges, because the leftover reaches the next head from two
+// different readers: a `Content-Length` body (the excess past the declared
+// length) and a chunked body (what follows the trailer's blank line).
+//
+// exit codes:
+//   1 — the first sized body did not reassemble
+//   2 — the second message's head did not parse out of the first body's spill
+//   3 — a server worker failed
+//   4 — an IOException escaped
+//   5 — the second sized body did not reassemble
+//   6 — the chunked body did not reassemble
+//   7 — the message after the chunked trailer did not parse
+//   8 — the body after the chunked trailer did not reassemble
+
+use std::net::{ServerSocket, Socket, SocketInputStream, SocketOutputStream, Wire};
+use std::net::httpbytes::{noSpill, parseDecimal};
+use std::net::httphead::{HttpHead, headerValue, readHead};
+use std::net::httpbody::{HttpBody, readChunkedBody, readSizedBody};
+use std::text::bytesToString;
+
+/** Drain the request head so the client's write always completes. */
+fn drainHead(inp : SocketInputStream) : void ! IOException {
+    let buf : i8[] = malloc<i8>(2048);
+    let used : i64 = 0;
+    let seen : bool = false;
+    while (!seen && used < 2000) {
+        let got : i64 = inp.readBytes(buf, used, 2000 - used);
+        if (got <= 0) { return; }
+        used = used + got;
+        let i : i64 = 0;
+        while (i + 3 < used) {
+            if (buf[i] == 13 && buf[i + 1] == 10 && buf[i + 2] == 13 && buf[i + 3] == 10) {
+                seen = true;
+                break;
+            }
+            i = i + 1;
+        }
+    }
+}
+
+/** Two `Content-Length` responses, written as one segment. */
+fn servePair(srv : ServerSocket) : i32 ! IOException {
+    let peer : Socket = srv.accept();
+    let inp : SocketInputStream = peer.getInputStream();
+    let out : SocketOutputStream = peer.getOutputStream();
+    drainHead(inp);
+    out.writeString(
+        "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello" +
+        "HTTP/1.1 201 Created\r\nContent-Length: 5\r\n\r\nworld"
+    );
+    out.flush();
+    inp.close();
+    out.close();
+    peer.close();
+    return 1;
+}
+
+/** A chunked response with a trailer, then a second message, as one segment. */
+fn serveChunkedThenOne(srv : ServerSocket) : i32 ! IOException {
+    let peer : Socket = srv.accept();
+    let inp : SocketInputStream = peer.getInputStream();
+    let out : SocketOutputStream = peer.getOutputStream();
+    drainHead(inp);
+    out.writeString(
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" +
+        "3\r\nabc\r\n6\r\ndefghi\r\n0\r\nExpires: 0\r\n\r\n" +
+        "HTTP/1.1 201 Created\r\nContent-Length: 4\r\n\r\ndone"
+    );
+    out.flush();
+    inp.close();
+    out.close();
+    peer.close();
+    return 1;
+}
+
+/** The body length the head declares, or -1 when it declares none. */
+fn declaredLength(head : HttpHead) : i64 {
+    let value : string = headerValue(head.headers, "Content-Length");
+    if (value.isEmpty()) { return -1; }
+    return parseDecimal(value);
+}
+
+/** Send a bare request and hand back a `Wire` over the same socket. */
+fn ask(sock : Socket, path : string) : Wire ! IOException {
+    let out : SocketOutputStream = sock.getOutputStream();
+    out.writeString("GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    out.flush();
+    let inp : SocketInputStream = sock.getInputStream();
+    return new Wire(inp.rawHandle(), false);
+}
+
+fn main() : i32 {
+    try {
+        let srv : ServerSocket = new ServerSocket(0);
+        srv.bind();
+        let port : i32 = srv.getLocalPort();
+        let worker : Task<i32> = spawn servePair(srv);
+
+        let sock : Socket = new Socket("127.0.0.1", port);
+        sock.connect();
+        let wire : Wire = ask(sock, "/first");
+
+        let head : HttpHead = readHead(wire, noSpill(), 0);
+        let body : HttpBody = readSizedBody(wire, head.spill, head.spillLen, declaredLength(head));
+        // The second head comes out of the first body's leftover, not off the
+        // socket — the server sent both messages in one segment.
+        let head2 : HttpHead = readHead(wire, body.spill, body.spillLen);
+        let body2 : HttpBody = readSizedBody(wire, head2.spill, head2.spillLen, declaredLength(head2));
+
+        let served : i32 = worker.join();
+        srv.close();
+        sock.close();
+
+        if (served != 1) { return 3; }
+        if (!bytesToString(body.data, body.len).equals("hello")) { return 1; }
+        if (!head2.startLine.equals("HTTP/1.1 201 Created")) { return 2; }
+        if (!bytesToString(body2.data, body2.len).equals("world")) { return 5; }
+
+        // Same capability, reached through the chunked reader: what follows
+        // the trailer's blank line is the next message's head.
+        let srv2 : ServerSocket = new ServerSocket(0);
+        srv2.bind();
+        let port2 : i32 = srv2.getLocalPort();
+        let worker2 : Task<i32> = spawn serveChunkedThenOne(srv2);
+
+        let sock2 : Socket = new Socket("127.0.0.1", port2);
+        sock2.connect();
+        let wire2 : Wire = ask(sock2, "/chunked");
+
+        let headA : HttpHead = readHead(wire2, noSpill(), 0);
+        let bodyA : HttpBody = readChunkedBody(wire2, headA.spill, headA.spillLen);
+        let headB : HttpHead = readHead(wire2, bodyA.spill, bodyA.spillLen);
+        let bodyB : HttpBody = readSizedBody(wire2, headB.spill, headB.spillLen, declaredLength(headB));
+
+        let served2 : i32 = worker2.join();
+        srv2.close();
+        sock2.close();
+
+        if (served2 != 1) { return 3; }
+        if (!bytesToString(bodyA.data, bodyA.len).equals("abcdefghi")) { return 6; }
+        if (!headB.startLine.equals("HTTP/1.1 201 Created")) { return 7; }
+        if (!bytesToString(bodyB.data, bodyB.len).equals("done")) { return 8; }
+        return 0;
+    } catch e : IOException {
+        return 4;
+    }
+}

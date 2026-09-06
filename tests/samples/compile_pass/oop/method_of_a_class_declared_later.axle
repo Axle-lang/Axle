@@ -1,0 +1,71 @@
+// EXPECTED_EXIT: 0
+// A method resolves wherever its class is declared, above the use or below it.
+//
+// Resolution is a question about the program, not about the reading order.
+// It was the reading order: a class's method table was recorded while that
+// class was lowered, so a call written above the declaration it names found no
+// table and was refused with `E0015 Method \`inc\` not found on type \`Helper\``
+// — a diagnostic naming the type it had just resolved and denying the method
+// beside it. `passes::preregister_method_tables` installs every table before
+// any body lowers, the way the field layouts already were.
+//
+// The four shapes it struck, each of which is what a reader tries next:
+// a static body, an instance body and a free function calling a later class's
+// static, and any of them calling a later class's instance method. All four
+// are below, above their callee.
+//
+// exit codes:
+//   1 — a static body could not reach a later class's static
+//   2 — an instance body could not reach a later class's static
+//   3 — a free function could not reach a later class's static
+//   4 — a later class's instance method was unreachable
+//   5 — the same call resolved differently through a base class
+
+class Early {
+    pub static fn viaStatic(n : i32) : i32 {
+        return Later::inc(n);
+    }
+
+    pub fn viaInstance(self, n : i32) : i32 {
+        return Later::inc(n);
+    }
+
+    pub fn viaLaterInstance(self, n : i32) : i32 {
+        return new Later().twice(n);
+    }
+}
+
+class Derived : Early {
+    pub fn inherited(self, n : i32) : i32 {
+        return Later::inc(n);
+    }
+}
+
+fn viaFree(n : i32) : i32 {
+    return Later::inc(n);
+}
+
+class Later {
+    constructor() {}
+
+    pub static fn inc(n : i32) : i32 {
+        return n + 1;
+    }
+
+    pub fn twice(self, n : i32) : i32 {
+        return n * 2;
+    }
+}
+
+fn main() : i32 {
+    if (Early::viaStatic(41) != 42) { return 1; }
+
+    let e : Early = new Early();
+    if (e.viaInstance(41) != 42) { return 2; }
+    if (viaFree(41) != 42) { return 3; }
+    if (e.viaLaterInstance(21) != 42) { return 4; }
+
+    let d : Derived = new Derived();
+    if (d.inherited(41) != 42) { return 5; }
+    return 0;
+}

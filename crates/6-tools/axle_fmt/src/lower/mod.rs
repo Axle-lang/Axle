@@ -15,6 +15,7 @@ pub mod aggregates;
 pub mod decls;
 pub mod exprs;
 mod extern_block;
+mod member_span;
 mod punct;
 pub mod stmts;
 

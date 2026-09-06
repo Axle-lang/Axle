@@ -94,6 +94,13 @@ class Thread {
      * @param daemon  `true` to make it a daemon, `false` to keep it user-level.
      */
     pub extern "C" fn setDaemon(self, daemon : bool) : void;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 // ─── Locks & conditions ───────────────────────────────────────
@@ -119,6 +126,13 @@ class ReentrantLock {
 
     /** `true` if the lock is currently held by any thread. */
     pub extern "C" fn isLocked(self) : bool;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 /**
@@ -214,6 +228,13 @@ class UnboundedChannel : Channel {
 
     /** Close the channel; subsequent sends fail and pending receives drain. */
     pub extern "C" fn close(self) : void ! IOException;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 /**
@@ -225,7 +246,10 @@ class BoundedChannel : Channel {
 
     /**
      * @param capacity  maximum number of buffered values before `send`
-     *                  blocks the producer.
+     *                  blocks the producer. A capacity below one is read
+     *                  as one: a channel that buffers nothing would need
+     *                  a sender and a receiver to meet inside the same
+     *                  call, and this channel hands off through a queue.
      */
     constructor(capacity : i32) {
         self.handle = 0;
@@ -256,6 +280,13 @@ class BoundedChannel : Channel {
 
     /** Close the channel; subsequent sends fail and pending receives drain. */
     pub extern "C" fn close(self) : void ! IOException;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 // ─── Executors ────────────────────────────────────────────────
@@ -312,7 +343,17 @@ class ThreadPoolExecutor : Executor {
      * pool may still finish later, just not synchronously).
      * @param millis  maximum time to wait for drain, in milliseconds.
      */
-    pub extern "C" fn waitForTerminationWithTimeout(self, millis : i64) : bool ! InterruptedException;
+    pub extern "C" fn waitForTerminationWithTimeout(
+        self,
+        millis : i64
+    ) : bool ! InterruptedException;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 // ─── Atomics ──────────────────────────────────────────────────
@@ -357,6 +398,13 @@ class AtomicI32 {
      * @return the value after the addition.
      */
     pub extern "C" fn addAndGet(self, delta : i32) : i32;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 /**
@@ -399,6 +447,13 @@ class AtomicI64 {
      * @return the value after the addition.
      */
     pub extern "C" fn addAndGet(self, delta : i64) : i64;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 /**
@@ -432,6 +487,13 @@ class AtomicBoolean {
      *         differed from `expected`.
      */
     pub extern "C" fn compareAndSet(self, expected : bool, update : bool) : bool;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 // ─── Synchronization aids ─────────────────────────────────────
@@ -470,13 +532,21 @@ class CountDownLatch {
 
     /** The current remaining count. */
     pub extern "C" fn getCount(self) : i32;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 /**
  * `ReadWriteLock` — readers can run concurrently, the writer
- * holds exclusive access. Backed by `parking_lot::RwLock` Rust-
- * side. Methods take/release explicitly because Axle has no
- * RAII guards.
+ * holds exclusive access, and a reader arriving while a writer
+ * waits queues behind it. Backed by the runtime's own `RwLock`
+ * over the platform primitive. Methods take/release explicitly
+ * because Axle has no RAII guards.
  */
 class ReadWriteLock {
     handle : i64;
@@ -504,6 +574,13 @@ class ReadWriteLock {
      * @return `true` if acquired, `false` if any reader or writer holds it.
      */
     pub extern "C" fn tryWriteLock(self) : bool;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }
 
 /**
@@ -535,4 +612,11 @@ class Semaphore {
 
     /** The number of permits currently available (a snapshot). */
     pub extern "C" fn availablePermits(self) : i32;
+
+    /**
+     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * stamps exactly one call at the owning scope exit, so no source
+     * calls it and a second release cannot be written.
+     */
+    extern "C" fn __release(self) : void;
 }

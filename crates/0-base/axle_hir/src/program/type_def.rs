@@ -196,6 +196,36 @@ impl HirTypeDef {
         }
     }
 
+    /// The declared fields of a class-like definition, or `None` for a shape
+    /// that has none.
+    ///
+    /// [`HirTypeDef::Class`] and [`HirTypeDef::Exception`] are the two that
+    /// carry them: an exception is a structural twin of a class, laid out the
+    /// same way. A struct's members are a different list with a different
+    /// contract, and trait, enum and alias declare no storage at all.
+    pub fn class_fields(&self) -> Option<&[HirField]> {
+        match self {
+            HirTypeDef::Class { fields, .. } | HirTypeDef::Exception { fields, .. } => Some(fields),
+            HirTypeDef::Struct { .. }
+            | HirTypeDef::Trait { .. }
+            | HirTypeDef::Enum { .. }
+            | HirTypeDef::Alias { .. } => None,
+        }
+    }
+
+    /// The base this definition extends, or `None` for a root or a shape that
+    /// cannot extend one. Reads the same field [`Self::class_fields`] reads
+    /// its list from, for the same two variants.
+    pub fn base_class(&self) -> Option<TypeId> {
+        match self {
+            HirTypeDef::Class { base, .. } | HirTypeDef::Exception { base, .. } => *base,
+            HirTypeDef::Struct { .. }
+            | HirTypeDef::Trait { .. }
+            | HirTypeDef::Enum { .. }
+            | HirTypeDef::Alias { .. } => None,
+        }
+    }
+
     /// The sema-decided facts of a class definition, or `None` for a type
     /// that carries none.
     ///

@@ -350,10 +350,9 @@ mod tests {
     }
 
     /// Error path: a malformed `.axle` source must propagate the parse
-    /// failure as `Err` instead of silently returning an empty `Vec`.
-    /// The old code returned `Vec::new()` here, which made
-    /// `validate_coherence` see 0 native fns and pass vacuously, hiding
-    /// any FFI coherence problem.
+    /// failure as `Err` instead of silently returning an empty `Vec`: an
+    /// empty one makes `validate_coherence` see zero native fns and pass
+    /// vacuously, hiding any FFI coherence problem.
     #[test]
     fn test_collect_axle_native_names_malformed_source_returns_err() {
         // Deliberately broken Axle — unclosed brace.

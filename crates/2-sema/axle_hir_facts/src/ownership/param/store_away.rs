@@ -753,8 +753,8 @@ fn park(bx : Box, xs : i64[], n : i64) : void {
         table[idx].clone()
     }
 
-    /// The direction the module exists to protect, at the one axis it used to
-    /// discard: a callee the resolver cannot name.
+    /// The direction the module exists to protect, at the axis most easily
+    /// discarded: a callee the resolver cannot name.
     ///
     /// `mid` hands `xs` to a trait slot. No reading of that slot says which
     /// body runs, so no reading of it can say the body does not keep the value

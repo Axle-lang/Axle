@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// The prelude `sleep(ms)` blocks the calling OS thread, and the prelude
+// `now()` measures the block. Each is checked elsewhere for *existence*
+// (`system.axle` asserts the clock is positive); nothing checks them against
+// each other, and a clock is only useful in the units the sleep is written
+// in — so the contract is the pair, and the pair is what this sample pins.
+//
+// What it catches:
+//
+//   * A sleep that returns immediately: a duration scaled to the wrong unit,
+//     or truncated to zero on the way to the platform call.
+//   * A sleep that overshoots by orders of magnitude — the other direction of
+//     the same scaling mistake, and equally a clock reading milliseconds as
+//     something else.
+//   * A negative duration read as an unsigned count. Widened, the sign bit is
+//     a wait of roughly five hundred million years; that failure arrives as a
+//     hung sample rather than a wrong answer, so the bound after it is what
+//     turns the hang into a verdict once the wait is capped.
+//
+// exit codes:
+//  1 — the sleep did not block
+//  2 — the sleep overshot its duration
+//  3 — a negative duration blocked instead of being a no-op
+
+fn main() : i32 {
+    let started : i64 = now();
+    sleep(60);
+    let elapsed : i64 = now() - started;
+
+    if (elapsed < 40) { return 1; }
+    if (elapsed > 10_000) { return 2; }
+
+    sleep(-5);
+    let afterNegative : i64 = now() - started;
+    if (afterNegative - elapsed > 1_000) { return 3; }
+
+    return 0;
+}

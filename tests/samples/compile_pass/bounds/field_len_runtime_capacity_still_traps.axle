@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 1
+// A field written twice: once with a constant count, once with a count only
+// known at runtime.
+//
+// `field_len` reads a count off an allocation whose count folds to a
+// compile-time integer. A `malloc<i32>(cap)` sized by a parameter folds to
+// nothing — and "nothing" has to disqualify the field, not be skipped over.
+// Skipping it would leave the constructor's eight standing as the field's
+// length while the object holds a three-element buffer, and index 7 would run
+// past it with no guard.
+//
+// The rule this pins: an unreadable write is an unknown length, and an unknown
+// length is not the absence of a write.
+//
+// exit 1  — the runtime-sized write disqualified the field, the stamp stayed
+//           `Header`, and the guard read the real length 3: correct.
+// exit 42 — the constructor's eight was believed and seven ran past a
+//           three-element buffer: an out-of-bounds write.
+
+class Rows {
+    data : i32[],
+
+    constructor() {
+        self.data = malloc<i32>(8);
+    }
+
+    pub fn resize(mut self, cap : i32) : void {
+        self.data = malloc<i32>(cap as i64);
+    }
+
+    pub fn put(mut self, i : i32, v : i32) : void {
+        self.data[i] = v;
+    }
+}
+
+fn main() : i32 {
+    let r : Rows = new Rows();
+    r.put(7, 1);
+    r.resize(3);
+
+    // Must trap: the live buffer holds three elements.
+    r.put(7, 1);
+
+    return 42;
+}

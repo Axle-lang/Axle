@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// std/io/path — Path::cwd() / Path::exe() through the runtime's out-buffer
+// shims. Catches a query that returns the "" fallback, and one whose bytes do
+// not name anything on disk (a length paired with the wrong buffer, or a path
+// the platform truncated).
+use std::io::path::Path;
+
+fn main() : i32 ! IOException {
+    let here : Path = Path::cwd();
+    if (here.toString().length == 0) { return 1; }
+    if (!here.isDirectory()) { return 2; }
+
+    let me : Path = Path::exe();
+    if (me.toString().length == 0) { return 3; }
+    if (!me.isFile()) { return 4; }
+
+    // A file created relative to the process is reachable through the
+    // absolute working directory, which is what makes the cwd answer the one
+    // this process actually runs in.
+    let rel : Path = Path::from("axle_sample_rtfs_cwd.tmp");
+    rel.writeText("here");
+    let absolute : Path = here.join("axle_sample_rtfs_cwd.tmp");
+    if (!absolute.isFile()) { return 5; }
+    if (!absolute.readText().equals("here")) { return 6; }
+    rel.delete();
+    return 0;
+}

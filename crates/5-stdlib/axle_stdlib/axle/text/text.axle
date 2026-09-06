@@ -20,9 +20,9 @@
 
 // Cross-module `use` resolves at stdlib-build time.
 use std::ffi::libc::cstr::{strByteLen, strByteAt, strCharCountPrefix}; // O(1) byte length / bounds-checked byte / char-count reads
-use std::ffi::libc::mem::{libc_memcpy};                // buffer-to-buffer copy
+use std::ffi::libc::mem::{libc_memcpy}; // buffer-to-buffer copy
 use std::core::bytes::{putByte, putStr, bytesMatchAt}; // shared byte primitives
-use std::core::ascii::toLowerAscii;                    // ASCII case fold
+use std::core::ascii::toLowerAscii; // ASCII case fold
 use std::lang::IndexOutOfBoundsException;
 
 // ─── Construction from raw bytes (native bridge) ────────────
@@ -93,6 +93,33 @@ fn bufferAddr(buf : i8[]) : i64 {
     unsafe {
         return bufferPtr(buf) as i64;
     }
+}
+
+/**
+ * Does the window `buf[offset .. offset+len)` lie inside `buf`?
+ *
+ * The one place a caller-supplied `(offset, len)` is measured against the
+ * buffer it addresses. Every site that reaches a byte through
+ * [`bufferAddr`] has already left the array behind — the FFI call it hands
+ * the address to sees a bare pointer and a count, and no bound at all. So
+ * the measurement has to happen here, while `buf` is still an array and
+ * still knows its own length.
+ *
+ * It **refuses** rather than clamping. A short read is a legitimate answer
+ * from a stream; a request reaching past the buffer is a caller that has
+ * miscounted, and silently serving a prefix of it hides the miscount until
+ * the data is wrong somewhere else. The addition is written as a
+ * subtraction because Axle's `+` wraps: `offset + len` on two large values
+ * is a small number that passes.
+ *
+ * @param buf     the array the window is taken from
+ * @param offset  first index of the window
+ * @param len     window length in bytes
+ */
+fn spanFits(buf : i8[], offset : i64, len : i64) : bool {
+    if (offset < 0 || len < 0) { return false; }
+    if (offset > buf.length) { return false; }
+    return len <= buf.length - offset;
 }
 
 /**
@@ -830,7 +857,9 @@ fn __stringEquals(a : string, b : string) : bool {
     // the loop condition itself.
     let i : i64 = 0;
     while (i + 8 <= len) {
-        if (__string_word_at(a, i) != __string_word_at(b, i)) { return false; }
+        if (__string_word_at(a, i) != __string_word_at(b, i)) {
+            return false;
+        }
         i = i + 8;
     }
     if (i == len) { return true; }
@@ -846,7 +875,9 @@ fn __stringEquals(a : string, b : string) : bool {
     // bytes, and vectorising that costs more than it saves.
     @vectorize(disable)
     while (i < len) {
-        if (__string_byte_at(a, i) != __string_byte_at(b, i)) { return false; }
+        if (__string_byte_at(a, i) != __string_byte_at(b, i)) {
+            return false;
+        }
         i = i + 1;
     }
     return true;

@@ -17,9 +17,9 @@
 //!   and a `target_feature(avx2)` variant emitting AVX horizontal-add
 //!   sequences. Both produce the same lane-by-lane sum order, modulo
 //!   floating-point associativity tolerated for sums.
-//! - **`max` / `min`** ship the scalar baseline only today; an AVX
-//!   variant would gain little (one chain of `_mm_max_*` collapses
-//!   to the same throughput) and is queued for follow-up.
+//! - **`max` / `min`** have one kernel, the scalar baseline: a chain of
+//!   `_mm_max_*` collapses to the throughput LLVM already reaches by
+//!   autovectorising the loop, so a second variant would buy nothing.
 //!
 //! The dispatch table writes use `Ordering::Release` to pair with the
 //! trampoline's `Acquire` load, so a caller that observes an installed

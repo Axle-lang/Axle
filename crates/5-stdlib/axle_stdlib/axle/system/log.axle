@@ -1,7 +1,14 @@
 /**
  * std/log — leveled logging to stderr with timestamps.
  *
- * Format : `[ISO-8601 millis] [LEVEL] message`
+ * Format : `[epoch millis] [LEVEL] message`
+ *
+ * The stamp is milliseconds since the Unix epoch, not a calendar
+ * rendering: the raw figure still sorts lexicographically, which is
+ * what a log reader wants of it, and a civil-time conversion is not
+ * something this logger carries. The whole line, terminator
+ * included, reaches stderr in one write, so two threads logging at
+ * the same moment cannot interleave inside a line.
  *
  * Filtering : a process-wide minimum level (`setLevel(L)`) gates
  * emission. Default is `INFO`. Calls below the threshold are
@@ -31,6 +38,7 @@ enum LogLevel : i32 {
 
 /** Native: set the raw threshold; an enum can't cross FFI as a value. */
 extern "C" fn __setLevelRaw(level : i32) : void;
+
 /** Native: read the raw threshold. */
 extern "C" fn __getLevelRaw() : i32;
 

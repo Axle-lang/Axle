@@ -92,6 +92,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.emit_owned_ffi_string_frees()?;
         self.emit_arena_rewind_if_used()?;
 
+        // The profiler's exit hook, after the cleanups and the arena rewind:
+        // those are this function's cost too, and a hook that ran before them
+        // would credit them to the caller. Emits nothing unless this is a
+        // profiling build.
+        super::functions::prof_hooks::emit_exit(self)?;
+
         // Close every alloca lifetime registered during body emission.
         // `mem::take` empties the vec so the
         // [`super::ctx::ScopeStacks::assert_clean`] post-condition holds
@@ -139,10 +145,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 
     /// Emit `ret v` for ordinary functions; `call __axle_exit(v); unreachable`
-    /// for `main()`. The C-runtime exit sequence runs static destructors that
-    /// block indefinitely on Windows (parking_lot cleanup racing OS thread
-    /// teardown). `__axle_exit` calls `std::process::exit` → `ExitProcess`
-    /// directly, bypassing it.
+    /// for `main()`. Returning from `main` hands control to the C runtime's
+    /// exit sequence, which runs static destructors — and on Windows those race
+    /// OS thread teardown and can block for good. `__axle_exit` leaves through
+    /// libc's `exit` directly, bypassing it; every Axle stream has already
+    /// flushed at the write, so nothing is lost by not unwinding.
     fn emit_valued_terminator(&mut self, v: BasicValueEnum<'ctx>) -> Result<(), CodegenError> {
         if self.current_fn_is_main() {
             // `__axle_exit(i32)`: sema types main's effective return as i32,

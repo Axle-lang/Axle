@@ -42,12 +42,12 @@
 //! monitors does not leak. Debug builds assert against a 64 Ki
 //! live-entry cap as a tripwire for a runaway concurrent fan-out.
 
-use parking_lot::lock_api::RawMutex as _;
-use parking_lot::{Mutex, RawMutex};
+use crate::hash::FxBuildHasher;
+use crate::sync::{current_tid, Mutex, RawMutex};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 /// Debug counter: total `axle_mutex_lock` calls. One per
 /// `synchronized` entry, regardless of whether the call blocks.
@@ -70,7 +70,7 @@ static UNLOCKS: AtomicU64 = AtomicU64::new(0);
 struct PerKey {
     raw: RawMutex,
     /// Non-zero "axle thread id" of the current owner, or `0` when
-    /// no one holds the lock. See [`axle_thread_id`] for how the
+    /// no one holds the lock. See [`crate::sync::current_tid`] for how the
     /// ids are minted — we don't use `std::thread::ThreadId` because
     /// it's opaque (no stable integer extractor on stable Rust).
     owner_tid: AtomicU64,
@@ -82,7 +82,7 @@ struct PerKey {
 impl PerKey {
     fn new() -> Self {
         Self {
-            raw: RawMutex::INIT,
+            raw: RawMutex::new(),
             owner_tid: AtomicU64::new(0),
             reentries: AtomicU32::new(0),
         }
@@ -103,7 +103,7 @@ struct Entry {
 /// Number of independent registry shards. A power of two so
 /// [`shard_index`] is a shift, not a modulo. 16 spreads concurrently
 /// live *distinct* keys across separate `HashMap`s (and separate
-/// `parking_lot::Mutex`es) without meaningfully growing per-shard
+/// [`Mutex`]es) without meaningfully growing per-shard
 /// bookkeeping — each shard is still a plain map with the same
 /// eviction rule as the unsharded registry.
 const MUTEX_SHARD_COUNT: usize = 16;
@@ -114,17 +114,33 @@ const MUTEX_SHARD_COUNT: usize = 16;
 /// shift picks the shard.
 const FIBONACCI_HASH_MULTIPLIER: u64 = 0x9E37_79B9_7F4A_7C15;
 
+/// One shard's table, on the crate's seedless hasher rather than on
+/// `RandomState`: the key is a heap address this process minted, never
+/// anything a program's input reaches, and the seeded default costs an
+/// entropy read plus SipHash on a lookup taken at every lock and unlock.
+/// The condition under which that trade stops holding is in [`crate::hash`].
+type ShardMap = HashMap<usize, Entry, FxBuildHasher>;
+
 /// Sharded lock registry: [`MUTEX_SHARD_COUNT`] independent
 /// `Mutex<HashMap<_, _>>`s, one contended only by the keys that hash
 /// into it.
 struct Registry {
-    shards: [Mutex<HashMap<usize, Entry>>; MUTEX_SHARD_COUNT],
+    shards: [Mutex<ShardMap>; MUTEX_SHARD_COUNT],
 }
 
 impl Registry {
-    fn new() -> Self {
+    /// Built at compile time, so the registry needs no lazy initialisation.
+    ///
+    /// A `OnceLock` here would name `std::sys::sync::once::futex::Once::call`,
+    /// an undefined symbol in the object holding this crate's `extern "C"`
+    /// entry points, which the linker follows into `std` in every program
+    /// (`.claude/roadmap/perf.md` §6.9). Nothing is lost: an empty
+    /// `HashMap` allocates nothing until its first insertion, so the static
+    /// costs a shard array of empty maps and no first-call branch.
+    const fn new() -> Self {
         Self {
-            shards: std::array::from_fn(|_| Mutex::new(HashMap::new())),
+            shards: [const { Mutex::new(HashMap::with_hasher(FxBuildHasher::new())) };
+                MUTEX_SHARD_COUNT],
         }
     }
 }
@@ -141,34 +157,10 @@ fn shard_index(key: usize) -> usize {
     (h >> (u64::BITS - SHARD_BITS)) as usize
 }
 
-static KEYS: OnceLock<Registry> = OnceLock::new();
+static KEYS: Registry = Registry::new();
 
-fn keys(key: usize) -> &'static Mutex<HashMap<usize, Entry>> {
-    &KEYS.get_or_init(Registry::new).shards[shard_index(key)]
-}
-
-/// Mint a stable non-zero id for the current thread.
-///
-/// `std::thread::ThreadId` is opaque; its `as_u64` accessor isn't
-/// stable yet. Using a thread-local counter gives each thread a
-/// distinct non-zero id that survives for its lifetime — enough to
-/// key re-entrance. The `1..` range lets `0` mean "no owner".
-fn axle_thread_id() -> u64 {
-    thread_local! {
-        static TID: u64 = {
-            static NEXT: AtomicU64 = AtomicU64::new(1);
-            let id = NEXT.fetch_add(1, Ordering::Relaxed);
-            // Saturate-then-abort: a wrap past `u64::MAX` would mint `0`,
-            // collide with the "no owner" sentinel, and let two threads
-            // pretend to own the same lock. Unreachable in practice
-            // (would take ~10^11 years at 1 thread/ns) — defensive.
-            if id == 0 {
-                std::process::abort();
-            }
-            id
-        };
-    }
-    TID.with(|v| *v)
+fn keys(key: usize) -> &'static Mutex<ShardMap> {
+    &KEYS.shards[shard_index(key)]
 }
 
 /// Acquire the lock associated with `lock_ptr`. Blocks the current
@@ -208,7 +200,7 @@ pub unsafe extern "C" fn axle_mutex_lock(lock_ptr: *const c_void) {
         entry.state.clone()
     };
 
-    let tid = axle_thread_id();
+    let tid = current_tid();
     if state.owner_tid.load(Ordering::Acquire) == tid {
         state.reentries.fetch_add(1, Ordering::Relaxed);
         return;
@@ -248,7 +240,7 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
         }
     };
 
-    let tid = axle_thread_id();
+    let tid = current_tid();
     if state.owner_tid.load(Ordering::Acquire) != tid {
         crate::marshal::raise(
             axle_common::lang::exception_name::ILLEGAL_STATE,
@@ -330,28 +322,32 @@ pub unsafe extern "C" fn axle_mutex_destroy(lock_ptr: *const c_void) {
     map.remove(&key);
 }
 
-/// Expose the current registry size (summed across all shards) for
-/// tests / debugging.
-#[doc(hidden)]
-pub fn registry_len() -> usize {
-    KEYS.get()
-        .map(|r| r.shards.iter().map(|s| s.lock().len()).sum())
-        .unwrap_or(0)
+/// The current registry size, summed across all shards.
+///
+/// `#[cfg(test)]`, not `pub`: the only reader is this file's own test module,
+/// and every `pub` in this crate is a symbol the shipped archive carries and
+/// a contract someone may come to depend on.
+#[cfg(test)]
+fn registry_len() -> usize {
+    KEYS.shards.iter().map(|s| s.lock().len()).sum()
 }
 
-/// Reset the debug counters and drop the registry. Exposed for
-/// tests only.
-#[doc(hidden)]
-pub fn __reset_counters_for_tests() {
+/// Reset the debug counters and drop the registry.
+///
+/// `#[cfg(test)]` for a stronger reason than its neighbours: this clears all
+/// sixteen shards, so as a public function of the shipped archive it was a
+/// way for anything holding a `synchronized` lock to lose its mutual
+/// exclusion — a caller's key evicted while held is re-created unlocked by
+/// the next acquirer.
+#[cfg(test)]
+fn __reset_counters_for_tests() {
     #[cfg(any(debug_assertions, test))]
     {
         LOCKS.store(0, Ordering::Relaxed);
         UNLOCKS.store(0, Ordering::Relaxed);
     }
-    if let Some(registry) = KEYS.get() {
-        for shard in &registry.shards {
-            shard.lock().clear();
-        }
+    for shard in &KEYS.shards {
+        shard.lock().clear();
     }
 }
 
@@ -359,9 +355,8 @@ pub fn __reset_counters_for_tests() {
 ///
 /// Debug/test only: reads the `LOCKS` counter, which is elided in a
 /// release build.
-#[cfg(any(debug_assertions, test))]
-#[doc(hidden)]
-pub fn locks_count() -> u64 {
+#[cfg(test)]
+fn locks_count() -> u64 {
     LOCKS.load(Ordering::Relaxed)
 }
 
@@ -369,9 +364,8 @@ pub fn locks_count() -> u64 {
 ///
 /// Debug/test only: reads the `UNLOCKS` counter, which is elided in a
 /// release build.
-#[cfg(any(debug_assertions, test))]
-#[doc(hidden)]
-pub fn unlocks_count() -> u64 {
+#[cfg(test)]
+fn unlocks_count() -> u64 {
     UNLOCKS.load(Ordering::Relaxed)
 }
 
@@ -601,10 +595,10 @@ mod tests {
 
             a.join().unwrap();
             let waited = b.join().unwrap();
-            // After A's 5 ms hold, B's wait must be observable.
-            // The 1 ms floor absorbs Windows timer resolution
-            // (`thread::sleep(5ms)` can return after as little as
-            // ~1 ms when the host's high-resolution timer is off).
+            // B must have waited on A, not sailed through. The floor is
+            // well under A's hold because `thread::sleep` guarantees only a
+            // lower bound the platform's timer granularity can undercut; the
+            // assertion is that B blocked at all, not for how long.
             assert!(
                 waited >= Duration::from_millis(1),
                 "thread B should have blocked while A held the mutex, waited {:?}",

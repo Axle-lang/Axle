@@ -274,7 +274,7 @@ pub(in crate::hir_builder) fn synthesize(
                 class_name,
                 &module_path,
                 ctor_method_idx,
-                &class_export.ctor_params,
+                &class_export,
                 span,
             )),
         }
@@ -319,32 +319,35 @@ pub(in crate::hir_builder) fn synthesize(
         remap_template_method_slots(ctx, type_id, &class_export.method_slots);
     }
 
-    // A handle class that implements the release contract registers that
-    // method's FunctionId, so `hir_passes::drop_insertion` can stamp a single
+    // A handle class that declares the registry-release method registers its
+    // FunctionId, so `hir_passes::drop_insertion` can stamp a single
     // scope-exit `CloseStdlibHandle` on the sole owner of a handle local.
     // Handle classes with no such method are left un-torn-down (a leak, never
     // a double-free — a handle is a shared `i64`, so a naive per-local free
     // double-frees).
     //
-    // The method is the one the language reserves
-    // ([`CLOSEABLE_RELEASE_METHOD`]), keyed by name off `method_tables` so a
-    // metadata-skipped overload never shifts the wrong FunctionId in.
+    // The method is [`HANDLE_RELEASE_METHOD`], not the `Closeable` `close()`:
+    // `close()` releases the resource and the contract promises a program may
+    // call it twice, while releasing the registration twice reconstructs the
+    // same `Box` twice. Only the compiler names this one, and only once.
+    // Keyed by name off `method_tables` so a metadata-skipped overload never
+    // shifts the wrong FunctionId in.
     if ctx.program.stdlib_handle_classes.contains(&type_id) {
-        if let Some(close_fid) = ctx
+        if let Some(release_fid) = ctx
             .naming
             .sigs
             .method_tables
             .get(&type_id)
-            .and_then(|table| table.get(axle_hir::naming::CLOSEABLE_RELEASE_METHOD))
+            .and_then(|table| table.get(axle_hir::naming::HANDLE_RELEASE_METHOD))
             .and_then(|entries| entries.first())
             .map(|entry| entry.function)
         {
-            ctx.program.add_stdlib_handle_teardown(type_id, close_fid);
+            ctx.program.add_stdlib_handle_teardown(type_id, release_fid);
             stamp_origin(
                 ctx,
                 type_id,
                 ClassOrigin::StdlibHandle {
-                    teardown: Some(close_fid),
+                    teardown: Some(release_fid),
                 },
             );
         }
@@ -535,6 +538,7 @@ mod tests {
                 functions,
                 classes: vec![class],
                 traits: vec![],
+                consts: Vec::new(),
             },
         });
         m
@@ -659,9 +663,16 @@ mod tests {
         assert!(!facts.origin.layout_is_mutable_here());
     }
 
-    /// A handle class with no `close` records no teardown — in the set and on
-    /// the definition alike. Absence is the conservative direction: the handle
-    /// leaks rather than having an aliased registry entry released twice.
+    /// A handle class with no `__release` records no teardown — in the set and
+    /// on the definition alike. Absence is the conservative direction: the
+    /// handle leaks rather than having an aliased registry entry released
+    /// twice.
+    ///
+    /// A `close` does **not** stand in for it. The two release different
+    /// things: `close()` gives the resource back and a program may call it
+    /// twice, while `__release` gives the `Box` back and a second call
+    /// reconstructs the same box. Reading the teardown off `close` is what
+    /// made a double `close()` heap corruption.
     #[test]
     fn test_synthesize_handle_teardown_stamp_equals_the_teardown_table() {
         let (ctx, id) = synthesised(meta(&handle_field(), vec![native_instance("lock")]));
@@ -673,12 +684,22 @@ mod tests {
             &handle_field(),
             vec![native_instance("lock"), native_instance("close")],
         ));
+        assert_eq!(
+            ctx.program.stdlib_handle_teardown(id),
+            None,
+            "`close` releases the resource, never the registration"
+        );
+
+        let (ctx, id) = synthesised(meta(
+            &handle_field(),
+            vec![native_instance("lock"), native_instance("__release")],
+        ));
         let facts = ctx.program.type_def(id).class_facts().expect("a Class");
         assert!(ctx.program.stdlib_handle_teardown(id).is_some());
         assert_eq!(
             facts.origin.handle_teardown(),
             ctx.program.stdlib_handle_teardown(id),
-            "the definition and the teardown table must name the same close"
+            "the definition and the teardown table must name the same release"
         );
     }
 

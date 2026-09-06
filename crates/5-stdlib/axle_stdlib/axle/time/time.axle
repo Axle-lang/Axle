@@ -9,18 +9,21 @@
 
 /** Current wall-clock time as milliseconds since the Unix epoch. */
 extern "C" fn instantNow() : i64;
+
 /**
  * Instant `t` shifted forward by `ms` milliseconds.
  * @param t   base instant, milliseconds since the Unix epoch (UTC)
  * @param ms  offset to add, in milliseconds
  */
 extern "C" fn instantPlusMillis(t : i64, ms : i64) : i64;
+
 /**
  * Instant `t` shifted back by `ms` milliseconds.
  * @param t   base instant, milliseconds since the Unix epoch (UTC)
  * @param ms  offset to subtract, in milliseconds
  */
 extern "C" fn instantMinusMillis(t : i64, ms : i64) : i64;
+
 /**
  * Elapsed milliseconds from `start` to `end` (negative if `end` precedes `start`).
  * @param start  start instant, milliseconds since the Unix epoch (UTC)
@@ -35,26 +38,31 @@ extern "C" fn instantUntil(start : i64, end : i64) : i64;
  * @param seconds  duration in whole seconds
  */
 extern "C" fn durationFromSeconds(seconds : i64) : i64;
+
 /**
  * Converts `minutes` whole minutes to a duration in milliseconds.
  * @param minutes  duration in whole minutes
  */
 extern "C" fn durationFromMinutes(minutes : i64) : i64;
+
 /**
  * Converts `hours` whole hours to a duration in milliseconds.
  * @param hours  duration in whole hours
  */
 extern "C" fn durationFromHours(hours : i64) : i64;
+
 /**
  * Whole seconds in a `millis`-millisecond duration (truncated).
  * @param millis  duration in milliseconds
  */
 extern "C" fn durationToSeconds(millis : i64) : i64;
+
 /**
  * Whole minutes in a `millis`-millisecond duration (truncated).
  * @param millis  duration in milliseconds
  */
 extern "C" fn durationToMinutes(millis : i64) : i64;
+
 /**
  * Whole hours in a `millis`-millisecond duration (truncated).
  * @param millis  duration in milliseconds

@@ -22,7 +22,7 @@ impl Parser {
 
         // Parentheses are optional: match (expr) or match expr
         let has_parens = self.match_token(&Token::LParen);
-        let value = self.parse_expression()?;
+        let value = self.parse_head_expression(has_parens)?;
         if has_parens {
             self.expect(Token::RParen)?;
         }

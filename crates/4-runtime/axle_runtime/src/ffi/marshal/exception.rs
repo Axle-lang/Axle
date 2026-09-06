@@ -10,7 +10,23 @@
 //! dispatch. Split from the string-marshalling side of `marshal` purely
 //! along the "data in / errors out" seam.
 
+use core::fmt::Write as _;
+
 use super::AxleException;
+use crate::stackfmt::StackStr;
+
+/// Room for a message this module composes rather than passes through.
+///
+/// A design bound on what a raise may put on the stack, not a measurement: it
+/// is generous against every message the stdlib raises and small enough to sit
+/// in a frame on the throw path. `format!` is what it replaces, and that
+/// symbol is followed by the linker into `alloc` and `std` in every program
+/// (`crate::stackfmt`). A message past the bound is truncated, which the
+/// ellipsis says.
+const RAISED_MESSAGE_BYTES: usize = 512;
+
+/// One composed exception message, on the stack.
+type RaisedMessage = StackStr<RAISED_MESSAGE_BYTES>;
 
 impl AxleException {
     /// Raise an exception of an arbitrary class through the native
@@ -51,10 +67,18 @@ impl AxleException {
     }
 
     /// Build a `std/io::FileNotFoundException` preformatted with the path.
+    ///
+    /// A path past [`RAISED_MESSAGE_BYTES`] is truncated with an ellipsis
+    /// rather than growing the message onto the heap.
     pub fn file_not_found(path: &str) -> Self {
+        let mut message = RaisedMessage::new();
+        // Infallible: `StackStr` truncates instead of failing, and the marker
+        // is stamped over the tail because an append would itself be dropped.
+        let _ = write!(message, "File not found: {path}");
+        message.mark_truncated("…");
         raise(
             axle_common::lang::exception_name::FILE_NOT_FOUND,
-            &format!("File not found: {}", path),
+            message.as_str(),
         );
         Self
     }
@@ -64,22 +88,32 @@ impl AxleException {
     /// [`AxleException::reset_last_raised`]. Test-only readback — the
     /// production path is `crate::exception::throw_native_str`
     /// (`axle_native_throw` for codegen-emitted throws).
+    #[cfg(any(test, feature = "test-mirror"))]
     pub fn last_raised() -> Option<(String, String)> {
         last_raised::with(|s| s.clone())
     }
 
     /// Clear the thread-local raise slot.
+    #[cfg(any(test, feature = "test-mirror"))]
     pub fn reset_last_raised() {
         last_raised::set(None);
     }
 }
 
+#[cfg(any(test, feature = "test-mirror"))]
 mod last_raised {
     //! Thread-local mirror of the most recently raised native
     //! exception — the test-readback channel for `raise`. Since
     //! `AxleException` is a ZST the `*err` write is a no-op, so the
     //! only way a test inspects the raised kind/message is through
     //! this slot.
+    //!
+    //! Compiled only for the tests that read it. The slot holds two
+    //! `String`s, so it has drop glue, and a thread-local with drop glue
+    //! makes the compiler emit a TLS teardown callback the linker treats
+    //! as a root — one that reaches std's panic printer and costs tens of
+    //! kilobytes in every shipped binary (`.claude/roadmap/perf.md` §6.9).
+    //! A test-only facility must not be that.
     use std::cell::RefCell;
 
     thread_local! {
@@ -131,8 +165,14 @@ pub fn raise(class: &str, message: &str) {
         match message.find('\0') {
             None => crate::exception::throw_native_str(class, message),
             Some(pos) => {
-                let truncated = format!("{}…", &message[..pos]);
-                crate::exception::throw_native_str(class, &truncated);
+                let mut clipped = RaisedMessage::new();
+                // Infallible: `StackStr` truncates instead of failing. The
+                // ellipsis marks either cut — the NUL's, appended, or the
+                // buffer's, stamped over a tail an append could not reach.
+                let _ = clipped.write_str(&message[..pos]);
+                let _ = clipped.write_str("…");
+                clipped.mark_truncated("…");
+                crate::exception::throw_native_str(class, clipped.as_str());
             }
         }
     }
@@ -259,6 +299,47 @@ mod tests {
         let (class, msg) = AxleException::last_raised().expect("file_not_found must raise");
         assert_eq!(class, axle_common::lang::exception_name::FILE_NOT_FOUND);
         assert_eq!(msg, "File not found: /tmp/missing.axle");
+        clear_state();
+    }
+
+    /// A path past the stack bound is clipped and marked, not grown onto the
+    /// heap. The mirror records the pre-throw message, so this is exactly what
+    /// `file_not_found` composed.
+    #[test]
+    fn test_file_not_found_truncates_an_overlong_path_with_an_ellipsis() {
+        clear_state();
+        let long = "p".repeat(RAISED_MESSAGE_BYTES * 2);
+        AxleException::file_not_found(&long);
+        let (_, msg) = AxleException::last_raised().expect("file_not_found must raise");
+        assert_eq!(
+            msg.len(),
+            RAISED_MESSAGE_BYTES,
+            "the message must fill the bound and no more"
+        );
+        assert!(msg.starts_with("File not found: p"));
+        assert!(msg.ends_with('…'), "a clipped message must read as clipped");
+        clear_state();
+    }
+
+    /// A message carrying an interior NUL is cut there and marked.
+    ///
+    /// The cut is not cosmetic: the throw path stores the bytes verbatim and
+    /// `snapshot_if_native` reads them back through a `CStr` scan, which would
+    /// stop at the NUL anyway — silently. The ellipsis is what makes the loss
+    /// visible.
+    #[test]
+    fn test_raise_clips_an_interior_nul_message_at_the_nul_with_a_marker() {
+        clear_state();
+        raise("ExceptionMirrorProbeE", "visible\0hidden");
+        // The mirror holds the raw message; the delivered one is the clipped
+        // form, which is what the placeholder's `message` field carries.
+        assert_eq!(
+            AxleException::last_raised(),
+            Some((
+                "ExceptionMirrorProbeE".to_string(),
+                "visible\0hidden".to_string()
+            ))
+        );
         clear_state();
     }
 

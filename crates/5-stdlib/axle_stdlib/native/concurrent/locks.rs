@@ -1,14 +1,14 @@
 //! `ReentrantLock`, `ReadWriteLock`, `Semaphore`.
 //!
 //! Axle has no RAII, so the ABI exposes explicit lock / unlock
-//! pairs. The Rust impls back this with `parking_lot` primitives.
+//! pairs. The Rust impls back this with the runtime's own primitives.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use axle_runtime::marshal::AxleException;
+use axle_runtime::sync::{Condvar, Mutex};
+use axle_runtime::sync::{RawRwLock, ReentrantMutex};
 use axle_stdlib_macros::axle_native;
-use parking_lot::lock_api::{RawReentrantMutex, RawRwLock as _};
-use parking_lot::{Mutex, RawMutex, RawRwLock, RawThreadId};
 
 use crate::native::diagnostics;
 use crate::native::handles;
@@ -17,7 +17,7 @@ use crate::native::handles;
 // ReentrantLock
 // ============================================================================
 //
-// Backed by `parking_lot`'s raw reentrant mutex. The Axle ABI
+// Backed by the runtime's raw re-entrant mutex. The Axle ABI
 // exposes explicit `lock()` / `unlock()` pairs (no RAII), and
 // `RawReentrantMutex` is exactly that shape: lock / unlock are
 // independent operations with no guard to hold across the FFI
@@ -26,11 +26,11 @@ use crate::native::handles;
 // a reentrant lock.
 
 /// The concrete raw reentrant mutex stored behind a handle.
-type RawReentrant = RawReentrantMutex<RawMutex, RawThreadId>;
+type RawReentrant = ReentrantMutex;
 
 #[axle_native]
 fn __axle_stdlib_concurrent_ReentrantLock_new() -> i64 {
-    handles::register::<RawReentrant>(RawReentrant::INIT)
+    handles::register::<RawReentrant>(RawReentrant::new())
 }
 
 #[axle_native]
@@ -46,12 +46,12 @@ fn __axle_stdlib_concurrent_ReentrantLock_tryLock(handle: i64) -> bool {
 #[axle_native]
 fn __axle_stdlib_concurrent_ReentrantLock_unlock(handle: i64) {
     handles::with::<RawReentrant, ()>(handle, |m| {
-        // SAFETY: the Axle `ReentrantLock` contract pairs every
-        // `unlock()` with a prior `lock()` on the same thread —
-        // identical to a reentrant lock. Calling `unlock()`
-        // on a mutex this thread does not own is the caller's bug,
-        // not a soundness hole the stdlib can prevent.
-        unsafe { m.unlock() }
+        // The verdict is dropped: the Axle `ReentrantLock` contract pairs
+        // every `unlock()` with a prior `lock()` on the same thread, and a
+        // caller that breaks it is refused rather than obeyed — the lock
+        // answers `false` and stays held by whoever really owns it, so there
+        // is nothing here to report and nothing to repair.
+        let _ = m.unlock();
     });
 }
 
@@ -64,16 +64,16 @@ fn __axle_stdlib_concurrent_ReentrantLock_isLocked(handle: i64) -> bool {
 // ReadWriteLock
 // ============================================================================
 //
-// `parking_lot::RawRwLock` Rust-side. The Axle ABI is explicit
+// `axle_runtime::sync::RawRwLock` Rust-side. The Axle ABI is explicit
 // lock/unlock pairs; we use the raw API because Axle has no RAII.
 
-/// Registry handle for a `ReadWriteLock`. Wraps `parking_lot::RawRwLock`
+/// Registry handle for a `ReadWriteLock`. Wraps `axle_runtime::sync::RawRwLock`
 /// directly — callers take/release via explicit lock/unlock pairs.
 pub struct ReadWriteLockHandle(pub RawRwLock);
 
 #[axle_native]
 fn __axle_stdlib_concurrent_ReadWriteLock_new() -> i64 {
-    handles::register(ReadWriteLockHandle(RawRwLock::INIT))
+    handles::register(ReadWriteLockHandle(RawRwLock::new()))
 }
 
 #[axle_native]
@@ -98,7 +98,7 @@ fn __axle_stdlib_concurrent_ReadWriteLock_readUnlock(handle: i64) {
         |l| {
             // SAFETY: every `readUnlock()` is paired with a prior
             // `readLock()` on the same thread — same contract as
-            // a read-write lock + parking_lot's raw API.
+            // a read-write lock + the runtime's raw API.
             unsafe { l.0.unlock_shared() };
             Ok(())
         },
@@ -153,14 +153,14 @@ fn __axle_stdlib_concurrent_ReadWriteLock_tryWriteLock(handle: i64) -> bool {
 /// `release` returns one. Backed by a `Mutex<i32>` count + `Condvar`.
 pub struct Semaphore {
     permits: Mutex<i32>,
-    cvar: parking_lot::Condvar,
+    cvar: Condvar,
 }
 
 impl Semaphore {
     pub fn new(permits: i32) -> Self {
         Self {
             permits: Mutex::new(permits.max(0)),
-            cvar: parking_lot::Condvar::new(),
+            cvar: Condvar::new(),
         }
     }
 }
@@ -215,22 +215,38 @@ fn __axle_stdlib_concurrent_Semaphore_availablePermits(handle: i64) -> i32 {
     handles::with_or_default::<Semaphore, i32>(handle, 0, |sem| *sem.permits.lock())
 }
 
+#[axle_native]
+fn __axle_stdlib_concurrent_ReentrantLock___release(handle: i64) {
+    handles::release::<RawReentrant>(handle);
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ReadWriteLock___release(handle: i64) {
+    handles::release::<ReadWriteLockHandle>(handle);
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_Semaphore___release(handle: i64) {
+    handles::release::<Semaphore>(handle);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn reentrant_lock_is_reentrant() {
-        let lock = RawReentrant::INIT;
+        let lock = RawReentrant::new();
         lock.lock();
         // Same thread re-acquires without deadlocking.
         lock.lock();
         assert!(lock.is_locked());
-        // SAFETY: two `lock()` calls above on this thread.
-        unsafe {
-            lock.unlock();
-            lock.unlock();
-        }
+        // No `unsafe` needed, and that is the point of the swap: the lock
+        // refuses an unlock from a thread that does not hold it, so a mismatched
+        // pair is a `false` answer rather than undefined behaviour.
+        assert!(lock.unlock(), "the inner release is this thread's");
+        assert!(lock.is_locked(), "an inner unlock does not free the lock");
+        assert!(lock.unlock(), "and so is the outer one");
         assert!(!lock.is_locked());
     }
 }

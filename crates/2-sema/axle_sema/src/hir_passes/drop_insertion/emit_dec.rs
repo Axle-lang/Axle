@@ -142,7 +142,19 @@ impl Walker<'_> {
                  stack_alloc_class_with_dtor should never register \
                  array bindings"
             );
-            return HirStmt::new(HirStmtKind::StackDtor { class, ptr: inner }, span);
+            // The receiver crosses as a **pointer** — every destructor's `self`
+            // does. A stack-promoted class local already holds one, so its
+            // read is the operand. A **struct** local *is* the storage, so the
+            // operand is its address: reading it would hand the teardown the
+            // struct by value, and codegen refuses that rather than freeing a
+            // field off a copy.
+            let ptr = if matches!(&local_ty, HirType::User(id) if self.struct_values.contains(id)) {
+                let addr = HirType::HeapOwned(Box::new(local_ty.clone()));
+                self.build_expr(span, addr, HirExprKind::AddrOf(Box::new(inner)))
+            } else {
+                inner
+            };
+            return HirStmt::new(HirStmtKind::StackDtor { class, ptr }, span);
         }
         // Dynamic arrays own a libc buffer ; the element type
         // discriminator picks the per-slot release shape so a
@@ -232,6 +244,7 @@ mod tests {
         errors: Vec<SemanticError>,
         destructors: HashSet<TypeId>,
         owning_enums: HashSet<TypeId>,
+        struct_values: HashSet<TypeId>,
         facts: OwnershipFacts,
         returns_owned_fresh: Vec<crate::hir_passes::drop_insertion::returns_fresh::ReturnedStorage>,
         returns_owned_closure: Vec<Option<crate::hir_passes::drop_insertion::ClosureEnvDrop>>,
@@ -248,6 +261,7 @@ mod tests {
                 errors: Vec::new(),
                 destructors: HashSet::new(),
                 owning_enums: HashSet::new(),
+                struct_values: HashSet::new(),
                 facts: OwnershipFacts::from_tables(Vec::new(), Vec::new()),
                 returns_owned_fresh: Vec::new(),
                 returns_owned_closure: Vec::new(),
@@ -279,6 +293,8 @@ mod tests {
                 minter: LocalMinter::from_seed(0),
                 releases: axle_sema_kernel::ownership::ReleaseLedger::new(),
                 owning_enums: &self.owning_enums,
+                struct_values: &self.struct_values,
+                sole_use_temps: Default::default(),
                 facts: &self.facts,
                 returns_owned_fresh: &self.returns_owned_fresh,
                 returns_owned_closure: &self.returns_owned_closure,

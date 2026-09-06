@@ -1,0 +1,21 @@
+[package]
+name = "axle_tls"
+version.workspace = true
+edition = "2021"
+license.workspace = true
+authors.workspace = true
+
+# Its own crate, and that is the whole point: a staticlib bundles one
+# object per crate, and the linker's unit of inclusion is the object. The
+# TLS stack therefore enters a binary only when that binary names an
+# `__axle_tls_*` symbol — a program that speaks `http://` pays nothing.
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+# The workspace pins `default-features = false` + `ring`: no `aws-lc-rs`
+# (which wants CMake and a C toolchain), and no logging bridge. `tls12`
+# stays because a server that only speaks TLS 1.2 is still most of the web.
+rustls = { workspace = true }
+rustls-pki-types.workspace = true
+webpki-roots.workspace = true

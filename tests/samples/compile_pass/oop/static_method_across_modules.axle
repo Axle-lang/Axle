@@ -1,0 +1,66 @@
+// EXPECTED_EXIT: 0
+// A `pub static` crossing the module boundary, and what the boundary changes.
+//
+// The stdlib is compiled as its own modules and reaches a program through its
+// metadata, so a static called across that seam is dispatched from a
+// declaration this compilation unit never saw a body for. What must survive:
+// the argument slots (no receiver invented on either side), the return, an
+// owned `string` handed back across the seam, and a static whose error set is
+// declared in the other module.
+//
+// `Path::from` and `Random::*` are the two shapes: a factory answering an
+// object the caller then owns, and process-wide statics that keep state
+// between calls without any receiver to hold it.
+//
+// exit codes:
+//   1 — a stdlib static factory answered the wrong object
+//   2 — an owned string from a stdlib static came back wrong
+//   3 — two calls to a seeded stdlib static did not agree
+//   4 — a stdlib static's declared error set did not reach the caller
+//   5 — a local static could not be reached through the same call form
+
+use std::io::{BufferedReader, Path};
+use std::numeric::Random;
+use std::text::StringBuilder;
+
+class Local {
+    pub static fn twice(n : i32) : i32 {
+        return n * 2;
+    }
+}
+
+fn main() : i32 {
+    // A factory across the seam: the object is the caller's.
+    let p : Path = Path::from("a/b/c.txt");
+    if (!p.fileName().equals("c.txt")) { return 1; }
+    if (!p.toString().equals("a/b/c.txt")) { return 2; }
+
+    // Process-wide state with no receiver: the same seed answers the same
+    // sequence, which is the only thing a caller may rely on.
+    Random::seed(42);
+    let first : i32 = Random::nextI32();
+    Random::seed(42);
+    if (Random::nextI32() != first) { return 3; }
+
+    // A stdlib static that declares an error set: the `catch` expression is
+    // what carries it, exactly as for a local one.
+    let missing : i32 = openWidth("no/such/file/at/all.txt") catch _ { -1; };
+    if (missing != -1) { return 4; }
+
+    if (Local::twice(21) != 42) { return 5; }
+
+    // The builder is here to prove the seam is the *module*, not the file: a
+    // stdlib class instantiated beside a stdlib static in one expression.
+    let sb : StringBuilder = new StringBuilder();
+    sb.append("ok");
+    if (!sb.toString().equals("ok")) { return 2; }
+    return 0;
+}
+
+/** Reads a file's first line's length, raising when the path does not exist. */
+fn openWidth(path : string) : i32 ! FileNotFoundException, IOException {
+    let reader : BufferedReader = BufferedReader::open(path);
+    let line : string = reader.readLine();
+    reader.close();
+    return line.length as i32;
+}

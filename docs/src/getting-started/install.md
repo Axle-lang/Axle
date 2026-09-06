@@ -92,7 +92,7 @@ axle ports  [dir]           List a project's ports, its seams, and what
                             each port still owes (--target to switch)
 axle fmt    [files]         Format .axle sources in place (--check to verify)
 axle bench  <input>         Compile + benchmark (with --compare cpp,rust)
-axle profile <input>        Emit a perf flamegraph SVG (Linux only)
+axle profile [input]        Run the program and report where its time went
 ```
 
 `axle <subcommand> --help` shows every option. The build
@@ -101,6 +101,12 @@ subcommand notably accepts
 `-O 0..3`, and `--target <triple>` for cross-compilation. `object` and
 `header` are the pair that make a library something C can link against —
 see [Exporting to C](../interop/exporting.md).
+
+A binary build lowers the program into several object files and builds them
+concurrently, sized from the program and the machine's core count. `--codegen-units
+N` pins that number; `1` is the single-module build, which is what to compile at
+when the question is whether the split is responsible for something. Only the
+binary path splits — every other `--emit` produces one file and one module.
 
 The optimisation levels are not a single LLVM dial: `-O 0` runs nothing
 at all — neither the HIR transforms nor the LLVM pipeline — and is the

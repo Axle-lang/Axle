@@ -200,6 +200,13 @@ pub(super) fn emit_hir(
             });
             consume_codegen(result, sources, |()| {
                 deploy_link_dlls(opts, &output_path);
+                // The profiler's function table, written beside the artefact
+                // and only for the build that asked for the hooks. This is
+                // the one place the compiler's function ids and the
+                // `SourceMap`'s file and line are both in hand.
+                if opts.profile {
+                    crate::profile_map::write(hir, sources, &output_path);
+                }
                 Ok(())
             })
         }

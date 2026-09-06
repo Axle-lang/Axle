@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// The client's configuration surface, with no network access: what a
+// caller sets once and every request from that client inherits.
+//
+// The verbs themselves are exercised over a real loopback server in
+// `compile_pass/net/`. What this pins is that each setter **answers the
+// client**, so configuration is one expression instead of a binding that
+// exists only to be written to three times. Without that, this sample does
+// not compile: a `void` setter has nothing for the next call to land on.
+//
+// exit code 1 — a header the client carries was refused as unsafe, which
+//               would mean the CR/LF guard reads an ordinary value wrong.
+
+use std::net::HttpClient;
+
+fn main() : i32 {
+    try {
+        // One expression, three settings.
+        let client = new HttpClient()
+            .timeoutMillis(5000)
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json");
+
+        // The chain answers the receiver, so a later call lands on the same
+        // client whichever binding names it.
+        client.timeoutMillis(1000).header("X-Trace", "on");
+
+        // A second client starts clean: the block is per instance.
+        let other = new HttpClient().timeoutMillis(0);
+        other.header("Accept", "text/plain");
+
+        return 0;
+    } catch e : IllegalArgumentException {
+        return 1;
+    }
+}

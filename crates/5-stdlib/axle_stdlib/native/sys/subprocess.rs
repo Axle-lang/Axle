@@ -1,0 +1,436 @@
+//! `std/sys/process` — the child-process half: `ProcessBuilder` and
+//! `Process`.
+//!
+//! Pairs with the two classes in `axle/sys/process.axle`; the free functions
+//! of the same module — argv, cwd, env, this process's own identity — are
+//! `native/sys/process.rs`. The split is the subject: everything here is
+//! about a process this one *started*.
+//!
+//! `ProcessBuilder` accumulates command, argv, environment and working
+//! directory; each chain method returns the same handle so
+//! `pb.addArg(a).addArg(b)` reads as one expression. `start()` hands that
+//! configuration to [`spawn`] and registers a fresh `Process` bound to the
+//! child.
+//!
+//! Entry: an `i64` handle plus marshalled strings. Exit: every shim is total
+//! — a failure is an `AxleException` raised into the thread-local slot plus a
+//! sentinel return (`0` for a handle, `-1` for a status), never a panic,
+//! which at a C-ABI boundary would be undefined behaviour (CONV-023).
+
+use axle_common::lang::exception_name as exception_class_name;
+use axle_runtime::marshal::{AxleException, AxleString};
+use axle_runtime::sync::Mutex;
+use axle_stdlib_macros::axle_native;
+
+use crate::native::handles;
+
+mod spawn;
+
+use spawn::{Captured, Child, SpawnPlan, Stdio, NO_STATUS};
+
+/// What a `ProcessBuilder` has accumulated so far.
+///
+/// Registered behind the handle table's `Mutex`, so a chain method reaches it
+/// through [`handles::with_mut`] and never holds a lock across a spawn.
+pub struct ProcessBuilderState {
+    command: String,
+    args: Vec<String>,
+    cwd: Option<String>,
+    env: Vec<(String, String)>,
+    stdio: Stdio,
+}
+
+/// A spawned child, what it has written, and the status it ended with.
+///
+/// `child` becomes `None` once the child has been waited for: the exit status
+/// is kept separately because `exitValue()` must keep answering long after
+/// the process itself is gone.
+pub struct ProcessState {
+    child: Option<Child>,
+    output: Captured,
+    exit_code: Option<i32>,
+}
+
+/// The `-1` the `Process` surface documents for "no status yet, or none this
+/// ABI can express".
+const NO_PID: i64 = NO_STATUS as i64;
+
+#[axle_native]
+fn __axle_stdlib_process_ProcessBuilder_new(command: AxleString) -> i64 {
+    handles::register_locked(ProcessBuilderState {
+        command: command.as_str().to_string(),
+        args: Vec::new(),
+        cwd: None,
+        env: Vec::new(),
+        // Capturing is the default the class documents; `inheritIO()` is what
+        // opts out of it.
+        stdio: Stdio::Capture,
+    })
+}
+
+/// Apply `edit` to the builder behind `handle` and hand the same handle back,
+/// which is what makes the chain methods chain. A dead handle is a silent
+/// no-op: the chain returns it unchanged and `start()` is where the invalid
+/// handle is reported, once.
+fn edit_builder(handle: i64, edit: impl FnOnce(&mut ProcessBuilderState)) -> i64 {
+    handles::with_mut::<ProcessBuilderState, ()>(handle, edit);
+    handle
+}
+
+#[axle_native]
+fn __axle_stdlib_process_ProcessBuilder_addArg(handle: i64, arg: AxleString) -> i64 {
+    edit_builder(handle, |state| state.args.push(arg.as_str().to_string()))
+}
+
+#[axle_native]
+fn __axle_stdlib_process_ProcessBuilder_setDirectory(handle: i64, dir: AxleString) -> i64 {
+    edit_builder(handle, |state| state.cwd = Some(dir.as_str().to_string()))
+}
+
+#[axle_native]
+fn __axle_stdlib_process_ProcessBuilder_setEnv(
+    handle: i64,
+    key: AxleString,
+    value: AxleString,
+) -> i64 {
+    edit_builder(handle, |state| {
+        state
+            .env
+            .push((key.as_str().to_string(), value.as_str().to_string()))
+    })
+}
+
+#[axle_native]
+fn __axle_stdlib_process_ProcessBuilder_inheritIO(handle: i64) -> i64 {
+    edit_builder(handle, |state| state.stdio = Stdio::Inherit)
+}
+
+#[axle_native]
+fn __axle_stdlib_process_ProcessBuilder_start(handle: i64, _err: *mut AxleException) -> i64 {
+    // `_err` is the codegen-omitted placeholder; propagation flows through
+    // `AxleException::raise` → `axle_native_throw`, and the `0` returned on
+    // every failure path is never observed by a sema-clean caller because the
+    // throw short-circuits the use.
+    let outcome =
+        handles::with_mut::<ProcessBuilderState, Result<Child, String>>(handle, |state| {
+            spawn::spawn(&SpawnPlan {
+                command: &state.command,
+                args: &state.args,
+                cwd: state.cwd.as_deref(),
+                env: &state.env,
+                stdio: state.stdio,
+            })
+            .map_err(|refusal| {
+                format!(
+                    "ProcessBuilder.start(): failed to spawn '{}': {}",
+                    state.command, refusal
+                )
+            })
+        });
+    match outcome {
+        Some(Ok(child)) => handles::register_locked(ProcessState {
+            child: Some(child),
+            output: Captured::default(),
+            exit_code: None,
+        }),
+        Some(Err(message)) => {
+            AxleException::raise(exception_class_name::IO_EXCEPTION, &message);
+            0
+        }
+        None => {
+            AxleException::raise(
+                exception_class_name::IO_EXCEPTION,
+                "ProcessBuilder.start(): invalid ProcessBuilder handle",
+            );
+            0
+        }
+    }
+}
+
+#[axle_native]
+fn __axle_stdlib_process_Process_new() -> i64 {
+    // Sentinel; a real `Process` only ever comes from `ProcessBuilder.start()`.
+    0
+}
+
+#[axle_native]
+fn __axle_stdlib_process_Process_waitFor(handle: i64) -> i32 {
+    handles::with_locked::<ProcessState, i32>(handle, NO_STATUS, |state| {
+        let Some(child) = state.child.as_mut() else {
+            // Already waited for: the status is the one it ended with.
+            return state.exit_code.unwrap_or(NO_STATUS);
+        };
+        let code = child.wait(&mut state.output);
+        state.exit_code = Some(code);
+        // Dropping the child closes the pipes and reaps it; the captured
+        // bytes and the status outlive it in this state.
+        state.child = None;
+        code
+    })
+}
+
+#[axle_native]
+fn __axle_stdlib_process_Process_exitValue(handle: i64) -> i32 {
+    handles::with_locked::<ProcessState, i32>(handle, NO_STATUS, |state| {
+        state.exit_code.unwrap_or(NO_STATUS)
+    })
+}
+
+#[axle_native]
+fn __axle_stdlib_process_Process_isAlive(handle: i64) -> bool {
+    handles::with_locked::<ProcessState, bool>(handle, false, |state| {
+        state
+            .child
+            .as_mut()
+            .map(|child| child.is_running())
+            .unwrap_or(false)
+    })
+}
+
+#[axle_native]
+fn __axle_stdlib_process_Process_destroy(handle: i64) {
+    handles::with_locked::<ProcessState, ()>(handle, (), |state| {
+        if let Some(child) = state.child.as_mut() {
+            child.kill();
+        }
+    })
+}
+
+#[axle_native]
+fn __axle_stdlib_process_Process_pid(handle: i64) -> i64 {
+    handles::with_locked::<ProcessState, i64>(handle, NO_PID, |state| {
+        state.child.as_ref().map(Child::id).unwrap_or(NO_PID)
+    })
+}
+
+#[axle_native]
+fn __axle_stdlib_process_Process_getStdout(handle: i64) -> AxleString {
+    captured_text(handle, |captured| &captured.stdout)
+}
+
+#[axle_native]
+fn __axle_stdlib_process_Process_getStderr(handle: i64) -> AxleString {
+    captured_text(handle, |captured| &captured.stderr)
+}
+
+/// One captured stream, rendered for Axle source.
+///
+/// Lossy, and deliberately: a child's output is whatever bytes it wrote, and
+/// an Axle `string` is UTF-8 — refusing to answer because a byte was not
+/// would leave the caller with nothing at all for output that is otherwise
+/// readable.
+fn captured_text(handle: i64, pick: impl FnOnce(&Captured) -> &Vec<u8>) -> AxleString {
+    let text = handles::with_locked::<ProcessState, String>(handle, String::new(), |state| {
+        String::from_utf8_lossy(pick(&state.output)).into_owned()
+    });
+    AxleString::from_rust(text)
+}
+
+#[axle_native]
+fn __axle_stdlib_process_Process___release(handle: i64) {
+    handles::release::<Mutex<ProcessState>>(handle);
+}
+
+#[axle_native]
+fn __axle_stdlib_process_ProcessBuilder___release(handle: i64) {
+    handles::release::<Mutex<ProcessBuilderState>>(handle);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ptr;
+
+    /// The shell of the host, and the flag that makes it run one command
+    /// line.
+    fn shell() -> (&'static str, &'static str) {
+        #[cfg(windows)]
+        {
+            ("cmd", "/c")
+        }
+        #[cfg(unix)]
+        {
+            ("sh", "-c")
+        }
+    }
+
+    fn axle(text: &str) -> AxleString {
+        AxleString::from_rust(text.to_string())
+    }
+
+    /// A builder for `script`, run through the host shell.
+    fn builder_for(script: &str) -> i64 {
+        let (command, flag) = shell();
+        let handle = __axle_stdlib_process_ProcessBuilder_new(axle(command));
+        __axle_stdlib_process_ProcessBuilder_addArg(handle, axle(flag));
+        __axle_stdlib_process_ProcessBuilder_addArg(handle, axle(script));
+        handle
+    }
+
+    /// `start()` on a binary that is not there must return the `0` sentinel —
+    /// not a handle pointing nowhere, which is what a caller would then use.
+    #[test]
+    fn test_process_builder_start_missing_binary_returns_zero_sentinel() {
+        let builder = __axle_stdlib_process_ProcessBuilder_new(axle("__no_such_binary_xyz_axle__"));
+        assert!(builder != 0, "a ProcessBuilder handle is never zero");
+        let child = __axle_stdlib_process_ProcessBuilder_start(builder, ptr::null_mut());
+        assert_eq!(
+            child, 0,
+            "start() on a missing binary must return 0, not a live handle"
+        );
+        handles::release::<Mutex<ProcessBuilderState>>(builder);
+    }
+
+    #[test]
+    fn test_process_builder_start_on_an_invalid_handle_returns_zero_sentinel() {
+        assert_eq!(
+            __axle_stdlib_process_ProcessBuilder_start(0, ptr::null_mut()),
+            0
+        );
+    }
+
+    /// Two spawns from two threads, each waited on to completion.
+    ///
+    /// Inheritance is a property of the handle, not of the call: while one
+    /// thread holds its child's stdout write end open — it must, until
+    /// `CreateProcessW` has duplicated it — a spawn on another thread inherits
+    /// it too. The pipe then has a writer after the first child exits, so its
+    /// drain never reaches end of file and `waitFor` never returns, while
+    /// holding that child's own lock so `isAlive` and `destroy` block behind
+    /// it.
+    ///
+    /// A hang is what this catches, so the assertion is that both threads
+    /// finish at all. `join` on a thread that never returns is a test that
+    /// never returns — the bounded wait below turns that into a failure with a
+    /// message instead of a run that has to be killed.
+    #[test]
+    fn test_two_concurrent_spawns_do_not_inherit_each_other_pipes() {
+        use std::sync::mpsc;
+        use std::time::{Duration, Instant};
+
+        let (tx, rx) = mpsc::channel();
+        let mut threads = Vec::new();
+        for i in 0..2 {
+            let tx = tx.clone();
+            threads.push(std::thread::spawn(move || {
+                let builder = builder_for("exit 0");
+                let child = __axle_stdlib_process_ProcessBuilder_start(builder, ptr::null_mut());
+                let status = if child == 0 {
+                    -1
+                } else {
+                    let s = __axle_stdlib_process_Process_waitFor(child);
+                    handles::release::<Mutex<ProcessState>>(child);
+                    s
+                };
+                handles::release::<Mutex<ProcessBuilderState>>(builder);
+                let _ = tx.send((i, status));
+            }));
+        }
+        drop(tx);
+
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut done = 0;
+        while done < 2 {
+            let left = deadline.saturating_duration_since(Instant::now());
+            assert!(
+                !left.is_zero(),
+                "a concurrent spawn did not finish: one child is holding the other's pipe open"
+            );
+            match rx.recv_timeout(left) {
+                Ok((_, status)) => {
+                    assert_eq!(status, 0, "the host shell must exit 0");
+                    done += 1;
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    panic!("a concurrent spawn did not finish within the deadline")
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        assert_eq!(done, 2, "both spawns must complete");
+        for t in threads {
+            let _ = t.join();
+        }
+    }
+    #[test]
+    fn test_wait_for_reports_the_child_exit_status() {
+        let builder = builder_for("exit 3");
+        let child = __axle_stdlib_process_ProcessBuilder_start(builder, ptr::null_mut());
+        assert!(child != 0, "the host shell must spawn");
+        assert_eq!(__axle_stdlib_process_Process_waitFor(child), 3);
+        assert_eq!(__axle_stdlib_process_Process_exitValue(child), 3);
+        assert!(!__axle_stdlib_process_Process_isAlive(child));
+        handles::release::<Mutex<ProcessBuilderState>>(builder);
+        handles::release::<Mutex<ProcessState>>(child);
+    }
+
+    /// `waitFor` a second time answers the same status rather than blocking
+    /// on a child that is gone.
+    #[test]
+    fn test_wait_for_is_answerable_twice() {
+        let builder = builder_for("exit 5");
+        let child = __axle_stdlib_process_ProcessBuilder_start(builder, ptr::null_mut());
+        assert_eq!(__axle_stdlib_process_Process_waitFor(child), 5);
+        assert_eq!(__axle_stdlib_process_Process_waitFor(child), 5);
+        handles::release::<Mutex<ProcessBuilderState>>(builder);
+        handles::release::<Mutex<ProcessState>>(child);
+    }
+
+    #[test]
+    fn test_captured_stdout_survives_the_child() {
+        let builder = builder_for("echo axle-child-marker");
+        let child = __axle_stdlib_process_ProcessBuilder_start(builder, ptr::null_mut());
+        assert_eq!(__axle_stdlib_process_Process_waitFor(child), 0);
+        let out = __axle_stdlib_process_Process_getStdout(child);
+        assert!(
+            out.as_str().contains("axle-child-marker"),
+            "captured stdout was {:?}",
+            out.as_str()
+        );
+        handles::release::<Mutex<ProcessBuilderState>>(builder);
+        handles::release::<Mutex<ProcessState>>(child);
+    }
+
+    /// The builder's `setEnv` reaches the child, layered onto what it
+    /// inherited.
+    #[test]
+    fn test_builder_set_env_reaches_the_child() {
+        #[cfg(windows)]
+        let script = "echo %AXLE_BUILDER_TEST_VAR%";
+        #[cfg(unix)]
+        let script = "echo $AXLE_BUILDER_TEST_VAR";
+        let builder = builder_for(script);
+        __axle_stdlib_process_ProcessBuilder_setEnv(
+            builder,
+            axle("AXLE_BUILDER_TEST_VAR"),
+            axle("from-the-builder"),
+        );
+        let child = __axle_stdlib_process_ProcessBuilder_start(builder, ptr::null_mut());
+        __axle_stdlib_process_Process_waitFor(child);
+        let out = __axle_stdlib_process_Process_getStdout(child);
+        assert!(
+            out.as_str().contains("from-the-builder"),
+            "the child did not see the override: {:?}",
+            out.as_str()
+        );
+        handles::release::<Mutex<ProcessBuilderState>>(builder);
+        handles::release::<Mutex<ProcessState>>(child);
+    }
+
+    /// Every accessor answers its documented sentinel on the null handle
+    /// rather than dereferencing it.
+    #[test]
+    fn test_null_handle_answers_the_sentinels() {
+        assert_eq!(__axle_stdlib_process_Process_waitFor(0), NO_STATUS);
+        assert_eq!(__axle_stdlib_process_Process_exitValue(0), NO_STATUS);
+        assert_eq!(__axle_stdlib_process_Process_pid(0), NO_PID);
+        assert!(!__axle_stdlib_process_Process_isAlive(0));
+        assert!(__axle_stdlib_process_Process_getStdout(0)
+            .as_str()
+            .is_empty());
+        assert!(__axle_stdlib_process_Process_getStderr(0)
+            .as_str()
+            .is_empty());
+        __axle_stdlib_process_Process_destroy(0);
+    }
+}

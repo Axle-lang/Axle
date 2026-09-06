@@ -8,7 +8,10 @@
 //! [`register_io`] and [`register_io_eager`] are the entry points for the
 //! stdlib to hand a ready-to-schedule IO operation to the task table.
 
-use crate::thread::{next_handle, with_tasks, TaskEntry};
+use crate::coro_scheduler::settle_value;
+use crate::io_poller::{arm, Armed};
+use crate::thread::{file_into_tasks, next_handle, TaskEntry};
+use axle_common::lang::exception_name as exception_class_name;
 
 /// Platform-neutral raw socket handle: a Unix fd or a Windows `SOCKET`.
 /// The reactor is the only consumer — IO futures obtain theirs through the
@@ -49,9 +52,29 @@ pub trait IoPollable: Send {
 pub fn register_io(io: Box<dyn IoPollable>) -> i64 {
     let id = next_handle();
     let interest = io.interest();
-    with_tasks(|t| t.insert_io(id, io));
-    crate::io_poller::arm(id, interest);
+    // Filed before arming, never after: a readiness event naming a handle the
+    // table has not yet seen is skipped, and the oneshot registration that
+    // carried it is spent.
+    file_into_tasks(|t| t.insert_io(id, io));
+    if arm(id, interest) == Armed::Unwatched {
+        settle_unwatchable(id);
+    }
     id
+}
+
+/// Turn a future nothing can report ready into a raise its awaiter receives.
+///
+/// The alternative is to leave it pending, and a pending future no event queue
+/// watches is one no round ever attempts again: the program would park to its
+/// cap forever with nothing to show for it. Replacing the entry also releases
+/// the `IoPollable` it held, so the socket handle is not stranded either.
+fn settle_unwatchable(id: i64) {
+    crate::marshal::raise(
+        exception_class_name::ILLEGAL_STATE,
+        "async IO: the event queue would not watch this socket",
+    );
+    let entry = settle_value(0);
+    file_into_tasks(|t| t.insert_settled(id, entry));
 }
 
 /// Like [`register_io`] but attempts the op **once, inline**, before
@@ -65,11 +88,13 @@ pub fn register_io_eager(io: Box<dyn IoPollable>) -> i64 {
         // WouldBlock: park it — arm the fd and register as pending.
         TaskEntry::Io(io) => {
             let interest = io.interest();
-            with_tasks(|t| t.insert_io(id, io));
-            crate::io_poller::arm(id, interest);
+            file_into_tasks(|t| t.insert_io(id, io));
+            if arm(id, interest) == Armed::Unwatched {
+                settle_unwatchable(id);
+            }
         }
         // Already complete: settle inline, nothing to watch.
-        done => with_tasks(|t| t.insert_settled(id, done)),
+        done => file_into_tasks(|t| t.insert_settled(id, done)),
     }
     id
 }

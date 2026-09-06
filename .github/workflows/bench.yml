@@ -31,18 +31,18 @@ jobs:
         # C variants. No hyperfine — axle_bench does its own timing.
         run: |
           sudo apt-get update
-          sudo apt-get install -y llvm-21 llvm-21-dev lld-21 clang-21 build-essential
+          sudo apt-get install -y llvm-21 llvm-21-dev lld-21 liblld-21-dev clang-21 build-essential
           echo "LLVM_SYS_211_PREFIX=/usr/lib/llvm-21" >> "$GITHUB_ENV"
 
-      - uses: dtolnay/rust-toolchain@1.92.0
+      - uses: dtolnay/rust-toolchain@1.94.1
       - uses: Swatinem/rust-cache@v2
 
       - name: Build the compiler
-        # `axle bench` links each program AOT against the runtime + stdlib
-        # staticlibs, so they must sit next to the `axle` binary in
+        # `axle bench` links each program AOT against the stdlib + runtime +
+        # TLS staticlibs, so they must sit next to the `axle` binary in
         # target/release/. Building -p axle_cli alone produces only the
         # compiler — every bench then fails with "libaxle_stdlib.a not found".
-        run: cargo build --release -p axle_cli -p axle_stdlib -p axle_runtime
+        run: cargo build --release -p axle_cli -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
 
       - name: Run the benchmark corpus
         run: |

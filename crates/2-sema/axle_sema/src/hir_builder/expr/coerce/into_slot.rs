@@ -103,9 +103,23 @@ fn lower_by_shape(ctx: &mut LowerCtx, e: &AstExpression, declared_ty: Option<&Hi
                 },
             }
         }
+        // The two array literals answer the same question and must answer it
+        // the same way: a value written into a **dynamic** `T[]` slot has to
+        // carry the `[capacity|length]` header that slot's free and bounds
+        // check read, so neither form may stay the headerless inline one.
+        // `i32[4](7)` into a struct field was the half that did not, and the
+        // store of a `[4 x i32]` into a `ptr` was an internal codegen error.
         AstExprKind::ArrayRepeat { value, count } => {
             let target_elem = declared_ty.and_then(declared_array_elem);
-            expr::collections::array_repeat_with_target(ctx, value, count, target_elem, e.span)
+            let headered = slot_is_dynamic_array(declared_ty);
+            expr::collections::array_repeat_with_target(
+                ctx,
+                value,
+                count,
+                target_elem,
+                headered,
+                e.span,
+            )
         }
         // `let items : dyn Trait[] = [a, b, c];` — thread the declared
         // element type so each element coerces into the trait slot (a
@@ -118,13 +132,7 @@ fn lower_by_shape(ctx: &mut LowerCtx, e: &AstExpression, declared_ty: Option<&Hi
             // literal a heap `T[]` (`HeapArrayInit`) for a scalar / trait
             // element, so it can flow into a `T[]` parameter and be freed
             // once off its header — instead of a headerless inline array.
-            let dynamic = matches!(
-                declared_ty,
-                Some(HirType::Array {
-                    size: axle_hir::ArraySize::Dynamic,
-                    ..
-                })
-            );
+            let dynamic = slot_is_dynamic_array(declared_ty);
             expr::collections::array_init_with_target(ctx, elems, target_elem, dynamic, e.span)
         }
         // `let f : (T) => R = (x) => …` — thread the declared function type
@@ -138,4 +146,21 @@ fn lower_by_shape(ctx: &mut LowerCtx, e: &AstExpression, declared_ty: Option<&Hi
         }
         _ => expr::convert_expression(ctx, e),
     }
+}
+
+/// Whether the slot is a **dynamic** `T[]` — the one whose free and bounds
+/// check read a `[capacity|length]` header, so a literal written into it must
+/// carry one.
+///
+/// Asked once for both array literals: the two shapes reach the same slot and
+/// a rule that held for one of them is how `i32[4](7)` came to be stored
+/// headerless where `[1, 2, 3]` was not.
+fn slot_is_dynamic_array(declared_ty: Option<&HirType>) -> bool {
+    matches!(
+        declared_ty,
+        Some(HirType::Array {
+            size: axle_hir::ArraySize::Dynamic,
+            ..
+        })
+    )
 }

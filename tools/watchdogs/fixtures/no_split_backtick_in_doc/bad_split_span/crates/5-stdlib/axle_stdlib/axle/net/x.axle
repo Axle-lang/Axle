@@ -1,0 +1,11 @@
+class Client {
+    /**
+     * Add a header every request carries.
+     *
+     * A `
+`, `
+` or NUL in either half is refused here, at the point the
+     * caller supplies it.
+     */
+    pub fn header(self, name : string, value : string) : void { }
+}

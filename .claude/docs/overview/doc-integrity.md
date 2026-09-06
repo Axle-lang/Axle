@@ -6,6 +6,12 @@ harder, in fact, because a reader opens the page instead of the source
 precisely when they do not yet know the source. So the tree carries the same
 apparatus the code does: a duty, a gate, and a measurement.
 
+The apparatus reaches the comments too. A `//!` block makes the same kind of
+citation a page does, and it rots for the same reasons, so `axle_doccheck`
+reads every Rust file's comments as one more page — with everything that is
+not a comment blanked, so a path spelled in a string literal is data rather
+than a claim.
+
 ## The duty — CONV-035
 
 Three obligations, one rule:
@@ -23,7 +29,7 @@ fixing something it lists **deletes** the entry.
 
 ## The gate — `axle_doccheck`
 
-[`crates/6-tools/axle_doccheck/`](../../../crates/6-tools/axle_doccheck/README.md)
+[`crates/7-dev/axle_doccheck/`](../../../crates/7-dev/axle_doccheck/README.md)
 checks both trees on every `cargo test --workspace`.
 
 | Check | The claim it decides | The closed set that decides it |

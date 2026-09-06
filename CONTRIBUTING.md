@@ -25,10 +25,10 @@ Windows: see [SETUP-WINDOWS.md](SETUP-WINDOWS.md).
 cargo build --release --workspace
 ```
 
-> **Gotcha:** the compiler passes **two** static archives on every link line — `axle_stdlib` and `axle_runtime` — and refuses to run without either. A `cargo test` builds rlibs, not staticlibs, so build them explicitly first:
+> **Gotcha:** the compiler passes **four** static archives on every link line — `axle_stdlib`, `axle_runtime`, `axle_tls` and `axle_reactor` — and refuses to run without any of them. A `cargo test` builds rlibs, not staticlibs, so build them explicitly first:
 >
 > ```bash
-> cargo build -p axle_stdlib -p axle_runtime
+> cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
 > ```
 >
 > A `RuntimeLibNotFound` means one is missing; an `axle_rt_*` link failure on a clean tree means one is stale.

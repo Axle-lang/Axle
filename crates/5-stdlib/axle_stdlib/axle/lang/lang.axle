@@ -121,6 +121,7 @@ trait Rankable {
 /** Minimal `Rankable` that keeps the default `rank()`. */
 class DefaultRankable : Rankable {
     handle : i32;
+
     constructor() {
         self.handle = 0;
     }

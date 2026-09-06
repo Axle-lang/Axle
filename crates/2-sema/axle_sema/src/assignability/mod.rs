@@ -8,9 +8,9 @@
 //!
 //! ## Fast path
 //!
-//! The first check is always `from == to`. That covers >80 % of real
-//! call sites — every HIR builder that already unified two operands
-//! before calling us gets an O(1) yes.
+//! The first check is always `from == to`. That covers most real call
+//! sites — every HIR builder that already unified two operands before
+//! calling us gets an O(1) yes.
 //!
 //! ## Module layout
 //!
@@ -113,10 +113,9 @@ pub fn is_subclass_of(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId) 
 
 /// The language-level situation in which two types must line up.
 ///
-/// Each variant picks the subset of rules the original helper used.
-/// Reuse of a variant across call sites is intentional when those
-/// sites had the same rule set (e.g. `MatchArm` / `ArrayElement` /
-/// `Comparison` were identical helpers).
+/// Each variant names the subset of rules that situation applies. One variant
+/// serves several call sites when they share a rule set — `MatchArm`,
+/// `ArrayElement` and `Comparison` ask the same question.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AssignContext {
     /// `let x : T = init` — strict integer widening (source width

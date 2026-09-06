@@ -111,14 +111,26 @@ pub fn emit_object_failed(err: impl std::fmt::Display) -> String {
     format!("Failed to emit object file: {}", err)
 }
 
-/// `Could not find lld-link.exe …` — the MSVC-flavoured linker is
-/// absent from PATH on a Windows target. Points the user at both
-/// install paths (LLVM with lld) and the cross-compile escape hatch.
-pub fn linker_not_found() -> &'static str {
-    "Could not find lld-link.exe. Install a recent LLVM (any version with \
-     lld) or ensure lld-link is in PATH. On Linux→Windows cross-compile, \
-     use `clang -target x86_64-pc-windows-msvc -fuse-ld=lld-link` or invoke \
-     `lld -flavor link` directly."
+/// `Linker failed: <report>` — the in-process linker refused the link.
+///
+/// LLD's own report is the whole diagnostic, and it is carried verbatim: it
+/// names the undefined symbol or the unreadable input, which is what the reader
+/// acts on. The `Linker failed` prefix matches the spawning path's, so the two
+/// read the same whichever one produced them.
+pub fn lld_link_failed(report: &str) -> String {
+    format!("Linker failed: {}", report.trim())
+}
+
+/// `The linker cannot run again in this process …` — LLD reported its state
+/// spent, which is not a defect in what was handed to it.
+///
+/// Distinct from a refused link because the remedy is different, and a reader
+/// who confused the two would go looking for a bad input that does not exist.
+pub fn lld_unusable(report: &str) -> String {
+    format!(
+        "The linker cannot run again in this process — re-run the command. {}",
+        report.trim()
+    )
 }
 
 /// `Could not find a C compiler driver …` — no `cc` / `gcc` / `clang`
@@ -149,6 +161,30 @@ pub fn temp_dir_create_failed(err: impl std::fmt::Display) -> String {
 pub fn unique_temp_dir_create_failed(err: impl std::fmt::Display) -> String {
     format!("Failed to create unique temp directory: {}", err)
 }
+
+/// A codegen-unit worker unwound, so it carries no error of its own — and a
+/// build one object short would fail at the linker naming a symbol that
+/// explains nothing.
+pub fn codegen_unit_worker_panicked(index: usize, detail: Option<&str>) -> String {
+    match detail {
+        Some(detail) => format!(
+            "codegen unit {} failed while emitting its object file: {}",
+            index, detail
+        ),
+        None => format!(
+            "codegen unit {} failed while emitting its object file",
+            index
+        ),
+    }
+}
+
+/// A unit index with no plan behind it — the two lists the split build walks
+/// are built together, so this is an internal inconsistency, not user input.
+pub const CODEGEN_UNIT_PLAN_MISSING: &str = "codegen unit index has no plan";
+
+/// Emission failed with no error to carry — unreachable on the single-object
+/// path, kept so narrowing a list of errors to one never needs a panic.
+pub const EMIT_FAILED_WITHOUT_DETAIL: &str = "object emission failed";
 
 #[cfg(test)]
 mod tests {
@@ -318,22 +354,34 @@ mod tests {
         );
     }
 
-    /// The three linker-not-found messages (`lld-link` on Windows, the
-    /// C driver, `ld.lld` on Unix) must each name their own missing
-    /// tool distinctly — a copy-paste that left one saying "lld-link"
-    /// while diagnosing the Unix path would send the user hunting for
-    /// the wrong binary.
+    /// The two "tool is missing" messages must each name their own tool
+    /// distinctly — a copy-paste that left one saying "cc" while diagnosing
+    /// the linker would send the user hunting for the wrong binary.
     #[test]
-    fn test_linker_not_found_messages_are_pairwise_distinct_and_name_their_tool() {
-        let win = linker_not_found();
+    fn test_tool_not_found_messages_are_distinct_and_name_their_tool() {
         let cc = cc_driver_not_found();
         let unix = ld_lld_not_found();
-        assert!(win.contains("lld-link"));
         assert!(cc.contains("cc / gcc / clang"));
         assert!(unix.contains("ld.lld"));
-        assert_ne!(win, cc);
-        assert_ne!(win, unix);
         assert_ne!(cc, unix);
+    }
+
+    /// The in-process linker's two outcomes must not read alike: one is a bad
+    /// input, the other is this process's own state, and only the second is
+    /// fixed by running the command again.
+    #[test]
+    fn test_lld_failure_messages_separate_a_refusal_from_an_unusable_linker() {
+        let refused = lld_link_failed(
+            "  undefined symbol: foo
+",
+        );
+        let spent = lld_unusable("state is gone");
+        assert_eq!(refused, "Linker failed: undefined symbol: foo");
+        assert!(
+            spent.contains("re-run the command"),
+            "an unusable linker must say what clears it: {spent}"
+        );
+        assert_ne!(refused, spent);
     }
 
     #[test]

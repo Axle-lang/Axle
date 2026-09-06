@@ -13,8 +13,8 @@
 //!     boundary, so `madvise` accepted the call but produced no
 //!     effective promotion.
 //!   * `khugepaged` (the daemon that coalesces 4 KiB pages into
-//!     2 MiB hugepages post-hoc) scans every ~10 s by default; a
-//!     240 ms benchmark exits long before any scan happens.
+//!     2 MiB hugepages post-hoc) scans on a timer measured in seconds, so
+//!     a short-lived program exits long before any scan happens.
 //!
 //! Calling `mmap(MAP_ANONYMOUS)` directly avoids both problems:
 //! the returned region is page-aligned by construction, and the

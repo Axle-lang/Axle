@@ -1,0 +1,254 @@
+/**
+ * std/net/httpreq — the request a client builds, the response it hands
+ * back, and the bytes in between.
+ *
+ * Entry: a URL and whatever the caller sets on it.
+ * Exit: a head rendered as text, ready for the wire, and an
+ * [`HttpResponse`] once one has been read.
+ *
+ * The two classes sit together because they are two halves of the same
+ * contract: everything a caller *writes* is validated here, before it can
+ * reach the socket, and everything a caller *reads* is a copy owned by the
+ * response rather than a view into a parser's buffer.
+ */
+
+use std::net::httpbytes::{hasControlByte, hasRequestLineDelimiter, parseDecimal};
+use std::net::httphead::headerValue;
+use std::text::url::{urlHost, urlPath, urlPort, urlQuery, urlScheme};
+use std::text::bytesToString;
+use std::text::json::Json;
+use std::lang::IllegalArgumentException;
+
+/** Default port for a scheme that named none. */
+fn defaultPort(scheme : string) : i32 {
+    if (scheme.equalsIgnoreCase("https")) {
+        return 443;
+    }
+    return 80;
+}
+
+// ─── HttpResponse ───────────────────────────────────────────────────
+
+/**
+ * A completed HTTP response: status, field block, and body octets.
+ *
+ * The body is held as bytes and decoded on demand by [`body`], so a
+ * response carrying an image or an archive survives — the decode is the
+ * caller's request, made where it knows the media type, rather than
+ * something done to every response on the way in.
+ */
+class HttpResponse {
+    /** The status code, e.g. 200. */
+    pub status : i32;
+
+    /** Body length in bytes, without decoding it. */
+    pub length : i64;
+
+    headerBlock : string;
+    data        : i8[];
+
+    /**
+     * Take a copy of `data[0..len)`.
+     *
+     * A copy, not the array itself: the buffer arrives owned by the
+     * `HttpBody` the reader built, and that body dies at the end of the
+     * exchange. Storing the same array in both classes gives two owners
+     * to one allocation — the body's teardown frees it and this field
+     * becomes a dangling pointer, which reads as a segfault the first
+     * time anyone asks for the payload. One copy per response is the
+     * price of each class owning what it holds.
+     */
+    constructor(status : i32, headerBlock : string, data : i8[], len : i64) {
+        self.status = status;
+        self.headerBlock = headerBlock;
+        self.length = len;
+        self.data = malloc<i8>(len + 1);
+        let i : i64 = 0;
+        while (i < len) {
+            self.data[i] = data[i];
+            i = i + 1;
+        }
+    }
+
+    /** The body decoded as UTF-8. Lossy for a non-text payload. */
+    pub fn body(self) : string {
+        return bytesToString(self.data, self.length);
+    }
+
+    /**
+     * The body as octets — what [`body`](#body) would have destroyed on a
+     * payload that is not text. `length` is the valid count.
+     *
+     * A **copy**, for the reason the constructor above states about the one
+     * it makes: this response owns its buffer and frees it at its own scope
+     * exit, so handing the array itself out would give one allocation two
+     * owners and the caller a dangling pointer the moment the response
+     * dies. One allocation per call is the price of that; a caller writing
+     * a large body to a stream pays it once, at the point it writes.
+     */
+    pub fn bytes(self) : i8[] {
+        let out : i8[] = malloc<i8>(self.length + 1);
+        let i : i64 = 0;
+        while (i < self.length) {
+            out[i] = self.data[i];
+            i = i + 1;
+        }
+        return out;
+    }
+
+    /**
+     * The body read as JSON.
+     *
+     * Validated here, once, so every accessor on the cursor it answers is
+     * total — see [`Json`](../text/json). A body that is not JSON is a
+     * failure of the exchange, not of the read that follows it, which is why
+     * this is the call that throws and none of the reads do.
+     *
+     * @throws ParseException if the body is not a JSON document.
+     */
+    pub fn json(self) : Json ! ParseException {
+        return Json::parse(self.body());
+    }
+
+    /** Value of a response header, `""` when absent. Case-insensitive. */
+    pub fn header(self, name : string) : string {
+        return headerValue(self.headerBlock, name);
+    }
+}
+
+// ─── Serialisation ──────────────────────────────────────────────────
+
+/**
+ * The request-target of a URL: path plus query, `/` when the URL named
+ * no path. A request line with an empty target is malformed, and a
+ * server's 400 is a poor way to learn it.
+ */
+fn requestTarget(url : string) : string {
+    let path : string = urlPath(url);
+    if (path.isEmpty()) { path = "/"; }
+    let query : string = urlQuery(url);
+    if (query.isEmpty()) { return path; }
+    return path + "?" + query;
+}
+
+/**
+ * The `Host` value for a URL: authority, with the port appended only
+ * when it is not the scheme's default — which is what RFC 9110 asks
+ * for, and what a virtual-hosted server matches against.
+ */
+fn hostHeader(url : string) : string {
+    let host : string = urlHost(url);
+    let port : i32 = urlPort(url);
+    let scheme : string = urlScheme(url);
+    if (port < 0 || port == defaultPort(scheme)) {
+        return host;
+    }
+    return host + ":" + port.toString();
+}
+
+/**
+ * One field line, `Name: Value\r\n`, refusing what would not be one.
+ *
+ * The single place a caller's two halves become a line, so the check that
+ * they can be is here and not at each of the three call sites that set a
+ * header. A CR, an LF or a NUL in either half does not make a malformed
+ * request: it makes a well-formed one the caller did not write, carrying
+ * whatever further fields — and whatever second request — the bytes
+ * happen to spell. This is the last moment the difference still exists.
+ *
+ * @param name   field name
+ * @param value  field value
+ * @throws IllegalArgumentException if either half carries CR, LF or NUL.
+ */
+fn renderHeaderLine(name : string, value : string) : string ! IllegalArgumentException {
+    if (hasControlByte(name) || hasControlByte(value)) {
+        throw IllegalArgumentException(
+            "HTTP header carries a byte that would split the request: " + name
+        );
+    }
+    return name + ": " + value + "\r\n";
+}
+
+/**
+ * Render the request head.
+ *
+ * `Host` is mandatory in HTTP/1.1. `Connection: close` is sent because
+ * this client opens one connection per request and a server that kept it
+ * alive would leave the read waiting for a body that never ends.
+ * `Accept-Encoding: identity` is sent because nothing here decompresses,
+ * and a `gzip` body would otherwise be handed to the caller as noise.
+ *
+ * The URL reaching here has already been through [`urlIsFramingSafe`] —
+ * `std::net::httpxchg`'s `exchange` checks it before it opens anything, so
+ * a request that cannot be written costs no connection.
+ */
+fn renderHead(method : string, url : string, headers : string, body : string) : string {
+    let head : string = method + " " + requestTarget(url) + " HTTP/1.1\r\n";
+    head = head + "Host: " + hostHeader(url) + "\r\n";
+    head = head + headers;
+    if (headerValue(headers, "Connection").isEmpty()) {
+        head = head + "Connection: close\r\n";
+    }
+    if (headerValue(headers, "Accept-Encoding").isEmpty()) {
+        head = head + "Accept-Encoding: identity\r\n";
+    }
+    let n : i64 = body.byteLength;
+    if (n > 0 && headerValue(headers, "Content-Length").isEmpty()) {
+        head = head + "Content-Length: " + n.toString() + "\r\n";
+    }
+    return head + "\r\n";
+}
+
+/**
+ * Whether `url`'s request-line halves can be written without changing what
+ * the request *is*.
+ *
+ * A path, a query and an authority are caller data exactly as a header value
+ * is, and a `\r\n` in one splits the request the same way `header` refuses
+ * for a field: the bytes after it are read by the server as further fields,
+ * or as a second request the caller never made. A space or a tab is refused
+ * here too, and not for a field: they delimit the request line's three
+ * parts, so one inside a target moves the bytes after it into another part.
+ * `header` guards the field block, this guards the line above it, and
+ * between the two nothing reaches the wire unread.
+ *
+ * @param url  the absolute URL a request will be sent to
+ */
+fn urlIsFramingSafe(url : string) : bool {
+    return !hasRequestLineDelimiter(
+        requestTarget(url)
+    ) && !hasRequestLineDelimiter(hostHeader(url));
+}
+
+/**
+ * The status code out of a status line, or -1 when it is malformed.
+ *
+ * The `HTTP/` prefix is required: without it a body misread as a head, or
+ * the first line of a peer that does not speak HTTP, is accepted as a status
+ * whenever its second word happens to be three digits.
+ */
+fn parseStatus(statusLine : string) : i32 {
+    if (!statusLine.startsWith("HTTP/")) {
+        return -1;
+    }
+    let sp : i32 = statusLine.indexOf(" ");
+    if (sp < 0) { return -1; }
+    // `indexOf` answered with a position inside the line, so neither cut can
+    // be out of range — but that is an argument, not a proof sema can read,
+    // and this function already has an answer for a line it cannot parse.
+    // The handler returns it rather than propagating a throw the caller of a
+    // `: i32` status parser has no reason to expect.
+    let rest : string = statusLine.substringFrom((sp + 1) as i64) catch _ {
+        "";
+    };
+    let sp2 : i32 = rest.indexOf(" ");
+    let code : string = rest;
+    if (sp2 >= 0) {
+        code = rest.substring(0, sp2 as i64) catch _ {
+            "";
+        };
+    }
+    let value : i64 = parseDecimal(code);
+    if (value < 100 || value > 599) { return -1; }
+    return value as i32;
+}

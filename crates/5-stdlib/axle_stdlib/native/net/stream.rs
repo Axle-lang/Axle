@@ -1,166 +1,235 @@
-//! `InputStream` (readable) and `OutputStream` (writable) byte streams
-//! over a connected `Socket`.
+//! `SocketInputStream` (readable) and `SocketOutputStream` (writable) byte
+//! streams over a connected `Socket`.
 //!
-//! Each holds a cloned `Arc` of the originating socket's inner `TcpStream`
-//! mutex (`super::socket::SharedStream`), so the socket and its two streams
-//! share one live `TcpStream` without any outer lock contention. They are
-//! registered as plain `Box<T>` handles (not `Mutex<T>`) because their only
-//! mutable state is the already-`Mutex`-guarded `TcpStream`. Obtained from
+//! # Pipeline role
+//!
+//! Each holds a cloned `Arc` of the originating socket's inner mutex
+//! ([`SharedStream`]), so the socket and its two streams drive one live
+//! connection without any outer lock contention. They are registered as
+//! plain `Box<T>` handles (not `Mutex<T>`) because their only mutable state
+//! is the already-`Mutex`-guarded socket. Obtained from
 //! `Socket.getInputStream()` / `getOutputStream()` (see [`super::socket`]).
+//!
+//! # Entry / exit invariants
+//!
+//! Entry: the shared socket may already have been taken by `close()`; every
+//! operation here answers that as an error rather than as an empty read.
+//!
+//! Exit: the boundary speaks **bytes**. `read_into` fills a caller-supplied
+//! buffer and answers a count; decoding here would take a decision that is
+//! the caller's, since a lossy UTF-8 reading turns every byte that is not
+//! valid UTF-8 into a replacement character and destroys a binary payload
+//! before its reader ever sees it. The `string` conveniences sit one level
+//! up, in Axle, over these two calls.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use std::io::{Read, Write};
-use std::net::Shutdown;
-
-use axle_runtime::marshal::{AxleException, AxleString};
+use axle_runtime::marshal::AxleException;
 use axle_stdlib_macros::axle_native;
 
 use super::socket::SharedStream;
+use super::sys::Shutdown;
 use crate::native::errors::{AxleError, AxleResult};
 use crate::native::handles;
 
-pub(crate) const INPUT_STREAM_CLASS: &str = "InputStream";
-pub(crate) const OUTPUT_STREAM_CLASS: &str = "OutputStream";
+pub(crate) const INPUT_STREAM_CLASS: &str = "SocketInputStream";
+pub(crate) const OUTPUT_STREAM_CLASS: &str = "SocketOutputStream";
 
-/// Largest read accepted in one `InputStream.read` call; a `max` above this
-/// is clamped down so a hostile or mistyped count can't request a huge buffer.
+/// Largest read accepted in one `readInto` call; a `max` above this is
+/// clamped down so a hostile or mistyped count cannot request a huge read.
 const MAX_READ_BYTES: usize = 65536;
 
+/// Answered by `readInto` once it has raised an `IOException`, so the
+/// Axle side can tell a failure from the `0` that means EOF.
+const READ_FAILED: i32 = -1;
+
 // ============================================================================
-// InputStream — readable byte stream sharing the socket's TcpStream Arc
+// SocketInputStream — readable byte stream sharing the socket's Arc
 // ============================================================================
 
 /// Readable byte stream created by `Socket.getInputStream()`. Shares the
-/// originating socket's inner `TcpStream` mutex so reads interleave correctly
-/// with the socket's own blocking operations.
-pub struct InputStream {
+/// originating socket's inner mutex so reads interleave correctly with the
+/// socket's own blocking operations.
+pub struct SocketInputStream {
     stream: SharedStream,
 }
 
-impl InputStream {
+impl SocketInputStream {
     /// Build a stream sharing `stream` with its originating socket.
     pub(crate) fn from_shared(stream: SharedStream) -> Self {
         Self { stream }
     }
 
-    /// Read up to `max` bytes. Returns an empty `String` on EOF (peer
-    /// closed the write side). Raises `AxleError::Network` on a real
-    /// I/O error or when the stream has been cleared by `close()`.
-    pub fn read(&self, max: usize) -> AxleResult<String> {
-        let cap = max.clamp(1, MAX_READ_BYTES);
-        let mut guard = self.stream.lock();
-        match guard.as_mut() {
-            Some(stream) => {
-                let mut buf = vec![0u8; cap];
-                match stream.read(&mut buf) {
-                    Ok(n) => {
-                        buf.truncate(n);
-                        Ok(String::from_utf8_lossy(&buf).into_owned())
-                    }
-                    Err(e) => Err(AxleError::Network(e.to_string())),
-                }
-            }
+    /// Read up to `buf.len()` bytes into `buf`, answering the count. `0`
+    /// means the peer closed its write side — end of stream, not an error.
+    /// A real I/O failure, and a stream `close()` has already cleared, are
+    /// both errors.
+    ///
+    /// Bytes, not text: whether what arrived is UTF-8 is the caller's
+    /// question, and only the caller can answer it without loss.
+    pub fn read_into(&self, buf: &mut [u8]) -> AxleResult<usize> {
+        let guard = self.stream.lock();
+        match guard.as_ref() {
+            Some(sock) => sock
+                .recv(buf)
+                .map_err(|e| AxleError::Network(e.to_string())),
             None => Err(AxleError::Network(
-                "InputStream: stream closed or not connected".to_string(),
+                "SocketInputStream: stream closed or not connected".to_string(),
             )),
         }
     }
 }
 
 // ============================================================================
-// OutputStream — writable byte stream sharing the socket's TcpStream Arc
+// SocketOutputStream — writable byte stream sharing the socket's Arc
 // ============================================================================
 
 /// Writable byte stream created by `Socket.getOutputStream()`. Shares the
-/// originating socket's inner `TcpStream` mutex.
-pub struct OutputStream {
+/// originating socket's inner mutex.
+pub struct SocketOutputStream {
     stream: SharedStream,
 }
 
-impl OutputStream {
+impl SocketOutputStream {
     /// Build a stream sharing `stream` with its originating socket.
     pub(crate) fn from_shared(stream: SharedStream) -> Self {
         Self { stream }
     }
 
-    /// Write all bytes of `data` to the peer, blocking until every byte
-    /// has been accepted by the OS send buffer.
+    /// Write all bytes of `data` to the peer, blocking until every byte has
+    /// been accepted by the OS send buffer.
     pub fn write_data(&self, data: &[u8]) -> AxleResult<()> {
-        let mut guard = self.stream.lock();
-        match guard.as_mut() {
-            Some(stream) => stream
-                .write_all(data)
+        let guard = self.stream.lock();
+        match guard.as_ref() {
+            Some(sock) => sock
+                .send_all(data)
                 .map_err(|e| AxleError::Network(e.to_string())),
             None => Err(AxleError::Network(
-                "OutputStream: stream closed or not connected".to_string(),
+                "SocketOutputStream: stream closed or not connected".to_string(),
             )),
         }
     }
 
-    /// Flush. For `TcpStream` this propagates any pending socket error
-    /// but performs no userspace buffering (the OS owns the send buffer).
+    /// Flush. There is no userspace buffering to drain — the kernel owns the
+    /// send buffer — so what this does is surface a socket error the last
+    /// write left pending, which is the half of "flush" a caller can act on.
     pub fn flush(&self) -> AxleResult<()> {
-        let mut guard = self.stream.lock();
-        match guard.as_mut() {
-            Some(stream) => stream
-                .flush()
-                .map_err(|e| AxleError::Network(e.to_string())),
-            None => Err(AxleError::Network(
-                "OutputStream: stream closed or not connected".to_string(),
-            )),
+        let guard = self.stream.lock();
+        let sock = guard.as_ref().ok_or_else(|| {
+            AxleError::Network("SocketOutputStream: stream closed or not connected".to_string())
+        })?;
+        match sock.take_error() {
+            Ok(None) => Ok(()),
+            Ok(Some(code)) => Err(AxleError::Network(format!("flush: os error {}", code))),
+            Err(e) => Err(AxleError::Network(format!("flush: {}", e))),
         }
     }
 }
 
 // ============================================================================
-// FFI — InputStream
+// FFI — SocketInputStream
 // ============================================================================
 
+/// The receiver's own handle.
+///
+/// A handle class *is* its `i64` across the FFI, so a method body has no
+/// way to name it — the receiver arrives as this shim's first argument and
+/// nowhere else. Returning it is what lets `readInto` delegate to the free
+/// read below instead of binding a second symbol for the same operation.
 #[axle_native]
-fn __axle_stdlib_net_InputStream_read(
+fn __axle_stdlib_net_SocketInputStream_rawHandle(handle: i64) -> i64 {
+    handle
+}
+
+/// The receiver's own handle — see the input stream's twin.
+#[axle_native]
+fn __axle_stdlib_net_SocketOutputStream_rawHandle(handle: i64) -> i64 {
+    handle
+}
+
+/// Read up to `max` bytes into `buf`, answering the count read — `0` at
+/// EOF, [`READ_FAILED`] once an `IOException` has been raised.
+///
+/// A free function taking the handle, not a method on the stream class:
+/// the HTTP message parser reads through a transport that is either this
+/// or TLS, and it names the one it holds by handle. `SocketInputStream`
+/// delegates here rather than binding a second symbol for the same read.
+///
+/// `max` is clamped to [`MAX_READ_BYTES`] rather than trusted. The Axle
+/// side sizes it from the buffer it allocated, so the clamp is a second
+/// line — but it is the line that survives that arithmetic being wrong,
+/// and the failure it prevents is a write past the end of a buffer.
+#[axle_native]
+fn __axle_stdlib_net_streamReadInto(
     handle: i64,
+    buf: *mut u8,
     max: i32,
     _err: *mut AxleException,
-) -> AxleString {
-    let s = handles::with_or_raise::<InputStream, _, _>(
+) -> i32 {
+    if buf.is_null() || max <= 0 {
+        return 0;
+    }
+    let cap = (max as usize).min(MAX_READ_BYTES);
+    // SAFETY: `buf` is a `ptr` the Axle caller decayed from an `i8[]` of
+    // at least `max` elements, and `cap <= max`. The slice does not
+    // outlive this call, and the buffer is not aliased while the read
+    // runs — the caller holds it and blocks here.
+    let slice = unsafe { std::slice::from_raw_parts_mut(buf, cap) };
+    handles::with_or_raise::<SocketInputStream, _, _>(
         handle,
         handles::HandleRaise::io(INPUT_STREAM_CLASS),
-        String::new(),
-        |inp| inp.read(max as usize),
-    );
-    AxleString::from_rust(s)
+        READ_FAILED,
+        |inp| inp.read_into(slice).map(|n| n as i32),
+    )
 }
 
 #[axle_native]
-fn __axle_stdlib_net_InputStream_close(handle: i64, _err: *mut AxleException) {
+fn __axle_stdlib_net_SocketInputStream_close(handle: i64, _err: *mut AxleException) {
     // Best-effort shutdown of the read side — inform the peer of EOF on
     // this direction without closing the write side.
-    handles::with::<InputStream, ()>(handle, |inp| {
-        if let Some(stream) = inp.stream.lock().as_ref() {
-            let _ = stream.shutdown(Shutdown::Read);
+    handles::with::<SocketInputStream, ()>(handle, |inp| {
+        if let Some(sock) = inp.stream.lock().as_ref() {
+            let _ = sock.shutdown(Shutdown::Read);
         }
     });
-    handles::release::<InputStream>(handle);
 }
 
 // ============================================================================
-// FFI — OutputStream
+// FFI — SocketOutputStream
 // ============================================================================
 
+/// Write exactly `len` bytes from `buf`, blocking until the OS send
+/// buffer has accepted every one.
 #[axle_native]
-fn __axle_stdlib_net_OutputStream_write(handle: i64, data: AxleString, _err: *mut AxleException) {
-    handles::with_or_raise::<OutputStream, _, _>(
+fn __axle_stdlib_net_streamWriteFrom(
+    handle: i64,
+    buf: *const u8,
+    len: i32,
+    _err: *mut AxleException,
+) {
+    if buf.is_null() || len <= 0 {
+        return;
+    }
+    // SAFETY: `buf` is a `ptr` the Axle caller decayed from an `i8[]` of
+    // at least `len` elements. The slice is read-only and does not
+    // outlive this call.
+    let slice = unsafe { std::slice::from_raw_parts(buf, len as usize) };
+    handles::with_or_raise::<SocketOutputStream, _, _>(
         handle,
         handles::HandleRaise::io(OUTPUT_STREAM_CLASS),
         (),
-        |out| out.write_data(data.as_bytes()),
+        |out| out.write_data(slice),
     );
 }
 
 #[axle_native]
-fn __axle_stdlib_net_OutputStream_flush(handle: i64, _err: *mut AxleException) {
-    handles::with_or_raise::<OutputStream, _, _>(
+fn __axle_stdlib_net_SocketInputStream___release(handle: i64) {
+    handles::release::<SocketInputStream>(handle);
+}
+
+#[axle_native]
+fn __axle_stdlib_net_SocketOutputStream_flush(handle: i64, _err: *mut AxleException) {
+    handles::with_or_raise::<SocketOutputStream, _, _>(
         handle,
         handles::HandleRaise::io(OUTPUT_STREAM_CLASS),
         (),
@@ -169,62 +238,110 @@ fn __axle_stdlib_net_OutputStream_flush(handle: i64, _err: *mut AxleException) {
 }
 
 #[axle_native]
-fn __axle_stdlib_net_OutputStream_close(handle: i64, _err: *mut AxleException) {
+fn __axle_stdlib_net_SocketOutputStream_close(handle: i64, _err: *mut AxleException) {
     // Best-effort shutdown of the write side — sends a FIN to the peer.
-    handles::with::<OutputStream, ()>(handle, |out| {
-        if let Some(stream) = out.stream.lock().as_ref() {
-            let _ = stream.shutdown(Shutdown::Write);
+    handles::with::<SocketOutputStream, ()>(handle, |out| {
+        if let Some(sock) = out.stream.lock().as_ref() {
+            let _ = sock.shutdown(Shutdown::Write);
         }
     });
-    handles::release::<OutputStream>(handle);
+}
+
+#[axle_native]
+fn __axle_stdlib_net_SocketOutputStream___release(handle: i64) {
+    handles::release::<SocketOutputStream>(handle);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use parking_lot::Mutex;
+    use crate::native::net::addr::{IpAddr, SocketAddr};
+    use crate::native::net::sys::Sock;
+    use axle_runtime::sync::Mutex;
     use std::sync::Arc;
+    use std::time::Duration;
 
-    /// `InputStream::read` on a loopback pair returns exactly the bytes
-    /// written on the peer side.
-    #[test]
-    fn test_input_stream_read_returns_written_bytes() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback listener");
-        let port = listener.local_addr().expect("local_addr").port();
-
-        let mut writer_tcp = std::net::TcpStream::connect(("127.0.0.1", port)).expect("connect");
-        let (reader_tcp, _addr) = listener.accept().expect("accept");
-
-        writer_tcp.write_all(b"hello").expect("write");
-        writer_tcp
-            .shutdown(Shutdown::Write)
-            .expect("shutdown write");
-
-        let inp = InputStream::from_shared(Arc::new(Mutex::new(Some(reader_tcp))));
-        let got = inp.read(64).expect("read should succeed");
-        assert_eq!(got, "hello");
+    /// A connected loopback pair, built through this group's own socket
+    /// seam rather than through a second networking stack.
+    fn loopback_pair() -> (Sock, Sock) {
+        let any = SocketAddr::new(IpAddr::V4([127, 0, 0, 1]), 0);
+        let listener = Sock::bind_listen(&any, 4).expect("bind a loopback listener");
+        let bound = listener.local_addr().expect("the bound address");
+        let client = Sock::connect_timeout(&bound, Duration::from_secs(5)).expect("connect");
+        let (peer, _addr) = listener.accept().expect("accept");
+        (client, peer)
     }
 
-    /// `OutputStream::write_data` then `flush` deliver bytes to a loopback
-    /// peer without error.
+    /// `read_into` on a loopback pair returns exactly the bytes written on
+    /// the peer side, and reports the count rather than a string.
+    #[test]
+    fn test_input_stream_read_into_returns_written_bytes() {
+        let (writer, reader) = loopback_pair();
+        writer.send_all(b"hello").expect("write");
+        writer
+            .shutdown(Shutdown::Write)
+            .expect("shutdown the write side");
+
+        let inp = SocketInputStream::from_shared(Arc::new(Mutex::new(Some(reader))));
+        let mut buf = [0u8; 64];
+        let n = inp.read_into(&mut buf).expect("read should succeed");
+        assert_eq!(&buf[..n], b"hello");
+    }
+
+    /// A byte that is not valid UTF-8 survives the boundary unchanged. A
+    /// lossy text reading here would replace it, corrupting any binary body
+    /// before its caller saw it.
+    #[test]
+    fn test_input_stream_read_into_preserves_non_utf8_bytes() {
+        let (writer, reader) = loopback_pair();
+        let payload: [u8; 4] = [0x00, 0x80, 0xFF, 0xFE];
+        writer.send_all(&payload).expect("write");
+        writer
+            .shutdown(Shutdown::Write)
+            .expect("shutdown the write side");
+
+        let inp = SocketInputStream::from_shared(Arc::new(Mutex::new(Some(reader))));
+        let mut buf = [0u8; 16];
+        let n = inp.read_into(&mut buf).expect("read should succeed");
+        assert_eq!(&buf[..n], &payload, "every byte must survive verbatim");
+    }
+
+    /// A read on a stream whose socket was cleared by `close()` is an
+    /// error, not a silent empty result — the caller must be able to tell
+    /// "closed" from "EOF".
+    #[test]
+    fn test_input_stream_read_into_on_closed_stream_errors() {
+        let inp = SocketInputStream::from_shared(Arc::new(Mutex::new(None)));
+        let mut buf = [0u8; 8];
+        assert!(inp.read_into(&mut buf).is_err());
+    }
+
+    /// `write_data` then `flush` deliver bytes to a loopback peer without
+    /// error.
     #[test]
     fn test_output_stream_write_delivers_bytes() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback listener");
-        let port = listener.local_addr().expect("local_addr").port();
-
-        let writer_tcp = std::net::TcpStream::connect(("127.0.0.1", port)).expect("connect");
-        let (mut reader_tcp, _addr) = listener.accept().expect("accept");
-
-        let out = OutputStream::from_shared(Arc::new(Mutex::new(Some(writer_tcp))));
+        let (writer, reader) = loopback_pair();
+        let out = SocketOutputStream::from_shared(Arc::new(Mutex::new(Some(writer))));
         out.write_data(b"world").expect("write_data");
         out.flush().expect("flush");
-        // Shut down so the reader gets EOF.
-        if let Some(s) = out.stream.lock().as_ref() {
-            let _ = s.shutdown(Shutdown::Write);
-        }
 
-        let mut buf = Vec::new();
-        reader_tcp.read_to_end(&mut buf).expect("read_to_end");
-        assert_eq!(&buf, b"world");
+        let mut buf = [0u8; 16];
+        let n = reader.recv(&mut buf).expect("the peer reads what was sent");
+        assert_eq!(&buf[..n], b"world");
+    }
+
+    /// A write on a cleared stream is an error rather than a silent drop.
+    #[test]
+    fn test_output_stream_write_on_closed_stream_errors() {
+        let out = SocketOutputStream::from_shared(Arc::new(Mutex::new(None)));
+        assert!(out.write_data(b"x").is_err());
+    }
+
+    /// And so is a flush — a caller must not read "nothing pending" off a
+    /// stream that no longer has a socket.
+    #[test]
+    fn test_output_stream_flush_on_closed_stream_errors() {
+        let out = SocketOutputStream::from_shared(Arc::new(Mutex::new(None)));
+        assert!(out.flush().is_err());
     }
 }

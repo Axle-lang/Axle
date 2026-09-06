@@ -1,11 +1,12 @@
 //! `CountDownLatch` — one-shot counter that blocks waiters until
-//! it reaches zero. Backed by `parking_lot::Mutex` + `Condvar`.
+//! it reaches zero. Backed by the runtime's own `Mutex` + `Condvar`.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use axle_runtime::marshal::AxleException;
+use axle_runtime::os_time::monotonic_nanos;
+use axle_runtime::sync::{Condvar, Mutex};
 use axle_stdlib_macros::axle_native;
-use parking_lot::Mutex;
 
 use crate::native::diagnostics;
 use crate::native::handles;
@@ -14,14 +15,14 @@ use crate::native::handles;
 /// blocks until it reaches zero. Backed by a `Mutex<i32>` + `Condvar`.
 pub struct CountDownLatch {
     count: Mutex<i32>,
-    cvar: parking_lot::Condvar,
+    cvar: Condvar,
 }
 
 impl CountDownLatch {
     pub fn new(count: i32) -> Self {
         Self {
             count: Mutex::new(count.max(0)),
-            cvar: parking_lot::Condvar::new(),
+            cvar: Condvar::new(),
         }
     }
 }
@@ -77,18 +78,20 @@ fn __axle_stdlib_concurrent_CountDownLatch_waitForWithTimeout(
     // zero, `false` on timeout. An invalid handle raises (the `_err`
     // placeholder is codegen-omitted) and the `false` is never observed.
     let res = handles::with::<CountDownLatch, bool>(handle, |latch| {
-        use std::time::Duration;
-        let deadline = std::time::Instant::now() + Duration::from_millis(millis.max(0) as u64);
+        // The monotonic clock, not the wall clock: a deadline compared
+        // against a clock the machine can re-synchronise would move under the
+        // waiter, in either direction.
+        let deadline = monotonic_nanos().saturating_add(millis.max(0).saturating_mul(1_000_000));
         let mut guard = latch.count.lock();
         while *guard > 0 {
-            let now = std::time::Instant::now();
-            if now >= deadline {
+            let remaining = deadline - monotonic_nanos();
+            if remaining <= 0 {
                 return false;
             }
-            let remaining = deadline - now;
-            // `wait_for` returns a `WaitTimeoutResult` whose
-            // `timed_out()` is true on timeout — but we re-check
-            // the predicate either way for spurious wake-ups.
+            let remaining = core::time::Duration::from_nanos(remaining as u64);
+            // The wait reports nothing, and nothing is asked of it: a
+            // timeout and a spurious wake-up are the same event to this loop,
+            // which re-tests the predicate and the deadline either way.
             latch.cvar.wait_for(&mut guard, remaining);
         }
         true
@@ -108,4 +111,9 @@ fn __axle_stdlib_concurrent_CountDownLatch_waitForWithTimeout(
 #[axle_native]
 fn __axle_stdlib_concurrent_CountDownLatch_getCount(handle: i64) -> i32 {
     handles::with_or_default::<CountDownLatch, i32>(handle, 0, |latch| *latch.count.lock())
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_CountDownLatch___release(handle: i64) {
+    handles::release::<CountDownLatch>(handle);
 }

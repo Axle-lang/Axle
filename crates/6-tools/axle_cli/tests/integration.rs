@@ -15,6 +15,8 @@
 //!   pool.
 //! - [`stdlib_uses`] — `use std::…` resolution checks + the multi-crate
 //!   workspace build+run smoke test.
+//! - [`profile_deadline`] — `axle profile` returns on its deadline for a
+//!   program that never exits, on the project path.
 //! - [`incremental_workspace`] — `axle build --incremental` on the multi-crate
 //!   path, driven through the real executable: one pair of builds per fact in
 //!   the cache key, each asserting a skip or a rebuild.
@@ -55,6 +57,10 @@
 //! - [`string_temp_release_ir`] — an owned `string` that nothing binds, and one
 //!   handed to a stdlib method that only reads it, both still get their
 //!   `axle_string_free`; the leak they guard is invisible in an exit code.
+//! - [`field_string_reclaim_ir`] — a `string` field's *superseded* value is
+//!   released on a rebind, and only where the program proved it safe: the
+//!   owning class frees, the literal-storing one must not, and the one whose
+//!   new value reads the old one must not.
 //! - [`fused_entries_ir`] — a scalar key/value pair is laid out as one array of
 //!   entries, and a pointer key declines; a layout decision computes the same
 //!   answers either way, so it is read off the instance's field list.
@@ -209,6 +215,9 @@ mod container_acquire_ir;
 #[path = "integration/string_temp_release_ir.rs"]
 mod string_temp_release_ir;
 
+#[path = "integration/field_string_reclaim_ir.rs"]
+mod field_string_reclaim_ir;
+
 #[path = "integration/fused_entries_ir.rs"]
 mod fused_entries_ir;
 
@@ -235,3 +244,18 @@ mod attribution_ir;
 
 #[path = "integration/upsert_idiom_ir.rs"]
 mod upsert_idiom_ir;
+
+#[path = "integration/profile_deadline.rs"]
+mod profile_deadline;
+
+#[path = "integration/field_len_ir.rs"]
+mod field_len_ir;
+
+#[path = "integration/codegen_unit_equivalence.rs"]
+mod codegen_unit_equivalence;
+
+#[path = "integration/incremental_workspace.rs"]
+mod incremental_workspace;
+
+#[path = "integration/harness_is_wired.rs"]
+mod harness_is_wired;

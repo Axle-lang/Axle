@@ -1,14 +1,15 @@
 # Pre-passes — preregister + lower_declarations
 
-Five sequential walkers over the AST, before any body is fully lowered. Avoids declaration-order constraints — a fn may call another defined below, a trait impl may precede the trait.
+Six sequential walkers over the AST, before any body is fully lowered. Avoids declaration-order constraints — a fn may call another defined below, a class may call a method of one declared under it, a trait impl may precede the trait.
 
-## The 5 passes
+## The 6 passes
 
 | Pass | Role |
 |---|---|
 | `preregister_ids` | Allocate `TypeId` for each struct/class/trait/enum/alias and `FunctionId` for each fn (incl. mangled class, **struct, and enum** body methods — each reserved slot is recorded per declaration position in `class_method_decl_fids`). Bodies untouched. |
 | `preregister_signatures` | Resolve parameter / return types so call-site type checks have signatures available before bodies are walked. A `static fn` records **no** implicit `self` (mirrors `convert_method`); the `self` it does record for instance methods is the canonical `HeapOwned<User(class)>` pointer form `HirParameter::self_param` emits. It also records the **`HirFunctionKind`** — see below. |
 | `preregister_field_layouts` | Compute the flattened, base-first field layout for each user class (`class B : A` stores `[A's fields…, B's own…]`); `field.index` is the real layout offset every later pass and codegen GEP reads. |
+| `preregister_method_tables` | Install each user class's method table — name → overloads, with the `MethodId` / `FunctionId` / rung of each. Built by the same walk `class_def` runs (`type_def::class_methods`, with diagnostics silenced here, since pass 3 covers the same members on the same spans). Without it a class's table appeared only while that class was lowered, so a call written **above** the declaration it names found no table and was refused with `E0015 Method \`m\` not found on type \`C\`` — the type resolved, the method denied beside it. It struck a static body, an instance body and a free function alike, on a static callee or an instance one. |
 | `check_inheritance` | Validate the inheritance graph once every class id is registered — order-independent. Rejects a user `class` extending `Exception` transitively (E0001) and any inheritance cycle (E0032). The guard lives here, not in per-class body lowering, because a forward-referenced base is still a placeholder during `lower_declarations`. |
 | `lower_declarations` | Walks bodies. Builds `HirFunction` / `HirTypeDef` payloads in the reserved slots. |
 
@@ -97,6 +98,8 @@ See [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md)
 - `crates/2-sema/axle_sema/src/hir_builder/passes/preregister_ids.rs`
 - `crates/2-sema/axle_sema/src/hir_builder/passes/preregister_signatures.rs`
 - `crates/2-sema/axle_sema/src/hir_builder/passes/field_layouts.rs`
+- `crates/2-sema/axle_sema/src/hir_builder/passes/method_tables.rs`
+- `crates/2-sema/axle_sema/src/hir_builder/type_def/class_methods.rs`
 - `crates/2-sema/axle_sema/src/hir_builder/passes/inheritance_check.rs`
 - `crates/2-sema/axle_sema/src/hir_builder/passes/lower_decls.rs`
 - `crates/2-sema/axle_sema/src/hir_builder/passes/use_tree.rs`

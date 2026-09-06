@@ -1,0 +1,43 @@
+// EXPECTED_EXIT: 0
+// A `pub const` of a stdlib module is nameable from a user program.
+//
+// It is the fourth thing a `use` leaf can name, after a function, a class and
+// a type, and it was the one that resolved to nothing: a value declared once
+// in the library could be read only inside the module that declared it, so
+// anyone else needing it copied the literal — which is the drift a constant
+// exists to prevent, and it had bitten the runtime's own path-refusal codes.
+//
+// The four below are the codes `axle_rt_getcwd` / `axle_rt_exe_path` return in
+// place of a byte length. Read here as values, and compared against the
+// numbers the ABI pins, so this sample fails if either side moves alone.
+//
+// exit codes:
+//   1 — a constant did not carry the value the ABI pins
+//   2 — the constants are not distinct
+//   3 — a constant is not usable where an ordinary `i64` is
+
+use std::io::println;
+use std::ffi::runtime::{PATH_DOES_NOT_FIT, PATH_NOT_UTF8, PATH_TOO_LONG, PATH_UNAVAILABLE};
+
+/** A constant crosses as a value, so it passes to a function like one. */
+fn negated(v : i64) : i64 {
+    return 0 - v;
+}
+
+fn main() : i32 {
+    if (PATH_UNAVAILABLE != -1) { return 1; }
+    if (PATH_NOT_UTF8 != -2) { return 1; }
+    if (PATH_TOO_LONG != -3) { return 1; }
+    if (PATH_DOES_NOT_FIT != -4) { return 1; }
+
+    // Distinct, which is the whole point of there being four of them.
+    if (PATH_UNAVAILABLE == PATH_NOT_UTF8) { return 2; }
+    if (PATH_TOO_LONG == PATH_DOES_NOT_FIT) { return 2; }
+
+    if (negated(PATH_TOO_LONG) != 3) { return 3; }
+    let sum : i64 = PATH_UNAVAILABLE + PATH_NOT_UTF8;
+    if (sum != -3) { return 3; }
+
+    println("codes read");
+    return 0;
+}

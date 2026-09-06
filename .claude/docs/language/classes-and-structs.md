@@ -135,6 +135,60 @@ p.shift(10);                            // `mut self` — the write is visible o
   computed expression, re-read in place when it is already a binding, which is
   also what keeps the author's binding from being moved out of.
 
+  A struct default must be a **constant** — a literal, operators over
+  literals, a `::` path such as `Mode::On`, or a literal of another struct
+  built from those. Anything else is **E0760**, reported at the declaration.
+  The reason is where the default is lowered: at *each literal's site*, in
+  that scope, because it stands in for what the author would otherwise have
+  typed there. So a default reading a name reads whatever that name means at
+  the site — a module binding `g` in one function and a local `g` in another,
+  with the declaration saying neither — and a default that calls runs once per
+  construction, resolving the callee in the site's scope. An array literal —
+  `[e, …]` or `T[N](v)` — is accepted: it is settled by its spelling, each
+  construction allocates its own buffer, and the struct's teardown releases it.
+
+  Whatever a default is, it is built in the shape the field's slot asks for,
+  through the same function a *written* field's value goes through. That is
+  what "stands in for source the author would have repeated" means: a
+  `i32 | null` field defaulted to `5` carries the tagged `{ present, value }`
+  pair, not a bare `i32` landing on the present flag.
+
+  A **class** field is not restricted, and that asymmetry is the mechanism
+  rather than an inconsistency: a class is built by its constructor, so its
+  default is lowered *there* — one place, one scope, the class's own. `px :
+  i32[] = malloc<i32>(8)` is legal on a class and E0760 on a struct.
+
+  ### A struct field may own heap storage
+
+  A struct is a value — no header, no counter — and yet a field of it can hold
+  a buffer. What releases that buffer is a destructor synthesised for the
+  struct, the same one a class with owning fields gets, run over the value's
+  address when the local holding it goes out of scope (`StackDtor`).
+
+  Because a struct value copies, the question of *who* releases is decided by
+  where the value was built, not by which name reaches it. A literal whose
+  owning fields were all allocated at that literal is storage this body
+  obtained; anything else — a copy of another value, a field read, a call
+  nothing proves fresh, a literal handed a buffer from elsewhere — states no
+  origin, and the release ledger refuses the claim rather than freeing what
+  another owner frees. Two names on one value collapse onto one backing, so
+  exactly one release is filed.
+
+  A field holding a **value** whose own type owns storage is released the same
+  way, one level down: it has no binding of its own, so the outer teardown is
+  the only thing that reaches it. That closure is transitive — `A { b: B }`,
+  `B { c: C }`, `C { buf: i32[] }` all release.
+
+  A struct all of whose fields carry one is written `S { }`, the literal that
+  names nothing. What decides that those braces are a literal and not a block
+  is the **position**: a `{` opens a body only at the head of a construct that
+  has one — `if x { }`, `while x { }`, `match x { }`, `for a of xs { }` — and
+  nowhere else. Reading the braces' content cannot answer it, since an empty
+  pair has no content and an all-shorthand literal (`Vec3 { x, y, z }`) has no
+  colon. A bracket at a head restores the literal reading, because it ends the
+  ambiguity: `if (P { a: 1 }.ok) { … }` and `if check(P { a: 1 }) { … }` both
+  name a literal.
+
   A **class** field may declare one too, and it runs at the class's own
   construction site: the initialiser is prepended to every constructor body, in
   declaration order, after a leading `super(…)`. The constructor may then

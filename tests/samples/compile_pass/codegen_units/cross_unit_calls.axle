@@ -1,0 +1,87 @@
+// EXPECTED_EXIT: 42
+// Cross-unit references. Every function here is heavy enough to be its own
+// partition at a fine split, and each calls the next — so with more than one
+// codegen unit at least one call crosses a unit boundary and resolves against a
+// `declare` the linker fills in. A function wrongly internalised in the unit
+// that defines it fails the link; one defined by two units is a duplicate
+// symbol; one defined by none is undefined.
+//
+// The classes exist for the second half of the property: a method and a
+// constructor cross the boundary the same way a free function does.
+
+class Accumulator {
+    total : i32;
+
+    constructor(seed : i32) {
+        self.total = seed;
+    }
+
+    pub fn add(mut self, v : i32) : i32 {
+        self.total = self.total + v;
+        return self.total;
+    }
+
+    pub fn value(self) : i32 {
+        return self.total;
+    }
+}
+
+fn stage_one(n : i32) : i32 {
+    let acc = new Accumulator(0);
+    for (i of 0..n) {
+        acc.add(i % 7);
+        acc.add(i % 3);
+        acc.add(i % 5);
+        acc.add(i % 11);
+    }
+    return acc.value() % 1000;
+}
+
+fn stage_two(n : i32) : i32 {
+    let acc = new Accumulator(stage_one(n));
+    for (i of 0..n) {
+        acc.add((i * 3) % 13);
+        acc.add((i * 5) % 17);
+        acc.add((i * 7) % 19);
+        acc.add((i * 11) % 23);
+    }
+    return acc.value() % 1000;
+}
+
+fn stage_three(n : i32) : i32 {
+    let acc = new Accumulator(stage_two(n));
+    for (i of 0..n) {
+        acc.add((i + 1) % 29);
+        acc.add((i + 2) % 31);
+        acc.add((i + 3) % 37);
+        acc.add((i + 4) % 41);
+    }
+    return acc.value() % 1000;
+}
+
+fn stage_four(n : i32) : i32 {
+    let acc = new Accumulator(stage_three(n));
+    for (i of 0..n) {
+        acc.add((i * i) % 43);
+        acc.add((i * i + 1) % 47);
+        acc.add((i * i + 2) % 53);
+        acc.add((i * i + 3) % 59);
+    }
+    return acc.value() % 1000;
+}
+
+fn main() : i32 {
+    let a = stage_one(40);
+    let b = stage_two(40);
+    let c = stage_three(40);
+    let d = stage_four(40);
+    println(a);
+    println(b);
+    println(c);
+    println(d);
+    if (a != stage_one(40)) { exit(101); }
+    if (b != stage_two(40)) { exit(102); }
+    if (c != stage_three(40)) { exit(103); }
+    if (d != stage_four(40)) { exit(104); }
+    return 42;
+}

@@ -78,9 +78,9 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
 
         ExpressionKind::Identifier(name) => identifier::check(ctx, name, expr.span),
         ExpressionKind::SelfExpr => self_expr::check(ctx, expr.span),
-        ExpressionKind::ScopedPath { namespace, name } => {
-            scoped_path::check(ctx, namespace, name, expr.span)
-        }
+        ExpressionKind::ScopedPath {
+            namespace, name, ..
+        } => scoped_path::check(ctx, namespace, name, expr.span),
 
         ExpressionKind::Unary { op, operand } => unary::check(ctx, op, operand, expr.span),
 

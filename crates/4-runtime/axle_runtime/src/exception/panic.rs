@@ -5,7 +5,14 @@
 //! codegen-emitted traps for guards that can't arise from
 //! user-throwable code (bad array size, `INT_MIN / -1`, runtime
 //! division by zero, out-of-bounds index). All three diverge via
-//! `std::process::exit(1)`.
+//! libc's `exit(1)`.
+//!
+//! libc's and not `std::process::exit`, for the reason
+//! [`crate::ffi`]'s entry points give: the Rust one is reachable from the
+//! panic printer, so naming it here is a link edge every compiled program
+//! follows — including one that never traps. Every write through
+//! `axle_printf_*` has already flushed, so nothing is lost by leaving
+//! through libc.
 
 use crate::diag::diag_eprint;
 
@@ -50,7 +57,8 @@ pub unsafe extern "C" fn axle_unhandled_exception() -> ! {
     // still-reachable. The kernel reclaims on exit anyway, but staying
     // quiet under the leak-check tools is worth the one extra call.
     crate::arena::axle_arena_free_all();
-    std::process::exit(1)
+    // SAFETY: libc's `exit`, which does not return.
+    unsafe { libc::exit(1) }
 }
 
 /// Codegen-side panic path: print a NUL-terminated message to stderr and
@@ -86,14 +94,15 @@ pub unsafe extern "C" fn axle_panic_msg(msg: *const u8) -> ! {
         s
     };
     diag_eprint(format_args!("axle: {}", text));
-    std::process::exit(1)
+    // SAFETY: libc's `exit`, which does not return.
+    unsafe { libc::exit(1) }
 }
 
 /// `axle_panic_oob(index, len) -> !` — the trap codegen emits when an
 /// `arr[i]` bounds guard fails on a statically-sized array. Naming the
 /// offending index and length is why this is distinct from
 /// `axle_panic_msg` (whose argument is a static string). Diverges by
-/// `std::process::exit(1)`.
+/// libc's `exit(1)`.
 ///
 /// # Safety
 /// Pure value arguments; no pointer dereference. `unsafe extern "C"` only
@@ -104,5 +113,6 @@ pub unsafe extern "C" fn axle_panic_oob(index: i64, len: i64) -> ! {
         "axle: index {} out of bounds for length {}",
         index, len
     ));
-    std::process::exit(1)
+    // SAFETY: libc's `exit`, which does not return.
+    unsafe { libc::exit(1) }
 }

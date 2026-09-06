@@ -18,10 +18,10 @@ reads that stamped scalar and never re-derives it from `HirType`
 ## Execution model: one event loop per thread
 
 Each OS thread owns an **independent, lock-free event loop**. The task
-registry is a `thread_local!` `RefCell<TaskTable>`
+registry is a `thread_local!` `LazySlot<TaskTable>`
 (`concurrency/thread.rs`, `TASKS`), reached through `with_tasks` — a
-plain `RefCell` borrow, no mutex — and the IO reactor's `Poller` /
-`ARMED` / `EVENTS` are thread-locals too (`concurrency/io_poller.rs`).
+plain borrow, no mutex — and the IO reactor's `Poller` / `ARMED` /
+`EVENTS` are thread-locals too (`concurrency/io_poller.rs`).
 So N threads pump N loops that never contend with each other.
 
 One thing *is* process-global: the handle counter `NEXT_HANDLE`

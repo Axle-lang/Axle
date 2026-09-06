@@ -242,9 +242,9 @@ fn resolve_namespace(ctx: &mut LowerCtx, namespace: &AstExpression) -> Option<Ty
 fn render_scoped_path(expr: &AstExpression) -> Option<String> {
     match &expr.kind {
         ExpressionKind::Identifier(name) => Some(name.clone()),
-        ExpressionKind::ScopedPath { namespace, name } => {
-            Some(format!("{}::{}", render_scoped_path(namespace)?, name))
-        }
+        ExpressionKind::ScopedPath {
+            namespace, name, ..
+        } => Some(format!("{}::{}", render_scoped_path(namespace)?, name)),
         _ => None,
     }
 }

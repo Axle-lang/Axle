@@ -376,3 +376,90 @@ qualification, and the two are separable in exactly this direction: a size move
 with no format move. The opposite — a format move with no size move, a variant
 inserted into an enum — is the case the log's other entries describe, and it is
 the one the canary cannot see at all.
+
+## v38 — `HirClassExport::ctor_throws`
+
+The constructor was the one declaration whose error set never crossed the
+boundary. `HirClassExport` carried `ctor_params`, `ctor_param_names` and
+`ctor_doc` — everything the LSP popup needed — and not the `throws`. It could
+not be read back from the module function exports either: those are filtered
+to names the AST declares at top level, and `Class::__ctor` is not one.
+`collect_throws_names` compounded it by walking `ClassMember::Method` only, so
+a `ClassMember::Constructor` was never read in the first place.
+
+**What it cost:** `register_external_ctor` built the user-side ctor with an
+empty `throws`, its own comment calling that "its real (empty) `throws`". So
+`may_throw::compute` saw a constructor that cannot fail, the call site was
+compiled with no landing pad, and a `throw` in the body went nowhere —
+`new C(bad)` returned a **zero-initialised object** where the caller had asked
+for a refusal, with no diagnostic at either end. `E0005` did not fire either:
+a caller was never told it had an error set to handle.
+
+It looked like it worked whenever the same `try` held another throwing call —
+the landing pad that call needed caught the constructor too. That is why
+`FileInputStream` appeared correct: every use of it closes the stream.
+
+**Snapshot:** `HirClassExport` 296 → 320, one `Vec<String>`. Visible, unlike
+the enum-variant cases above.
+
+## 39 — `HirTypeExportKind::Struct` carries a field record, not a pair
+
+**What changed:** the `Struct` variant's payload went from
+`Vec<(String, HirTypeRef)>` to `Vec<HirStructFieldExport>`, a record that adds
+the field's visibility and its declared constant default (`ConstDefault`, one
+of four literal shapes). Both new fields sit *after* the two that were already
+there, and the default is `Option`.
+
+**Why the bytes move:** the payload is a sequence of structs instead of a
+sequence of pairs, so every element after the first is at a different offset —
+each one now carries a visibility tag and a `None`/`Some` discriminant that
+the old shape did not write. Nothing was inserted into an enum, so the variant
+indices of `HirTypeExportKind` are unchanged.
+
+**What the mis-decode would have cost:** nothing, and that is the whole point
+of the bump. The `Struct` variant was never *produced* before this change —
+the builders emitted enums only — so no released blob contains one and no
+consumer has read one. The version moves because the shape did, so that a
+future reader cannot conclude from a matching version number that a blob's
+struct exports are in this format when they are in the older one.
+
+The variant now has two producers, the same two every other export has: the
+AST prediscovery pass in `axle_stdlib/build.rs`, which is the only place the
+`= <literal>` default is visible at all (the lowered `HirTypeDef::Struct`
+does not carry it), and `build_modules/metadata.rs`, which re-emits what
+prediscovery built rather than deriving a second, defaultless copy. A stdlib
+struct whose default is not one of the four literal shapes fails the build
+where it is declared.
+
+## 40 — a module-level `pub const` crosses
+
+**What changed:** `HirModuleExport` gained `consts: Vec<HirConstExport>`, a
+name / type / literal-value triple per module-level `pub const`.
+
+**Why the bytes move:** an appended field on a struct every module carries, so
+every module's record grows by a length-prefixed sequence and everything after
+the modules list shifts. `#[serde(default)]` does not save a stale blob here —
+bincode is positional and reports no missing field, it reads the next bytes as
+the sequence length and every field after that one position out.
+
+**What the mis-decode would have cost:** the module list is the whole blob, so
+a stale reader would take a class table's first bytes as a count of constants
+and walk off it — not a wrong value in one place, an unreadable blob. The
+version gate is what turns that into a refusal.
+
+**Why the field exists.** A `const` was the one thing a `use` leaf could name
+and not reach: `use std::ffi::runtime::PATH_TOO_LONG;` resolved to nothing, so
+a sibling module needing the value copied the literal — the drift a constant
+exists to prevent, and the reason four path-refusal codes had a single
+authority on the Rust side and none on the Axle one. Consumed by
+`stdlib_class::synthesize_const`, which registers a `HirGlobal` in the
+consuming program: a constant is a value, so there is no type definition to
+mint and the ordinary identifier path reads it without knowing where it came
+from. The text is **re-interned** — a `HirConstValue::Str` holds a `StringId`
+into the table of the program that built it, and the stdlib's is not the
+consumer's.
+
+Both producers carry it, for the reason the struct export gave: the value is
+source, and the lowered `HirGlobal` has already folded it into an id that
+means nothing on the other side. A `pub const` whose value is not a literal
+fails the stdlib build where it is declared.

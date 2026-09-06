@@ -29,9 +29,9 @@
 //!
 //! Codegen's inlined clone fast path is the third participant: it duplicates
 //! the *formula*, not the allocator, so it calls [`axle_string_pool_alloc`]
-//! where it used to call `malloc`. The swap is shape-preserving — one
-//! out-of-line call before, one after — so the inlined header stores and the
-//! `memcpy` around it are untouched.
+//! rather than the raw allocator. That keeps the inlined shape to a single
+//! out-of-line call, so the header stores and the `memcpy` around it stand as
+//! codegen emits them.
 //!
 //! # Out of memory raises, it does not abort
 //!
@@ -87,17 +87,11 @@ thread_local! {
 /// `total` so the class — and thus the dealloc layout — matches.
 #[no_mangle]
 pub unsafe extern "C" fn axle_string_pool_alloc(total: usize) -> *mut u8 {
-    // `try_with`, not `with`: the cache now has a destructor (it returns what
-    // it holds when the thread ends), and a `thread_local!` that needs dropping
-    // cannot be reached during its own teardown. A release running there falls
-    // back to the global allocator, which hands out the same layout this cache
-    // would — so a block taken on either side is freed correctly on either.
-    //
-    // SAFETY: single-mutator TLS, no re-entrancy (see module doc).
-    match CACHE.try_with(|c| unsafe { (*c.get()).try_alloc(total) }) {
-        Ok(p) => p,
-        Err(_) => unsafe { Cache::direct_alloc(total) },
-    }
+    // SAFETY: single-mutator TLS, no re-entrancy (see module doc). The slot
+    // carries no drop glue, so it is reachable at every point in a thread's
+    // life — which matters here: the message buffer releases into this pool
+    // from inside `thread_teardown::run`.
+    CACHE.with(|c| unsafe { (*c.get()).try_alloc(total) })
 }
 
 /// Return a string buffer to this thread's free-list, or to the global
@@ -111,16 +105,24 @@ pub unsafe extern "C" fn axle_string_pool_alloc(total: usize) -> *mut u8 {
 /// by [`axle_string_pool_alloc`] for the same `total`, no longer referenced.
 #[no_mangle]
 pub unsafe extern "C" fn axle_string_pool_free(base: *mut u8, total: usize) {
-    // See the allocation side: `try_with` because the cache has a destructor,
-    // and the fallback frees at the same class layout the cache would have.
-    //
-    // SAFETY: single-mutator TLS, no re-entrancy (see module doc).
-    if CACHE
-        .try_with(|c| unsafe { (*c.get()).free(base, total) })
-        .is_err()
-    {
-        unsafe { Cache::direct_free(base, total) }
-    }
+    // SAFETY: as on the allocation side.
+    CACHE.with(|c| unsafe { (*c.get()).free(base, total) });
+}
+
+/// Return every buffer this thread still holds to the global allocator — the
+/// **last** participant of [`crate::thread_teardown::run`], since the message
+/// buffer releases into this pool as it is torn down. Idempotent.
+pub(crate) fn teardown() {
+    // SAFETY: as on the allocation side.
+    CACHE.with(|c| unsafe { (*c.get()).drain() });
+}
+
+/// Buffers this thread retains across every class — the one observation the
+/// teardown claim is testable through.
+#[cfg(test)]
+pub(crate) fn retained_blocks() -> u32 {
+    // SAFETY: as on the allocation side.
+    CACHE.with(|c| unsafe { (*c.get()).retained() })
 }
 
 #[cfg(test)]

@@ -251,23 +251,10 @@ impl Parser {
         self.peek() == Token::Eof
     }
 
-    /// Get current position (used by `with_speculation` for rollback).
+    /// The cursor's index, which is what a speculation records to roll back to.
+    #[cfg(test)]
     pub(crate) fn pos(&self) -> usize {
         self.pos
-    }
-
-    /// Get token at position.
-    pub(crate) fn token_at(&self, pos: usize) -> Token {
-        if pos >= self.tokens.len() {
-            Token::Eof
-        } else {
-            self.tokens[pos].token.clone()
-        }
-    }
-
-    /// Get token count.
-    pub(crate) fn token_count(&self) -> usize {
-        self.tokens.len()
     }
 
     // === Type / variable-decl predicates ===
@@ -342,10 +329,10 @@ mod tests {
     /// spellings, `is_type_token` the parser's set of tokens — and nothing but
     /// this test holds them together. A spelling missing from the parser's
     /// list still parses wherever a type is *expected*, and disappears at
-    /// every site that decides by lookahead whether a type is coming: the four
-    /// unsigned widths were added to `parse_base_type` and not here, so
-    /// `enum Flag : u8` reported "expected an identifier, found `u8`" while
-    /// `let x : u8` was fine.
+    /// every site that decides by lookahead whether a type is coming. A width
+    /// known to `parse_base_type` and not to this list gives
+    /// `enum Flag : u8` the diagnostic "expected an identifier, found `u8`"
+    /// while `let x : u8` parses.
     #[test]
     fn test_is_type_token_covers_every_primitive_spelling() {
         for spelling in primitive_ty::ALL {

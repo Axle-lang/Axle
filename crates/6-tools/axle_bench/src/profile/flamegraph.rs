@@ -32,7 +32,7 @@ pub(super) fn fold_dtrace(dtrace_output: &[u8]) -> Result<String, BenchError> {
     String::from_utf8(out).map_err(|e| BenchError::FlamegraphFailed(e.to_string()))
 }
 
-pub(super) fn render_svg(folded: &str, out: &Path) -> Result<(), BenchError> {
+pub fn render_svg(folded: &str, out: &Path) -> Result<(), BenchError> {
     use inferno::flamegraph::{from_lines, Options};
 
     if let Some(parent) = out.parent() {

@@ -35,7 +35,7 @@ TARGETS=(
     "${ROOT}/crates/0-base/axle_hir/src"
     "${ROOT}/crates/2-sema/axle_sema/src"
     "${ROOT}/crates/3-codegen/axle_codegen/src"
-    "${ROOT}/crates/6-tools/axle_mcp/src"
+    "${ROOT}/crates/7-dev/axle_mcp/src"
 )
 
 # Process / PR markers + scratch hedges (case-insensitive).

@@ -45,15 +45,18 @@ Exceptions, strings, and generics are **not** separate phases — they are HIR v
 
 ## The layered workspace
 
-Twenty-two crates form a strict descending hierarchy. Dependencies always point **down**: L4 → L3 → L2 → L1 → L0. An upward or cross-layer edge is a CI failure.
+Twenty-six crates form a strict descending hierarchy. Dependencies always point **down**: L4 → L3 → L2 → L1 → L0. An upward or cross-layer edge is a CI failure.
 
 ```
-L4  DRIVERS       axle_cli · axle_lsp · axle_bench · axle_doc · axle_doccheck · axle_mcp
+L4  DRIVERS       axle_cli · axle_lsp · axle_bench · axle_stdlib_drift
+                  (dev only) axle_doc · axle_doccheck · axle_internal_lint · axle_mcp
+                  axle_stdlib_drift
      │            pipeline orchestration, the CLI, the language server, tooling
      ▼
-L3  BACK-END      axle_codegen · axle_runtime · axle_stdlib · axle_stdlib_macros
-     │            · axle_project · axle_fmt
-     │            HIR → LLVM IR → binary; the C-ABI runtime; the stdlib; the formatter
+L3  BACK-END      axle_codegen · axle_runtime · axle_reactor · axle_stdlib
+     │            · axle_stdlib_macros · axle_tls · axle_project · axle_fmt
+     │            HIR → LLVM IR → binary; the C-ABI runtime and the two archives
+     │            it reaches by symbol; the stdlib; the formatter
      ▼
 L2  FRONT-END     axle_lexer · axle_parser · axle_hir_facts · axle_sema
      │            tokenize → AST → HIR + analysis walkers (side-effect free)
@@ -81,15 +84,19 @@ L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
 | **L3** back-end | [`axle_project`](crates/6-tools/axle_project/) | `axle.toml` + import-graph resolution, shared by CLI & LSP |
 | | [`axle_fmt`](crates/6-tools/axle_fmt/) | Source formatter (tokenize + parse → Doc → text) |
 | | [`axle_codegen`](crates/3-codegen/axle_codegen/) | HIR → LLVM IR (`inkwell`) → object → binary (`lld`) |
-| | [`axle_runtime`](crates/4-runtime/axle_runtime/) | `libaxle_runtime.a`: arena, refcount, mutex, exception, FFI |
+| | [`axle_runtime`](crates/4-runtime/axle_runtime/) | `libaxle_runtime.a`: arena, refcount, locks, exception, FFI |
+| | [`axle_reactor`](crates/4-runtime/axle_reactor/) | `libaxle_reactor.a`: the IO readiness queue, reached from the runtime by C symbol so that `polling` — and through it `std` — stays out of the runtime's dependency graph |
 | | [`axle_stdlib`](crates/5-stdlib/axle_stdlib/) | Standard library (`.axle` modules + `#[axle_native]` shims) |
 | | [`axle_stdlib_macros`](crates/5-stdlib/axle_stdlib_macros/) | The `#[axle_native]` proc-macro backing the stdlib FFI layer |
+| | [`axle_tls`](crates/5-stdlib/axle_tls/) | `libaxle_tls.a`: rustls behind a C surface, so a program that names no TLS symbol links none of it |
 | **L4** drivers | [`axle_cli`](crates/6-tools/axle_cli/) | The `axle` binary — pipeline orchestration + CLI |
 | | [`axle_lsp`](crates/6-tools/axle_lsp/) | The `axle-lsp` language server |
 | | [`axle_bench`](crates/6-tools/axle_bench/) | Benchmark + profile harness |
-| | [`axle_doc`](crates/6-tools/axle_doc/) | Stdlib doc-comment extractor → reference pages |
-| | [`axle_doccheck`](crates/6-tools/axle_doccheck/) | Documentation watchdog — every reference in `.claude/docs/` and `docs/` resolves, plus the mesh and coverage readings |
-| | [`axle_mcp`](crates/6-tools/axle_mcp/) | MCP server exposing tooling endpoints |
+| | [`axle_doc`](crates/7-dev/axle_doc/) | *(dev)* Stdlib doc-comment extractor → reference pages |
+| | [`axle_doccheck`](crates/7-dev/axle_doccheck/) | *(dev)* Reference watchdog — every citation in `.claude/docs/`, `docs/` **and every Rust comment** resolves, plus the mesh and coverage readings |
+| | [`axle_internal_lint`](crates/7-dev/axle_internal_lint/) | *(dev)* The `CONVENTIONS.md` invariants, asked of the syntax tree |
+| | [`axle_mcp`](crates/7-dev/axle_mcp/) | *(dev)* MCP server exposing tooling endpoints |
+| | [`axle_stdlib_drift`](crates/6-tools/axle_stdlib_drift/) | Are the stdlib artefacts a driver embeds still the sources on disk? Its own crate because the tree walk names `std::fs`, which cannot live in the archive every compiled program links |
 | _(outside workspace)_ | [`axle_fuzz`](crates/axle_fuzz/) | Nightly-only `cargo-fuzz` harnesses for the front-end + runtime |
 
 **Why the isolation matters:** each crate can be worked on — and tested — independently; incremental builds stay fast; a crate can be replaced without rewriting its neighbours.

@@ -1,0 +1,75 @@
+// EXPECTED_EXIT: 0
+// A static on a generic class is called on an **instantiation**.
+//
+// Only an instantiation carries bodies — `Box<i32>`'s methods are emitted, the
+// template `Box`'s are not — so `Box::kindName()` names a symbol nothing
+// defines and is E0759 (`compile_fail/generics/static_call_on_generic_template.axle`
+// holds that refusal). This is the form that writes: the type arguments go on
+// the namespace, because the namespace is the name being given.
+//
+// The `<` is speculated, and the `::` is what settles it. A type-argument list
+// is only one when a path follows it, so an ordinary comparison must keep
+// reading as a comparison — checked below in the shapes that would break if
+// the speculation kept the tokens it consumed.
+//
+// exit codes:
+//   1 — an instance method of the instantiation read wrong
+//   2 — a zero-argument static on the instantiation
+//   3 — a static taking arguments
+//   4 — a second instantiation shared the first one's body
+//   5 — a bare comparison stopped parsing as one
+//   6 — a comparison against a call result
+//   7 — a static reached through a nested generic argument
+
+class Box<T> {
+    v : T;
+
+    constructor(v : T) {
+        self.v = v;
+    }
+
+    pub fn get(self) : T {
+        return self.v;
+    }
+
+    /** Independent of `T` — but still only callable on an instantiation. */
+    pub static fn kindName() : string {
+        return "box";
+    }
+
+    /** Takes arguments, so the call is not merely a name. */
+    pub static fn bump(n : i32) : i32 {
+        return n + 1;
+    }
+}
+
+class Holder<T> {
+    v : T;
+    constructor(v : T) { self.v = v; }
+    pub static fn label() : string { return "holder"; }
+}
+
+fn main() : i32 {
+    let b : Box<i32> = new Box<i32>(5);
+    if (b.get() != 5) { return 1; }
+
+    if (Box<i32>::kindName().length as i32 != 3) { return 2; }
+    if (Box<i32>::bump(41) != 42) { return 3; }
+
+    // A second instantiation of the same template resolves to its own copy.
+    let s : Box<string> = new Box<string>("hi");
+    if (!s.get().equals("hi")) { return 4; }
+    if (Box<string>::bump(1) != 2) { return 4; }
+
+    // A `<` that is not a type-argument list. Each of these would break if
+    // the speculation kept what it read before failing to find a `::`.
+    let x : i32 = 1;
+    let y : i32 = 2;
+    if (!(x < y)) { return 5; }
+    if (x < y == false) { return 5; }
+    if (!(Box<i32>::bump(0) < 5)) { return 6; }
+
+    // Another template, so the resolution is not keyed on one name.
+    if (Holder<i32>::label().length as i32 != 6) { return 7; }
+    return 0;
+}

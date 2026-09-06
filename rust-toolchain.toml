@@ -1,9 +1,18 @@
 [toolchain]
-# Pinned to the Rust release whose bundled LLVM matches Axle's own LLVM (21),
-# so `axle_runtime`'s LTO bitcode is version-compatible with the inkwell/lld-21
-# final link — the prerequisite for clean cross-language LTO of the runtime
-# into user code. 1.92.0 bundles LLVM 21.1.3 (vs stable's newer LLVM). Bump
-# this and the CI image's `RUST_VERSION` together, and only to a release that
-# still ships LLVM 21.
-channel = "1.92.0"
+# Two toolchains, one LLVM. This pin builds everything the repository compiles
+# for itself — the compiler, the LSP, the tests. The four staticlibs the
+# compiler links into every Axle program are built separately, by the nightly
+# named in `tools/build-libs.sh`, because `-Zbuild-std` is nightly-only.
+#
+# What both must share is **LLVM 21.1.8**, the version `axle_codegen` links
+# and `lld-link` runs: it is what makes the staticlibs' LTO bitcode readable
+# by the final link, the prerequisite for cross-language LTO of the runtime
+# into user code. 1.94.1 and `nightly-2026-01-15` both ship 21.1.8, so the
+# split costs no compatibility.
+#
+# Bump this and the CI image's `RUST_VERSION` together, and only to a release
+# that still ships LLVM 21 —
+# `tools/watchdogs/check_toolchain_llvm_matches.sh` fails the build if this
+# pin, the nightly, and the linked LLVM ever disagree.
+channel = "1.94.1"
 components = ["rustfmt", "clippy"]

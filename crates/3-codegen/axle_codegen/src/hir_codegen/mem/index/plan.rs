@@ -13,8 +13,8 @@
 /// spilling that into a temporary: the copy holds the same bytes, so the load
 /// answers the same thing. **A write may not.** The store would land on the
 /// temporary and be discarded with it — a lost mutation, with no diagnostic and
-/// no crash, which is the shape `self.slots[i] = v` took on an inline `T[N]`
-/// field until this distinction existed.
+/// no crash — the shape `self.slots[i] = v` takes on an inline `T[N]` field
+/// wherever this distinction is not drawn.
 ///
 /// So the two callers ask different questions of the same dispatcher, and the
 /// answer is a property of the caller rather than of the receiver — an enum

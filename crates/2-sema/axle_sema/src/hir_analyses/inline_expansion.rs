@@ -13,8 +13,9 @@
 //!
 //! The count drives the `Hint` tier only. It cannot drive `Always`: at `-O0`
 //! nothing but `always-inline` runs, so every body whose expansion is
-//! pathological is still one `-O0` wants folded — measured, withdrawing
-//! `StringBuilder.append` (own 6, expanded 17) cost `churn` 157%.
+//! pathological is still one `-O0` wants folded: withdrawing
+//! `StringBuilder.append` (own 6, expanded 17) is a large regression on an
+//! append-heavy program.
 //!
 //! Which way it errs: towards a **larger** count, so towards fewer `Hint`
 //! stamps. A cycle or an unresolved call contributes nothing.

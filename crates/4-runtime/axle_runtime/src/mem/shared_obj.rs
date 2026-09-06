@@ -50,6 +50,21 @@ extern "C" {
     /// Return a `total`-byte block to the thread-local cache (or the global
     /// allocator when the class is full / un-pooled). No-op on null.
     fn axle_shared_cache_free(base: *mut u8, total: usize);
+    /// libc's `abort`, the unrecoverable stop this module's guards take.
+    ///
+    /// [`crate::halt::abort`] is that same stop everywhere else in the
+    /// runtime, and states why it is libc's `abort` rather than
+    /// `std::process::abort`. This module cannot call it, and cannot wrap
+    /// this declaration in a Rust helper either: it is also compiled
+    /// **standalone** into a native-IR leaf (`build.rs`'s
+    /// `NATIVE_IR_LEAVES`), where a `crate::` path does not resolve and where
+    /// a private Rust `fn` would be emitted into the folded IR under a
+    /// crate-hash-mangled name that the staticlib does not define — an
+    /// undefined symbol at the *user program's* link, not at this crate's.
+    /// So every guard below calls this C symbol directly, exactly as
+    /// `axle_shared_cache_alloc` above is reached by its `#[no_mangle]` name.
+    #[link_name = "abort"]
+    fn libc_abort() -> !;
 }
 
 /// Header size preceding a `Shared<T>` payload, in bytes. Tied to
@@ -172,7 +187,8 @@ pub(crate) unsafe fn release_weak(user_ptr: *mut u8) {
         user_ptr,
     );
     if prev == 0 {
-        std::process::abort();
+        // SAFETY: libc's `abort`, which does not return.
+        unsafe { libc_abort() };
     }
     if prev == 1 {
         fence(Ordering::Acquire);
@@ -264,12 +280,12 @@ pub extern "C" fn axle_shared_downgrade(user_ptr: *mut u8) -> *mut u8 {
         return std::ptr::null_mut();
     }
     // SAFETY: `user_ptr` originated from `axle_shared_alloc` (caller
-    // guarantees a live `Shared<T>` handle).
+    // guarantees a live `Shared<T>` handle), and `libc_abort` does not return.
     unsafe {
         let header = user_ptr.sub(HEADER_SIZE) as *const Header;
         let prev = (*header).weak.fetch_add(1, Ordering::Relaxed);
         if prev == u32::MAX {
-            std::process::abort();
+            libc_abort();
         }
     }
     user_ptr
@@ -289,7 +305,8 @@ pub extern "C" fn axle_weak_upgrade(user_ptr: *mut u8) -> *mut u8 {
     if user_ptr.is_null() {
         return std::ptr::null_mut();
     }
-    // SAFETY: `user_ptr` originated from `axle_shared_alloc`.
+    // SAFETY: `user_ptr` originated from `axle_shared_alloc`, and `libc_abort`
+    // does not return.
     unsafe {
         let header = user_ptr.sub(HEADER_SIZE) as *const Header;
         let strong = &(*header).strong;
@@ -299,7 +316,7 @@ pub extern "C" fn axle_weak_upgrade(user_ptr: *mut u8) -> *mut u8 {
                 return std::ptr::null_mut();
             }
             let Some(next) = cur.checked_add(1) else {
-                std::process::abort()
+                libc_abort()
             };
             match strong.compare_exchange_weak(cur, next, Ordering::Acquire, Ordering::Relaxed) {
                 Ok(_) => return user_ptr,
@@ -312,6 +329,7 @@ pub extern "C" fn axle_weak_upgrade(user_ptr: *mut u8) -> *mut u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::halt;
 
     #[test]
     fn test_layout_for_includes_header_and_matches_alignment() {
@@ -372,7 +390,7 @@ mod tests {
             }
             axle_shared_downgrade(p); // weak u32::MAX → overflow → abort
                                       // Unreachable in a correct build.
-            std::process::exit(0);
+            halt::exit(0);
         }
         let exe = std::env::current_exe().expect("test binary path");
         let status = std::process::Command::new(exe)

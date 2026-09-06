@@ -306,23 +306,92 @@ mod tests {
     }
 
     /// The shorthand lookahead must not swallow a brace that opens a BLOCK.
-    /// An all-shorthand literal carries no colon, so the only thing keeping
-    /// `match c { … }` and a paren-less `if ready { … }` out of it is the
-    /// shape of the tokens inside: a `=>`, a `;`, or a parenthesis is refused.
-    /// Each of these keeps the head a bare identifier.
+    /// A `{` after an identifier opens the construct's body, and the head
+    /// stays a bare identifier — the reading that has to survive, since it is
+    /// the one a literal would steal.
+    ///
+    /// Written through the real constructs and not through a bare expression:
+    /// the restriction is a property of the *position*, so a head parsed
+    /// outside its construct is not the situation being checked.
     #[test]
-    fn test_identifier_before_a_block_is_not_read_as_a_shorthand_literal() {
+    fn test_head_before_a_block_stays_a_bare_identifier() {
         for source in [
-            "c { Red => 1, Green => 2 }",
-            "ready { k = 1; }",
-            "flag { run() }",
+            "match c { Red => 1, Green => 2 }",
+            "if ready { k = 1; }",
+            "while flag { run(); }",
+            "for x of items { run(); }",
         ] {
-            let expr = parse_expr_ok(source);
+            let head = parse_head_ok(source);
             assert!(
-                matches!(expr.kind, ExpressionKind::Identifier(_)),
-                "`{source}` must parse as a bare identifier, got {:?}",
-                expr.kind
+                matches!(head.kind, ExpressionKind::Identifier(_)),
+                "`{source}` must keep a bare identifier at its head, got {:?}",
+                head.kind
             );
+        }
+    }
+
+    /// A parenthesis ends the ambiguity, so a literal is readable at a head
+    /// again — both as the head itself and inside a call written in one.
+    #[test]
+    fn test_a_bracket_inside_a_head_readmits_a_literal() {
+        let head = parse_head_ok("if (P { a: 1 }) { run(); }");
+        assert!(
+            matches!(head.kind, ExpressionKind::StructInit { .. }),
+            "a parenthesised head is a literal again, got {:?}",
+            head.kind
+        );
+
+        let head = parse_head_ok("if check(P { a: 1 }) { run(); }");
+        let ExpressionKind::FunctionCall { args, .. } = &head.kind else {
+            panic!("expected a call at the head, got {:?}", head.kind);
+        };
+        assert!(
+            matches!(
+                args.first().map(|a| &a.kind),
+                Some(ExpressionKind::StructInit { .. })
+            ),
+            "a call's argument is bracketed, so the literal reads: {:?}",
+            args.first().map(|a| &a.kind)
+        );
+    }
+
+    /// The empty literal, which is what a struct whose fields all carry a
+    /// default is written as. No content to read, so only the position can
+    /// answer — and outside a head there is nothing else it could mean.
+    #[test]
+    fn test_empty_struct_literal_parses_outside_a_head() {
+        let expr = parse_expr_ok("Opts { }");
+        let ExpressionKind::StructInit {
+            name,
+            fields,
+            spread,
+            ..
+        } = &expr.kind
+        else {
+            panic!("`Opts {{ }}` is a literal, got {:?}", expr.kind);
+        };
+        assert_eq!(name, "Opts");
+        assert!(fields.is_empty(), "no field is named");
+        assert!(spread.is_none(), "no base is spread");
+    }
+
+    /// The head of `if` / `while` / `match` / `for … of` in `source`.
+    fn parse_head_ok(source: &str) -> Expression {
+        use axle_ast::StatementKind;
+        let tokens = tokenize(source).expect("Lexer failed");
+        let mut parser = Parser::new(tokens);
+        let stmt = parser.parse_statement().expect("Parse failed");
+        match stmt.kind {
+            StatementKind::If { condition, .. } | StatementKind::While { condition, .. } => {
+                condition
+            }
+            StatementKind::ForOf { iterable, .. } => iterable,
+            // A `match` statement is the expression form, wrapped.
+            StatementKind::Expression(Expression {
+                kind: ExpressionKind::Match { value, .. },
+                ..
+            }) => *value,
+            other => panic!("`{source}` did not parse as a construct with a head: {other:?}"),
         }
     }
 }

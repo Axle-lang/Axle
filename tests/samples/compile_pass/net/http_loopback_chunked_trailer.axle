@@ -1,0 +1,181 @@
+// EXPECTED_EXIT: 0
+// The trailer section after a chunked body, and the bytes that follow it.
+//
+// A terminating chunk may be followed by trailer field lines and then an empty
+// line. Leaving them on the stream is invisible to an exchange that closes
+// right after — which is why the plain chunked sample beside this one cannot
+// see it — and a framing error to anything that continues: the next message
+// would begin in the middle of a trailer field.
+//
+// So this drives the parser directly rather than through `HttpClient`, on a
+// server that sends a **non-empty** trailer and then a second complete
+// response on the same connection. The assertion is what the reader hands
+// back: everything past this message, which must be the second response and
+// nothing else. Without the drain it is the trailer field followed by the
+// second response, and the comparison fails.
+//
+// Robust to how the OS splits delivery: the reader's own leftover is
+// concatenated with whatever is still on the socket before the comparison, so
+// a server that writes in one burst and one that dribbles both pass.
+//
+// The second exchange is the opposite hazard. A real server may write the
+// terminating chunk and hang up, with no blank line closing the trailer. That
+// body is complete, and a drain that refused a close would fail a conforming
+// exchange — which is why the line reader reports the end of the stream
+// instead of deciding what it means.
+//
+// exit codes:
+//   1 — the chunked body did not reassemble
+//   2 — what follows the body is not the second response
+//   3 — a server worker failed
+//   4 — an IOException escaped
+//   5 — a body terminated by a hang-up did not reassemble
+
+use std::net::{ServerSocket, Socket, SocketInputStream, SocketOutputStream, Wire};
+use std::net::httpbytes::noSpill;
+use std::net::httphead::{HttpHead, readHead};
+use std::net::httpbody::{HttpBody, readChunkedBody};
+use std::text::bytesToString;
+
+/** Drain the request head so the client's write always completes. */
+fn drainHead(inp : SocketInputStream) : void ! IOException {
+    let buf : i8[] = malloc<i8>(2048);
+    let used : i64 = 0;
+    let seen : bool = false;
+    while (!seen && used < 2000) {
+        let got : i64 = inp.readBytes(buf, used, 2000 - used);
+        if (got <= 0) { return; }
+        used = used + got;
+        let i : i64 = 0;
+        while (i + 3 < used) {
+            if (buf[i] == 13 && buf[i + 1] == 10 && buf[i + 2] == 13 && buf[i + 3] == 10) {
+                seen = true;
+                break;
+            }
+            i = i + 1;
+        }
+    }
+}
+
+/** What the three chunks concatenate to. */
+fn whole() : string {
+    return "abcdefghijklmnopqrstuvwxyz";
+}
+
+/** The response the client must still be able to read after the trailer. */
+fn second() : string {
+    return "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
+}
+
+fn serveOnce(srv : ServerSocket) : i32 ! IOException {
+    let peer : Socket = srv.accept();
+    let inp : SocketInputStream = peer.getInputStream();
+    let out : SocketOutputStream = peer.getOutputStream();
+    drainHead(inp);
+    out.writeString("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n");
+    out.writeString("3\r\nabc\r\n");
+    out.writeString("11\r\ndefghijklmnopqrst\r\n");
+    out.writeString("6\r\nuvwxyz\r\n");
+    // The terminating chunk, a real trailer field, then the blank line that
+    // closes the trailer — and only then the next message.
+    out.writeString("0\r\nExpires: 0\r\n\r\n");
+    out.writeString(second());
+    out.flush();
+    inp.close();
+    out.close();
+    peer.close();
+    return 1;
+}
+
+/** Terminating chunk, then a hang-up: no blank line closes the trailer. */
+fn serveThenHangUp(srv : ServerSocket) : i32 ! IOException {
+    let peer : Socket = srv.accept();
+    let inp : SocketInputStream = peer.getInputStream();
+    let out : SocketOutputStream = peer.getOutputStream();
+    drainHead(inp);
+    out.writeString("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n");
+    out.writeString("3\r\nabc\r\n");
+    out.writeString("0\r\n");
+    out.flush();
+    inp.close();
+    out.close();
+    peer.close();
+    return 1;
+}
+
+/**
+ * Everything left on `wire` after `body`, as text: the reader's own leftover
+ * first, then whatever has not arrived yet.
+ */
+fn remainder(wire : Wire, body : HttpBody) : string ! IOException {
+    let cap : i64 = 4096;
+    let buf : i8[] = malloc<i8>(cap);
+    let used : i64 = 0;
+    while (used < body.spillLen) {
+        buf[used] = body.spill[used];
+        used = used + 1;
+    }
+    let more : bool = true;
+    while (more && used < cap) {
+        let got : i64 = wire.readBytes(buf, used, cap - used);
+        if (got <= 0) { more = false; } else { used = used + got; }
+    }
+    return bytesToString(buf, used);
+}
+
+fn main() : i32 {
+    try {
+        let srv : ServerSocket = new ServerSocket(0);
+        srv.bind();
+        let port : i32 = srv.getLocalPort();
+        let worker : Task<i32> = spawn serveOnce(srv);
+
+        let sock : Socket = new Socket("127.0.0.1", port);
+        sock.connect();
+        let out : SocketOutputStream = sock.getOutputStream();
+        out.writeString("GET /chunked HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        out.flush();
+
+        let inp : SocketInputStream = sock.getInputStream();
+        let wire : Wire = new Wire(inp.rawHandle(), false);
+        let head : HttpHead = readHead(wire, noSpill(), 0);
+        let body : HttpBody = readChunkedBody(wire, head.spill, head.spillLen);
+        let tail : string = remainder(wire, body);
+
+        let served : i32 = worker.join();
+        srv.close();
+        sock.close();
+
+        if (served != 1) { return 3; }
+        if (!bytesToString(body.data, body.len).equals(whole())) { return 1; }
+        if (!tail.equals(second())) { return 2; }
+
+        // Second exchange, on its own connection: the terminating chunk, then
+        // a hang-up with no blank line after it.
+        let srv2 : ServerSocket = new ServerSocket(0);
+        srv2.bind();
+        let port2 : i32 = srv2.getLocalPort();
+        let worker2 : Task<i32> = spawn serveThenHangUp(srv2);
+
+        let sock2 : Socket = new Socket("127.0.0.1", port2);
+        sock2.connect();
+        let out2 : SocketOutputStream = sock2.getOutputStream();
+        out2.writeString("GET /short HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        out2.flush();
+
+        let inp2 : SocketInputStream = sock2.getInputStream();
+        let wire2 : Wire = new Wire(inp2.rawHandle(), false);
+        let head2 : HttpHead = readHead(wire2, noSpill(), 0);
+        let body2 : HttpBody = readChunkedBody(wire2, head2.spill, head2.spillLen);
+
+        let served2 : i32 = worker2.join();
+        srv2.close();
+        sock2.close();
+
+        if (served2 != 1) { return 3; }
+        if (!bytesToString(body2.data, body2.len).equals("abc")) { return 5; }
+        return 0;
+    } catch e : IOException {
+        return 4;
+    }
+}

@@ -27,12 +27,22 @@
 //! would — codegen stores `__state` and every field it later reads, so
 //! a recycled block is no less defined than a fresh one.
 //!
-//! The alloc/free soundness relies on the global allocator being
-//! thread-safe — the default `std::alloc` is; a `#[global_allocator]`
-//! built on thread-local arenas would not be, and is unsupported here.
+//! The alloc/free soundness relies on the process allocator being
+//! thread-safe. It is libc's `malloc` (`crate::global_alloc`), which every
+//! C library makes thread-safe; an allocator built on thread-local arenas
+//! would not be, and is unsupported here.
+//!
+//! The pool lives behind a raw pointer rather than in the thread-local
+//! slot itself, and its blocks are returned by [`teardown`] at the end of
+//! the thread body rather than by a destructor. A thread-local whose value
+//! has drop glue makes the compiler emit a TLS teardown callback; the PE's
+//! TLS directory references it, so it is a linker root `/OPT:REF` cannot
+//! drop, and it reaches std's panic printer — in *every* binary the
+//! compiler produces (`.claude/roadmap/perf.md` §6.9). The runtime owns
+//! every thread it spawns, so it has a point of its own to free at.
 
+use crate::lazy_slot::LazySlot;
 use std::alloc::Layout;
-use std::cell::UnsafeCell;
 
 /// Frame blocks are allocated with 8-byte alignment (the widest scalar
 /// Axle stores inline). Must match `axle_spawn_args_alloc`.
@@ -46,14 +56,39 @@ pub(crate) const FRAME_ALIGN: usize = 8;
 const BUCKET_CAP: usize = 1024;
 
 thread_local! {
-    // `UnsafeCell` rather than `RefCell`, on the same single-mutator-TLS
-    // precedent as the arena (`arena::ARENA`): the pool is thread-local and
-    // every access below takes a transient `&mut` inside a `POOL.with`
-    // closure that makes no call able to re-enter the pool, so no two live
-    // borrows ever overlap. An `UnsafeCell` therefore carries no per-access
-    // borrow-flag check-and-branch on the `spawn`/coroutine alloc/free hot
-    // path, which a `RefCell` would.
-    static POOL: UnsafeCell<FramePool> = UnsafeCell::new(FramePool::default());
+    // A raw pointer, `const`-initialised: the slot must carry no drop glue
+    // (see the module header). The pool is minted on first use and freed
+    // by `teardown`.
+    //
+    // `Cell<*mut _>` and not `RefCell<_>`, on the same single-mutator-TLS
+    // precedent as the arena (`arena::ARENA`): every access below takes a
+    // transient `&mut` inside a `with_pool` closure that makes no call able
+    // to re-enter the pool, so no two live borrows ever overlap, and no
+    // per-access borrow-flag check-and-branch lands on the
+    // `spawn`/coroutine alloc/free hot path.
+    static POOL: LazySlot<FramePool> = const { LazySlot::new() };
+}
+
+/// Run `f` against this thread's pool, minting it on first use.
+///
+/// Total: the slot builds the pool the first time and hands it back every
+/// time after. A pool that is merely empty is what a thread starts with,
+/// and `f` reads that as "nothing parked" — there is no third answer for a
+/// caller to branch on.
+fn with_pool<R>(f: impl FnOnce(&mut FramePool) -> R) -> R {
+    POOL.with(|slot| slot.with(FramePool::default, f))
+}
+
+/// Return every block this thread's pool still holds, and forget the pool.
+///
+/// Called at the end of a thread the runtime spawned
+/// ([`crate::thread`]). The main thread does not call it: process exit
+/// reclaims the same memory, and nothing runs after it that could observe
+/// the difference.
+///
+/// Idempotent — a second call finds a null slot and does nothing.
+pub(crate) fn teardown() {
+    POOL.with(|slot| slot.clear());
 }
 
 #[derive(Default)]
@@ -115,14 +150,7 @@ pub(crate) unsafe fn alloc(size: usize) -> *mut u8 {
     if size == 0 {
         return std::ptr::null_mut();
     }
-    let pooled = POOL.with(|c| {
-        // SAFETY: single-mutator TLS — this `&mut` lives only for the
-        // closure, and nothing it calls (`bucket`, `Vec::pop`) re-enters
-        // `POOL`, so no aliasing borrow can exist. Same discipline as
-        // `arena::with_state`.
-        let pool = unsafe { &mut *c.get() };
-        pool.bucket(size).and_then(Vec::pop)
-    });
+    let pooled = with_pool(|pool| pool.bucket(size).and_then(Vec::pop));
     if let Some(ptr) = pooled {
         return ptr;
     }
@@ -163,12 +191,7 @@ pub(crate) unsafe fn free(ptr: *mut u8, size: usize) {
     let parked = if crate::thread::threads_spawned() {
         false
     } else {
-        POOL.with(|c| {
-            // SAFETY: single-mutator TLS — the `&mut` lives only for this
-            // closure and nothing it calls (`bucket_or_default`, `Vec::push`)
-            // re-enters `POOL`, so no aliasing borrow overlaps it. Same
-            // discipline as `arena::with_state`.
-            let pool = unsafe { &mut *c.get() };
+        with_pool(|pool| {
             let bucket = pool.bucket_or_default(size);
             if bucket.len() < BUCKET_CAP {
                 bucket.push(ptr);
@@ -200,12 +223,13 @@ pub(crate) unsafe fn free(ptr: *mut u8, size: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::spawn_latch::test_override;
 
     #[test]
     fn test_alloc_free_roundtrip_reuses_block() {
         // Recycling is the single-threaded fast path; pin the flag false
         // so a sibling test that spawned a thread can't make this flaky.
-        let _g = crate::thread::test_override::force(false);
+        let _g = test_override::force(false);
         unsafe {
             let a = alloc(64);
             assert!(!a.is_null());
@@ -223,14 +247,10 @@ mod tests {
         // (the freeing thread may not be the allocating one). The block is
         // released directly, so a subsequent same-size `alloc` cannot hand
         // the freed pointer back from the pool.
-        let _g = crate::thread::test_override::force(true);
+        let _g = test_override::force(true);
         // Start from a clean 64-bucket so a reused test thread's leftover
         // parked blocks can't taint the emptiness assertion below.
-        POOL.with(|c| {
-            // SAFETY: single-mutator TLS, no reentrancy (test).
-            let pool = unsafe { &mut *c.get() };
-            pool.buckets.retain(|(s, _)| *s != 64);
-        });
+        with_pool(|pool| pool.buckets.retain(|(s, _)| *s != 64));
         unsafe {
             let a = alloc(64);
             assert!(!a.is_null());
@@ -240,10 +260,7 @@ mod tests {
             // is a fresh allocation. (A global allocator *may* coincidentally
             // hand back the same address, so we assert the pool stayed empty
             // rather than `a != b`.)
-            let pool_empty = POOL.with(|c| {
-                // SAFETY: single-mutator TLS, no reentrancy (test); the raw
-                // deref is already covered by the enclosing `unsafe` block.
-                let pool = &*c.get();
+            let pool_empty = with_pool(|pool| {
                 pool.buckets
                     .iter()
                     .find(|(s, _)| *s == 64)
@@ -259,6 +276,27 @@ mod tests {
     }
 
     #[test]
+    fn test_teardown_returns_the_parked_blocks_and_can_run_twice() {
+        // The destructor this replaces was what freed a thread's parked
+        // blocks; without an explicit call they would simply leak.
+        let _g = test_override::force(false);
+        unsafe {
+            let a = alloc(48);
+            free(a, 48);
+        }
+        let parked = with_pool(|pool| pool.bucket(48).map(|list| list.len()).unwrap_or(0));
+        assert_eq!(parked, 1, "the block was parked, so teardown has work");
+        teardown();
+        let after = POOL
+            .with(|slot| slot.with_existing(|pool| pool.buckets.len()))
+            .unwrap_or(0);
+        assert_eq!(after, 0, "teardown forgets the pool entirely");
+        // Idempotent: the slot is null now, and a second call must not
+        // reconstruct a `Box` from it.
+        teardown();
+    }
+
+    #[test]
     fn test_alloc_zero_size_is_null() {
         unsafe {
             assert!(alloc(0).is_null());
@@ -267,7 +305,7 @@ mod tests {
 
     #[test]
     fn test_distinct_sizes_dont_collide() {
-        let _g = crate::thread::test_override::force(false);
+        let _g = test_override::force(false);
         unsafe {
             let a = alloc(32);
             let b = alloc(48);

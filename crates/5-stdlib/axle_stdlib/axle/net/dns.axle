@@ -51,24 +51,291 @@ extern "C" fn dnsResolveAny(host : string) : bool;
 extern "C" fn isReachable(host : string, port : i32, timeoutMillis : i32) : bool;
 
 // ─── IP-literal classification ─────────────────────────────────
+//
+// Written in Axle rather than behind the socket boundary: classifying a
+// literal is arithmetic over the bytes of a string and asks the operating
+// system nothing, so nothing here needs a native shim. Every index comes
+// from `byteAt`, and every span is a half-open `[lo, hi)` window into the
+// caller's string — no substring is taken, so classifying costs no copy.
+
+/** How many groups an IPv6 address holds. */
+const IPV6_GROUPS : i64 = 8;
+
+/** Whether byte `c` is an ASCII decimal digit. */
+fn __isDecimalByte(c : i32) : bool {
+    return c >= 48 && c <= 57;
+}
+
+/**
+ * The value of the hex digit byte `c`, or `-1` when it is not one.
+ * @param c  candidate byte
+ */
+fn __hexDigitValue(c : i32) : i32 {
+    if (c >= 48 && c <= 57) { return c - 48; }
+    if (c >= 97 && c <= 102) { return c - 87; }
+    if (c >= 65 && c <= 70) { return c - 55; }
+    return -1;
+}
+
+/**
+ * The dotted-quad in `s[lo..hi)` as one 32-bit value, or `-1` when the
+ * span is not one.
+ *
+ * A leading zero is refused. `010` is an octal reading to some resolvers
+ * and a decimal one to others, so accepting the text here would let one
+ * spelling name two different addresses.
+ *
+ * @param s   text the span indexes into
+ * @param lo  first byte of the span
+ * @param hi  one past its last byte
+ * @return the packed address, or `-1`
+ */
+fn __ipv4SpanValue(s : string, lo : i64, hi : i64) : i64 {
+    let value : i64 = 0;
+    let seen : i64 = 0;
+    let i : i64 = lo;
+    while (seen < 4) {
+        let start : i64 = i;
+        let octet : i64 = 0;
+        while (i < hi && __isDecimalByte(s.byteAt(i))) {
+            octet = octet * 10 + ((s.byteAt(i) - 48) as i64);
+            i = i + 1;
+        }
+        let digits : i64 = i - start;
+        if (digits < 1 || digits > 3) { return -1; }
+        if (digits > 1 && s.byteAt(start) == 48) {
+            return -1;
+        }
+        if (octet > 255) { return -1; }
+        value = value * 256 + octet;
+        seen = seen + 1;
+        if (seen < 4) {
+            if (i >= hi) { return -1; }
+            if (s.byteAt(i) != 46) { return -1; }
+            i = i + 1;
+        }
+    }
+    if (i != hi) { return -1; }
+    return value;
+}
+
+/**
+ * Whether `s[lo..hi)` carries a `.`, which is what marks a group as an
+ * embedded dotted-quad rather than hex.
+ * @param s   text the span indexes into
+ * @param lo  first byte of the span
+ * @param hi  one past its last byte
+ */
+fn __spanHasDot(s : string, lo : i64, hi : i64) : bool {
+    let i : i64 = lo;
+    while (i < hi) {
+        if (s.byteAt(i) == 46) { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+/**
+ * The hex group in `s[lo..hi)`, or `-1` when the span is not one to four
+ * hex digits.
+ * @param s   text the span indexes into
+ * @param lo  first byte of the span
+ * @param hi  one past its last byte
+ */
+fn __hexGroupValue(s : string, lo : i64, hi : i64) : i64 {
+    let digits : i64 = hi - lo;
+    if (digits < 1 || digits > 4) { return -1; }
+    let value : i64 = 0;
+    let i : i64 = lo;
+    while (i < hi) {
+        let d : i32 = __hexDigitValue(s.byteAt(i));
+        if (d < 0) { return -1; }
+        value = value * 16 + (d as i64);
+        i = i + 1;
+    }
+    return value;
+}
+
+/**
+ * Read the colon-separated groups of `s[lo..hi)` into `out`, starting at
+ * `at`, and answer how many were written — `-1` when the span is not a
+ * run of groups.
+ *
+ * `allowV4Tail` says whether this side *ends* the address. A dotted-quad
+ * is only ever an address's last element, so `1.2.3.4::` is refused here
+ * rather than read as a leading group.
+ *
+ * @param s            text the span indexes into
+ * @param lo           first byte of the span
+ * @param hi           one past its last byte
+ * @param allowV4Tail  whether a trailing dotted-quad is accepted
+ * @param out          eight-slot destination for the group values
+ * @param at           first slot to write
+ * @return groups written, or `-1`
+ */
+fn __readIpv6Run(s : string, lo : i64, hi : i64, allowV4Tail : bool, out : i32[], at : i64) : i64 {
+    if (lo >= hi) { return 0; }
+    let written : i64 = 0;
+    let i : i64 = lo;
+    let more : bool = true;
+    while (more) {
+        let start : i64 = i;
+        while (i < hi && s.byteAt(i) != 58) {
+            i = i + 1;
+        }
+        let end : i64 = i;
+        let last : bool = i >= hi;
+        if (last && allowV4Tail && __spanHasDot(s, start, end)) {
+            let packed : i64 = __ipv4SpanValue(s, start, end);
+            if (packed < 0) { return -1; }
+            if (at + written + 2 > IPV6_GROUPS) {
+                return -1;
+            }
+            out[at + written] = ((packed / 65536) & 65535) as i32;
+            out[at + written + 1] = (packed & 65535) as i32;
+            written = written + 2;
+        } else {
+            let group : i64 = __hexGroupValue(s, start, end);
+            if (group < 0) { return -1; }
+            if (at + written + 1 > IPV6_GROUPS) {
+                return -1;
+            }
+            out[at + written] = group as i32;
+            written = written + 1;
+        }
+        if (last) {
+            more = false;
+        } else {
+            i = i + 1;
+        }
+    }
+    return written;
+}
+
+/**
+ * Read the IPv6 literal `s` into the eight slots of `out`, answering
+ * whether it is one.
+ *
+ * The values are produced rather than a yes-or-no, because the literal
+ * test and the loopback test are then one parser: a second reading of the
+ * same text would be a second chance for the two to disagree about what
+ * an address is.
+ *
+ * @param s    candidate literal
+ * @param out  eight-slot destination for the group values
+ */
+fn __parseIpv6(s : string, out : i32[]) : bool {
+    let n : i64 = s.byteLength;
+    if (n < 2) { return false; }
+
+    // The single `::`, if the address elides. A second one would leave the
+    // number of groups each stands for undecidable.
+    let elide : i64 = -1;
+    let i : i64 = 0;
+    while (i + 1 < n) {
+        if (s.byteAt(i) == 58 && s.byteAt(i + 1) == 58) {
+            if (elide >= 0) { return false; }
+            elide = i;
+            i = i + 2;
+        } else {
+            i = i + 1;
+        }
+    }
+
+    let k : i64 = 0;
+    while (k < IPV6_GROUPS) {
+        out[k] = 0;
+        k = k + 1;
+    }
+    if (elide < 0) {
+        return __readIpv6Run(s, 0, n, true, out, 0) == IPV6_GROUPS;
+    }
+
+    // The tail is read first and then slid to the end, which is what lets
+    // the head be written over the slots it vacated — the alternative is a
+    // second buffer for a value that is eight numbers long.
+    let tailLen : i64 = __readIpv6Run(s, elide + 2, n, true, out, 0);
+    if (tailLen < 0) { return false; }
+    let m : i64 = tailLen;
+    while (m > 0) {
+        out[IPV6_GROUPS - tailLen + m - 1] = out[m - 1];
+        m = m - 1;
+    }
+    let z : i64 = 0;
+    while (z < IPV6_GROUPS - tailLen) {
+        out[z] = 0;
+        z = z + 1;
+    }
+    let headLen : i64 = __readIpv6Run(s, 0, elide, false, out, 0);
+    if (headLen < 0) { return false; }
+    // `::` stands for at least one elided group, so an address that names
+    // all eight leaves nothing for it to mean.
+    return headLen + tailLen < IPV6_GROUPS;
+}
+
+/**
+ * Whether `host` is the name `localhost`, in any ASCII casing.
+ * @param host  candidate name
+ */
+fn __isLocalhostName(host : string) : bool {
+    let name : string = "localhost";
+    let n : i64 = name.byteLength;
+    if (host.byteLength != n) { return false; }
+    let i : i64 = 0;
+    while (i < n) {
+        let c : i32 = host.byteAt(i);
+        if (c >= 65 && c <= 90) { c = c + 32; }
+        if (c != name.byteAt(i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+// ─── The three predicates ──────────────────────────────────────
+//
+// Everything above is the parser; these are what `std/net/dns` exports of
+// it. `isIpv6Literal` and `isLoopback` read the same eight group values
+// from the same walk, so the "is it an address" answer and the "which
+// address is it" answer cannot come apart.
 
 /**
  * Whether `s` is a valid IPv4 dotted-quad literal (no DNS lookup).
  * @param s  candidate IP string to classify
  * @return `true` if `s` parses as a valid IPv4 address (e.g. `"192.168.1.1"`)
  */
-extern "C" fn isIpv4Literal(s : string) : bool;
+fn isIpv4Literal(s : string) : bool {
+    return __ipv4SpanValue(s, 0, s.byteLength) >= 0;
+}
 
 /**
  * Whether `s` is a valid IPv6 literal (no DNS lookup).
  * @param s  candidate IP string to classify
  * @return `true` if `s` parses as a valid IPv6 address (e.g. `"::1"`, `"2001:db8::1"`)
  */
-extern "C" fn isIpv6Literal(s : string) : bool;
+fn isIpv6Literal(s : string) : bool {
+    let groups : i32[] = malloc<i32>(IPV6_GROUPS);
+    return __parseIpv6(s, groups);
+}
 
 /**
  * Whether `host` names the loopback — `127.0.0.0/8`, `::1`, or `"localhost"`.
  * @param host  hostname or IP literal to test
  * @return `true` for any loopback address or the literal string `"localhost"`
  */
-extern "C" fn isLoopback(host : string) : bool;
+fn isLoopback(host : string) : bool {
+    if (__isLocalhostName(host)) { return true; }
+    let packed : i64 = __ipv4SpanValue(host, 0, host.byteLength);
+    if (packed >= 0) {
+        // The whole `127.0.0.0/8` range is routed to the loopback
+        // interface, not just its first address.
+        return packed / 16777216 == 127;
+    }
+    let groups : i32[] = malloc<i32>(IPV6_GROUPS);
+    if (!__parseIpv6(host, groups)) { return false; }
+    let i : i64 = 0;
+    while (i < IPV6_GROUPS - 1) {
+        if (groups[i] != 0) { return false; }
+        i = i + 1;
+    }
+    return groups[IPV6_GROUPS - 1] == 1;
+}

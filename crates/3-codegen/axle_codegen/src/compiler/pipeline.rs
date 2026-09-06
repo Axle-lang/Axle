@@ -8,7 +8,8 @@
 use super::Compiler;
 use crate::error::llvm_err_vec as codegen_err_vec;
 use crate::error::CodegenError;
-use crate::post_link::{internalize_post_link, prune_dead_externals};
+use crate::post_link::{internalize_post_link, link_visible_symbols, prune_dead_externals};
+use crate::units::UnitPlan;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use inkwell::context::Context;
 use inkwell::module::Module;
@@ -27,6 +28,7 @@ impl Compiler {
         &self,
         hir: &axle_hir::HirProgram,
         context: &'ctx Context,
+        unit: &UnitPlan,
     ) -> Result<Module<'ctx>, Vec<CodegenError>> {
         // Entry-side mirror of sema's end-of-build check: a HirProgram
         // produced outside the sema pipeline (tests, alternate
@@ -42,27 +44,12 @@ impl Compiler {
                 &default_meta
             }
         };
-        let (target_cpu, target_features) = self.effective_cpu_attrs();
         crate::hir_codegen::compile_hir_to_module_with_meta_and_opts(
             hir,
             context,
             &self.module_name,
             meta,
-            crate::hir_codegen::CodegenOptions {
-                internal_linkage_default: self.internal_linkage_default,
-                target_cpu,
-                target_features,
-                opt_level: self.opt_level,
-                // The magic-divisor leaf call is safe only where the leaf is
-                // folded (host) AND the `{i64,i64}` return matches the target
-                // ABI (SysV / AAPCS return it in registers; Win64 uses `sret`).
-                runtime_div_magic_ok: self.effective_target() == crate::TargetSpec::host()
-                    && !self.effective_target().is_windows(),
-                // The module's triple and data layout are pinned from this
-                // before the first instruction exists — see
-                // `CodegenOptions::target`.
-                target: Some(self.effective_target()),
-            },
+            self.codegen_options(unit),
         )
     }
 
@@ -74,8 +61,9 @@ impl Compiler {
         &self,
         hir: &axle_hir::HirProgram,
         context: &'ctx Context,
+        unit: &UnitPlan,
     ) -> Result<Module<'ctx>, Vec<CodegenError>> {
-        let module = self.compile_module(hir, context)?;
+        let module = self.compile_module(hir, context, unit)?;
         crate::pin_module_layout(&module, self.effective_target().triple());
         // Stamp the PIC/PIE-level module flags now that the relocation
         // model is known (skipped for a static build). `pin_module_layout`
@@ -90,9 +78,10 @@ impl Compiler {
         self.import_native_ir(&module, context)?;
         // After **every** body has been folded in — the merged bitcodes above
         // and the native leaves just imported — so no later fold reintroduces a
-        // reference the rename never saw. Placed before this, it missed the
-        // leaves' own allocator calls, and `axle_string_free` (an inlined leaf)
-        // released three million buffers the tally reported as thirty.
+        // reference the rename never saw. Placed before this, it misses the
+        // leaves' own allocator calls: an inlined leaf such as
+        // `axle_string_free` then frees buffers no counter ever sees, and the
+        // tally reports a fraction of what the program did.
         //
         // Still before the pass pipeline, so the redirected declarations keep
         // carrying the `allockind` / `alloc-family` attributes LLVM reasons
@@ -113,12 +102,12 @@ impl Compiler {
         // `Internal` would silently change the linkage of helpers
         // the caller may still want externally visible.
         if stdlib_merged {
-            internalize_post_link(&module, &crate::post_link::exported_symbols(hir));
+            internalize_post_link(&module, &link_visible_symbols(hir, unit));
             // Drop the pre-monomorphised stdlib / runtime bodies the user
             // never reaches now — before the (later) `default<O…>` pipeline —
             // at every level. Where the LLVM pipeline runs (`-O ≥ 2`) this is
             // a compile-time win: the expensive inlining / vectorisation / LICM
-            // passes never process the ~400 KB of dead stdlib (the pipeline's
+            // passes never process the dead stdlib at all (the pipeline's
             // own end-of-run `globaldce` would drop it only *after* paying to
             // optimise it). Below that the pipeline is skipped entirely, so
             // this is the sole `globaldce` keeping that stdlib out of object
@@ -359,7 +348,7 @@ impl Compiler {
     /// `host_tuned_cpu_attrs` preserves the cross-compile-safety and
     /// bitcode-reproducibility guarantees (a cross target with no flag
     /// stays generic).
-    fn effective_cpu_attrs(&self) -> (Option<String>, Option<String>) {
+    pub(super) fn effective_cpu_attrs(&self) -> (Option<String>, Option<String>) {
         if self.target_cpu.is_none() && self.target_features.is_none() {
             return self.host_tuned_cpu_attrs();
         }

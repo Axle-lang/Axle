@@ -1,0 +1,43 @@
+// EXPECTED_EXIT: 1
+// A field-length constant that `field_len` must NOT stamp, because the two
+// writes to the field allocate different counts.
+//
+// `field_len` folds a class field's element count into `HirLenSource::Const`
+// only when *every* write in the program allocates the same number of
+// elements. Here the constructor allocates eight and `shrink` allocates two.
+// Taking either constant as the length is wrong for the other buffer, and
+// taking the larger one is wrong in the direction that removes a guard: index
+// 5 sits inside `Const(8)` and four elements past the buffer the program is
+// actually holding.
+//
+// exit 1  — the count disagreed, the stamp stayed `Header`, and the guard read
+//           the live buffer's real length: correct.
+// exit 42 — a stale constant was believed and five ran past a two-element
+//           buffer with no trap: an out-of-bounds write.
+
+class Rows {
+    data : i32[],
+
+    constructor() {
+        self.data = malloc<i32>(8);
+    }
+
+    pub fn shrink(mut self) : void {
+        self.data = malloc<i32>(2);
+    }
+
+    pub fn put(mut self, i : i32, v : i32) : void {
+        self.data[i] = v;
+    }
+}
+
+fn main() : i32 {
+    let r : Rows = new Rows();
+    r.put(5, 1);
+    r.shrink();
+
+    // Must trap: the live buffer holds two elements.
+    r.put(5, 1);
+
+    return 42;
+}

@@ -8,6 +8,15 @@
 //! increments and verifies that only the LAST decrement (count
 //! reaches zero) signals the drop.
 
+/// The reactor's archive, for this test binary.
+///
+/// It links `axle_runtime`'s rlib, whose object carries `axle_reactor_*` as
+/// undefined symbols — the event queue is reached across the C boundary. A
+/// test binary has no compiler to put `libaxle_reactor.a` on its link line,
+/// so it names the crate here: as `_`, because nothing is imported from it,
+/// and without this line rustc drops an rlib no Rust item references.
+extern crate axle_reactor as _;
+
 use axle_runtime::refcount::{
     axle_refcount_decrement, axle_refcount_increment, axle_shared_alloc, axle_shared_free,
 };

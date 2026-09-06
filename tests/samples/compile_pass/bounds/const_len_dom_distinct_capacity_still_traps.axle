@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 1
+// Two arrays, one index, two different constant lengths.
+//
+// A constant-length bounds guard is `icmp uge idx, N`, and the base pointer
+// appears only in the address computation — so `bounds_dom` lets a guard
+// against `N` cover any later access against the same `N`, whatever array it
+// reads. The coverage is a property of the *constant*, which is exactly why
+// two different constants must not cover each other.
+//
+// Index 5 is in range for the eight-element `a` and one past the end but two
+// of the four-element `b`. The same index against a different constant is a
+// different comparison, and one that fails.
+//
+// exit 1  — the second guard survived and fired: correct.
+// exit 42 — `a`'s guard was taken as `b`'s and five ran past a four-element
+//           array: an out-of-bounds write.
+
+fn main() : i32 {
+    let a : i32[8] = i32[8];
+    let b : i32[4] = i32[4];
+    let i : i64 = 5;
+
+    a[i] = 7;
+
+    // Must trap: `b` is half as long.
+    b[i] = 1;
+
+    return 42;
+}

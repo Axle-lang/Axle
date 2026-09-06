@@ -10,6 +10,719 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [0.13.0] - 2026-09-06
+
+### Added
+
+- **`axle profile` reports where the time *and* the memory went, by call
+  path.** The build carries two compiler-emitted hooks, so every frame is
+  named — including the ones the optimiser inlined, because the names are
+  taken before it runs — and nothing is asked of the kernel: no
+  `perf_event_paranoid`, no elevated ETW session, no symbol table, no DWARF.
+  It writes two flamegraphs, `<name>.cpu.svg` and `<name>.ram.svg`, from the
+  same tree, and prints the heaviest functions of each with their file and
+  line. Memory is reported as the high-water mark per site beside what is
+  still held at exit: a site that allocates and frees in a loop is what sets
+  the footprint, and a site whose peak *is* what it still holds is a leak.
+
+  A profiling build is slower than the program it measures — two clock reads
+  and a lock per call — and the *shape* it reports is the real one. `--sample`
+  asks the OS instead, for an unperturbed profile of whatever frames still
+  have a symbol.
+
+- **A stdlib `pub const` can be imported.** `use std::ffi::runtime::PATH_TOO_LONG;`
+  resolved to nothing: a module-level constant was readable only inside the
+  module that declared it, so anyone else needing the value copied the literal
+  — the drift a constant exists to prevent. It is now the fourth thing a `use`
+  leaf can name, beside a function, a class and a type.
+
+- **`Template<Arg>::method(…)` — a static on a generic class.** Only an
+  instantiation carries bodies, so `Box::kindName()` names a symbol nothing
+  defines and is refused (E0759). The form that writes gives the type
+  arguments to the namespace, which is the name being given:
+
+  ```axle
+  let name : string = Box<i32>::kindName();
+  ```
+
+  Previously neither form existed — the argument-less one was refused and the
+  argument-carrying one did not parse — so a static that did not depend on the
+  type parameters had to be a free function. The `<` is speculated and the
+  `::` settles it, so an ordinary comparison still reads as one.
+
+- **`S { }` — the struct literal that names nothing.** A struct all of whose
+  fields carry a default now has a value that needs no words, which is what an
+  option record is for: the caller who wants nothing changed had to name a
+  field anyway, and naming one was the price of omitting the rest.
+
+  ```axle
+  let res : HttpResponse = client.get(url, RequestOptions { });
+  ```
+
+  What decides that those braces are a literal and not a block is where they
+  are: a `{` opens a body only at the head of a construct that has one — `if`,
+  `while`, `match`, `for … of` — so `if flag { }` still reads a condition and
+  a body. A bracket at a head brings the literal reading back, so
+  `if (P { a: 1 }.ok) { … }` and `if check(P { a: 1 }) { … }` are both
+  readable. In exchange, an identifier followed by braces is now a literal
+  everywhere else, including where a previous release read it as an
+  identifier and a block — a shape no construct accepts, so nothing that
+  compiled changes meaning.
+
+- **A stdlib `struct` can be named and written from user code.** A `struct`
+  declared in the standard library now crosses into a user program the way a
+  stdlib `enum` and class already did: it can be named in a signature,
+  imported with `use`, and written as a literal — including its field
+  defaults, so a literal names only the fields it means to set and the rest
+  take the values the declaration gives them.
+
+- **HTTP is written in Axle, and `https://` works.** `std::net`'s client no
+  longer wraps a Rust HTTP library: `HttpClient` and `HttpResponse` are Axle
+  source over the byte stream `Socket` exposes, and
+  what goes on the wire is what the client wrote. It reads a response framed
+  by `Content-Length`, by `Transfer-Encoding: chunked`, or to EOF, and
+  follows redirects — a 301/302 dropping the body and becoming a `GET`, and
+  a redirect that changes origin dropping `Authorization` / `Cookie` with
+  it. Every input a server controls is bounded by a named constant: the
+  status line's length, the header block's size and count, the body's size,
+  and a chunk length refused unless it is hexadecimal. A message that
+  declares its length twice — `Transfer-Encoding` beside `Content-Length`,
+  or two `Content-Length` values that disagree — is refused rather than
+  arbitrated, since that is the shape of response smuggling.
+
+  TLS speaks 1.2 and 1.3 and verifies the server against a compiled-in
+  trust store — the same roots on every platform, so a program that
+  connects on one host connects on all of them. A redirect may cross
+  schemes in either direction, which is what `http://example.com` does on
+  its way to `https://`.
+
+  It costs nothing to a program that does not use it: the TLS stack is a
+  staticlib of its own, and the linker includes objects, not archives. A
+  `hello, world` is the same size with it on the link line as without.
+
+  An interim `1xx` response is discarded and the next one read, which is
+  what RFC 9110 asks and what a CDN sending `103 Early Hints` requires — a
+  client that took the first status line as the answer would report `103`
+  and hand back the real response as its body.
+
+- **`HttpClient.header` refuses a header that would split the request.**
+  A carriage return or newline in a name or value is now an
+  `IllegalArgumentException` rather than a field block the caller did not
+  write: those bytes are line breaks in a block that is lines, so whatever
+  follows them is read by the server as further fields, or as a whole second
+  request. A URL whose path or query carries the same bytes is refused too,
+  before a connection is opened. Header values built from untrusted input — a
+  token, a filename, a user agent read from a config — were a
+  request-splitting hole until now. A space or a tab in the URL's path,
+  query or authority is refused for the same reason: they delimit the
+  request line, so one inside a target moves what follows it into another
+  part of the line.
+
+- **A request is named, configured, and closed by its verb.**
+  `HttpClient::request(url)` answers a request; every setter answers it back,
+  and the verb sends it:
+
+  ```axle
+  HttpClient::request(url)
+      .header("Accept", "application/json")
+      .query("page", "2")
+      .timeoutMillis(5000)
+      .postJson(body)
+  ```
+
+  What is set there belongs to *that* request: a header does not outlive the
+  call, and a deadline is not the client's. `query` percent-encodes, so a
+  value carrying a space or an `&` names one parameter and not three;
+  `postJson` / `putJson` / `patchJson` declare `Content-Type:
+  application/json`, which is what a body without one is answered `415` for.
+  A deadline covers resolving the name as well as the connect and the
+  exchange, so a request bounded at 300 ms cannot spend the default network
+  deadline looking a host up.
+
+  `HttpClient::get(url)` and its six siblings stay as the short form for a
+  request that configures nothing, and a client is what several requests
+  share.
+
+- **A verb takes an option record, for a call that stays one expression.**
+  Every verb has an overload whose last argument is a `RequestOptions`:
+
+  ```axle
+  let res : HttpResponse = client.get(url, RequestOptions { timeoutMillis: 3000 });
+  ```
+
+  Two fields — `timeoutMillis` and `contentType` — and a field the literal
+  omits takes its default, so a caller names only what they mean. Both
+  defaults say *change nothing*, and what the record sets belongs to that one
+  call. Headers stay on the chain: they are repeated pairs, and the record is
+  for the scalars. A `contentType` carrying CR, LF or NUL is refused as the
+  `IOException` the verb already declares, so the one-call form needs the one
+  `catch`. The record reaches every send path: `getAsync(url, opts)` and
+  `postAsync(url, body, opts)` take it too, and `applying(opts)` is a chain
+  step, so a record and a setter compose in either order and the later word
+  wins between them.
+
+- **A header set twice is set once.** `header(name, value)` replaces a field
+  of that name rather than appending a second line, on the client and on the
+  request alike — two `Accept` calls used to send two `Accept` lines, and a
+  server reading the first saw a value the caller thought they had
+  overwritten. A request's header replaces the client's of the same name for
+  that request only.
+
+- **`Socket.setTimeoutMillis(ms)` bounds a blocking read or write**, in
+  both directions, and `HttpClient.timeoutMillis` now reaches it. A
+  server that accepts the connection and then says nothing used to hang
+  the caller for as long as it cared to hold the socket open.
+
+### Changed
+
+- **A compiled program is roughly ten times smaller.** A `fn main() : i32 {
+  return 0; }` links to **10 240 bytes** on Windows x86-64, down from 110 080 —
+  within reach of the 9 216 an equivalent C program costs with the same linker
+  flags. The weight was never Axle's: it was Rust's panic reporter, which a
+  single `Vec` growth anywhere in the runtime pulled into every binary along
+  with the backtrace reader and the symbol demangler. The shipped archives now
+  compile `std` without that reporter, so a panic inside the runtime aborts
+  without formatting a message — a report no Axle program
+  could act on anyway, since the language's own traps (index out of bounds,
+  division by zero, an unhandled exception) never went through it and are
+  unchanged, message for message.
+
+  The saving is a constant ~94 KB rather than a percentage, so it is dramatic
+  for small programs and modest for large ones: a windowing example drops 63%,
+  a full game 15%.
+
+- **Most of `std/sys`, `std/env`, `std/cli` and `std/sysinfo` are now written
+  in Axle.** What used to be an `extern "C"` declaration into a Rust shim is a
+  body you can read in `.axle` — argv parsing, the standard directory
+  lookups, the platform constants, the IP-literal classifier. Behaviour is the
+  same except where this entry says otherwise; what changes is that the answers
+  are now checkable in the language, and that four Rust files stopped existing.
+
+  Two consequences a user can see. `osVersion()` falls back to `osName()` when
+  the platform declines to answer, so it always returns something printable
+  instead of an empty string. And `pageSize()` is the conventional 4 KiB as a
+  constant rather than a query — right on every target this compiler emits for,
+  and wrong on a kernel configured for large pages, where a program that needs
+  the real figure must ask the platform itself.
+
+- **`cpuCount()` never answers `0`.** It reported `0` when the host would not
+  say, and callers divided by it. The floor is `1`.
+
+- **Three system queries answer differently, and more truthfully.**
+  `tempDir()` no longer ends in a separator on Windows. `hostname()` asks the
+  operating system instead of reading `$HOSTNAME`, which most shells do not
+  export — so where it used to return an empty string on unix it now returns
+  the host's name. And `cpuCount()` reports the machine's processors rather
+  than the ones this process is allowed to use, so inside a container with a
+  CPU quota it over-reports; that costs scheduling, never correctness.
+
+- **Windows no longer needs `lld-link.exe` on your `PATH`.** The linker is
+  now part of the compiler rather than a program it looks for and runs: LLD is
+  a library as well as an executable, and the command line the compiler was
+  already building is handed to it directly. A machine with the Visual C++
+  build tools installed can now compile without installing LLVM separately, and
+  the linker can no longer be a different version from the one the compiler
+  expects.
+
+  Unix is unchanged and deliberately so: there the compiler drives `cc`, which
+  is not the linker but what supplies the C startup files, the dynamic loader
+  and the system search paths. `lld` stays underneath it, and on Linux it is a
+  package the distribution already owns.
+
+- **`ReentrantLock.isLocked()` reports the real state, and `unlock()` from a
+  non-owner is refused.** `isLocked()` always answered `false`, because the
+  lock released its guard at the end of each FFI call and there was nothing
+  left to query — it now reads the live state. And an `unlock()` from a thread
+  that holds nothing is refused rather than obeyed: obeying released a lock
+  that thread never took and handed a contender a hold the real owner still
+  believed it had.
+
+- **A waiting writer now stops the next reader on a `ReadWriteLock`.** A reader
+  arriving while a writer is queued waits behind it instead of joining the
+  readers already inside. Under a steady stream of readers the writer used to
+  wait indefinitely, and the failure was invisible: nothing errored, one thread
+  simply stopped making progress.
+
+- **A thread the OS refuses is now a catchable exception.** `axle_thread_spawn`
+  aborted the process with a diagnostic; it raises `IllegalStateException` at the
+  spawn instead, so a program that hits a thread limit can back off and retry
+  rather than die. No handle is filed for a body that will never run — the
+  previous shape would have left `join()` waiting on it forever — and a
+  program that was single-threaded before the refusal is still treated as
+  single-threaded after it, so the lock-free paths it was on stay in force.
+
+- **`nanoTime()` is anchored where the platform anchors it.** It used to measure
+  from the first call in a process — which meant the first call returned roughly
+  zero, since it was the call that set the origin. It now reads the OS monotonic
+  clock directly, so the origin is the machine's, not your program's.
+
+  Nothing that used it correctly changes: its contract has always been that the
+  absolute value is opaque and only differences mean anything. If you were
+  reading a single `nanoTime()` as "time since start", it was already telling you
+  the cost of that one call.
+
+- **Builds use every core you have.** Code generation ran on one thread over one
+  module; it now splits the program across codegen units built and optimised
+  concurrently. On a mid-sized project the codegen phase is **2.1× faster** at
+  the default optimisation level and **3.8× at `-O2`**, where more of the work is
+  parallelised.
+
+  `--codegen-units=N` sets the count by hand; the default is derived from the
+  program's size and your core count. `--codegen-units=1` is the previous
+  behaviour exactly, and is what to reach for if you ever need to compare. A
+  larger `N` is a ceiling rather than a command: it is lowered to the
+  compiler's maximum of 8 and to the number of functions there are to split,
+  since every unit runs its own LLVM context on its own thread.
+
+  Two things worth knowing: the speed-up floors out at the largest single
+  function, since no split divides one function; and above `-O1` splitting costs
+  a little cross-unit inlining, which is the usual trade. Functions the compiler
+  always inlines are replicated into each unit rather than called across one, so
+  that half is unaffected.
+
+- **Every compiled binary is ~10 % smaller.** The allocation-statistics
+  reporter was linked into every program and decided at *runtime* whether
+  to print — which kept its `eprintln!` formatting, and through it Rust's
+  panic-with-backtrace machinery, in the binary whether or not you asked
+  to measure anything. The decision moved to compile time, where
+  `--alloc-stats` already lives. A program also leaves through `libc`'s
+  `exit`, and takes its threads, its text output and its heap from libc
+  rather than from Rust's standard library, which trims the same kind of
+  cost.
+
+  | | before | after |
+  |---|---:|---:|
+  | empty `main` | 120 832 | **109 056** |
+  | `println("hi")` | 130 048 | **118 784** |
+
+  `--alloc-stats` is unchanged and still reports the same tally.
+
+### Fixed
+
+- **A `string` field a program keeps rewriting no longer leaks every value
+  but the last.** A field is a place that outlives each allocation it holds,
+  so `self.name = "value-" + n.toString()` in a loop displaces one buffer per
+  iteration — and the destructor releases the field's *final* value, which is
+  exactly the one that was not displaced. The rebind now releases what it
+  supersedes, on the same terms the release already had: only for a field
+  every store in the program fills with a fresh producer. A field one literal
+  ever reaches still releases nothing, because that storage is static and
+  freeing it is a fault rather than a leak avoided.
+
+- **An HTTP response body larger than one read no longer leaks the buffer it
+  outgrew.** `HttpBytes` copies into a larger buffer as the body arrives, and
+  the previous one was left to a rebind that could not release it — the copy
+  is still reading it when the release would run. The grow now takes the old
+  buffer and frees it after the copy, so a large download costs one buffer
+  rather than one per doubling.
+
+- **A bounds check is no longer dropped on a class a C function can reach.**
+  The compiler folds a field's element count into the accesses that read it
+  when every allocation in the program gives that field the same count — and
+  it was not counting an `extern "C" fn reset(r : Rows)`, whose body is not in
+  the program and is free to replace the field with a shorter buffer. The
+  access then addressed through a pointer the optimiser was entitled to treat
+  as in-bounds. Such a class now keeps reading each buffer's own length.
+
+- **A `Condvar.waitFor(…)` on a unix without `futex` waits the time it was
+  given.** The fallback path napped a fixed interval once and returned, so a
+  bounded wait came back in microseconds whatever it was asked for and every
+  caller reading that as "the deadline elapsed" was wrong about a wait that
+  never happened. Linux was never affected.
+
+- **A network program on Windows no longer depends on something else
+  starting Winsock.** Nothing in the compiler's own libraries ever called
+  `WSAStartup` — the sockets worked because Rust's standard library happened
+  to do it first. `std::net` is no longer on that path, so the network layer
+  now primes Winsock itself, once.
+
+- **`axle fmt` no longer deletes a method's annotations, or a loop's**
+  **`@vectorize` / `@unroll`.** Both are directives the compiler acts on, and
+  both were dropped silently: the formatted source still compiled, and no
+  longer said what it meant. A `@vectorize(disable)` on a loop the author had
+  measured came back vectorised.
+
+- **`axle fmt` no longer deletes `pub` from a method.** Formatting a class
+  or struct silently dropped the visibility marker from every method it
+  contained, so a formatted library came back with its public surface made
+  private — and the tool reported success. Only methods were affected: a
+  top-level `pub fn` and a `pub` field were always printed correctly, which is
+  what let it go unnoticed.
+
+- **`axle fmt` no longer writes a `;` that the compiler then rejects.** A
+  `match type T { … }` used as a statement gained a trailing semicolon, and
+  the result did not parse — so formatting a file could leave it uncompilable.
+  The value `match` was already handled; the type form is a separate
+  construct and was not.
+
+- **A compiled program links and runs again on Windows.** Every `axle build`
+  on an MSVC target failed at the link with a page of undefined CRT symbols
+  (`__vcrt_initialize`, `__acrt_initialize`, …): the static archives the
+  compiler links are built against the static C runtime, while the link line
+  asked for the dynamic one, and an image cannot have both. The link line now
+  refuses the static CRT by name, so the two can no longer disagree quietly.
+
+  The entry point moved with it. A program was entered at its own `main`,
+  which skipped the C runtime's startup **and its teardown** — so an `atexit`
+  hook never ran and buffered output was never flushed, which is what
+  `axle profile` writes its dump from. Programs now start through the
+  runtime's normal entry, which costs the C startup in every binary and is
+  what makes the exit path work at all.
+
+- **A destructor is no longer skipped when a thread that used an arena ends.**
+  Thread teardown dropped the arena's bookkeeping instead of settling it, and
+  dropping it runs only what has drop glue: the chunks came back, while the
+  over-chunk allocations were never freed and the registered destructors were
+  never run. So an arena object still live at the end of a spawned thread had
+  its teardown silently skipped — whatever it held (a file handle, a socket, a
+  refcounted block) was never released — and a long-running program spawning
+  such threads grew without bound. Teardown now settles the same way the
+  exception path already did. The guard is
+  `test_teardown_runs_the_finalizers_the_thread_still_holds`, which fails on
+  the previous shape.
+
+- **`axle profile` returns, takes a project, and names what it measured.** It
+  waited on the profiled program to exit, so a program with a main loop hung
+  it — one line printed, nothing recorded, Ctrl-C the only way out, and the
+  `--timeout` it accepted was never read. It now ends the run on that deadline
+  or on Ctrl-C and reports what was measured either way, which is how a game
+  is profiled. It takes a project directory or none at all, like `build` and
+  `run`, and forwards `-- args` to the program. It builds with symbols kept,
+  so samples resolve to function names instead of addresses. And a machine
+  whose kernel refuses unprivileged sampling gets one line naming the setting
+  and the command that changes it, instead of `perf`'s own advice dumped to
+  the terminal — with the run's wall clock, user/system CPU split and peak
+  resident set reported regardless, since those need no sampler.
+
+- **A path query that fails says which failure it was.** `Path::cwd()` and
+  `Path::exe()` answered `""` for four different conditions and the runtime
+  returned `-1` for all of them: the platform declining, a name that is not
+  representable as UTF-8 (Windows — NTFS permits an unpaired surrogate), a
+  path past the runtime's bound, and a buffer the *caller* made too small.
+  They are four codes now, named in `std::ffi::runtime`, and two of the four
+  are things a caller can act on.
+
+- **A re-assigned array or owned object releases the value it displaced.**
+  `let q = [12, 13]; q = p;` allocated two buffers and freed one: the buffer
+  `q` held until the store lost its last name there, and nothing owed it a
+  release. The per-store reclaim that already covered a struct local now
+  covers every shape it applies to.
+
+- **A class's `string` field is released.** A field holding a string the
+  object allocated — `self.name = "user-" + id.toString()` — was never freed:
+  every other owning field shape is settled by its type, and a `string` is
+  not. The same type holds a literal, which is static storage a release would
+  crash on. The answer now comes from what the program stores: a field every
+  store writes a produced string into is owned and released with the object; a
+  field written from a literal, from a parameter, or from anything unproven is
+  left alone. Two million objects holding one concatenated string held 67 MiB;
+  they hold 3.6 MiB, which is what the same string in a local costs.
+
+  A struct's `string` field is covered too. It needed one thing more: lowering
+  parks a produced string in a temp before a literal takes it over, so the
+  field reads a local and the expression alone no longer says the buffer was
+  fresh. A temp the body reads exactly once is followed to what it holds.
+
+- **A struct field may hold a buffer, and the buffer is released.** A `T[]`,
+  an owned object or a `Shared<T>` on a **struct** field was allocated at
+  every construction and freed at none: end-of-scope cleanup released local
+  bindings and class fields, and a struct had no teardown at all. A loop
+  building two million values of a struct with one `i32[]` field held 99 MiB;
+  it holds 3.6 MiB now, which is what the same loop over a class costs.
+
+  A struct with owning fields gets a destructor like a class with owning
+  fields, run over the value's address when its local goes out of scope. Which
+  binding owes it is decided by where the value was built, so a copy, a field
+  read and a literal handed a buffer from elsewhere all keep their hands off
+  it — one release per buffer, never two. A field holding a struct that owns
+  something is released too, at any depth.
+
+  A re-assignment releases what it displaces, too — `s = S { … }` frees the
+  value it overwrote at the store and the final one at scope exit — and so
+  does one that re-binds from another value, which used to decline the whole
+  binding and leak its first buffer.
+
+- **A struct field default may be an array again.** `a : i32[] = [1, 2, 3]`
+  and `a : i32[] = i32[4](7)` were E0760 because nothing freed what each
+  construction allocated. Something does, so they compile — each value gets
+  its own buffer, released with it.
+
+- **A struct field's declared type reaches its default, not only its written
+  value.** A field left to its default was lowered without the slot it was
+  going into, so two shapes that have no type of their own arrived wrong. A
+  `T | null` field defaulted to a value is the tagged pair its slot holds
+  rather than a bare value landing on the present flag, and a literal wider
+  than `i32` keeps the width its field declares. Both were an internal
+  compiler error rather than a diagnostic.
+
+- **`T[N](v)` in a struct literal's field no longer fails to compile.** A
+  written `S { buf: i32[4](7) }` reported an internal compiler error: the
+  typed array constructor stayed the headerless inline form where the field's
+  slot holds a pointer to a buffer with a `[capacity|length]` header. The
+  bracketed literal `[1, 2, 3]` was already handled; both shapes now answer
+  the same, in an assignment and in a struct literal alike.
+
+- **A path past 260 characters is reachable on Windows.** `Path`'s queries and
+  `std::fs`'s create and remove verbs handed the path straight to the Win32
+  entry points, which cap it at `MAX_PATH` unless it is written in the
+  verbatim `\\?\` form. Past that a path did not report as *too long* — it
+  reported as **not there**, so a directory a program had just created read
+  back as missing, and a recursive remove stopped partway through a tree it
+  claimed to have removed. A long path is now resolved and handed over
+  verbatim, which is what lifts the cap; the 4096-byte bound the runtime
+  documents is the only one left, and it still refuses rather than truncates.
+
+- **Re-binding an owned slot from a call releases what it superseded.** The
+  reclaim required the allocation to happen at the store, so
+  `buf = malloc<i8>(n)` in a loop was balanced while `buf = copyOf(src, n)`
+  leaked every iteration — the same slot and the same ownership, told apart by
+  whether the allocation happened here or one frame down. A call whose callee
+  hands its result over is now a unique owner, for a local and for a field
+  alike. A loop that refills a buffer through a helper — the shape a
+  byte-stream reader takes — holds one buffer instead of one per iteration.
+
+- **`close()` on a channel ends a pending `receive()`, as the contract said.**
+  `Closeable` promises that closing a channel makes later sends fail and
+  pending receives drain; a consumer parked in `receive()` on another thread
+  stayed parked for the life of the process, because the close released no
+  sender. It drops the channel's sending half now, so a parked receive comes
+  back with the closed error and a later `send` / `trySend` is refused.
+
+- **A static called on a generic class with no type arguments is refused.**
+  `Box::kindName()` where `Box` declares `<T>` reached the linker as a call to
+  a symbol nothing defines — only an instantiation carries bodies — and the
+  build died in LLVM's verifier with no line to point at. Sema says so at the
+  call now. Reach it through an instance of an instantiation, or make it a
+  free function when it does not depend on the type parameter.
+
+- **A `static fn` no instance method leaves reachable is refused.** A class
+  could declare a `static fn m(a)` beside an instance `m(self, a)`; both call
+  forms reach the instance one — `C::m(x)` builds a receiver and calls it,
+  `c.m(x)` names it outright — so the static body was code no call could name,
+  and a reader got the other method's answer. It is now an error where it is
+  written. Two overloads of *different* arity are unaffected: that is how a
+  class offers a static verb beside an instance one, and it keeps working.
+
+- **A method resolves wherever its class is declared.** A call to a class
+  declared further down the file was refused with "method not found on type
+  `C`" — naming the type it had just resolved and denying the method beside
+  it. It struck any use above any declaration: a static, an instance method,
+  a free function, and either kind of callee. Ordering a file so every class
+  sits below what it calls is no longer part of writing one.
+
+- **`close()` on a socket, a process, a compiled pattern or a channel is
+  idempotent, as the contract always said.** `Closeable` promises a program
+  may call `close()` twice; a second call corrupted the heap. A standard-
+  library handle *is* the address of the object behind it, and `close()` was
+  handing that address back — so the safe call was the one that freed it
+  twice. `close()` now releases only the resource (the socket shutdown, the
+  child kill, the file descriptor) and says so as often as it is asked; the
+  address is given back once, by the compiler, at the end of the scope that
+  owns it. A `close()` reached on only one branch no longer leaks on the
+  other, and one on a path that throws no longer leaks at all.
+
+- **`readBytes` / `writeBytes` refuse a window outside the buffer.** The
+  `(offset, len)` pair a caller passes to a file or socket stream is now
+  measured against the array it addresses, and an `IOException` is raised
+  when it does not fit. It was passed straight to `fread` / `fwrite` as a
+  bare pointer and a count, so `readBytes(buf, 0, 1000000)` on a 16-byte
+  buffer read and wrote a megabyte past its end — from Axle source carrying
+  no `unsafe` of its own. A refusal rather than a clamp: a short read is a
+  legitimate answer from a stream, while a window past the end is a caller
+  that has miscounted, and serving a prefix hides the miscount.
+
+- **A header you added ended in a bare LF, and only on a non-Windows build.**
+  `HttpClient.header(name, value)` spelled HTTP's line terminator as a real
+  line break inside a string literal rather than as `"\r\n"`. Git stores
+  that break as LF and expands it to CRLF only where the checkout does, so
+  the same source produced a different request on Linux and on Windows: every
+  header a caller added was terminated by a bare LF inside a request whose
+  other lines ended in CRLF. RFC 9112 requires CRLF; most servers tolerate
+  LF, which is why nothing failed loudly. A server that does not — or a
+  proxy in front of one — would have rejected or mis-framed the request.
+
+- **A chunked response's trailer no longer stays on the connection.** A body
+  framed by `Transfer-Encoding: chunked` may end with a trailer section, and
+  the reader stopped at the terminating chunk without consuming it. Nothing
+  saw it — the client closes after every exchange — but anything that
+  continued would have begun the next message in the middle of a trailer
+  field. It is now read to its end, bounded like a header block.
+
+  A server that writes the terminating chunk and hangs up, with no blank line
+  after it, has delivered a complete body — and real servers do exactly that.
+  That is accepted; a close *inside* a message is still an error, and now says
+  which part of the message it interrupted rather than giving one message for
+  three different truncations.
+
+- **A socket no longer destroys the bytes it reads.** `std::net`'s input
+  stream returned a `string` built with a lossy UTF-8 decode, so every
+  byte ≥ 0x80 arrived as U+FFFD — any binary payload was corrupted before
+  the caller saw it, silently. The boundary now reads into a caller-owned
+  buffer and reports a count.
+
+- **A response header after a non-ASCII one is read correctly.** Header
+  lookup located a field by scanning bytes and then sliced the result by
+  *character* index. A field value carrying a byte above 0x7F — which the
+  HTTP specification permits, and which real servers send — shifted every
+  field after it, so a `Content-Length` could come back wrong or raise out
+  of a call that never declared it.
+
+- **`--incremental` now works on a workspace.** The flag was read only on the
+  single-file path, so a project with a path dependency — which is most of
+  them — rebuilt from scratch every time even when nothing had changed. The
+  cache key now folds every crate in the build: its source, its name and kind,
+  its dependency edges, and its own `[link]` libraries and search paths.
+
+  It stays conservative in the one direction that matters: it may cost you a
+  rebuild you did not need, and it will not hand you a stale binary. Editing a
+  dependency's source, editing the root, changing the optimisation level or the
+  output path, or moving a library from one manifest to another all miss the
+  cache — and so does a rebuilt stdlib, runtime or TLS archive, which the key
+  identifies by the file the link would take, its size and its modification
+  time. `axle run` still always builds fresh.
+
+### Breaking
+
+- **`setEnv` / `unsetEnv` are refused once your program has created a
+  thread**, and the refusal raises `IllegalStateException` rather than
+  passing silently. `getenv` hands back a pointer *into* the environment
+  table and a write frees the string it replaces, with no lock either side
+  could join — so a read racing a write is a use-after-free, and a silent
+  one, because the bytes are usually still there. Refusing the write closes
+  that window by construction instead of guarding it. Set what a program
+  needs before it spawns; a value decided later belongs in the program's own
+  state, not in the environment.
+
+- **`std/log` stamps milliseconds since the epoch, not an ISO-8601 time.**
+  A line now reads `[1757030400123] [INFO] message`. The raw figure still
+  sorts lexicographically, which is what a log reader wants of it, and this
+  logger does not carry a civil-time conversion. A tool that parsed the old
+  stamp needs updating. The whole line, terminator included, still reaches
+  stderr in one write, so two threads logging at the same moment cannot
+  interleave inside a line.
+
+- **`parentPid()` answers `0` on Windows.** The id of the creating process
+  lives in a structure only the snapshot API walks, and that walk names a
+  *reused* id as readily as a live one — a parent that has exited leaves its
+  number to somebody else. `0` is the honest answer rather than a number that
+  may belong to an unrelated process. Unix is unchanged.
+
+- **An environment value longer than 32 KiB reads as unset, and a
+  command-line argument longer than 4 KiB reads as `""`.** Both are refused
+  rather than cut: a truncated path names a different directory and a
+  truncated argument is a different argument, and either would be acted on.
+  `hasEnv` still reports such a variable as present, which is what tells this
+  case from a genuinely absent one.
+
+- **`std::net`'s HTTP surface is the client, and the verb is the method.**
+  `HttpRequest` and `client.send(request)` are gone. The verb is no longer a
+  string validated at run time against a closed set of seven — it is the method
+  you call, so an unknown verb is not writable and `IllegalArgumentException`
+  leaves those signatures:
+
+  ```axle
+  let body : string = HttpClient::get(url).body();
+
+  let bounded : string = HttpClient::request(url)
+      .timeoutMillis(3000)
+      .get()
+      .body();
+
+  // An instance is for a configuration several requests share:
+  let client : HttpClient = new HttpClient();
+  client.timeoutMillis(5000);
+  client.header("Accept", "application/json");
+
+  let res : HttpResponse = client.get(url);
+  if (res.status == 200) { print(res.body()); }
+  ```
+
+  `get` / `post` / `put` / `delete` answer an `HttpResponse` rather than the
+  body as text — `res.body()` is the one-call migration — and `head`, `patch`
+  and `options` join them. `HttpResponse.status` and `.length` are read as
+  fields; `statusCode()`, `bodyLength()` and `isSuccess()` are gone, the last
+  because `res.status == 200` says which code it accepts where a predicate hid
+  the range. Timeout and default headers are set once on the client and
+  inherited by every request it makes.
+
+- **`std::net`'s stream classes are renamed and speak bytes.**
+  `InputStream` / `OutputStream` become `SocketInputStream` /
+  `SocketOutputStream`, which also ends a name collision: `std::io`
+  already declared *traits* of those names with a different contract, and
+  importing both into one file picked whichever module came first.
+
+  The byte methods are the contract, and they are `std::io`'s shapes:
+  `read() : i32`, `readBytes(buf, offset, len) : i64`, `skip`,
+  `available`, `write(b)`, `writeBytes(buf, offset, len)`. The old text
+  calls are still there under new names — `readString(max) : string` and
+  `writeString(data)` — and are now the only place bytes are read as
+  text. Migration is mechanical:
+
+  ```axle
+  let inp : SocketInputStream = peer.getInputStream();   // was InputStream
+  let s : string = inp.readString(64);                   // was inp.read(64)
+  out.writeString("hello");                              // was out.write("hello")
+  ```
+
+- **`HttpClient::getAsync` / `postAsync` answer a `Task<string>`, not a
+  `Future<string>`.** Migration is one verb: `await HttpClient::getAsync(u)`
+  becomes `HttpClient::getAsync(u).join()`, and inside an `async fn`
+  `join()` suspends exactly as the `await` did. `.timeout(ms)` was a
+  `Future<T>` method and has no `Task<T>` twin — put the deadline in the
+  option record the call takes,
+  `HttpClient::getAsync(url, RequestOptions { timeoutMillis: ms })`, which
+  bounds the socket rather than the wait and so also covers a peer that
+  answers slowly rather than not at all. These two are statics and take no
+  receiver, so what an instance is configured with never reaches them.
+
+  A `Future<T>` is what calling an `async fn` mints. These two are
+  ordinary static functions handing work to a thread, and the stdlib
+  metadata carries no coroutine frame across the library boundary — so
+  the joinable form is the one that exists.
+
+- **A struct field default must be a constant (E0760).** A default is
+  evaluated at every literal that omits the field, in that literal's scope —
+  it stands in for what you would otherwise have written there. So a default
+  that read a name read whatever that name meant at the *site*: a module
+  binding in one function and a local of the same name in another, with the
+  declaration saying neither and nothing reported. Those declarations no
+  longer compile.
+
+  Accepted: literals, operators over them, a `::` path such as `Mode::On`,
+  and a literal of another struct built from those. A default that reads a
+  binding, calls, allocates, or is an array literal is E0760 at the
+  declaration. Migration is to write the value at the literal instead — the
+  site is where it was being evaluated all along — or to hoist it to a `::`
+  path, which no local can shadow:
+
+  ```axle
+  struct S { a : i32 = g; }          // E0760
+  struct S { a : i32 = Cfg::A; }     // a namespace, so one meaning everywhere
+  ```
+
+  A **class** field keeps the freedom, because its default is prepended to
+  every constructor body — one place, one scope — so
+  `px : i32[] = malloc<i32>(8)` is still legal there.
+
+- **A distribution now ships four static archives, not two.**
+  `libaxle_tls.a` / `axle_tls.lib` — TLS for `https://` — and
+  `libaxle_reactor.a` / `axle_reactor.lib` — the IO event queue behind
+  `async` — join the stdlib and runtime archives. The compiler passes all
+  four on every link line and refuses to build without any of them, and a
+  program that uses neither `https://` nor `async` still pays nothing for
+  them: the linker's unit of inclusion is the object, so an archive no
+  symbol reaches weighs zero. A packaging script or a self-built toolchain
+  that copies fewer must be updated — build them with
+  `cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor`.
+
+- **`new BoundedChannel(0)` buffers one value instead of pairing a sender with
+  a receiver.** A capacity of zero used to mean a rendezvous — `send` returned
+  only once a receiver had taken the value in the same handoff. The channel now
+  reads a capacity below one as one, so that `send` returns as soon as the
+  value is queued. Only the zero capacity is affected; every other capacity
+  behaves as before. A program that used `BoundedChannel(0)` as a synchronisation
+  barrier should use a `CountDownLatch`, which is the primitive for that.
+
 ## [0.12.1] - 2026-09-02
 
 ### Fixed

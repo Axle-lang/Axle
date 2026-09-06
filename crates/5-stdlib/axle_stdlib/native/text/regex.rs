@@ -11,8 +11,8 @@
 use crate::native::handles;
 use axle_common::lang::exception_name as exception_class_name;
 use axle_runtime::marshal::{AxleException, AxleString};
+use axle_runtime::sync::Mutex;
 use axle_stdlib_macros::axle_native;
-use parking_lot::Mutex;
 use regex::Regex;
 
 /// Registry handle for a compiled regex pattern. Wraps a `regex::Regex`
@@ -122,7 +122,13 @@ fn __axle_stdlib_regex_Pattern_split(handle: i64, input: AxleString) -> AxleStri
 }
 
 #[axle_native]
-fn __axle_stdlib_regex_Pattern_close(handle: i64, _err: *mut AxleException) {
+fn __axle_stdlib_regex_Pattern_close(_handle: i64, _err: *mut AxleException) {
+    // The compiled regex owns no OS resource, so the release contract has
+    // nothing to give back here; the registry slot goes at scope exit.
+}
+
+#[axle_native]
+fn __axle_stdlib_regex_Pattern___release(handle: i64) {
     handles::release::<PatternHandle>(handle);
 }
 
@@ -319,4 +325,9 @@ fn __axle_stdlib_regex_Matcher_replaceAll(handle: i64, replacement: AxleString) 
     })
     .unwrap_or_default();
     AxleString::from_rust(out)
+}
+
+#[axle_native]
+fn __axle_stdlib_regex_Matcher___release(handle: i64) {
+    handles::release::<MatcherHandle>(handle);
 }

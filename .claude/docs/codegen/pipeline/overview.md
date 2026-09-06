@@ -138,7 +138,7 @@ Three watchdogs pin the boundary: `tools/watchdogs/check_no_burst_builder.sh`
 reached through `cg.ir()` like every other op, each call site carrying the
 `// SAFETY:` note that discharges its in-bounds obligation),
 `tools/watchdogs/check_alloca_in_entry.sh` (no `.alloca(`
-outside `alloc/stack.rs`), and `tools/watchdogs/check_no_into_value_panic.sh`
+outside `alloc/stack.rs`), and `axle_internal_lint`'s `panicking-downcast`
 (no panicking `into_*_value()` / `into_*_type()` in production).
 
 ## Exhaustiveness — invariant

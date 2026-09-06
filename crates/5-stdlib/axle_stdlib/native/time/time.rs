@@ -1,16 +1,17 @@
 //! `std/time` — Instant / Duration arithmetic.
 //!
-//! Pure arithmetic over millis since the Unix epoch (i64). The
-//! monotonic counter is process-anchored (only deltas matter).
+//! Pure arithmetic over millis since the Unix epoch (i64). The two readings
+//! are the runtime's `os_time`, the same clocks `std/sys`'s `now` /
+//! `nanoTime` answer with: one implementation, one platform seam. The
+//! monotonic counter is anchored where the platform anchors it — only
+//! deltas mean anything.
 
+use axle_runtime::os_time::{monotonic_nanos, wall_clock_millis};
 use axle_stdlib_macros::axle_native;
 
 #[axle_native]
 fn __axle_stdlib_time_instantNow() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+    wall_clock_millis()
 }
 
 #[axle_native]
@@ -60,11 +61,7 @@ fn __axle_stdlib_time_durationToHours(ms: i64) -> i64 {
 
 #[axle_native]
 fn __axle_stdlib_time_monotonicNanos() -> i64 {
-    use std::sync::OnceLock;
-    static EPOCH: OnceLock<std::time::Instant> = OnceLock::new();
-    let epoch = *EPOCH.get_or_init(std::time::Instant::now);
-    let elapsed = std::time::Instant::now().saturating_duration_since(epoch);
-    elapsed.as_nanos().min(i64::MAX as u128) as i64
+    monotonic_nanos()
 }
 
 #[cfg(test)]

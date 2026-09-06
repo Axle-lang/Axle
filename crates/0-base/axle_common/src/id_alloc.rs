@@ -8,8 +8,7 @@
 //! node-id-keyed analysis). Generic over the newtype `Id`, so a `LocalId`
 //! allocator can never hand out a `HirNodeId`.
 //!
-//! There is deliberately no `freeze` / write-once type-state (the
-//! `FrozenVec` / `FrozenMap` experiment was removed as unadopted): because
+//! There is deliberately no `freeze` / write-once type-state: because
 //! ids are strictly monotonic, a late `fresh()` always yields a value
 //! *higher* than anything already observed and never renumbers an existing
 //! entry, so the "late allocation shifts observed indices" hazard CONV-027

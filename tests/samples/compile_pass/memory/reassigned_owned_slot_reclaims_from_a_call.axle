@@ -1,0 +1,73 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// Re-binding an owned slot from a **call** releases the value it superseded.
+//
+// The reclaim used to require a direct allocation on the right-hand side, so
+// `local = malloc<i8>(n)` in a loop was balanced and `local = copyOf(src, n)`
+// leaked every iteration — the same slot, the same ownership, told apart by
+// whether the allocation happened at the store or one frame down. That is the
+// shape a byte-stream reader is written in: every hand-off is a helper that
+// builds the buffer it returns, so a body of N chunks held N buffers until the
+// exchange ended.
+//
+// A call whose callee hands its result over is now a unique owner, for a local
+// and for a field alike — the same verdict `drop_insertion` registers the
+// scope-exit release on, so the reclaim and the release make one claim about
+// one value.
+//
+// The loop count is what makes the reading unambiguous: a per-iteration leak
+// is thousands of allocations against a handful of frees, which
+// `ALLOC_BALANCED` reads off the runtime counter. The value checks are what
+// separate a reclaim from a use-after-free — a slot freed too early answers
+// with whatever the allocator handed out next.
+//
+// exit codes:
+//   1 — the local's final value was not the one last stored
+//   2 — the field's final value was not the one last stored
+
+/** Builds the buffer it returns: the caller owns it. */
+fn copyOf(buf : i8[], len : i64) : i8[] {
+    let out : i8[] = malloc<i8>(len + 1);
+    let i : i64 = 0;
+    while (i < len) {
+        out[i] = buf[i];
+        i = i + 1;
+    }
+    return out;
+}
+
+class Buf {
+    data : i8[];
+
+    constructor() {
+        self.data = malloc<i8>(1);
+    }
+
+    /** Re-binds an owned field from a call, once per iteration. */
+    pub fn refill(mut self, src : i8[], n : i64) : void {
+        self.data = copyOf(src, n);
+    }
+
+    pub fn first(self) : i32 {
+        return self.data[0] as i32;
+    }
+}
+
+fn main() : i32 {
+    let src : i8[] = malloc<i8>(4);
+    src[0] = 7;
+
+    let local : i8[] = copyOf(src, 4);
+    let held : Buf = new Buf();
+
+    let i : i64 = 0;
+    while (i < 2000) {
+        local = copyOf(src, 4);
+        held.refill(src, 4);
+        i = i + 1;
+    }
+
+    if (local[0] != 7) { return 1; }
+    if (held.first() != 7) { return 2; }
+    return 0;
+}

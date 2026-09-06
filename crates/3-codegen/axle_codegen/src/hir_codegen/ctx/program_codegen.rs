@@ -21,7 +21,8 @@ use super::emit_state::EmitState;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::runtime_attrs;
 use crate::hir_codegen::optimization::tbaa::TbaaTree;
-use crate::hir_codegen::{decl_types, functions, types};
+use crate::hir_codegen::{decl_types, functions, shared_state, types};
+use axle_codegen_kernel::GlobalScope;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
 use inkwell::context::Context;
@@ -379,8 +380,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // struct shape will surface its layout error here too, but
         // surfacing the rest of the function signatures is still
         // useful for the user.
-        for f in &hir.functions {
-            if let Err(e) = functions::declare(self, f) {
+        for (i, f) in hir.functions.iter().enumerate() {
+            if let Err(e) = functions::declare(self, i, f) {
                 errors.push(e);
             }
         }
@@ -403,10 +404,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // panics on any subsequent push.
         self.mcg.freeze();
 
-        // Pass 3 — emit bodies, skipping the declarations that carry
-        // no emittable body (see `should_skip_body_emission`).
+        // Pass 3 — emit bodies, skipping the declarations that carry no
+        // emittable body (see `should_skip_body_emission`) and the bodies
+        // another codegen unit owns. Pass 2 declared every signature, so a call
+        // to one of those lowers against a `declare` the linker resolves.
         for (i, f) in hir.functions.iter().enumerate() {
-            if should_skip_body_emission(f) {
+            if should_skip_body_emission(f) || !self.opts.unit.bodies.emits(i) {
                 continue;
             }
             if let Err(e) = functions::emit_body(self, i, f) {
@@ -415,6 +418,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         }
         if !errors.is_empty() {
             return Err(errors);
+        }
+
+        if self.opts.unit.shared_state == GlobalScope::BinaryOwner {
+            shared_state::define_owned(self).map_err(|e| vec![e])?;
         }
 
         Ok(())
@@ -438,7 +445,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 ///   field rather than re-deriving it from the class's `type_params` /
 ///   `type_args` shape (CONV-001).
 fn should_skip_body_emission(f: &axle_hir::HirFunction) -> bool {
-    f.is_native || f.is_template_body
+    !crate::units::emits_a_body(f)
 }
 
 #[cfg(test)]

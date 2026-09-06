@@ -31,6 +31,7 @@ mod dimension;
 mod layout_repr;
 pub mod nullable;
 mod peel;
+mod reach;
 mod tier;
 mod tuple;
 

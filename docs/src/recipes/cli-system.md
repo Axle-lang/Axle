@@ -105,6 +105,12 @@ fn main() : i32 ! IOException {
 Use these instead of hardcoded paths — they Do The Right Thing
 per-OS without `if (sys::osName() == "Linux")` ladders.
 
+Each returns `""` when the host names no such convention, and none of
+them carries a trailing separator — join with `Path` or with the
+platform's `sys::fileSeparator()` rather than assuming one is there. A
+variable set to the empty string counts as unset: it names no directory,
+so the next fallback is used instead.
+
 ## Process introspection
 
 ```axle

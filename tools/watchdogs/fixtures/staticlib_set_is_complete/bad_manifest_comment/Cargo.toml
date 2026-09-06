@@ -1,0 +1,15 @@
+# A profile documenting itself with a recipe that names a subset of the set.
+#
+# Neither rule saw this shape until it was planted: rule 1 did not scan the
+# manifest at all, and rule 2 strips comments, because a comment naming two
+# archive *files* is prose rather than a shipping list. A recipe is different —
+# somebody copies it, and what they get is a toolchain that compiles nothing.
+[workspace]
+members = []
+
+# The staticlibs that ship inside every compiled Axle program.
+# Built as their own invocation
+# (`cargo build --profile release-libs -p axle_runtime -p axle_stdlib`).
+[profile.release-libs]
+inherits = "release"
+lto = "thin"

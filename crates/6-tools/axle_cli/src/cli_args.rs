@@ -128,6 +128,30 @@ pub(crate) enum Commands {
         #[arg(long = "alloc-stats")]
         alloc_stats: bool,
 
+        /// Emit the profiler's entry / exit hooks into every function.
+        ///
+        /// Hidden, and set by `axle profile` on the throwaway binary it
+        /// builds. It is a flag rather than an environment variable so the
+        /// build cache folds it like every other thing that changes the
+        /// emitted code, and so a test can ask for it without touching the
+        /// process environment.
+        #[arg(long = "profile-hooks", hide = true)]
+        profile_hooks: bool,
+
+        /// How many object files to build the program from, concurrently.
+        ///
+        /// The default follows the program's size and the machine's core
+        /// count; a small program stays at one unit, where splitting would
+        /// only add the per-unit cost of merging the stdlib. `1` forces the
+        /// single-module build — the reference a split build is compared
+        /// against, and the shape every non-binary `--emit` uses regardless.
+        /// A larger N is a ceiling, not a command: it is lowered to the
+        /// compiler's own maximum (8) and to the number of function bodies
+        /// there are to split, since every unit runs its own LLVM context on
+        /// its own thread.
+        #[arg(long = "codegen-units", value_name = "N")]
+        codegen_units: Option<usize>,
+
         /// Verbosity level. `-v` prints per-phase timings (same as
         /// `--timings`); higher counts reserved for future use.
         #[arg(short = 'v', long, action = clap::ArgAction::Count)]
@@ -309,25 +333,67 @@ pub(crate) enum Commands {
         output: Option<PathBuf>,
     },
 
-    /// Profile an Axle program and emit a flamegraph SVG (Linux + perf only)
+    /// Run a program and report where its time and its memory went.
+    ///
+    /// Writes two flamegraphs — `<name>.cpu.svg` and `<name>.ram.svg` — and
+    /// prints the heaviest functions of each with their file and line.
+    ///
+    /// A program with a main loop is ended by `--timeout` or by Ctrl-C, and
+    /// the report is written either way: that is how a game is profiled, not
+    /// a failure of the run.
     Profile {
-        /// Input source file (.axle)
-        input: PathBuf,
+        /// Input `.axle` file or project directory. Omitted = the
+        /// current directory as a project.
+        input: Option<PathBuf>,
 
         /// IR optimization level (0 = off, 3 = aggressive).
+        ///
+        /// `3` is the program as it ships. Every frame is still named — the
+        /// hooks are emitted before the optimiser runs — but a function the
+        /// optimiser inlined no longer costs a call, so its share moves to
+        /// where the work actually ended up.
         #[arg(short = 'O', value_name = "LEVEL", default_value_t = 3)]
         opt_level: u8,
 
-        /// Sampling frequency in Hz.
+        /// Sampling frequency in Hz. `--sample` only; the instrumented
+        /// default records every call rather than sampling.
         #[arg(long, default_value_t = 999)]
         frequency: u32,
 
-        /// Output SVG path (default: `<stem>.svg`).
+        /// Base path for the flamegraphs. `-o report.svg` writes
+        /// `report.cpu.svg` and `report.ram.svg`; the default is the
+        /// program's own name.
         #[arg(short = 'o', long)]
         output: Option<PathBuf>,
 
-        /// Hard timeout in seconds for the profiled process.
+        /// How long the program may run, in seconds, before it is asked to
+        /// stop. A program with a main loop is ended by this or by Ctrl-C,
+        /// and the report is written either way.
         #[arg(long, default_value_t = 30)]
         timeout: u64,
+
+        /// How many functions the hot list carries.
+        #[arg(long, default_value_t = 15)]
+        top: usize,
+
+        /// Turn these features on in the root crate, comma-separated or
+        /// repeated.
+        #[arg(long, value_name = "NAMES", value_delimiter = ',')]
+        features: Vec<String>,
+
+        /// Ask the OS to sample instead of instrumenting the build.
+        ///
+        /// The default builds with the compiler's entry / exit hooks, which
+        /// name every frame — including the ones the optimiser inlined — and
+        /// need no kernel permission. `--sample` asks `perf` (Linux) or an
+        /// ETW session (Windows) instead: no instrumentation overhead, and
+        /// only the frames that still have a symbol.
+        #[arg(long)]
+        sample: bool,
+
+        /// Arguments forwarded verbatim to the program, after `--`
+        /// (e.g. `axle profile -- --snap`). The same forwarding `run` does.
+        #[arg(last = true, value_name = "ARGS")]
+        args: Vec<String>,
     },
 }

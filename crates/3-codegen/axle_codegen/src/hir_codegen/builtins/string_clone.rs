@@ -15,12 +15,11 @@
 //! Rust's `String::clone` is a `malloc` + `memcpy` LLVM sees through; inlining
 //! makes ours the same.
 //!
-//! What one acquisition costs, isolated: a single-key `HashMap<string, i64>`
-//! overwritten 3 000 000 times runs 102 ms (34 ns per put) against 12 ms
-//! (4 ns) for the same loop on an `i64` key. The 30 ns difference is the whole
-//! string half — hash, compare, this copy, and the displaced payload's free —
-//! so the copy itself is ~20 ns, not the ~114 ns the same clone cost as an
-//! opaque call.
+//! What one acquisition costs is most of what separates a `HashMap<string,
+//! i64>` from the same map on an `i64` key: hash, compare, this copy, and the
+//! displaced payload's free. Inlined, the copy is a small part of that gap; as
+//! an opaque call it dominated it, because none of the surrounding work could
+//! be folded against a call the optimiser could not see into.
 //!
 //! ## Shape
 //!
@@ -397,8 +396,8 @@ mod tests {
     /// be wrong.
     ///
     /// The allocation is the whole point of the module — reaching it through
-    /// the opaque `axle_string_clone` shim instead is what cost ~114 ns per
-    /// clone. What matters is not *which* allocator it is but that the call
+    /// the opaque `axle_string_clone` shim instead is what made the clone a
+    /// barrier. What matters is not *which* allocator it is but that the call
     /// carries the allocator attributes, since that is what tells LLVM the
     /// result aliases nothing live and lets the `memcpy` below be optimised
     /// against it. So the symbol and the attribute are both asserted: the

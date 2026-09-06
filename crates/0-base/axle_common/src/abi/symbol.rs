@@ -25,12 +25,12 @@ pub const MEMSET: &str = "memset";
 /// ends on the same size classes — a block recycled into a class it is too
 /// small for is a heap overflow, so the pairing is not optional.
 ///
-/// Codegen's inlined clone fast path calls this where it used to call
+/// Codegen's inlined clone fast path allocates through this rather than
 /// [`MALLOC`], and stamps the same allocator attributes on it (`noalias`
-/// return, `allocsize(0)`) so LLVM keeps treating the result as fresh,
-/// non-aliasing storage — the property the whole point of inlining the clone
-/// rests on. It returns null on failure exactly as `malloc` did, so an
-/// out-of-memory stays a raised `IllegalStateException`.
+/// return, `allocsize(0)`) so LLVM treats the result as fresh, non-aliasing
+/// storage — the property inlining the clone rests on. Null on failure, the
+/// same answer `malloc` gives, so an out-of-memory stays a raised
+/// `IllegalStateException`.
 pub const STRING_POOL_ALLOC: &str = "axle_string_pool_alloc";
 /// The release half of [`STRING_POOL_ALLOC`]. `axle_string_free` calls it by a
 /// literal of the same spelling — that module compiles standalone into an
@@ -88,6 +88,19 @@ pub const EXIT: &str = "__axle_exit";
 /// reporter formats, formatting reaches the panic path, and a decision taken
 /// at runtime instead of here leaves that chain linked into every binary.
 pub const STATS_EXIT: &str = "__axle_stats_exit";
+/// The two hooks a profiling build carries: one at every function's entry,
+/// one on every clean exit.
+///
+/// `PROF_ENTER` takes the function's id and answers the shadow-stack depth to
+/// return to; `PROF_EXIT` takes that depth back. A **depth** and not a plain
+/// pop, because an exception leaves a function without running its exit hook
+/// and the next enclosing exit has to be able to repair the stack.
+///
+/// Named here rather than spelled at the emission site for the reason every
+/// other runtime symbol is (CONV-005): a rename on the runtime side has to
+/// reach codegen mechanically.
+pub const PROF_ENTER: &str = "__axle_prof_enter";
+pub const PROF_EXIT: &str = "__axle_prof_exit";
 pub const SLEEP: &str = "__axle_sleep";
 pub const NOW: &str = "__axle_now";
 

@@ -21,6 +21,16 @@
 //! * [`build_modules::native_scan`] — Rust-side `#[axle_native]`
 //!   extraction + cross-checking against `.axle` declarations.
 
+/// The reactor's archive, linked and never named as a Rust item.
+///
+/// This script links `axle_runtime`'s rlib, whose object carries
+/// `axle_reactor_*` as undefined symbols — the event queue is reached across
+/// the C boundary. A Rust executable has no compiler to put
+/// `libaxle_reactor.a` on its link line, so it names the crate here: as `_`,
+/// because nothing is imported from it, and without this line rustc drops an
+/// rlib no Rust item references.
+extern crate axle_reactor as _;
+
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -66,6 +76,23 @@ pub(crate) struct ModuleOwnNames {
     /// metadata builder must filter the `Enum` export by this set —
     /// otherwise a sibling re-exports an enum it does not own.
     pub(crate) enums: HashSet<String>,
+    /// The `struct` declarations this module owns — the exports themselves,
+    /// not just their names.
+    ///
+    /// Unlike every other entry here, this one carries the record rather than
+    /// a name filter, because a struct's field defaults are **source**
+    /// expressions and the lowered `HirTypeDef::Struct` does not keep them.
+    /// The AST pass that reads the declaration is therefore the only place
+    /// able to build the export at all, and `build_modules::metadata`
+    /// re-emits what it built instead of deriving a second copy that would be
+    /// silently defaultless.
+    pub(crate) structs: Vec<axle_hir::stdlib_metadata::HirTypeExport>,
+    /// The module-level `pub const` declarations this module owns, exported
+    /// whole — carried for the reason [`Self::structs`] is: the value is
+    /// source, and the lowered `HirGlobal` has already folded it into a
+    /// `HirConstValue` whose string payload is a `StringId` into *this*
+    /// build's table, which means nothing on the other side.
+    pub(crate) consts: Vec<axle_hir::stdlib_metadata::HirConstExport>,
 }
 
 #[path = "build_modules/doc_index.rs"]
@@ -633,10 +660,24 @@ fn collect_throws_names(program: &axle_ast::Program) -> ModuleThrows {
             }
             DeclarationKind::Class(c) => {
                 for member in &c.members {
-                    if let ClassMember::Method(m) = member {
-                        if !m.throws.is_empty() {
+                    match member {
+                        ClassMember::Method(m) if !m.throws.is_empty() => {
                             map.insert(format!("{}.{}", c.name, m.name), throw_names(&m.throws));
                         }
+                        // Keyed by the constructor's HIR name, not by the
+                        // `Class.member` shape the methods use, because that
+                        // is the name the export reads it back under.
+                        // `ConstructorDecl::throws` says a `new X(...)`
+                        // propagates to its caller exactly like a call — it
+                        // only does so once the name it travels under is one
+                        // the other side looks up.
+                        ClassMember::Constructor(ctor) if !ctor.throws.is_empty() => {
+                            map.insert(
+                                axle_hir::naming::ctor_of(&c.name),
+                                throw_names(&ctor.throws),
+                            );
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -741,6 +782,8 @@ fn prediscover_stdlib_classes(
         let mut classes: Vec<HirClassExport> = Vec::new();
         let mut functions: Vec<HirFunctionExport> = Vec::new();
         let mut enums: Vec<HirTypeExport> = Vec::new();
+        let mut structs: Vec<HirTypeExport> = Vec::new();
+        let mut consts: Vec<axle_hir::stdlib_metadata::HirConstExport> = Vec::new();
         let mut traits: Vec<HirTraitExport> = Vec::new();
         let own = own_by_module.entry(m.module_path.clone()).or_default();
 
@@ -818,6 +861,30 @@ fn prediscover_stdlib_classes(
                         doc: None,
                     });
                 }
+                // A `struct` is exported for the same reason an enum is: a
+                // SIBLING module names it in a signature (`opts :
+                // RequestOptions`) and constructs it with a literal, and
+                // sema's `synthesize_struct` fallback reads exactly this
+                // record — its field types, their rungs, and the default a
+                // literal falls back to for a field it omits.
+                // A module-level `pub const` is the fourth thing a `use` leaf
+                // can name. Without the export it was writable in its own
+                // module and nowhere else, so a sibling needing the value
+                // copied it — the drift a constant exists to prevent.
+                DeclarationKind::Variable(v)
+                    if v.mutability == axle_ast::Mutability::Const
+                        && matches!(decl.visibility, axle_ast::Visibility::Public) =>
+                {
+                    if let Some(export) = const_export(&m.module_path, v) {
+                        own.consts.push(export.clone());
+                        consts.push(export);
+                    }
+                }
+                DeclarationKind::Struct(s) => {
+                    let export = struct_export(&m.module_path, s);
+                    own.structs.push(export.clone());
+                    structs.push(export);
+                }
                 _ => {}
             }
             let DeclarationKind::Class(c) = &decl.kind else {
@@ -836,16 +903,20 @@ fn prediscover_stdlib_classes(
                     functions.push(function_export(f, qualified, None, Some(&c.name)));
                 }
             }
+            // The explicit constructor, found once. Everything the export says
+            // about it is read off this — its signature, the names of its
+            // slots, and the error set a `new C(...)` propagates — so the four
+            // answers cannot disagree about which declaration they describe.
+            let ctor = c.members.iter().find_map(|memb| match memb {
+                ClassMember::Constructor(ctor) => Some(ctor),
+                _ => None,
+            });
             // A generic class's constructor body travels in the metadata so
             // user compilation monomorphises it locally (no per-(K, V)
             // factory). Register its canonical `Class::__ctor` HIR name as
             // own so `build_stdlib_metadata` keeps the lowered ctor — body
             // included — in the functions export.
-            if !c.generic_params.is_empty()
-                && c.members
-                    .iter()
-                    .any(|m| matches!(m, ClassMember::Constructor(_)))
-            {
+            if !c.generic_params.is_empty() && ctor.is_some() {
                 own.functions.insert(axle_hir::naming::ctor_of(&c.name));
             }
             let fields: Vec<HirFieldExport> = c
@@ -868,27 +939,32 @@ fn prediscover_stdlib_classes(
                     _ => None,
                 })
                 .collect();
-            let ctor_params: Vec<HirTypeRef> = c
-                .members
-                .iter()
-                .find_map(|memb| match memb {
-                    ClassMember::Constructor(ctor) => Some(
-                        ctor.params
-                            .iter()
-                            .map(|p| ast_type_to_shallow_ref(&p.param_type))
-                            .collect(),
-                    ),
-                    _ => None,
+            let ctor_params: Vec<HirTypeRef> = ctor
+                .map(|k| {
+                    k.params
+                        .iter()
+                        .map(|p| ast_type_to_shallow_ref(&p.param_type))
+                        .collect()
                 })
                 .unwrap_or_default();
-            let ctor_param_names: Vec<String> = c
-                .members
-                .iter()
-                .find_map(|memb| match memb {
-                    ClassMember::Constructor(ctor) => {
-                        Some(ctor.params.iter().map(|p| p.name.clone()).collect())
-                    }
-                    _ => None,
+            let ctor_param_names: Vec<String> = ctor
+                .map(|k| k.params.iter().map(|p| p.name.clone()).collect())
+                .unwrap_or_default();
+            // Filled here as well as in `build_modules::metadata`, and not
+            // left empty for the lowered pass to supply: an empty error set is
+            // a *claim* — that the constructor declares none — and the whole
+            // cost of getting this field wrong is that "not carried" reads as
+            // "declares nothing". Both producers answer the same question from
+            // the same declaration, so neither can be the one that lies.
+            let ctor_throws: Vec<String> = ctor
+                .map(|k| {
+                    k.throws
+                        .iter()
+                        .filter_map(|t| match t {
+                            axle_ast::AxleType::Named { name, .. } => Some(name.clone()),
+                            _ => None,
+                        })
+                        .collect()
                 })
                 .unwrap_or_default();
             let extends: Vec<String> = match &c.base_class {
@@ -911,6 +987,7 @@ fn prediscover_stdlib_classes(
                 implements,
                 ctor_params,
                 ctor_param_names,
+                ctor_throws,
                 ctor_doc: None,
                 generic_params: c.generic_params.iter().map(|g| g.name.clone()).collect(),
                 method_docs: Vec::new(),
@@ -925,23 +1002,36 @@ fn prediscover_stdlib_classes(
             });
         }
 
-        if classes.is_empty() && functions.is_empty() && enums.is_empty() {
+        if classes.is_empty()
+            && functions.is_empty()
+            && enums.is_empty()
+            && structs.is_empty()
+            && consts.is_empty()
+        {
             continue;
         }
+
+        // One `types` list holds both value-type flavours, which is the shape
+        // the export schema has: a consumer asks whether a module declares a
+        // type of this name, and the `kind` says which synthesiser answers.
+        let mut types = enums;
+        types.append(&mut structs);
 
         match meta.modules.iter_mut().find(|sm| sm.path == m.module_path) {
             Some(sm) => {
                 sm.hir.classes.extend(classes);
                 sm.hir.functions.extend(functions);
-                sm.hir.types.extend(enums);
+                sm.hir.types.extend(types);
+                sm.hir.consts.extend(consts);
             }
             None => meta.modules.push(StdlibModule {
                 path: m.module_path.clone(),
                 hir: HirModuleExport {
                     classes,
                     functions,
-                    types: enums,
+                    types,
                     traits,
+                    consts,
                 },
             }),
         }
@@ -1097,6 +1187,115 @@ fn trait_export(t: &axle_ast::TraitDecl) -> axle_hir::stdlib_metadata::HirTraitE
             })
             .collect(),
         extends: t.supertraits.iter().filter_map(named).collect(),
+    }
+}
+
+/// Build the export for a `struct` declaration, read from the AST.
+///
+/// The AST is the only side that can build it: a field's `= <literal>` is
+/// source, and the lowered `HirTypeDef::Struct` keeps the field's name, type
+/// and rung but not the default. So this is the single producer, and the
+/// metadata pass re-emits what it returns.
+///
+/// A **generic** struct is refused rather than exported: the record carries
+/// concrete field types, so a `Pair<A, B>` would cross as a struct whose
+/// fields name a type parameter no consumer can resolve, and the consumer
+/// would synthesise a layout of `Error`-typed slots without saying so.
+fn struct_export(
+    module_path: &str,
+    s: &axle_ast::declaration::StructDecl,
+) -> axle_hir::stdlib_metadata::HirTypeExport {
+    use axle_hir::stdlib_metadata::{HirStructFieldExport, HirTypeExport, HirTypeExportKind};
+    assert!(
+        s.generic_params.is_empty(),
+        "axle_stdlib build: struct `{}` in `{}` is generic; a stdlib struct \
+         crossing the metadata boundary must be concrete (the export carries \
+         field types, not a substitution).",
+        s.name,
+        module_path,
+    );
+    let fields = s
+        .fields
+        .iter()
+        .map(|f| HirStructFieldExport {
+            name: f.name.clone(),
+            ty: ast_type_to_shallow_ref(&f.field_type),
+            visibility: exported_rung(Some(f.visibility)),
+            default: f.default.as_deref().map(|expr| {
+                const_default(expr).unwrap_or_else(|| {
+                    panic!(
+                        "axle_stdlib build: struct `{}` field `{}` in `{}` has a \
+                         non-literal default; a default crossing the metadata \
+                         boundary is re-materialised as a literal at each \
+                         construction site, so it must be one.",
+                        s.name, f.name, module_path,
+                    )
+                })
+            }),
+        })
+        .collect();
+    HirTypeExport {
+        name: s.name.clone(),
+        kind: HirTypeExportKind::Struct { fields },
+        doc: None,
+    }
+}
+
+/// Build the export for a module-level `pub const`, read from the AST.
+///
+/// `None` — the declaration is skipped, not refused — when it has no type
+/// annotation or its value is not a literal. A constant is refused rather than
+/// exported half-way only where the author asked for the export by writing
+/// `pub`; a module-private `const` computed from another is ordinary and none
+/// of the boundary's business, and this is reached for `pub` ones alone.
+fn const_export(
+    module_path: &str,
+    v: &axle_ast::declaration::VariableDecl,
+) -> Option<axle_hir::stdlib_metadata::HirConstExport> {
+    use axle_hir::stdlib_metadata::HirConstExport;
+    let ty = v.var_type.as_ref()?;
+    let init = v.initializer.as_ref()?;
+    let value = const_default(init).unwrap_or_else(|| {
+        panic!(
+            "axle_stdlib build: `pub const {}` in `{}` has a non-literal value; \
+             a constant crossing the metadata boundary is re-materialised as a \
+             literal on the other side, so it must be one.",
+            v.name, module_path,
+        )
+    });
+    Some(HirConstExport {
+        name: v.name.clone(),
+        ty: ast_type_to_shallow_ref(ty),
+        value,
+        doc: None,
+    })
+}
+
+/// The four literal shapes a field default may cross the boundary as.
+///
+/// `None` for anything else — a call, a name, an arithmetic expression —
+/// which the caller turns into a build-time refusal naming the field. The
+/// negative sign is folded here so `= -1` reads as the literal it plainly is
+/// rather than as the unary expression it parses to.
+fn const_default(
+    expr: &axle_ast::expression::Expression,
+) -> Option<axle_hir::stdlib_metadata::ConstDefault> {
+    use axle_ast::expression::{ExpressionKind, UnaryOp};
+    use axle_hir::stdlib_metadata::ConstDefault;
+    match &expr.kind {
+        ExpressionKind::IntLiteral(v) => Some(ConstDefault::Int(*v)),
+        ExpressionKind::FloatLiteral(v) => Some(ConstDefault::Float(*v)),
+        ExpressionKind::BoolLiteral(v) => Some(ConstDefault::Bool(*v)),
+        ExpressionKind::StringLiteral(v) => Some(ConstDefault::Text(v.clone())),
+        ExpressionKind::Unary {
+            op: UnaryOp::Negate,
+            operand,
+        } => match const_default(operand)? {
+            ConstDefault::Int(v) => Some(ConstDefault::Int(-v)),
+            ConstDefault::Float(v) => Some(ConstDefault::Float(-v)),
+            ConstDefault::Bool(_) | ConstDefault::Text(_) => None,
+        },
+        _ => None,
     }
 }
 
