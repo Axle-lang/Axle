@@ -40,15 +40,24 @@ fn drainHead(inp : SocketInputStream) : void ! IOException {
     }
 }
 
-/** Answer one request with `head` followed by `body`, then hang up. */
+/**
+ * Answer one request with `head` followed by `body`, then hang up.
+ *
+ * One write, and no `flush`. A client that refuses the framing raises on
+ * the head and closes with the body unread, which resets the connection:
+ * `writeString` blocks until the kernel has taken every byte, so one
+ * `send` leaves no window for that reset to land in, while a head and a
+ * body sent apart leave two. `flush` pushes nothing here — it reports
+ * the socket's pending error, which after a refusal is the peer's
+ * verdict, and the worker would raise it as its own failure. The verdict
+ * is read through `getRaises`.
+ */
 fn serveOnce(srv : ServerSocket, head : string, body : string) : i32 ! IOException {
     let peer : Socket = srv.accept();
     let inp : SocketInputStream = peer.getInputStream();
     let out : SocketOutputStream = peer.getOutputStream();
     drainHead(inp);
-    out.writeString(head);
-    out.writeString(body);
-    out.flush();
+    out.writeString(head + body);
     inp.close();
     out.close();
     peer.close();
