@@ -103,7 +103,9 @@ The asymmetry is the whole argument: a page costs one paragraph to fix in the
 commit that invalidated it, and costs every later reader a wrong conclusion held
 with confidence. An absent page at least sends them to the source.
 
-`cargo run -p axle_doccheck` is the mechanical half of that duty: every link,
+`cargo run -p axle_doccheck` is the mechanical half of that duty, and it reads
+the Rust comments as well as the two markdown trees — a `//!` citing a path, a
+line, an `E0xxx` or a `check_*.sh` is the same claim a page makes. Every link,
 `#anchor`, backticked repository path, `file.rs:120` citation and
 closed-namespace name in both trees must resolve, and `--full` adds the mesh
 and coverage readings. It runs with the workspace tests and in CI; the design

@@ -1,10 +1,20 @@
-# `axle_doccheck` — the watchdog for the documentation trees
+# `axle_doccheck` — the watchdog for every written reference
 
-`tools/watchdogs/check_*.sh` guards the code. Nothing guarded the docs, even
-though they carry claims that rot exactly the way code does: a page cites
+A written reference is a claim that rots: a page cites
 `crates/2-sema/axle_sema/src/hir_builder/passes/mod.rs:296`, the file is split,
-and the citation now points at an empty line — with nothing going red. This is
-that gate.
+and the citation points at an empty line with nothing going red. This is that
+gate.
+
+**Both trees and the code.** The markdown pages under `.claude/docs/` and
+`docs/`, and the **comments** of every Rust file under `crates/`. A `//!` block
+cites the same things a page does — a repository path, a `file.rs:120` line, an
+`E0xxx`, a `check_*.sh` — and retiring a gate or splitting a file leaves those
+citations behind just as surely.
+
+Only the comments are read: everything outside one is blanked before the checks
+run, so a gate name written as *test data* in a string literal is not a claim.
+A rustdoc intra-doc link is left alone too, because `cargo doc` already
+resolves it and warns on a broken one.
 
 ```bash
 cargo run -p axle_doccheck             # the three checks, non-zero exit if broken

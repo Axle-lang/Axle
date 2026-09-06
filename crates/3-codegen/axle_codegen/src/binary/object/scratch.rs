@@ -71,7 +71,8 @@ impl Drop for TempBuildDir {
 /// monotonically incremented sequence + a nanosecond timestamp
 /// so multiple concurrent compiles in the same process can never
 /// collide — important for the parallel test harnesses
-/// (`tests/euler.rs`) that drive several compiles at once.
+/// (`crates/6-tools/axle_cli/tests/euler.rs`) that drive several compiles at
+/// once.
 ///
 /// PID disambiguates against other `axle` invocations; thread id
 /// plus sequence guarantee uniqueness inside one process even

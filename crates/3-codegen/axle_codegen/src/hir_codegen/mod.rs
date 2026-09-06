@@ -30,7 +30,7 @@
 //!   `lower_switch`) are also named `lower_<stmt>` even though
 //!   they return `()` — dispatcher consistency trumps the strict
 //!   rule because every entry in [`stmt::dispatcher::lower`] maps
-//!   `HirStmtKind::Foo => lower_foo(…)`.
+//!   `HirStmtKind::Return => lower_return(…)`.
 //!
 //! - **`emit_*`** — pure side-effect on the builder. Returns
 //!   `Result<(), CodegenError>` or `()`. Reserved for helpers

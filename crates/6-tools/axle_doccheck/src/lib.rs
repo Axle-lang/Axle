@@ -27,6 +27,7 @@ pub mod coverage;
 pub mod exceptions;
 pub mod mesh;
 pub mod report;
+pub mod rust_comments;
 pub mod universe;
 
 use corpus::Page;
@@ -43,6 +44,12 @@ pub struct Config {
     /// the mesh and coverage readings describe — it is the source of truth,
     /// and the user tree is checked for broken references, not for shape.
     pub roots: Vec<String>,
+    /// Trees of Rust sources whose **comments** are read as documentation.
+    ///
+    /// A `//!` block cites the same things a page does — a repository path, a
+    /// `file.rs:120` line, an `E0xxx`, a `check_*.sh` — and those rot the same
+    /// way. Empty skips the Rust pass entirely.
+    pub rust_roots: Vec<String>,
     /// The allowlist, repository-relative.
     pub exceptions: String,
     pub want_mesh: bool,
@@ -55,6 +62,7 @@ impl Config {
         Self {
             repo,
             roots: vec![".claude/docs".to_string(), "docs".to_string()],
+            rust_roots: vec!["crates".to_string()],
             exceptions: "tools/doccheck.toml".to_string(),
             want_mesh: false,
             want_coverage: false,
@@ -79,6 +87,13 @@ impl Scan {
         let mut pages = Vec::new();
         for root in &cfg.roots {
             pages.extend(corpus::load_tree(&cfg.repo, &cfg.repo.join(root)));
+        }
+        // Rust comments join the same corpus rather than getting a second
+        // pipeline: the universe of closed namespaces, the exception file and
+        // the three checks are the same question asked of the same kind of
+        // claim, and a second copy of any of them would be free to disagree.
+        for root in &cfg.rust_roots {
+            pages.extend(rust_comments::load_tree(&cfg.repo, &cfg.repo.join(root)));
         }
         Self {
             universe: Universe::scan(&cfg.repo),

@@ -6,8 +6,8 @@
 //! against a shape the formatter does not produce reports the second while
 //! reading as the first.
 //!
-//! The trees are built in a temporary directory rather than committed under
-//! `tests/fixtures/`: a fixture holding `crates/…/code.rs` inside the real
+//! The trees are built in a temporary directory rather than committed beside
+//! this file: a fixture holding `crates/…/code.rs` inside the real
 //! repository would be scanned by the repository's own watchdogs, and a file
 //! written to be wrong would fail gates it was never addressed to.
 
@@ -501,4 +501,153 @@ fn test_the_repository_itself_has_no_broken_reference() {
         "the documentation trees carry a broken reference:\n{}",
         report.render()
     );
+}
+
+// ── Rust comments are documentation, and only the comments are ────────────
+
+/// A tree whose only page is one Rust file carrying `comment` at the top.
+///
+/// The markdown root is left empty, so every finding comes from the `.rs` and
+/// a green result cannot be the markdown tree's.
+fn rust_fixture(rel: &str, source: &str) -> TempDir {
+    let dir = TempDir::new().expect("a temporary directory is available to the test runner");
+    let root = dir.path();
+    write(root, "Cargo.toml", "[workspace]\n");
+    write(
+        root,
+        "crates/2-sema/axle_sema/Cargo.toml",
+        "[package]\nname = \"axle_sema\"\n",
+    );
+    write(
+        root,
+        ".claude/rules/CONVENTIONS.md",
+        "### CONV-001 — a real rule\n",
+    );
+    write(
+        root,
+        "crates/2-sema/axle_sema/src/error/code.rs",
+        "pub enum ErrorCode {\n    E0002, // Undefined variable\n}\n",
+    );
+    write(root, "tools/watchdogs/check_real_gate.sh", "#!/bin/sh\n");
+    write(root, ".claude/docs/README.md", "# Docs\n");
+    write(root, rel, source);
+    dir
+}
+
+fn rust_findings(dir: &TempDir) -> Vec<(Rule, String)> {
+    let mut cfg = Config::for_repo(dir.path().to_path_buf());
+    cfg.roots = vec![".claude/docs".to_string()];
+    cfg.exceptions = "tools/doccheck.toml".to_string();
+    run(&cfg)
+        .findings
+        .into_iter()
+        .map(|f| (f.rule, f.wrote))
+        .collect()
+}
+
+#[test]
+fn test_a_dead_path_in_a_doc_comment_is_reported() {
+    let d = rust_fixture(
+        "crates/2-sema/axle_sema/src/lower.rs",
+        "//! The plan lives in `crates/2-sema/axle_sema/src/nowhere.rs`.\n\npub fn f() {}\n",
+    );
+    assert!(
+        rust_findings(&d)
+            .iter()
+            .any(|(r, w)| *r == Rule::DeadPath && w == "crates/2-sema/axle_sema/src/nowhere.rs"),
+        "a comment citing a file that does not exist is a claim that does not hold"
+    );
+}
+
+#[test]
+fn test_a_retired_gate_named_in_a_comment_is_reported() {
+    let d = rust_fixture(
+        "crates/2-sema/axle_sema/src/lower.rs",
+        "/// Held by `check_imaginary.sh`.\npub fn f() {}\n",
+    );
+    assert!(
+        rust_findings(&d)
+            .iter()
+            .any(|(r, w)| *r == Rule::UnknownSymbol && w == "check_imaginary.sh"),
+        "retiring a gate must not leave the comments citing it"
+    );
+}
+
+/// The property that makes reading Rust files safe at all: the checks see the
+/// comments and nothing else. This crate's own fixtures write gate names and
+/// repository paths as *test data*, and reporting those would be reporting the
+/// tests for testing.
+#[test]
+fn test_the_same_text_in_a_string_literal_is_not_a_citation() {
+    let d = rust_fixture(
+        "crates/2-sema/axle_sema/src/lower.rs",
+        r##"
+pub fn f() -> &'static str {
+    let _ = "Enforced by `check_imaginary.sh`.";
+    let _ = r#"It lives in `crates/2-sema/axle_sema/src/nowhere.rs`."#;
+    "ok"
+}
+"##,
+    );
+    assert!(
+        rust_findings(&d).is_empty(),
+        "a string is data; only a comment is a claim: {:?}",
+        rust_findings(&d)
+    );
+}
+
+/// `cargo doc` resolves an intra-doc link and warns on a broken one. Checking
+/// it here would be a second authority free to disagree with the compiler
+/// about the same claim.
+#[test]
+fn test_an_intra_doc_link_is_left_to_rustdoc() {
+    let d = rust_fixture(
+        "crates/2-sema/axle_sema/src/lower.rs",
+        "/// See [`Self::seal`] and [`raw`](Self::raw) and [`crate::ports`].\npub fn f() {}\n",
+    );
+    assert!(
+        rust_findings(&d).is_empty(),
+        "a Rust path is not a repository path: {:?}",
+        rust_findings(&d)
+    );
+}
+
+/// A path written inside a crate and starting at that crate's own directory
+/// means what its author meant. Reporting it would be reporting the reader's
+/// convention back at them.
+#[test]
+fn test_a_crate_relative_path_resolves() {
+    let d = rust_fixture(
+        "crates/2-sema/axle_sema/src/lower.rs",
+        "//! Driven by `tests/harness.rs`.\npub fn f() {}\n",
+    );
+    write(
+        d.path(),
+        "crates/2-sema/axle_sema/tests/harness.rs",
+        "// the harness\n",
+    );
+    assert!(
+        rust_findings(&d).is_empty(),
+        "the crate's own tree is tried after the repository root: {:?}",
+        rust_findings(&d)
+    );
+}
+
+/// Non-vacuity: the Rust pass must actually read something. A clean report
+/// over a corpus it never opened is the failure every check here guards.
+#[test]
+fn test_the_rust_pass_examines_references() {
+    let d = rust_fixture(
+        "crates/2-sema/axle_sema/src/lower.rs",
+        "//! Held by `check_real_gate.sh`, over `crates/2-sema/axle_sema/src/lower.rs`.\npub fn f() {}\n",
+    );
+    let mut cfg = Config::for_repo(d.path().to_path_buf());
+    cfg.roots = vec![".claude/docs".to_string()];
+    let report = run(&cfg);
+    assert!(
+        report.references_checked >= 2,
+        "the two claims in that comment must both be examined, not skipped: {} examined",
+        report.references_checked
+    );
+    assert!(report.findings.is_empty(), "and both of them resolve");
 }

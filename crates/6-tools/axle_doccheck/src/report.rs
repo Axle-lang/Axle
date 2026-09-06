@@ -1,10 +1,10 @@
 //! What a check produces, and how it reaches a reader.
 //!
 //! A finding is not "something looks wrong": it is a **claim about a written
-//! reference**, carrying where it was written, what it said, and what would
-//! make it true. The last field is what separates a gate people fix from a
-//! gate people silence — a reader who is told `crates/2-sema/axle_semaa` does
-//! not exist still has to go find the spelling that does.
+//! reference**, carrying where it sits, what it says, and what would make it
+//! true. The last field separates a gate people fix from a gate people
+//! silence — a reader told only that a path does not exist still has to go
+//! find the spelling that does.
 //!
 //! Findings are ordered by `(rule, file, line)` so two runs over the same tree
 //! print the same report: a diffable output is what lets CI show *what

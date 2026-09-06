@@ -146,7 +146,7 @@ impl<'ast> Visit<'ast> for Walk {
     }
 
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
-        // `matches!(&e.kind, HirExprKind::X(..))` is the same decision in one
+        // `matches!(&e.kind, HirExprKind::Call(..))` is the same decision in one
         // expression. `syn` does not parse a macro body, so the variant is read
         // off the token stream — still tokens, never text, so a reformatted
         // invocation is the same shape.

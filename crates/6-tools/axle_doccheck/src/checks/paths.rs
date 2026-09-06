@@ -27,6 +27,38 @@ const ROOTS: [&str; 7] = [
     "crates/", "tools/", "tests/", "docs/", "web/", ".claude/", ".github/",
 ];
 
+/// Where a written path resolves from.
+///
+/// Repository-relative first, which is how a documentation page addresses the
+/// tree. A comment inside a crate addresses its own crate too: a path written
+/// there and starting at that crate's own `tests` directory means exactly what
+/// its author meant, and reporting it as missing would be reporting the
+/// reader's convention back at them. So the crate directory is tried second,
+/// and only for a page that lives in one.
+fn resolve(scan: &Scan, page: &crate::corpus::Page, path: &str) -> std::path::PathBuf {
+    let repo_relative = scan.repo.join(path);
+    if repo_relative.exists() {
+        return repo_relative;
+    }
+    match crate_dir_of(&page.rel) {
+        Some(dir) => scan.repo.join(dir).join(path),
+        None => repo_relative,
+    }
+}
+
+/// `crates/<layer>/<crate>` for a page that sits inside one.
+fn crate_dir_of(rel: &str) -> Option<String> {
+    let mut parts = rel.split('/');
+    let crates = parts.next()?;
+    if crates != "crates" {
+        return None;
+    }
+    let layer = parts.next()?;
+    let krate = parts.next()?;
+    parts.next()?;
+    Some(format!("{crates}/{layer}/{krate}"))
+}
+
 /// Characters that mark a span as a shape rather than a path.
 const PLACEHOLDERS: [char; 7] = ['*', '<', '>', '{', '}', '…', '?'];
 
@@ -41,7 +73,7 @@ pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
             examined += 1;
             let line = page.line_of(*offset);
             let (path, wanted_line) = split_line_ref(candidate);
-            let full = scan.repo.join(path);
+            let full = resolve(scan, page, path);
             if !full.exists() {
                 if scan.exceptions.permits(Rule::DeadPath, &page.rel, span) {
                     continue;

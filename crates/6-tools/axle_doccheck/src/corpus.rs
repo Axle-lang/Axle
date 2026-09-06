@@ -74,11 +74,22 @@ fn collect_md(dir: &Path, out: &mut Vec<PathBuf>) {
 
 fn load_page(repo: &Path, path: &Path) -> Option<Page> {
     let raw = fs::read_to_string(path).ok()?;
-    let (prose, code_spans) = split_code(&raw);
-    let anchors = headings(&raw, &prose);
+    Some(page_from_text(repo, path, raw.clone(), raw))
+}
+
+/// Build a page from `raw`, splitting `content` into the two views.
+///
+/// The two are the same string for a markdown page. They differ for a Rust
+/// file, where `content` is the source with everything outside a comment
+/// blanked: the blanking preserves every offset, so `raw` stays the text a
+/// finding's line number is counted in while `content` is the only part a
+/// check may read.
+pub fn page_from_text(repo: &Path, path: &Path, raw: String, content: String) -> Page {
+    let (prose, code_spans) = split_code(&content);
+    let anchors = headings(&content, &prose);
     let mut line_starts = vec![0usize];
     line_starts.extend(raw.match_indices('\n').map(|(i, _)| i + 1));
-    Some(Page {
+    Page {
         rel: crate::report::rel(repo, path),
         path: path.to_path_buf(),
         raw,
@@ -86,7 +97,7 @@ fn load_page(repo: &Path, path: &Path) -> Option<Page> {
         code_spans,
         anchors,
         line_starts,
-    })
+    }
 }
 
 /// Blank every fenced block and inline code span, returning the blanked text
