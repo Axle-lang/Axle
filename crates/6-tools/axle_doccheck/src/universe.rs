@@ -95,10 +95,20 @@ impl Namespace {
     /// Shape alone decides, and every shape here is unambiguous: nothing that
     /// is not an error code is spelled `E0123`.
     ///
-    /// A crate name is **not** among them, though the set is closed. The
-    /// spelling is not: the runtime ABI family shares it, and the memory pages
-    /// write `axle_shared_free` for the symbol exported as
-    /// `__axle_shared_free` — 527 findings over a tree with no mistake in it.
+    /// An `axle_…` token is **not** among them, and the reason is worth stating
+    /// because the set behind it looks closed and is not. That spelling is
+    /// shared by at least five populations: the workspace crates, the symbols
+    /// `axle_common::abi` declares, the *mangled* stdlib and crate exports
+    /// (`__axle_stdlib_io_println`), the per-shape families a generator emits
+    /// (`__axle_simd_fma_f32x4`), and the MCP tool names. The last two are
+    /// unbounded by construction, so no enumeration can decide the token — and
+    /// a page writes `axle_shared_free` for the symbol exported as
+    /// `__axle_shared_free`, so even the bounded half needs the prefix tried
+    /// both ways.
+    ///
+    /// Deciding the token against the two enumerable sets reports the other
+    /// three: a tree with no mistake in it comes back with hundreds of
+    /// findings, and a gate that cries wolf is a gate somebody turns off.
     /// Crates are verified through the paths that name them
     /// (`crates/2-sema/axle_sema/`), which is the stronger claim anyway.
     pub fn of(token: &str) -> Option<Self> {
