@@ -218,4 +218,4 @@ The digest is **content**-addressed, never mtime-addressed: a `git checkout` or 
 - [`../runtime/`](../runtime/) — pre-loaded modules (`Object`, `Exception`, `Closeable`, `Console`)
 - [`../sema/lowering/stdlib-class-synthesis.md`](../sema/lowering/stdlib-class-synthesis.md) — sema integration
 - `crates/5-stdlib/axle_stdlib/README.md` — crate-side overview
-- `crates/6-tools/axle_doc/README.md` — public reference generator
+- `crates/7-dev/axle_doc/README.md` — public reference generator

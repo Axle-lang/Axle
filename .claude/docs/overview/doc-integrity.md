@@ -29,7 +29,7 @@ fixing something it lists **deletes** the entry.
 
 ## The gate — `axle_doccheck`
 
-[`crates/6-tools/axle_doccheck/`](../../../crates/6-tools/axle_doccheck/README.md)
+[`crates/7-dev/axle_doccheck/`](../../../crates/7-dev/axle_doccheck/README.md)
 checks both trees on every `cargo test --workspace`.
 
 | Check | The claim it decides | The closed set that decides it |

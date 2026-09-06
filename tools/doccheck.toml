@@ -105,17 +105,17 @@ why = "An MCP JSON-RPC method name, not a repository path — `axle_mcp` quotes 
 [[allow]]
 rule = "unknown-symbol"
 value = "E0123"
-file = "crates/6-tools/axle_doccheck/src/universe.rs"
+file = "crates/7-dev/axle_doccheck/src/universe.rs"
 why = "The shape of an error code, shown so the doc says what the scanner matches — deliberately not an allocated code."
 
 [[allow]]
 rule = "unknown-symbol"
 value = "HirExprKind::X"
-file = "crates/6-tools/axle_doccheck/src/universe.rs"
+file = "crates/7-dev/axle_doccheck/src/universe.rs"
 why = "The shape of a qualified variant, shown so the doc says what the scanner matches."
 
 [[allow]]
 rule = "unknown-symbol"
 value = "HirStmtKind::X"
-file = "crates/6-tools/axle_doccheck/src/universe.rs"
+file = "crates/7-dev/axle_doccheck/src/universe.rs"
 why = "The shape of a qualified variant, shown so the doc says what the scanner matches."

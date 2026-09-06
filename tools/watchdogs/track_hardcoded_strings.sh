@@ -118,7 +118,7 @@ ALLOW_PATTERNS=(
 
     # Doc generator — produces HTML / markdown, every site is a
     # template literal.
-    'crates/6-tools/axle_doc/'
+    'crates/7-dev/axle_doc/'
 
     # Native stdlib shims — env-var names, path separators,
     # printf format strings, libc-side text.

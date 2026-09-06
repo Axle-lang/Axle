@@ -40,8 +40,14 @@ documented once in **[ARCHITECTURE.md](ARCHITECTURE.md)** — read it first. The
 repository around it:
 
 ```
-crates/            The 25 workspace crates (+ axle_fuzz, outside the workspace).
+crates/            The 26 workspace crates (+ axle_fuzz, outside the workspace).
                    Each has its own README. Layer + role: ARCHITECTURE.md.
+                   `6-tools/` is what the release ships or what a shipped
+                   binary links; `7-dev/` is what only a contributor runs —
+                   the doc watchdog, the conventions lint, the reference
+                   generator, the MCP server. Nothing in `7-dev/` is a
+                   dependency of anything in `6-tools/`, which is the line
+                   that keeps it a category rather than a preference.
 tools/watchdogs/   The CI watchdog suite: one check_*.sh per invariant, their
                    fixtures/, lib/, and test_watchdogs.sh. Authoritative list:
                    CONVENTIONS.md §11.

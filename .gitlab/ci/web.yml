@@ -45,7 +45,7 @@
       changes:
         - "web/**/*"
         - "docs/**/*"
-        - "crates/6-tools/axle_doc/**/*"
+        - "crates/7-dev/axle_doc/**/*"
         - "crates/5-stdlib/axle_stdlib/axle/**/*"
         - "Cargo.toml"
         - ".gitlab/ci/web.yml"
@@ -72,7 +72,7 @@ web:reference:
       changes:
         - "web/**/*"
         - "docs/**/*"
-        - "crates/6-tools/axle_doc/**/*"
+        - "crates/7-dev/axle_doc/**/*"
         - "crates/5-stdlib/axle_stdlib/axle/**/*"
         - "Cargo.toml"
         - ".gitlab/ci/web.yml"

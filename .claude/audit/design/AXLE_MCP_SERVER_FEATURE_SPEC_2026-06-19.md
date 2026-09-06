@@ -1,7 +1,7 @@
 # Axle MCP Server — reste de la spécification
 
 > **Spec d'origine** : 19 juin 2026. **Élagage** : 9 août 2026 — ce qui est construit
-> a été retiré ; le contrat de ce qui tourne est le code (`crates/6-tools/axle_mcp/`)
+> a été retiré ; le contrat de ce qui tourne est le code (`crates/7-dev/axle_mcp/`)
 > plus les descriptions d'outils que le serveur publie, pas cette spec.
 
 Le serveur existe et couvre le cœur du plan : les familles `health`, `sandbox`,

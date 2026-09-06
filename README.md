@@ -293,7 +293,7 @@ fn scores() : i32 {
 }
 ```
 
-The API reference is generated straight from doc comments by [`axle_doc`](crates/6-tools/axle_doc/).
+The API reference is generated straight from doc comments by [`axle_doc`](crates/7-dev/axle_doc/).
 
 ---
 
@@ -305,7 +305,7 @@ The API reference is generated straight from doc comments by [`axle_doc`](crates
 - **Multi-file projects** — an `axle.toml` manifest, `use crate::…` imports, path dependencies, and native-library linking (`--link-lib`).
 - **Cross-compilation** — `--target`, `--target-cpu`, `--target-features`, with an unrecognised triple rejected before codegen runs.
 - **`axle bench` / `axle profile`** — a benchmarking and flamegraph harness, built in.
-- **Doc integrity** ([`axle_doccheck`](crates/6-tools/axle_doccheck/)) — every link, anchor, repository path and code citation in both documentation trees is resolved on every test run. A page that lies fails the build.
+- **Doc integrity** ([`axle_doccheck`](crates/7-dev/axle_doccheck/)) — every link, anchor, repository path and code citation in both documentation trees is resolved on every test run. A page that lies fails the build.
 
 ---
 
