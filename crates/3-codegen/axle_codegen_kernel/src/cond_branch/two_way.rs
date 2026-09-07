@@ -1,15 +1,8 @@
 //! [`CondBranch`] — the two-way region, in its two states.
 //!
-//! The region is two types because it has two states, and the second is
-//! reachable only through the first: [`CondBranch::open`] leaves the builder in
-//! the `then` arm, [`CondBranch::otherwise`] consumes it and hands back a
-//! [`CondBranchElse`] with the builder in the other arm, and only that one
-//! closes. A caller cannot seal a region whose first arm it never sealed,
-//! because there is no value of the right type to call `seal` on.
-//!
-//! The join value is what this adds over the one-armed forms in
-//! [`super::guard`]: a two-way branch is the shape a back end reaches for when
-//! it wants one answer computed two ways.
+//! Two types because there are two states, and the second is reachable only
+//! through the first: a caller cannot close a region whose `then` arm it never
+//! sealed, because there is no value of the right type to call `close` on.
 
 use crate::builder::{FnBuilder, IrError, IrResult};
 use crate::diamond::{BranchOutcome, Diamond};
@@ -21,42 +14,35 @@ use inkwell::values::{BasicValueEnum, InstructionValue, IntValue};
 /// incoming and the join two predecessors.
 const ARMS_DISAGREE: &str = "CondBranchElse::seal: the `then` arm produced no value";
 
-/// The three labels a [`CondBranch`] gives the blocks it appends.
+/// The three blocks a [`CondBranch`] appends, named.
 ///
-/// A struct rather than three positionals of one type: at a call site nothing
-/// would catch a transposed pair, and the three names land in the IR a reader
-/// is looking at.
+/// A struct rather than three positionals of one type: nothing at a call site
+/// would catch a transposed pair.
 pub struct CondBranchLabels<'a> {
-    /// Names the block entered when the condition holds.
+    /// Entered when the condition holds.
     pub then: &'a str,
-    /// Names the block entered when it does not.
+    /// Entered when it does not.
     pub els: &'a str,
-    /// Names the block both arms reach, and where the builder is left once the
-    /// region closes.
+    /// Reached by both arms, and where the builder is left at the close.
     pub join: &'a str,
 }
 
-/// An open two-way region with the builder in its `then` arm.
+/// An open two-way region, builder in the `then` arm.
 ///
 /// Dropping one leaves both arms without a terminator and the join
-/// unreachable — invalid IR that `verify()` reports far from here, which is
-/// what the `#[must_use]` is for.
+/// unreachable — what the `#[must_use]` is for.
 #[must_use = "an open branch leaves the builder inside the `then` arm; call \
               `otherwise` to reach the other one"]
 pub struct CondBranch<'ctx> {
-    /// Where the builder goes when the `then` arm is sealed.
     els: BasicBlock<'ctx>,
-    /// Where both arms branch, and where the builder ends up.
     join: BasicBlock<'ctx>,
-    /// The emitted `cond_br`, for a caller with a profile to attach.
     branch: InstructionValue<'ctx>,
 }
 
-/// The same region past its `then` arm, with the builder in the `else` one.
+/// The same region past its `then` arm, builder in the `else` one.
 ///
-/// It carries the `then` arm's outcome — the value it produced and the block it
-/// reached the join from — because that pair is what the φ is keyed on and it
-/// stops being observable the moment the builder leaves.
+/// It carries the `then` arm's outcome because that pair is what the φ is keyed
+/// on, and it stops being observable the moment the builder leaves.
 #[must_use = "the `else` arm has no terminator until the region is closed"]
 pub struct CondBranchElse<'ctx> {
     join: BasicBlock<'ctx>,
@@ -64,12 +50,12 @@ pub struct CondBranchElse<'ctx> {
 }
 
 impl<'ctx> CondBranch<'ctx> {
-    /// Open the region on `cond`, appending the three blocks and positioning
+    /// Open on `cond`: append the three blocks, emit the `cond_br`, position
     /// the builder in the `then` arm.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::builder::IrError) when the builder sits in no
-    /// function, or when the current block already has a terminator.
+    /// [`IrError::Shape`] when the builder sits in no function, or when the
+    /// current block already has a terminator.
     pub fn open(
         fb: &FnBuilder<'ctx, '_>,
         cond: IntValue<'ctx>,
@@ -85,10 +71,8 @@ impl<'ctx> CondBranch<'ctx> {
     }
 
     /// The emitted `cond_br`, for a caller with a branch-weight profile to
-    /// attach.
-    ///
-    /// Handed back rather than annotated here: which side of a condition is
-    /// hot is a fact about the program, and the kernel has none.
+    /// attach. Which side is hot is a fact about the program, and the kernel
+    /// has none.
     pub fn branch(&self) -> InstructionValue<'ctx> {
         self.branch
     }
@@ -96,11 +80,9 @@ impl<'ctx> CondBranch<'ctx> {
     /// Seal the `then` arm with the value it produced and move to the `else`
     /// arm.
     ///
-    /// `value` is `None` when the arm produces nothing, which pairs with
-    /// [`CondBranchElse::close`]; a region that answers a question passes one
-    /// here and closes with [`CondBranchElse::seal`]. It is taken here rather
-    /// than at the close because this is where the value is live: past this
-    /// call the builder is in the other arm and the `then` block is behind it.
+    /// The value is taken here because this is where it is live. `None` pairs
+    /// with [`CondBranchElse::close`]; a region answering a question passes one
+    /// and closes with [`CondBranchElse::seal`].
     ///
     /// # Errors
     /// Propagates an inkwell builder error from the branch to the join.
@@ -119,8 +101,7 @@ impl<'ctx> CondBranch<'ctx> {
 }
 
 impl<'ctx> CondBranchElse<'ctx> {
-    /// Close a region that produces no value: both arms reach the join and the
-    /// builder is left there.
+    /// Close a region that produces no value, leaving the builder at the join.
     ///
     /// # Errors
     /// Propagates an inkwell builder error from the branch.
@@ -130,20 +111,14 @@ impl<'ctx> CondBranchElse<'ctx> {
         Ok(())
     }
 
-    /// Close a region that produces a value: seal the `else` arm with
-    /// `else_value`, land at the join and return the φ of type `ty`.
-    ///
-    /// The φ itself is [`Diamond::seal`]'s, which owns the live-shape cases —
-    /// two live arms, one, or neither. What this adds is the pair of exit
-    /// blocks that φ is keyed on, taken from the builder rather than from the
-    /// caller.
+    /// Close a region that produces a value: seal the `else` arm, land at the
+    /// join, return the φ of type `ty`.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::builder::IrError) when the `then` arm reached
-    /// the join without a value — the φ would then have one incoming and the
-    /// join two predecessors, which `verify()` rejects far from here. Also
-    /// propagates an inkwell builder error from the branch, and
-    /// [`Diamond::seal`]'s own refusal.
+    /// [`IrError::Shape`] when the `then` arm reached the join with no value —
+    /// the φ would have one incoming against two predecessors, which `verify()`
+    /// rejects far from the arm that skipped it. Otherwise propagates the
+    /// branch's error and [`Diamond::seal`]'s.
     pub fn seal(
         self,
         fb: &FnBuilder<'ctx, '_>,

@@ -118,9 +118,7 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
     /// Propagates an inkwell builder error from the branches or the
     /// increment.
     pub fn close(self, fb: &FnBuilder<'ctx, '_>) -> IrResult<()> {
-        if !fb.is_terminated() {
-            fb.br(self.cont)?;
-        }
+        fb.branch_to(self.cont)?;
         fb.position(self.cont);
         let one = self.iv.get_type().const_int(1, false);
         let next = fb.int_add(self.iv, one, self.next_label)?;

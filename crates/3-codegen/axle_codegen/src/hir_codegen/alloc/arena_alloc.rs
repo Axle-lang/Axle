@@ -24,12 +24,9 @@ use crate::hir_codegen::{ArenaGlobals, ProgramCodegen};
 use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr, CondBranch, CondBranchElse, CondBranchLabels};
 
-/// The two SSA values the bump-pointer prologue produces, which both paths
-/// read: the aligned offset the fast path addresses through, and the cursor
-/// it commits.
-///
-/// The blocks used to travel here too. They are the region's now, which is why
-/// the fast path no longer has to argue that it ends where it started.
+/// The two SSA values the bump-pointer prologue produces: the aligned offset
+/// the fast path addresses through, and the cursor it commits. The blocks are
+/// the region's.
 struct Bump<'ctx> {
     aligned: IntValue<'ctx>,
     new_cur: IntValue<'ctx>,

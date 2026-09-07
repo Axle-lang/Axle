@@ -1,27 +1,16 @@
-//! [`TagSwitch`] — an `n`-way branch on an integer tag, as blocks and a
-//! `switch`, with no HIR in sight.
+//! [`TagSwitch`] — the `n`-way branch on an integer tag, as blocks and a
+//! `switch`.
 //!
-//! The shape is the same one every tag dispatch needs: a block per case, the
-//! builder positioned in each to emit its work, a branch to the continuation,
-//! and a `switch` at the end keyed on the constants the cases answered to. The
-//! blocks are appended before the switch exists and the switch is emitted
+//! The blocks are appended before the switch exists and the switch is emitted
 //! after the last case is filled, so the entry block has to be left and
-//! returned to — which is the step a hand-rolled copy forgets, and the one
-//! that produces a `switch` with the wrong predecessor or a case block with no
-//! terminator.
+//! returned to. That is the step a hand-rolled copy forgets, and the one that
+//! produces a `switch` with the wrong predecessor or a case with no terminator.
+//! [`CondBranch`](crate::CondBranch) is the two-way sibling and
+//! [`CountedLoop`](crate::CountedLoop) the `0..bound` one; all three follow the
+//! same `open` / fill / `close` shape.
 //!
-//! [`CountedLoop`](crate::counted_loop::CountedLoop) is the sibling for the
-//! `0..bound` walk, and this follows its shape deliberately: `open`, fill,
-//! `close`, with the builder left somewhere useful at each step.
-//!
-//! # What the caller keeps
-//!
-//! The tag constants. They are the caller's because only it knows what a case
-//! *means* — a discriminant, a class id, an exception tag — and the kernel
-//! would have to invent a vocabulary to hold them. What the kernel keeps is
-//! the bookkeeping: which blocks exist, which one the builder sits in, that
-//! every case reaches the continuation, and that the switch is emitted from
-//! the block that dominates them all.
+//! The tag constants stay the caller's — only it knows whether a case is a
+//! discriminant, a class id or an exception tag — and so does the default arm.
 
 use crate::builder::{FnBuilder, IrError, IrResult};
 use inkwell::basic_block::BasicBlock;
@@ -30,27 +19,20 @@ use inkwell::values::IntValue;
 /// The builder sits in no block, so there is nowhere to emit the `switch`.
 const NO_INSERT_BLOCK: &str = "TagSwitch::open: the builder is in no block";
 
-/// The labels a [`TagSwitch`] gives the blocks it appends.
-///
-/// A struct rather than two positionals of one type: at a call site nothing
-/// would catch a transposed pair, and the two names land in the IR a reader is
-/// looking at.
+/// The blocks a [`TagSwitch`] appends, named.
 pub struct TagSwitchLabels<'a> {
-    /// Base name for each case block; the arm's index is appended, so the
-    /// blocks read `case.0`, `case.1`, … in the order they were opened.
+    /// Base name for each case block; the arm's index is appended, so they read
+    /// `case.0`, `case.1`, … in the order they were opened.
     pub case: &'a str,
-    /// Names the block every case branches to, and where the builder is left
-    /// after [`TagSwitch::close`].
+    /// Reached by every case, and where the builder is left at the close.
     pub cont: &'a str,
 }
 
 /// An open tag switch: the continuation exists, the entry block is remembered,
-/// and each [`Self::arm`] appends a case block and positions the builder in
-/// it.
+/// and each [`Self::arm`] appends a case block and positions the builder in it.
 ///
-/// Dropping one without closing leaves the entry block branching nowhere and
-/// every case block without its `switch` — invalid IR that `verify()` reports
-/// far from here, which is what the `#[must_use]` is for.
+/// Dropping one leaves the entry branching nowhere and every case without its
+/// `switch` — what the `#[must_use]` is for.
 #[must_use = "an open tag switch has emitted no `switch`; close it so the \
               entry block reaches the cases and the builder reaches `cont`"]
 pub struct TagSwitch<'ctx> {
@@ -70,8 +52,8 @@ pub struct TagSwitch<'ctx> {
 impl<'ctx> TagSwitch<'ctx> {
     /// Open a switch on `tag`, appending the continuation block.
     ///
-    /// The builder stays where it is — in the block that will hold the
-    /// `switch` — so a caller may still emit into it before the first arm.
+    /// The builder stays in the block that will hold the `switch`, so a caller
+    /// may still emit into it before the first arm.
     ///
     /// # Errors
     /// [`IrError::Shape`](crate::builder::IrError) when the builder sits in no
@@ -97,11 +79,9 @@ impl<'ctx> TagSwitch<'ctx> {
 
     /// Append a case block for `tag_value` and position the builder in it.
     ///
-    /// The block is empty; the caller emits the case's work and may terminate
-    /// it however it likes — a `return`, a `throw`, a branch of its own. What
-    /// it does not have to do is remember to reach the continuation:
-    /// [`Self::arm`] and [`Self::close`] add that branch when the block is
-    /// still open.
+    /// The caller emits the case's work and may terminate it however it likes.
+    /// What it does not have to do is reach the continuation: [`Self::arm`] and
+    /// [`Self::close`] add that branch when the block is still open.
     ///
     /// # Errors
     /// [`IrError::Shape`](crate::builder::IrError) when the builder sits in no
@@ -144,25 +124,19 @@ impl<'ctx> TagSwitch<'ctx> {
     }
 
     /// Branch the case the builder currently sits in to the continuation,
-    /// unless it terminated itself.
+    /// unless it terminated itself. Called before each new arm and before the
+    /// switch, so no case is left without a terminator.
     ///
-    /// Called before opening the next arm and before emitting the switch, so a
-    /// case block cannot be left without a terminator whichever way the caller
-    /// leaves it.
-    ///
-    /// It seals the block the builder **currently** sits in, not the block
-    /// [`Self::arm`] appended, and that difference is the contract: a case
-    /// body may open control flow of its own — a null guard, a nested
-    /// diamond — and end somewhere else entirely. Sealing the arm block would
-    /// then emit a second terminator into a block the body already branched
-    /// out of, while the block the body actually ends in would be left open.
-    /// `cases.is_empty()` is exact for "no arm has been opened", so the entry
-    /// block is never sealed this way — it takes the `switch` instead.
+    /// [`FnBuilder::branch_to`] seals the block the builder **currently** sits
+    /// in, not the one [`Self::arm`] appended: a case body may open control flow
+    /// of its own and end elsewhere. `cases.is_empty()` is exact for "no arm
+    /// opened", so the entry block is never sealed this way — it takes the
+    /// `switch` instead.
     fn seal_open_case(&self, fb: &FnBuilder<'ctx, '_>) -> IrResult<()> {
-        if self.cases.is_empty() || fb.is_terminated() {
+        if self.cases.is_empty() {
             return Ok(());
         }
-        fb.br(self.cont)?;
+        fb.branch_to(self.cont)?;
         Ok(())
     }
 }

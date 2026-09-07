@@ -67,11 +67,10 @@ pub(super) fn lower_abs<'ctx, 'hir>(
 
 /// Which bit intrinsic a lowering row asks for.
 ///
-/// A `u8` because a const generic parameter may be an integer and not an
-/// enum (`adt_const_params` is unstable), and the ten wrappers this replaces
-/// differed in exactly this and the width. Named constants rather than bare
-/// numbers at the registration rows: `lower_bit_intrinsic::<CTTZ, 32>` says
-/// which intrinsic, where a `0` would have said only that somebody counted.
+/// A `u8` because a const generic parameter may be an integer and not an enum
+/// (`adt_const_params` is unstable). Named constants rather than bare numbers,
+/// so a row says which intrinsic where a `0` would say only that somebody
+/// counted.
 pub(super) mod family {
     /// `llvm.cttz` — count trailing zeros; carries the `is_zero_poison`
     /// operand, which this back end always passes `false` (see the module
@@ -105,11 +104,8 @@ enum OperandShape {
 }
 
 /// One `(family, width)` resolved: the LLVM symbol, the type its signature is
-/// built at, and the operand shape.
-///
-/// The three travel together because they are one decision, and keeping them
-/// apart is what let a symbol naming one width sit beside a signature built at
-/// another.
+/// built at, and the operand shape — one decision, so one struct. Kept apart, a
+/// symbol naming one width can sit beside a signature built at another.
 struct BitIntrinsicRow<'ctx> {
     symbol: String,
     int_ty: IntType<'ctx>,
@@ -120,11 +116,11 @@ impl<'ctx> BitIntrinsicRow<'ctx> {
     /// The row for `(family, bits)`, or `None` when the table names no such
     /// pair.
     ///
-    /// Both matches are **total**: an unknown width and an unknown family both
-    /// leave without a row rather than defaulting to one. A default here is
-    /// the mistake the shape invites — picking `i64` for an unnamed width mints
-    /// `llvm.cttz.i16` against a 64-bit signature, which LLVM reports only at
-    /// `module.verify()`, far from the registration row that asked for it.
+    /// Both matches are **total**: an unknown width and an unknown family leave
+    /// without a row rather than defaulting to one. Defaulting is the mistake
+    /// this shape invites — `i64` for an unnamed width mints `llvm.cttz.i16`
+    /// against a 64-bit signature, which LLVM reports only at `module.verify()`,
+    /// far from the row that asked for it.
     fn of(context: &'ctx Context, family: u8, bits: u32) -> Option<Self> {
         let int_ty = match bits {
             32 => context.i32_type(),
@@ -155,22 +151,15 @@ impl<'ctx> BitIntrinsicRow<'ctx> {
     }
 }
 
-/// One lowering for every `(family, width)` the bit builtins name.
+/// One lowering for every `(family, width)` the bit builtins name, so a
+/// registration row in [`super`] states both instead of encoding them in a
+/// function name.
 ///
-/// Ten functions stood here, each twelve lines and each differing from its
-/// neighbour in three things: the width, which `labels::ll_*_intrinsic`
-/// factory names the symbol, and whether the intrinsic takes the
-/// `is_zero_poison` flag. Written out, the differences were the part a reader
-/// had to diff two functions to find; as a table they are the part they read
-/// first — and the registration rows in [`super`] now name the width and the
-/// family instead of encoding them in a function name.
-///
-/// The parameters are const generics because a `LowerFn` row is a plain `fn`
-/// pointer with nowhere to carry data: `lower_bit_intrinsic::<CTTZ, 32>` is
-/// one, a closure over `(CTTZ, 32)` is not. The cost of that is a `u8` where
-/// an enum belongs, and [`BitIntrinsicRow::of`] is what pays it back: the pair
-/// is validated once, at the top, instead of each of its two halves defaulting
-/// independently further down.
+/// Const generics because a `LowerFn` row is a plain `fn` pointer with nowhere
+/// to carry data: `lower_bit_intrinsic::<CTTZ, 32>` is one, a closure over
+/// `(CTTZ, 32)` is not. That costs a `u8` where an enum belongs, and
+/// [`BitIntrinsicRow::of`] pays it back by validating the pair once rather than
+/// letting each half default on its own.
 ///
 /// # Errors
 /// [`msg::bit_intrinsic_unknown_row`] when the row names a pair the table has
@@ -311,14 +300,13 @@ mod tests {
     use inkwell::context::Context;
 
     /// The `(family, width)` pairs the registration rows in [`super::super`]
-    /// name today.
+    /// name.
     ///
-    /// Restated rather than read: a row is a `LowerFn` pointer, and its two
-    /// const generics are erased into it, so nothing can recover the pair from
-    /// the table. A row added there and left out here is therefore untested by
-    /// *this* file — what catches it is the exact-call-text IR test each
-    /// builtin already carries in [`super::super`], which is the end-to-end
-    /// half. These are the properties that hold for the table as a table.
+    /// Restated rather than read: a row is a `LowerFn` pointer with its const
+    /// generics erased into it, so nothing can recover the pair from the table.
+    /// A row added there and left out here is untested by *this* file; the
+    /// exact-call-text IR test each builtin carries in [`super::super`] is the
+    /// end-to-end half.
     const REGISTERED: &[(u8, u32)] = &[
         (CTTZ, 32),
         (CTTZ, 64),
