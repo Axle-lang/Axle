@@ -117,15 +117,42 @@ fn main() {
 /// The path is named through a variable rather than searched for: a build that
 /// silently found some other libxml2 would answer a manifest question with a
 /// different library's parser.
+///
+/// # What is checked, and why it is the archive and not the variable
+///
+/// `.cargo/config.toml` sets [`LIBXML2_ENV`] for every build in this
+/// repository, so "is the variable set" is a question that always answers yes
+/// and a guard asking it can never fire. What varies between machines is
+/// whether the archive is *at* the path the variable names — vcpkg installed
+/// somewhere else, or not installed at all.
+///
+/// Left as a variable test, the build emits a link-search for a directory that
+/// does not exist and rustc reports `could not find native static library
+/// 'libxml2', perhaps an -L flag is missing?` — a message that names neither
+/// the variable, nor the path it tried, nor the step that produces the file.
+/// The refusal below names all three, which is the whole reason a build script
+/// checks this at all rather than leaving it to the linker.
 fn link_libxml2(target_os: &str) {
     if target_os != "windows" {
         return;
     }
-    let Ok(dir) = std::env::var(LIBXML2_ENV) else {
+    let dir = std::env::var(LIBXML2_ENV).unwrap_or_default();
+    let archive = Path::new(&dir).join(LIBXML2_ARCHIVE);
+    if !archive.is_file() {
         panic!(
-            "{LIBXML2_ENV} is not set. Linking LLD pulls LLVM's manifest merger,              which is built against libxml2, and the Windows LLVM release ships              none. Install one — `vcpkg install libxml2:x64-windows-static` —              and point this variable at its `lib` directory.              `.cargo/config.toml` sets it for this repository; see              SETUP-WINDOWS.md."
+            "Linking LLD pulls LLVM's manifest merger, which is built against \
+             libxml2, and the Windows LLVM release ships none — only the \
+             zero-member `libxml2s.lib` stub, which defines nothing.\n\n\
+             {LIBXML2_ENV} = {dir:?}\n\
+             looked for  = {archive}\n\n\
+             Install one — `vcpkg install libxml2:x64-windows-static` — and \
+             point {LIBXML2_ENV} at its `lib` directory. \
+             `.cargo/config.toml` sets it for this repository; see \
+             SETUP-WINDOWS.md §3.",
+            dir = dir,
+            archive = archive.display(),
         );
-    };
+    }
     println!("cargo:rustc-link-search=native={dir}");
     println!("cargo:rustc-link-lib=static=libxml2");
     // A *static* libxml2 carries none of its own dependencies: whoever links it
@@ -138,6 +165,12 @@ fn link_libxml2(target_os: &str) {
         }
     }
 }
+
+/// The file [`link_libxml2`] requires at [`LIBXML2_ENV`], under the name vcpkg
+/// gives it. It is the archive `cargo:rustc-link-lib=static=libxml2` resolves
+/// to on MSVC, so checking for this name is checking for the thing the linker
+/// will look for and not for a proxy.
+const LIBXML2_ARCHIVE: &str = "libxml2.lib";
 
 /// The archives a static libxml2 leans on, under the names vcpkg gives them:
 /// character-set conversion and the zlib it reads compressed input through.

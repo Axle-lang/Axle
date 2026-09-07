@@ -310,7 +310,7 @@ tests (skipped by the line-length watchdog).
 > produces this block, so a file added or a body grown updates it only if its
 > author remembers. Read the taxonomy — which directory holds what, and which
 > pass family a module belongs to — as authoritative, and the numbers as an
-> order of magnitude. Ledger §60 carries the fix.
+> order of magnitude. Ledger §59 carries the fix.
 
 ```
 src/
