@@ -95,29 +95,26 @@ Ce qui survit de la refonte « mécanique générique en couche L0 » :
   codegen `array_free`) que le résidu rehash-before-grow du §2(a) : les deux
   ferment ensemble ou pas du tout.
 
-### 0.05. Sprint-11 bug residuals
+### 0.05. Résidus des campagnes front-end
 
-Ce qui reste ouvert des rapports de `.claude/audit/bugs/`.
+Ce qu'aucun correctif n'a fermé des campagnes front-end de juin–juillet 2026
+(sema, types, ownership, dispatch, monomorphisation). Un constat corrigé n'est
+pas ici : il porte sa garde (sample ou test) et son entrée de CHANGELOG. Les
+hypothèses nommées vivent dans `reference.md`.
 
 **Différé (avec raison, chemin scopé)** :
 - **Stdlib metadata F1** : fix complet = `generic_body: Option<HirFunction>` → struct
   export shallow (retire le canal de drift ; le canary n'est que partiel). Massif (miroir
   de tout l'arbre HIR).
-- **GENERICS B2-B5** (noisy-fail `body_remap`) : chemin user-facing, dépend de la complétude
-  de la map d'ids (invariant subtil, non-local) ; durcissement erroné casserait des collections
-  user hors corpus. Après analyse dédiée, pas en balayage. B6 : non-bug (clé `Debug` injective).
-
 
 **Confirmés blocked / disproportionnés (investigués finement, non fixés)** :
-- **VECTOR shuffle-via-variable** + **PATTERN N2 (const-bool)** : les deux exigent de
-  const-évaluer une valeur (init de variable / valeur du const) **au site du check dans
-  `hir_builder`**, or `const_fold` tourne *après* (hir_passes) → infra absente à ce point.
-  Edge cases (over-reject rare / latent codegen). `ConstEq` porte une *référence* au const,
-  pas sa valeur.
+- **VECTOR shuffle-via-variable** : exige de const-évaluer l'init d'une variable **au site
+  du check dans `hir_builder`**, or `const_fold` tourne *après* (hir_passes) → infra absente
+  à ce point. Edge case (latent codegen).
 - **GENERICS B6 (clé cache = `Debug`)** : non-bug (le `Debug` dérivé est injectif
   aujourd'hui). Fix « clé structurelle » = cascade `Eq`+`Hash` sur `HirType` et tout ce
   qu'il contient (`FunctionSig`/`ArraySize`/…), OU clé-hash à **risque de collision** (pire).
-  Disproportionné pour un smell. B1-B5 (noisy-fail) : latent-inatteignable + load-bearing.
+  Disproportionné pour un smell.
 - **VISITOR choke-points** : même le walker le plus simple (`break_continue`) a une
   sémantique **par-variant nuancée** (un `ForLoop` visite init/cond/update à profondeur
   *externe*, le corps à profondeur *interne*) — un classifieur `is_loop()` uniforme
@@ -125,9 +122,99 @@ Ce qui reste ouvert des rapports de `.claude/audit/bugs/`.
   pas un swap mécanique. Latent (aucun trou déclenchable).
 - **CROSS F1** : « struct export shallow » pour `generic_body` = mirroir figé de **tout
   l'arbre HIR** (body = `HirBlock`/`HirStmt`/`HirExpr`), énorme. Le canary `size_of` reste
-  la garde pragmatique. F8 : intentionnel (miroir du lowering sema).
+  la garde pragmatique.
 - **RUNTIME S3-1** : même verdict que **Stdlib metadata F1** ci-dessus — un fix
   à quatre couches plus un bump de schéma pour une fuite bornée.
+
+### 0.09. À `-O2`, un piège runtime sort avec -1 au lieu de 1 🟡
+
+Tout programme qui abandonne par un piège (`axle_panic_oob`,
+`axle_panic_narrow`, et par construction les autres, tous terminés par le
+`exit(1)` de libc) rend `4294967295` au shell à partir de `-O2`, alors qu'il
+rend bien `1` à `-O0`. Le message stderr est correct et identique aux deux
+niveaux ; seul le code de sortie change. Une sortie *normale* n'est pas
+touchée : `exit_code.axle` rend 0 à `-O2`.
+
+Mesuré sur `compile_pass/arrays/index_one_past_the_end_traps.axle` et
+`compile_pass/types/checked_narrow_traps_on_a_value_the_target_cannot_hold.axle`
+(2026-09-07, Windows x86-64, `axle build -O 2` puis exécution) :
+
+| Niveau | stderr | code |
+|---|---|---|
+| `-O0` | `axle: index 5 out of bounds for length 4` | 1 |
+| `-O2` | identique | -1 |
+
+Un CI qui distingue « a échoué comme prévu » d'un crash lit ce code, et une
+`EXPECTED_EXIT: 1` ne le voit pas : le corpus compile au niveau par défaut.
+Piste : ce que devient le `call` + `unreachable` du bloc d'abandon une fois
+les attributs runtime (`noreturn`, `cold`) appliqués — comparer le module
+`-O0` et `-O2` autour de l'appel avant de toucher au runtime.
+
+Garde à écrire avec le fix : le corpus `EXPECTED_EXIT` rejoué à `-O2` sur
+les échantillons qui piègent, rouge aujourd'hui.
+
+### 0.08. Un élément de classe possédée aliasé entre deux buffers est libéré deux fois 🔴
+
+`dst[j] = src[i]` sur deux tableaux d'une classe **possédée** copie le
+pointeur sans co-propriété : rien n'incrémente (une classe possédée n'a pas
+de compteur), et les deux tableaux libèrent l'objet à la sortie de portée.
+Double-free, en code sûr, sans `unsafe`. Repro minimal :
+
+```axle
+class Node { pub(file) n : i32; constructor(v : i32) { self.n = v; } }
+
+fn main() : i32 {
+    let src : Node[] = malloc<Node>(1);
+    let dst : Node[] = malloc<Node>(1);
+    src[0] = new Node(5);
+    dst[0] = src[0];          // alias, pas de transfert
+    return 0;                 // les deux slots libèrent — exit 127
+}
+```
+
+`Shared<T>` (mesuré : le `RefcountInc` est bien émis) et `string` (mesuré)
+sont corrects ; c'est la classe possédée — la seule sorte d'élément qui
+n'a ni compteur ni move — qui manque. La forme
+`setUnchecked(dst, j, getUnchecked(src, i))` est identique à la garde de
+bornes près, les rewrites d'ownership lisant la forme du nœud et non
+`BoundsCheckPolicy` : elle ne mérite donc pas de porte à elle.
+
+Deux directions, aucune tranchée :
+- **Refuser la lecture.** `src[i]` en position de valeur sur un élément de
+  classe possédée est un move ou rien — c'est le choix Rust. Casse le code
+  qui lit un champ à travers (`src[i].n`), sauf à distinguer projection et
+  valeur.
+- **Reconnaître le move.** Étendre le rewrite d'ownership à une source
+  `Index`, avec le fait « le slot source est abandonné » — interprocédural
+  dès que le tableau traverse un appel, la même machinerie que le résidu
+  `element_reclaim` du §2.
+
+Garde à écrire avec le fix : un sample `compile_pass/memory/` observant la
+destruction par compteur (modèle
+`arrays/concat_fresh_plain_shared_element_freed.axle`), rouge aujourd'hui.
+
+### 0.07. Narrowing casts — what the proof does not reach yet 🟡
+
+`as` is refused when sema proves no value of the target's width is the
+operand (`type_ops::report_provable_truncation`). Two shapes it cannot
+reach, each with the reason:
+
+- **A `let` binding carries no range.** `let x : i32 = 300; x as i8` still
+  truncates in silence, where the same code with `const` is refused: only a
+  `const` binds its initialiser's range into `BoundsScope`, because a `let`
+  would need the range invalidated at every write. The invalidation is the
+  work — and the same scope feeds bounds-check elision, so a wrong
+  invalidation there is a missing guard, not a missing diagnostic.
+- **An unprovable narrowing is silent, and that is the deliberate half.**
+  `(c - first) as i8` with `first` unbounded truncates: refusing it would
+  reject every masked and bounded narrowing. The opt-in is
+  `narrowChecked<T>(x)`, which traps instead. What is still missing is the
+  *warning* — a way to be told which `as` in a file the compiler could not
+  prove, without changing any of them. Sema has no warning channel
+  (`SemanticError` is always an error; the `W0xxx` codes in
+  `axle_diagnostics` have no producer), so that is the work: a severity on
+  the diagnostic, a CLI flag to raise it, and a decision about which
+  unprovable narrowings are worth naming.
 
 ### 0.06. Sprint-11 perf review — latent soundness hazards (deferred)
 
@@ -288,6 +375,13 @@ reproduced with a minimal program through `axle build` + run):
   `addAll` reading a live foreign container must **not** dec its source. That
   lands in `field_reclaim` / `drop_insertion` — the same deferred machinery as
   (a)'s residue, so the two close together or not at all.
+- **Un élément de classe possédée copié d'un buffer à un autre est libéré
+  deux fois — en code sûr.** Voir §0.08, qui porte le repro. La forme
+  `setUnchecked(dst, j, getUnchecked(src, i))` est la même à la garde de
+  bornes près : les rewrites d'ownership lisent la *forme* du nœud, pas
+  `BoundsCheckPolicy`. Aucune porte côté intrinsèques — refuser l'écriture
+  `unsafe` d'un bug que l'écriture sûre a aussi enverrait l'auteur vers celle
+  qui plante.
 - **`std/io` async streams segfault at runtime.** `FileInputStream.readAsync`
   / `FileOutputStream.writeAsync` (instance `extern "C" fn` returning `Future<…>`
   via the `Offload` worker, mirroring `Socket.readAsync`) compile + link but
@@ -465,40 +559,6 @@ le flag est vrai ». Tant que cette forme n'existe pas, accepter le type
 Le jour où elle existe : le refus est une seule fonction
 (`hir_checks/nullable_repr.rs`), et la représentation est déjà là.
 
-### 21.9. `==` entre deux `struct` est accepté par sema et n'a pas de lowering 🟠
-
-```axle
-struct Point { pub x : i32; pub y : i32; }
-let a = Point { x: 1, y: 2 };
-let b = Point { x: 1, y: 2 };
-let same = a == b;
-```
-
-```
-error[CODEGEN]: Internal codegen error: IR-assembly invariant violated:
-cmp lhs coerces to int — sema↔codegen contract breach
-```
-
-Sema laisse passer la comparaison de deux valeurs `struct`
-(`hir_builder/expr/binary/cmp.rs` : User↔User passe par identité) ;
-`hir_codegen/ops/cmp.rs`
-n'a de chemin que pour les scalaires, les pointeurs, les chaînes et les
-enums, donc le cœur numérique reçoit un agrégat et l'invariant du kernel
-tombe. L'utilisateur voit une erreur interne là où il devrait lire un
-diagnostic.
-
-La forme nullable n'y change rien : `Point | null == Point` atteint le même
-cœur numérique par le chemin nullable.
-
-Deux directions, à trancher : refuser en sema (E0xxx « pas d'égalité
-structurelle ; dérivez `Eq` »), ce qui est cohérent avec `@derive(Eq)`
-qui existe déjà et produit `equals` ; ou lower une comparaison
-champ-à-champ. La première est la petite, et elle rend le message vrai.
-
-
----
-
-
 ### 22.2. `bincode` est mort : `stdlib_meta.bin` dépend d'un crate non maintenu 🟠
 
 `bincode 3.0.0` n'est pas une version : c'est une pierre tombale. Le crate
@@ -569,11 +629,11 @@ C'est une question de **complétude de diagnostic**, et donc de langage : élarg
 E0281 rejette des programmes acceptés aujourd'hui. À trancher volontairement, avec
 un `compile_fail` qui fixe la réponse — pas en effet de bord d'un refactor.
 
-## §37 — Résidus d'un balayage des fiches `bugs/` et `codegen-bugs/` 🟡
+## §37 — Résidus de balayage, front-end et codegen 🟡
 
-Constats remontés par le balayage des fiches, avec leur site cité. **Seul §36
-ci-dessus a été reproduit à la main** ; les six suivants portent la repro du
-balayage et demandent chacun leur propre échantillon avant d'être attaqués.
+Constats remontés par balayage, avec leur site cité. **Seul §36 ci-dessus a
+été reproduit à la main** ; ceux qui suivent portent la repro du balayage et
+demandent chacun leur propre échantillon avant d'être attaqués.
 
 - **Sur-alignement en arène** — une classe portant un champ `f64x4`, promue en
   arène : `-O0`/`-O1` correct, `-O2`/`-O3` SIGSEGV.
@@ -583,23 +643,8 @@ balayage et demandent chacun leur propre échantillon avant d'être attaqués.
   3, `-O2` rend 7. `load_abi_attrs.rs:135-138` pèle le `Nullable` pour
   `SafeField` sans condition, donc un champ déclaré `Leaf | null` reçoit
   `!nonnull` / `!dereferenceable`.
-- **`super(...)` avale l'exception du constructeur de base** — aucun E0005 au
-  site. `SuperCall` est invisible au graphe d'appel partagé
-  (`axle_hir_facts/src/call/from_hir.rs` n'a pas de `visit_stmt`) et au contrôle
-  de non-silence (`exception_check.rs:82-117` n'a pas de bras `SuperCall`),
-  alors que `HirSuperCall::base_ctor` est déjà résolu.
 - **Réassigner un paramètre `own` fuit chaque valeur remplacée** —
   `local_reclaim.rs:64-72` ne balaie que `f.locals`, jamais les paramètres.
-- **L'escape rend un pointeur vers une frame morte** — `reassign_source`
-  (`collector/mod.rs:206-215`) ne pèle pas `Field` alors que ses deux
-  helpers frères le font ; `q = c.child; return q;` promeut le conteneur sur la
-  pile et retourne dedans.
-- **`getUnchecked(arr, 100000)` sur un `i32[3]`** compile proprement et lit hors
-  bornes ; et les patterns `const bool` au niveau module ne sont pas prouvés
-  exhaustifs alors que ceux locaux à une fonction le sont.
-- **`build.rs:777` du stdlib fait `wrapping_add(1)`** là où sema fait
-  `saturating_add(1)` pour les discriminants d'enum, les deux commentaires
-  affirmant encore le pas-de-deux.
 
 ---
 

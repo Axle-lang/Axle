@@ -43,8 +43,11 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§0.0.24` | Résidus du chantier « provenance » (branche `fix/ownership-provenance`) | [`bugs.md`](bugs.md) |
 | `§0.1` | Sprint-08 drop/refcount — end-to-end sample proof (deferred) | [`bugs.md`](bugs.md) |
 | `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |
-| `§0.05` | Sprint-11 bug residuals — fix pass (état) | [`bugs.md`](bugs.md) |
+| `§0.05` | Résidus des campagnes front-end | [`bugs.md`](bugs.md) |
 | `§0.06` | Sprint-11 perf review — latent soundness hazards (deferred) | [`bugs.md`](bugs.md) |
+| `§0.07` | Narrowing casts — what the proof does not reach yet | [`bugs.md`](bugs.md) |
+| `§0.08` | Élément de classe possédée aliasé entre deux buffers — double-free | [`bugs.md`](bugs.md) |
+| `§0.09` | À `-O2`, un piège runtime sort avec -1 au lieu de 1 | [`bugs.md`](bugs.md) |
 | `§1` | Context & ground rules | [`reference.md`](reference.md) |
 | `§2` | Open runtime bugs | [`bugs.md`](bugs.md) |
 | `§3` | Native → Axle migration (strategic) | [`features.md`](features.md) |
@@ -126,7 +129,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§20` | Entiers non signés — surface stdlib manquante | [`features.md`](features.md) |
 | `§21.7` | Cast d'`enum` vers un entier sensible à l'ordre de déclaration | [`bugs.md`](bugs.md) |
 | `§21.8` | `T \| null` sur un type valeur possédant une ressource | [`bugs.md`](bugs.md) |
-| `§21.9` | `==` entre deux `struct` : accepté par sema, sans lowering | [`bugs.md`](bugs.md) |
 | `§22.2` | `bincode` non maintenu — `stdlib_meta.bin` à migrer (wincode / postcard / rkyv) | [`bugs.md`](bugs.md) |
 | `§22.4` | Deux descentes HIR→CFG hors de `cfg::descent`, retenues par deux obstacles distincts | [`refactor.md`](refactor.md) |
 | `§24` | Aucune orthographe CLI pour éteindre une feature | [`features.md`](features.md) |
@@ -140,7 +142,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§32` | `HirProgram` porte 39 tables annexes | [`refactor.md`](refactor.md) |
 | `§33.1` | La vérification avant émission d'objet est une convention, pas un gate | [`refactor.md`](refactor.md) |
 | `§35` | Une dérivation à l'échelle du programme est refaite jusqu'à neuf fois | [`refactor.md`](refactor.md) |
-| `§37` | Résidus d'un balayage des fiches `bugs/` et `codegen-bugs/` | [`bugs.md`](bugs.md) |
+| `§37` | Résidus de balayage, front-end et codegen | [`bugs.md`](bugs.md) |
 | `§38` | Un champ `static` est une constante, pas encore du stockage mutable | [`features.md`](features.md) |
 | `§40` | Un registre vivant ne traverse pas deux passes | [`refactor.md`](refactor.md) |
 | `§42` | Les deux côtés du compteur d'allocations ne couvrent pas les mêmes chemins | [`tooling.md`](tooling.md) |
@@ -149,6 +151,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§53` | Aucun gate ne compile les blocs ` ```axle ` de `docs/` | [`docs.md`](docs.md) |
 | `§57` | Sur un unix sans `futex`, l'attente des primitives de synchronisation est une sieste | [`bugs.md`](bugs.md) |
 | `§58` | Sous Windows, `axle profile` n'a que le chemin échantillonné, qui exige l'élévation | [`bugs.md`](bugs.md) |
+| `§59` | L'inventaire `sema/tree.md` est compté à la main et dérive | [`docs.md`](docs.md) |
 
 ## Comment ajouter une entrée
 
