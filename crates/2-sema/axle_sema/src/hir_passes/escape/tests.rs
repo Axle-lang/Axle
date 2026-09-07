@@ -683,6 +683,128 @@ fn reassign_laundered_heap_alloc_escapes() {
     );
 }
 
+/// Build `let c = new T(); let q = new T(); q = c.<field>; return q;` with the
+/// projected field typed `field_ty`, and return the promoted program. The
+/// container's alloc carries node id 50, the reassigned child's 51.
+fn program_reassigning_a_projection(field_ty: HirType) -> HirProgram {
+    use axle_common::Mutability;
+    use axle_hir::{HirAssignExpr, HirFieldExpr, HirLValue, HirVariableDecl, LocalId};
+    let ty = TypeId::new(0);
+    let c = LocalId::new(0);
+    let q = LocalId::new(1);
+    let owned_ty = HirType::HeapOwned(Box::new(HirType::User(ty)));
+    let decl_c = HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: c,
+            name: "c".into(),
+            ty: owned_ty.clone(),
+            mutability: Mutability::Mutable,
+            init: Some(heap_node(50, ty)),
+        }),
+        sp(),
+    );
+    let decl_q = HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: q,
+            name: "q".into(),
+            ty: field_ty.clone(),
+            mutability: Mutability::Mutable,
+            init: Some(heap_node(51, ty)),
+        }),
+        sp(),
+    );
+    // q = c.field;
+    let projection = HirExpr::new(
+        HirNodeId::new(52),
+        sp(),
+        field_ty.clone(),
+        HirExprKind::Field(HirFieldExpr {
+            receiver: Box::new(HirExpr::new(
+                HirNodeId::new(53),
+                sp(),
+                owned_ty,
+                HirExprKind::Local(c),
+            )),
+            index: 0,
+            origin: ty,
+            load_attrs: Default::default(),
+        }),
+    );
+    let assign = HirExpr::new(
+        HirNodeId::new(54),
+        sp(),
+        HirType::Unit,
+        HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(q),
+            value: Box::new(projection),
+        }),
+    );
+    let ret = HirStmt::new(
+        HirStmtKind::Return(Some(HirExpr::new(
+            HirNodeId::new(55),
+            sp(),
+            field_ty,
+            HirExprKind::Local(q),
+        ))),
+        sp(),
+    );
+    let body = HirBlock::new(
+        vec![
+            decl_c,
+            decl_q,
+            HirStmt::new(HirStmtKind::Expression(assign), sp()),
+            ret,
+        ],
+        sp(),
+    );
+    let mut prog = make_program_with_body(body);
+    analyse_then_promote(&mut prog);
+    prog
+}
+
+fn container_init_kind(prog: &HirProgram) -> &HirExprKind {
+    let HirStmtKind::VariableDecl(v) = &prog.functions[0].body.stmts[0].kind else {
+        panic!("expected VariableDecl for c");
+    };
+    &v.init
+        .as_ref()
+        .expect("the fixture declares c with an initialiser")
+        .kind
+}
+
+/// Reassignment from a projection: `let c = new T(); q = c.child; return q;`.
+/// The three classifiers that decide whether a read carries a dangling
+/// pointer — `mark_if_heap`, `OriginMap::resolve` and `reassign_source` —
+/// must all peel a `Field` / `Index` read to its receiver. When the
+/// reassignment one does not, the escape of `q` never reaches `c`, the
+/// container is stack-promoted, and the returned pointer reads a popped
+/// frame. The `let q = c.child` form is already covered by the origin map;
+/// this pins the reassignment form to the same answer.
+#[test]
+fn test_reassign_source_field_projection_keeps_container_heap() {
+    let ty = TypeId::new(0);
+    let prog = program_reassigning_a_projection(HirType::HeapOwned(Box::new(HirType::User(ty))));
+    assert!(
+        matches!(container_init_kind(&prog), HirExprKind::HeapAlloc(_)),
+        "a container whose child is reassigned out and returned must stay HeapAlloc; got {:?}",
+        container_init_kind(&prog)
+    );
+}
+
+/// The peel is gated on the projected value's type: a by-value scalar read
+/// copies a value that cannot alias the container's storage, so
+/// `q = c.count; return q;` leaves the container promotable. Holds the fix
+/// above to a peel rather than a blanket escape of every reassignment RHS.
+#[test]
+fn test_reassign_source_scalar_projection_leaves_container_promotable() {
+    let prog = program_reassigning_a_projection(HirType::I64);
+    assert!(
+        matches!(container_init_kind(&prog), HirExprKind::StackAlloc(_)),
+        "a scalar projection reassigned out must not pin the container; got {:?}",
+        container_init_kind(&prog)
+    );
+}
+
 /// BUG-01 regression: a `HeapAlloc` materialised in a `match` arm body and
 /// returned through the match must stay heap-resident. Before the escape
 /// collector descended into `match` arms (it handled only `if` / ternary),

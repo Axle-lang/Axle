@@ -44,6 +44,7 @@ mod match_type_fold;
 mod method_clone;
 mod mint;
 mod queries;
+mod respecialise;
 mod subst;
 mod table_rebuild;
 mod when_materialise;

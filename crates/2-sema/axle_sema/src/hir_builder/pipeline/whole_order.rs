@@ -105,6 +105,31 @@ mod tests {
         assert!(errors.is_empty(), "{errors:?}");
     }
 
+    /// `peephole_cleanup` synthesises `CmpBinary` nodes (the three-way fold)
+    /// whose `signedness` witness only `scalar_signedness` stamps. The
+    /// dependency is cross-table, so no `requires` edge can express it (see
+    /// the module header) — and the order it needs is a property of the
+    /// **tables**, not of a row's position inside one: every transform runs
+    /// before every analysis. What this pins is that the two rows still live
+    /// in the tables that give them that order, so moving either across a
+    /// table boundary, or renaming it, reddens here rather than in a wrong
+    /// `sext` a year later.
+    #[test]
+    fn test_peephole_runs_before_scalar_signedness_stamps() {
+        let specs = specs_in_execution_order().expect("the four tables are well-ordered");
+        let at = |label: &str| {
+            specs
+                .iter()
+                .position(|s| s.label == label)
+                .unwrap_or_else(|| panic!("`{label}` is not a row of any table"))
+        };
+        assert!(
+            at("peephole_cleanup") < at("scalar_signedness"),
+            "peephole_cleanup must precede scalar_signedness: the three-way fold \
+             leaves its CmpBinary's signedness for the analysis to stamp"
+        );
+    }
+
     /// The report **appends**. It is called before lowering, into the driver's
     /// own error vector, and a caller that replaced that vector instead of
     /// extending it discarded the verdict — the guard detected the violation,

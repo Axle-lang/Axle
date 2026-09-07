@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 7
+// A free generic `fn` carrying a `match type T` with NO `_` arm, called from
+// the body of a generic class with that class's own type parameter as the
+// argument. Lowering `Wrap<U>`'s template body monomorphises `describe` at
+// `T = U`, still abstract: the substitution is the identity, no `Exact` arm
+// can match an abstract scrutinee and there is no wildcard. The fold must
+// DEFER the node — leave it for the `Wrap<i32>` instantiation, where `U` is
+// concrete and the `i32` arm is picked — rather than report the switch as
+// non-exhaustive. The absence of `_` is load-bearing: a wildcard arm would
+// be spliced in and hide the question.
+fn describe<T>(x : T) : i32 {
+    return match type T {
+        i32 => 7,
+        i64 => 9,
+    };
+}
+
+class Wrap<U> {
+    value : U;
+
+    constructor(v : U) {
+        self.value = v;
+    }
+
+    pub fn tell(self) : i32 {
+        return describe(self.value);
+    }
+}
+
+fn main() : i32 {
+    let w : Wrap<i32> = new Wrap<i32>(1);
+    return w.tell();
+}

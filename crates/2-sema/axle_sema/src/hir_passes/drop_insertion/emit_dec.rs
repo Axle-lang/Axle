@@ -94,7 +94,7 @@ impl Walker<'_> {
             // the per-slot `RefcountDec` is null-safe over unwritten capacity.
             let elem_cleanup = local_ty
                 .peel_pointer()
-                .map(|e| self.classify_array_element(e))
+                .map(|e| self.classify_array_element(e, local))
                 .unwrap_or(axle_hir::ArrayElementCleanup::None);
             if plan.has_header
                 && plan.huge_size.is_none()
@@ -166,7 +166,7 @@ impl Walker<'_> {
             elem,
         } = &local_ty
         {
-            let element_cleanup = self.classify_array_element(elem);
+            let element_cleanup = self.classify_array_element(elem, local);
             return HirStmt::new(
                 HirStmtKind::FreeArray {
                     ptr: inner,
@@ -303,6 +303,7 @@ mod tests {
                 unwind_stamps: &mut self.unwind_stamps,
                 reclaim_locals: HashSet::new(),
                 reclaim_flow_sites: HashSet::new(),
+                sole_object_owners: HashSet::new(),
             }
         }
     }

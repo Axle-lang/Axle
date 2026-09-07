@@ -250,6 +250,17 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::I64, ParamTy::I64],
         ret: ReturnTy::Void,
     },
+    // `axle_panic_narrow(i64 value, i64 lo, i64 hi, i64 unsigned) -> !` — the
+    // trap a checked narrowing emits when the value is not one the target
+    // holds. Names the value and the window, which is what makes it distinct
+    // from `axle_panic_msg`'s static string; the fourth word says which of
+    // the three to read unsigned, because a `u64` bound is not an `i64`.
+    RuntimeFnDef {
+        axle_name: fn_name::PANIC_NARROW,
+        llvm_symbol: symbol::PANIC_NARROW,
+        params: &[ParamTy::I64, ParamTy::I64, ParamTy::I64, ParamTy::I64],
+        ret: ReturnTy::Void,
+    },
     // `axle_register_exception_class(name_ptr, class_id) -> void` —
     // populates the runtime registry the native-FFI throw bridge
     // consults. Codegen emits one call per user-visible class in
@@ -359,6 +370,7 @@ pub fn resolve_symbol(axle_name: &str) -> Option<&'static str> {
 pub static NEVER_RETURNS: &[&str] = &[
     symbol::EXIT,
     symbol::PANIC_MSG,
+    symbol::PANIC_NARROW,
     symbol::PANIC_OOB,
     symbol::UNHANDLED_EXCEPTION,
 ];

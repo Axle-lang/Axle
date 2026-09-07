@@ -7,15 +7,21 @@
 //
 // Two properties are load-bearing and neither is visible from the Rust side.
 //
-// `exitEarly = false`. LLD's default on a fatal error is to call `exit()`,
-// which inside a compiler would end the process with no diagnostic, mid-build,
-// leaving whatever the caller was about to report unsaid. Passing `false` makes
-// it return a code instead.
+// `lld::lldMain`, not `unsafeLldMain`. LLD's default on a fatal error is to
+// call `exit()`, which inside a compiler would end the process with no
+// diagnostic, mid-build, leaving whatever the caller was about to report
+// unsaid. The library entry runs the driver under a crash-recovery context
+// with `exitEarly = false`, so a fatal error comes back as a return code and a
+// `canRunAgain` verdict instead.
 //
 // `catch (...)`. An exception escaping into Rust is undefined behaviour — the
 // same hazard CONV-023 names in the other direction, where a Rust panic unwinds
-// into C. LLD is not supposed to throw, and "not supposed to" is exactly the
-// claim a boundary exists to stop relying on.
+// into C. LLD is built without C++ exceptions and is not supposed to throw; the
+// two lines of this file that own a `std::vector` and a `std::string` can, and
+// "not supposed to" is exactly the claim a boundary exists to stop relying on.
+// The build script compiles this file with `/EHsc` under an MSVC-style
+// compiler, which is what makes the handler a C++ boundary rather than a
+// warning.
 //
 // The caller owns the report and frees it through `axle_lld_free_report`. It is
 // `malloc`'d rather than handed back as a `std::string` because a `std::string`

@@ -118,6 +118,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    type_circuit::check      — E0001 (class/exception edge) │
 │    unsupported_features::check  — E0700/E0701/E0703/E0705/ │
 │                                   E0710-E0713              │
+│    aggregate_equality::check — E0761                       │
 │    main_present::check      — E0001 (conditional)          │
 ├────────────────────────────────────────────────────────────┤
 │ 3.5 ffi_string_ownership::compute                          │

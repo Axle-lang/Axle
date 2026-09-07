@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0761
+// `==` lowers to a comparison of two words. A `struct` is an aggregate, so
+// there is nothing to compare — and no derivation could supply one: which
+// fields make up a value's identity is a decision its author takes.
+//
+// It was accepted by sema (the two types *are* compatible, which is the
+// question lowering asks) and reached codegen's scalar core, where the
+// IR-assembly invariant fired — an internal error where a user should read a
+// diagnostic.
+struct Point { pub x : i32; pub y : i32; }
+
+fn main() : i32 {
+    let a = Point { x: 1, y: 2 };
+    let b = Point { x: 1, y: 2 };
+    if (a == b) { return 1; }
+    return 0;
+}

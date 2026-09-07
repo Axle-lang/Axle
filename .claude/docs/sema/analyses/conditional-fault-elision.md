@@ -102,7 +102,11 @@ unchecked one. Every gate defaults to **keeping the call**:
    scalar element / a copy): an unchecked read *returned* as a co-owned
    `Shared<T>` / owned-`string` double-frees (`unchecked_index.rs`). The
    box-emitting set (scalar/tagged nullable) and the retarget-safe set coincide,
-   so this gate is not a special case — it is the same scalar-ness.
+   so this gate is not a special case — it is the same scalar-ness. The
+   allow-list is what makes it conservative: a shape it does not name keeps
+   its guard. The user-written `getUnchecked` carries no such gate, because
+   its ownership bookkeeping is the checked spelling's
+   ([`../checks/unsafe-gate.md`](../checks/unsafe-gate.md)).
 6. Machine-arithmetic wrap: an elided access still co-proves `idx < len < 2^48`,
    so the index cannot have wrapped (see [`relational/invariants.md#soundness-discipline`](relational/invariants.md#soundness-discipline)).
 

@@ -70,6 +70,13 @@ each spelling brings its own proof:
   `field_reclaim` splices in ahead of the store, which is the same fact spelled
   by the compiler rather than by hand.
 
+| | overwrites the place | bound to a temp, published after |
+|---|---|---|
+| Shape | `let old = self.data; self.data = malloc(n); copy; free(old)` | `let bigger = malloc(n); copy; free(self.data); self.data = bigger` |
+| Old block's only name after the allocation | the local `old` | `self.data` itself, until the store |
+| Proof required | scan the block for every other mention of that local (a local is unreachable from a callee) | the allocation → copy → free → store span is straight-line and inert: no call, no other mention of the old buffer, between the allocation and the copy |
+| Why the name-based proof fails here | — | a place hanging off `self` is reachable from any callee, so absence-of-mention on the local alone proves nothing |
+
 The remaining gates are shared and each defaults to leaving the statements
 alone: the copy runs source-to-destination at the same offsets, the free
 releases the block only (`ArrayElementCleanup::None`), and the tier is

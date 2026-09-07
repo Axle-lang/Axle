@@ -14,11 +14,12 @@
 //!
 //! # What lives here, and what does not
 //!
-//! Here: reading a call site, resolving it to a callee, and handing the pair to
-//! the kernel. That is all this module may do — the kernel cannot name
-//! `HirProgram` or `HirExpr` (R-09, `check_l0_purity.sh`), so somebody on the
-//! Axle side has to turn "this function calls that one" into "node *m* is a
-//! successor of node *n*".
+//! Here: reading a call site — a `Call` expression, an allocation's
+//! constructor, or the base constructor a `super(...)` statement runs —
+//! resolving it to a callee, and handing the pair to the kernel. That is all
+//! this module may do — the kernel cannot name `HirProgram` or `HirExpr`
+//! (R-09, `check_l0_purity.sh`), so somebody on the Axle side has to turn
+//! "this function calls that one" into "node *m* is a successor of node *n*".
 //!
 //! Not here: the graph itself. The node table, the id validation, the
 //! adjacency lists and both directions of traversal are
@@ -46,8 +47,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{FunctionId, HirExpr, HirExprKind, HirProgram, TypeId};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{FunctionId, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, TypeId};
 use axle_sema_kernel::graph::cfg::{CfgError, CfgGraph};
 
 use super::edge::CallEdge;
@@ -101,7 +102,7 @@ pub fn build(program: &HirProgram, traits: TraitPolicy<'_>) -> Result<CallSites,
 
     let index_of = FunctionIndex::new(program);
 
-    let ctors = CtorIndex::build(program);
+    let ctors = CtorIndex::build_with(program, &index_of);
     let mut unresolved: Vec<Vec<CallEdge>> = vec![Vec::new(); program.functions.len()];
     for (caller, f) in program.functions.iter().enumerate() {
         let mut scan = EdgeScan {
@@ -192,6 +193,27 @@ impl EdgeScan<'_> {
 }
 
 impl HirVisit for EdgeScan<'_> {
+    fn visit_stmt(&mut self, s: &HirStmt) {
+        // `super(args)` is the one constructor call that is neither a `Call`
+        // expression nor an allocation: it is a statement, and the default
+        // descent visits only its arguments. The base ctor it runs is already
+        // resolved on the node, so the edge is read off `base_ctor`.
+        //
+        // A `None` is **not** "no body runs": sema's resolver climbs the base
+        // chain's `method_tables`, and codegen falls back to the immediate
+        // base's constructor index when it finds nothing
+        // (`hir_codegen::expr::super_call`), so where the two disagree a call
+        // is emitted for an edge sema could not name. Filed opaque, which is
+        // the reading `hir_analyses::termination` takes of the same `None`.
+        if let HirStmtKind::SuperCall(sc) = &s.kind {
+            self.file(match sc.base_ctor {
+                Some(fid) => CallEdge::Ctor(fid),
+                None => CallEdge::Opaque,
+            });
+        }
+        walk_hir_stmt(self, s);
+    }
+
     fn visit_expr(&mut self, e: &HirExpr) {
         let edge = match &e.kind {
             HirExprKind::Call(c) => Some(resolve_target(self.program, self.ctors, &c.target)),
@@ -265,6 +287,73 @@ fn make() : void {
         assert!(
             sites.graph.succ()[make].contains(&ctor),
             "the allocation carries an edge to the constructor"
+        );
+    }
+
+    /// `super(args)` runs the base constructor from a **statement**, so
+    /// neither the `Call` arm nor the allocation probe sees it. The edge is
+    /// read off the resolved `base_ctor`; without it a base ctor's throw,
+    /// free or recursion is invisible to every consumer of the graph.
+    #[test]
+    fn test_build_records_the_base_ctor_edge_of_a_super_call() {
+        let src = "class Base {
+    n : i64;
+
+    constructor(k : i64) {
+        self.n = k;
+    }
+}
+class Derived : Base {
+    m : i64;
+
+    constructor(k : i64) {
+        super(k);
+        self.m = k;
+    }
+}
+";
+        let (hir, sites) = build_opaque(src);
+        let derived = node(&hir, "Derived::__ctor");
+        let base = node(&hir, "Base::__ctor");
+        assert!(
+            sites.graph.succ()[derived].contains(&base),
+            "the super call carries an edge to the base constructor"
+        );
+        assert!(
+            sites.unresolved[derived].is_empty(),
+            "a resolved super call leaves no unresolved site behind"
+        );
+    }
+
+    /// A `super` whose base constructor sema could not name is filed opaque,
+    /// never dropped. Codegen resolves that call through a different index
+    /// and can still emit it, so a caller that skipped its poll — or claimed
+    /// it frees nothing — would be reading a body nobody looked at.
+    #[test]
+    fn test_build_files_an_opaque_edge_for_an_unresolved_super_call() {
+        let src = "class Base {
+    n : i64;
+}
+class Derived : Base {
+    m : i64;
+
+    constructor(k : i64) {
+        super();
+        self.m = k;
+    }
+}
+";
+        let (hir, sites) = build_opaque(src);
+        let derived = node(&hir, "Derived::__ctor");
+        assert!(
+            sites.graph.succ()[derived].is_empty(),
+            "an unnamed base ctor is no resolved edge"
+        );
+        assert!(
+            sites.unresolved[derived]
+                .iter()
+                .any(|e| matches!(e, CallEdge::Opaque)),
+            "and is filed as an unresolved site every consumer must widen on"
         );
     }
 

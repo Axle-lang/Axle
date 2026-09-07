@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: cannot narrow 300
+// `narrowChecked<T>(x)` is the narrowing that asserts rather than truncates: it
+// compares against `T`'s own range and traps on a value `T` cannot hold,
+// naming the value and the window. `x as i8` would have stored 44 and said
+// nothing — the difference between "I know this fits" and "I truncate on
+// purpose", which one spelling could not say.
+//
+// The operand comes through a parameter, so no range bounds it and the
+// check is real. Its in-range and proven-fit companions are in
+// `checked_narrow_keeps_its_value.axle`.
+fn asByte(n : i32) : i8 {
+    return narrowChecked<i8>(n);
+}
+
+fn main() : i32 {
+    return asByte(300) as i32;
+}

@@ -216,20 +216,10 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             // to a structure / array / pointer the caller may keep. Only
             // direct writes to `Local` / `Param` slots stay scoped, since
             // those are tracked separately via `local_origins`.
-            HirExprKind::Assign(a)
-                if !matches!(
-                    a.target,
-                    HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error
-                ) =>
-            {
+            HirExprKind::Assign(a) if !store_lands_in_frame(&a.target) => {
                 self.mark_if_heap(&a.value);
             }
-            HirExprKind::Compound(c)
-                if !matches!(
-                    c.target,
-                    HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error
-                ) =>
-            {
+            HirExprKind::Compound(c) if !store_lands_in_frame(&c.target) => {
                 self.mark_if_heap(&c.value);
             }
             // A *reassignment* to a local (`q = p` / `q = new T()`) is the
@@ -336,5 +326,20 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             | HirExprKind::Error => {}
         }
         walk_hir_expr(self, expr);
+    }
+}
+
+/// Where a store lands. A frame-scoped slot — a `Local`, a `Param`, or the
+/// `Error` placeholder a rejected program carries — is tracked through
+/// `local_origins` and the reassignment ledger; storage the caller may keep
+/// (a field, an element, the pointee of a raw pointer) can outlive the frame,
+/// so a heap value stored there escapes. Exhaustive (CONV-028): a new lvalue
+/// must be classified here rather than defaulted into either branch — reading
+/// it as escaping costs a tier, reading it as frame-scoped hands out a
+/// dangling pointer.
+fn store_lands_in_frame(target: &HirLValue) -> bool {
+    match target {
+        HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => true,
+        HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_) => false,
     }
 }

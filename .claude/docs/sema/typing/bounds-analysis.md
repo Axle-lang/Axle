@@ -56,6 +56,22 @@ runs towards *emitting* a check, never towards dropping one.
 | `0..N` loop induction variable | `[0, N)` |
 | `if (i < 10)` then-branch | narrows `i` to `[lo, 10)` |
 | `x & C`, `C` a non-negative constant | `[0, C]` for **any** `x` — masking clears the high bits |
+| a `const` binding's initialiser | the initialiser's range, at every later read |
+| a `let` binding's initialiser, when no write in the body can reach the name | the same |
+
+The last two rows are the only ones that survive past the statement that
+created them, and the condition on the second is what makes that sound. The
+walk runs **once, forwards**: a write invalidates the binding's range where
+the walk meets it, which is after every read it has already lowered, and a
+loop back edge puts a read before a write that has already run. A `const`
+cannot be written at all; a `let` is asked of the AST before the walk starts
+(`hir_builder::rebound`, `Rebind::Never` — no assignment, no compound, no
+`++`, no `&x` anywhere names it), so a binding that carries a range has no
+second value for a back edge to bring. Every other `let` carries none.
+
+Both readers are the same range: bounds-check elision, and the narrowing-cast
+refusal in `hir_builder::expr::coerce::type_ops` — which is why widening the
+rule to a `let` closed a diagnostic gap without a new analysis.
 
 | Operation | Propagated range |
 |---|---|

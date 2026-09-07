@@ -109,9 +109,15 @@ pub(crate) fn drop_proofs_reading(seen: &mut Domset, local: LocalId) {
 /// an identical access already dominates it. Only participates when the
 /// receiver has a compile-time length (so the guard length is the same at
 /// both sites) and both the base place and the index reduce to a stable
-/// signature. A first occurrence is inserted and left as-is; a later
-/// `Checked` duplicate is flipped to `Elided` (an already-`Elided` first
-/// occurrence is a proven-safe dominator and still covers the duplicate).
+/// signature. A first `Checked` occurrence is inserted and left as-is; a
+/// later `Checked` duplicate is flipped to `Elided`.
+///
+/// An `Elided` first occurrence dominates nothing: it emits no predicate,
+/// so there is nothing for a later access to stand behind. The stamp does
+/// not say *why* the guard is gone — a proof from lowering, or the
+/// programmer's word in an `unsafe { getUnchecked(a, i) }` — and only the
+/// first of those would have been safe to inherit. Seeding from it would
+/// let an unchecked access disarm the guard of a plain `a[i]` below it.
 pub(crate) fn note_index(
     seen: &mut Domset,
     receiver: &HirExpr,
@@ -150,7 +156,7 @@ pub(crate) fn note_index(
                 "an identical access dominates this one",
             );
         }
-    } else {
+    } else if matches!(*check, BoundsCheckPolicy::Checked) {
         // The first of its signature: nothing dominates it, so it carries the
         // check the later ones will not need.
         note(
@@ -159,6 +165,12 @@ pub(crate) fn note_index(
             "first access of its signature — nothing dominates it",
         );
         seen.insert(sig, ());
+    } else {
+        note(
+            node,
+            Outcome::Declined(Blocker::NoUpperRelation),
+            "an elided access emits no predicate, so it dominates nothing",
+        );
     }
 }
 

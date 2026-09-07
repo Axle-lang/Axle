@@ -1,0 +1,13 @@
+// EXPECTED_EXIT: 7
+// The shape a nullable aggregate exists to be asked. `x == null` is a
+// present-flag test — the payload is never looked at — so it lowers, and it
+// stays accepted where `x == someStruct` is refused (E0761).
+struct Point { pub x : i32; pub y : i32; }
+
+fn main() : i32 {
+    let here : Point | null = Point { x: 3, y: 4 };
+    let gone : Point | null = null;
+    if (here == null) { return 1; }
+    if (gone != null) { return 2; }
+    return 7;
+}

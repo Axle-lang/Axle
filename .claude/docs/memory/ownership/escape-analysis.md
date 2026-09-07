@@ -8,6 +8,50 @@ The compiler decides automatically which `new T(...)` can live on the stack inst
 
 It's a `HirVisit` (read) + `HirVisitMut` (rewrite) pair.
 
+```
+every HeapAlloc(node_id), by default
+        │
+        ▼
+1. EscapeCollector  (read-only HirVisit)
+   walks escape positions (return/throw, retaining callee, field store,
+   enum payload, collection, ShareOwned, try-resources, conditional
+   branch, spawn, container-read-then-escape, reassign-then-escape)
+        │
+   HashSet<HirNodeId> of escaped allocs
+        ▼
+2. StackPromoter  (HirVisitMut)
+   node_id ∉ escaped set?  ── yes ──▶ HeapAlloc → StackAlloc (payload verbatim)
+        │ no
+        ▼
+   stays HeapAlloc
+        │
+        ▼
+2b. owned_stack  (between the stack rewrite and the arena sub-pass)
+    container is StackAlloc AND child is a single-write owned-heap leaf?
+        │ yes ──▶ child HeapAlloc → StackAlloc too;
+        │         stamp HirLocal::frame_reclaims_owned_graph on the
+        │         container (⟺ drop_insertion elides its StackDtor)
+        │ no ──▶ child unchanged
+        ▼
+3. arena/ sub-pass  (a third HirVisit + HirVisitMut, over still-StackAlloc nodes)
+   frame-escape fixpoint over the alloc dependency graph
+   (ctor args via ctor_ownership, struct fields, array elements,
+    field writes through a local receiver)
+        │
+   escapes only to scope-only positions (never return/throw/spawn/
+   Param-or-Deref-lvalue-write/ownership-taking callee), not a stdlib
+   handle class, and (if non-trivial) has a registered destructor?
+        │ yes ──▶ StackAlloc → ArenaAlloc (finalizer registered when
+        │         the class's teardown is non-trivial — see below)
+        │ no  ──▶ stays StackAlloc
+```
+
+Every stage keeps the fact separate from the rewrite: `escape_analyse` stamps
+`AllocEscape` on every allocation and closure in every body — including the
+`async` / `carried_body` ones the rewrite steps above decline to touch — so
+`drop_insertion` reads one converged answer regardless of which stage actually
+rewrote the node.
+
 ## Three sub-passes
 
 ### 1. `EscapeCollector`
@@ -43,9 +87,10 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
   must stay heap-resident — a stack/arena promotion would fire its
   destructor at scope exit and free the allocation the escapee still points
   at (a worker thread reading `job.dayState` after `job` was dropped). The
-  shared helper `escape::peel_escape_receiver` peels the receiver; both the
-  stack collector (`mark_if_heap`) and the arena `FrameWalker`
-  (`collect_alloc_ids` / `record_escaped_slot`) recurse into it.
+  shared helper `escape::peel_escape_receiver` peels the receiver; the
+  stack collector (`mark_if_heap` and its reassignment classifier
+  `reassign_source`) and the arena `FrameWalker`
+  (`collect_alloc_ids` / `record_escaped_slot`) all recurse into it.
 - **Laundered through a reassigned local then escaped.** The shared
   `OriginMap` (`escape/origin.rs`) records, at each `VariableDecl`, the
   alloc `HirNodeId` a binding's init ultimately points at — peeling a
@@ -65,8 +110,12 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
   (target slot + the alloc / alias it may hold) and reconciles it
   against the set of escaping local slots after the walk (`seal` in
   `collector/mod.rs`, `seal_reassigns` in `arena/escape.rs`), to a fixpoint
-  that also follows alias chains (`q = p; r = q; return r`). Conservative:
-  a slot that does not escape leaves its reassigned value free to promote.
+  that also follows alias chains (`q = p; r = q; return r`). The
+  reassignment classifier peels a projection the same way the origin map
+  does, so `q = c.child; return q;` records the edge on `c`'s alloc — the
+  container, not the child, is what a stack promotion would free under the
+  returned pointer. Conservative: a slot that does not escape leaves its
+  reassigned value free to promote.
 
 Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)` flowing into a read-only borrow stays a stack candidate.
 
@@ -83,22 +132,57 @@ and the arena sub-pass. An inlined owned container (`ctor_inline` spliced
 its ctor at the `let` site) that the stack pass just made `StackAlloc` is
 frame-confined, so its single-write owned-heap **leaf** children belong on
 the stack with it — their tier follows the container's. This step rewrites
-those children `HeapAlloc` → `StackAlloc` and records the container in
-`HirProgram::dtor_elided_containers`, so `drop_insertion` elides its
+those children `HeapAlloc` → `StackAlloc` and stamps the container's
+binding `HirLocal::frame_reclaims_owned_graph`, so `drop_insertion` elides its
 `StackDtor` (a stack child freed by `libc::free` would corrupt the frame;
 eliding the dtor also unblocks SROA on the container alloca). No fixpoint
 is needed — the container being `StackAlloc` proves it doesn't escape. The
 gate is atomic: promotion of every owned child ⟺ elision of the destructor.
+A write counts whichever operator made it — the scan reads `Assign` and
+`Compound` stores alike, so a field written twice by two spellings is
+multi-write.
 
 ### 3. `arena/` sub-pass
 
 `hir_passes/escape/arena/{mod, escape, promote, frame_util}.rs` —
 a third sub-pass runs after the heap → stack rewrite. It promotes
-still-`StackAlloc` allocations whose non-trivial destructors would
-otherwise have to fire at frame pop to `ArenaAlloc` (deferred reset at
-function exit). It walks every non-async, non-native, non-carried body
+still-`StackAlloc` allocations whose destructors would otherwise have
+to fire at frame pop to `ArenaAlloc` (deferred reset at function exit).
+It walks every non-async, non-native, non-carried body
 (`arena/mod.rs`); a body with no arena-eligible allocation simply yields
-nothing, and the promoter refuses every class with a destructor.
+nothing.
+
+`ArenaPromoter::visit_expr` (`arena/promote.rs`) keeps three shapes on the
+heap and takes the rest, in this order:
+
+```
+HeapAlloc(node_id, ty), not already frame-escaped by the fixpoint below
+        │
+   node_id in the frame-escaped set?         ── yes ──▶ stay HeapAlloc
+        │ no                                             (caller may read
+        ▼                                                 after the reset)
+   ty is a stdlib handle class?               ── yes ──▶ stay HeapAlloc
+        │ no                                             (value is an i64
+        ▼                                                 registry handle,
+   Finalization::of(ty):                                  not a real struct)
+     Trivial            → finalizer = None
+     FieldRelease /      → teardown.get(ty).dtor:
+     UserEffecting          Some(f) → finalizer = Some(f)
+                             None   → stay HeapAlloc  (the fact calls the
+                                       class non-trivial but names no
+                                       destructor — an internal disagreement,
+                                       so nothing would run the release)
+        │
+        ▼
+   HeapAlloc → ArenaAlloc { finalizer, .. }
+```
+
+So the promoter does **not** refuse every class with a destructor: a
+`FieldRelease` or `UserEffecting` class is promoted with a registered
+finalizer — see [`../tiers/arena.md`](../tiers/arena.md) §"Destructors on
+rewind" for what the finalizer registration and the rewind-time drain do.
+Only a class whose non-trivial verdict names no destructor function, a
+frame-escaping allocation, or a stdlib handle class stays on the heap.
 
 Constructor arguments follow the constructor's own ownership. A
 `new Foo(new Bar())` whose `Foo` constructor takes its parameter by

@@ -36,8 +36,26 @@ pushed inner frame.
 
 Push on `if` / `while` / `match`-arm body entry, pop on exit — popping a
 frame discards every narrowing it established, so a fact proven in a
-then-branch never leaks into siblings or the enclosing scope. The
-narrowing is consumed by the two member-access paths — `expr::access::field_access`
+then-branch never leaks into siblings or the enclosing scope.
+
+```
+  enclosing frame  { }
+        │
+  if (x != null) {          push frame, mark NullKey::Local(x) present
+        x.field              ──▶ is_non_null(x): true (found on top frame) ──▶ OK
+  }                          pop frame — the mark is gone
+        x.field              ──▶ is_non_null(x): false ──▶ field_on_nullable_receiver
+```
+
+| Condition | Then-branch narrows | Else-branch narrows |
+|---|---|---|
+| `x != null` / `null != x` | `x` | — |
+| `!(x == null)` (≡ `x != null`) | — | `x` |
+| `a && b` | both `a` and `b`, recursively | — |
+| `!(a \|\| b)` (De Morgan → `!a && !b`) | — | both `a` and `b`, negated, recursively |
+| `!(a && b)` | — | — (a disjunction the flat set cannot represent; skipped) |
+
+The narrowing is consumed by the two member-access paths — `expr::access::field_access`
 and `expr::dispatch::calls::method::method_call` — through one predicate,
 `null_scope::receiver_is_proven_non_null`. An un-narrowed `T | null` member
 access is rejected with `field_on_nullable_receiver` or

@@ -354,3 +354,22 @@ pub(crate) fn live_log(line: &str) {
     }
     eprintln!("{}", line);
 }
+
+/// The body of the function whose `define` line names `name`, up to its
+/// closing brace.
+///
+/// Anchored on `define ` and not on the first occurrence of the name: a call
+/// site mentions it too, and a probe that sliced from there would measure a
+/// different function and pass. Shared by the IR-text guards, which each
+/// assert a per-function count.
+pub fn function_body<'a>(ir: &'a str, name: &str) -> &'a str {
+    let needle = format!("{name}(");
+    let start = ir
+        .match_indices("define ")
+        .map(|(at, _)| at)
+        .find(|&at| ir[at..].lines().next().is_some_and(|l| l.contains(&needle)))
+        .unwrap_or_else(|| panic!("`{name}` is defined in the module:\n{ir}"));
+    let rest = &ir[start..];
+    let end = rest.find("\n}\n").map(|i| i + 2).unwrap_or(rest.len());
+    &rest[..end]
+}

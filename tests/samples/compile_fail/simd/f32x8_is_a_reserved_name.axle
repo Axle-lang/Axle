@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0003
+// The SIMD literal constructors (`f32x8(...)`, `i32x4(...)`, …) are
+// intercepted by name ahead of every user function, so a `fn` declared
+// under one of those names could never be called — refused where it is
+// written, like the intrinsic names.
+fn f32x8(x : f32) : f32 {
+    return x;
+}
+
+fn main() : i32 {
+    return 0;
+}

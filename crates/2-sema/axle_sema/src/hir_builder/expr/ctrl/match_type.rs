@@ -42,10 +42,16 @@ pub(crate) fn check(
         .collect();
 
     // A concrete scrutinee is decided now: fold to the chosen arm so no
-    // node reaches codegen. An abstract one (template body) is deferred.
+    // node reaches codegen. An abstract one (template body) is deferred,
+    // and the node stands in for its value with the type of the first arm
+    // that has one: an `unsupported` arm's body is an `Error` placeholder,
+    // and a placeholder read as the node's type would absorb every check
+    // the template body runs on the value (a `let s : string = match type
+    // …` whose first arm is `unsupported` would pass with `i32` arms).
     if contains_type_param(&scrut_ty) {
         let ty = hir_arms
-            .first()
+            .iter()
+            .find(|a| a.unsupported.is_none())
             .map(|a| a.body.ty.clone())
             .unwrap_or(HirType::Unit);
         return ctx.make_expr(
@@ -190,6 +196,40 @@ mod tests {
         ];
         let e = check(&mut ctx, &AxleType::I32, &arms, sp());
         assert!(matches!(e.kind, HirExprKind::IntLiteral(1)));
+    }
+
+    /// An abstract scrutinee whose first arm is `unsupported` takes its
+    /// node type from the first arm with a real body, not from the
+    /// `Error` placeholder — so the template body's own checks on the
+    /// value still see `i32`.
+    #[test]
+    fn test_check_abstract_node_type_skips_unsupported_first_arm() {
+        let mut ctx = LowerCtx::new();
+        ctx.type_param_scope.push("T".into());
+        let arms = vec![
+            MatchTypeArm {
+                pattern: TypePattern::Type(AxleType::F64),
+                body: MatchTypeBody::Unsupported("no float here".into()),
+                span: sp(),
+            },
+            MatchTypeArm {
+                pattern: TypePattern::Type(AxleType::I32),
+                body: MatchTypeBody::Expr(Box::new(axle_ast::Expression::new(
+                    axle_ast::ExpressionKind::IntLiteral(1),
+                    sp(),
+                    axle_ast::NodeId::new(0),
+                ))),
+                span: sp(),
+            },
+        ];
+        let scrutinee = AxleType::Named {
+            name: "T".into(),
+            generic_args: Vec::new(),
+            is_dyn: false,
+        };
+        let e = check(&mut ctx, &scrutinee, &arms, sp());
+        assert!(matches!(e.kind, HirExprKind::MatchType(_)));
+        assert_eq!(e.ty, HirType::I32);
     }
 
     /// A concrete scrutinee with no matching arm and no wildcard is a

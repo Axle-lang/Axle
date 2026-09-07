@@ -1,0 +1,83 @@
+// EXPECTED_EXIT: 0
+// The anti-false-refusal tripwire for the owned-class element walk.
+//
+// A `T[]` whose slots hold objects nothing outside the binding can reach
+// destructs and frees every live one at scope exit. That walk is emitted only
+// against proof, and the proof is deny-by-default: every appearance of the
+// buffer disqualifies it unless the appearance is one the analysis clears.
+// Tighten those rows too far and the objects silently leak — a failure no
+// exit code sees, which is why this sample OBSERVES destruction rather than
+// merely running: each `Guard` bumps a shared counter from `drop()`, and all
+// three must be destructed exactly once.
+//
+// The three accepted store forms are each exercised, because each rests on a
+// different half of the proof:
+//   * slot 0 — an allocation made right here;
+//   * slot 1 — a call whose every return path leaves the caller sole owner;
+//   * slot 2 — the same, through a binding the call initialised.
+//
+// So are the three accepted *read* positions, which is where a rule written
+// too narrowly bites first: a field read through a slot, a method call on a
+// slot, and a slot passed to a parameter the callee only borrows. None of
+// them hands the object anywhere, and a version of the analysis that treated
+// any of them as an exposure would leave this sample compiling, running, and
+// leaking — with `hits` short of 3.
+//
+// exit codes:
+//  1 — the length header did not round-trip
+//  2 — a slot did not hold the value stored into it
+//  3 — the teardown walk did not destruct every element exactly once
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Guard {
+    pub(file) n : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.n = v;
+        self.c = ctr;
+    }
+    pub(file) fn doubled(self) : i32 {
+        return self.n * 2;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+fn make(v : i32, ctr : Shared<Counter>) : Guard {
+    return new Guard(v, ctr);
+}
+
+fn readN(g : Guard) : i32 {
+    return g.n;
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = new shared Counter();
+    // Inner scope so the buffer's teardown runs before `hits` is read.
+    {
+        let buf : Guard[] = malloc<Guard>(3);
+        buf[0] = new Guard(1, ctr);
+        buf[1] = make(2, ctr);
+        let third : Guard = make(3, ctr);
+        buf[2] = third;
+
+        if (buf.length as i32 != 3) { return 1; }
+        // A field read through a slot, a method call on a slot, and a slot
+        // handed to a borrowing parameter — the object stays in its slot
+        // through all three.
+        if (buf[0].n != 1) { return 2; }
+        if (buf[1].doubled() != 4) { return 2; }
+        if (readN(buf[2]) != 3) { return 2; }
+    }
+    if (ctr.hits != 3) { return 3; }
+    return 0;
+}

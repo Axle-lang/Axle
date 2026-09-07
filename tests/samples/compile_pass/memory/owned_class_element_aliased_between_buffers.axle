@@ -1,0 +1,43 @@
+// EXPECTED_EXIT: 0
+// Two `T[]` buffers, one object: the per-slot teardown walk must not run on
+// either of them.
+//
+// A `FreeArray` carrying `DtorThenFree` runs `drop()` and `libc::free` on
+// every live slot. That release passes through no ledger — a slot's pointer
+// is a runtime value, so no claim can be filed against it — which means the
+// mechanism that guarantees one release per backing does not reach it. The
+// arity has to come from the buffer instead: the walk is emitted only when
+// nothing outside the binding can reach the objects its slots hold.
+//
+// `dst[0] = src[0]` is the shape that breaks that. Both buffers would then
+// walk the same `Node`, and two `free`s on one address is a SIGSEGV in a
+// program with no `unsafe` in it. Neither binding earns the walk here: `src`
+// is disqualified because one of its elements is read into a position the
+// analysis cannot follow, `dst` because the object it stores is not one it
+// made. Both free their buffer and abandon the object — a leak, which is the
+// direction the whole gate errs in and the only direction that is
+// recoverable.
+//
+// The reads below are load-bearing: an array nothing reads is dead code the
+// optimiser removes, and the crash goes with it.
+//
+// exit codes:
+//  1 — the alias did not survive the store (the two slots disagree)
+
+class Node {
+    pub(file) n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
+    drop() {}
+}
+
+fn main() : i32 {
+    let src : Node[] = malloc<Node>(1);
+    let dst : Node[] = malloc<Node>(1);
+    src[0] = new Node(4);
+    dst[0] = src[0];
+    if (src[0].n + dst[0].n != 8) { return 1; }
+    return 0;
+}

@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0761
+// A fixed-size `T[N]` sits inline in its storage, so it is an aggregate too —
+// unlike a dynamic `T[]`, which is the pointer to its buffer and compares by
+// identity.
+fn main() : i32 {
+    let a : i32[3] = i32[3](1);
+    let b : i32[3] = i32[3](1);
+    if (a == b) { return 1; }
+    return 0;
+}

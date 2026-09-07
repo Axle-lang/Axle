@@ -18,6 +18,15 @@ of every `HeapAlloc` / `StackAlloc` / `SharedAlloc` / `ArenaAlloc` site
 against the ctor's `!` set. Without this a constructor's checked
 exception would be silently bypassed at every `new` site.
 
+A `super(args)` inside a derived constructor is a statement
+(`HirStmtKind::SuperCall`) carrying the base constructor sema resolved at
+lowering, so the walk checks that ctor's `!` set at the `super` site the
+same way. A derived constructor that relays a base ctor's checked
+exception must therefore catch it or declare it, like any other caller —
+otherwise the relay is the one unattested throw site in the program, and
+`may_throw` (which reads the same edge) would be the only thing standing
+between it and a skipped poll.
+
 A call through a **trait-typed receiver** (`HirCallTarget::TraitMethod`)
 has no single static callee, but the trait *contract* declares the method's
 `!` set — the union every implementer must honour. `check_trait_method_throws`
@@ -120,6 +129,13 @@ reading the HIR drops it. The pair
 `compile_fail/exceptions/impl_throws_beyond_stdlib_trait_contract.axle` holds
 both directions across that crossing; the same pair against a locally declared
 trait cannot, since a lost contract rejects the conforming case too.
+
+| | Coverage check (`is_covered_chain`, thrown ↔ caught / `!` set) | Trait conformance (`impl_throws_within_contract`) |
+|---|---|---|
+| Compares by | `TypeId` (`thrown_chains`, the `base` id-chain) | class **name** (`thrown_name_chain`) |
+| Why | aligned with codegen's *capture* by `TypeId` (`HirProgram::catch_closure`) — the two verdicts must never diverge | a stdlib trait's contract resolves its `throws` names to `TypeId`s distinct from the ones the implementing class resolves (fresh per `stdlib_meta.bin` decode); a `TypeId` comparison would spuriously reject every conforming stdlib impl |
+| Failure direction on an unresolved name | — (names are not compared here) | fails towards **accepting**: an unresolved implementation throw ⇒ empty chain, skipped; an unresolved *contract* throw ⇒ the whole contract is skipped (not treated as empty, which would reject every conformer) |
+| Pinned by | `compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle` | `compile_pass/traits/impl_stdlib_trait_contract_throws.axle` + `compile_fail/exceptions/impl_throws_beyond_stdlib_trait_contract.axle` |
 
 ### Owned-local release on the propagation edge
 

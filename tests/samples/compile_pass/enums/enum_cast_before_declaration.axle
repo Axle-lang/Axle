@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 2
+// A cast off an `enum` declared BELOW the function that casts.
+//
+// Pass 1 reserves a `TypeId` for every declaration before any body is lowered,
+// and pass 3 fills them in source order — so while this function is lowered,
+// `Btn` is still a reservation. The cast asks one question of it, "is this an
+// enum", and a reservation that did not carry its declared kind answered "no":
+// the `EnumToInt` arm was skipped and the program was refused with
+// `invalid cast: cannot cast Btn to i32`. Moving the enum above compiled it.
+//
+// The exit code is the point, not the compilation: the tag has to arrive as
+// the value the declaration gave it, so a reservation that answered the kind
+// correctly but the *backing* wrongly would still be caught here. (It cannot:
+// the backing's signedness is stamped after the table is complete.)
+fn tag(b : Btn) : i32 {
+    return b as i32;
+}
+
+enum Btn : i8 { Left = 1, Right = 2 }
+
+fn main() : i32 {
+    return tag(Btn::Right);
+}

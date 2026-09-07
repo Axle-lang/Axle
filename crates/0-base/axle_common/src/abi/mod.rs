@@ -39,6 +39,7 @@ pub mod libraries;
 pub mod llvm_md;
 pub mod loop_hints;
 pub mod mod_path;
+pub mod narrow_trap;
 pub mod printf_spec;
 pub mod rtti;
 pub mod runtime_fn;

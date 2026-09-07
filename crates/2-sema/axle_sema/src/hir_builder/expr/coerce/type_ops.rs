@@ -14,6 +14,10 @@
 //! distinct node shape, and the lowered `HirTypeCheck` carries no
 //! negation flag.
 
+use super::cast_classify::{
+    classify_cast, classify_user_cast, is_enum_type, UserCastReject, UserCastVerdict,
+};
+use crate::hir_builder::bounds::infer::infer_range;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::types::resolve_type;
@@ -21,6 +25,7 @@ use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, HirTypeCheck};
+use axle_sema_kernel::interval::Interval;
 
 pub(crate) fn cast(
     ctx: &mut LowerCtx,
@@ -178,6 +183,9 @@ pub(crate) fn cast(
         ));
         return ctx.make_error(span, to);
     }
+    if kind == CastKind::IntTruncation {
+        report_provable_truncation(ctx, &source, &to, span);
+    }
     ctx.make_expr(
         span,
         to.clone(),
@@ -189,6 +197,55 @@ pub(crate) fn cast(
             narrowing_fit: Default::default(),
         }),
     )
+}
+
+/// Report a narrowing `as` whose operand no value of the target's width can
+/// represent.
+///
+/// `as` is the spelling for "narrow this", and the width it names is the
+/// answer for every operand the analysis cannot bound — a parameter, a read,
+/// an unbounded difference. What it is not is a way to silence a loss the
+/// compiler can already prove: `let y : i8 = 300 as i8` is the same defect as
+/// `let y : i8 = 300`, which sema rejects one line higher, and lowering a
+/// type is only a safe operation if the proof travels with the value.
+///
+/// The window is the target's **width read either way**, not its declared
+/// signedness. `0xFF as i8` is how a byte is written and loses nothing — the
+/// eight bits arrive intact and the author asked to read them signed — so the
+/// rule cannot be "fits `i8`". It is "is some value of this width", and `300`
+/// is not one.
+///
+/// Reported only when **every** value the operand can take misses that
+/// window: an operand that fits on some path truncates as `as` says it does.
+/// The range comes from [`infer_range`], the same proof bounds-check elision
+/// reads, so an operand it cannot bound is silent here.
+fn report_provable_truncation(ctx: &mut LowerCtx, source: &HirExpr, to: &HirType, span: Span) {
+    let Some(kind) = to.int_kind() else {
+        return;
+    };
+    // The window and the overlap test are the kernel's lattice, not a second
+    // spelling of it: the target's two readings joined, and "provably out of
+    // range" is the meet being ⊥. ⊥ on the *operand* side is dead code, which
+    // is why the range is destructured before the meet — a ⊥ meets everything
+    // to ⊥, and reporting on that would refuse an expression no execution
+    // reaches.
+    let window = Interval::of_kind(kind).join(Interval::of_kind(kind.flip_sign()));
+    let (Interval::Range { lo, hi }, Interval::Range { lo: wlo, hi: whi }) = (
+        infer_range(source, &ctx.fn_ctx.bounds_scope).to_interval(),
+        window,
+    ) else {
+        return;
+    };
+    if !Interval::range(lo, hi).meet(window).is_empty() {
+        return;
+    }
+    ctx.err(crate::error::SemanticError::narrowing_cast_out_of_range(
+        &crate::error::msg::types::proven_range(lo, hi),
+        to,
+        kind.bits(),
+        (wlo, whi),
+        span,
+    ));
 }
 
 /// The callee name of a call expression — `floorToInt` in
@@ -204,100 +261,6 @@ fn callee_name(inner: &AstExpression) -> Option<&str> {
         ExpressionKind::MethodCall { method, .. } => Some(method),
         _ => None,
     }
-}
-
-/// `true` when `id` names an `enum` type def.
-///
-/// `TypeId.0` is the index into `types` (the program upholds the
-/// `id == index` invariant), so this is an O(1) bounded lookup; a
-/// `.get` keeps it panic-safe — an out-of-range id degrades to
-/// `false`, exactly like a miss.
-fn is_enum_type(ctx: &LowerCtx, id: axle_hir::TypeId) -> bool {
-    matches!(
-        ctx.program.types.get(id.0 as usize).map(|(_, d)| d),
-        Some(axle_hir::HirTypeDef::Enum { .. })
-    )
-}
-
-enum UserCastVerdict {
-    Accept(CastKind),
-    Reject(UserCastReject),
-}
-
-enum UserCastReject {
-    /// A cast sound only at runtime with a covering `is` proof: a class
-    /// downcast (`Parent as Child`) or a trait capability query
-    /// (`dyn Mob as Flies`). A proven source already reads as the target
-    /// (smart-cast), so the cast classifies as identity there — a
-    /// `Downcast` reaching this point is therefore always unproven.
-    Downcast,
-    /// Two classes with no ancestor relationship — the cast can never
-    /// succeed at runtime, so reject statically.
-    Unrelated,
-}
-
-/// User↔User cast classification. Covers both the class `base` chain
-/// (`dog as Animal`) and cross-trait / trait-object capability queries
-/// (`mob as Flies`, where `mob : dyn Mob`). Peels pointer / arena
-/// wrappers from both sides so `let a : Animal* = dog as Animal*` is
-/// accepted (HeapOwned<Dog> → HeapOwned<Animal> when Dog has Animal in
-/// its base chain). Returns:
-///
-/// * `Some(Accept(Reinterpret))` for identity or a **statically-known**
-///   upcast (a subclass to an ancestor, a class to a trait it implements,
-///   a sub-trait to a super-trait it extends) — the object pointer and
-///   its tag are unchanged, only the static view widens.
-/// * `Some(Reject(Downcast))` when the cast is sound only at runtime —
-///   a class downcast (`Parent as Child`) or a trait capability query
-///   (`dyn Mob as Flies`): both require a covering `is` proof, which
-///   narrows the source so it re-classifies as the identity Reinterpret
-///   above.
-/// * `Some(Reject(Unrelated))` when both sides are classes with no
-///   ancestor relationship — statically impossible.
-/// * `None` if the pair isn't a User↔User shape — the structural
-///   classifier handles those.
-fn classify_user_cast(ctx: &LowerCtx, from: &HirType, to: &HirType) -> Option<UserCastVerdict> {
-    let from_id = from.peel_class_id()?;
-    let to_id = to.peel_class_id()?;
-    if from_id == to_id {
-        return Some(UserCastVerdict::Accept(CastKind::Reinterpret));
-    }
-    let from_trait = is_trait_type(ctx, from_id);
-    let to_trait = is_trait_type(ctx, to_id);
-    // Both sides are classes — the class `base` chain decides.
-    if !from_trait && !to_trait {
-        // Upcast: `to` is in `from`'s base chain — child as Parent.
-        if ctx.is_subclass_or_same(from_id, to_id) {
-            return Some(UserCastVerdict::Accept(CastKind::Reinterpret));
-        }
-        // Downcast: `from` is in `to`'s base chain — Parent as Child.
-        if ctx.is_subclass_or_same(to_id, from_id) {
-            return Some(UserCastVerdict::Reject(UserCastReject::Downcast));
-        }
-        return Some(UserCastVerdict::Reject(UserCastReject::Unrelated));
-    }
-    // A trait sits on at least one side — a capability relationship, not a
-    // `base` chain. A statically-known capability (the source provably
-    // implements the trait target, or a sub-trait extends the super-trait
-    // target) is a safe upcast reinterpret; `is_subclass_or_same` already
-    // consults the implements / extends graph for a trait `sup`.
-    if to_trait && ctx.is_subclass_or_same(from_id, to_id) {
-        return Some(UserCastVerdict::Accept(CastKind::Reinterpret));
-    }
-    // Otherwise the concrete type is only known at runtime — a capability
-    // query (`dyn Mob as Flies`) accepted only once a covering `is` has
-    // proven it (the `is`-narrowing then makes this the identity case).
-    Some(UserCastVerdict::Reject(UserCastReject::Downcast))
-}
-
-/// `true` when `id` names a `trait` type def. Bounds-safe: an
-/// out-of-range id (malformed / minimal program) degrades to `false`
-/// rather than panicking.
-fn is_trait_type(ctx: &LowerCtx, id: axle_hir::TypeId) -> bool {
-    matches!(
-        ctx.program.types.get(id.0 as usize).map(|(_, d)| d),
-        Some(axle_hir::HirTypeDef::Trait { .. })
-    )
 }
 
 pub(crate) fn type_check(
@@ -342,90 +305,6 @@ pub(crate) fn type_check(
             against: against_id,
         }),
     )
-}
-
-/// Decide which [`CastKind`] lowers `from → to`, or `None` if the
-/// pair isn't a supported cast. Only genuine reinterpret candidates
-/// (same-shape identity, pointer ↔ pointer) get `Reinterpret`;
-/// everything else yields `None` so the caller can diagnose.
-fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
-    use HirType::*;
-    // Exact match is a no-op reinterpret — keeps `x as T` a trivial
-    // pass-through when `x: T`.
-    if from == to {
-        return Some(CastKind::Reinterpret);
-    }
-    // Integer → integer, derived from the two widths rather than enumerated.
-    // Eight integer types make fifty-six ordered pairs, and a table of that
-    // size is not read, it is trusted — a missing pair reads to the user as
-    // "cannot cast u32 to u64", which is not a rule anyone could have meant.
-    //
-    // Equal widths differing only in signedness are a `Reinterpret`: the bits
-    // do not move, only the reading of them does, which is precisely what the
-    // user wrote the cast to say.
-    if let (Some(f), Some(t)) = (from.int_kind(), to.int_kind()) {
-        return Some(match f.bits().cmp(&t.bits()) {
-            std::cmp::Ordering::Less => CastKind::IntWidening,
-            std::cmp::Ordering::Greater => CastKind::IntTruncation,
-            std::cmp::Ordering::Equal => CastKind::Reinterpret,
-        });
-    }
-    let kind = match (from, to) {
-        // int→float is accepted for every pair, including the lossy ones
-        // (`i64 → f32` / `i64 → f64` / `i32 → f32` lose precision past the
-        // mantissa). This is tolerated by design — the conversion is total
-        // and never traps (unlike float→int, whose out-of-range / rounding
-        // is undefined and so must be named by the user). C accepts the
-        // same implicit widening; naming it would be noise.
-        // Every integer to every float, and back — the instruction each
-        // direction needs (`sitofp`/`uitofp`, `fptosi`/`fptoui`) is chosen
-        // from the `signedness` stamp, not from the pair named here.
-        _ if from.is_integer() && to.is_float() => CastKind::IntToFloat,
-        _ if from.is_float() && to.is_integer() => CastKind::FloatToInt,
-        (F32, F64) => CastKind::FloatWidening,
-        (F64, F32) => CastKind::FloatTruncation,
-        // A dynamic array decays to the raw user-data pointer of its
-        // heap buffer — the FFI seam, handed to a C binding under
-        // `unsafe`. ONLY `array → ptr`: never `array → array` (which
-        // would reinterpret the element type and defeat the bounds
-        // check) nor `array → i64` (which would fabricate an address),
-        // because `is_reinterpretable_ptr` deliberately excludes arrays.
-        // The `to`-is-`ptr` shape means the `unsafe`-cast gate in
-        // `cast()` always fires on it.
-        _ if from.is_dynamic_array() && matches!(to, HirType::Ptr(_)) => CastKind::Reinterpret,
-        // Pointer ↔ pointer is still a Reinterpret — the user is
-        // explicitly saying "treat this address as a different
-        // pointee type". User↔User shapes have already been classified
-        // via the hierarchy-aware path in `cast()`.
-        _ if is_reinterpretable_ptr(from) && is_reinterpretable_ptr(to) => CastKind::Reinterpret,
-        // Pointer ↔ i64 — needed by user `unsafe` code that does
-        // explicit pointer arithmetic (`(p as i64 + i * 4) as ptr<T>`).
-        // Codegen lowers via LLVM `ptrtoint` / `inttoptr`. Only `i64`
-        // is accepted as the integer side so a portable pointer width
-        // is the only knob — `i32 as ptr` would silently truncate on
-        // a 64-bit host.
-        _ if is_reinterpretable_ptr(from) && matches!(to, I64) => CastKind::Reinterpret,
-        _ if matches!(from, I64) && is_reinterpretable_ptr(to) => CastKind::Reinterpret,
-        _ => return None,
-    };
-    Some(kind)
-}
-
-/// Cast-side superset of [`HirType::is_pointer_like`] — adds
-/// `Nullable<T>` because a nullable carries a raw pointer payload and
-/// can therefore be reinterpreted to any other pointer-shaped type
-/// at the LLVM level. The canonical predicate on `HirType` excludes
-/// `Nullable` (it's a value-level option, not a memory wrapper).
-///
-/// Dynamic arrays are deliberately NOT included: a `T[]` carries a
-/// `[capacity|length]` header, so reinterpreting it to another array
-/// (`i8[] as i32[]`) or to `i64` would silently defeat the bounds
-/// check — a memory-safety hole. The only legitimate `array → raw`
-/// decay is the FFI seam, taken as an explicit `unsafe`-gated cast on
-/// the malloc result, which is already typed `HeapOwned<T>` (a member
-/// of `is_pointer_like`), so it never needs the array form.
-fn is_reinterpretable_ptr(ty: &HirType) -> bool {
-    ty.is_pointer_like() || matches!(ty, HirType::Nullable(_) | HirType::Ptr(_))
 }
 
 #[cfg(test)]

@@ -9,27 +9,32 @@
 //! class as a `HirTypeDef::Class` so `resolve_type` and friends
 //! work against the same tables as user-declared types.
 //!
-//! Stdlib classes are **handle-backed**: every instance is an `i64`
-//! raw pointer to a heap-`Box`ed Rust value owned by the FFI side
-//! (see `axle_stdlib/native/handles.rs`). No struct is allocated on
-//! the Axle side — the `type_mapper`'s `stdlib_handle_classes` check
-//! short-circuits `User(id)` lowering to `i64`. `new Foo(args)`
-//! routes directly to the native `_new` via
-//! `allocation::stdlib_handle_new`.
+//! A synthesised class lands on one of three circuits, decided per class
+//! by [`synthesize`]:
+//!
+//! - a **throwable** (`is_exception`, or a throwable parent) becomes a
+//!   `HirTypeDef::Exception` with a real `(message)` constructor;
+//! - a **native handle** class — one declaring an `extern "C" fn m(self, …)`,
+//!   the discriminator [`handle_verdict`] states — keeps its instances as
+//!   `i64` registry handles owned by the FFI side, and `new Foo(args)` routes
+//!   to the native `_new` (`allocation::stdlib_handle_new`);
+//! - every other class is a **regular heap class** whose constructor and
+//!   methods are compiled into `stdlib.bc` and reached through the standard
+//!   struct-alloc path.
 //!
 //! For every referenced class this module:
 //!
-//! 1. Allocates a fresh [`TypeId`] and pushes a
-//!    [`HirTypeDef::Class`] onto `program.types` with the field
-//!    layout from [`HirClassExport`].
-//! 2. Looks up each method name in the module's `functions` list,
-//!    synthesises an `extern "C"` [`HirFunction`] with the mangled FFI
-//!    symbol as its `name`, and registers it against
-//!    `functions_by_name` + the class's `method_tables`. Also
-//!    synthesises a `_new` ctor routed to
-//!    `__axle_stdlib_<module>_<Class>_new`.
-//! 3. Records the class in `types_by_name`,
-//!    `stdlib_handle_classes`, and `field_layouts`.
+//! 1. Reserves a fresh [`TypeId`], registers the name, then builds the
+//!    definition (its parent's layout first, its own fields after) and
+//!    replaces the reservation with it.
+//! 2. Looks up each method name in the module's `functions` list and
+//!    registers a [`HirFunction`] for it — an `extern "C"` declaration under
+//!    the mangled FFI symbol, or a carried generic body reconstructed
+//!    locally — against `functions_by_name` + the class's `method_tables`,
+//!    plus the constructor shape its circuit calls for ([`register`],
+//!    [`ctor_shape`]).
+//! 3. Records the class in `stdlib_classes`, `field_layouts`, and — on the
+//!    handle circuit — `stdlib_handle_classes`.
 //!
 //! Field and parameter types carried as `HirTypeRef::User(name)`
 //! are resolved against `types_by_name`; unresolved references
@@ -37,8 +42,11 @@
 //! than silently substituting `Unit`.
 
 mod body_remap;
+mod ctor_shape;
+mod definition;
 mod free_function;
 mod generic_template;
+mod handle_verdict;
 mod instantiate;
 mod native_fn;
 mod register;

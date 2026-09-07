@@ -72,7 +72,7 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // Build the O(1) `LocalId.0 → f.locals position` index once for
     // this body so `cg.current_local(id)` is a Vec index, not an O(L)
     // linear scan repeated on every per-expression local read.
-    emit.build_local_index(f);
+    emit.build_local_index(f)?;
     // The "function uses arena" decision is precomputed by sema's
     // `analysis::arena_usage::compute` and stored on
     // `HirFunction::uses_arena`. Mirror the flag onto the per-fn

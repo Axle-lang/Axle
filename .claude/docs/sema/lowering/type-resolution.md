@@ -19,10 +19,25 @@ exit.
 
 ## `Named { "X" }` resolution path
 
-1. Check local scope env (locals, params)
-2. Else, check `IdTable` (top-level types / fns)
-3. Else, check builtin classes via [`stdlib-class-synthesis.md`](stdlib-class-synthesis.md)
-4. Else, emit `E0014` — except in stdlib context, where an unresolved `Named { "X" }` is tolerated and lowered to `Unit` so stdlib template bitcode still emits.
+```
+  Named { "X" }
+      │
+      ▼
+  ScopeEnv (locals, params) ──found──▶ Symbol.kind (Local/Param)
+      │ not found
+      ▼
+  IdTable (top-level types / fns) ──found──▶ TypeId / FunctionId
+      │ not found
+      ▼
+  builtin classes (stdlib-class-synthesis.md) ──found──▶ synthesised TypeId
+      │ not found
+      ▼
+  is_stdlib_context? ──yes──▶ HirType::Unit  (template bitcode still emits)
+      │ no
+      ▼
+  E0014
+```
+
 ## Method-call dispatch & overload resolution
 
 `hir_builder/expr/dispatch/calls/{method,resolution}.rs` — lowers
@@ -63,6 +78,36 @@ Score ties keep the first entry (declaration order); a most-derived class
 that declares any accepting overload shadows an inherited one. When no
 overload accepts the args the caller falls back to the name-only
 `resolve_method` for a "method not found" diagnostic.
+
+```
+  resolve_overload(class, method, user_args)
+        │
+        ▼
+  base_chain(class)  — most-derived first, cycle-bounded
+        │
+  for each class C in the chain:
+        │
+        ▼
+  method_overloads(C, method)  — every overload C declares under that name
+        │
+        ▼
+  score each via method_match_score(user_args)
+        ├─ every param Exact (identity/subclass)    ──▶ ArgMatch::Exact
+        ├─ ≥1 param needs numeric widening           ──▶ ArgMatch::Widened
+        └─ any param incompatible even widened        ──▶ None (drop candidate)
+        │
+        ▼
+  any candidate scored? ──yes──▶ min_by_key(score)        (Exact < Widened;
+        │                        first entry wins a tie —  declaration order)
+        │                        STOP — this class shadows a base's overload
+        │ no candidate in C
+        ▼
+  next class in base_chain (repeat)
+        │
+        ▼
+  chain exhausted, nothing scored ──▶ resolve_method (name-only fallback,
+                                        "method not found" diagnostic)
+```
 
 ## Memoization
 

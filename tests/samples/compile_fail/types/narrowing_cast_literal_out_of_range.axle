@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0001
+// `as` narrows, and the width it names is the answer for every operand the
+// compiler cannot bound. It is not a way to silence a loss the compiler can
+// already prove: `let y : i8 = 300` is rejected, and writing `as i8` after
+// the same literal does not make 300 a byte. No 8-bit value is 300, read
+// signed or unsigned, so the cast is refused rather than truncated to 44.
+fn main() : i32 {
+    let y : i8 = 300 as i8;
+    return y as i32;
+}

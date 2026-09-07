@@ -42,6 +42,26 @@
 
 ## Layers
 
+```
+          every dependency edge points downward only — R-01, check_layers.sh
+
+  L4  handlers          axle_cli · axle_lsp · axle_bench · axle_doc ·
+                         axle_doccheck · axle_stdlib_drift · axle_mcp
+                                       │
+  L3  infrastructure    axle_project · axle_fmt · axle_codegen ·
+                         axle_runtime · axle_stdlib · axle_stdlib_macros
+                                       │
+  L2  analysis           axle_lexer · axle_parser · axle_hir_facts · axle_sema
+                                       │
+  L1  domain              axle_common · axle_diagnostics · axle_ast · axle_hir
+                                       │
+  L0  kernel                axle_sema_kernel · axle_codegen_kernel
+                             (R-09 — references no Axle domain type;
+                              filed under the phase that consumes it,
+                              not under its own layer number — R-07 header
+                              is what makes that edge legible)
+```
+
 - **L0 (kernel)** — language-agnostic mechanism (pass scheduler, fixpoint engine, IR builder); references no Axle domain type (R-09)
 - **L1 (domain)** — pure, no side effects, types + traits only
 - **L2 (analysis)** — pure functions on L1 structures (lexer, parser, sema)

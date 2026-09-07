@@ -4,26 +4,36 @@
 //! lowering choice, and method tables wired through
 //! [`super::register`].
 
+use super::definition::{abandon_dispatch, lower_fields, placeholder, stamp_origin};
 use super::free_function;
 use super::generic_template::{remap_template_method_slots, synthesise_generic_template_fn};
+use super::handle_verdict::StdlibClassShape;
 use super::register::{
     register_ctor_table_entry, register_empty_ctor, register_exception_ctor,
     register_external_ctor, register_synthetic_ctor,
 };
 use super::register_methods::register_methods;
-use super::type_ref::{lower_type_ref, stdlib_visibility_to_ast};
-use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
-use crate::hir_builder::module_key::ModuleKey;
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirClassExport;
-use axle_hir::{ClassOrigin, HirField, HirTypeDef, TypeId};
+use axle_hir::{ClassOrigin, HirTypeDef, TypeId};
 
 /// Synthesise the class named `class_name` if the stdlib metadata
 /// knows about it. Returns the newly-allocated [`TypeId`] on hit
 /// and `None` if no matching class exists.
 ///
-/// Safe to call redundantly — if `types_by_name` already has the
-/// name, the existing id is returned.
+/// Safe to call redundantly — if `types_by_name` already has the name, the
+/// existing id is returned. Safe to re-enter through a field, too: the id is
+/// reserved and the name registered **before** the parent and the field
+/// types are lowered (the discipline `synthesize_trait` and `synthesize_enum`
+/// follow), so a class whose field is typed as itself — a list node — resolves
+/// to the reserved id instead of coming back here. What is not legal is
+/// inheriting a class whose own layout is unfinished — either because the
+/// `extends` chain cycles, or because that class reached this one from one of
+/// its own fields. [`LowerCtx::layout_in_progress`] detects both and
+/// [`LowerCtx::extends_in_progress`] tells them apart, so each is reported for
+/// what it is rather than laying the parent out from a placeholder.
 pub(in crate::hir_builder) fn synthesize(
     ctx: &mut LowerCtx,
     class_name: &str,
@@ -45,6 +55,54 @@ pub(in crate::hir_builder) fn synthesize(
         .find_class_any_module(class_name)
         .map(|(m, c)| (m.to_string(), c.clone()))?;
 
+    // Reserve the id and register the name first. The definition pushed here
+    // is a placeholder — the real one, with its parent, its flattened layout
+    // and its circuit, replaces it in `materialise` once those are known —
+    // but its id is final, so every reference the parent or a field makes to
+    // this class resolves to it.
+    let type_id = ctx
+        .program
+        .push_type(placeholder(class_name, &class_export, span));
+    ctx.naming.ids.insert_type(class_name.to_string(), type_id);
+    // The circuit, before anything can resolve a reference to this class.
+    // `resolve_user_type` reads `class_type_ids` to decide whether a name
+    // means `HeapOwned<User(id)>` (a class reference) or a by-value
+    // `User(id)`, and a field typed as its own class resolves during
+    // `lower_fields` below — inside the window this insert closes. The
+    // verdict reads only the export and the metadata, never the lowered
+    // fields, so it is available this early.
+    let shape = StdlibClassShape::of(ctx, &module_path, class_name, &class_export);
+    if shape.is_handle() {
+        ctx.program.add_stdlib_handle_class(type_id);
+    } else {
+        ctx.naming.sigs.class_type_ids.insert(type_id);
+    }
+    ctx.layout_in_progress.insert(class_name.to_string());
+    materialise(
+        ctx,
+        type_id,
+        class_name,
+        module_path,
+        class_export,
+        shape,
+        span,
+    );
+    ctx.layout_in_progress.remove(class_name);
+    Some(type_id)
+}
+
+/// Build the class `type_id` names from its export — replacing the
+/// placeholder [`synthesize`] reserved — register its provenance, and wire
+/// its constructor and method table.
+fn materialise(
+    ctx: &mut LowerCtx,
+    type_id: TypeId,
+    class_name: &str,
+    module_path: String,
+    class_export: HirClassExport,
+    shape: StdlibClassShape,
+    span: Span,
+) {
     let (own_fields, own_layout) = lower_fields(ctx, &class_export, span);
 
     // Prepend the immediate base class's field layout regardless of
@@ -62,10 +120,41 @@ pub(in crate::hir_builder) fn synthesize(
     // sentinel. The parent's `extends` chain has already been
     // flattened into its own layout, so a single immediate-parent
     // lookup gathers every ancestor field transitively.
-    let parent_id = class_export
-        .extends
-        .first()
-        .and_then(|parent_name| synthesize(ctx, parent_name, span));
+    //
+    // The parent must be laid out before this class can prepend its layout,
+    // and a parent whose own `materialise` is still running is not: its
+    // `field_layouts` entry is written on the way out, so the lookup below
+    // would answer with no fields and nothing would go red. Both ways that
+    // happens are reported, and they are different faults:
+    //
+    //   * the parent is on the `extends` path being walked right now — a
+    //     cyclic hierarchy, and the blob is malformed;
+    //   * the parent is in progress for another reason — it named this class
+    //     from one of its own fields (`class A { next : B }` with
+    //     `B extends A`), so `A` is mid-synthesis when `B` asks for its
+    //     layout. Not a cycle, and the stdlib source is what has to change.
+    //
+    // Either way the class is laid out as a root, which is wrong; saying so
+    // is the point, because the silent version is a wrong field offset at
+    // every access.
+    let parent_id = class_export.extends.first().and_then(|parent_name| {
+        if ctx.layout_in_progress.contains(parent_name.as_str()) {
+            let err = match ctx.extends_in_progress.contains(parent_name.as_str()) {
+                true => SemanticError::stdlib_metadata_class_cycle(class_name, span),
+                false => SemanticError::stdlib_metadata_parent_layout_unfinished(
+                    class_name,
+                    parent_name,
+                    span,
+                ),
+            };
+            ctx.err(err);
+            return None;
+        }
+        ctx.extends_in_progress.insert(class_name.to_string());
+        let id = synthesize(ctx, parent_name, span);
+        ctx.extends_in_progress.remove(class_name);
+        id
+    });
     let parent_layout = parent_id
         .and_then(|pid| ctx.naming.sigs.field_layouts.get(&pid).cloned())
         .unwrap_or_default();
@@ -145,7 +234,7 @@ pub(in crate::hir_builder) fn synthesize(
             facts: Default::default(),
         }
     };
-    let type_id = ctx.program.push_type(type_def);
+    ctx.program.set_type(type_id, type_def);
     // `find_class_any_module` answered with the module that **declares** the
     // class, not the one being compiled — which is the whole point: a class
     // declared in `std/net` and named from `std/io` must carry `std/net` in
@@ -155,31 +244,16 @@ pub(in crate::hir_builder) fn synthesize(
     // `stdlib.bc`, so a per-program layout optimisation must leave it
     // untouched (see `HirProgram::stdlib_classes`).
     ctx.program.stdlib_classes.insert(type_id);
-    ctx.naming.ids.insert_type(class_name.to_string(), type_id);
     // A heap-lowered throwable stores the exception ref into the
     // catch-variable alloca (vs. a native `i64` handle class). `is_exception_heap`
     // is computed above, before the push, so the type is already stamped
     // `HirTypeDef::Exception`.
     //
-    // A stdlib class's instances are **native `i64` handles** iff the
-    // class declares a native instance surface — see
-    // [`declares_native_instance_method`] for why that, and not the
-    // absence of a compiled body, is the discriminator. Everything else
-    // is a *regular* (body-bearing) heap class: its ctor and methods are
-    // compiled into `stdlib.bc` and `new C()` takes the standard
-    // struct-alloc path (`lower_alloc` + `invoke_ctor`).
-    let is_native_handle = !is_exception_heap
-        && declares_native_instance_method(ctx, &module_path, class_name, &class_export);
-    let is_regular_heap = !is_exception_heap && !is_native_handle;
-    // A field-less extern "C" class (`Async`, whose whole surface is
-    // `extern "C" fn sleep(self, …)`) holds no handle slot to lower to, so it
-    // stays off the `i64` circuit while still binding the native `_new`
-    // ctor below.
-    if !class_export.fields.is_empty() && is_native_handle {
-        ctx.program.add_stdlib_handle_class(type_id);
-    } else {
-        ctx.naming.sigs.class_type_ids.insert(type_id);
-    }
+    // Whether the ctor is compiled asks the **native** half of the shape, not
+    // the handle half: a native class with no handle slot (`Async`) keeps its
+    // native `_new`, and reading the handle verdict here would send it to a
+    // `__ctor` no `stdlib.bc` defines — an undefined symbol at link time.
+    let is_regular_heap = !is_exception_heap && !shape.is_native();
     if is_exception_heap {
         ctx.program.add_stdlib_exception_class(type_id);
     }
@@ -200,8 +274,15 @@ pub(in crate::hir_builder) fn synthesize(
     stamp_origin(ctx, type_id, origin);
     ctx.naming.sigs.field_layouts.insert(type_id, layout);
 
-    let mut method_ids =
-        register_methods(ctx, type_id, class_name, &module_path, &class_export, span);
+    // A class whose method table cannot be built in full keeps none: the
+    // drift is reported, and `type_id` already names the class, so a
+    // reference to it resolves while nothing dispatches through it.
+    let Some(mut method_ids) =
+        register_methods(ctx, type_id, class_name, &module_path, &class_export, span)
+    else {
+        abandon_dispatch(ctx, type_id);
+        return;
+    };
     // Synthesise a `new` ctor: the stdlib `.axle` sources only declare
     // non-ctor methods, but the native side exposes
     // `__axle_stdlib_<module>_<Class>_new(args)`. MethodId placed after
@@ -285,7 +366,7 @@ pub(in crate::hir_builder) fn synthesize(
             class_name,
             &module_path,
             ctor_method_idx,
-            &class_export.ctor_params,
+            &class_export,
             span,
         )
     };
@@ -316,7 +397,7 @@ pub(in crate::hir_builder) fn synthesize(
     // calls by the stdlib build's method slots; now that the user method
     // table is final, re-map those slots by name (the ctor shifts them).
     if !class_export.method_slots.is_empty() {
-        remap_template_method_slots(ctx, type_id, &class_export.method_slots);
+        remap_template_method_slots(ctx, type_id, &class_export.method_slots, span);
     }
 
     // A handle class that declares the registry-release method registers its
@@ -352,104 +433,12 @@ pub(in crate::hir_builder) fn synthesize(
             );
         }
     }
-
-    Some(type_id)
-}
-
-/// Record `origin` on the class definition. A no-op for a type that carries no
-/// [`axle_hir::ClassFacts`] — `HirTypeDef::Exception` is a distinct circuit with
-/// no facts slot.
-fn stamp_origin(ctx: &mut LowerCtx, type_id: TypeId, origin: ClassOrigin) {
-    if let Some(facts) = ctx
-        .program
-        .types_def_mut(type_id)
-        .and_then(|d| d.class_facts_mut())
-    {
-        facts.origin = origin;
-    }
-}
-
-/// `true` when the class declares at least one `extern "C" fn m(self, …)` —
-/// the evidence that its instances are native `i64` handles rather than
-/// Axle structs.
-///
-/// A native **instance** declaration *is* the handle receiver ABI: the
-/// paired Rust shim takes the `handle : i64` as its first parameter, and
-/// `axle_stdlib`'s FFI coherence check fails the build when it does not.
-/// A class carrying such a method therefore cannot have struct instances
-/// — every call would hand the shim a struct pointer where the registry
-/// expects a handle.
-///
-/// The two rejected discriminators:
-///
-/// - *"has no compiled body method"* — a pure-Axle façade delegating to a
-///   sibling `extern "C" fn …Raw` (an enum-typed `setMethod(m : HttpMethod)`
-///   over `setMethodRaw(m : i32)`) is a body method, so it would flip a
-///   handle class onto the struct-alloc path and let `new C()` hand
-///   codegen an uninitialised handle field. Reading the *native* surface
-///   instead is stable under adding a façade. `static fn` bodies are the
-///   same trap already realised: `Process` pairs eight native instance
-///   methods with two `static fn` delegates.
-/// - *the field shape* — a regular class may itself carry a lone
-///   `handle : i64` (`FileInputStream` holds its libc `FILE*` there)
-///   while every method is a compiled Axle body.
-///
-/// A `static extern "C" fn` is not evidence either: it takes no receiver
-/// (`HttpClient::getAsync`), so it says nothing about how an instance
-/// crosses the FFI.
-fn declares_native_instance_method(
-    ctx: &LowerCtx,
-    module_path: &str,
-    class_name: &str,
-    export: &HirClassExport,
-) -> bool {
-    export.methods.iter().any(|m| {
-        ctx.stdlib_meta
-            .lookup_function(
-                module_path,
-                &axle_hir::naming::qualified_method_key(class_name, m),
-            )
-            .map(|f| f.is_native && !f.is_static)
-            .unwrap_or(false)
-    })
-}
-
-fn lower_fields(
-    ctx: &mut LowerCtx,
-    export: &HirClassExport,
-    span: Span,
-) -> (Vec<HirField>, Vec<FieldLayoutEntry>) {
-    let mut fields = Vec::with_capacity(export.fields.len());
-    let mut layout = Vec::with_capacity(export.fields.len());
-    for f in &export.fields {
-        let ty = lower_type_ref(ctx, &f.ty, span);
-        fields.push(HirField {
-            name: f.name.clone(),
-            ty: ty.clone(),
-            span,
-            visibility: f.visibility,
-        });
-        layout.push(FieldLayoutEntry {
-            name: f.name.clone(),
-            ty,
-            visibility: stdlib_visibility_to_ast(f.visibility),
-            // Stamped, never derived: this class is materialised at the
-            // `use` site that named it, so its span points at the user's
-            // file and a key read off it would report the user's module.
-            declared_in: ModuleKey::Stdlib,
-            declared_by: None,
-            // Stdlib-synthesised fields are never user-`readonly`, and
-            // carry no declaration default.
-            is_readonly: false,
-            default: None,
-        });
-    }
-    (fields, layout)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::ErrorCode;
     use axle_hir::stdlib_metadata::{
         HirFieldExport, HirFunctionExport, HirModuleExport, HirTypeRef, StdlibMetadata,
         StdlibModule, Visibility,
@@ -556,6 +545,141 @@ mod tests {
         [("handle", HirTypeRef::I64)]
     }
 
+    /// Metadata whose classes are exactly `classes`, all in `MODULE` and
+    /// method-less — the shape a cycle needs and nothing else.
+    fn meta_classes(classes: Vec<HirClassExport>) -> StdlibMetadata {
+        let mut m = StdlibMetadata::empty();
+        m.modules.push(StdlibModule {
+            path: MODULE.into(),
+            hir: HirModuleExport {
+                types: vec![],
+                functions: vec![],
+                classes,
+                traits: vec![],
+                consts: Vec::new(),
+            },
+        });
+        m
+    }
+
+    fn class_named(name: &str, extends: &[&str], fields: &[(&str, HirTypeRef)]) -> HirClassExport {
+        HirClassExport {
+            name: name.into(),
+            extends: extends.iter().map(|s| s.to_string()).collect(),
+            fields: fields
+                .iter()
+                .map(|(n, ty)| HirFieldExport {
+                    name: (*n).into(),
+                    ty: ty.clone(),
+                    visibility: Visibility::Public,
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    fn reported_a_cycle(ctx: &LowerCtx) -> bool {
+        ctx.errors
+            .iter()
+            .any(|e| e.code == ErrorCode::E0001 && e.message.contains("cycles through"))
+    }
+
+    /// `A extends B`, `B extends A`: the second `A` is reached while the
+    /// first is still in progress, and its placeholder would hand `B` an
+    /// empty parent layout with nothing red. The in-progress set reports the
+    /// hierarchy as malformed instead.
+    #[test]
+    fn test_synthesize_cyclic_extends_chain_is_reported_not_recursed() {
+        let mut ctx = LowerCtx::with_stdlib_metadata(meta_classes(vec![
+            class_named("A", &["B"], &[]),
+            class_named("B", &["A"], &[]),
+        ]));
+        assert!(synthesize(&mut ctx, "A", Span::dummy()).is_some());
+        assert!(reported_a_cycle(&ctx), "{:?}", ctx.errors);
+    }
+
+    /// `A { next : B }` with `B extends A`: `B` is reached through `A`'s
+    /// **field** walk, so `A` is mid-`materialise` and has no layout entry
+    /// yet when `B` asks to inherit it. `B` therefore comes out as a root,
+    /// missing `next` — and the point of the refusal is that it is *said*.
+    /// It is not a cycle, and reporting one would send a reader up the
+    /// `extends` chain, where nothing is wrong.
+    #[test]
+    fn test_synthesize_parent_reached_through_its_own_field_is_reported_not_silent() {
+        let mut ctx = LowerCtx::with_stdlib_metadata(meta_classes(vec![
+            class_named("A", &[], &[("next", HirTypeRef::User("B".into()))]),
+            class_named("B", &["A"], &[("tag", HirTypeRef::I64)]),
+        ]));
+        assert!(synthesize(&mut ctx, "A", Span::dummy()).is_some());
+        assert!(!reported_a_cycle(&ctx), "{:?}", ctx.errors);
+        assert!(
+            ctx.errors
+                .iter()
+                .any(|e| e.message.contains("whose own layout is not finished")),
+            "the unfinished parent is named: {:?}",
+            ctx.errors
+        );
+    }
+
+    /// A field typed as its own class — a list node — is a legal class, not
+    /// a cycle in any hierarchy. It re-enters through `lower_fields`, and
+    /// the id reserved before that walk is what the field resolves to: no
+    /// diagnostic, and the field carries the class's own id.
+    #[test]
+    fn test_synthesize_self_referential_field_resolves_to_the_reserved_id() {
+        let mut ctx = LowerCtx::with_stdlib_metadata(meta_classes(vec![class_named(
+            "A",
+            &[],
+            &[("next", HirTypeRef::User("A".into()))],
+        )]));
+        let id = synthesize(&mut ctx, "A", Span::dummy()).expect("A is in the metadata");
+        assert!(ctx.errors.is_empty(), "{:?}", ctx.errors);
+        let fields = ctx
+            .program
+            .type_def(id)
+            .class_fields()
+            .expect("A is a class");
+        // The full shape, not a peeled id: a class reference is
+        // `HeapOwned<User(id)>`, and reading through the peel would pass on
+        // the by-value `User(id)` a class registered late hands out.
+        assert!(
+            fields
+                .iter()
+                .any(|f| matches!(&f.ty, axle_hir::HirType::HeapOwned(inner)
+                if matches!(inner.as_ref(), axle_hir::HirType::User(t) if *t == id))),
+            "the self-typed field is a reference to the class: {fields:?}"
+        );
+    }
+
+    /// A throwable **subclass** whose own export carries `is_exception:
+    /// false` — a blob that flagged only the root. It has a native instance
+    /// method and a field, so read on its own the export says "handle class".
+    /// The `extends` chain is what settles it: a throwable is a heap payload
+    /// the catch path stores by reference, and putting it on the `i64`
+    /// circuit at the same time would type a reference to it two ways with
+    /// nothing to report the disagreement.
+    #[test]
+    fn test_synthesize_subclass_of_a_throwable_is_never_a_handle_class() {
+        let mut meta = meta(&handle_field(), vec![native_instance("close")]);
+        let module = &mut meta.modules[0].hir;
+        module.classes.push(HirClassExport {
+            name: "Root".into(),
+            is_exception: true,
+            ..Default::default()
+        });
+        module.classes[0].extends = vec!["Root".into()];
+        let mut ctx = LowerCtx::with_stdlib_metadata(meta);
+        let id = synthesize(&mut ctx, "Probe", Span::dummy()).expect("Probe is in the metadata");
+        assert!(
+            !ctx.program.stdlib_handle_classes.contains(&id),
+            "a throwable never rides the handle circuit"
+        );
+        assert!(
+            ctx.program.class_is_throwable(id),
+            "the subclass stays on the exception circuit"
+        );
+    }
+
     /// Baseline: an all-native handle class (`ReentrantLock`, `Socket`)
     /// lands on the `i64` circuit.
     #[test]
@@ -577,6 +701,20 @@ mod tests {
         assert!(is_handle(meta(
             &handle_field(),
             vec![native_instance("setMethodRaw"), axle_body("setMethod")],
+        )));
+    }
+
+    /// An overload set whose first entry is an Axle body and a later one an
+    /// `extern "C" fn` instance method: the verdict reads the k-th entry of
+    /// the name, as the method table does, so the native receiver behind
+    /// the body is seen. A first-match lookup answered `false` here from the
+    /// body alone, and the class took the struct-alloc path while its
+    /// method table carried a handle-receiver shim.
+    #[test]
+    fn test_synthesize_native_overload_behind_an_axle_body_keeps_the_handle_verdict() {
+        assert!(is_handle(meta(
+            &handle_field(),
+            vec![axle_body("send"), native_instance("send")],
         )));
     }
 
@@ -625,6 +763,37 @@ mod tests {
         let mut ctx = LowerCtx::with_stdlib_metadata(meta);
         let id = synthesize(&mut ctx, "Probe", Span::dummy()).expect("Probe is in the metadata");
         (ctx, id)
+    }
+
+    /// A declared method the metadata carries no body for is a drift, and a
+    /// drifted class keeps no method table at all. The table is what a
+    /// carried body's `self.m(…)` slots are matched against by (short name,
+    /// k-th occurrence): a table built without the second `a` would seat
+    /// `b` where the second `a` belongs and dispatch every later call of
+    /// that name to the wrong method.
+    #[test]
+    fn test_synthesize_missing_overload_body_abandons_the_method_table() {
+        let mut meta = meta(
+            &[("data", HirTypeRef::I64)],
+            vec![axle_body("a"), axle_body("b")],
+        );
+        // A second overload of `a`, declared by the class and absent from
+        // the module's function list.
+        meta.modules[0].hir.classes[0].methods.push("a".into());
+        let (ctx, id) = synthesised(meta);
+        assert!(
+            ctx.errors.iter().any(|e| e.code == ErrorCode::E0015),
+            "the missing body is reported as `stdlib_method_missing_metadata`: {:?}",
+            ctx.errors
+        );
+        let HirTypeDef::Class { methods, .. } = ctx.program.type_def(id) else {
+            panic!("Probe is a Class");
+        };
+        assert!(
+            methods.is_empty(),
+            "a table that cannot be built in full is not built at all: {methods:?}"
+        );
+        assert!(!ctx.naming.sigs.method_tables.contains_key(&id));
     }
 
     /// The stamped origin must say exactly what the two membership sets say: a

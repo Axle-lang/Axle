@@ -418,10 +418,24 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         ("HirTraitMethodExport", size_of::<HirTraitMethodExport>()),
         ("HirFieldExport", size_of::<HirFieldExport>()),
         ("HirFunctionExport", size_of::<HirFunctionExport>()),
-        // Embedded wholesale via `HirFunctionExport::generic_body` — the
-        // evolving-HIR types this canary most needs to watch.
+        // Embedded wholesale via `HirFunctionExport::generic_body` and
+        // `HirTraitMethodExport::default_body` — the evolving-HIR types this
+        // canary most needs to watch. The body nodes are pinned on their own:
+        // `HirFunction` holds them behind a `Vec` / `Box`, so a field added to
+        // a statement or an expression moves the blob without moving
+        // `HirFunction`'s size.
+        //
+        // Which way this proxy runs: `size_of` an enum is its **largest**
+        // variant, so a field added to that variant reddens here and one added
+        // to any smaller variant does not — while the encoding changed either
+        // way. It catches growth, not every schema break, and a new
+        // serialisable field still needs its own `#[serde(default)]` on its
+        // own account (the tripwire in CONVENTIONS §"Cross-cutting").
         ("HirFunction", size_of::<axle_hir::HirFunction>()),
         ("HirType", size_of::<axle_hir::HirType>()),
+        ("HirBlock", size_of::<axle_hir::HirBlock>()),
+        ("HirStmt", size_of::<axle_hir::HirStmt>()),
+        ("HirExpr", size_of::<axle_hir::HirExpr>()),
     ];
     const EXPECTED: &[(&str, usize)] = &[
         ("StdlibMetadata", 280),
@@ -435,6 +449,9 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         ("HirFunctionExport", 760),
         ("HirFunction", 472),
         ("HirType", 40),
+        ("HirBlock", 48),
+        ("HirStmt", 512),
+        ("HirExpr", 144),
     ];
     // A size move is not always a format move: a `#[serde(skip)]` field widens
     // the struct and writes no bytes. Check which kind you have before bumping

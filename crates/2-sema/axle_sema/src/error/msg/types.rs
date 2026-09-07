@@ -247,10 +247,119 @@ impl SemanticError {
         )
     }
 
-    /// Integer literal value doesn't fit the declared sized
-    /// integer type (e.g. `let x : i8 = 1000;`). Sema rejects so
-    /// the user sees a span'd diagnostic instead of a silent
-    /// codegen-time truncation.
+    /// `narrowChecked` written with anything but one type argument and one value.
+    pub fn checked_narrow_shape(span: Span) -> Self {
+        Self::with_hint(
+            crate::error::ErrorCode::E0001,
+            "`narrowChecked` takes one target type and one value: `narrowChecked<i8>(x)`"
+                .to_string(),
+            span,
+            "The target type is what the check is against, so it is written \
+             rather than inferred.",
+        )
+    }
+
+    /// `narrowChecked<T>(x)` where either side is not an integer. The check is a
+    /// comparison against `T`'s range, which only an integer has.
+    pub fn checked_narrow_not_integer(from: &str, to: &str, span: Span) -> Self {
+        Self::with_hint(
+            crate::error::ErrorCode::E0001,
+            format!("`narrowChecked` converts between integers, not `{from}` to `{to}`"),
+            span,
+            "Use `as` for a float or a pointer conversion; a checked narrowing \
+             compares against the target's integer range.",
+        )
+    }
+
+    /// `narrowChecked<T>(x)` where `T` holds every value of `x`'s type. The trap
+    /// could not fire, so the reader's belief that one is checked is wrong.
+    pub fn checked_narrow_is_lossless(from: &str, to: &str, span: Span) -> Self {
+        Self::with_hint(
+            crate::error::ErrorCode::E0001,
+            format!("`narrowChecked<{to}>` checks nothing here: `{to}` holds every `{from}`"),
+            span,
+            "Drop the `narrowChecked` — the conversion is lossless — or narrow to a \
+             type that cannot hold every value of the source.",
+        )
+    }
+
+    /// `narrowChecked<T>(x)` whose operand sema proved is never a `T`: the trap
+    /// fires on every execution, so the program cannot run.
+    pub fn checked_narrow_always_traps(
+        proven: &str,
+        ty: &HirType,
+        range: (i128, i128),
+        span: Span,
+    ) -> Self {
+        let ty_name = crate::pretty::pretty_type(&[], ty);
+        Self::with_hint(
+            crate::error::ErrorCode::E0001,
+            format!(
+                "`narrowChecked<{}>` always traps here: the operand is {}, and `{}` \
+                 holds {}..={}",
+                ty_name, proven, ty_name, range.0, range.1
+            ),
+            span,
+            "The check would fail on every execution — the belief this asserts \
+             is wrong, not merely unproven.",
+        )
+    }
+
+    /// A narrowing `as` whose operand sema proved no reading of the target's
+    /// width can represent — the cast loses information on every execution,
+    /// not merely on some.
+    ///
+    /// The window is the target's **width**, not its signedness: `0xFF as i8`
+    /// names the byte `0xFF` and is the ordinary way to write one, so an
+    /// operand that fits the width read either way is a bit pattern and is
+    /// accepted. `300 as i8` is no byte at all, and is the same defect as
+    /// `let y : i8 = 300`, which is rejected one line higher.
+    ///
+    /// Only a *provable* miss is reported. An operand whose range sema cannot
+    /// bound, or one that fits on some path, truncates as `as` says it does —
+    /// refusing those would reject the bounded counters and the masks that
+    /// make a narrowing correct.
+    pub fn narrowing_cast_out_of_range(
+        proven: &str,
+        ty: &HirType,
+        bits: u32,
+        window: (i128, i128),
+        span: Span,
+    ) -> Self {
+        let ty_name = crate::pretty::pretty_type(&[], ty);
+        Self::with_hint(
+            crate::error::ErrorCode::E0001,
+            format!(
+                "Cast to `{}` cannot represent the operand: it is {}, and no \
+                 {}-bit value is in that range (`{}..={}`, read signed or \
+                 unsigned)",
+                ty_name, proven, bits, window.0, window.1
+            ),
+            span,
+            "Widen the target type, or mask the operand first (`(x & 0xff) as i8`) \
+             when a truncation is what you mean.",
+        )
+    }
+
+    /// `a == b` on an aggregate operand — a `struct`, a tuple, a fixed-size
+    /// array, a SIMD vector, or a `T | null` over one against anything but
+    /// `null`. There is no structural comparison to lower it to, and no
+    /// derivation could supply one: which fields are part of a value's
+    /// identity is a decision its author makes.
+    pub fn equality_on_aggregate(ty: &str, span: Span) -> Self {
+        Self::with_hint(
+            crate::error::ErrorCode::E0761,
+            format!("`{ty}` has no equality: it is compared as a whole value, and only scalars, addresses, strings and enum tags are"),
+            span,
+            "Compare the parts that make up the identity (`a.x == b.x && a.y == b.y`), \
+             or declare the type a `class` and `@derive(Eq)` to get an `equals` method. \
+             A `T | null` may still be compared against `null`.",
+        )
+    }
+
+    /// Integer literal value doesn't fit the declared sized integer type
+    /// (e.g. `let x : i8 = 1000;`). Sema rejects so the user sees a span'd
+    /// diagnostic instead of a silent codegen-time truncation.
     pub fn int_literal_out_of_range(
         value: i128,
         ty: &HirType,
@@ -273,6 +382,21 @@ impl SemanticError {
             span,
             "Use a wider integer type or pick a value within range.",
         )
+    }
+}
+
+/// How a proven operand range reads in a diagnostic: `` `7` `` for a
+/// singleton, ``in `0..=9` `` for a window.
+///
+/// Both narrowing refusals — [`SemanticError::narrowing_cast_out_of_range`]
+/// and [`SemanticError::checked_narrow_always_traps`] — say the same thing
+/// about the same fact, so they say it in the same words from one place. Two
+/// `format!`s of one sentence at two diagnostic sites is the duplication
+/// CONV-008 names, and it drifts on the first reword.
+pub(crate) fn proven_range(lo: i128, hi: i128) -> String {
+    match lo == hi {
+        true => format!("`{lo}`"),
+        false => format!("in `{lo}..={hi}`"),
     }
 }
 

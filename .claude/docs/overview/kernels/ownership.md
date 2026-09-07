@@ -95,6 +95,33 @@ things:
 | `Withheld` | released outside the ledger — and a later `claim` keeps getting this answer, whichever order the two facts were discovered in. Answers before the gate: a withholding is a decision about the storage, and a decision outranks a missing fact |
 | `Unproven` | nobody said how this body obtained the storage. Nothing is filed. The one answer that names a *missing fact* rather than a decision |
 
+```
+   declare(name) / originate(name, origin)
+              │
+              ▼
+        backing exists, unfiled
+              │
+   ┌──────────┼──────────────────┐
+   │          │                  │
+ claim(plan) withhold(reason)   (walk ends with nothing filed)
+   │          │                  │
+   ▼          ▼                  ▼
+ Granted   Withheld        ReleaseLedger::unaccounted()
+ (by=name) (sticky — a               │
+   │        later claim()   ┌────────┴────────┐
+   │        on this backing │                 │
+   │        also answers    origin=Acquired   origin=Unproven
+   │        Withheld)       unaccounted_acquired()   unproven()
+   │                        (leak by omission —       (nobody vouched for
+   │                         the set a consumer         the storage — the
+   │                         should find empty)         safe direction)
+   ▼
+ a SECOND claim() on the
+ same backing ──▶ Claim::Held
+   (not an error — this is
+    the answer an alias gets)
+```
+
 ## Three asymmetries that are load-bearing
 
 **`alias(name, of)` is the declaration; `repoint(name, of)` is the

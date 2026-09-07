@@ -37,6 +37,21 @@ impl HirProgram {
         )
     }
 
+    /// `true` when `id` names a `struct` — the one `User` kind whose value
+    /// is an **aggregate** rather than a word.
+    ///
+    /// A class, an exception and a trait object are addresses; an `enum` is
+    /// its tag. Each of those fits a register, which is what every rule that
+    /// asks this needs: a struct does not, so an operation defined on words
+    /// (`==`, a numeric coercion) has no shape for it and must refuse it
+    /// rather than hand an aggregate to a scalar core.
+    pub fn is_struct_type(&self, id: TypeId) -> bool {
+        matches!(
+            self.types.get(id.0 as usize).map(|(_, def)| def),
+            Some(HirTypeDef::Struct { .. })
+        )
+    }
+
     /// The `User` ids a `T | null` has to carry as the tagged
     /// `{ present, value }` pair — the value types, minus the stdlib
     /// handle classes, whose runtime value is an `i64` with `0` as its own
@@ -60,9 +75,17 @@ impl HirProgram {
     /// Such a value is a scalar in every sense a consumer cares about: it
     /// is its tag, and it owns nothing, so nothing has to be released for
     /// it and nothing has to be laid out beside it.
+    ///
+    /// Asked through [`HirProgram::resolved_def`], because "no variant carries
+    /// a field" is `variants.iter().all(…)` and a **reservation** carries no
+    /// variants at all — which would make a payload-bearing enum declared
+    /// further down the file answer "scalar, nothing to release" and leak its
+    /// payload. A reservation answers `false`: it is not *known* to be
+    /// tag-only, and that is the direction that costs a layout rather than a
+    /// release.
     pub fn is_tag_only_enum(&self, id: TypeId) -> bool {
         matches!(
-            self.types.get(id.0 as usize).map(|(_, def)| def),
+            self.resolved_def(id),
             Some(HirTypeDef::Enum { variants, .. }) if variants.iter().all(|v| v.fields.is_empty())
         )
     }
@@ -134,7 +157,15 @@ impl HirProgram {
         if !visiting.insert(id.0) {
             return false;
         }
-        let inert = match self.type_def(id) {
+        // A **reservation** has no fields and no variants, so every fold below
+        // would answer "owns nothing" by vacuity — the one direction this
+        // predicate's own doc calls a double free. Not resolved yet means not
+        // known inert.
+        let Some(def) = self.resolved_def(id) else {
+            visiting.remove(&id.0);
+            return false;
+        };
+        let inert = match def {
             HirTypeDef::Struct { fields, .. } => fields
                 .iter()
                 .all(|f| self.field_type_is_inert(&f.ty, visiting)),
@@ -173,5 +204,65 @@ impl HirProgram {
             return self.field_type_is_inert(inner, visiting);
         }
         !ty.enum_payload_owns_resource()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::program::DeclaredKind;
+    use axle_diagnostics::Span;
+
+    /// A reservation carries its **kind** — that is what a lowering-time rule
+    /// asks it, and answering "struct" for every declaration made a cast off a
+    /// forward-declared `enum` a hard error.
+    #[test]
+    fn test_reserved_type_reports_its_declared_kind() {
+        let mut p = HirProgram::new();
+        let e = p.reserve_type(DeclaredKind::Enum, "Btn", Span::dummy());
+        let c = p.reserve_type(DeclaredKind::Class, "Box", Span::dummy());
+        assert!(matches!(p.types[e.0 as usize].1, HirTypeDef::Enum { .. }));
+        assert!(matches!(p.types[c.0 as usize].1, HirTypeDef::Class { .. }));
+    }
+
+    /// …and carries no **contents**, so nothing may read one. Every predicate
+    /// that folds over a definition's fields or variants answers the permissive
+    /// way on an empty collection, and for `is_inert_value_type` the permissive
+    /// answer is a double free — so a reservation must not reach the fold at
+    /// all.
+    #[test]
+    fn test_reserved_type_answers_no_content_question() {
+        let mut p = HirProgram::new();
+        let id = p.reserve_type(DeclaredKind::Enum, "Ev", Span::dummy());
+        assert!(p.resolved_def(id).is_none());
+        assert!(
+            !p.is_tag_only_enum(id),
+            "an enum with no variants *yet* is not a tag-only enum"
+        );
+        assert!(
+            !p.is_inert_value_type(id),
+            "a reservation owns nothing only by vacuity — the unsafe direction"
+        );
+    }
+
+    /// `set_type` is what ends a reservation: after it the definition is
+    /// readable, and the same questions answer from real contents.
+    #[test]
+    fn test_set_type_resolves_the_reservation() {
+        let mut p = HirProgram::new();
+        let id = p.reserve_type(DeclaredKind::Enum, "Ev", Span::dummy());
+        p.set_type(
+            id,
+            HirTypeDef::Enum {
+                name: "Ev".into(),
+                backing: HirType::I32,
+                variants: Vec::new(),
+                implements: Vec::new(),
+                methods: Vec::new(),
+                span: Span::dummy(),
+            },
+        );
+        assert!(p.resolved_def(id).is_some());
+        assert!(p.is_tag_only_enum(id), "no variant carries a field");
     }
 }

@@ -155,9 +155,10 @@ mod prefetch;
 mod sizes;
 mod tagged;
 mod vector;
+mod window;
 
 pub use abi64::Abi64Encoding;
-pub use bounds::{InBounds, IndexAbort, IndexGuardLabels};
+pub use bounds::{GuardAbort, GuardLabels, GuardSplit, InBounds, IndexProof, SplitLabels};
 pub use callable::{code_fn_type, CallShape};
 pub use downcast::{
     call_site_basic, expect_aggregate_struct, expect_array_type, expect_float, expect_float_type,
@@ -170,6 +171,7 @@ pub use gep::{Addr, ElemGep};
 pub use phi_seal::PhiSeal;
 pub use prefetch::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec};
 pub use tagged::tag_first_constant;
+pub use window::{IntWindow, WindowGuard, WindowGuardLabels};
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Wrap a context + builder for IR assembly.

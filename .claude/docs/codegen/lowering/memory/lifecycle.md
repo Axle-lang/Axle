@@ -171,6 +171,26 @@ branch on `== 1`:
 - **Unique branch** (count == 1): `libc::malloc` + memcpy + `axle_shared_free` →
   `Nullable::Some(own_ptr)`
 
+```
+shared_ptr = lower(inner_shared)
+rc = axle_refcount_decrement(shared_ptr)   ; THIS is the drop of our reference
+        │
+   rc == 1 ?
+   ┌────┴────┐
+   │ yes     │ no (contended: another holder is still live)
+   ▼         ▼
+own_ptr =    ; no restore-increment — the reference is genuinely
+libc::malloc   released; surviving holders free at their own scope exit
+memcpy(own_ptr, shared_ptr)
+axle_shared_free(shared_ptr)
+   │         │
+   ▼         ▼
+Some(own_ptr) None
+   └────┬────┘
+        ▼
+  phi own_ptr, null   (Nullable<own T> is an opaque pointer)
+```
+
 The decrement resolves its `RefcountAtomicity` from the payload class via
 `cg.refcount_atomicity(Some(elem_id))` (this is a node-less site), so a
 thread-local class takes the plain `load`/`sub`/`store` and **skips** the

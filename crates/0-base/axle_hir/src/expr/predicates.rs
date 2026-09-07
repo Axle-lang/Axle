@@ -147,7 +147,11 @@ impl HirExpr {
             HirExprKind::CmpBinary(b) => b.lhs.is_read_only_expr() && b.rhs.is_read_only_expr(),
             HirExprKind::BitBinary(b) => b.lhs.is_read_only_expr() && b.rhs.is_read_only_expr(),
             HirExprKind::LogicBinary(b) => b.lhs.is_read_only_expr() && b.rhs.is_read_only_expr(),
-            HirExprKind::Cast(c) => c.expr.is_read_only_expr(),
+            // A cast is a value conversion — except the one that can abort:
+            // reading through a trapping cast would let a caller claim
+            // `memory(read)` + `willreturn` over a call that writes and exits,
+            // which LLVM may then delete when its result is unused.
+            HirExprKind::Cast(c) => !c.kind.is_trapping() && c.expr.is_read_only_expr(),
             // Everything else may write / call / allocate / throw, or
             // carries control flow this flat predicate does not track —
             // listed explicitly so the deny-lint forces a decision when
@@ -386,7 +390,9 @@ impl HirExpr {
 mod tests {
     use super::*;
     use crate::ty::HirType;
-    use crate::{HirAssignExpr, HirNodeId, LocalId, ParamId};
+    use crate::{
+        CastKind, HirAssignExpr, HirCastExpr, HirNodeId, LocalId, ParamId, ScalarSignedness,
+    };
     use axle_diagnostics::Span;
 
     fn assign_to_local(id: u32) -> HirExpr {
@@ -425,6 +431,40 @@ mod tests {
             HirExprKind::IntLiteral(1),
         );
         assert!(e.lvalue_write_target().is_none());
+    }
+
+    fn cast_of_param(kind: CastKind) -> HirExpr {
+        let operand = Box::new(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Param(ParamId::new(0)),
+        ));
+        HirExpr::new(
+            HirNodeId::new(1),
+            Span::dummy(),
+            HirType::I8,
+            HirExprKind::Cast(HirCastExpr {
+                expr: operand,
+                to: HirType::I8,
+                kind,
+                signedness: ScalarSignedness::Signed,
+                narrowing_fit: Default::default(),
+            }),
+        )
+    }
+
+    /// A trapping cast calls out and exits: neither the read-only nor the
+    /// argmem claim may cover it, or LLVM deletes the trap whose result is
+    /// unused. The plain truncation of the same operand keeps both.
+    #[test]
+    fn test_read_only_predicates_refuse_a_trapping_cast() {
+        let trapping = cast_of_param(CastKind::CheckedIntNarrowing);
+        assert!(!trapping.is_read_only_expr());
+        assert!(!trapping.is_arg_mem_read_expr());
+        let plain = cast_of_param(CastKind::IntTruncation);
+        assert!(plain.is_read_only_expr());
+        assert!(plain.is_arg_mem_read_expr());
     }
 
     #[test]

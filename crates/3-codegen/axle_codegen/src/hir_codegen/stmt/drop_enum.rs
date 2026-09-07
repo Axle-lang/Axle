@@ -29,9 +29,7 @@ use crate::hir_codegen::read;
 use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr};
-use axle_hir::{
-    ArrayElementCleanup, EnumPayloadDrop, HirType, LocalId, StringElemOwnership, TypeId,
-};
+use axle_hir::{ArrayElementCleanup, ElementOwnership, EnumPayloadDrop, HirType, LocalId, TypeId};
 use inkwell::types::BasicTypeEnum;
 use inkwell::AddressSpace;
 
@@ -168,14 +166,17 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
                 EnumPayloadDrop::DynArray => {
                     // The payload is the array's user pointer; walk it exactly
                     // like a scope-exit `FreeArray`, classifying the element
-                    // cleanup from the declared element type (a `Borrowed`
-                    // string gate — an enum never stamps element-owning
-                    // `string[]`).
+                    // cleanup from the declared element type. The variant owns
+                    // its payload outright — constructing it moves the array
+                    // in and nothing else names the storage — so the objects
+                    // are this teardown's to release. The `string` face stays
+                    // borrowed: an enum never carries the instantiation stamp
+                    // that makes a `string[]` element-owning.
                     let element_cleanup = if let HirType::Array { elem, .. } = field_ty {
                         ArrayElementCleanup::classify(
                             elem,
                             |c| read::class::destructor(cg, c).is_some(),
-                            StringElemOwnership::Borrowed,
+                            ElementOwnership::owns_objects(),
                         )
                     } else {
                         ArrayElementCleanup::None

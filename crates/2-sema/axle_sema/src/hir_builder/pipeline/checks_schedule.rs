@@ -214,6 +214,11 @@ fn blocking_checks(
             &[],
             checks::unsupported_features::check,
         ),
+        // Needs the finished type table for the same reason `extern_layout`
+        // does: whether a `User(id)` operand is a `struct` is read off another
+        // type's *definition*, and during lowering a type declared later is
+        // still a placeholder that answers "struct" for every kind.
+        check("aggregate_equality", &[], checks::aggregate_equality::check),
         CheckEntry {
             gate: gate_main_present,
             ..check("main_present", &[], checks::main_present::check)
@@ -278,6 +283,7 @@ mod tests {
         "nullable_repr",
         "extern_layout",
         "unsupported_features",
+        "aggregate_equality",
         "main_present",
     ];
 

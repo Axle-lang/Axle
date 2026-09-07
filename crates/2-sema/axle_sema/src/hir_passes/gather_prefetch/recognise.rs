@@ -295,6 +295,14 @@ fn qualify(
 /// Division is admitted: a re-emitted divide traps on exactly the operands the
 /// original would, in the same iteration and before it, so the trap a program
 /// was going to take is the trap it takes.
+///
+/// A **trapping cast** ([`axle_hir::CastKind::is_trapping`]) is not, and the
+/// division argument is exactly what excludes it: the hint runs against the
+/// *lookahead* index, not the operand the body reaches, so a
+/// `narrowChecked<T>` inside a rematerialised index aborts on a value the
+/// source program never narrows. The two shapes are the same question with
+/// opposite answers because one is re-run on the same operands and the other
+/// is not.
 fn rematerialisable(e: &HirExpr) -> bool {
     match &e.kind {
         // Leaves that read no memory the loop body could have written and call
@@ -303,7 +311,7 @@ fn rematerialisable(e: &HirExpr) -> bool {
         | HirExprKind::Local(_)
         | HirExprKind::Param(_)
         | HirExprKind::SelfExpr => true,
-        HirExprKind::Cast(c) => rematerialisable(&c.expr),
+        HirExprKind::Cast(c) => !c.kind.is_trapping() && rematerialisable(&c.expr),
         HirExprKind::Unary(u) => rematerialisable(&u.operand),
         HirExprKind::ArithBinary(b) => rematerialisable(&b.lhs) && rematerialisable(&b.rhs),
         HirExprKind::BitBinary(b) => rematerialisable(&b.lhs) && rematerialisable(&b.rhs),

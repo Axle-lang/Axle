@@ -8,9 +8,11 @@
 //! taken from the first non-`Error` arm's body (so an upstream error in
 //! the first arm doesn't poison the whole match).
 //!
-//! Pattern-lowering helpers live in [`pattern_lower`]; the
-//! orchestrator + exhaustiveness check stay here.
+//! Pattern-lowering helpers live in [`pattern_lower`], the exhaustiveness
+//! proof in [`exhaustive`]; the orchestrator, the diagnostic choice and the
+//! arm-reachability check stay here.
 
+mod exhaustive;
 mod pattern_lower;
 mod pattern_variant;
 
@@ -21,11 +23,13 @@ use crate::hir_builder::expr::convert_expression;
 use axle_ast::statement::MatchArm;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType, LocalId};
-use std::collections::{HashMap, HashSet};
+use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType};
+use std::collections::HashSet;
 
+use exhaustive::{
+    is_match_exhaustive, missing_enum_variants, pattern_covers_null, pattern_is_catch_all,
+};
 use pattern_lower::convert_pattern;
-use pattern_variant::{enum_def, peel_user_id};
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,
@@ -135,7 +139,12 @@ fn check_exhaustiveness(
     span: Span,
 ) {
     if matches!(scrutinee_ty, HirType::Error)
-        || is_match_exhaustive(arms, scrutinee_ty, &ctx.fn_ctx.const_bool_locals)
+        || is_match_exhaustive(
+            arms,
+            scrutinee_ty,
+            &ctx.fn_ctx.const_bool_locals,
+            &ctx.program.globals,
+        )
     {
         return;
     }
@@ -172,7 +181,7 @@ fn check_exhaustiveness(
 
 /// Flag every arm the chain can never reach.
 ///
-/// Two ways an arm dies. **After an irrefutable one**: codegen builds
+/// Two ways an arm dies. **After an unguarded catch-all arm**: codegen builds
 /// the if/else chain in source order and the wildcard / bare binding
 /// consumes every remaining value, so `match x { _ => 1, 2 => 3 }` is a
 /// typo. **After the same literal**: `match x { 0 => a, 0 => b }` tests
@@ -188,11 +197,15 @@ fn check_exhaustiveness(
 ///
 /// A guarded arm neither claims nor is flagged. Its guard may fail, so
 /// a later arm testing the same literal is genuinely reachable.
+///
+/// "Irrefutable" here is the pattern's own shape (`pattern_is_catch_all`),
+/// not the exhaustiveness proof: a struct pattern of bindings makes the
+/// match exhaustive, and the `_` an author wrote after it stays accepted.
 fn check_arm_reachability(ctx: &mut LowerCtx, arms: &[HirMatchArm]) {
-    let mut hit_irrefutable = false;
+    let mut hit_catch_all = false;
     let mut claimed: HashSet<LiteralKey> = HashSet::new();
     for arm in arms {
-        if hit_irrefutable {
+        if hit_catch_all {
             ctx.err(SemanticError::unreachable_match_arm(arm.span));
         } else if arm.guard.is_none() {
             if let Some(keys) = literal_keys(&arm.pattern) {
@@ -202,8 +215,8 @@ fn check_arm_reachability(ctx: &mut LowerCtx, arms: &[HirMatchArm]) {
                 claimed.extend(keys);
             }
         }
-        if arm.guard.is_none() && pattern_is_irrefutable(&arm.pattern) {
-            hit_irrefutable = true;
+        if arm.guard.is_none() && pattern_is_catch_all(&arm.pattern) {
+            hit_catch_all = true;
         }
     }
 }
@@ -254,181 +267,14 @@ fn literal_keys(pat: &HirPattern) -> Option<Vec<LiteralKey>> {
     }
 }
 
-/// `true` when a pattern matches every value: a root wildcard / binding
-/// (via [`HirPattern::matches_any`]), or an or-pattern with at least one
-/// irrefutable branch — so `1 | _` is recognised as total. Kept separate
-/// from `matches_any` (a root-only primitive whose contract is correct)
-/// so the descent into `Or` lives only in the exhaustiveness logic.
-fn pattern_is_irrefutable(pat: &HirPattern) -> bool {
-    pat.matches_any()
-        || matches!(pat, HirPattern::Or(branches) if branches.iter().any(pattern_is_irrefutable))
-}
-
-/// `true` when sema can prove the arm list covers every value of
-/// `scrutinee_ty`. Two cases pass:
-///
-/// 1. At least one arm is irrefutable — its pattern matches any
-///    value AND there's no guard suppressing it. Wildcard and a
-///    bare `Binding` qualify.
-/// 2. The scrutinee is `bool` and both literals (`true` / `false`)
-///    appear unguarded across the arm set. Or-pattern branches are
-///    flattened.
-///
-/// Anything else returns `false` and the caller emits a
-/// `match_not_exhaustive` diagnostic. We deliberately don't try to
-/// prove integer / class exhaustiveness — those would need
-/// range-coverage / closed-set analysis well beyond the MVP.
-fn is_match_exhaustive(
-    arms: &[HirMatchArm],
-    scrutinee_ty: &HirType,
-    const_bools: &HashMap<LocalId, bool>,
-) -> bool {
-    let irrefutable =
-        |arm: &HirMatchArm| arm.guard.is_none() && pattern_is_irrefutable(&arm.pattern);
-    if arms.iter().any(irrefutable) {
-        return true;
-    }
-    if matches!(scrutinee_ty, HirType::Bool) {
-        let mut has_true = false;
-        let mut has_false = false;
-        for arm in arms {
-            if arm.guard.is_some() {
-                continue;
-            }
-            collect_bool_literals(&arm.pattern, const_bools, &mut has_true, &mut has_false);
-        }
-        return has_true && has_false;
-    }
-    false
-}
-
-/// For an enum scrutinee, the variant names not covered by any unguarded
-/// arm (empty ⇒ exhaustive). `None` when the scrutinee isn't an enum — the
-/// caller falls back to the generic non-exhaustive diagnostic. A guarded
-/// arm never contributes coverage (its guard may reject the value).
-fn missing_enum_variants(
-    ctx: &LowerCtx,
-    arms: &[HirMatchArm],
-    scrutinee_ty: &HirType,
-) -> Option<Vec<String>> {
-    let enum_id = peel_user_id(scrutinee_ty)?;
-    let (_, variants) = enum_def(ctx, enum_id)?;
-    let variant_names: Vec<String> = variants.iter().map(|v| v.name.clone()).collect();
-    let mut covered = HashSet::new();
-    let mut null_covered = false;
-    for arm in arms {
-        if arm.guard.is_none() {
-            collect_covered_variants(&arm.pattern, &mut covered);
-            null_covered = null_covered || pattern_covers_null(&arm.pattern);
-        }
-    }
-    let mut missing: Vec<String> = variant_names
-        .into_iter()
-        .enumerate()
-        .filter(|(i, _)| !covered.contains(&(*i as u32)))
-        .map(|(_, name)| name)
-        .collect();
-    // A `Nullable<Enum>` scrutinee (`Color?`) carries `null` as an extra
-    // inhabitant no enum variant covers. Without an arm matching it the
-    // match falls through to codegen's `unreachable` block on a null
-    // scrutinee — a runtime trap. Count `null` as an obligation so an
-    // all-variants-but-no-null match is reported non-exhaustive.
-    if matches!(scrutinee_ty, HirType::Nullable(_)) && !null_covered {
-        missing.push("null".to_string());
-    }
-    Some(missing)
-}
-
-/// Collect the variant indices an enum pattern covers, descending into
-/// or-pattern branches. Used by [`missing_enum_variants`].
-fn collect_covered_variants(pat: &HirPattern, covered: &mut HashSet<u32>) {
-    match pat {
-        HirPattern::EnumVariant { variant_index, .. } => {
-            covered.insert(*variant_index);
-        }
-        HirPattern::Or(branches) => {
-            for b in branches {
-                collect_covered_variants(b, covered);
-            }
-        }
-        // Enumerated, not wildcarded: a later pattern variant that can cover
-        // an enum variant must break this walk rather than be skipped in
-        // silence, which reads as a non-exhaustive match on a match that is.
-        HirPattern::Wildcard
-        | HirPattern::Binding(_)
-        | HirPattern::IntLiteral(_)
-        | HirPattern::BoolLiteral(_)
-        | HirPattern::CharLiteral(_)
-        | HirPattern::StringLiteral { .. }
-        | HirPattern::NullLiteral
-        | HirPattern::IntRange { .. }
-        | HirPattern::ConstEq { .. }
-        | HirPattern::Struct { .. }
-        | HirPattern::Unsupported(_) => {}
-    }
-}
-
-/// `true` when a pattern matches a `null` scrutinee — an explicit `null`
-/// literal (also inside an or-pattern) or an irrefutable wildcard /
-/// binding. Used by [`missing_enum_variants`] to decide whether a
-/// `Nullable<Enum>` match covers its `null` inhabitant.
-fn pattern_covers_null(pat: &HirPattern) -> bool {
-    match pat {
-        HirPattern::NullLiteral => true,
-        HirPattern::Or(branches) => branches.iter().any(pattern_covers_null),
-        other => other.matches_any(),
-    }
-}
-
-/// Walk a pattern looking for `bool`-covering leaves (including those
-/// inside an or-pattern). A `BoolLiteral` covers its value directly; a
-/// `ConstEq` whose value is a `const` boolean local (`match b { YES => …
-/// }`) covers the recorded value of that const. Used by
-/// [`is_match_exhaustive`].
-fn collect_bool_literals(
-    pat: &HirPattern,
-    const_bools: &HashMap<LocalId, bool>,
-    has_true: &mut bool,
-    has_false: &mut bool,
-) {
-    match pat {
-        HirPattern::BoolLiteral(true) => *has_true = true,
-        HirPattern::BoolLiteral(false) => *has_false = true,
-        HirPattern::ConstEq { value, .. } => {
-            if let HirExprKind::Local(id) = &value.kind {
-                match const_bools.get(id) {
-                    Some(true) => *has_true = true,
-                    Some(false) => *has_false = true,
-                    None => {}
-                }
-            }
-        }
-        HirPattern::Or(branches) => {
-            for b in branches {
-                collect_bool_literals(b, const_bools, has_true, has_false);
-            }
-        }
-        // Enumerated for the same reason as `collect_covered_variants`: a
-        // later variant that can pin a `bool` must break this walk.
-        HirPattern::Wildcard
-        | HirPattern::Binding(_)
-        | HirPattern::IntLiteral(_)
-        | HirPattern::CharLiteral(_)
-        | HirPattern::StringLiteral { .. }
-        | HirPattern::NullLiteral
-        | HirPattern::IntRange { .. }
-        | HirPattern::Struct { .. }
-        | HirPattern::EnumVariant { .. }
-        | HirPattern::Unsupported(_) => {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use super::exhaustive::pattern_is_irrefutable;
     use super::*;
     use axle_ast::pattern::Pattern as AstPattern;
     use axle_ast::{Expression, ExpressionKind, NodeId};
-    use axle_hir::HirTypeDef;
+    use axle_hir::{HirConstValue, HirGlobal, HirTypeDef, LocalId};
+    use std::collections::HashMap;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -641,7 +487,7 @@ mod tests {
         // `Or` finds the wildcard branch, so the helper returns true
         // even though `matches_any` (root-only) does not.
         let total = HirPattern::Or(vec![HirPattern::IntLiteral(1), HirPattern::Wildcard]);
-        assert!(pattern_is_irrefutable(&total));
+        assert!(pattern_is_irrefutable(&total, &HirType::I32));
         // A guarded total arm still covers everything, so `match x { 1 | _ => … }`
         // is exhaustive (no `match_not_exhaustive` over-report).
         let arm = HirMatchArm {
@@ -655,10 +501,15 @@ mod tests {
             ),
             span: sp(),
         };
-        assert!(is_match_exhaustive(&[arm], &HirType::I32, &HashMap::new()));
+        assert!(is_match_exhaustive(
+            &[arm],
+            &HirType::I32,
+            &HashMap::new(),
+            &[]
+        ));
         // A plain literal-only or-pattern stays refutable.
         let refutable = HirPattern::Or(vec![HirPattern::IntLiteral(1), HirPattern::IntLiteral(2)]);
-        assert!(!pattern_is_irrefutable(&refutable));
+        assert!(!pattern_is_irrefutable(&refutable, &HirType::I32));
     }
 
     /// `match x { _ => …, 2 => … }` — the literal arm sits behind an
@@ -886,6 +737,91 @@ mod tests {
             errs.is_empty(),
             "an all-variants + null match is exhaustive, got {errs:?}"
         );
+    }
+
+    #[test]
+    fn struct_pattern_of_bindings_is_irrefutable_unless_scrutinee_is_nullable() {
+        // `Point { x: a, y: _ }` matches every `Point`: the arm is total on a
+        // `Point` scrutinee. On `Point | null` the same pattern never matches
+        // `null`, so it stays refutable; and a literal sub-pattern makes it
+        // refutable on any scrutinee.
+        let class = axle_hir::TypeId::new(1);
+        let all_bind = HirPattern::Struct {
+            class_id: class,
+            fields: vec![
+                (0, HirPattern::Binding(LocalId::new(0))),
+                (1, HirPattern::Wildcard),
+            ],
+        };
+        let point = HirType::User(class);
+        let nullable_point = HirType::Nullable(Box::new(HirType::User(class)));
+        assert!(pattern_is_irrefutable(&all_bind, &point));
+        assert!(!pattern_is_irrefutable(&all_bind, &nullable_point));
+        let pinned = HirPattern::Struct {
+            class_id: class,
+            fields: vec![
+                (0, HirPattern::IntLiteral(1)),
+                (1, HirPattern::Binding(LocalId::new(0))),
+            ],
+        };
+        assert!(!pattern_is_irrefutable(&pinned, &point));
+    }
+
+    #[test]
+    fn module_const_bools_prove_bool_coverage() {
+        // `const YES : bool = true; const NO : bool = false;` at module level
+        // lower to `Global`s whose value the pre-pass evaluated; a match
+        // naming both proves `true` and `false` without a `_` arm, the same
+        // answer a pair of function-local consts gets through `const_bools`.
+        let globals = [
+            HirGlobal {
+                id: axle_hir::GlobalId::new(0),
+                name: "YES".into(),
+                ty: HirType::Bool,
+                init: HirConstValue::Bool(true),
+                span: sp(),
+            },
+            HirGlobal {
+                id: axle_hir::GlobalId::new(1),
+                name: "NO".into(),
+                ty: HirType::Bool,
+                init: HirConstValue::Bool(false),
+                span: sp(),
+            },
+        ];
+        let const_arm = |gid: u32| HirMatchArm {
+            pattern: HirPattern::ConstEq {
+                value: Box::new(HirExpr::new(
+                    axle_hir::HirNodeId::new(0),
+                    sp(),
+                    HirType::Bool,
+                    HirExprKind::Global(axle_hir::GlobalId::new(gid)),
+                )),
+                scrutinee_nullable: false,
+            },
+            guard: None,
+            body: HirExpr::new(
+                axle_hir::HirNodeId::new(0),
+                sp(),
+                HirType::I32,
+                HirExprKind::IntLiteral(0),
+            ),
+            span: sp(),
+        };
+        let both = [const_arm(0), const_arm(1)];
+        assert!(is_match_exhaustive(
+            &both,
+            &HirType::Bool,
+            &HashMap::new(),
+            &globals
+        ));
+        let one = [const_arm(0)];
+        assert!(!is_match_exhaustive(
+            &one,
+            &HirType::Bool,
+            &HashMap::new(),
+            &globals
+        ));
     }
 
     #[test]

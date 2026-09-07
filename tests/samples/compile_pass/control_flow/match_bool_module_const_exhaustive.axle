@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 1
+// Two module-level `const bool`s used as match patterns cover `true` and
+// `false`, so the match is exhaustive without a `_` arm. A module const
+// lowers to a `Global` whose value sema evaluated in the pre-pass, and the
+// bool-coverage proof reads that value the way it reads a function-local
+// const's. `match_bool_local_const_exhaustive.axle` is the same program with
+// the two consts declared inside `main`: the two forms get one answer.
+
+const YES : bool = true;
+const NO : bool = false;
+
+fn main() : i32 {
+    let b : bool = true;
+    return match b {
+        YES => 1,
+        NO => 0,
+    };
+}

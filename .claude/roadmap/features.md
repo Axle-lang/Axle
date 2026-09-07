@@ -373,7 +373,8 @@ The type-system refonte wired the trait / generics surfaces (landed work in
 
 **Still deferred.** Owned-trait representation (single-free of an escaping boxed
 primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
-§5.11.5).
+§5.11.5) and blanket `impl Self for _` membership in the primitive-conformance
+table (§5.11.6).
 
 5. **Primitive→trait coercion — escaping single-free residual.** Box-on-coercion
    is wired at every primitive→trait slot. Residual: an escaping heap box
@@ -383,6 +384,15 @@ primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
    an **owned-trait representation** (`own D` / boxed-trait); `String` stays
    excluded from `is_boxable` until then (an escaping boxed `String` would
    use-after-free its buffer).
+
+6. **Blanket `impl Self` branches are outside bound satisfaction.**
+   `resolve_impl_self_types` (`type_def/trait_def.rs`) records only exact
+   type patterns in `trait_impl_self`, so a primitive covered *only* by an
+   `impl Self { _ => … }` / `_ where …` branch fails a `<T: Trait>` bound
+   with E0601 (`instantiate/bounds.rs::satisfies` reads exact membership).
+   Exact membership is the wrong table for an unbounded covered set; the
+   answer is a structural-conformance path for primitives, beside the one
+   `satisfies` already runs for classes. Ergonomics, no soundness.
 
 Note: `dyn Trait` is a clarity marker over the RTTI path today (no real
 fat pointer); that is a deliberate impl note, not a bug — see

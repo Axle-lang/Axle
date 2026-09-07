@@ -168,9 +168,13 @@ mod tests {
     impl HirVisitMut for FlipChecks {
         fn visit_expr(&mut self, e: &mut HirExpr) {
             if let HirExprKind::Index(i) = &mut e.kind {
+                // Any change is enough: the test asserts the fingerprint
+                // moves when a stamp does, not which way it moved.
                 i.check = match i.check {
                     BoundsCheckPolicy::Checked => BoundsCheckPolicy::Elided,
-                    BoundsCheckPolicy::Elided => BoundsCheckPolicy::Checked,
+                    BoundsCheckPolicy::Elided | BoundsCheckPolicy::Waived => {
+                        BoundsCheckPolicy::Checked
+                    }
                 };
             }
             walk_hir_expr_mut(self, e);

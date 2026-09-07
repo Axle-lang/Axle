@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0001
+// An all-bindings struct pattern matches every `Point`, but the scrutinee
+// is `Point | null` and the pattern never matches `null`: the match stays
+// non-exhaustive. The irrefutability a struct pattern earns from its
+// sub-patterns does not reach past the scrutinee's own `null` inhabitant.
+
+class Point {
+    pub x : i32;
+    pub y : i32;
+}
+
+fn main() : i32 {
+    let p : Point | null = new Point();
+    return match p {
+        Point { x: a, y: b } => a + b,
+    };
+}

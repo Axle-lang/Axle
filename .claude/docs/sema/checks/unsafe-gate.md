@@ -47,23 +47,46 @@ marker existed.
 
 `hir_builder::expr::dispatch::calls::unchecked_index` recognises two
 reserved call names — `getUnchecked(arr, i)` / `setUnchecked(arr, i, v)`
-— the Axle counterpart of Rust's `slice::get_unchecked`: the caller
+— the Axle counterpart of Rust's `slice::get_unchecked`. Reserved at both
+ends: the call is intercepted by name ahead of every user function, and
+pass 1 (`preregister_ids`) refuses a top-level user `fn` under either name
+with E0003 (`reserved_intrinsic_name`), the way a prelude name is refused,
+since such a declaration could never be reached. One owner for the list —
+`unchecked_index::is_reserved_intrinsic_name` — so the two gates cannot
+name different sets. The caller
 asserts `0 ≤ i < arr.length` and the access is stamped
 `BoundsCheckPolicy::Elided`, so codegen emits a bare `inbounds` GEP with
 no `axle_panic_oob` trap. A wrong index is an out-of-bounds read/write
-with no diagnostic — the same hazard class as a raw `ptr<T>` deref — so
-the same `ctx.in_unsafe()` check gates it, pushing
+with no diagnostic at runtime — the same hazard class as a raw `ptr<T>`
+deref — so the same `ctx.in_unsafe()` check gates it, pushing
 `SemanticError::unchecked_index_outside_unsafe(name, span)` on failure.
+What `unsafe` waives is the runtime guard only: the access still runs
+through `bounds::check_index_access` for its **diagnostics**, so a literal
+index proven past a static array's end (E0293) or entirely negative
+(E0294) is reported exactly as it is for `arr[i]`. The checker's guard
+*verdict* is discarded — the stamp is `Elided` whatever it decided.
 
 Both intrinsics lower to an *ordinary* HIR node — a read to
 `HirExprKind::Index`, a write to `HirExprKind::Assign` through a
 `HirLValue::Index` — differing from a checked `arr[i]` only in the
 stamped `check` field; codegen needs no new path (CONV-001), it reads
 the field it already reads. Skipping the bounds guard does **not** skip
-the element-ownership bookkeeping: `setUnchecked`'s `Assign` →
-`HirLValue::Index` shape still drives `refcount_balance` /
-`drop_insertion` exactly like a checked store, since those rewrites key
-on node shape and are blind to `BoundsCheckPolicy`.
+the element-ownership bookkeeping, because every rewrite that does it
+keys on node shape and is blind to `BoundsCheckPolicy`: `setUnchecked`'s
+`Assign` → `HirLValue::Index` drives `refcount_balance` /
+`drop_insertion` like a checked store, and a *bound* `getUnchecked` read
+(`let x = getUnchecked(arr, i)`) is the same `Index` projection as `let x
+= arr[i]`, so `refcount_balance` co-owns it and `drop_insertion` releases
+it. There is therefore **no element-type gate** on the two intrinsics:
+whatever the checked spelling is worth on a given element type, the
+unchecked one is worth exactly the same.
+
+That is a statement about the *difference* between the two spellings, not
+a soundness claim about either. A cross-buffer move of an owned-class
+element aliases one object into two owning slots and frees it twice — and
+does so in plain `dst[j] = src[i]`, with no `unsafe` involved
+(`roadmap/bugs.md` §0.08). Refusing the unchecked spelling of that would
+send its author to the spelling that crashes.
 
 ```axle
 fn poke(addr : i64, v : i8) : void {
@@ -92,6 +115,24 @@ sema can gate on it:
   (`hir_builder::stmt`). `in_unsafe()` is `unsafe_depth > 0`.
 - The marker then **lowers to an ordinary `HirStmtKind::Block`** — its
   only effect is the sema-side depth bump.
+
+```
+  fn caller() {                    unsafe_depth: 0
+      unsafe {                     unsafe_depth: 1   (with_unsafe enter)
+          raw op                   in_unsafe() = true ──▶ OK
+          unsafe {                 unsafe_depth: 2   (nested)
+              raw op               OK
+          }                        unsafe_depth: 1   (restored on inner exit)
+          raw op                   OK (still depth 1)
+      }                            unsafe_depth: 0   (restored on outer exit)
+      raw op                       in_unsafe() = false ──▶ E0707 (lexical, not latched)
+      callee();                    callee's OWN unsafe_depth starts at 0
+  }                                (FunctionCtx-scoped — not propagated across calls)
+
+  fn callee() {                    unsafe_depth: 0, independent of every caller
+      raw op                       in_unsafe() = false ──▶ E0707, even when
+  }                                every caller invokes callee() from inside unsafe
+```
 
 Two consequences the regression samples lock down:
 

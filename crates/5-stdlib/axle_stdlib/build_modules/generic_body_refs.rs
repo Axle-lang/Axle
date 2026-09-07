@@ -169,7 +169,11 @@ impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
             K::ArenaAlloc(a) => self.note_tid(a.ty),
             K::StructInit(s) => self.note_tid(s.ty),
             K::MallocArray(m) => self.note_type(&m.elem),
+            // Both binaries carry the type their operands were unified at,
+            // and the rewriter retargets it: a body adding two `T`s names
+            // `T` here or the instantiation is handed the template's id.
             K::CmpBinary(c) => self.note_type(&c.unified_ty),
+            K::ArithBinary(b) => self.note_type(&b.unified_ty),
             K::EnumCtor { enum_ty, .. } => self.note_tid(*enum_ty),
             K::ScopedPath { namespace, .. } => self.note_tid(*namespace),
             K::Cast(c) => self.note_type(&c.to),
@@ -183,8 +187,14 @@ impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
             K::MatchType(mt) => {
                 self.note_type(&mt.scrutinee_ty);
                 for arm in &mt.arms {
-                    if let axle_hir::HirMatchTypePattern::Exact(p) = &arm.pattern {
-                        self.note_type(p);
+                    match &arm.pattern {
+                        axle_hir::HirMatchTypePattern::Exact(p) => self.note_type(p),
+                        // An alternation names one type per branch, each
+                        // rewritten like an `Exact` — so each is noted.
+                        axle_hir::HirMatchTypePattern::AnyOf(ps) => {
+                            ps.iter().for_each(|p| self.note_type(p));
+                        }
+                        axle_hir::HirMatchTypePattern::Wildcard => {}
                     }
                 }
             }
@@ -230,7 +240,6 @@ impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
             | K::Index(_)
             | K::ArrayLen(_)
             | K::SelfExpr
-            | K::ArithBinary(_)
             | K::LogicBinary(_)
             | K::BitBinary(_)
             | K::RangeBinary(_)

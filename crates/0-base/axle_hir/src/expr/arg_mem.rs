@@ -77,7 +77,9 @@ impl HirExpr {
             HirExprKind::LogicBinary(b) => {
                 b.lhs.is_arg_mem_read_expr() && b.rhs.is_arg_mem_read_expr()
             }
-            HirExprKind::Cast(c) => c.expr.is_arg_mem_read_expr(),
+            // The same exception `is_read_only_expr` makes: a trapping cast
+            // calls out and exits, which no `argmem` claim may cover.
+            HirExprKind::Cast(c) => !c.kind.is_trapping() && c.expr.is_arg_mem_read_expr(),
             // `Global` / `StringLiteral` materialise memory outside the
             // parameter set; everything else may write / call / allocate
             // / throw or carries control flow this flat predicate does

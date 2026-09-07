@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0001
+// The check is a comparison against the target's integer range, which only
+// an integer has. A float conversion is named by a method on the value
+// (`truncToInt`, `round`), never by a range check.
+fn main() : i32 {
+    let y : i8 = narrowChecked<i8>(1.5);
+    return y as i32;
+}

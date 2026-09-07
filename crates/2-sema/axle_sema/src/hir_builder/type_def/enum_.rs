@@ -13,6 +13,7 @@ use crate::hir_builder::types::resolve_type;
 use crate::hir_builder::visibility::{resolve_rung, MemberForm};
 use axle_ast::declaration::EnumDecl;
 use axle_ast::expression::{BinaryOp, Expression, ExpressionKind, UnaryOp};
+use axle_common::lang::next_enum_discriminant;
 use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirEnumVariant, HirType, HirTypeDef, MethodId, TypeId};
 use std::collections::{HashMap, HashSet};
@@ -80,13 +81,9 @@ pub(in crate::hir_builder) fn enum_def(
                 v.span,
             ));
         }
-        // Auto-increment for the next variant. `saturating_add` instead
-        // of `wrapping_add` so a variant pinned at `i64::MAX` does not wrap
-        // its successor to `i64::MIN` (which `fits(i64)` would silently
-        // accept). On overflow we hold at `i64::MAX`: a following auto
-        // variant then collides with `i64::MAX` and is reported as a
-        // duplicate discriminant rather than wrapping unnoticed.
-        next = discriminant.saturating_add(1);
+        // The successor rule is `axle_common`'s, shared with the stdlib
+        // build's export fold so the two cannot spell it differently.
+        next = next_enum_discriminant(discriminant);
         variants.push(HirEnumVariant {
             name: v.name.clone(),
             fields,

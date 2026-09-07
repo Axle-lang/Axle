@@ -8,15 +8,15 @@
 
 use super::class_statics;
 use super::global_const_eval::eval_global_const;
+use super::register_refusals::{reject_reserved_fn_name, stdlib_path_holds};
 use super::{classify_use_bindings, reg_fn, reg_type, register_import_binding, SymbolImport};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::declaration_visitor;
 use crate::hir_builder::type_def;
 use axle_ast::declaration::{ClassDecl, ClassMember, ImplSelfBody, TraitDecl, TypePattern};
-use axle_common::abi::mod_path;
 use axle_diagnostics::Span;
-use axle_hir::{naming, FunctionId, HirTypeDef, TypeId};
+use axle_hir::{naming, DeclaredKind, FunctionId, TypeId};
 use std::collections::HashMap;
 
 /// Pushes a placeholder `HirTypeDef` / `HirFunction` for every reserved
@@ -36,35 +36,41 @@ pub(super) struct RegisterVisitor<'a> {
 }
 
 impl RegisterVisitor<'_> {
-    /// Reserve a `TypeId` by pushing a placeholder `HirTypeDef` (a real slot
-    /// up-front, so a lazily-synthesised type can't `push_type` onto this
-    /// id); `LowerDeclarationsVisitor` overwrites it via `set_type`.
-    fn take_type(&mut self, ctx: &mut LowerCtx, name: &str, span: Span) -> TypeId {
-        let placeholder = HirTypeDef::Struct {
-            name: name.to_string(),
-            fields: Vec::new(),
-            implements: Vec::new(),
-            methods: Vec::new(),
-            // A placeholder declares nothing; `set_type` overwrites it with the
-            // real definition, which is where a template's parameters land.
-            type_params: Vec::new(),
-            type_args: Vec::new(),
-            template_id: None,
-            span,
-        };
-        let id = ctx.program.push_type(placeholder);
-        debug_assert_eq!(
-            id.0 as usize,
-            ctx.program.types.len() - 1,
-            "type placeholder drift: id must be the table length at push"
-        );
-        id
+    /// Reserve a `TypeId` for a declaration of `kind` (a real slot up-front, so
+    /// a lazily-synthesised type can't `push_type` onto this id);
+    /// `LowerDeclarationsVisitor` overwrites it via `set_type`.
+    ///
+    /// The reservation carries the **declared kind**, and that is load-bearing:
+    /// pass 3 walks declarations in source order, so while declaration *k* is
+    /// lowered every type declared after it is still a reservation, and a rule
+    /// that asks "is this an enum / a class / a trait" gets its answer from
+    /// here. A kind-blind reservation made `b as i32` on an enum declared below
+    /// a hard "invalid cast", and let a brace-initialised class declared below
+    /// past the refusal that keeps an object from being built without its
+    /// runtime type tag.
+    ///
+    /// What the reservation does **not** carry is contents, and
+    /// `HirProgram::resolved_def` is what stops those being read off it.
+    fn take_type(
+        &mut self,
+        ctx: &mut LowerCtx,
+        kind: DeclaredKind,
+        name: &str,
+        span: Span,
+    ) -> TypeId {
+        ctx.program.reserve_type(kind, name, span)
     }
 
     /// Reserve a `TypeId` and bind the name — shared pre-registration of
     /// the simple type declarations (enum / trait / type-alias).
-    fn register_type_name(&mut self, ctx: &mut LowerCtx, name: &str, span: Span) {
-        let id = self.take_type(ctx, name, span);
+    fn register_type_name(
+        &mut self,
+        ctx: &mut LowerCtx,
+        kind: DeclaredKind,
+        name: &str,
+        span: Span,
+    ) {
+        let id = self.take_type(ctx, kind, name, span);
         reg_type(
             &mut ctx.naming.ids,
             &mut ctx.errors,
@@ -85,13 +91,7 @@ impl RegisterVisitor<'_> {
         // `id` is left at its `Default`; `push_function` assigns the real
         // id (the vector length at push time), so a placeholder would mislead.
         let placeholder = axle_hir::HirFunction::placeholder(name.to_string(), span);
-        let id = ctx.program.push_function(placeholder);
-        debug_assert_eq!(
-            id.0 as usize,
-            ctx.program.functions.len() - 1,
-            "placeholder drift: id must be the table length at push"
-        );
-        id
+        ctx.program.push_function(placeholder)
     }
 }
 
@@ -103,11 +103,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         f: &axle_ast::declaration::FunctionDecl,
         span: Span,
     ) {
-        // A top-level user `fn` cannot shadow a prelude name. The
-        // stdlib itself is allowed (the prelude lives inside it).
-        if !ctx.is_stdlib_module && ctx.prelude_has(&f.name) {
-            ctx.err(SemanticError::prelude_name_reserved(&f.name, span));
-        }
+        reject_reserved_fn_name(ctx, &f.name, span);
         let id = self.take_fn(ctx, &f.name, span);
         reg_fn(
             &mut ctx.naming.ids,
@@ -125,7 +121,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         s: &axle_ast::declaration::StructDecl,
         span: Span,
     ) {
-        self.register_type_name(ctx, &s.name, span);
+        self.register_type_name(ctx, DeclaredKind::Struct, &s.name, span);
         // Reserve a `FunctionId` for every inherent struct method, mirroring
         // `on_class`. The per-declaration-position fids are the dispatch
         // source of truth (`class_method_decl_fids`), so an overload set does
@@ -158,7 +154,14 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         c: &axle_ast::declaration::ClassDecl,
         span: Span,
     ) {
-        let id = self.take_type(ctx, &c.name, span);
+        // An `exception` is a `ClassDecl` carrying `is_exception`, and the two
+        // sit on different circuits: the reservation says which, so
+        // `class_is_throwable` answers for a throwable declared below its use.
+        let kind = match c.is_exception {
+            true => DeclaredKind::Exception,
+            false => DeclaredKind::Class,
+        };
+        let id = self.take_type(ctx, kind, &c.name, span);
         reg_type(
             &mut ctx.naming.ids,
             &mut ctx.errors,
@@ -228,7 +231,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         if ctx.is_stdlib_module && ctx.naming.ids.lookup_type(&t.name).is_some() {
             return;
         }
-        self.register_type_name(ctx, &t.name, span);
+        self.register_type_name(ctx, DeclaredKind::Trait, &t.name, span);
         // Reserve a slot per lowerable `impl Self` branch (pass 3 fills it),
         // keyed by branch index so the two stay aligned. Single-method
         // traits only; an `Expr`/`Block`/`Delegate` branch becomes a
@@ -258,7 +261,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         e: &axle_ast::declaration::EnumDecl,
         span: Span,
     ) {
-        self.register_type_name(ctx, &e.name, span);
+        self.register_type_name(ctx, DeclaredKind::Enum, &e.name, span);
         // Reserve a `FunctionId` for every inherent enum method, mirroring
         // `on_struct`. The per-declaration-position fids are the dispatch
         // source of truth (`class_method_decl_fids`); pass 3's `on_enum`
@@ -289,7 +292,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         a: &axle_ast::declaration::TypeAliasDecl,
         span: Span,
     ) {
-        self.register_type_name(ctx, &a.name, span);
+        self.register_type_name(ctx, DeclaredKind::Alias, &a.name, span);
     }
 
     fn on_use(
@@ -373,65 +376,4 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         });
         ctx.naming.ids.insert_global(v.name.clone(), id, ty);
     }
-}
-
-/// Does the module path the author wrote actually hold `name`?
-///
-/// Only a `std`-rooted path is answered. A dependency alias is checked where it
-/// is understood, by `xcrate::register_xcrate_use` (`crate_item_not_found`).
-///
-/// **Nothing checks a `crate::`-rooted or bare path here**, and no project
-/// resolver does it either. What such a path binds is caught later and
-/// elsewhere: a single-crate build concatenates its modules, so the leaf name
-/// either resolves to a real declaration or resolves nowhere — and a call to a
-/// name that resolves nowhere is E0002 at the call site
-/// (`calls::free_function`). An *unused* import of a name that exists nowhere
-/// is still silent; that is a gap, not a mechanism.
-///
-/// The rule is [`axle_hir::stdlib_metadata::StdlibMetadata::resolve_import`]:
-/// the module named exactly, or any module below it. *Below* is what makes a
-/// short path a feature — `use std::libc::malloc;` reaches `std/libc/mem` —
-/// and the pair together is what makes a wrong path an error.
-///
-/// The module it resolves to is *also* what decides which declaration a `use`
-/// means when two modules declare the same name — `std/io`'s
-/// `trait InputStream` against `std/net`'s class of that name. That selection
-/// is made where the declaration is materialised
-/// (`synthesis::synthesize_imports`), from the same written path, so this
-/// function answers only the yes/no it is asked.
-fn stdlib_path_holds(ctx: &mut LowerCtx, written_module: &str, name: &str, span: Span) -> bool {
-    if written_module.split('/').next() != Some(mod_path::STD_ROOT) {
-        return true;
-    }
-    // No library loaded at all — a bootstrap or a harness built without the
-    // metadata blob. Refusing every import here would not be strictness, it
-    // would be answering a question nothing was asked: there is no library to
-    // be absent from.
-    if ctx.stdlib_meta.modules.is_empty() {
-        return true;
-    }
-    if ctx
-        .stdlib_meta
-        .resolve_import(written_module, name)
-        .is_some()
-    {
-        return true;
-    }
-    // A class member named as if it were a free function is a different
-    // mistake, and the call site already words it better than a path error
-    // could: it names the class and shows the `Class::member(...)` form. Let
-    // the binding through so that diagnostic is the one the author reads.
-    if ctx.stdlib_meta.resolves_as_member(written_module, name) {
-        return true;
-    }
-    let written = written_module.replace('/', "::");
-    let err = match ctx.stdlib_meta.symbol_home(name) {
-        Some(home) => {
-            let home = home.replace('/', "::");
-            SemanticError::import_not_under_path(name, &written, &home, span)
-        }
-        None => SemanticError::import_names_nothing(name, &written, span),
-    };
-    ctx.errors.push(err);
-    false
 }

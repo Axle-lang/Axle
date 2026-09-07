@@ -42,7 +42,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 |---|---|---|---|
 | `E0001` | Type mismatch | live | `error/diag.rs`, `error/msg/access.rs` +10 |
 | `E0002` | Undefined variable | live | `error/msg/name.rs`, `hir_builder/expr/leaves/identifier.rs` +1 |
-| `E0003` | Duplicate declaration | live | `error/msg/name.rs` |
+| `E0003` | Duplicate declaration; also a `fn` (top-level or nested) taking a prelude name, an intrinsic's (`getUnchecked` / `setUnchecked` / `narrowChecked`) or a SIMD constructor's (`f32x8`, …) | live | `error/msg/name.rs` |
 | `E0004` | Cannot assign to immutable / access violation | live | `error/msg/access.rs`, `error/msg/name.rs` |
 | `E0005` | Unhandled exception | live | `error/msg/exception.rs`, `hir_checks/exception_check.rs` |
 | `E0006` | Wrong number of arguments | live | `error/msg/access.rs`, `error/msg/concurrency.rs` |
@@ -87,7 +87,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0509` | `spawn fn(&local, …)` — argument captures the address of a caller-local. The spawned thread can outlive the caller's stack frame, so the borrow would dangle. | live | `error/msg/concurrency.rs` |
 | `E0510` | Double-await on the same handle — a `Task<T>` / `Future<T>` handle is a one-shot consumable, drained on the first await. | live | `error/msg/concurrency.rs` |
 | `E0511` | A local of a `Closeable`-implementing class went out of scope without a visible `close()` call. The runtime resource (file descriptor, socket, mutex guard, …) would leak. | live | `error/msg/ownership.rs` |
-| `E0512` | Reserved slot — no factory mints it. `malloc<T>(n)` over a refcount- or destructor-bearing element type compiles safely: the cleanup pass emits the matching per-element walk… | reserved | — |
+| `E0512` | Reserved slot — no factory mints it. `malloc<T>(n)` over a refcount- or destructor-bearing element type compiles safely: a refcount element always gets its per-element walk, a destructor-bearing one gets it against ownership evidence and leaks its elements without… | reserved | — |
 | `E0513` | A `borrowed` / `mut` reference binding escapes the owner that lent it — returned from the function, or stored into a field. A borrow is a second-class reference: only `own` /… | live | `error/msg/ownership.rs` |
 | `E0514` | `free(p)` where `p` is a parameter the callee only borrowed. The caller still owns the buffer and releases it at scope exit, so the callee's release is a double free the call site cannot learn about… | live | `error/msg/ownership.rs` |
 | `E0517` | `for … of <expr>` iterable is not a `Range<T>` and the iterator-protocol lowering for arbitrary iterables (collections, strings, …) is not implemented yet. | live | `error/msg/flow.rs` |
@@ -159,6 +159,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0758` | A class declares a `static fn` and an instance method under one name, both taking the same number of written arguments — `C::m(…)` builds a receiver and calls the instance one, so the static body is unreachable. A different arity is an ordinary overload and is accepted | live | `error/msg/oop.rs` |
 | `E0759` | `Template::method(…)` on a generic class given no type arguments — only an instantiation carries bodies, so the call named a symbol nothing defines and LLVM refused the module with no span. `Template<Arg>::method(…)` is the form that writes | live | `error/msg/oop.rs` |
 | `E0760` | A `struct` field default that the expression alone does not settle — a name, a call. The default is lowered at each literal's site, so one reading `g` takes whatever `g` means there. An array literal is accepted: it is settled by its spelling, each construction allocates its own buffer, and the struct's synthesised destructor releases it. A class field is unaffected: its default runs in the constructor | live | `error/msg/oop.rs` |
+| `E0761` | `a == b` where an operand is an aggregate — a `struct`, a tuple, a fixed-size `T[N]`, a SIMD vector, or a `T | null` over one against anything but the bare `null`. Equality lowers to a comparison of two words (a numeric compare, a pointer identity, a string's contents, an enum's tag) and an aggregate is none of those. Sema accepted the pair and codegen's scalar core reported an internal error instead | live | `error/msg/types.rs` |
 
 ## Numbers that are not slots
 

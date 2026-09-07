@@ -23,7 +23,10 @@ active memory-safety gates that confine the unchecked-access surface to
 by `axle_sema`'s raw-op gates in `hir_builder::expr::coerce::type_ops`
 (casts) and `hir_builder::expr::access_grp` (deref read / write). E0708
 is raised by `hir_builder::expr::dispatch::calls::unchecked_index` — the
-two reserved intrinsic names `getUnchecked` / `setUnchecked` are the
+two reserved intrinsic names `getUnchecked` / `setUnchecked` (reserved at
+the declaration too: a top-level user `fn` under either name is E0003 in
+`preregister_ids`, since the call resolves to the intrinsic ahead of any
+user function) are the
 bounds-guard-skipping counterpart of Rust's `slice::get_unchecked`: each
 lowers to an ordinary `HirExprKind::Index` read / `HirLValue::Index`
 write stamped `BoundsCheckPolicy::Elided`, so codegen needs no new path

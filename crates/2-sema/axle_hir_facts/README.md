@@ -77,8 +77,10 @@ The one call-site → body resolution, and the graph built from it.
 class → constructor, `FunctionIndex` maps a `FunctionId` to its node position,
 and `ParamIndex` flattens `(function, parameter)` pairs to node numbers so the
 kernel's fixpoint engines never learn what a node stands for (R-09).
-`from_hir::build` walks every body and returns the `CallSites` graph plus, per
-function, the sites it could **not** resolve.
+`from_hir::build` walks every body — a `Call` expression, the constructor an
+allocation runs, and the base constructor a `super(...)` statement runs — and
+returns the `CallSites` graph plus, per function, the sites it could **not**
+resolve.
 
 The refusal is the design. `CallEdge` reports *why* a resolution missed —
 `UnresolvedBody`, `UnresolvedCtor`, `TraitSlot`, `Opaque` — instead of

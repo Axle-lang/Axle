@@ -137,6 +137,24 @@ impl FunctionDecl {
     pub fn is_instance_method(&self) -> bool {
         !self.is_static && !matches!(self.receiver_kind(), ReceiverKind::None)
     }
+
+    /// `true` for an `extern "C" fn m(self, …)`: a native declaration that is
+    /// not `static`. This is the shape that makes a stdlib class's instances
+    /// native `i64` handles — the paired Rust shim takes the handle as its
+    /// first parameter — so the stdlib build reads it wherever it must agree
+    /// with the compiler's handle verdict
+    /// (`axle_sema::hir_builder::stdlib_class::handle_verdict`): when it
+    /// writes the export's `is_native` flag that verdict reads, and when it
+    /// refuses a handle class a fallible constructor.
+    ///
+    /// The receiver is deliberately **not** part of the predicate, unlike
+    /// [`Self::is_instance_method`] one line up. The verdict this must agree
+    /// with reads `is_native && !is_static` off the export and nothing else,
+    /// so asking a third question here would key the build's refusal on a set
+    /// the compiler's does not — which is the drift the pair exists to close.
+    pub fn is_native_instance_method(&self) -> bool {
+        matches!(self.extern_link, Some(ExternLink::Import(_))) && !self.is_static
+    }
 }
 
 #[derive(Debug, Clone)]

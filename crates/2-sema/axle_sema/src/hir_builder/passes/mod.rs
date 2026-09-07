@@ -31,6 +31,7 @@ mod lower_decls;
 mod method_tables;
 mod preregister_ids;
 mod preregister_signatures;
+mod register_refusals;
 pub(crate) mod target_filter;
 mod use_tree;
 mod xcrate;
@@ -38,6 +39,7 @@ mod xcrate;
 pub(super) use field_layouts::preregister_field_layouts;
 pub(super) use inheritance_check::check_inheritance;
 pub(super) use method_tables::preregister_method_tables;
+pub(super) use register_refusals::reject_reserved_fn_name;
 pub(super) use use_tree::{classify_use_bindings, SymbolImport};
 pub(super) use xcrate::collect_use_leaves;
 

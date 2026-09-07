@@ -80,6 +80,7 @@ mod sizes;
 mod target;
 mod terminators;
 mod vector;
+mod window;
 
 /// A `fn f(i64) -> i64` fixture with the builder positioned at a fresh
 /// `entry` block — the boilerplate every test repeats.

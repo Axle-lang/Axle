@@ -84,9 +84,14 @@ match len_source {
 
 `Unknown` is conservative in the only direction available: an access whose
 length codegen cannot obtain was already emitted unguarded, and sema stamps
-`Checked` there only as a default. Synthesised accesses (an `unsafe`
-`getUnchecked`, an owning-array init store) carry `Unknown` because no receiver
-match decided anything for them; the reclaim-slot rewrite in
+`Checked` there only as a default. A synthesised access (an owning-array init
+store) carries `Unknown` because no receiver match decided anything for it. An
+`unsafe` `getUnchecked` is stamped `Unknown` at lowering too — it runs
+`check_index_access` for the diagnostics alone, and its guard consults no
+length — but `hir_analyses::len_source` completes it from the declaring
+initialiser like every other access, so the field is *not* a marker for "this
+access is unchecked": `check` is, and `bounds_dom` reads `check` to decide that
+an elided access dominates nothing. The reclaim-slot rewrite in
 `stdlib_class/instantiate/element_reclaim.rs` carries the original's value
 through, like `check` and `idx_signedness` beside it, so the `ReclaimSlot` reads
 the identical slot the store wrote.

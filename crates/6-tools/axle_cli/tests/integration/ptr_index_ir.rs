@@ -24,14 +24,19 @@ const PARAM: &str = "tests/samples/compile_pass/unsafe/ptr_index_write_through_p
 
 /// Every `ptr<i8>` index addresses the allocation directly, with no
 /// integer round trip and no surviving stack slot.
+///
+/// The GEP carries no `inbounds`: a raw pointer parameter has no length,
+/// so nothing bounds the index and the keyword would be a promise with
+/// no proof behind it. The address is formed; the guarantee is not made.
 #[test]
 fn ptr_index_lowers_to_a_gep_and_not_an_integer_round_trip() {
     let ir = emit_ir(&workspace_root().join(PARAM), OptLevel::O1).expect("O1 emit ptr index");
 
     assert!(
-        ir.contains("getelementptr inbounds i8, ptr %call"),
+        ir.contains("getelementptr i8, ptr %call"),
         "a `ptr<i8>` index must reach emission as an element GEP based on \
-         the allocation itself:\n{ir}"
+         the allocation itself, and without the `inbounds` no length \
+         backs:\n{ir}"
     );
     assert_eq!(
         ir.matches("inttoptr").count(),

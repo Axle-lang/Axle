@@ -26,6 +26,36 @@ Codegen dispatches via [`../runtime/allocator-routing.md`](../runtime/allocator-
 4. The compiler emits `HirExprKind::ArenaAlloc` when context (request lifetime, frame) justifies.
 5. *Not implemented:* long-lived containers auto-promoting their elements to `Shared<T>`. The user opts in with `Shared<T>` or `new shared T(...)`.
 
+```
+                       new T(...)  /  T[N]  /  malloc<T>(n)
+                                │
+                new shared T(...)?  ── yes ──▶ HirExprKind::SharedAlloc
+                                │                (HeapShared<T>, step 2)
+                                │ no (default: HirExprKind::HeapAlloc, step 1)
+                                ▼
+        escape::EscapeCollector — does the alloc reach an escape
+        position (return/throw, retaining callee, field, enum
+        payload, collection, spawn, …)?
+                                │
+                ┌───────────────┴───────────────┐
+                │ no                             │ yes — stays HeapAlloc
+                ▼                                 (step 3 declines)
+        StackPromoter: HeapAlloc → StackAlloc
+                                │
+        arena/ sub-pass — frame-escape fixpoint: does the value
+        escape only to scope-only positions, on a class whose
+        non-trivial teardown (if any) has a registered dtor?
+                                │
+                ┌───────────────┴───────────────┐
+                │ yes                            │ no — stays StackAlloc
+                ▼
+        StackAlloc → ArenaAlloc (step 4)
+```
+
+`malloc<T>(n)` (dynamic-size arrays) never enters this diagram — it is
+always heap, see [`dynamic-arrays.md`](dynamic-arrays.md). Full detail on
+each arrow: [`../ownership/escape-analysis.md`](../ownership/escape-analysis.md).
+
 ## Per-tier detail
 
 - [`stack.md`](stack.md) — `alloca` + 32 KiB byte-replicable threshold

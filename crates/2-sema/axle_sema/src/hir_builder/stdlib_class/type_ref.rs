@@ -99,8 +99,12 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
 /// the named type from `stdlib_meta.bin` on demand when it isn't in the
 /// type table yet. The fallbacks run in order — class, trait, enum —
 /// each materialising its kind so a forward / cross-module reference
-/// resolves to a real `User(TypeId)`; the `lookup_type` guard inside each
-/// synthesiser short-circuits any cycle. An unresolved name pushes
+/// resolves to a real `User(TypeId)`. Every synthesiser reserves its id and
+/// registers its name before recursing, so a reference back to the type in
+/// progress — a self-typed field, a method taking its own class — resolves
+/// through the `lookup_type` guard to the reserved id; the one re-entry
+/// that is refused is a class hierarchy that cycles through `extends`
+/// (`LowerCtx::extends_in_progress`). An unresolved name pushes
 /// `stdlib_metadata_unknown_type` and degrades to `HirType::Error`.
 fn resolve_user_type_ref(ctx: &mut LowerCtx, name: &str, span: Span) -> HirType {
     if let Some(ty) = ctx.naming.resolve_user_type(name) {

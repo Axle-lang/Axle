@@ -1,0 +1,33 @@
+// EXPECT_ERROR: E0005
+// `super(id)` invokes a base constructor declaring a checked exception
+// (`! IOException`). The call is a `HirStmtKind::SuperCall`, so a coverage
+// walk that only inspects `Call` nodes and allocation sites never sees the
+// base ctor's `!` set: the derived constructor could relay the checked
+// exception without catching it or declaring it. The non-silence check
+// resolves the base ctor at the `super` site like at a `new` site, so this
+// must report E0005 on the derived constructor.
+
+class Base {
+    id : i32;
+
+    constructor(id : i32) ! IOException {
+        if (id < 0) {
+            throw IOException("bad id");
+        }
+        self.id = id;
+    }
+}
+
+class Derived : Base {
+    tag : i32;
+
+    constructor(id : i32) {
+        super(id);   // checked IOException neither caught nor declared
+        self.tag = 1;
+    }
+}
+
+fn main() : i32 {
+    let d : Derived = new Derived(1);
+    return 0;
+}

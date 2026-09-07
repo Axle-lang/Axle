@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// The three narrowings that must stay legal, beside the two the compiler
+// refuses (`compile_fail/types/narrowing_cast_*_out_of_range.axle`).
+//
+//   * a byte pattern — `0xFF as i8` loses nothing: the eight bits arrive
+//     intact and the author asked to read them signed. The rule is "is some
+//     value of this width", not "fits `i8`", or writing a byte would be an
+//     error.
+//   * a masked value — `(x & 0xff) as i8` is how a deliberate truncation is
+//     spelled, and the mask is what makes it provable.
+//   * an operand the compiler cannot bound — a parameter carries no range,
+//     so `as` means what it says and truncates.
+fn narrowUnbounded(n : i32) : i8 {
+    return n as i8;
+}
+
+fn main() : i32 {
+    let pattern : i8 = 0xFF as i8;
+    if (pattern != -1) {
+        return 1;
+    }
+    let wide : i32 = 300;
+    let masked : i8 = (wide & 0xff) as i8;
+    if (masked != 44) {
+        return 2;
+    }
+    if (narrowUnbounded(300) != 44) {
+        return 3;
+    }
+    return 0;
+}

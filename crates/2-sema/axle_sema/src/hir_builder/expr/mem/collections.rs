@@ -461,6 +461,8 @@ pub(crate) fn index_of_lowered(
         HirExprKind::Index(HirIndexExpr {
             receiver: Box::new(receiver),
             idx: Box::new(idx),
+            // A placeholder: `hir_analyses::index_signedness` stamps the real
+            // verdict after lowering, and codegen reads that (CONV-001).
             idx_signedness: axle_hir::IndexSignedness::default(),
             check: bounds.check,
             len_source: bounds.len_source,

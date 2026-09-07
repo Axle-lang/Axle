@@ -107,9 +107,8 @@ pub(super) fn bounded_writes(program: &HirProgram) -> HashMap<FunctionId, Bounde
 /// Every part of that is still *one store*: `setUnchecked` already lowers to an
 /// `Assign` through an `Elided`-guard index, the bindings are pure reads, and the
 /// returned value is discarded at a statement-context call. Demanding a literally
-/// single statement matched only a hand-written `fn set(…) : void` doing
-/// `self.data[i] = v` — which is why this channel had never fired on a stdlib
-/// container, only on a sample written to its shape.
+/// single statement would match only a hand-written `fn set(…) : void` doing
+/// `self.data[i] = v`, and no stdlib container is written that way.
 ///
 /// # What is accepted, and why each part is safe
 ///

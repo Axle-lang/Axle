@@ -52,12 +52,13 @@ pub use node_id_alloc::NodeIdAllocator;
 pub use node_id_uniqueness::duplicate_node_ids;
 pub use queries::{class_implements, collect_trait_closure, trait_chain_reaches};
 pub use type_def::{
-    HirConstValue, HirEnumVariant, HirField, HirGlobal, HirTraitMethod, HirTypeDef,
+    DeclaredKind, HirConstValue, HirEnumVariant, HirField, HirGlobal, HirTraitMethod, HirTypeDef,
 };
 
 use crate::analysis::{PurityInfo, TerminationInfo};
 use crate::ids::{FunctionId, HirNodeId, LambdaId, StringId, TypeId};
 use crate::ty::LayoutRepr;
+use axle_diagnostics::Span;
 use axle_sema_kernel::interval::Interval;
 use axle_sema_kernel::relational::Dbc;
 
@@ -93,6 +94,21 @@ pub struct HirProgram {
     /// class definition. External code that pushes into `.types`
     /// directly silently breaks the `id == index` invariant.
     pub types: Vec<(TypeId, HirTypeDef)>,
+    /// The type slots pass 1 has **reserved** and no lowering has filled in.
+    ///
+    /// A reservation carries its declared kind and nothing else (see
+    /// [`HirTypeDef::reserved`]), so a *kind* question is answerable from it and
+    /// a *contents* question is not. This set is what tells the two apart:
+    /// [`Self::resolved_def`] refuses a reserved slot, so a rule that reads a
+    /// definition's fields, variants, methods or base cannot read emptiness as
+    /// an answer. Emptiness is the permissive answer everywhere it is read —
+    /// `.iter().all(…)` over nothing is `true` — and for
+    /// [`Self::is_inert_value_type`] the permissive answer is a double free.
+    ///
+    /// Filled by [`Self::reserve_type`] and emptied by [`Self::set_type`], so
+    /// membership means exactly "pass 3 has not reached this declaration yet".
+    /// Not serialised: the stdlib blob carries only lowered definitions.
+    pub reserved_types: std::collections::HashSet<TypeId>,
     pub lambdas: Vec<HirLambda>,
     /// Top-level `let` / `const` bindings, addressed by [`crate::GlobalId`].
     pub globals: Vec<HirGlobal>,
@@ -752,6 +768,18 @@ impl HirProgram {
     }
 
     /// Add a function and return its [`FunctionId`].
+    ///
+    /// The id is the table length at the push, so an append never moves an
+    /// id already handed out: this is what lets a pass run after the name
+    /// tables freeze (`synth_dtor`, `async_lowering`) and still push. The
+    /// three `push_*` are the only **appenders** of `functions` / `types` /
+    /// `globals` outside this crate — `set_function` and `set_type` fill a
+    /// slot one of them already reserved, which moves nothing.
+    /// `check_program_tables_pushed_through_one_door.sh` holds every
+    /// length-changing or order-changing call on the field to that, because a
+    /// caller that computed its own id — or reordered the table under one
+    /// already handed out — is the write that shifts a slot every consumer
+    /// has indexed.
     pub fn push_function(&mut self, mut f: HirFunction) -> FunctionId {
         let id = FunctionId::new(self.functions.len() as u32);
         f.id = id;
@@ -787,22 +815,56 @@ impl HirProgram {
             .expect("set_function id must address a slot pre-reserved by push_function") = hf;
     }
 
-    /// Add a type definition and return its [`TypeId`].
+    /// Add a type definition and return its [`TypeId`]. Append-only for the
+    /// same reason as [`Self::push_function`]: the id is the table length,
+    /// minted here and nowhere else.
     pub fn push_type(&mut self, def: HirTypeDef) -> TypeId {
         let id = TypeId::new(self.types.len() as u32);
         self.types.push((id, def));
         id
     }
 
+    /// Reserve a slot for a declaration of `kind`, to be filled by
+    /// [`Self::set_type`] when pass 3 reaches it.
+    ///
+    /// The one door for a reservation, so "is this slot still a reservation"
+    /// has one writer and cannot drift from the slot's contents.
+    pub fn reserve_type(&mut self, kind: DeclaredKind, name: &str, span: Span) -> TypeId {
+        let id = self.push_type(HirTypeDef::reserved(kind, name, span));
+        self.reserved_types.insert(id);
+        id
+    }
+
+    /// The definition at `id`, or `None` while the slot is still the
+    /// reservation pass 1 made.
+    ///
+    /// **Read this, not `types[id]`, for anything that inspects a definition's
+    /// contents** — its fields, variants, methods, base or implemented traits.
+    /// A reservation has none of those yet, and every predicate that folds over
+    /// them answers the permissive way on an empty collection. The `None` is
+    /// the caller's cue to give the conservative answer instead of a vacuous
+    /// one; a *kind* question needs no such care, because a reservation carries
+    /// its kind.
+    pub fn resolved_def(&self, id: TypeId) -> Option<&HirTypeDef> {
+        if self.reserved_types.contains(&id) {
+            return None;
+        }
+        self.types.get(id.0 as usize).map(|(_, def)| def)
+    }
+
     /// Overwrite the type definition at `id`, preserving the id — the
     /// type counterpart of [`Self::set_function`]. Pairs with the
     /// placeholder slot `RegisterVisitor` reserves so a type synthesised
     /// mid-lowering can't take a not-yet-committed id. Panics out of range.
+    ///
+    /// This is what ends a reservation: after it, [`Self::resolved_def`] hands
+    /// the definition out.
     pub fn set_type(&mut self, id: TypeId, def: HirTypeDef) {
         *self
             .types
             .get_mut(id.0 as usize)
             .expect("set_type id must address a slot pre-reserved by push_type") = (id, def);
+        self.reserved_types.remove(&id);
     }
 
     /// Add a type definition and return its [`TypeId`]. Alias for
@@ -967,6 +1029,43 @@ mod tests {
         assert_ne!(a, c);
         assert_eq!(p.string(a), "hello");
         assert_eq!(p.string(c), "world");
+    }
+
+    /// The three tables mint ids from their own length, independently of
+    /// one another and of anything pushed before — an append after other
+    /// appends lands one past the last id, never on a slot already handed
+    /// out. This is the whole write-once contract the vectors carry: they
+    /// are append-only, not frozen.
+    #[test]
+    fn test_push_ids_are_the_table_length_at_push() {
+        let mut p = HirProgram::new();
+        let f = |name: &str| HirFunction {
+            name: name.into(),
+            body: HirBlock::empty(Span::dummy()),
+            ..Default::default()
+        };
+        let alias = |name: &str| HirTypeDef::Alias {
+            name: name.into(),
+            target: HirType::I32,
+            span: Span::dummy(),
+        };
+        let g = |name: &str| HirGlobal {
+            id: crate::ids::GlobalId::new(999),
+            name: name.into(),
+            ty: HirType::I32,
+            init: HirConstValue::Int(0),
+            span: Span::dummy(),
+        };
+        assert_eq!(p.push_function(f("a")), FunctionId::new(0));
+        assert_eq!(p.push_type(alias("A")), TypeId::new(0));
+        assert_eq!(p.push_global(g("G")), crate::ids::GlobalId::new(0));
+        assert_eq!(p.push_function(f("b")), FunctionId::new(1));
+        assert_eq!(p.push_function(f("c")), FunctionId::new(2));
+        assert_eq!(p.push_type(alias("B")), TypeId::new(1));
+        let gid = p.push_global(g("H"));
+        assert_eq!(gid, crate::ids::GlobalId::new(1));
+        assert_eq!(p.globals[gid.0 as usize].id, gid);
+        assert_eq!(p.function(FunctionId::new(2)).name, "c");
     }
 
     #[test]

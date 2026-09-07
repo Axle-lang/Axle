@@ -59,8 +59,11 @@ picking another equivalent body: it indexes another row
   function recorded in `program.impl_self_methods`; a delegation `i32 => g`
   desugars to `{ return g(self, <method params>); }`. A direct call on a
   concrete primitive (`(42).double()`) dispatches statically to that function.
-  Only `unsupported` is non-callable (it satisfies a bound but lowers to no
-  method).
+  Two branch shapes lower to no callable method: `unsupported` (it satisfies
+  a bound, and pass 1 reserves no slot for it) and a branch whose receiver
+  type does not resolve (its E0014 is the defect; the slot pass 1 reserved is
+  still written, once, with an explicit error body — a write-once table
+  cannot tell a placeholder from a body nobody wrote).
 
 Lowering lives in `hir_builder/type_def/trait_def.rs` (`trait_def`,
 `lower_contract_method`, `resolve_impl_self_types`). Two later passes

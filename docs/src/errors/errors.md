@@ -93,7 +93,7 @@ The catalogue is organised by concern, not by phase:
 | `E0513`         | A `borrowed` / `mut` reference escapes its owner — returned from the function, or stored into a field, an array element, or through a pointer (only `own` / `Shared<T>` may outlive the call) |
 | `E0517`         | `for … of` iterable that is neither a `Range<T>` nor an array                     |
 | `E0520`–`E0522` | *(reserved, not emitted)* `Shared::wrap` / `Shared::try_unwrap` transitions — today surfaced through `E0006` and the `E0501`–`E0505` flow lattice |
-| `E0526`         | *(reserved, not emitted)* dynamic-array alias origin — handled conservatively by the cleanup pass, not rejected |
+| `E0526`         | *(reserved, not emitted)* dynamic-array alias origin — handled conservatively by the cleanup pass, not rejected: two buffers that share an element leak it rather than freeing it twice |
 | `E0740`         | A non-nullable reference field (`Shared<T>`, `Weak<T>`, an owned object, an array, a `string`) that construction may leave unassigned — including a class that declares no constructor at all. Assign it, or declare it `T \| null` |
 | `E0743`–`E0744` | A `Struct { … }` literal that omits a field, or names one twice                   |
 | `E0745`         | An argument label that does not match the parameter it is written in front of     |
@@ -106,6 +106,7 @@ The catalogue is organised by concern, not by phase:
 | `E0754`–`E0755` | `let (a, b) = …` on a non-tuple, or a name list that does not cover the tuple |
 | `E0700`–`E0705` | Unimplemented language features (lambda, `async { }` expression, try-with-resources, nested type declarations). `E0702` and `E0704` are unused slots in this range, never emitted |
 | `E0707`         | Raw-pointer operation outside `unsafe` — a `ptr<T>` dereference or an `i64 ↔ ptr<T>` cast must sit inside an `unsafe { … }` block |
+| `E0708`         | `getUnchecked` / `setUnchecked` outside an `unsafe { … }` block — the bounds guard is skipped, so the block is where that is signed for |
 | `E0710`–`E0713` | `spawn` dispatch — ABI mismatch, stdlib handle method, handle constructor, non-supported call shape |
 | `E0714`–`E0718` | SIMD vector method dispatch — unknown method (or the static spelling of an instance op), wrong arity, wrong arg type, literal lane mismatch, wrong-lane-family op (`fma` on integer lanes / `movemask` on float lanes) |
 | `E0727`         | SIMD `movemask` on a shape with more than 32 lanes — the per-lane bit mask can't fit an `i32` |
@@ -115,6 +116,7 @@ The catalogue is organised by concern, not by phase:
 | `E0728`–`E0729` | `await` of a non-`Future` value; `spawn` / `await` of a result type that cannot ride the uniform handle |
 | `E0730`–`E0734` | Lambdas and closures — uninferable parameter, non-scalar capture, write to a capture, a capturing closure into `spawn` or live across an `await` (`E0734`) |
 | `E0738`–`E0739` | `Async::all` / `await all` — operand is not a `Future<T>[]`; wrong argument count |
+| `E0761`         | `a == b` on a value compared as a whole — a `struct`, a tuple, a fixed-size `T[N]`, a SIMD vector. Compare the parts, or `@derive(Eq)` on a class |
 | `W01xx`         | *(reserved)* warning channel — no warnings are emitted today                      |
 
 The full per-code catalogue is maintained alongside the compiler
@@ -155,6 +157,15 @@ the same name:
 ```axle
 let total : i32 = 0;
 let total : i32 = 1;   // ✗ E0003 — `total` is already declared
+```
+
+A top-level or nested `fn` under a name the compiler resolves ahead of
+every user function is refused with the same code — the prelude's names,
+the intrinsics `getUnchecked` / `setUnchecked`, and the SIMD constructors
+(`f32x8`, …) — because a call would never reach it:
+
+```axle
+fn getUnchecked(x : i32) : i32 { return x; }   // ✗ E0003 — reserved name
 ```
 
 **Fix:** rename one of them. Each top-level name (global, function,

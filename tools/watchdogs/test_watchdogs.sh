@@ -398,6 +398,28 @@ expect_gate pass check_memory_writer_invalidates.sh \
     "${FIXTURES}/memory_writer_invalidates/good" \
     "the facade itself, and a caller that goes through it"
 
+# check_program_tables_pushed_through_one_door — `HirProgram`'s three id
+# tables are `pub` vectors, and the write-once contract they carry is that an
+# id is the table length at the push, minted by `push_*` alone. A direct
+# `.push` on the field is the write that can compute its own id. The good
+# fixture holds the door itself, a caller going through it, and a test module
+# pushing directly — a test builds fixtures and is not the pipeline.
+expect_gate fail check_program_tables_pushed_through_one_door.sh \
+    "${FIXTURES}/program_tables_pushed_through_one_door/bad_direct_push" \
+    "a sema pass pushing straight onto program.functions is rejected"
+expect_gate fail check_program_tables_pushed_through_one_door.sh \
+    "${FIXTURES}/program_tables_pushed_through_one_door/bad_split_push" \
+    "the same push after rustfmt breaks the receiver chain across lines is rejected"
+expect_gate fail check_program_tables_pushed_through_one_door.sh \
+    "${FIXTURES}/program_tables_pushed_through_one_door/bad_reorder" \
+    "a retain on program.functions renumbers ids already handed out and is rejected"
+expect_gate fail check_program_tables_pushed_through_one_door.sh \
+    "${FIXTURES}/program_tables_pushed_through_one_door/bad_bulk_append" \
+    "a bulk extend onto program.functions appends ids nobody minted and is rejected"
+expect_gate pass check_program_tables_pushed_through_one_door.sh \
+    "${FIXTURES}/program_tables_pushed_through_one_door/good" \
+    "the door in axle_hir, a caller through push_*, a test module's direct push, and a program reached through an unnamed binding (the stated limit) are accepted"
+
 # Coverage is reported, not asserted: a gate with no fixture is not a failure,
 # it is an unpaid debt, and printing the number is what keeps it from being
 # forgotten. Silence here would read as "every gate is tested".

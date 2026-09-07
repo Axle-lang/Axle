@@ -136,6 +136,23 @@ impl SemanticError {
         )
     }
 
+    /// E0003 — a top-level user `fn` took the name of a compiler
+    /// intrinsic (`getUnchecked` / `setUnchecked`). The call site is
+    /// resolved by name before any user function is looked up, so a
+    /// declaration under that name could never be reached — it is refused
+    /// where it is written rather than shadowed where it is called.
+    pub fn reserved_intrinsic_name(name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0003,
+            format!(
+                "`{name}` is a compiler intrinsic and cannot be declared as a \
+                 function: a call to `{name}` is always the intrinsic, so this \
+                 declaration could never be reached. Pick another name."
+            ),
+            span,
+        )
+    }
+
     /// E0002 — a user identifier starts with the compiler-reserved
     /// `__` prefix. Allowed inside stdlib sources only.
     pub fn reserved_internal_identifier(name: &str, span: Span) -> Self {

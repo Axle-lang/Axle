@@ -9,9 +9,13 @@
 //! instance per `Class<T1,…>` site, and only the instance is reachable.
 //!
 //! It also stamps `true` on a generic **free function** (`fn id<T>(…)`) whose
-//! own `type_params` are non-empty — the abstract template carries
-//! unsubstituted `TypeParam(i)` and is never emitted; the per-call instantiation
-//! (with empty `type_params`) is.
+//! own `type_params` are non-empty. Three shapes carry them: the abstract
+//! template; a specialisation cut at an argument that was still a type
+//! parameter of the calling template (`stdlib_class::instantiate::free_fn`),
+//! typed in the caller's parameter space and re-cut once that space is
+//! concrete (`instantiate::respecialise`); and a copy the substitution left
+//! abstract. None can be emitted; the per-call instantiation with empty
+//! `type_params` is.
 //!
 //! Codegen's pass 3 reads the stamped flag to skip body emission, instead
 //! of re-deriving the "is this a template?" fact from the shape at emit time —

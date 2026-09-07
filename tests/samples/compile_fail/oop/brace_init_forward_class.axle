@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0741
+// Brace-initialising a `class` declared BELOW the use.
+//
+// A class carries a runtime type tag that brace-init cannot populate, which is
+// why `Box { x: 7 }` is refused — when `Box` is declared *above*. Declared
+// below it was accepted, because the refusal asks whether the type is a class
+// and pass 1's reservation claimed to be a struct whatever the declaration
+// said. The object came out with no tag: `c is Box` answered **false**.
+//
+// That is the second face of the same reservation bug as
+// `compile_pass/enums/enum_cast_before_declaration.axle` — one produced a
+// false diagnostic, this one produced a silently wrong program.
+fn make() : i32 {
+    let c = Box { x: 7 };
+    return c.x;
+}
+
+class Box {
+    pub x : i32;
+    constructor(v : i32) { self.x = v; }
+}
+
+fn main() : i32 { return make(); }

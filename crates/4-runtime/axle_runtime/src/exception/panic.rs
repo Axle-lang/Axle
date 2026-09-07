@@ -14,6 +14,8 @@
 //! `axle_printf_*` has already flushed, so nothing is lost by leaving
 //! through libc.
 
+use axle_common::abi::narrow_trap::Readings;
+
 use crate::diag::diag_eprint;
 
 use super::{registry, slot};
@@ -115,4 +117,47 @@ pub unsafe extern "C" fn axle_panic_oob(index: i64, len: i64) -> ! {
     ));
     // SAFETY: libc's `exit`, which does not return.
     unsafe { libc::exit(1) }
+}
+
+/// `axle_panic_narrow(value, lo, hi, unsigned) -> !` — the trap a
+/// `narrowChecked<T>(x)` emits when `x` is not a value `T` holds. The bounds
+/// are passed rather than the type's name because they *are* the claim the
+/// program made and the reason it failed; the compile-time diagnostic for a
+/// provable miss names the type instead.
+///
+/// The three words are 64 bits each and their reading is not: a `u64` bound
+/// does not fit an `i64`, and printing it signed reports `0..=-1`. `unsigned`
+/// carries that reading — bit 0 for the value, bit 1 for the window.
+/// Diverges by libc's `exit(1)`.
+///
+/// # Safety
+/// Pure value arguments; no pointer dereference. `unsafe extern "C"` only
+/// to match the codegen-declared FFI signature.
+#[no_mangle]
+pub unsafe extern "C" fn axle_panic_narrow(value: i64, lo: i64, hi: i64, unsigned: i64) -> ! {
+    // The reading word is taken apart by its own type, not by two masks
+    // spelled here: codegen builds it through the same `Readings`, so a bit
+    // cannot come to mean one thing on each side of the call.
+    let readings = Readings::from_word(unsigned);
+    let value = Word(value, readings.value_is_unsigned());
+    let window_unsigned = readings.window_is_unsigned();
+    let (lo, hi) = (Word(lo, window_unsigned), Word(hi, window_unsigned));
+    diag_eprint(format_args!(
+        "axle: cannot narrow {} — the target holds {}..={}",
+        value, lo, hi
+    ));
+    // SAFETY: libc's `exit`, which does not return.
+    unsafe { libc::exit(1) }
+}
+
+/// A 64-bit word and the reading its type gives it.
+struct Word(i64, bool);
+
+impl core::fmt::Display for Word {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self.1 {
+            true => write!(f, "{}", self.0 as u64),
+            false => write!(f, "{}", self.0),
+        }
+    }
 }

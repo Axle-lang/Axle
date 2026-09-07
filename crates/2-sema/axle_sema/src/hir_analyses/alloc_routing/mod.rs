@@ -76,7 +76,15 @@ impl AllocRouter {
             ArrayElementCleanup::classify(
                 elem,
                 |c| self.has_dtor.contains(&c),
-                axle_hir::StringElemOwnership::Borrowed
+                // The widest walk any later caller could ask for. This is
+                // not an ownership claim: it decides whether the buffer is
+                // *zeroed*, and zeroing a buffer whose elements turn out to
+                // be borrowed costs a memset and makes an unwritten slot
+                // read null instead of garbage. Answering `Borrowed` here
+                // would leave the slots uninitialised for the one caller
+                // that does prove ownership, and its walk would free
+                // whatever the allocator left behind.
+                axle_hir::ElementOwnership::owns_objects()
             ),
             ArrayElementCleanup::None
         )

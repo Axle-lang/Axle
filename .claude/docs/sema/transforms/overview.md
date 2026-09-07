@@ -35,7 +35,7 @@ These four are rows of the blocking-check schedule (`hir_builder/pipeline/checks
 | 7 | `inline_trivial` | `inline_trivial/` | Substitutes small pure callees inline. **Skipped by LSP** |
 | 8 | `self_tail_call` | `self_tail_call/` | Tail-recursion → `while(true)` loop — see [`tail-call-tre.md`](tail-call-tre.md). **Skipped by LSP** |
 | 9 | `const_fold_cleanup` | `const_fold.rs` | The pre-check catalogue, run again: `inline_trivial` substitutes an argument for its parameter verbatim, so it manufactures `x + 0` / `2 + 3` after `const_fold` and `peephole` have had their turn. |
-| 10 | `peephole_cleanup` | `peephole.rs` | Idem — folds the identities the inliner exposed. |
+| 10 | `peephole_cleanup` | `peephole.rs` | Idem — folds the identities the inliner exposed. Runs **before** the `scalar_signedness` analysis: the three-way fold (`peephole/three_way.rs`) synthesises `CmpBinary` nodes with a `Default` signedness for that analysis to stamp — a cross-table edge, held by a positional test in `whole_order`. |
 | 11 | `safe_field_narrow` | `safe_field_narrow.rs` | `obj?.field` → `obj.field` when the receiver's static type is a non-null pointer wrapper (`HeapOwned`/`HeapShared`/`HeapWeak`/`Borrow`/`ArenaRef`, via `HirType::is_nonnull_pointer`) — the null guard is dead, so codegen emits the flat field load instead of the alloca + three-block null-check. Rewrites only the access node's kind; the `Nullable(inner)` result type is kept (a safe superset). Runs after `inline_trivial` (sees inlined receivers). **Skipped by LSP** |
 | 12 | `licm` | `licm/` | Hoists loop-invariant scalar `let`s into the pre-header — see [`licm.md`](licm.md). **Skipped by LSP** |
 | 13 | `cse` | `cse/` | Folds a repeated pure-arithmetic subexpression into one temporary — see [`cse.md`](cse.md). **Skipped by LSP** |
@@ -55,6 +55,21 @@ Every pass that rewrites or removes user expressions (the pre-check `ctor_inline
 The trivial inliner can substitute a body that surfaces consume / borrow patterns the original `Call` didn't expose. Inlining must therefore **follow** the safety walkers.
 
 Folding and escape promotion **precede** because they only narrow value shapes the walkers analyse against — a walker sees a better HIR to decide on. That is also why the promotion cannot be optional: an optional rewrite the walkers read would make a diagnostic depend on the optimisation level. The escape *fact* is a separate row (`escape_analyse`) that stamps `AllocEscape` and rewrites nothing.
+
+```
+  pre-check transforms          blocking checks (safety walkers)         post-check transforms
+  only NARROW value shapes  ──▶ decide on what the user actually  ──▶    may surface new shapes
+  the walkers analyse against   wrote — ownership / exception /         the walkers never saw
+                                 flow / … (checks_schedule.rs)
+        │                               │                                       │
+   const_fold, peephole,          ownership::check (E0281…),          inline_trivial (substitutes
+   abs_idiom, array_idioms,       refcount_balance, field_reclaim,    a callee body — may expose
+   ctor_inline, escape_promote    drop_insertion, exception_check…    consume/borrow the Call hid),
+                                                                       self_tail_call, licm, cse, dce,
+                                                                       auto_vectorize, strength_reduce,
+                                                                       slot_class (last — sees the
+                                                                       post-inline shape)
+```
 
 ## `slot_class` last rationale
 

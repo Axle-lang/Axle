@@ -14,7 +14,9 @@ enum Color : i32 {
 
 An enum is a value type — a named integer tag, never heap-allocated. The
 optional `: T` annotation sets the **backing** integer type (`i8` / `i16` /
-`i32` / `i64`, default `i32`); the tag is stored at that width.
+`i32` / `i64`, `u8`…`u64`, default `i32`); the tag is stored at that width,
+and an `as` cast to a wider integer reads it by that type's signedness — a
+`u8` repr zero-extends, so `E::B = 200` widens to `200` and not to `-56`.
 
 Each variant carries a **discriminant** (its runtime tag): an explicit
 `= <const int>` (a literal or a constant fold of literals, e.g. `1 << 4`),
@@ -34,7 +36,12 @@ match c {
 ```
 
 A `match` that names every variant is **exhaustive** — no `_` arm is
-required, and a missing variant is a compile error that names the gap.
+required, and a missing variant is a compile error that names the gap. The
+same holds for a `bool` scrutinee whose arms cover `true` and `false`,
+whether they are written as literals or as `const bool`s declared in the
+function or at module level, and for a class scrutinee matched by a struct
+pattern whose fields all bind or ignore their value (`Point { x: a, y: _ }`
+matches every `Point`; on `Point | null` it leaves `null` uncovered).
 
 A variant may **carry data** (`Circle(i32)`, `Rect(i32, i32)`):
 

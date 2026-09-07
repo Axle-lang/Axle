@@ -60,7 +60,8 @@ pub(super) fn synthesise_generic_template_fn(
     // `build_type_map` may reentrantly `synthesize` sibling classes (e.g. an
     // exception the body throws), each appending types/functions and advancing
     // the node-id counter — so it runs *before* the allocator is seeded below.
-    let type_map = build_type_map(ctx, class_name, class_id, &refs, span);
+    // A name it cannot place is drift it has already reported.
+    let type_map = build_type_map(ctx, class_name, class_id, &refs, span)?;
     let fn_map = build_fn_map(ctx, &refs);
     let string_map = build_string_map(ctx, &refs);
 
@@ -87,6 +88,7 @@ pub(super) fn synthesise_generic_template_fn(
     // user program (a wrong string literal / mis-linked call — CONV-001).
     if let Err(drift) = remap {
         let (what, id) = match drift {
+            IdDrift::Type(tid) => ("type", tid.0),
             IdDrift::String(sid) => ("string-literal", sid.0),
             IdDrift::Function(fid) => ("function", fid.0),
         };
@@ -115,21 +117,25 @@ pub(super) fn synthesise_generic_template_fn(
 /// table. The body's own class name maps to `class_id` (the class under
 /// synthesis); every other class name resolves through the naming table,
 /// synthesising on demand (`synthesize` is idempotent and short-circuits
-/// on `lookup_type`). An unresolvable name is dropped, leaving its id at
-/// identity — a build-relative stdlib `TypeId` that, if it collides with a
-/// user `TypeId`, is *not* surfaced by any later analysis and silently
-/// reads the wrong class layout. This is only reached on metadata drift
-/// (a sibling stdlib class renamed/removed); `synthesize` covers the
-/// nominal case. Hardening this into a noisy failure on an unresolved name is
-/// open work: it needs a diagnostic, since the silent path is reached only by a
-/// stdlib edit that renames a sibling class.
+/// on `lookup_type`).
+///
+/// Returns `None` when a name has no user id. A build-relative stdlib
+/// `TypeId` left at identity is not caught by anything downstream: it
+/// names whichever user class inherited the slot, and the template reads
+/// that class's layout at every field access and vtable slot. So the miss is
+/// **always** reported here, naming the type, whether or not a synthesiser
+/// spoke on the way: `synthesize` recurses through parents, field types and
+/// traits, so a diagnostic raised during the attempt is as likely to be about
+/// another class as about this name, and reading one as "the name was already
+/// explained" is how a class comes to dispatch nothing in silence. A second
+/// diagnostic on one cause is cheaper than a dropped table with none.
 fn build_type_map(
     ctx: &mut LowerCtx,
     class_name: &str,
     class_id: TypeId,
     refs: &GenericBodyRefs,
     span: Span,
-) -> HashMap<TypeId, TypeId> {
+) -> Option<HashMap<TypeId, TypeId>> {
     let mut map = HashMap::with_capacity(refs.types.len());
     for (stdlib_id, name) in &refs.types {
         // Resolve the referenced type by name to its user `TypeId`,
@@ -148,11 +154,20 @@ fn build_type_map(
                 .or_else(|| super::synthesize_value_type(ctx, name, span))
                 .or_else(|| super::synthesize_trait(ctx, name, span))
         };
-        if let Some(uid) = user_id {
-            map.insert(TypeId::new(*stdlib_id), uid);
-        }
+        let Some(uid) = user_id else {
+            // Reported unconditionally: the table is never dropped without a
+            // diagnostic naming what lost it, and the name is carried because
+            // a build-relative id alone names nothing a maintainer can act on.
+            ctx.err(SemanticError::stdlib_metadata_id_drift(
+                &format!("type `{name}`"),
+                *stdlib_id,
+                span,
+            ));
+            return None;
+        };
+        map.insert(TypeId::new(*stdlib_id), uid);
     }
-    map
+    Some(map)
 }
 
 /// Build the `stdlib FunctionId → user FunctionId` remap for the body's
@@ -201,10 +216,17 @@ fn build_string_map(ctx: &mut LowerCtx, refs: &GenericBodyRefs) -> HashMap<Strin
 /// Runs once per class, **after** `synthesize` backfills the method list.
 /// Only self-class (`class == class_id`) `Method` targets are remapped —
 /// the bodies of the current collections call only their own methods.
+///
+/// A stdlib slot with no user counterpart is metadata drift — the build's
+/// `method_slots` and the class's `methods` disagree about the overloads
+/// of one name — and the class gives up its method table over it, as
+/// `register_methods` does over a missing body: a slot left at its stdlib
+/// value indexes whichever user method inherited it.
 pub(super) fn remap_template_method_slots(
     ctx: &mut LowerCtx,
     class_id: TypeId,
     method_slots: &[String],
+    span: Span,
 ) {
     let user_methods: Vec<FunctionId> = match ctx.program.types.get(class_id.0 as usize) {
         Some((_, axle_hir::HirTypeDef::Class { methods, .. })) => methods.clone(),
@@ -243,6 +265,8 @@ pub(super) fn remap_template_method_slots(
         })
         .collect();
 
+    let mut drift: Option<MethodId> = None;
+    let mut foreign: Option<(TypeId, MethodId)> = None;
     for fid in &user_methods {
         let Some(f) = ctx.program.functions.get_mut(fid.0 as usize) else {
             continue;
@@ -253,7 +277,49 @@ pub(super) fn remap_template_method_slots(
         let mut remap = MethodSlotRemapper {
             class: class_id,
             slot_map: &slot_map,
+            drift: None,
+            foreign: None,
         };
         remap.visit_block(&mut f.body);
+        if drift.is_none() {
+            drift = remap.drift;
+        }
+        if foreign.is_none() {
+            foreign = remap.foreign;
+        }
     }
+    // Either shape leaves a slot this pass could not place, and a slot left at
+    // its stdlib value dispatches to whichever method inherited it on the user
+    // side. So both abandon dispatch — but they are different faults and say
+    // so: a self-class slot with no counterpart is metadata drift, while a
+    // call into another class's table is a body shape this pass is not
+    // equipped for, and the author of the `.axle` source is who acts on it.
+    let unplaced = match (drift, foreign) {
+        (Some(slot), _) => Some(SemanticError::stdlib_metadata_id_drift(
+            "method-slot",
+            slot.0,
+            span,
+        )),
+        (None, Some((callee, _))) => Some(SemanticError::stdlib_metadata_cross_class_method_slot(
+            &class_display_name(ctx, class_id),
+            &class_display_name(ctx, callee),
+            span,
+        )),
+        (None, None) => None,
+    };
+    if let Some(err) = unplaced {
+        ctx.err(err);
+        super::definition::abandon_dispatch(ctx, class_id);
+    }
+}
+
+/// A class's declared name for a diagnostic, or its id when the table has no
+/// entry — a `TypeId` a message cannot resolve is still better named than
+/// omitted.
+fn class_display_name(ctx: &LowerCtx, class: TypeId) -> String {
+    ctx.program
+        .types
+        .get(class.0 as usize)
+        .map(|(_, def)| def.name().to_string())
+        .unwrap_or_else(|| format!("TypeId({})", class.0))
 }

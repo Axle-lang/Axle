@@ -102,6 +102,13 @@ pub const LL_IDX_BOUNDS_CMP: &str = "idx.bounds.cmp";
 pub const LL_IDX_BOUNDS_PANIC: &str = "idx.bounds.panic";
 pub const LL_IDX_BOUNDS_OK: &str = "idx.bounds.ok";
 pub const LL_IDX_BOUNDS_CALL: &str = "idx.bounds.oob";
+/// The checked-narrowing guard a `narrowChecked<T>(x)` emits: one compare
+/// per bound the source can miss, each with its own abort block.
+pub const LL_NARROW_LO_CMP: &str = "narrow.lo.cmp";
+pub const LL_NARROW_HI_CMP: &str = "narrow.hi.cmp";
+pub const LL_NARROW_PANIC: &str = "narrow.panic";
+pub const LL_NARROW_OK: &str = "narrow.ok";
+pub const LL_NARROW_CALL: &str = "narrow.trap";
 // Dynamic-array bounds guard: GEP to the `[ capacity | length ]`
 // header's length slot (`ptr - 8`) and the `!invariant.load` of it.
 pub const LL_IDX_LEN_GEP: &str = "idx.len.gep";
@@ -187,6 +194,16 @@ pub fn ll_closure_env_load(i: u32) -> String {
 
 // ── Index / aggregates ───────────────────────────────────────────────────────
 pub const LL_INDEX_GEP: &str = "idx";
+/// The address of an element whose index nothing bounds — a scalar
+/// `HeapOwned<T>` or a raw `ptr<T>` addressed as a buffer.
+///
+/// It replaces the site's own label rather than decorating it, so the
+/// un-promised address is recognisable in the IR by name. That matters twice:
+/// a reader lands on the one GEP in a module that carries no `inbounds` and
+/// can see at once that the omission was decided rather than dropped, and the
+/// corpus gate that requires `inbounds` everywhere else has a marker to exempt
+/// instead of a directory to trust.
+pub const LL_UNBOUNDED_INDEX_GEP: &str = "idx.unbounded";
 pub const LL_TUPLE_ALLOCA: &str = "tuple";
 pub const LL_ARRAY_ALLOCA: &str = "arr";
 

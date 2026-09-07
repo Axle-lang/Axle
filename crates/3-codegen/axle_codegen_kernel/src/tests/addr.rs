@@ -14,10 +14,10 @@
 //! this pair was written for.
 
 use super::i64_fn_fixture;
-use crate::{Addr, ElemGep, FnBuilder, InBounds, IndexAbort, IndexGuardLabels, IrError};
+use crate::{Addr, ElemGep, FnBuilder, GuardAbort, GuardLabels, InBounds, IndexProof, IrError};
 
 /// The names both guard tests emit under.
-const GUARD_LABELS: IndexGuardLabels<'static> = IndexGuardLabels {
+const GUARD_LABELS: GuardLabels<'static> = GuardLabels {
     compare: "oob.cmp",
     abort_block: "oob.panic",
     ok_block: "oob.ok",
@@ -118,7 +118,9 @@ fn test_element_addr_on_an_inline_array_lands_on_the_element() {
     let slot = fb.alloca_in_entry(arr.as_basic_type_enum(), "buf").unwrap();
     let one = ctx.i64_type().const_int(1, false);
 
-    let proof = InBounds::assume_static("a constant 1 into a four-element array");
+    let proof = IndexProof::Bounded(
+        InBounds::from_const_bound(one, 4).expect("1 < 4, and the kernel checks it"),
+    );
     let elem = fb
         .element_addr(ElemGep::Inline(arr), slot, one, proof, "e")
         .unwrap();
@@ -137,7 +139,9 @@ fn test_element_addr_on_a_flat_buffer_lands_on_the_element() {
     let slot = fb.alloca_in_entry(arr.as_basic_type_enum(), "buf").unwrap();
     let one = ctx.i64_type().const_int(1, false);
 
-    let proof = InBounds::assume_static("a constant 1 into a four-element allocation");
+    let proof = IndexProof::Bounded(
+        InBounds::from_const_bound(one, 4).expect("1 < 4, and the kernel checks it"),
+    );
     let elem = fb
         .element_addr(
             ElemGep::Flat(ctx.i32_type().as_basic_type_enum()),
@@ -170,7 +174,7 @@ fn test_guard_index_folds_away_when_the_compare_cannot_be_true() {
             idx,
             len,
             GUARD_LABELS,
-            IndexAbort {
+            GuardAbort {
                 panic_fn,
                 args: &[],
             },
@@ -202,7 +206,7 @@ fn test_guard_index_emits_the_branch_and_leaves_the_builder_on_the_ok_path() {
             idx,
             len,
             GUARD_LABELS,
-            IndexAbort {
+            GuardAbort {
                 panic_fn,
                 args: &[],
             },
@@ -248,4 +252,82 @@ fn test_header_slot_refuses_an_offset_outside_the_declared_header() {
     ));
     // And what a string's length header actually is.
     assert!(fb.header_slot(payload, 8, -8, i64_ty, "slot").is_ok());
+}
+
+// ── the promise, and the absence of one ──────────────────────────────────
+
+/// No proof, no promise. `IndexProof::Unbounded` routes to the GEP that makes
+/// no claim, so an index nothing bounds cannot reach the `inbounds` keyword.
+///
+/// This is the whole of the mechanism: `inbounds` on an index that can leave
+/// the allocation lets LLVM fold against a range nobody established, including
+/// deleting a bounds check further down — a clean trap becomes a wrong read.
+/// The assertion is on the *absence* of the keyword, because that is the thing
+/// a caller cannot restore by writing a convincing reason string.
+#[test]
+fn test_element_addr_without_a_proof_omits_the_inbounds_keyword() {
+    let ctx = Context::create();
+    let (module, b, _f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &b);
+    let arr = ctx.i32_type().array_type(4);
+    let slot = fb.alloca_in_entry(arr.as_basic_type_enum(), "buf").unwrap();
+    let idx = ctx.i64_type().const_int(7, false);
+
+    let elem = fb
+        .element_addr(
+            ElemGep::Flat(ctx.i32_type().as_basic_type_enum()),
+            slot,
+            idx,
+            IndexProof::Unbounded {
+                because: "no length exists for this receiver",
+            },
+            "e",
+        )
+        .unwrap();
+    assert_eq!(elem.holds(), ctx.i32_type().as_basic_type_enum());
+    let ir = module.print_to_string().to_string();
+    assert!(
+        !ir.contains("inbounds"),
+        "an unproven index must not carry the promise:\n{ir}"
+    );
+}
+
+/// A proof is about **one** index. `guard_condition` mints one for any
+/// condition a caller guarded — the narrowing window guard mints one for an
+/// integer range check with no GEP near it — so a token with no identity could
+/// be carried from there to an unrelated address and claim a bound nothing
+/// established. The address refuses it.
+#[test]
+fn test_element_addr_refuses_evidence_minted_for_another_index() {
+    let ctx = Context::create();
+    let (_m, b, _f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &b);
+    let arr = ctx.i32_type().array_type(4);
+    let slot = fb.alloca_in_entry(arr.as_basic_type_enum(), "buf").unwrap();
+    let one = ctx.i64_type().const_int(1, false);
+    let two = ctx.i64_type().const_int(2, false);
+
+    let about_one = InBounds::from_const_bound(one, 4).expect("1 < 4");
+    assert!(matches!(
+        fb.element_addr(
+            ElemGep::Flat(ctx.i32_type().as_basic_type_enum()),
+            slot,
+            two,
+            IndexProof::Bounded(about_one),
+            "e",
+        ),
+        Err(IrError::IllegalArgument { .. })
+    ));
+}
+
+/// The kernel's own door checks the bound instead of being told it: `4 < 4` is
+/// refused, so a caller cannot mint a proof by naming a length that does not
+/// cover the index.
+#[test]
+fn test_from_const_bound_refuses_an_index_the_length_does_not_cover() {
+    let ctx = Context::create();
+    let four = ctx.i64_type().const_int(4, false);
+    let three = ctx.i64_type().const_int(3, false);
+    assert!(InBounds::from_const_bound(four, 4).is_none());
+    assert!(InBounds::from_const_bound(three, 4).is_some());
 }

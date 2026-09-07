@@ -10,7 +10,7 @@
 //! index, and the fact that a `new T(...)` carries a constructor edge the
 //! expression walk sees as an allocation rather than a call.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirProgram, TypeId};
 
@@ -61,13 +61,58 @@ impl FunctionIndex {
 #[derive(Debug)]
 pub struct CtorIndex {
     by_class: HashMap<TypeId, FunctionId>,
+    /// The handle classes whose synthesised `_new` declares `throws`.
+    ///
+    /// Read off the ctor the synthesising pass nominated in
+    /// [`axle_hir::ClassFacts::handle_ctor`], the only entry that says which
+    /// of a handle class's methods is its constructor. The miss on
+    /// `by_class` is structural for these classes (the ctor is registered
+    /// under its mangled symbol, not `ctor_of`), so the error set has to be
+    /// carried on the miss itself or every consumer would re-read it.
+    handle_ctor_throws: HashSet<TypeId>,
 }
 
 impl CtorIndex {
     /// Index every class' constructor.
     pub fn build(program: &HirProgram) -> Self {
+        Self::build_with(program, &FunctionIndex::new(program))
+    }
+
+    /// [`Self::build`] for a caller that already holds the program's
+    /// [`FunctionIndex`], so the graph build does not index the function
+    /// table twice.
+    pub fn build_with(program: &HirProgram, functions: &FunctionIndex) -> Self {
+        // Every miss goes **into** the set, and there are two of them: a class
+        // that nominates no ctor at all (`abandon_dispatch` clears the
+        // nomination on a metadata drift, and leaves the class on the handle
+        // circuit), and one whose nomination cannot be situated in the
+        // function table. Both say the same thing — the error set could not be
+        // read — and reading "no error set" out of either is the one direction
+        // that swallows an exception at every `new C(...)`. The scan is keyed
+        // on handle-class membership rather than on the nomination, so the
+        // absent nomination is a miss here instead of falling out of the walk.
+        let handle_ctor_throws = program
+            .stdlib_handle_classes
+            .iter()
+            .copied()
+            .filter(|class| {
+                let nominated = program
+                    .types
+                    .get(class.0 as usize)
+                    .and_then(|(_, def)| def.class_facts())
+                    .and_then(|facts| facts.handle_ctor);
+                let Some(fid) = nominated else {
+                    return true;
+                };
+                functions
+                    .of(fid)
+                    .and_then(|at| program.functions.get(at))
+                    .is_none_or(|f| !f.throws.is_empty())
+            })
+            .collect();
         Self {
             by_class: program.ctor_fid_by_class(),
+            handle_ctor_throws,
         }
     }
 
@@ -77,14 +122,22 @@ impl CtorIndex {
     }
 
     /// The constructor edge of `class` — resolved, or a miss carrying whether
-    /// the class is a stdlib handle (see [`CallEdge::UnresolvedCtor`]).
+    /// the class is a stdlib handle and whether that handle's `_new` declares
+    /// `throws` (see [`CallEdge::UnresolvedCtor`]).
     pub(crate) fn edge(&self, program: &HirProgram, class: TypeId) -> CallEdge {
         match self.get(class) {
             Some(fid) => CallEdge::Ctor(fid),
-            None => CallEdge::UnresolvedCtor {
-                class,
-                stdlib_handle: program.stdlib_handle_classes.contains(&class),
-            },
+            None => {
+                let stdlib_handle = program.stdlib_handle_classes.contains(&class);
+                CallEdge::UnresolvedCtor {
+                    class,
+                    stdlib_handle,
+                    // Derived here, not read from a distant invariant: only a
+                    // handle class nominates a `handle_ctor` to read the set
+                    // from, and this line is what makes the field's doc true.
+                    handle_ctor_throws: stdlib_handle && self.handle_ctor_throws.contains(&class),
+                }
+            }
         }
     }
 }

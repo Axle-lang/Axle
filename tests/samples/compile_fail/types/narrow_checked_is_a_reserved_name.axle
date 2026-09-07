@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0003
+// `narrowChecked` is the checked-narrowing intrinsic: a call to it is always that,
+// so a user function under the name could never be reached. Refused where
+// it is declared rather than shadowed at every call.
+fn narrowChecked(x : i32) : i32 {
+    return x;
+}
+
+fn main() : i32 {
+    return 0;
+}

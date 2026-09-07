@@ -95,29 +95,26 @@ Ce qui survit de la refonte « mécanique générique en couche L0 » :
   codegen `array_free`) que le résidu rehash-before-grow du §2(a) : les deux
   ferment ensemble ou pas du tout.
 
-### 0.05. Sprint-11 bug residuals
+### 0.05. Résidus des campagnes front-end
 
-Ce qui reste ouvert des rapports de `.claude/audit/bugs/`.
+Ce qu'aucun correctif n'a fermé des campagnes front-end de juin–juillet 2026
+(sema, types, ownership, dispatch, monomorphisation). Un constat corrigé n'est
+pas ici : il porte sa garde (sample ou test) et son entrée de CHANGELOG. Les
+hypothèses nommées vivent dans `reference.md`.
 
 **Différé (avec raison, chemin scopé)** :
 - **Stdlib metadata F1** : fix complet = `generic_body: Option<HirFunction>` → struct
   export shallow (retire le canal de drift ; le canary n'est que partiel). Massif (miroir
   de tout l'arbre HIR).
-- **GENERICS B2-B5** (noisy-fail `body_remap`) : chemin user-facing, dépend de la complétude
-  de la map d'ids (invariant subtil, non-local) ; durcissement erroné casserait des collections
-  user hors corpus. Après analyse dédiée, pas en balayage. B6 : non-bug (clé `Debug` injective).
-
 
 **Confirmés blocked / disproportionnés (investigués finement, non fixés)** :
-- **VECTOR shuffle-via-variable** + **PATTERN N2 (const-bool)** : les deux exigent de
-  const-évaluer une valeur (init de variable / valeur du const) **au site du check dans
-  `hir_builder`**, or `const_fold` tourne *après* (hir_passes) → infra absente à ce point.
-  Edge cases (over-reject rare / latent codegen). `ConstEq` porte une *référence* au const,
-  pas sa valeur.
+- **VECTOR shuffle-via-variable** : exige de const-évaluer l'init d'une variable **au site
+  du check dans `hir_builder`**, or `const_fold` tourne *après* (hir_passes) → infra absente
+  à ce point. Edge case (latent codegen).
 - **GENERICS B6 (clé cache = `Debug`)** : non-bug (le `Debug` dérivé est injectif
   aujourd'hui). Fix « clé structurelle » = cascade `Eq`+`Hash` sur `HirType` et tout ce
   qu'il contient (`FunctionSig`/`ArraySize`/…), OU clé-hash à **risque de collision** (pire).
-  Disproportionné pour un smell. B1-B5 (noisy-fail) : latent-inatteignable + load-bearing.
+  Disproportionné pour un smell.
 - **VISITOR choke-points** : même le walker le plus simple (`break_continue`) a une
   sémantique **par-variant nuancée** (un `ForLoop` visite init/cond/update à profondeur
   *externe*, le corps à profondeur *interne*) — un classifieur `is_loop()` uniforme
@@ -125,9 +122,64 @@ Ce qui reste ouvert des rapports de `.claude/audit/bugs/`.
   pas un swap mécanique. Latent (aucun trou déclenchable).
 - **CROSS F1** : « struct export shallow » pour `generic_body` = mirroir figé de **tout
   l'arbre HIR** (body = `HirBlock`/`HirStmt`/`HirExpr`), énorme. Le canary `size_of` reste
-  la garde pragmatique. F8 : intentionnel (miroir du lowering sema).
+  la garde pragmatique.
 - **RUNTIME S3-1** : même verdict que **Stdlib metadata F1** ci-dessus — un fix
   à quatre couches plus un bump de schéma pour une fuite bornée.
+
+### 0.09. À `-O2`, un piège runtime sort avec -1 au lieu de 1 🟡 (Windows)
+
+Tout programme qui abandonne par un piège (`axle_panic_oob`,
+`axle_panic_narrow`, et par construction les autres, tous terminés par le
+`exit(1)` de libc) rend `4294967295` au shell à partir de `-O2` **sous
+Windows**, alors qu'il rend bien `1` à `-O0`. Le message stderr est correct et
+identique aux deux niveaux ; seul le code de sortie change. Une sortie
+*normale* n'est pas touchée : `exit_code.axle` rend 0 à `-O2`.
+
+Mesuré sur `compile_pass/arrays/index_one_past_the_end_traps.axle` et
+`compile_pass/types/checked_narrow_traps_on_a_value_the_target_cannot_hold.axle`
+(Windows x86-64, `axle build -O 2` puis exécution) :
+
+| Niveau | stderr | code |
+|---|---|---|
+| `-O0` | `axle: index 5 out of bounds for length 4` | 1 |
+| `-O2` | identique | -1 |
+
+**Ne reproduit pas sous Linux**, et la piste que cette entrée portait est
+écartée. Mesuré sur la même machine que le reste du dépôt :
+
+- exécution Linux x86-64 aux quatre niveaux : `1`, `1`, `1`, `1` ;
+- l'IR à `-O0` et `-O2` porte le même `call` / `unreachable` et la même
+  déclaration `cold noreturn nounwind` — les attributs runtime ne changent
+  rien au bloc d'abandon ;
+- l'assembleur **émis pour la cible Windows** aux deux niveaux porte le même
+  `callq axle_panic_oob`, sans `jmp`, sans `ud2`. La seule différence à `-O2`
+  est le `malloc` mort replié, qui ne peut pas changer un code de sortie.
+
+Ce qui reste donc suspect est du côté Windows du lien — l'entrée du CRT, ou le
+`libc::exit` de l'archive runtime — et cela demande une machine Windows pour
+être tranché, ce que la piste précédente ne demandait pas.
+
+Le garde que l'entrée réclamait existe désormais et est vert ici :
+`axle_cli`'s `opt_floor_equivalence` compare le plancher à `-O1` **et à
+`-O2`**, code de sortie et stdout, sur tout le corpus `EXPECTED_EXIT`. Il ne
+voyait auparavant que `-O0` contre `-O1`, c'est-à-dire les deux niveaux où ce
+bug n'apparaît pas.
+
+### 0.07. Narrowing casts — what the proof does not reach yet 🟡
+
+`as` is refused when sema proves no value of the target's width is the
+operand (`type_ops::report_provable_truncation`). One shape it cannot reach:
+
+- **An unprovable narrowing is silent, and that is the deliberate half.**
+  `(c - first) as i8` with `first` unbounded truncates: refusing it would
+  reject every masked and bounded narrowing. The opt-in is
+  `narrowChecked<T>(x)`, which traps instead. What is still missing is the
+  *warning* — a way to be told which `as` in a file the compiler could not
+  prove, without changing any of them. Sema has no warning channel
+  (`SemanticError` is always an error; the `W0xxx` codes in
+  `axle_diagnostics` have no producer), so that is the work: a severity on
+  the diagnostic, a CLI flag to raise it, and a decision about which
+  unprovable narrowings are worth naming.
 
 ### 0.06. Sprint-11 perf review — latent soundness hazards (deferred)
 
@@ -288,6 +340,26 @@ reproduced with a minimal program through `axle build` + run):
   `addAll` reading a live foreign container must **not** dec its source. That
   lands in `field_reclaim` / `drop_insertion` — the same deferred machinery as
   (a)'s residue, so the two close together or not at all.
+- **Un élément de classe possédée blanchi par un appel fuit sans
+  diagnostic.** `put(dst, src[0])` sort l'objet de la vue de
+  `drop_insertion::elem_ownership`, qui disqualifie alors les deux buffers :
+  aucun des deux ne marche ses slots, l'objet fuit. C'est la direction sûre —
+  le double-free est fermé par construction (`ArrayElementCleanup::classify`
+  ne peut pas nommer `DtorThenFree` sans preuve) — mais la fuite est
+  silencieuse. La fermer demande un résumé interprocédural « ce callee prend
+  possession de l'argument », la même machinerie que le résidu
+  `element_reclaim` du §2. La forme `setUnchecked(dst, j, getUnchecked(src,
+  i))` tombe du même côté, et pour la même raison : la preuve porte sur les
+  apparitions du buffer, pas sur `BoundsCheckPolicy`.
+- **La face « champ » de la preuve d'éléments est affirmée, pas dérivée.**
+  `hir_builder::synth_dtor::field_cleanup` passe `objects: SlotOwnership::Owned`
+  pour tout champ `T[]`, sur l'argument de propriété unique (un champ n'est
+  rempli que par une valeur `own` / `new` — un emprunt est E0513). L'argument
+  tient pour la valeur du champ ; il n'est vérifié pour aucun de ses **slots**.
+  Aucune forme mesurée ne le casse aujourd'hui (`a.items[0] = b.items[0]` entre
+  deux classes rend un seul `drop()`), donc c'est un trou de conception à
+  refermer, pas un bug fiché : la même analyse deny-par-défaut, portée sur un
+  champ, la remplacerait par une preuve.
 - **`std/io` async streams segfault at runtime.** `FileInputStream.readAsync`
   / `FileOutputStream.writeAsync` (instance `extern "C" fn` returning `Future<…>`
   via the `Offload` worker, mirroring `Socket.readAsync`) compile + link but
@@ -415,39 +487,6 @@ reproduced with a minimal program through `axle build` + run):
 
 ---
 
-### 21.7. Un cast d'`enum` vers un entier dépend de l'ordre de déclaration 🟠
-
-`b as i32` sur une valeur d'`enum` est rejeté — *invalid cast: cannot cast
-Button to i32* — quand l'enum est déclaré **après** la fonction qui fait le
-cast, et accepté quand il est déclaré avant.
-
-```axle
-enum Ev {
-    Click(Btn),
-    fn tag(self) : i32 {
-        return match self { Ev::Click(b) => b as i32 };   // E0001 ici
-    }
-}
-enum Btn : i8 { Left = 1, Right = 2 }                     // déclaré après
-```
-
-Déplacer `Btn` au-dessus d'`Ev` suffit. Le lowering du cast
-(`hir_builder::expr::coerce::type_ops`, prédicat `is_enum_type`) demande « ce
-`User(id)` est-il un enum ? » **pendant** le lowering, et la passe 1 réserve
-chaque id avec un placeholder `HirTypeDef::Struct` vide que la passe 3
-remplace en ordre de déclaration : un type déclaré plus bas répond donc
-« pas un enum ».
-
-C'est la même famille que le `E0006` de l'appel statique et que la règle de
-payload d'enum : une règle qui lit la **définition** d'un autre type ne peut pas
-s'exécuter pendant le lowering. Le correctif est du
-même ordre — déplacer la classification du cast enum→entier vers un point où
-le programme est complet, ou faire porter le verdict par le type lui-même.
-
-Repro : `tests/samples/compile_pass/enums/payload_carries_enum.axle` lit son
-payload avant-déclaré par égalité (`b == Button::Right`) précisément pour
-contourner ça ; le cast y est écrit sur l'enum déclaré au-dessus.
-
 ### 21.8. `T | null` sur un type valeur **possédant une ressource** 🟢
 
 La représentation taguée `{ i1 present, T value }` couvre maintenant les
@@ -464,40 +503,6 @@ le flag est vrai ». Tant que cette forme n'existe pas, accepter le type
 
 Le jour où elle existe : le refus est une seule fonction
 (`hir_checks/nullable_repr.rs`), et la représentation est déjà là.
-
-### 21.9. `==` entre deux `struct` est accepté par sema et n'a pas de lowering 🟠
-
-```axle
-struct Point { pub x : i32; pub y : i32; }
-let a = Point { x: 1, y: 2 };
-let b = Point { x: 1, y: 2 };
-let same = a == b;
-```
-
-```
-error[CODEGEN]: Internal codegen error: IR-assembly invariant violated:
-cmp lhs coerces to int — sema↔codegen contract breach
-```
-
-Sema laisse passer la comparaison de deux valeurs `struct`
-(`hir_builder/expr/binary/cmp.rs` : User↔User passe par identité) ;
-`hir_codegen/ops/cmp.rs`
-n'a de chemin que pour les scalaires, les pointeurs, les chaînes et les
-enums, donc le cœur numérique reçoit un agrégat et l'invariant du kernel
-tombe. L'utilisateur voit une erreur interne là où il devrait lire un
-diagnostic.
-
-La forme nullable n'y change rien : `Point | null == Point` atteint le même
-cœur numérique par le chemin nullable.
-
-Deux directions, à trancher : refuser en sema (E0xxx « pas d'égalité
-structurelle ; dérivez `Eq` »), ce qui est cohérent avec `@derive(Eq)`
-qui existe déjà et produit `equals` ; ou lower une comparaison
-champ-à-champ. La première est la petite, et elle rend le message vrai.
-
-
----
-
 
 ### 22.2. `bincode` est mort : `stdlib_meta.bin` dépend d'un crate non maintenu 🟠
 
@@ -569,11 +574,11 @@ C'est une question de **complétude de diagnostic**, et donc de langage : élarg
 E0281 rejette des programmes acceptés aujourd'hui. À trancher volontairement, avec
 un `compile_fail` qui fixe la réponse — pas en effet de bord d'un refactor.
 
-## §37 — Résidus d'un balayage des fiches `bugs/` et `codegen-bugs/` 🟡
+## §37 — Résidus de balayage, front-end et codegen 🟡
 
-Constats remontés par le balayage des fiches, avec leur site cité. **Seul §36
-ci-dessus a été reproduit à la main** ; les six suivants portent la repro du
-balayage et demandent chacun leur propre échantillon avant d'être attaqués.
+Constats remontés par balayage, avec leur site cité. **Seul §36 ci-dessus a
+été reproduit à la main** ; ceux qui suivent portent la repro du balayage et
+demandent chacun leur propre échantillon avant d'être attaqués.
 
 - **Sur-alignement en arène** — une classe portant un champ `f64x4`, promue en
   arène : `-O0`/`-O1` correct, `-O2`/`-O3` SIGSEGV.
@@ -583,23 +588,8 @@ balayage et demandent chacun leur propre échantillon avant d'être attaqués.
   3, `-O2` rend 7. `load_abi_attrs.rs:135-138` pèle le `Nullable` pour
   `SafeField` sans condition, donc un champ déclaré `Leaf | null` reçoit
   `!nonnull` / `!dereferenceable`.
-- **`super(...)` avale l'exception du constructeur de base** — aucun E0005 au
-  site. `SuperCall` est invisible au graphe d'appel partagé
-  (`axle_hir_facts/src/call/from_hir.rs` n'a pas de `visit_stmt`) et au contrôle
-  de non-silence (`exception_check.rs:82-117` n'a pas de bras `SuperCall`),
-  alors que `HirSuperCall::base_ctor` est déjà résolu.
 - **Réassigner un paramètre `own` fuit chaque valeur remplacée** —
   `local_reclaim.rs:64-72` ne balaie que `f.locals`, jamais les paramètres.
-- **L'escape rend un pointeur vers une frame morte** — `reassign_source`
-  (`collector/mod.rs:206-215`) ne pèle pas `Field` alors que ses deux
-  helpers frères le font ; `q = c.child; return q;` promeut le conteneur sur la
-  pile et retourne dedans.
-- **`getUnchecked(arr, 100000)` sur un `i32[3]`** compile proprement et lit hors
-  bornes ; et les patterns `const bool` au niveau module ne sont pas prouvés
-  exhaustifs alors que ceux locaux à une fonction le sont.
-- **`build.rs:777` du stdlib fait `wrapping_add(1)`** là où sema fait
-  `saturating_add(1)` pour les discriminants d'enum, les deux commentaires
-  affirmant encore le pas-de-deux.
 
 ---
 
@@ -637,40 +627,6 @@ la compilation.
 
 ---
 
-
-## §47 — Un `inbounds` est revendiqué sur un indice qu'aucune longueur ne borne 🟠
-
-`mem::index::gep` produit désormais la preuve sur laquelle repose son
-`getelementptr inbounds` (`kernel::InBounds`), et un chemin ne peut pas la
-produire : un receveur estampé `Checked` par sema mais dont la source de
-longueur est `HirLenSource::Unknown` — un `HeapOwned<T>` scalaire indexé comme
-un pointeur brut. Rien dans le programme ne dit combien d'éléments il a, donc
-il n'y a pas de longueur à comparer, aucune garde n'est émise, et la
-revendication est faite quand même :
-
-```rust
-(Checked, HirLenSource::Unknown) =>
-    InBounds::assume_static("no length exists for this receiver; unbacked")
-```
-
-Ce n'est pas une régression — le site émettait déjà un `gep inbounds` non
-gardé, et le mécanisme `InBounds` est ce qui l'a rendu **greppable** au lieu de
-le laisser en paragraphe. Mais `inbounds` est une promesse : sur un indice qui
-peut sortir de l'allocation, LLVM est en droit de replier contre elle, y compris
-en supprimant une garde de bornes quelques instructions plus loin — un trap
-propre devient une lecture fausse.
-
-**Deux sorties, à trancher.** Donner une longueur à cette forme (une garde
-dynamique lue sur l'allocation, ce qui suppose un en-tête que ce buffer n'a
-pas), ou retirer `inbounds` de ce seul chemin — ce qui coûte le repliement que
-`inbounds` autorise, sur une forme rare, et rend la revendication vraie. La
-seconde est la petite, et elle est celle qui ne ment pas.
-
-**Le garde qui manquera** : aucun échantillon n'exerce aujourd'hui un
-`HeapOwned<T>` scalaire indexé hors bornes ; la preuve que le repliement mord
-demande un test-IR à `-O2`, pas un code de sortie.
-
----
 
 ## §57 — Sur un unix sans `futex`, l'attente des primitives de synchronisation est une sieste 🟡
 

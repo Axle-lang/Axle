@@ -35,7 +35,7 @@ use axle_hir::visitor::{
 };
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType,
-    StringElemOwnership, TypeId,
+    SlotOwnership, TypeId,
 };
 use axle_hir_facts::ownership::reclaim::{
     arg_is_moved, clean_move_in_locals, ctor_alloc_args, is_safe_move_in,
@@ -182,11 +182,11 @@ fn type_fields(program: &HirProgram, id: TypeId) -> Option<&[axle_hir::HirField]
 }
 
 /// Whether a `string[]` field owns its elements (stamped at instantiation).
-fn string_elem_ownership(program: &HirProgram, origin: TypeId, index: u32) -> StringElemOwnership {
+fn string_elem_ownership(program: &HirProgram, origin: TypeId, index: u32) -> SlotOwnership {
     if program.owned_string_array_fields.contains(&(origin, index)) {
-        StringElemOwnership::Owned
+        SlotOwnership::Owned
     } else {
-        StringElemOwnership::Borrowed
+        SlotOwnership::Borrowed
     }
 }
 

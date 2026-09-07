@@ -190,6 +190,39 @@ test:clippy:
     # visible in the job log without expanding into the artefact.
     - sccache --show-stats
 
+# The one C++ file in the workspace, `axle_codegen_kernel/lld_shim.cpp`, is
+# compiled by `cl.exe` on a developer's Windows box and by `clang-cl` on the
+# release runner — two front-ends that disagree on what is a warning and what
+# is an error. Only `build:windows-x64-cross` drives `clang-cl`, and it runs on
+# a tag, so a shim `clang-cl` refuses surfaces after the merge, on the release
+# itself. `cargo check` still runs build scripts, so this compiles the shim
+# with the release compiler on every MR that touches Rust, in minutes, with
+# none of the release build behind it.
+test:windows-shim:
+  stage: test
+  needs: []
+  rules:
+    - !reference [.rules-rust-touch, rules]
+  # The registry cache and the object cache, like `test:clippy`: neither
+  # holds a `target/`, so the `cargo:rerun-if-changed=/opt/llvm-windows`
+  # mtime argument that keeps a restored `target/` away from the cross
+  # build does not apply to either.
+  cache:
+    - <<: *workspace-cache-key
+      policy: pull-push
+    - *sccache-cache-key
+  variables:
+    LLVM_SYS_211_PREFIX: /opt/llvm-windows
+    XWIN_CACHE_DIR: /opt/xwin-cache
+    CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: lld-link
+    # The build script reads the target's crt-static feature to pick the CRT
+    # the shim is compiled against; this is the flag the release job passes.
+    RUSTFLAGS: "-C target-feature=+crt-static"
+  before_script:
+    - rustup target add x86_64-pc-windows-msvc
+  script:
+    - cargo xwin check --target x86_64-pc-windows-msvc -p axle_codegen_kernel
+
 test:unit:
   stage: test
   needs: []

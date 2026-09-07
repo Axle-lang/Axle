@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// A child read out of a container through a field projection, laundered
+// through a *reassigned* local and then returned. Three classifiers decide
+// whether a read carries a pointer that can outlive its container, and the
+// reassignment one (`reassign_source`) must peel `Field` / `Index` to the
+// receiver like the other two: `q = c.child; return q;` escapes `c`, so the
+// container stays heap-resident and the pointer the caller reads through is
+// live. A container promoted to the stack here has its frame popped at
+// `take`'s exit, and the returned pointer reads a dead frame.
+//
+// The same body written `let q : Child = c.child;` already keeps the
+// container on the heap — the `let` origin map peels the projection. This
+// sample pins the reassignment form to the same answer. A dead frame can
+// still read back the right bytes, so the exit code alone is a weak witness:
+// the tier is held by the unit test beside `reassign_source`, and this
+// sample is the end-to-end shape (`--emit=hir` shows `new Container`).
+
+use std::sys::process::argc;
+
+class Child {
+    pub(file) value : i64;
+
+    constructor(v : i64) {
+        self.value = v;
+    }
+}
+
+class Container {
+    pub(file) child : Child;
+
+    constructor(v : i64) {
+        self.child = new Child(v);
+    }
+}
+
+fn take(k : i64) : Child {
+    let q : Child = new Child(1);
+    let c : Container = new Container(k);
+    q = c.child;
+    return q;
+}
+
+fn main() : i32 {
+    let k : i64 = 40 + (argc() as i64);
+    let got : Child = take(k);
+    if (got.value != k) {
+        return 1;
+    }
+    return 0;
+}

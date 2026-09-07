@@ -9,8 +9,8 @@
 use std::collections::HashSet;
 
 use axle_hir::{
-    ArrayElementCleanup, ArraySize, HirExpr, HirExprKind, HirFieldExpr, HirStmt, HirStmtKind,
-    HirType, NodeIdAllocator, ParamId, StringElemOwnership, TypeId,
+    ArrayElementCleanup, ArraySize, ElementOwnership, HirExpr, HirExprKind, HirFieldExpr, HirStmt,
+    HirStmtKind, HirType, NodeIdAllocator, ParamId, SlotOwnership, TypeId,
 };
 
 /// `true` for a field whose value owns a heap allocation this pass
@@ -19,14 +19,21 @@ use axle_hir::{
 /// and a local's scope-exit cleanup release the same element shape.
 ///
 /// `string_elems` gates the `string[]` field: a collection backing array
-/// stamped element-owning at instantiation passes
-/// [`StringElemOwnership::Owned`] (each live slot is `FreeString`d); a
-/// plain user `string[]` field passes [`StringElemOwnership::Borrowed`]
-/// and its elements are left alone.
+/// stamped element-owning at instantiation passes [`SlotOwnership::Owned`]
+/// (each live slot is `FreeString`d); a plain user `string[]` field passes
+/// [`SlotOwnership::Borrowed`] and its elements are left alone.
+///
+/// The **object** face of that evidence is [`SlotOwnership::Owned`] here and
+/// takes no parameter: a `T[]` field reached by this walk is a field of the
+/// class whose destructor is being synthesised, and a field is filled only by
+/// an `own` / `new` value — a borrow is E0513 — so the parent's destructor is
+/// the sole releaser of what the field's slots hold. That is the same
+/// single-ownership argument the `HeapOwned` arm below rests on, applied one
+/// level deeper.
 pub(crate) fn owned_field_cleanup(
     ty: &HirType,
     has_dtor: &HashSet<TypeId>,
-    string_elems: StringElemOwnership,
+    string_elems: SlotOwnership,
     owns_string: bool,
 ) -> Option<FieldCleanup> {
     match ty {
@@ -36,7 +43,10 @@ pub(crate) fn owned_field_cleanup(
         } => Some(FieldCleanup::FreeArray(ArrayElementCleanup::classify(
             elem,
             |c| has_dtor.contains(&c),
-            string_elems,
+            ElementOwnership {
+                strings: string_elems,
+                objects: SlotOwnership::Owned,
+            },
         ))),
         HirType::HeapShared(_) => Some(FieldCleanup::RefcountDec),
         // A single-object `HeapOwned<T>` field owns one heap allocation:
@@ -138,7 +148,7 @@ pub(crate) fn owned_field_cleanup(
 /// type variant, never on `has_dtor` / `string_elems`, which shape the
 /// cleanup *payload*.
 pub(crate) fn is_owned_heap_field(ty: &HirType) -> bool {
-    owned_field_cleanup(ty, &HashSet::new(), StringElemOwnership::Borrowed, false).is_some()
+    owned_field_cleanup(ty, &HashSet::new(), SlotOwnership::Borrowed, false).is_some()
 }
 
 /// The cleanup statement shape for one owned field.
@@ -317,7 +327,7 @@ mod tests {
 
     /// The classification, with no class carrying a destructor.
     fn cleanup(ty: &HirType) -> Option<FieldCleanup> {
-        owned_field_cleanup(ty, &no_dtors(), StringElemOwnership::Borrowed, false)
+        owned_field_cleanup(ty, &no_dtors(), SlotOwnership::Borrowed, false)
     }
 
     #[test]
@@ -468,7 +478,7 @@ mod tests {
         let mut with_dtor = HashSet::new();
         with_dtor.insert(TypeId::new(4));
         let ty = HirType::User(TypeId::new(4));
-        match owned_field_cleanup(&ty, &with_dtor, StringElemOwnership::Borrowed, false) {
+        match owned_field_cleanup(&ty, &with_dtor, SlotOwnership::Borrowed, false) {
             Some(FieldCleanup::NestedValue(inner)) => assert_eq!(inner, TypeId::new(4)),
             other => panic!("expected NestedValue, got {other:?}"),
         }
@@ -500,7 +510,7 @@ mod tests {
             HirType::String,
             HirType::I32,
         ] {
-            let owned = owned_field_cleanup(&ty, &with_dtor, StringElemOwnership::Owned, false);
+            let owned = owned_field_cleanup(&ty, &with_dtor, SlotOwnership::Owned, false);
             assert_eq!(
                 owned.is_some(),
                 is_owned_heap_field(&ty),

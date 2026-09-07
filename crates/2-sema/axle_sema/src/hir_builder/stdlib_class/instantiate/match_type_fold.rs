@@ -8,12 +8,21 @@
 //! non-exhaustive switch — as a [`MatchTypeInstFailure`] for the caller to
 //! raise in sema. Keeping the rejection in sema means no residual
 //! `HirExprKind::MatchType` ever reaches codegen (CONV-001).
+//!
+//! A scrutinee that is **still abstract** after the substitution is not a
+//! rejection: an instantiation can itself be a template (a generic free
+//! function specialised on a generic class's own parameter, a class
+//! instantiated inside another's body), and the switch is then decided by
+//! the instantiation that makes it concrete. The node is left in place for
+//! that later fold rather than reported non-exhaustive.
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirMatchTypePattern, HirType};
+
+use super::contains_type_param;
 
 /// A `match type` resolution that fails at a generic instantiation. The
 /// fold has no access to the diagnostic sink, so it records the failure;
@@ -68,7 +77,9 @@ impl HirVisitMut for FoldMatchTypes<'_> {
 /// in place, looping so a nested `match type` arm folds in the same pass.
 /// On a selected `unsupported` arm or a non-exhaustive switch, push a
 /// [`MatchTypeInstFailure`] and stop (the node is left for the id/type
-/// rewrite, but sema will error before codegen).
+/// rewrite, but sema will error before codegen). A scrutinee left abstract
+/// by the substitution is deferred, not reported: no `Exact` arm can name
+/// an abstract type, so "no arm matched" is not a verdict yet.
 fn fold(
     rewrite_ty: &dyn Fn(&HirType) -> HirType,
     failures: &mut Vec<MatchTypeInstFailure>,
@@ -105,6 +116,7 @@ fn fold(
                     Some(msg) => Pick::Unsupported(msg.clone(), expr.span),
                     None => Pick::Body(a.body.clone()),
                 },
+                None if contains_type_param(&scrut) => break,
                 None => Pick::NoMatch(scrut, expr.span),
             }
         };

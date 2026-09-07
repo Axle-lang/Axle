@@ -255,11 +255,19 @@ impl IdTable {
     /// already taken (so the caller can emit `E0003` without
     /// peeking at the underlying HashMap). Like
     /// [`Self::insert_function`], asserts the table is unfrozen.
+    ///
+    /// A taken name is left bound to its first declaration: the table
+    /// never writes on a collision, so a caller that drops the verdict
+    /// cannot bias resolution towards the last declaration of a name it
+    /// failed to report. The first declaration is the one E0003 points
+    /// the duplicate at, and the one the table keeps.
     pub(crate) fn try_insert_function(&mut self, name: String, id: FunctionId) -> bool {
         self.assert_unfrozen(&format!("try_insert_function({:?})", name));
         let taken = self.local.functions_by_name.contains_key(&name)
             || self.base.functions_by_name.contains_key(&name);
-        self.writable().functions_by_name.insert(name, id);
+        if !taken {
+            self.writable().functions_by_name.insert(name, id);
+        }
         taken
     }
 
@@ -280,13 +288,15 @@ impl IdTable {
     }
 
     /// Insert `name → id` and return `true` when the name was
-    /// already taken. Symmetric with [`Self::try_insert_function`].
+    /// already taken. Symmetric with [`Self::try_insert_function`],
+    /// first declaration kept included.
     pub(crate) fn try_insert_type(&mut self, name: String, id: TypeId) -> bool {
         self.assert_unfrozen(&format!("try_insert_type({:?})", name));
         let taken = self.local.types_by_name.contains_key(&name)
             || self.base.types_by_name.contains_key(&name);
-        let m = self.writable();
-        m.types_by_name.insert(name, id);
+        if !taken {
+            self.writable().types_by_name.insert(name, id);
+        }
         taken
     }
 
@@ -455,6 +465,25 @@ mod tests {
         let mut t = IdTable::default();
         t.freeze();
         t.insert_global("LATE".into(), GlobalId::new(0), HirType::I32);
+    }
+
+    /// A collision reports `true` and writes nothing: the first binding
+    /// stays, so a caller that ignored the verdict could not have moved
+    /// resolution onto the last declaration.
+    #[test]
+    fn test_try_insert_function_collision_keeps_the_first_binding() {
+        let mut t = IdTable::default();
+        assert!(!t.try_insert_function("dup".into(), FunctionId::new(1)));
+        assert!(t.try_insert_function("dup".into(), FunctionId::new(2)));
+        assert_eq!(t.lookup_function("dup"), Some(FunctionId::new(1)));
+    }
+
+    #[test]
+    fn test_try_insert_type_collision_keeps_the_first_binding() {
+        let mut t = IdTable::default();
+        assert!(!t.try_insert_type("Dup".into(), TypeId::new(1)));
+        assert!(t.try_insert_type("Dup".into(), TypeId::new(2)));
+        assert_eq!(t.lookup_type("Dup"), Some(TypeId::new(1)));
     }
 
     #[test]

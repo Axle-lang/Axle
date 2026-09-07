@@ -1,0 +1,63 @@
+// EXPECTED_EXIT: 0
+// The signed half of index widening, pinned from source.
+//
+// An `i32` index is widened to `i64` before every array GEP, and the stamp
+// `index_signedness` decides the instruction: `zext` when the index is
+// proven non-negative, `sext` otherwise. Every other guard holds the
+// non-negative half — a stamp that is too generous makes them all greener.
+// This sample holds the other direction, which is the one that miscompiles:
+// `zext` of a negative index is a large positive one, an out-of-bounds read
+// with no diagnostic. The IR-text guard is
+// `crates/6-tools/axle_cli/tests/integration/signed_index_widening_ir.rs`.
+//
+//   * `signedProbe` indexes with `i % 32` on a signed dividend — a value in
+//     `[-31, 31]`, no floor at zero — and loops over `lo..hi` on two
+//     parameters: `sext`, and a signed loop compare.
+//   * `nonnegProbe` is the control: a `for`-of induction seeded at `0` is in
+//     the proven set, so its index widens with `zext`, and a range with two
+//     literal bounds compares unsigned.
+//
+// The call arguments are derived from `a.length` minus a constant, so no
+// call site proves them non-negative. No pass propagates a caller's constant
+// into a parameter; if one lands, this guard reddens rather than passing
+// blind, which is the right way round. At runtime every index is in range.
+fn signedProbe(a : i32[], i : i32, lo : i32, hi : i32) : i32 {
+    let k : i32 = i % 32;
+    let sum : i32 = a[k];
+    for (j of lo..hi) {
+        sum = sum + a[j];
+    }
+    return sum;
+}
+
+fn nonnegProbe(a : i32[], n : i32) : i32 {
+    let sum : i32 = 0;
+    for (i of 0..n) {
+        sum = sum + a[i];
+    }
+    for (t of 0..4) {
+        sum = sum + a[t];
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(32);
+    let j : i32 = 0;
+    while (j < 32) {
+        a[j] = j;
+        j = j + 1;
+    }
+    let len : i32 = a.length as i32;
+    // (5, 2, 4): a[5] + a[2] + a[3] = 10.
+    let s : i32 = signedProbe(a, len - 27, len - 30, len - 28);
+    // (0 + 1 + 2 + 3) + (0 + 1 + 2 + 3) = 12.
+    let n : i32 = nonnegProbe(a, len - 28);
+    if (s != 10) {
+        return 1;
+    }
+    if (n != 12) {
+        return 2;
+    }
+    return 0;
+}

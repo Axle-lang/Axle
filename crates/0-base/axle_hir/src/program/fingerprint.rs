@@ -125,6 +125,11 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         // Walked below, facts and body both.
         functions: _,
         types,
+        // Lowering scaffolding, not a program fact: a slot is in here only
+        // between pass 1 reserving it and pass 3 filling it in, so the set is
+        // empty everywhere a fingerprint is taken. Hashing it would hash the
+        // constant it is by then.
+        reserved_types: _,
         lambdas: _,
         globals,
         strings,

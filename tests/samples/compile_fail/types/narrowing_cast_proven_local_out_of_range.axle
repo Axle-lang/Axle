@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0001
+// The same loss one binding later. A `const` carries the range its
+// initialiser proved — it is never reassigned, so the bound holds at every
+// read — and the operand of this cast is therefore `300` as surely as the
+// literal form is. The proof travels with the value, which is the whole
+// reason lowering a type is safe to do at all.
+//
+// A `let` no write in the body can reach carries one too, by different
+// evidence — see `narrowing_cast_proven_let_out_of_range.axle`.
+fn main() : i32 {
+    const x : i32 = 300;
+    let y : i8 = x as i8;
+    return y as i32;
+}

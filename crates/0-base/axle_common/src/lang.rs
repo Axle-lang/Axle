@@ -1,4 +1,4 @@
-//! Cross-phase language primitives — mutability, ownership.
+//! Cross-phase language primitives — mutability, ownership, enum tags.
 //!
 //! These enums describe *language semantics* that every phase
 //! (parser, AST, HIR, sema, codegen) consumes. Living in `axle_common`
@@ -7,6 +7,25 @@
 //! `HirGlobal`.
 //!
 //! `axle_ast` re-exports them, so a call site may name either module.
+
+/// The discriminant an `enum` variant with no `= value` takes, given the
+/// previous variant's.
+///
+/// Two folds run this rule over the same source: sema's enum lowering, for the
+/// module that declares the enum, and the stdlib build's export, for the
+/// siblings that synthesise it from metadata. They agree only while the rule
+/// is one rule, so it is written once here rather than twice in lock-step;
+/// `enum_tags_lockstep` holds the two folds to the same answer at the top
+/// edge, which is where two spellings of a successor diverge first.
+///
+/// The fold runs at `i128`, wider than any backing type, so a variant pinned
+/// at the top of its own type hands its successor a value that does not fit
+/// and is *reported* out of range. Saturating rather than wrapping is what
+/// keeps the fold's own edge from turning that report into a silent
+/// `i128::MIN`.
+pub fn next_enum_discriminant(previous: i128) -> i128 {
+    previous.saturating_add(1)
+}
 
 /// Mutability qualifier on variable / parameter bindings.
 #[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

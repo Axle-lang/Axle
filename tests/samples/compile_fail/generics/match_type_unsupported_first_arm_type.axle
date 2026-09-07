@@ -1,0 +1,29 @@
+// EXPECT_ERROR: E0001
+// An abstract `match type T` stands in for its value with the type of its
+// first arm that has a real body. Here the first arm is `unsupported`, whose
+// body is only an error placeholder; the first real arm yields `i32`, and
+// binding that to a `string` local is a type mismatch. With the arms
+// reordered (`i32 => 1` first) the same mismatch is reported — this sample
+// pins that the `unsupported` arm's placeholder does not absorb the check.
+
+class Box<T> {
+    value : T;
+
+    constructor(v : T) {
+        self.value = v;
+    }
+    pub fn tag(self) : string {
+        let s : string = match type T {
+            f64 => unsupported "no float here",
+            i32 => 1,
+            _ => 0,
+        };
+        return s;
+    }
+}
+
+fn main() : i32 {
+    let b : Box<i32> = new Box<i32>(1);
+    println(b.tag());
+    return 0;
+}

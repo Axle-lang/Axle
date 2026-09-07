@@ -198,14 +198,18 @@ impl HirVisit for LocalThrow {
 /// throw, and reading silence as "clean" is what skips a live poll. The one
 /// exception is a stdlib handle class' constructor: its ctor is the
 /// synthesised FFI `_new()`, registered under the mangled symbol rather than
-/// `ctor_of`, so it misses the index by construction and is `throws`-free by
-/// construction too. Tainting there would make every `new HashMap()` emit a
-/// dead exception poll in its caller.
+/// `ctor_of`, so it misses the index by construction. It is trusted exactly
+/// as far as its declared error set goes — the edge carries that set's
+/// emptiness off the synthesised ctor, so a handle `_new` declaring
+/// `throws` taints like any other throwing constructor, and only a
+/// `throws`-free one is exempt. Tainting the exempt case would make every
+/// `new HashMap()` emit a dead exception poll in its caller.
 fn taints(edge: &CallEdge) -> bool {
     !matches!(
         edge,
         CallEdge::UnresolvedCtor {
             stdlib_handle: true,
+            handle_ctor_throws: false,
             ..
         }
     )
@@ -414,15 +418,22 @@ mod tests {
     }
 
     /// Register class `name` and its constructor; the ctor declares
-    /// `throws` iff `ctor_throws` is non-empty. Returns the class
-    /// `TypeId`, so a fixture can build a `new <name>()` alloc against
-    /// it.
+    /// `throws` iff `ctor_throws` is non-empty. Returns the class `TypeId`,
+    /// so a fixture can build a `new <name>()` alloc against it, and the
+    /// ctor's `FunctionId`, so a fixture can `super(...)` into it without
+    /// guessing the id the push minted.
     fn push_class_with_ctor(
         p: &mut HirProgram,
         name: &str,
         ctor_throws: Vec<HirType>,
-    ) -> axle_hir::TypeId {
-        let class_id = p.push_type(HirTypeDef::Class {
+    ) -> (axle_hir::TypeId, FunctionId) {
+        let class_id = p.push_type(class_def(name));
+        let ctor_id = p.push_function(dummy_fn(&ctor_of(name), empty_block(), ctor_throws));
+        (class_id, ctor_id)
+    }
+
+    fn class_def(name: &str) -> HirTypeDef {
+        HirTypeDef::Class {
             name: name.into(),
             base: None,
             traits: Vec::new(),
@@ -433,8 +444,28 @@ mod tests {
             template_id: None,
             span: Span::dummy(),
             facts: Default::default(),
-        });
-        p.push_function(dummy_fn(&ctor_of(name), empty_block(), ctor_throws));
+        }
+    }
+
+    /// Register a stdlib **handle** class the way `stdlib_class::synthesize`
+    /// does: its ctor is the native `_new` shim under the mangled symbol
+    /// (never `ctor_of`, so the ctor index misses it) and is nominated in
+    /// the class facts as `handle_ctor`. The shim declares `throws` iff
+    /// `new_throws` is non-empty.
+    fn push_handle_class(
+        p: &mut HirProgram,
+        name: &str,
+        new_throws: Vec<HirType>,
+    ) -> axle_hir::TypeId {
+        let class_id = p.push_type(class_def(name));
+        p.add_stdlib_handle_class(class_id);
+        let symbol = format!("__axle_stdlib_io_{name}_new");
+        let mut new_fn = dummy_fn(&symbol, empty_block(), new_throws);
+        new_fn.is_native = true;
+        let new_fid = p.push_function(new_fn);
+        if let Some(facts) = p.types_def_mut(class_id).and_then(|d| d.class_facts_mut()) {
+            facts.handle_ctor = Some(new_fid);
+        }
         class_id
     }
 
@@ -471,7 +502,7 @@ mod tests {
     #[test]
     fn function_allocating_throwing_ctor_is_in_set() {
         let mut p = HirProgram::new();
-        let foo = push_class_with_ctor(
+        let (foo, _) = push_class_with_ctor(
             &mut p,
             "Foo",
             vec![HirType::User(axle_hir::TypeId::new(99))],
@@ -490,12 +521,145 @@ mod tests {
     #[test]
     fn function_allocating_nonthrowing_ctor_is_not_in_set() {
         let mut p = HirProgram::new();
-        let foo = push_class_with_ctor(&mut p, "Foo", vec![]);
+        let (foo, _) = push_class_with_ctor(&mut p, "Foo", vec![]);
         let make_id = p.push_function(alloc_fn("make", foo));
         compute(&mut p);
         assert!(
             !p.may_throw.contains(&make_id),
             "a non-throwing ctor must not taint the caller"
+        );
+    }
+
+    /// A handle class's `_new` misses the ctor index by construction, and
+    /// the miss is exempt from tainting only while the shim declares no
+    /// `throws`. One that does must taint its allocating caller like any
+    /// other throwing constructor — otherwise `new File(path)` would skip
+    /// its poll and the shim's exception would be swallowed.
+    #[test]
+    fn test_may_throw_handle_class_with_throwing_new_taints_the_allocator() {
+        let mut p = HirProgram::new();
+        let file = push_handle_class(
+            &mut p,
+            "File",
+            vec![HirType::User(axle_hir::TypeId::new(99))],
+        );
+        let make_id = p.push_function(alloc_fn("make", file));
+        compute(&mut p);
+        assert!(
+            p.may_throw.contains(&make_id),
+            "a handle `_new` declaring throws must taint the caller"
+        );
+    }
+
+    /// The exemption itself: a handle class whose `_new` declares nothing
+    /// keeps its allocating caller out of the set, so the fix above cannot
+    /// be "taint every handle allocation" — that would put a dead poll on
+    /// every `new HashMap()`.
+    #[test]
+    fn test_may_throw_handle_class_with_nonthrowing_new_leaves_the_allocator_out() {
+        let mut p = HirProgram::new();
+        let map = push_handle_class(&mut p, "HashMap", vec![]);
+        let make_id = p.push_function(alloc_fn("make", map));
+        compute(&mut p);
+        assert!(
+            !p.may_throw.contains(&make_id),
+            "a throws-free handle `_new` must not taint the caller"
+        );
+    }
+
+    /// Build a derived-class constructor whose body is a single
+    /// `super(...)` statement resolved to `base_ctor` — the surface form
+    /// of a base constructor call, which is a statement rather than a
+    /// `Call` expression or an allocation.
+    fn super_call_fn(name: &str, base_ctor: FunctionId) -> HirFunction {
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::SuperCall(axle_hir::HirSuperCall {
+                    args: vec![],
+                    base_ctor: Some(base_ctor),
+                }),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+        dummy_fn(name, body, vec![])
+    }
+
+    /// A derived constructor whose only throwing site is `super(...)` into a
+    /// throwing base constructor must be tainted `may_throw`: it declares
+    /// nothing, throws nothing directly and allocates nothing, so the super
+    /// statement is the only edge that can carry the taint.
+    #[test]
+    fn test_may_throw_super_into_throwing_ctor_taints_the_derived_ctor() {
+        let mut p = HirProgram::new();
+        let (_, base_ctor) = push_class_with_ctor(
+            &mut p,
+            "Base",
+            vec![HirType::User(axle_hir::TypeId::new(99))],
+        );
+        let derived_id = p.push_function(super_call_fn(&ctor_of("Derived"), base_ctor));
+        compute(&mut p);
+        assert!(
+            p.may_throw.contains(&derived_id),
+            "super-calling a throwing base ctor must taint the derived ctor"
+        );
+    }
+
+    /// The same edge, through the real front-end. A base constructor whose
+    /// only call is to a lambda is tainted by that opaque callee, not by a
+    /// declaration — so non-silence forces no `!` on the derived
+    /// constructor, and the super statement is the only thing that can carry
+    /// the taint to it. A hand-built HIR proves the walk reads `base_ctor`;
+    /// this proves sema lowers `super(x)` to a node that carries one.
+    #[test]
+    fn test_may_throw_super_into_opaquely_tainted_base_taints_the_derived_ctor() {
+        let src = "class Base {
+    n : i32;
+    constructor(x : i32) {
+        let f = () => { };
+        f();
+        self.n = x;
+    }
+}
+class Derived : Base {
+    m : i32;
+    constructor(x : i32) {
+        super(x);
+        self.m = x;
+    }
+}
+";
+        let program = crate::tests::analyze_code(src).expect("the fixture compiles");
+        let fid_of = |name: &str| {
+            program
+                .functions
+                .iter()
+                .find(|f| f.name == name)
+                .map(|f| f.id)
+                .unwrap_or_else(|| panic!("the fixture declares `{name}`"))
+        };
+        assert!(
+            program.may_throw.contains(&fid_of("Base::__ctor")),
+            "a lambda call is an opaque callee and taints the base ctor"
+        );
+        assert!(
+            program.may_throw.contains(&fid_of("Derived::__ctor")),
+            "the super edge is the only path that carries the taint to the derived ctor"
+        );
+    }
+
+    /// The super edge propagates the base ctor's verdict, not a blanket
+    /// taint: a derived constructor relaying to a non-throwing base stays
+    /// out of the set, so no dead poll is forced on its allocation sites.
+    #[test]
+    fn test_may_throw_super_into_nonthrowing_ctor_leaves_the_derived_ctor_out() {
+        let mut p = HirProgram::new();
+        let (_, base_ctor) = push_class_with_ctor(&mut p, "Base", vec![]);
+        let derived_id = p.push_function(super_call_fn(&ctor_of("Derived"), base_ctor));
+        compute(&mut p);
+        assert!(
+            !p.may_throw.contains(&derived_id),
+            "a non-throwing base ctor must not taint the derived ctor"
         );
     }
 

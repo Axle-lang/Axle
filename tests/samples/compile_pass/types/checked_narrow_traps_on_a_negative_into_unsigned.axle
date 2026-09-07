@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: cannot narrow -1
+// The case `narrowChecked` exists for, and the one a width-shaped rule lets
+// through: `-1 as u8` is 255 by design — the byte pattern — while
+// `narrowChecked<u8>(-1)` asserts the value IS a `u8` and aborts because it
+// is not. A byte-oriented refactor meets this first, and `as` cannot say it.
+//
+// The operand comes through a parameter, so no range bounds it and the low
+// guard is real.
+fn asUnsigned(n : i32) : u8 {
+    return narrowChecked<u8>(n);
+}
+
+fn main() : i32 {
+    return asUnsigned(-1) as i32;
+}

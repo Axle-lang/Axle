@@ -139,6 +139,26 @@ pub(crate) struct LowerCtx {
     pub trait_impl_self: std::collections::HashMap<TypeId, Vec<HirType>>,
     /// `try_instantiate` recursion depth (capped against runaway generics).
     pub instantiate_depth: u32,
+    /// Stdlib classes whose **parent lookup** is running, by name.
+    ///
+    /// A class reserves its id and registers its name before it lowers
+    /// anything, so every other way back into `stdlib_class::synthesize` — a
+    /// field typed as its own class, a method taking it, a sibling naming it —
+    /// short-circuits on `lookup_type` and needs no marker. The one re-entry
+    /// that arrives *before* that registration is the class's own `extends`
+    /// chain, and membership here is what stops it, with a diagnostic. The
+    /// name is inserted around that single lookup and removed after it, so a
+    /// descendant reached later through a field is not read as a cycle.
+    pub extends_in_progress: std::collections::HashSet<String>,
+
+    /// Stdlib classes whose `materialise` is running, by name — the classes
+    /// whose `field_layouts` entry does not exist yet, since it is written on
+    /// the way out. A class cannot inherit one of them: the layout lookup
+    /// would answer with no fields, and every inherited access would then read
+    /// the wrong offset with nothing red. Membership is the refusal;
+    /// [`Self::extends_in_progress`] is what says whether the cause was a
+    /// cyclic hierarchy or a parent that named its own descendant.
+    pub layout_in_progress: std::collections::HashSet<String>,
 
     /// The crate whose declarations are currently being lowered. Stamped
     /// onto every `HirFunction` built in this pass so the symbol-mangling
@@ -192,6 +212,8 @@ impl LowerCtx {
             class_param_bounds: std::collections::HashMap::new(),
             trait_impl_self: std::collections::HashMap::new(),
             instantiate_depth: 0,
+            extends_in_progress: std::collections::HashSet::new(),
+            layout_in_progress: std::collections::HashSet::new(),
             current_crate: CrateId::ROOT,
             dep_aliases: std::collections::HashMap::new(),
             exports: ExportTable::default(),

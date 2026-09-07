@@ -13,6 +13,41 @@ Six sequential walkers over the AST, before any body is fully lowered. Avoids de
 | `check_inheritance` | Validate the inheritance graph once every class id is registered — order-independent. Rejects a user `class` extending `Exception` transitively (E0001) and any inheritance cycle (E0032). The guard lives here, not in per-class body lowering, because a forward-referenced base is still a placeholder during `lower_declarations`. |
 | `lower_declarations` | Walks bodies. Builds `HirFunction` / `HirTypeDef` payloads in the reserved slots. |
 
+## What pass 1 reserves, and why the kind is part of it too
+
+A reservation is a real slot pushed up front, so a type synthesised mid-lowering
+cannot take an id that is already promised. Pass 3 fills the slots in **source
+order**, so while declaration *k* is lowered every type declared after it is
+still a reservation — and a lowering-time rule that asks about one of those gets
+its answer from the reservation.
+
+So the reservation carries the **declared kind**
+([`HirTypeDef::reserved`](../../../../crates/0-base/axle_hir/src/program/type_def.rs)).
+A kind-blind one — every declaration reserved as an empty `Struct` — answered
+two rules wrongly for anything declared below its use:
+
+- `b as i32` on an `enum`: `cast_classify::is_enum_type` said "not an enum", the
+  `EnumToInt` arm was skipped, and the program was refused with
+  `invalid cast: cannot cast Btn to i32`. Moving the enum up compiled it.
+- `Box { x: 7 }` on a `class`: the refusal that keeps a class from being
+  brace-initialised (E0741 — a class carries a runtime type tag brace-init
+  cannot populate) asks whether the type is a class, so it did not fire. The
+  object came out **untagged** and `c is Box` answered `false`. A silently wrong
+  program, not a bad diagnostic.
+
+What a reservation does **not** carry is contents, and that half is held by
+`HirProgram::resolved_def`, which returns `None` for one. Every predicate that
+folds over a definition's fields or variants answers the permissive way on an
+empty collection — `.iter().all(…)` over nothing is `true` — so a reservation
+must not reach the fold at all. `is_tag_only_enum` would call a
+payload-*bearing* enum a scalar with nothing to release (a leak), and
+`is_inert_value_type`, whose own doc calls a wrong `true` a double free, would
+call anything inert. Both ask through `resolved_def` and answer `false` on a
+reservation: not resolved yet is not *known* inert.
+
+A **kind** question needs no such care and stays on `HirProgram` — the
+reservation carries the kind, so the answer is true.
+
 ## What pass 2 records, and why the kind is part of it
 
 A call site asks the placeholder two questions, not one: *how many
@@ -34,6 +69,37 @@ position `record_with_self` pushes it into. The two cannot disagree
 because a single descriptor produces both.
 
 ## What pass 1 does with a `use`
+
+```
+                       RegisterVisitor::on_use(path)
+                                │
+      root names a declared dependency? ──yes──▶ xcrate::register_xcrate_use
+                                │ no                (resolves each leaf against
+                                ▼                    that crate's export table:
+              classify against the stdlib            E0036 / E0028)
+                                │
+    joined path == a stdlib module, or a
+    strict prefix of one? ──yes──▶ module alias
+                                │ no
+                                ▼
+                          SymbolImport { alias, name, written_module }
+                                │
+   names/aliases an INTERNAL_PREFIX (__) symbol,
+   outside a stdlib module? ──yes──▶ E0002 reserved_internal_identifier
+                                │ no
+                                ▼
+   StdlibMetadata::resolve_import(written_module, name)
+        ├─ exported by that module, or any module below it ──▶ ok, proceeds
+        ├─ symbol_home finds it under a different module ────▶ E0756 import_not_under_path
+        ├─ resolves_as_member (a class member instead) ───────▶ passes through, diagnosed
+        │                                                       better at the call site (E0002)
+        ├─ non-`std` root, or an empty metadata blob ──────────▶ passes through untouched
+        └─ nothing declares the symbol ─────────────────────────▶ E0756 import_names_nothing
+                                │
+                                ▼
+   register_import_binding — competed against the fn/type/global/import
+   namespaces (E0003 on a collision), alias recorded
+```
 
 `RegisterVisitor::on_use` routes by the path's **root** before anything else: a
 root naming a declared dependency goes to `xcrate::register_xcrate_use`, which
@@ -82,7 +148,9 @@ collision) and records the alias.
 ctx.naming.ids.freeze()
 ```
 
-Locks the name → id tables and publishes `next_node_id` on the program so later passes can mint fresh `HirNodeId`s without colliding. Every typed setter on `IdTable` asserts `assert_unfrozen` so transforms can't accidentally mint a new id codegen wouldn't recognise.
+Locks the name → id tables and publishes `next_node_id` on the program so later passes can mint fresh `HirNodeId`s without colliding. Every typed setter on `IdTable` asserts `assert_unfrozen` so transforms can't accidentally mint a new id codegen wouldn't recognise. The `try_insert_*` pair reports a collision and writes nothing on it, so the first declaration of a name is the one the table keeps and E0003 points the duplicate at.
+
+The freeze reaches the **maps**, not the id-indexed **vectors**: `HirProgram::{functions, types, globals}` are append-only, never frozen. `push_function` / `push_type` / `push_global` mint the id from the table length, so a push after the freeze moves no id already handed out — which is what lets `synth_dtor` and `async_lowering` push below. The only forbidden write is a direct `.push` on the `pub` field, the one caller that could compute its own id; `check_program_tables_pushed_through_one_door.sh` holds every crate but `axle_hir` to that.
 
 After the freeze — and before any check runs — `synth_dtor::run` synthesises field-freeing destructors:
 

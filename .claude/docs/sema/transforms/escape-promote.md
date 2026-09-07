@@ -38,15 +38,16 @@ pass and the arena sub-pass) implements this:
   would then not be `StackAlloc`.
 - **Atomic gate ⟺ dtor elision**: the container qualifies only if *every*
   owned-heap field is single-write with a leaf `HeapAlloc`. When it does,
-  each child is stack-promoted and the container is recorded in
-  `HirProgram::dtor_elided_containers`, so `drop_insertion` drops its
+  each child is stack-promoted and the container's binding is stamped
+  `HirLocal::frame_reclaims_owned_graph`, so `drop_insertion` drops its
   `StackDtor` — a stack child freed by `libc::free` would corrupt the
   frame, and eliding the dtor is also what unblocks SROA on the container
   alloca (the `__dtor(&self)` call would otherwise take its address).
   Single-write is mandatory: a reassigned owned field is freed by
   `field_reclaim` before its overwrite, which must never hit a stack
-  pointer. A child that itself owns heap, a user-dtor class, a
-  multi-write field, or an escaping container keeps the heap path.
+  pointer. The count covers `Assign` and `Compound` stores alike. A child
+  that itself owns heap, a user-dtor class, a multi-write field, or an
+  escaping container keeps the heap path.
 
 ## Two passes, because they answer two things
 
@@ -104,6 +105,9 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks if in an escap
   allocation; a stack/arena promotion would free it before the escapee — the UAF
   guard for a class-typed field read across a `spawn` boundary). A by-value
   scalar read does not peel — a copied scalar cannot alias the container's storage.
+  The peel applies in every position a value is classified, the reassignment
+  `q = obj.field` included: the recorded edge is the container's, so an
+  escaping `q` keeps `obj` heap-resident.
 
 Borrowed (default) / `mut` parameters do **not** cause escape.
 

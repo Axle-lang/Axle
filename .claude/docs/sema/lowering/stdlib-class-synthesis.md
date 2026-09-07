@@ -11,8 +11,21 @@ stdlib_class/
 ├── body_remap.rs            — remap carried-body ids onto the user program
 │                              (`remap_stdlib_body` + `MethodSlotRemapper`)
 ├── native_fn.rs             — wrap `#[axle_native]` declarations
-├── register.rs              — register synthesised types into the IdTable
-├── register_methods.rs      — register each synthesised class's methods as functions
+├── register.rs              — the four constructor shapes a synthesised class gets
+│                              (native `_new` stub, exception `(message)` body,
+│                              external `__ctor`, defined empty ctor)
+├── ctor_shape.rs            — what those four share: how `self` crosses the ABI,
+│                              which `method_tables` key the ctor is filed under,
+│                              how the user arguments become parameters
+├── definition.rs            — the parts of the type definition itself: the reserved
+│                              placeholder, the lowered fields, the provenance stamp,
+│                              and the retraction that leaves a class dispatching nothing
+├── register_methods.rs      — register each synthesised class's methods as functions;
+│                              a method it cannot register abandons the whole table
+│                              (a compacted one would mis-seat every later overload)
+├── handle_verdict.rs        — the heap-vs-handle discriminator: does the class declare
+│                              a native instance method (read by the k-th occurrence,
+│                              as the method table is)
 ├── synthesize.rs            — build the HirTypeDef::Class / ::Exception from metadata
 ├── synthesize_struct.rs     — build the HirTypeDef::Struct from metadata, plus the
 │                              one door (`synthesize_value_type`) an annotation uses
@@ -58,7 +71,22 @@ and one with no receiver to invent is a free function of its module.
 4. **Inheritance.** `synthesize` prepends the immediate base class's field layout to the child's own:
 
    - Re-declared names dedupe; `own` fields shadow inherited ones.
-   - `synthesize` short-circuits on `lookup_type`, so parent walk is idempotent.
+   - `synthesize` reserves the class's `TypeId` and registers its name
+     **before** lowering the parent and the field types — the same discipline
+     as the trait and enum synthesisers — so the `lookup_type` short-circuit
+     answers every reference back to the class in progress (a field typed as
+     itself, a method taking its own class) with the reserved id. The one
+     re-entry it refuses is a hierarchy that cycles through `extends`:
+     `LowerCtx::extends_in_progress` holds the names whose **parent lookup**
+     is running, and a parent found in that set is reported
+     (`stdlib_metadata_class_cycle`, a malformed blob) and dropped, because
+     its placeholder would hand the child an empty layout with nothing red.
+     The name is inserted around that single lookup and removed after it, not
+     around the whole of `materialise`: the field walk and the method table
+     re-enter `synthesize` for every type they name, and a *descendant*
+     reached that way — `class A { next : B }` with `B extends A` — would read
+     a marker left standing as a cycle and lay `B` out as a root with none of
+     `A`'s fields.
    - Example: `exception HttpException : IOException { code: i32, … }` builds `[message, code]`, not dropping inherited `message`.
    - Inherited entries are attributed to the call-site span (the user reference triggering synthesis), not the parent's source span.
 5. The resulting HIR is indistinguishable from a locally-declared class — codegen can emit `__ctor` / `__dtor` / method calls normally. Traits yield a `HirTypeDef::Trait` with method signatures only ; bodies live in the implementing class.
@@ -99,6 +127,11 @@ The **handle-vs-regular** verdict is `declares_native_instance_method` (see "The
   registry handle; `new C()` calls the native factory
   `__axle_stdlib_<stem>_C_new` (`register_synthetic_ctor`), each method calls
   `__axle_stdlib_<stem>_C_<m>(handle, …)`. Backed by Rust `#[axle_native]`.
+  The synthesised ctor carries the declaration's `ctor_throws` like the
+  regular-heap ctor does, and `axle_stdlib/build.rs` refuses a handle class
+  whose constructor declares one: the `_new` edge misses the ctor index by
+  construction and `may_throw` exempts it only while that set is empty
+  (`.claude/docs/sema/analyses/effects.md`).
 - **Exception heap class** — declared with the `exception` keyword (`is_exception_heap`),
   stamped as the distinct `HirTypeDef::Exception` variant. A heap struct;
   `register_exception_ctor` synthesises a real `self.message = message` ctor
@@ -146,6 +179,16 @@ Two discriminators are wrong, in the two opposite dangerous directions:
 A `static extern "C" fn` (`Async::sleep`) is not evidence either: it carries
 no receiver, so it says nothing about how an instance crosses the FFI.
 
+The verdict reads the metadata the way `register_methods` does: the class's
+`methods` list names each overload once in declaration order, the module's
+function list carries one entry per overload under the same qualified key, and
+the k-th declared occurrence of a name is the k-th entry
+(`lookup_function_nth`). A first-match lookup would answer for every overload
+of a name from its first entry, so an `extern "C" fn` instance method declared
+behind an Axle body of the same name would leave the class on the struct-alloc
+path while its method table carried a handle-receiver shim — the two readers
+would disagree about one list.
+
 What it still misses: a handle class whose *entire* instance surface is
 Axle façades (no `extern "C" fn` left to key on) reads as regular. Nothing in
 the metadata could distinguish it — the fact lives in the Rust side's
@@ -179,7 +222,11 @@ For generic classes like `ArrayList<T>`, sema clones methods per instantiation:
 - `ArrayList<string>.add(string)` → another `FunctionId` cloned, another signature
 
 The `LowerCtx::generic_instances` cache is keyed on the **concrete
-type-argument tuple**, not an ABI dimension: `ArrayList<File>` and
+type-argument tuple** (rendered through `HirType`'s derived `Debug`, which
+is structurally injective — the property `instantiate/mod.rs` pins with a
+test, and the one that keeps every `match type` arm's structural `==`
+against a `User(TypeId)` scrutinee exact: equal forms share one id), not
+an ABI dimension: `ArrayList<File>` and
 `ArrayList<Socket>` are **distinct instances**, each with its own real
 `type_args` (the value `method_substitution` returns to type generic-method
 returns). Nothing collapses to a shared `_i64` instance, and the return type

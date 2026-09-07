@@ -21,7 +21,6 @@ campagne est traitée, ses constats ouverts montent au ledger et la fiche dispar
 | Dossier | Contenu | Vérifié contre l'arbre |
 |---|---|---|
 | `contract/` | contrats sema↔codegen : quel fait sema stampe, quel site codegen le lit | partiel (2026-08-09) |
-| `bugs/` | correction front-end — sema, types, ownership, dispatch, monomorphisation | partiel |
 | `codegen-bugs/` | correction codegen — HIR → LLVM IR, par sous-système | non |
 | `memory/` | invariants porteurs du modèle mémoire (escape, drop, unicité du free) | **oui** (2026-08-09) |
 | `concurrency/` | lowering `spawn` / coroutines / `await`, unwind et teardown async | **oui** (2026-08-09) |
@@ -48,9 +47,10 @@ remediation » et `optimisations.md`), les deux livrables structurels de sprint-
 d'appel et architecture cible, dépassés par le scheduler L0), et le doc de conception du
 reactor IOCP (réalisé via le crate `polling`).
 
-**Le trou connu : sprint-12 n'a été trié qu'à moitié.** Les fiches de juillet 2026 —
-`contract/`, `codegen-bugs/`, `bugs/` — n'ont **aucun** constat dans les ledgers, et
-aucune passe de remédiation ne les a suivies. C'est le travail qui reste, et il a un
+**Le trou connu : sprint-12 n'a été trié qu'à moitié.** Les fiches de juillet 2026 de
+`contract/` et `codegen-bugs/` n'ont **aucun** constat dans les ledgers, et aucune passe
+de remédiation ne les a suivies. Les constats front-end de la même campagne vivent dans
+`roadmap/bugs.md` §0.05 et `roadmap/reference.md`. C'est le travail qui reste, et il a un
 précédent : une de ces fiches décrivait le lien non structurel entre les sites qui
 *lisent* le seed de hachage et le prologue qui l'*écrit*. C'est arrivé — les globales ont
 été lues six fois et écrites nulle part, tout hachage se faisant contre la clé zéro, sans

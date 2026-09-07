@@ -58,8 +58,8 @@ fn main() {
     let lib_dir = prefix.join("lib");
     require_lld_archives(&lib_dir);
 
-    cc::Build::new()
-        .cpp(true)
+    let mut shim = cc::Build::new();
+    shim.cpp(true)
         .std("c++17")
         .file("lld_shim.cpp")
         .include(prefix.join("include"))
@@ -71,8 +71,22 @@ fn main() {
                 .unwrap_or_default()
                 .split(',')
                 .any(|f| f == "crt-static"),
-        )
-        .compile("axle_lld_shim");
+        );
+    // The shim's `catch (...)` is the boundary that keeps a C++ exception out
+    // of Rust, and it needs an exception model to mean that. `cl.exe` compiles
+    // the handler without unwind semantics and only warns (C4530); `clang-cl`,
+    // which the cross build drives, refuses `try` outright. `/EHsc` is the
+    // model both accept, and the one under which `catch (...)` catches C++
+    // throws and not SEH faults. Its `c` half additionally assumes an
+    // `extern "C"` function never throws, which costs nothing here — every
+    // symbol the `try` reaches (`lld::lldMain`, `llvm::nulls`, the report
+    // stream) has C++ linkage. The flag is keyed on the compiler `cc`
+    // resolved rather than on the target: a GNU-style driver enables C++
+    // exceptions by default and would read `/EHsc` as an input file.
+    if shim.get_compiler().is_like_msvc() {
+        shim.flag("/EHsc");
+    }
+    shim.compile("axle_lld_shim");
 
     println!("cargo:rustc-link-search=native={}", lib_dir.display());
     for lib in LLD_LIBS.iter().chain(LLVM_EXTRA_LIBS) {

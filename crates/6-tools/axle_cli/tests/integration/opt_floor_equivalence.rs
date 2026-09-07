@@ -1,4 +1,4 @@
-//! One property: **the floor and the default produce programs that behave the
+//! One property: **every optimisation level produces programs that behave the
 //! same.**
 //!
 //! # Why this is the expensive guard and worth its cost
@@ -8,6 +8,15 @@
 //! true, and both are serious: either a transform is a miscompile, or a pass
 //! classified as optional is load-bearing and the floor is not a valid
 //! configuration to ship.
+//!
+//! `-O2` adds LLVM's own pipeline behind those transforms, and it is compared
+//! against the same floor for a reason the first pair cannot cover: the levels
+//! that run LLVM are a different failure surface, and nothing else in the tree
+//! looks at them. Every other run guard compiles at the default. A miscompile
+//! that only appears once the optimiser has folded, hoisted or eliminated —
+//! including a trap path whose diagnostic is right and whose exit code is not —
+//! is invisible until someone builds a release, and by then the level is the
+//! only thing that changed.
 //!
 //! Neither is visible to any other guard in the tree. The run-only corpus
 //! (`samples::compile_pass_samples_with_expected_exit_run_correctly`) compiles at
@@ -43,7 +52,14 @@ use std::fs;
 /// longer than a sample's own runtime.
 const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
-/// One sample to build at both levels, materialised once so a worker never
+/// The levels held against the floor. `-O1` is the default and covers the HIR
+/// transforms; `-O2` is the first level that runs LLVM's own pipeline, and
+/// carries `-O3` with it — the two differ in how hard LLVM tries, not in which
+/// guarantees it may break, so paying for a third build buys a smaller
+/// increment than the first two and the same failure class.
+const AGAINST_THE_FLOOR: [OptLevel; 2] = [OptLevel::O1, OptLevel::O2];
+
+/// One sample to build at each level, materialised once so a worker never
 /// re-reads the file.
 struct Target {
     name: String,
@@ -117,7 +133,7 @@ fn render(bytes: &[u8]) -> String {
 /// Every runnable sample must behave identically at the floor and at the
 /// default level.
 #[test]
-fn the_floor_and_the_default_produce_the_same_behaviour() {
+fn every_level_and_the_floor_produce_the_same_behaviour() {
     let samples_dir = workspace_root().join("tests/samples/compile_pass");
     let targets: Vec<Target> = collect_axle_files(&samples_dir)
         .into_iter()
@@ -145,25 +161,38 @@ fn the_floor_and_the_default_produce_the_same_behaviour() {
         samples_dir.display()
     );
     live_log(&format!(
-        "opt-floor equivalence: {} samples × 2 levels on {} workers",
+        "opt-floor equivalence: {} samples × {} levels on {} workers",
         targets.len(),
+        AGAINST_THE_FLOOR.len() + 1,
         worker_count()
     ));
 
     let differences: Vec<String> = parallel_map(&targets, |t| {
         let floor = observe(t, OptLevel::O0);
-        let default = observe(t, OptLevel::O1);
-        if floor.exit == default.exit && floor.stdout == default.stdout {
-            return None;
-        }
-        Some(format!(
-            "  {}\n    -O0: exit {:?}\n    -O1: exit {:?}\n    -O0 stdout: {}\n    -O1 stdout: {}",
-            t.name,
-            floor.exit,
-            default.exit,
-            render(&floor.stdout),
-            render(&default.stdout),
-        ))
+        // Every level is compared against the **floor**, not against the one
+        // below it: a chain of pairwise comparisons reports the first step that
+        // diverges and says nothing about whether the two ends agree, and the
+        // floor is the configuration the other two are claiming to preserve.
+        let diverged: Vec<String> = AGAINST_THE_FLOOR
+            .iter()
+            .filter_map(|&level| {
+                let observed = observe(t, level);
+                if floor.exit == observed.exit && floor.stdout == observed.stdout {
+                    return None;
+                }
+                Some(format!(
+                    "  {}\n    -O0: exit {:?}\n    {:?}: exit {:?}\n    -O0 stdout: {}\n    {:?} stdout: {}",
+                    t.name,
+                    floor.exit,
+                    level,
+                    observed.exit,
+                    render(&floor.stdout),
+                    level,
+                    render(&observed.stdout),
+                ))
+            })
+            .collect();
+        (!diverged.is_empty()).then(|| diverged.join("\n"))
     })
     .into_iter()
     .flatten()
@@ -171,8 +200,8 @@ fn the_floor_and_the_default_produce_the_same_behaviour() {
 
     assert!(
         differences.is_empty(),
-        "{} sample(s) behave differently with the optional transforms off. Either a \
-         transform miscompiles, or a pass classified as optional is load-bearing and \
+        "{} sample(s) behave differently from the floor. Either a transform or an \
+         LLVM pass miscompiles, or a pass classified as optional is load-bearing and \
          the floor is not a shippable configuration:\n{}",
         differences.len(),
         differences.join("\n")

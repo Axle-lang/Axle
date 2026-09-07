@@ -113,12 +113,12 @@ pub use ids::{
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
-    duplicate_node_ids, ClassFacts, ContainerMove, FpMode, HirAccessor, HirAllocStrategy,
-    HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm, HirFunction,
-    HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirParameter, HirProgram, HirReturnBound,
-    HirTraitMethod, HirTypeDef, ImplSelfMethod, InlineHint, IntrinsicLowering, MallocRuntimeCheck,
-    MapUpsertOps, NodeIdAllocator, ParamAbiAttrs, ParamRcConvention, SlotClass, TraitBoxRow,
-    TraitDefaultImpl, UpsertRole, WhenMethod,
+    duplicate_node_ids, ClassFacts, ContainerMove, DeclaredKind, FpMode, HirAccessor,
+    HirAllocStrategy, HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm,
+    HirFunction, HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirParameter, HirProgram,
+    HirReturnBound, HirTraitMethod, HirTypeDef, ImplSelfMethod, InlineHint, IntrinsicLowering,
+    MallocRuntimeCheck, MapUpsertOps, NodeIdAllocator, ParamAbiAttrs, ParamRcConvention, SlotClass,
+    TraitBoxRow, TraitDefaultImpl, UpsertRole, WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::{block_contains_arena_alloc, block_registers_arena_finalizer};
@@ -130,12 +130,12 @@ pub use query::{
 pub use stamp::{invalidate, Invalidates, PassId, Reason, Stamped};
 pub use stdlib_metadata::Visibility;
 pub use stmt::{
-    ArrayBulkMode, ArrayElementCleanup, ColdArm, FillByte, HirArrayCopyStmt, HirArrayFillStmt,
-    HirArrayMoveStmt, HirBlock, HirBoundsPrecheck, HirCatchClause, HirDoWhileStmt, HirElse,
-    HirElseRef, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirLoopMeta,
-    HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall, HirSynchronizedStmt, HirThrowStmt,
-    HirTripCount, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl, HirWhileStmt,
-    LoopUnrollDirective, NestedItemRef, StringElemOwnership,
+    ArrayBulkMode, ArrayElementCleanup, ColdArm, ElementOwnership, FillByte, HirArrayCopyStmt,
+    HirArrayFillStmt, HirArrayMoveStmt, HirBlock, HirBoundsPrecheck, HirCatchClause,
+    HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt,
+    HirLoopMeta, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall, HirSynchronizedStmt,
+    HirThrowStmt, HirTripCount, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,
+    HirWhileStmt, LoopUnrollDirective, NestedItemRef, SlotOwnership,
 };
 pub use ty::nullable;
 pub use ty::{

@@ -1,15 +1,26 @@
 //! Which names a function body ever re-binds as a whole.
 //!
 //! One question, asked once per function body and answered off the AST:
-//! *does any statement in this body write the binding itself* — `a = …` — as
-//! opposed to writing through it (`a[i] = …`, `a.f = …`)?
+//! *can any statement in this body write the binding itself* — `a = …`,
+//! `a += …`, `a++`, or `&a` — as opposed to writing through it (`a[i] = …`,
+//! `a.f = …`)?
 //!
-//! It has to be the AST, and it has to be up front. The reader is
-//! [`promote_array_size`](crate::hir_builder::stmt::var_decl), which runs at
-//! the declaration and decides the local's **slot shape** — inline storage or
-//! a pointer. By the time the body is lowered the slot is already emitted, so
-//! a fact learned later cannot change it, and a slot of the wrong shape is not
-//! a diagnostic: it is a store that lands beside the buffer it was meant for.
+//! It has to be the AST, and it has to be up front. Both readers decide at
+//! the **declaration** something the body cannot revise.
+//! [`promote_array_size`](crate::hir_builder::stmt::var_decl) picks the
+//! local's slot shape — inline storage or a pointer — and by the time the
+//! body is lowered the slot is already emitted; a slot of the wrong shape is
+//! not a diagnostic but a store that lands beside the buffer it was meant
+//! for. `var_decl`'s range binding needs it for a different reason: lowering
+//! walks a body once, forwards, so the invalidation a write performs comes
+//! *after* every read the walk has already seen — and a loop back edge puts
+//! a read before a write that has already happened. A binding nothing writes
+//! has nothing to invalidate, which is the only version of the question a
+//! single forward pass can answer.
+//!
+//! `&a` counts, and it is not an assignment: a raw pointer is an opaque
+//! mutation channel, so a body that takes one may write the binding through
+//! it at any point the walk cannot see.
 //!
 //! # Which way conservative runs
 //!
@@ -47,8 +58,7 @@ pub(crate) enum Rebind {
     Possible,
 }
 
-/// Every name that appears as the target of a whole-binding assignment
-/// anywhere in `body`.
+/// Every name that a whole-binding write anywhere in `body` can reach.
 pub(crate) fn rebound_names(body: &Block) -> HashSet<String> {
     let mut collector = ReboundNames {
         names: HashSet::new(),
@@ -75,10 +85,25 @@ impl AstVisitor for ReboundNames {
         // Only a bare name is a re-binding. `a[i] = v` and `a.f = v` write
         // *through* the binding and leave its slot exactly as declared, which
         // is what makes the promotion sound in the first place.
-        let ExpressionKind::Assignment { target, .. } = &expr.kind else {
-            return;
+        //
+        // The five write spellings are asked together rather than one arm per
+        // form: `a = v` and `a += v` and `a++` differ in what they compute and
+        // not in what they do to the binding, and a rule that knew only the
+        // first would answer `Never` for a counter.
+        let written = match &expr.kind {
+            ExpressionKind::Assignment { target, .. }
+            | ExpressionKind::CompoundAssignment { target, .. } => target,
+            ExpressionKind::PostIncrement(t)
+            | ExpressionKind::PostDecrement(t)
+            | ExpressionKind::PreIncrement(t)
+            | ExpressionKind::PreDecrement(t)
+            // Not a write, and counted as one: the address escapes into a
+            // value this walk stops following, so a store through it lands
+            // wherever that value travels.
+            | ExpressionKind::AddressOf(t) => t,
+            _ => return,
         };
-        if let ExpressionKind::Identifier(name) = &target.kind {
+        if let ExpressionKind::Identifier(name) = &written.kind {
             self.names.insert(name.clone());
         }
     }
@@ -177,6 +202,62 @@ mod tests {
     #[test]
     fn test_rebound_names_body_with_no_assignment_reports_nothing() {
         let body = block(vec![stmt(StatementKind::Return(Some(ident("a"))))]);
+        assert!(rebound_names(&body).is_empty());
+    }
+
+    /// A counter is written by `+=` and by `++` and by neither `Assignment`
+    /// arm. A rule that knew only the plain `=` answered `Never` for it, and
+    /// the range reader would then hold a declaration-site value for a
+    /// binding that changes every iteration.
+    #[test]
+    fn test_rebound_names_compound_assignment_is_a_rebinding() {
+        let body = block(vec![stmt(StatementKind::Expression(expr(
+            ExpressionKind::CompoundAssignment {
+                target: Box::new(ident("n")),
+                op: axle_ast::expression::BinaryOp::Add,
+                value: Box::new(ident("k")),
+            },
+        )))]);
+        assert!(rebound_names(&body).contains("n"));
+    }
+
+    #[test]
+    fn test_rebound_names_increment_is_a_rebinding() {
+        for kind in [
+            ExpressionKind::PostIncrement(Box::new(ident("n"))),
+            ExpressionKind::PostDecrement(Box::new(ident("n"))),
+            ExpressionKind::PreIncrement(Box::new(ident("n"))),
+            ExpressionKind::PreDecrement(Box::new(ident("n"))),
+        ] {
+            let body = block(vec![stmt(StatementKind::Expression(expr(kind)))]);
+            assert!(rebound_names(&body).contains("n"));
+        }
+    }
+
+    /// `&n` writes nothing by itself and is still counted: the address is a
+    /// mutation channel this walk stops following at the operand.
+    #[test]
+    fn test_rebound_names_address_of_is_a_possible_rebinding() {
+        let body = block(vec![stmt(StatementKind::Expression(expr(
+            ExpressionKind::AddressOf(Box::new(ident("n"))),
+        )))]);
+        assert!(rebound_names(&body).contains("n"));
+    }
+
+    /// The other half of the same claim: an element store through a binding
+    /// is still not a re-binding, whichever write spelling it uses.
+    #[test]
+    fn test_rebound_names_compound_element_store_is_not_a_rebinding() {
+        let body = block(vec![stmt(StatementKind::Expression(expr(
+            ExpressionKind::CompoundAssignment {
+                target: Box::new(expr(ExpressionKind::IndexAccess {
+                    object: Box::new(ident("a")),
+                    index: Box::new(ident("i")),
+                })),
+                op: axle_ast::expression::BinaryOp::Add,
+                value: Box::new(ident("v")),
+            },
+        )))]);
         assert!(rebound_names(&body).is_empty());
     }
 }

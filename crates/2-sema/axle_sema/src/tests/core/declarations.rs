@@ -1,6 +1,8 @@
 //! Top-level + nested declarations + nested functions.
 
-use crate::tests::analyze_code;
+use crate::error::ErrorCode;
+use crate::tests::{analyze_code, analyze_code_recovering};
+use axle_hir::{HirExpr, HirExprKind};
 
 // ============ DECLARATION COLLECTION TESTS ============
 
@@ -395,5 +397,45 @@ fn test_a_poisoned_receiver_reports_no_second_diagnostic() {
     assert!(
         !errs.iter().any(|e| e.code == ErrorCode::E0015),
         "no method-not-found on the poisoned answer; got {errs:#?}"
+    );
+}
+
+/// Pass 1 reserves a function slot for every lowerable `impl Self` branch and
+/// pass 3 fills it. A branch whose receiver type does not resolve is not
+/// dispatchable, but its slot is still written — once, with an explicit error
+/// body — because a write-once table cannot tell pass 1's placeholder from a
+/// body nobody wrote.
+#[test]
+fn test_impl_self_unresolved_receiver_slot_is_written_with_an_error_body() {
+    let (program, errors) = analyze_code_recovering(
+        "trait Doubler { fn double(self) : i32; impl Self { Ghost => 0 } } \
+         fn main() : void { }",
+    );
+    assert!(
+        errors.iter().any(|e| e.code == ErrorCode::E0014),
+        "the unresolved receiver is the reported defect: {errors:?}"
+    );
+    let key = axle_hir::naming::impl_self_fn("Doubler", 0);
+    let slot = program
+        .functions
+        .iter()
+        .find(|f| f.name == key)
+        .expect("pass 1 reserved a slot for the lowerable branch");
+    assert!(
+        matches!(
+            slot.body.result.as_deref(),
+            Some(HirExpr {
+                kind: HirExprKind::Error,
+                ..
+            })
+        ),
+        "the reserved slot holds an explicit error body, not the placeholder"
+    );
+    assert!(
+        program
+            .impl_self_methods
+            .iter()
+            .all(|m| m.function != slot.id),
+        "an unresolved receiver dispatches nothing"
     );
 }

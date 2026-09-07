@@ -96,6 +96,7 @@ mod acquisition;
 mod block_tail;
 mod classify;
 mod collectors;
+mod elem_ownership;
 mod emit_dec;
 mod explicit_free;
 mod handle_decl;
@@ -598,6 +599,15 @@ fn rewrite_function(
     // author wrote.
     let owned_params = own_params::owned_param_verdicts(f);
     let released_by_name = withheld_by_name(f, &moved_out);
+    // Read off the body before a single cleanup is inserted: the walk below
+    // asks which appearances the *author* wrote, and a synthesised release
+    // naming the buffer is not one of them.
+    let sole_object_owners = elem_ownership::sole_object_owners(
+        f,
+        tables.facts,
+        tables.returns_owned_fresh,
+        tables.destructors,
+    );
     let mut walker = Walker {
         ids,
         scopes: Vec::new(),
@@ -634,6 +644,7 @@ fn rewrite_function(
         unwind_stamps,
         reclaim_locals,
         reclaim_flow_sites,
+        sole_object_owners,
     };
     // Every `own` parameter's verdict, filed against its backing before the
     // walk: a withholding for one the body hands on, a claim plus its entry
@@ -804,6 +815,17 @@ pub(super) struct Walker<'a> {
     /// ([`local_reclaim::flow_extra_sites`], solved with the kernel
     /// `forward_dataflow`). Reclaimed like a floor local, keyed per store.
     pub(super) reclaim_flow_sites: HashSet<HirNodeId>,
+    /// Locals whose `T[]` slots hold objects nothing else can reach
+    /// ([`elem_ownership::sole_object_owners`]).
+    ///
+    /// This is the evidence `ArrayElementCleanup::classify` requires before it
+    /// will name a `DtorThenFree`, and a binding absent from it gets a buffer
+    /// free with its slots abandoned — a leak, never a second `free` on an
+    /// object another owner still holds. The per-slot walk is the one release
+    /// path [`Self::releases`] cannot arbitrate: a slot's pointer is a runtime
+    /// value, so no claim can be filed against it and the arity has to be
+    /// proven about the buffer instead.
+    pub(super) sole_object_owners: HashSet<LocalId>,
 }
 
 /// Which block a cleanup frame is.

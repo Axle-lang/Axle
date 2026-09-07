@@ -117,25 +117,43 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     });
 
     // Bind the local's static range when the initialiser has one.
-    // Only `const` bindings carry a range past the declaration site:
-    // sema rejects every reassignment through `Mutability::Const`,
-    // so the inferred bound stays valid at every read. `let` /
-    // `let mut` would need range invalidation on each write, which
-    // is intentionally not attempted here — the cost outweighs the
-    // current uses of the range.
-    if matches!(decl.mutability, axle_ast::Mutability::Const) {
+    //
+    // A range stated at the declaration is read at every later use, so it may
+    // only be bound for a binding whose value cannot change between the two.
+    // Two shapes qualify, for the same reason and by different evidence:
+    //
+    //   * a `const` — sema rejects every reassignment through
+    //     `Mutability::Const`, so the bound holds by the type of the binding;
+    //   * a `let` **no write in this body can reach** ([`Rebind::Never`]) —
+    //     no assignment, no compound, no `++`, no `&x`. Nothing invalidates
+    //     it because nothing changes it.
+    //
+    // The second is not the general case, and the difference is the walk.
+    // Lowering runs once, forwards, and a write invalidates the range where
+    // the walk meets it — which is *after* every read it has already lowered.
+    // Straight-line code is fine; a loop is not, because its back edge puts a
+    // read before a write that has already run. `while (c) { y = x as i8;
+    // x = 5; }` would judge the read against `x`'s declaration value on every
+    // iteration. Asking the AST up front for "is this binding ever written"
+    // is the version of the question one forward pass can answer, and a
+    // binding nothing writes has no second value for a back edge to carry.
+    let carries_range =
+        matches!(decl.mutability, axle_ast::Mutability::Const) || rebind == Rebind::Never;
+    if carries_range {
         if let Some(init_expr) = &init {
             let r = infer::infer_range(init_expr, &ctx.fn_ctx.bounds_scope);
             if r != IntRange::unknown() {
                 ctx.fn_ctx.bounds_scope.bind_local(local, r);
             }
-            // Record a `const b = true` binding's value so a bool `match`
-            // whose arms are these consts (`ConstEq`) can prove it covers
-            // both `true` and `false`. Safe past the declaration for the same
-            // reason as the range: a `const` is never reassigned.
-            if let axle_hir::HirExprKind::BoolLiteral(b) = init_expr.kind {
-                ctx.fn_ctx.const_bool_locals.insert(local, b);
-            }
+        }
+    }
+    // Record a `const b = true` binding's value so a bool `match` whose arms
+    // are these consts (`ConstEq`) can prove it covers both `true` and
+    // `false`. `const` only: the match arms are matched by *name*, and a
+    // never-written `let` is not one of them.
+    if matches!(decl.mutability, axle_ast::Mutability::Const) {
+        if let Some(axle_hir::HirExprKind::BoolLiteral(b)) = init.as_ref().map(|e| &e.kind) {
+            ctx.fn_ctx.const_bool_locals.insert(local, *b);
         }
     }
 

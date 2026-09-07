@@ -18,7 +18,9 @@ use axle_ast::declaration::{
 use axle_ast::statement::{Block as AstBlock, Statement, StatementKind};
 use axle_ast::{AxleType, Expression, ExpressionKind, NodeId};
 use axle_diagnostics::Span;
-use axle_hir::{naming, HirParameter, HirTraitMethod, HirType, HirTypeDef, ImplSelfMethod, TypeId};
+use axle_hir::{
+    naming, HirFunction, HirParameter, HirTraitMethod, HirType, HirTypeDef, ImplSelfMethod, TypeId,
+};
 
 /// Lower one trait contract method signature.
 fn lower_contract_method(
@@ -153,6 +155,10 @@ fn delegate_body(method: &TraitMethod, g: &str, span: Span) -> AstBlock {
 /// conformance still works; only the dispatchable bodies are deferred). An
 /// `Expr` / `Block` / `Delegate` branch becomes a dispatchable method; an
 /// `unsupported` branch is skipped (it satisfies a bound but is not callable).
+/// A branch whose receiver type does not resolve is not dispatchable either,
+/// and its reserved slot is written with an explicit error body rather than
+/// left holding pass 1's placeholder (CONV-027: every reserved slot is
+/// written exactly once).
 pub(in crate::hir_builder) fn lower_impl_self_bodies(
     ctx: &mut LowerCtx,
     decl: &TraitDecl,
@@ -187,13 +193,28 @@ pub(in crate::hir_builder) fn lower_impl_self_bodies(
             ImplSelfBody::Unsupported(_) => continue,
         };
         let receiver = resolve_type(ctx, recv_ast, branch.span);
-        if matches!(receiver, HirType::Error) {
-            continue;
-        }
         let key = naming::impl_self_fn(&decl.name, idx);
+        // Pass 1 reserves a slot for every lowerable branch; a key with
+        // none is a branch it did not see, and there is no slot to write.
         let Some(fid) = ctx.naming.ids.lookup_function(&key) else {
             continue;
         };
+        // The receiver's own diagnostic is already raised. The reserved
+        // slot is still written, once, with an explicit error body: a slot
+        // the writer skips keeps the placeholder pass 1 put there, and a
+        // write-once table cannot tell a placeholder from a body. The
+        // branch produces no dispatchable method either way.
+        if matches!(receiver, HirType::Error) {
+            let mut hir_fn = HirFunction::placeholder(key, branch.span);
+            // The body's result carries the `Error`, and the signature does
+            // not: `placeholder` returns `Unit`, which every walk over
+            // `iter_user_functions` has always been handed, and a return type
+            // no analysis has ever seen is a second fault introduced on an
+            // error path. The marked body is what says the branch declined.
+            hir_fn.body.result = Some(Box::new(ctx.make_error(branch.span, HirType::Error)));
+            ctx.program.set_function(fid, hir_fn);
+            continue;
+        }
         let hir_fn = function::convert_impl_self_method(
             ctx,
             &key,

@@ -37,6 +37,29 @@ let t : Task<i32> = spawn computeFn(42, "hello");
 Before `axle_thread_spawn`, codegen emits a `Release` fence so the
 parent's pre-spawn writes are visible to the worker.
 
+```
+ parent thread                          │  worker thread (thunk::build_thunk)
+─────────────────────────────────────── │ ───────────────────────────────────
+ axle_spawn_args_alloc + arg stores     │
+ fence release                          │
+ axle_thread_spawn(@thunk, %args) ──────┼──▶ __axle_spawn_thunk_N(%arg):
+                                         │      unpack args (same shape for
+                                         │      all three SpawnKind bodies)
+                                         │      dispatch on SpawnKind:
+                                         │        Function      → call, widen
+                                         │        Constructor   → alloc+ctor, widen
+                                         │        AsyncCoroutine → build_coro_frame_
+                                         │          and_register HERE, then
+                                         │          axle_coro_await to completion
+                                         │      axle_spawn_args_free
+                                         │      ret i64 <widened result>
+ t.join() / await ──────────────────────┼──▶ (see "Consumption — verb dispatch")
+```
+
+`AsyncCoroutine`'s frame is built and registered on the **worker** thread
+deliberately: the coroutine's task table and reactor must be the worker's own,
+not the spawning thread's.
+
 ### The three thunk bodies — `SpawnKind`
 
 `thunk::build_thunk` unpacks the args struct the same way for all three,
