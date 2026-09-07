@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: cannot narrow 4294967295
+// A narrowing whose *source* is unsigned. The operand crosses a parameter, so
+// no range bounds it and the check is emitted; `4294967295` is above `u8`'s
+// ceiling and below nothing, so the guard is the high bound alone — compared
+// unsigned, because the same bits read signed are `-1`, which is below every
+// bound and above none. A signed predicate there lets the value through.
+//
+// Every other `narrowChecked` sample narrows from an `i32`, so this is the
+// one that runs the unsigned half of the window guard, and the one whose
+// stderr distinguishes the two readings of the word the trap prints.
+fn asByte(n : u32) : u8 {
+    return narrowChecked<u8>(n);
+}
+
+fn main() : i32 {
+    return asByte(4294967295) as i32;
+}

@@ -120,8 +120,33 @@ genuinely does not exist there rather than being shadowed.
 
 ### Numeric conversions (`as`)
 `x as T` converts between numeric types: integer widen / narrow,
-int→float, and float widen / narrow. **A float→int conversion via `as`
-is rejected** (E0001) — it is lossy and its rounding / out-of-range
+int→float, and float widen / narrow.
+
+A **widening** reads the source the way its type is declared: `zext` from
+an unsigned type, `sext` from a signed one. An `enum` operand is read at
+its **backing** width and by that type's signedness, so `enum E : u8 { B =
+200 }` gives `E::B as i32 == 200` and a signed repr keeps sign-extending.
+
+A **narrowing** is refused when sema can prove no value of the target's
+width is the operand — `300 as i8` (E0001), and the same through a `const`
+binding. The window is the width read *either way*, so a byte pattern
+(`0xFF as i8`) loses nothing and is accepted, as is any operand whose range
+sema cannot bound: `as` truncates there, which is what it is for. The proof
+comes from the same range inference bounds-check elision reads
+([`../sema/typing/bounds-analysis.md`](../sema/typing/bounds-analysis.md)),
+so it follows a `const` and stops at a `let` (no invalidation on write).
+
+`narrowChecked<T>(x)` is the other narrowing: it **asserts** rather than
+truncates. Where `as` names a width and takes whatever arrives, this
+compares against `T`'s own range and traps (`axle_panic_narrow`, naming the
+value and the window) on anything else — so `narrowChecked<u8>(-1)` aborts
+where `-1 as u8` deliberately wraps to 255. Sema decides which of three
+things it becomes: an operand it proves fits emits no check at all, one it
+proves never fits is a compile error, and everything between carries the
+runtime compare. A target that holds every value of the source is refused
+too — a check that cannot fire is not one. The name is reserved (E0003).
+
+**A float→int conversion via `as` is rejected** (E0001) — it is lossy and its rounding / out-of-range
 behaviour must be named. Name it with a method on the value instead:
 `x.round()` (nearest), `x.truncToInt()` (toward zero), `x.floorToInt()`,
 or `x.ceilToInt()`. These return `i64` and

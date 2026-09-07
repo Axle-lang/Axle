@@ -346,6 +346,15 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
+    (
+        sym::PANIC_NARROW,
+        RuntimeAttrSet {
+            nounwind: true,
+            cold: true,
+            memory: MemoryEffect::Unknown,
+            ..STUB
+        },
+    ),
     // libc allocators — return a fresh, noalias pointer; never
     // unwind; never free anything the caller already holds.
     (
@@ -1199,6 +1208,7 @@ mod tests {
             sym::NATIVE_THROW,
             sym::PANIC_MSG,
             sym::PANIC_OOB,
+            sym::PANIC_NARROW,
         ] {
             let entry = CATALOG
                 .iter()
@@ -1717,6 +1727,15 @@ mod tests {
             ),
             (
                 sym::PANIC_OOB,
+                RuntimeAttrSet {
+                    nounwind: true,
+                    cold: true,
+                    memory: unbounded,
+                    ..STUB
+                },
+            ),
+            (
+                sym::PANIC_NARROW,
                 RuntimeAttrSet {
                     nounwind: true,
                     cold: true,
@@ -2379,6 +2398,7 @@ mod tests {
             sym::UNHANDLED_EXCEPTION,
             sym::PANIC_MSG,
             sym::PANIC_OOB,
+            sym::PANIC_NARROW,
             sym::EXIT,
         ];
         for (name, _) in CATALOG {
@@ -2403,6 +2423,7 @@ mod tests {
             sym::EXCEPTION_FREE,
             sym::PANIC_MSG,
             sym::PANIC_OOB,
+            sym::PANIC_NARROW,
         ];
         for (name, set) in CATALOG {
             assert_eq!(set.cold, cold_set.contains(name), "{name}: cold");
@@ -2497,6 +2518,7 @@ mod tests {
             sym::NATIVE_THROW,
             sym::PANIC_MSG,
             sym::PANIC_OOB,
+            sym::PANIC_NARROW,
             sym::UNHANDLED_EXCEPTION,
             sym::EXIT,
         ];

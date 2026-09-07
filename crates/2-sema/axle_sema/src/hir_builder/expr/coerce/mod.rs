@@ -3,6 +3,7 @@
 //! a string operand (`string_concat`), and unary operators
 //! (`unary`).
 
+mod cast_classify;
 pub mod fn_ptr_cast;
 pub mod into_slot;
 pub mod string_concat;

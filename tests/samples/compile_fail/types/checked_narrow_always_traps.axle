@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0001
+// A `narrowChecked<T>` whose operand sema proved is never a `T` traps on every
+// execution, which is a program that cannot run. Said at compile time
+// rather than at the first run: the belief the assertion carries is wrong,
+// not merely unproven.
+fn main() : i32 {
+    const x : i32 = 300;
+    let y : i8 = narrowChecked<i8>(x);
+    return y as i32;
+}

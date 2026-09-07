@@ -122,6 +122,17 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
             match c.kind {
                 // A widening keeps the integer value exactly.
                 CastKind::IntWidening => v,
+                // Past a checked narrowing the value is one the target holds:
+                // every other value took the trap, which does not return. It
+                // is also still whatever the operand was — the meet of the
+                // two, not the target's window alone, or
+                // `narrowChecked<i8>(x)` on an `x ∈ [0, 5]` would come back
+                // `[-128, 127]` and lose the non-negativity the index passes
+                // downstream are looking for.
+                CastKind::CheckedIntNarrowing => match int_type_range(&c.to) {
+                    Some(window) => v.meet(window),
+                    None => v,
+                },
                 // A truncation keeps the value **iff** the operand's range
                 // already fits the narrower target type (no bits are lost) —
                 // e.g. `(seed % 20000) as i32` with `seed % 20000 ∈ [0,19999]`

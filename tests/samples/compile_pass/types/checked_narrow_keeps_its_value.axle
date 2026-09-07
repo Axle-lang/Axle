@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// The three narrowings `narrowChecked<T>` lets through, beside the trap its
+// companion sample pins.
+//
+//   * a value inside the target's range, positive and negative;
+//   * a value at the top of an unsigned target's range, which the low guard
+//     lets through — the trap on a negative one is held by
+//     `checked_narrow_traps_on_a_negative_into_unsigned.axle`, since it
+//     aborts;
+//   * an operand whose range sema proved fits emits no check at all: the
+//     assertion is discharged at compile time, so `narrowChecked` costs nothing
+//     where the compiler already knows.
+fn asByte(n : i32) : i8 {
+    return narrowChecked<i8>(n);
+}
+
+fn asUnsigned(n : i32) : u8 {
+    return narrowChecked<u8>(n);
+}
+
+fn main() : i32 {
+    if ((asByte(100) as i32) != 100) {
+        return 1;
+    }
+    if ((asByte(-128) as i32) != -128) {
+        return 2;
+    }
+    if ((asUnsigned(255) as i32) != 255) {
+        return 3;
+    }
+    // Proven in range at compile time: no compare, no branch, no trap.
+    const small : i32 = 12;
+    let proven : i8 = narrowChecked<i8>(small);
+    if ((proven as i32) != 12) {
+        return 4;
+    }
+    return 0;
+}

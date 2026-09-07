@@ -7,12 +7,15 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers;
+use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::labels;
 use axle_codegen_kernel::{
-    expect_float, expect_float_type, expect_int, expect_int_type, get_or_declare_fn,
+    expect_float, expect_float_type, expect_int, expect_int_type, get_or_declare_fn, GuardAbort,
+    IntWindow, WindowGuardLabels,
 };
+use axle_common::abi::narrow_trap;
 use axle_hir::{CastKind, ScalarSignedness};
-use inkwell::values::BasicValueEnum;
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
 
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -22,11 +25,16 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     let v = cg.lower_expr(expr)?;
     let target_ty = cg.mcg.type_mapper.map(to)?;
     match kind {
-        // The source signedness (sema stamp) picks `zext` vs `sext` on
-        // the widening; every current scalar is signed, so the `sext`
-        // path is taken today. Truncation is signedness-invariant.
+        // The source signedness (sema stamp) picks `zext` vs `sext` on the
+        // widening — an unsigned source zero-extends, and reading the stamp
+        // is what keeps a `u8` from arriving negative. Truncation is
+        // signedness-invariant.
         CastKind::IntWidening => int_widen(cg, v, target_ty, signedness),
         CastKind::IntTruncation => narrow(cg, v, target_ty, c.narrowing_fit.value, signedness),
+        // The same conversion, with the claim it carries checked.
+        CastKind::CheckedIntNarrowing => {
+            checked_narrow(cg, v, &c.expr.ty, to, target_ty, signedness)
+        }
         CastKind::IntToFloat => int_to_float(cg, v, target_ty, signedness),
         CastKind::FloatToInt => float_to_int(cg, v, target_ty, signedness),
         CastKind::FloatWidening => fpext(cg, v, target_ty),
@@ -45,10 +53,12 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             cg.match_int_width(
                 expect_int(tag, "unwrapped enum tag is an integer discriminant")?,
                 expect_int_type(target_ty, "EnumToInt cast target is an integer type")?,
-                // The discriminant is a signed tag whatever the target is:
-                // `enum E { A = -1 }` cast to a wider type sign-extends to the
-                // bit pattern the source names.
-                ScalarSignedness::Signed,
+                // The stamp, which for an enum operand is its **backing**
+                // type's rule (`hir_analyses::scalar_signedness`): a tag of
+                // `enum E : u8` widens with `zext` and one of `enum E : i8`
+                // with `sext`. Reading `User(id)`'s own default here would
+                // sign-extend `E::B = 200` into `-56`.
+                signedness,
             )
             .map(Into::into)
         }
@@ -123,6 +133,122 @@ fn narrow<'ctx, 'hir>(
             labels::LL_TRUNC,
         )?
         .into())
+}
+
+/// Emit `narrowChecked<T>(x)`: trap unless `x` is a value `T` holds, then convert.
+///
+/// The guard is up to two compares, one per bound the source can miss, and
+/// which of them is needed is a question about the two **types** — a `u32`
+/// source cannot be below a `u8`'s zero, an `i64` source can miss both ends
+/// of an `i8`. Asking it here is reading type data to choose an instruction,
+/// the same thing `match_int_width` does one function down; what codegen does
+/// not decide is *whether* a check is wanted at all, which is the sema stamp
+/// this arm is reached by.
+///
+/// Each bound gets its own guard rather than one `or` of two compares: the
+/// abort block is cold and unreachable-terminated, so two of them cost two
+/// branches on a path no correct execution takes, and each names which bound
+/// was missed in the IR a reader lands on.
+///
+/// The compares are in the **source's** width, against the target's bounds
+/// widened into it, and use the source's signedness predicates — a negative
+/// `i32` must read as below `u8`'s zero, which an unsigned compare would
+/// read as a very large value instead. That is the case the whole intrinsic
+/// exists for.
+fn checked_narrow<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    v: BasicValueEnum<'ctx>,
+    from: &axle_hir::HirType,
+    to: &axle_hir::HirType,
+    target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    signedness: ScalarSignedness,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let iv = expect_int(v, "CheckedIntNarrowing operand lowers to an integer")?;
+    let target = expect_int_type(target_ty, "CheckedIntNarrowing target is an integer type")?;
+    let (Some(src), Some(dst)) = (from.int_kind(), to.int_kind()) else {
+        return Err(internal_err(msg::CHECKED_NARROWING_NON_INTEGER));
+    };
+    let (source, window) = (
+        IntWindow::new(src.min(), src.max()),
+        IntWindow::new(dst.min(), dst.max()),
+    );
+    // Sema emits this kind only where a check can fail, so a window that holds
+    // every value of the source is its rule and the kernel's having drifted
+    // apart. Asked here, before anything is emitted, rather than counted out
+    // of the guard afterwards: the question is about the two types, the kernel
+    // already answers it, and a second reading assembled from side effects is
+    // one more thing that can disagree with the first.
+    if window.holds_all_of(source) {
+        return Err(internal_err(msg::CHECKED_NARROWING_CHECKS_NOTHING));
+    }
+    let trap = narrow_trap_args(cg, iv, signedness, dst)?;
+    let guard = cg.ir().guard_int_window(
+        iv,
+        source,
+        window,
+        signedness.is_signed(),
+        WindowGuardLabels {
+            low_compare: labels::LL_NARROW_LO_CMP,
+            high_compare: labels::LL_NARROW_HI_CMP,
+            abort_block: labels::LL_NARROW_PANIC,
+            ok_block: labels::LL_NARROW_OK,
+            abort_call: labels::LL_NARROW_CALL,
+        },
+        GuardAbort {
+            panic_fn: trap.panic_fn,
+            args: &trap.words,
+        },
+    )?;
+    // The abort path is cold — a judgement about this program, which is why
+    // the kernel hands the branches back rather than deciding it.
+    for br in guard.branches {
+        branch_weights::attach(cg.context, br, BranchProfile::RuntimeErrorGuard)?;
+    }
+    cg.match_int_width(iv, target, signedness).map(Into::into)
+}
+
+/// Declare `axle_panic_narrow` and build the four words it is called with:
+/// the refused value, the window it missed, and how to read them.
+///
+/// The reading word is the trap's ABI, not the guard's geometry — the runtime
+/// takes it apart with the same [`narrow_trap`] constants — so it is built
+/// here, beside the declaration, and the kernel's guard carries it as opaque
+/// call arguments.
+fn narrow_trap_args<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    iv: inkwell::values::IntValue<'ctx>,
+    signedness: ScalarSignedness,
+    dst: axle_common::IntKind,
+) -> Result<NarrowTrap<'ctx>, CodegenError> {
+    let i64_ty = cg.context.i64_type();
+    // The trap names the value it refused, so the operand is widened to the
+    // trap's `i64` once and shared by both guards. Emitted here, before the
+    // guard, because both abort blocks must be dominated by it — not to save
+    // an instruction. Both are cold, so the widening is the one part of the
+    // trap that sits on the path an execution actually takes.
+    let value = cg.match_int_width(iv, i64_ty, signedness)?;
+    let readings = narrow_trap::Readings::new(!signedness.is_signed(), !dst.is_signed());
+    let words = [
+        value.into(),
+        i64_ty.const_int(dst.min() as u64, true).into(),
+        i64_ty.const_int(dst.max() as u64, true).into(),
+        i64_ty.const_int(readings.word() as u64, true).into(),
+    ];
+    let panic_ty = cg.context.void_type().fn_type(&[i64_ty.into(); 4], false);
+    let panic_fn = cg.declare_runtime_fn(axle_common::abi::symbol::PANIC_NARROW, panic_ty)?;
+    Ok(NarrowTrap { panic_fn, words })
+}
+
+/// The abort a checked narrowing calls: the trap, and the four words it takes.
+///
+/// Named rather than a pair, because the two travel together to one call and
+/// nothing at the site would catch them arriving in the wrong order
+/// (CONV-014).
+struct NarrowTrap<'ctx> {
+    /// `axle_panic_narrow`, declared in this module.
+    panic_fn: inkwell::values::FunctionValue<'ctx>,
+    /// The refused value, the window it missed, and how to read them.
+    words: [BasicMetadataValueEnum<'ctx>; 4],
 }
 
 /// Reconcile an int value's width against `target_ty` via the single

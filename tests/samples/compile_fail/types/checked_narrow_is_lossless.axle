@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0001
+// `narrowChecked<i64>` from an `i32` checks nothing — every `i32` is an `i64`, so
+// the trap could not fire. A reader who writes `narrowChecked` believes a check is
+// happening, so the conversion that cannot fail is refused rather than
+// silently lowered as a widening.
+fn main() : i32 {
+    let x : i32 = 300;
+    let y : i64 = narrowChecked<i64>(x);
+    return y as i32;
+}

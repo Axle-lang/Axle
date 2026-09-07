@@ -205,6 +205,8 @@ pub const UNHANDLED_EXCEPTION: &str = "unhandled_exception";
 pub const PANIC_MSG: &str = "panic_msg";
 /// `panic_oob(i64 index, i64 len)` — array out-of-bounds trap.
 pub const PANIC_OOB: &str = "panic_oob";
+/// `panic_narrow(i64 value, i64 lo, i64 hi, i64 unsigned)` — checked-narrowing trap.
+pub const PANIC_NARROW: &str = "panic_narrow";
 
 // String functions
 /// Internal stdlib name passed to `stdlib_symbol::mangle(mod_path::IO, …)`.

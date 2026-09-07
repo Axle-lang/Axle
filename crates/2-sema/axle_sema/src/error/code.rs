@@ -136,6 +136,21 @@ pub enum ErrorCode {
     /// is lowered in the constructor, which is one place. Raised by
     /// `hir_builder::type_def::field_default`.
     E0760,
+    /// `a == b` where an operand is an **aggregate** — a `struct`, a tuple, a
+    /// fixed-size array, a SIMD vector — or a `T | null` over one compared
+    /// against anything but the bare `null` literal.
+    ///
+    /// Equality lowers to a comparison of two words: a numeric compare, a
+    /// pointer identity, a string's contents, or an enum's tag. An aggregate
+    /// is none of those, and there is no structural comparison to fall back
+    /// on — one would have to decide, per type, what "equal" means for a
+    /// field the author never said was part of the identity. Sema accepted
+    /// the pair (the two types *are* compatible) and the aggregate reached
+    /// the scalar core, where the internal invariant fired: an internal error
+    /// where the user should read a diagnostic. Compare the parts that
+    /// matter, or give a class `@derive(Eq)` and call `equals`. Raised by
+    /// `hir_checks::aggregate_equality`.
+    E0761,
     // E0295 (unprovable index) is unused: sema's `range_check` accepts
     // silently when the bound can't be proven. The slot is reserved
     // for a future opt-in strict-mode bounds check.
@@ -559,7 +574,7 @@ error_code_wire!(
     E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728, E0729, E0730, E0731, E0732,
     E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741, E0742, E0743, E0744, E0745,
     E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753, E0754, E0755, E0756, E0757, E0758,
-    E0759, E0760,
+    E0759, E0760, E0761,
 );
 
 impl fmt::Display for ErrorCode {

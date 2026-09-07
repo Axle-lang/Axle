@@ -132,3 +132,29 @@ fn test_forward_referenced_class_return_is_heap_owned() {
         make.return_type,
     );
 }
+
+/// A narrowing `as` no value of the target's width can represent is the same
+/// defect as the literal binding sema rejects one line higher, so `as` does
+/// not silence it. The width is read either way, which is what keeps a byte
+/// pattern legal — the companion case below.
+#[test]
+fn test_narrowing_cast_provably_out_of_range_errors() {
+    let errs = analyze_code("fn main() : i32 { let y : i8 = 300 as i8; return y as i32; }")
+        .expect_err("300 is no 8-bit value, so the cast is refused");
+    assert!(
+        errs.iter()
+            .any(|e| e.message.contains("cannot represent the operand")),
+        "{errs:?}"
+    );
+}
+
+/// `0xFF as i8` writes the byte `0xFF` and loses nothing: the eight bits
+/// arrive intact and the author asked to read them signed. An operand the
+/// analysis cannot bound truncates too, which is what `as` is for.
+#[test]
+fn test_narrowing_cast_byte_pattern_and_unbounded_operand_are_accepted() {
+    analyze_code("fn f(n : i32) : i8 { return n as i8; }")
+        .expect("an unbounded operand narrows as `as` says");
+    analyze_code("fn main() : i32 { let b : i8 = 0xFF as i8; return b as i32; }")
+        .expect("a byte pattern is some value of the width");
+}

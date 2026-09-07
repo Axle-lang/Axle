@@ -102,6 +102,13 @@ pub const LL_IDX_BOUNDS_CMP: &str = "idx.bounds.cmp";
 pub const LL_IDX_BOUNDS_PANIC: &str = "idx.bounds.panic";
 pub const LL_IDX_BOUNDS_OK: &str = "idx.bounds.ok";
 pub const LL_IDX_BOUNDS_CALL: &str = "idx.bounds.oob";
+/// The checked-narrowing guard a `narrowChecked<T>(x)` emits: one compare
+/// per bound the source can miss, each with its own abort block.
+pub const LL_NARROW_LO_CMP: &str = "narrow.lo.cmp";
+pub const LL_NARROW_HI_CMP: &str = "narrow.hi.cmp";
+pub const LL_NARROW_PANIC: &str = "narrow.panic";
+pub const LL_NARROW_OK: &str = "narrow.ok";
+pub const LL_NARROW_CALL: &str = "narrow.trap";
 // Dynamic-array bounds guard: GEP to the `[ capacity | length ]`
 // header's length slot (`ptr - 8`) and the `!invariant.load` of it.
 pub const LL_IDX_LEN_GEP: &str = "idx.len.gep";

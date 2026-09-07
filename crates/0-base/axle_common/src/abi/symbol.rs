@@ -329,6 +329,12 @@ pub const PANIC_MSG: &str = "axle_panic_msg";
 /// `axle_panic_oob(i64 index, i64 len) -> !` — array-bounds trap,
 /// emitted by the `arr[i]` guard. Pairs with `fn_name::PANIC_OOB`.
 pub const PANIC_OOB: &str = "axle_panic_oob";
+/// `axle_panic_narrow(i64 value, i64 lo, i64 hi, i64 unsigned) -> !` — the
+/// trap a `narrowChecked<T>(x)` emits when `x` is not a `T`. Names the value
+/// and the window it missed; `unsigned` says how to read the three words —
+/// bit 0 for the value, bit 1 for the window — since a `u64` bound does not
+/// fit an `i64` and would print negative. Pairs with `fn_name::PANIC_NARROW`.
+pub const PANIC_NARROW: &str = "axle_panic_narrow";
 
 /// `axle_register_exception_class(name_ptr, class_id) -> void` —
 /// codegen emits one call per user-visible class in `main`'s

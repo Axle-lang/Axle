@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0001
+// `narrowChecked` takes exactly one target type and one value. The type is
+// written rather than inferred: it is what the check is against.
+fn main() : i32 {
+    let y : i8 = narrowChecked<i8>(1, 2);
+    return y as i32;
+}

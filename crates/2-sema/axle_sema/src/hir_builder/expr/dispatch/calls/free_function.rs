@@ -12,7 +12,7 @@ use crate::hir_builder::expr::dispatch::calls::signature::{
     check_builtin_signature, check_call_signature, check_indirect_signature,
 };
 use crate::hir_builder::expr::dispatch::calls::{
-    lambda_args, named_args, unchecked_index, vector_builtins,
+    checked_narrow, lambda_args, named_args, unchecked_index, vector_builtins,
 };
 
 /// Lower `f(args)` into a `HirExprKind::Call`, routing the callee by
@@ -25,6 +25,15 @@ pub(crate) fn function_call(
     generic_args: &[AxleType],
     span: Span,
 ) -> HirExpr {
+    // `narrowChecked<T>(x)` — the checked narrowing. Intercepted here rather than
+    // in `resolve_identifier_target` because the target type is the
+    // turbofish, which only this scope holds.
+    if let ExpressionKind::Identifier(name) = &callee.kind {
+        if let Some(call) = checked_narrow::try_checked_narrow(ctx, name, generic_args, args, span)
+        {
+            return call;
+        }
+    }
     // Route by callee shape; an unresolvable callee yields a
     // `HirExpr::Error` (not a corrupted call target) so the HIR builder
     // keeps accumulating further errors. Bare-identifier resolution

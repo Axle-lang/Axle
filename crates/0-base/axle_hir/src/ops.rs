@@ -83,6 +83,18 @@ pub enum CastKind {
     IntWidening,
     /// `i64 → i32` etc. — truncates to a smaller integer.
     IntTruncation,
+    /// `narrowChecked<i8>(x)` — the same conversion as [`Self::IntTruncation`],
+    /// with the claim it carries checked: codegen compares the operand
+    /// against the target type's own range and traps
+    /// (`axle_panic_narrow`) on a value the target cannot hold.
+    ///
+    /// Distinct from `IntTruncation` because the two say opposite things
+    /// about an operand that does not fit — one wraps it deliberately, the
+    /// other refuses it — and because a transform that folds a truncation
+    /// away must not fold a trap away with it. Sema emits this only where
+    /// a check can fail: a narrowing whose operand range it proved always
+    /// fits lowers as a plain `IntTruncation`.
+    CheckedIntNarrowing,
     /// `i32 → f64` — integer to floating-point.
     IntToFloat,
     /// `f64 → i32` — floating-point to integer (truncating).
@@ -119,6 +131,39 @@ pub enum CastKind {
     /// extracts the payload from the tagged `{ i1, T }` struct (a no-op
     /// for a pointer-shaped inner, whose value is already the payload).
     NullableUnwrap,
+}
+
+impl CastKind {
+    /// `true` for a cast that can abort the program.
+    ///
+    /// A cast is otherwise a pure value conversion, which is what lets
+    /// [`crate::HirExpr::is_read_only_expr`] read through one and what the
+    /// `memory(read)` / `willreturn` attributes on the enclosing function
+    /// then claim to LLVM. A checked narrowing breaks that: it calls
+    /// `axle_panic_narrow`, which writes and exits. Claiming purity over it
+    /// lets LLVM delete the call whose result is unused — the assertion
+    /// silently removed at `-O1`, with nothing red.
+    ///
+    /// Enumerated, so a later trapping kind must answer here rather than
+    /// inherit `false`.
+    pub fn is_trapping(self) -> bool {
+        match self {
+            CastKind::CheckedIntNarrowing => true,
+            CastKind::IntWidening
+            | CastKind::IntTruncation
+            | CastKind::IntToFloat
+            | CastKind::FloatToInt
+            | CastKind::FloatWidening
+            | CastKind::FloatTruncation
+            | CastKind::Reinterpret
+            | CastKind::Upcast
+            | CastKind::Downcast
+            | CastKind::EnumToInt
+            | CastKind::NullableWrap
+            | CastKind::PtrToFn
+            | CastKind::NullableUnwrap => false,
+        }
+    }
 }
 
 #[cfg(test)]

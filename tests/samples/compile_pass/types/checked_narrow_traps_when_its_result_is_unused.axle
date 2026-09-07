@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: cannot narrow 300
+// The assertion is the point of `narrowChecked`, so it fires whether or not
+// anything reads the value: a binding nothing goes on to read is still the
+// claim "this fits". The hazard this pins is the compiler's own — a cast is
+// a pure value conversion to every read-only predicate, and a trapping one
+// read the same way earns its function `memory(read)` + `willreturn`, which
+// lets LLVM delete the whole call whose result nobody uses.
+fn assertByte(n : i32) : void {
+    let checked : i8 = narrowChecked<i8>(n);
+}
+
+fn main() : i32 {
+    assertByte(300);
+    return 0;
+}
