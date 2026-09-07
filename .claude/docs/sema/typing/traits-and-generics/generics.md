@@ -55,8 +55,12 @@ predicate (`axle_hir::program::queries`) which accepts the argument when it
 satisfies the trait by any of three paths:
 
 1. **`class_implements`** — the class declares the trait via `:`.
-2. **`trait_impl_self`** — a primitive (or any type) listed in the trait's
-   `impl Self` table.
+2. **`trait_impl_self`** — a primitive (or any type) named by an **exact**
+   type pattern (`i32`, `string`, `User`) in the trait's `impl Self` table.
+   A `_` / `_ where …` blanket branch registers no membership: its covered
+   set is unbounded, so exact membership is the wrong table for it, and a
+   primitive covered only by a blanket branch fails the bound (ledger
+   `features.md` §5.11).
 3. **structural conformance** — the class structurally has every method of
    the trait (`hir_checks/trait_conformance::class_satisfies_trait`,
    reusing the signature-matching used for trait conformance). A class that

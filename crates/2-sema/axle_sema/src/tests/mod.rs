@@ -12,6 +12,7 @@
 //!   (every `Expression.resolved_type` is populated, span collisions
 //!   don't leak, …).
 
+use crate::error::SemanticError;
 use crate::{analyze_with_opts, AnalyzeOptions, HirProgram, SemanticResult};
 use axle_lexer::tokenize;
 use axle_parser::parse;
@@ -38,6 +39,18 @@ pub(super) fn analyze_code(source: &str) -> SemanticResult<HirProgram> {
     // force every test to embed a stub `main`. The HIR-builder
     // tests cover that path explicitly.
     analyze_with_opts(
+        &program,
+        AnalyzeOptions::with_stdlib(stdlib_metadata()).with_require_main(false),
+    )
+}
+
+/// [`analyze_code`] for a program that is expected **not** to compile: the
+/// lowered HIR comes back beside the diagnostics, so a test can read what a
+/// pass wrote into the program on the way to the error.
+pub(super) fn analyze_code_recovering(source: &str) -> (HirProgram, Vec<SemanticError>) {
+    let tokens = tokenize(source).expect("the fixture lexes");
+    let program = parse(tokens).expect("the fixture parses");
+    crate::analyze_recovering(
         &program,
         AnalyzeOptions::with_stdlib(stdlib_metadata()).with_require_main(false),
     )
