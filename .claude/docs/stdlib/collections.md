@@ -112,7 +112,13 @@ See [`../memory/runtime/destructors.md`](../memory/runtime/destructors.md)
 - **Integer / `bool` / `char` / `f32` / `f64`**: in-place **LSD radix sort** keyed by the
   `sortKey(x) : i64` builtin (order-preserving bit map; `getUnchecked` /
   `setUnchecked` ping-pong scatter, per-byte `OR^AND` skip). Descending uses
-  an inverted key (no reverse pass).
+  an inverted key (no reverse pass). The scatter moves elements between two
+  buffers through the intrinsics, and is sound because `sort()`'s
+  `match type` routes only a scalar `T` to it: every element move is a
+  refcount-neutral copy.
+  `ArrayList.get` / `set` reach their slot through the same node a checked
+  `arr[i]` lowers to, so the per-instance ownership bookkeeping
+  (`element_ownership`, `element_reclaim`) applies to them unchanged.
 - **`string` / class**: comparison **introsort** over `compare(a, b)`
   (median-of-3 quicksort + heapsort depth-fallback + insertion-sort base
   case, O(n log n) worst case). Owned-string safe: swaps source from Index

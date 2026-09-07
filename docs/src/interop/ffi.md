@@ -173,10 +173,19 @@ fn dot(a : f64[], b : f64[], n : i64) : f64 {
 
 - `getUnchecked(arr, i)` returns the element at `i`; `setUnchecked(arr,
   i, v)` writes `v` there.
-- A wrong index is out-of-bounds memory access with **no diagnostic**, so
-  both are gated to an `unsafe { }` block — used outside one they are
-  rejected with **E0708**. Prefer `arr[i]` unless the guard is a proven
-  bottleneck.
+- A wrong index is out-of-bounds memory access with **no diagnostic at
+  runtime**, so both are gated to an `unsafe { }` block — used outside one
+  they are rejected with **E0708**. Prefer `arr[i]` unless the guard is a
+  proven bottleneck.
+- What `unsafe` waives is the runtime guard, not the compiler's own proof:
+  a literal index the compiler can see is past the end of a fixed-size
+  array (`getUnchecked(arr4, 10)`) or negative is still rejected
+  (**E0293** / **E0294**), exactly as `arr4[10]` is.
+- The element's ownership bookkeeping is untouched: the compiler's
+  reference-count rewrites key on the *shape* of the access, which is the
+  same node a checked `arr[i]` produces. An unchecked element read or
+  store is worth exactly what its checked spelling is worth — no more, and
+  no less.
 
 ## `extern "C" struct` / `extern "C" class` — a layout you did not choose
 
