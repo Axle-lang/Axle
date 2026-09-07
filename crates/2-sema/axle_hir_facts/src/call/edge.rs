@@ -32,14 +32,24 @@ pub enum CallEdge {
     /// has its ctor registered as the synthesised FFI `_new()` under the
     /// mangled symbol, so the miss is structural rather than a sign that
     /// something is wrong. Whether that makes the miss harmless depends on
-    /// what the consumer is proving — `may_throw` trusts `_new` to be
-    /// `throws`-free by construction, `nofree` refuses to trust foreign
-    /// code not to free.
+    /// what the consumer is proving — `nofree` refuses to trust foreign
+    /// code not to free, and `may_throw` trusts `_new` exactly as far as
+    /// its declared `throws` goes, which `handle_ctor_throws` reports off
+    /// the synthesised ctor's own `HirFunction.throws`. The stdlib build
+    /// refuses a handle class whose constructor declares an error set, so
+    /// the flag is `false` for every shipped class; it is carried rather
+    /// than assumed so that a consumer reads the fact and not the
+    /// convention.
     UnresolvedCtor {
         /// The class whose ctor was looked up.
         class: TypeId,
         /// Whether that class is a stdlib handle class.
         stdlib_handle: bool,
+        /// Whether the class's synthesised handle ctor declares `throws`.
+        /// `false` whenever `stdlib_handle` is — `CtorIndex::edge` derives
+        /// it under that flag, because only a handle class nominates a
+        /// `handle_ctor` to read the set from.
+        handle_ctor_throws: bool,
     },
     /// A vtable slot. The set of bodies it can reach is closed — codegen
     /// emits a `switch` over exactly the trait's dispatch rows — so a

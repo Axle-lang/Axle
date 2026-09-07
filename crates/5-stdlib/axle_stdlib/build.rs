@@ -31,6 +31,7 @@
 /// rlib no Rust item references.
 extern crate axle_reactor as _;
 
+use axle_common::lang::next_enum_discriminant;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -831,8 +832,11 @@ fn prediscover_stdlib_classes(
                     // `synthesize_enum` fallback reads exactly this metadata.
                     // Discriminants are resolved here (explicit literal or
                     // auto-increment) with the same const-fold as the sema
-                    // enum lowering, so a synthesised copy carries the same
-                    // tags as the owning module's declaration.
+                    // enum lowering (`type_def::enum_::enum_def`) and the
+                    // one shared successor rule, so a synthesised copy
+                    // carries the same tags as the owning module's
+                    // declaration. `enum_tags_lockstep.rs` holds the two
+                    // tables against each other over the whole corpus.
                     own.enums.insert(e.name.clone());
                     let backing = e
                         .backing
@@ -846,7 +850,7 @@ fn prediscover_stdlib_classes(
                             Some(expr) => eval_enum_discriminant(expr).unwrap_or(next),
                             None => next,
                         };
-                        next = disc.wrapping_add(1);
+                        next = next_enum_discriminant(disc);
                         // The fold runs at the literal's width to stay in
                         // lock-step with sema's, and the export carries the
                         // backing type's. A discriminant no `i64` can name fits
@@ -967,6 +971,47 @@ fn prediscover_stdlib_classes(
                         .collect()
                 })
                 .unwrap_or_default();
+            // A handle class's constructor is the Rust `_new` shim, reached
+            // through a ctor edge the call graph cannot resolve by name; the
+            // compiler reads that edge's error set off the ctor it nominates,
+            // and non-silence at the `new` site reads the same set — so a
+            // handle class that declares one is refused here, at the
+            // declaration, where the model is wrong: the fallible step is a
+            // method with a `throws` clause, or the class is a heap class.
+            //
+            // The class set is the compiler's handle set
+            // (`stdlib_class::synthesize`): a class with at least one field
+            // and a native instance method — the predicate
+            // `FunctionDecl::is_native_instance_method`, the same one that
+            // writes the export's `is_native` flag the compiler's verdict
+            // reads. The exception axis is the AST keyword; the compiler also
+            // inherits it from a throwable parent, so this gate is a strict
+            // superset there, refusing more than the compiler exempts.
+            let has_fields = c
+                .members
+                .iter()
+                .any(|memb| matches!(memb, ClassMember::Field(_)));
+            let declares_native_instance_method = c.members.iter().any(|memb| match memb {
+                ClassMember::Method(f) => f.is_native_instance_method(),
+                _ => false,
+            });
+            if !c.is_exception
+                && has_fields
+                && declares_native_instance_method
+                && !ctor_throws.is_empty()
+            {
+                panic!(
+                    "axle_stdlib build: handle class `{}` in `{}` declares `constructor(...) ! {}`; \
+                     a handle class's constructor is its native `_new` shim, whose call edge \
+                     `may_throw` trusts to raise nothing, so the exception would cross every \
+                     `new {}(...)` without a poll. Model the fallible step as a method with a \
+                     `throws` clause, or make the class a regular heap class.",
+                    c.name,
+                    m.module_path,
+                    ctor_throws.join(", "),
+                    c.name,
+                );
+            }
             let extends: Vec<String> = match &c.base_class {
                 Some(axle_ast::AxleType::Named { name, .. }) => vec![name.clone()],
                 _ => Vec::new(),
@@ -1128,6 +1173,9 @@ fn function_export(
                 _ => None,
             })
             .collect(),
+        // `is_native` is the flag the compiler's handle verdict reads together
+        // with `is_static`; the build's own refusal of a fallible handle
+        // constructor keys on the same predicate, so the two cannot drift.
         is_native: matches!(f.extern_link, Some(axle_ast::ExternLink::Import(_))),
         is_static: f.is_static,
         ffi_symbol: None,

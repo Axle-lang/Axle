@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// The `super(...)` mirror of `s08_ctor_throw_caught_by_caller`: a base
+// constructor declaring `! Exception` is reached through a derived class's
+// `super(x)`. That call is a `HirStmtKind::SuperCall`, not a `Call` and not
+// an allocation, so it is the one constructor edge an expression-only scan
+// of the shared call graph never sees; the edge is read off the resolved
+// `base_ctor` the statement carries and feeds `may_throw` like any callee.
+//
+// Non-silence holds every throwable to attestation, so the derived ctor
+// must declare `! Exception` here — and that declaration seeds `may_throw`
+// on its own. What this sample pins end-to-end is therefore the attested
+// shape: the poll after `new Derived()` fires and the `catch` sees the base
+// ctor's exception. The unattested shape is the `compile_fail` twin
+// `s08_super_ctor_throw_unhandled` (E0005), and the edge itself is held by
+// the unit tests beside `from_hir::build` and `may_throw::compute`.
+//
+// exit codes: 0 — the base constructor's exception was caught;
+//             7 — the exception was swallowed (the miscompile).
+
+exception Boom {
+    constructor(message : string) {
+        super(message);
+    }
+}
+
+class Base {
+    id : i32;
+
+    constructor(id : i32) ! Exception {
+        if (id < 0) {
+            throw Boom("negative id");
+        }
+        self.id = id;
+    }
+}
+
+class Derived : Base {
+    tag : i32;
+
+    constructor(id : i32) ! Exception {
+        super(id);
+        self.tag = 1;
+    }
+}
+
+fn make(id : i32) : Derived ! Exception {
+    return new Derived(id); // the base ctor throws when id < 0
+}
+
+fn main() : i32 {
+    try {
+        let d : Derived = make(-1);
+        return 7; // not reached — the base ctor always throws here
+    } catch e : Exception {
+        return 0;
+    }
+}

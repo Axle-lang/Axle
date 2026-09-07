@@ -14,8 +14,10 @@
 //! function's `!` set is therefore its complete contract, whoever wrote it.
 //!
 //! Covers `HirCallTarget::Function`, `Method`, and `Constructor`
-//! (a throwing constructor declares its set with `constructor(...) ! X`).
-//! `Builtin`, `Lambda`, and `Import` targets carry no static error set.
+//! (a throwing constructor declares its set with `constructor(...) ! X`),
+//! the constructor an allocation runs, and the base constructor a
+//! `super(args)` statement runs. `Builtin`, `Lambda`, and `Import` targets
+//! carry no static error set.
 //!
 //! ## Coverage is decided by `TypeId`, aligned with codegen's catch
 //!
@@ -32,9 +34,10 @@
 //! `tests/samples/compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle`.
 //!
 //! Implemented as a `HirVisit`: recursion into sub-expressions /
-//! sub-blocks is delegated to `walk_hir_*`; only the two arms that
-//! need custom logic (`HirStmtKind::TryCatch` for stack push/pop and
-//! `HirExprKind::Call` for coverage checking) are overridden.
+//! sub-blocks is delegated to `walk_hir_*`; only the arms that need
+//! custom logic (`HirStmtKind::TryCatch` for stack push/pop,
+//! `HirStmtKind::SuperCall`, `HirExprKind::Call` and the allocation
+//! variants for coverage checking) are overridden.
 
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -63,6 +66,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             program,
             indices: &indices,
             own: &own,
+            enclosing_class: f.kind.class(),
             catch_stack: Vec::new(),
             errors,
         };
@@ -74,6 +78,9 @@ struct ExceptionVisitor<'a> {
     program: &'a HirProgram,
     indices: &'a TypeIndices<'a>,
     own: &'a HashSet<TypeId>,
+    /// The class the walked function belongs to, when it has one — what a
+    /// `super(...)` with no pre-resolved callee needs to reach its base.
+    enclosing_class: Option<TypeId>,
     catch_stack: Vec<HashSet<TypeId>>,
     errors: &'a mut Vec<SemanticError>,
 }
@@ -84,6 +91,26 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
             HirStmtKind::TryCatch(tc) => self.visit_try_catch(tc),
             HirStmtKind::Throw(t) => {
                 self.check_throw(&t.value);
+                walk_hir_stmt(self, stmt);
+            }
+            // `super(args)` runs the base constructor from a statement, so
+            // neither the `Call` arm nor the allocation arms below see it.
+            // Its `!` set is held to the same coverage as any other callee's,
+            // otherwise a derived constructor could relay a checked exception
+            // unattested.
+            //
+            // The callee is the one **codegen** will call, which is not always
+            // the one lowering named: `stmt::misc::resolve_super_target`
+            // climbs the base chain through `method_tables`, and
+            // `hir_codegen::expr::super_call` falls back to the immediate
+            // base's entry in the constructor index. Two tables, so a `None`
+            // here is not "no body runs" — reading it that way would leave
+            // exactly the call sema could not name unattested, which is the
+            // hole this arm exists to close.
+            HirStmtKind::SuperCall(sc) => {
+                if let Some(fid) = sc.base_ctor.or_else(|| self.enclosing_base_ctor()) {
+                    self.check_callee_throws(fid, stmt.span);
+                }
                 walk_hir_stmt(self, stmt);
             }
             _ => walk_hir_stmt(self, stmt),
@@ -153,7 +180,7 @@ impl<'a> ExceptionVisitor<'a> {
     /// and name are cloned so the loop can borrow `self` mutably without
     /// holding the `self.program` borrow `callee` carries (the sets are tiny).
     fn check_callee_throws(&mut self, fid: FunctionId, span: axle_diagnostics::Span) {
-        let Some(callee) = self.program.functions.get(fid.0 as usize) else {
+        let Some(callee) = self.program.try_function(fid) else {
             return;
         };
         let throws = callee.throws.clone();
@@ -223,12 +250,45 @@ impl<'a> ExceptionVisitor<'a> {
     }
 
     /// Resolve the constructor of the class allocated by `new Foo()` and
-    /// run the same coverage check as a direct call to it. A class
-    /// without a registered ctor (no throwing constructor) is a no-op.
+    /// run the same coverage check as a direct call to it. A stdlib handle
+    /// class registers its `_new` under its mangled symbol, never under
+    /// `ctor_of`, so the ctor index misses it by construction; the class
+    /// nominates that ctor in `ClassFacts::handle_ctor`, and it is read here
+    /// for the same reason `may_throw` reads it — its declared `!` set is a
+    /// fact, and a consumer that assumed it empty would let the exception
+    /// cross `new Foo()` unattested. A class with neither (no throwing
+    /// constructor) is a no-op.
     fn check_ctor_throws(&mut self, class: TypeId, span: axle_diagnostics::Span) {
-        if let Some(fid) = self.indices.constructors.get(&class).copied() {
+        let fid = self
+            .indices
+            .constructors
+            .get(&class)
+            .copied()
+            .or_else(|| self.class_facts(class)?.handle_ctor);
+        if let Some(fid) = fid {
             self.check_callee_throws(fid, span);
         }
+    }
+
+    /// The constructor `hir_codegen::expr::super_call` falls back to when the
+    /// node carries none: the immediate base of the enclosing class, read out
+    /// of the same constructor index codegen holds. Not the base *chain* —
+    /// mirroring the emitter is the whole point, and a climb here would
+    /// attest a callee no call site names.
+    fn enclosing_base_ctor(&self) -> Option<FunctionId> {
+        let base = (*self.indices.class_bases.get(&self.enclosing_class?)?)?;
+        self.indices.constructors.get(&base).copied()
+    }
+
+    /// The facts of `class`, or `None` for an id this program has no entry
+    /// for. A `.get`, not [`HirProgram::type_def`]'s `expect`: this check also
+    /// runs over a program reached through `analyze_recovering`, where an id
+    /// on a poisoned node is not guaranteed to have been minted here.
+    fn class_facts(&self, class: TypeId) -> Option<&'a axle_hir::ClassFacts> {
+        self.program
+            .types
+            .get(class.0 as usize)
+            .and_then(|(_, def)| def.class_facts())
     }
 
     /// Reject a catch target that does not derive from `Exception` —

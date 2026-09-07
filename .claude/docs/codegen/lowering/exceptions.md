@@ -94,7 +94,10 @@ br i1 %has_exc, label %dispatch.exc, label %normal.continue
 
 Sema's [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md)
 computes `may_throw`; codegen skips the poll for calls proven
-non-throwing → zero cost for the normal hot path.
+non-throwing → zero cost for the normal hot path. The set is built over every
+call shape — a `Call`, the constructor an allocation runs, and the base
+constructor a `super(...)` statement runs — so the poll after `new Derived()`
+is present whenever any constructor up the chain can throw.
 
 That includes a **virtual** call. A trait dispatch reaches a closed set of
 bodies: `expr/trait_dispatch.rs` emits a `switch` over exactly the

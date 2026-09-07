@@ -305,6 +305,14 @@ impl TerminationWalker<'_> {
     /// `if let`s (never a full `match &stmt.kind`) so it stays a targeted
     /// edge router, not a re-rolled statement walk that the watchdog forbids.
     ///
+    /// The base-ctor edge is read here **and** by the shared call graph
+    /// (`axle_hir_facts::call::from_hir`), which this pass does not consume:
+    /// it walks the body itself because it needs the dtor edges beside the
+    /// call edges. Both read `base_ctor`, and both widen on a `None` — this
+    /// pass through `record_edge`'s opaque-call flag, the graph through
+    /// `CallEdge::Opaque` — because codegen resolves an unnamed base ctor
+    /// through its own index and can still emit the call.
+    ///
     /// LIMITATION, stated plainly: this is **not** compiler-exhaustive. A new
     /// `HirStmtKind` that emits a compiler-inserted `<class>::__dtor` (a new
     /// teardown / drop variant) will not break this build and its dtor edge

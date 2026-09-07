@@ -30,8 +30,19 @@ A `new Foo(args)` lowers to an allocation expression (`HeapAlloc` /
 Without that edge a function whose only throwing site is a constructor
 invocation would stay out of the set, the caller would skip its
 post-call poll, and the constructor's exception would be swallowed. A
-stdlib handle class' missing `ctor_of` (its synthesised `throws`-free
-`_new`) is not a taint; a genuine unresolved ctor stays conservative.
+stdlib handle class' missing `ctor_of` (its synthesised `_new`) is not a
+taint while that `_new` declares no `throws`; a genuine unresolved ctor stays
+conservative.
+
+A `super(args)` is the third constructor call shape, and the only one that is
+a **statement** (`HirStmtKind::SuperCall`): the default descent visits its
+arguments and nothing else, so an expression-only scan never sees the base
+constructor it runs. The shared graph reads the edge off the `base_ctor` the
+statement carries, resolved once at lowering. Without it a derived constructor
+whose only throwing site is `super(...)` into a `! E` base ctor stays out of
+the set, and every `new Derived()` skips its poll while the base ctor's
+exception crosses it unseen. The edge is the same one `nofree` and the
+`alwaysinline` cycle search read, so the omission costs more than a poll.
 
 A `HirCallTarget::Lambda`, `Import` or `Indirect` target taints the calling
 function **conservatively** (`may_throw = true`): a lambda body is opaque to
@@ -56,9 +67,16 @@ The sharpest illustration of why the classification reports rather than
 decides is the stdlib handle ctor. `HashMap` / `File` register their
 constructor as the synthesised FFI `_new()` under the mangled symbol, so the
 class misses the `ctor_of` index by construction and the edge comes back
-`CallEdge::UnresolvedCtor { stdlib_handle: true }`. `may_throw` trusts it —
-`_new` is synthesised `throws`-free, and tainting would force a dead exception
-poll on every `new HashMap()` caller. `hir_analyses/nofree.rs` distrusts the
+`CallEdge::UnresolvedCtor { stdlib_handle: true, handle_ctor_throws }`.
+`may_throw` trusts it exactly as far as the declared error set goes: the edge
+carries the emptiness of the synthesised ctor's `throws` (read off the class's
+`handle_ctor` fact), so a `throws`-free `_new` is exempt — tainting it would
+force a dead exception poll on every `new HashMap()` caller — and a `_new`
+declaring `throws` taints like any other throwing constructor. That second
+case is unreachable from the shipped library, and by a gate rather than by
+reading: `axle_stdlib/build.rs` refuses a handle class (any `extern "C" fn
+m(self, …)`, non-exception) whose `constructor` carries a `!` clause, naming
+this poll as the reason. `hir_analyses/nofree.rs` distrusts the
 **same edge**: trusting a handle `_new` to be free-free would stamp its caller
 `nofree` on an unverified property of foreign code, and LLVM could then hoist a
 load across a free. One edge, two opposite answers, each named at its arm —
@@ -111,7 +129,10 @@ allocates, throws, or branches falls back to `Unknown`:
   global read it cannot see (a miscompile).
 - `ReadOnly` — reads memory (`HirExpr::is_read_only_expr`) but at least
   one access is rooted outside the parameter set; never writes / calls
-  / allocates / throws.
+  / allocates / throws. A cast is a value conversion and reads through,
+  except the one that can abort (`CastKind::is_trapping` —
+  `CheckedIntNarrowing` calls `axle_panic_narrow`): read-only over it
+  would let LLVM delete the trap whose result is unused.
 
 `WriteOnly` / `ArgMemWrite` / `InaccessibleMem` remain reserved for the
 deeper write-through / escape walker. `InaccessibleMemRead` and
@@ -177,10 +198,11 @@ Two families of call edge are inserted by sema/codegen rather than written as a
 
 - a **constructor edge** — `new Foo()` lowers to an allocation expression and
   `super(...)` to a statement, both running a real ctor body. The allocation's
-  `Foo::__ctor` and the base ctor are resolved through the shared
-  `axle_hir_facts::call` index and fed to the fixpoint like any callee, so a
-  program that only *allocates* keeps its proof instead of forfeiting it to a
-  phantom opaque edge;
+  `Foo::__ctor` is resolved through the shared `axle_hir_facts::call`
+  resolution and the base ctor is read off the `base_ctor` the statement
+  carries; both are fed to the fixpoint like any callee, so a program that only
+  *allocates* keeps its proof instead of forfeiting it to a phantom opaque
+  edge;
 - a **destructor edge** — `StackDtor` / `DropOwnedObject` / a `FreeArray` (or
   `ReclaimSlot`) `DtorThenFree` element walk / a `DropEnumPayload` owning-object
   field each emit a direct `<class>::__dtor(ptr)` call to a user-authored body.

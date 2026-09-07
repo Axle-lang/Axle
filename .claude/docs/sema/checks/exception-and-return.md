@@ -18,6 +18,15 @@ of every `HeapAlloc` / `StackAlloc` / `SharedAlloc` / `ArenaAlloc` site
 against the ctor's `!` set. Without this a constructor's checked
 exception would be silently bypassed at every `new` site.
 
+A `super(args)` inside a derived constructor is a statement
+(`HirStmtKind::SuperCall`) carrying the base constructor sema resolved at
+lowering, so the walk checks that ctor's `!` set at the `super` site the
+same way. A derived constructor that relays a base ctor's checked
+exception must therefore catch it or declare it, like any other caller —
+otherwise the relay is the one unattested throw site in the program, and
+`may_throw` (which reads the same edge) would be the only thing standing
+between it and a skipped poll.
+
 A call through a **trait-typed receiver** (`HirCallTarget::TraitMethod`)
 has no single static callee, but the trait *contract* declares the method's
 `!` set — the union every implementer must honour. `check_trait_method_throws`
