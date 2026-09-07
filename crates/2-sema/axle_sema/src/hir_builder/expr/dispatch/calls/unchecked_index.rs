@@ -14,35 +14,41 @@
 //! stamped `check` field. Codegen needs no new path (CONV-001): it reads
 //! the field it already reads.
 //!
-//! **Ownership caveat.** Skipping the bounds guard does *not* skip the
-//! element-ownership bookkeeping. A `setUnchecked` produces the same
-//! `Assign` → [`HirLValue::Index`] node as a checked `arr[i] = v`, so the
-//! element-ownership rewrites (`insert_element_incs` /
-//! `insert_reclaim_and_mark_moves`) still fire: they key on node *shape* —
-//! an index store whose value is a bare `Param` of a `Shared`/owned type —
-//! and are blind to [`BoundsCheckPolicy`]. An unchecked param-store insert
-//! thus keeps its balancing `RefcountInc`; the two intrinsics differ from a
-//! checked access by the elided bounds trap alone.
+//! What `unsafe` licenses is the **runtime** guard, not the compile-time
+//! one. The access still runs through `bounds::check_index_access`, the one
+//! place that proves a constant index out of range (E0293) or entirely
+//! negative (E0294): an unchecked `arr4[10]` is never the intention behind
+//! "I guarantee this dynamic index", so the proof sema holds is reported
+//! rather than thrown away. Only the checker's *policy* is discarded — the
+//! stamp stays `Elided` whatever it decided.
 //!
-//! The genuine double-free hazard is on the *read/return* and
-//! *buffer-move* side, not the param-store side: a `getUnchecked` read
-//! returned as a co-owned element, or a move between two buffers, transfers
-//! ownership the shape-driven rewrites do not see. Verified empirically — a
-//! tried-and-reverted `getUnchecked` in `ArrayList` `get` / `__growTo`
-//! double-freed `Shared<T>` elements, so those stay plain checked `arr[i]`.
-//! The stdlib sort core is nonetheless safe: its methods are generic
-//! `carried_body` functions that `refcount_balance` / `drop_insertion`
-//! skip, compiled against a non-refcounted `TypeParam(0)`, so no inc/dec is
-//! ever baked in for any `T` — regardless of how `__insertionSort` shifts
-//! elements directly.
+//! **Ownership.** Skipping the bounds guard does *not* skip the
+//! element-ownership bookkeeping, and does not weaken it either: every
+//! rewrite that does that bookkeeping keys on node *shape* and is blind to
+//! [`BoundsCheckPolicy`]. A `setUnchecked` is the same `Assign` →
+//! [`HirLValue::Index`] node as `arr[i] = v`, and a bound `getUnchecked`
+//! read is the same `Index` projection as `let x = arr[i]`, so whatever
+//! `refcount_balance` and `drop_insertion` do for the checked spelling they
+//! do here, unchanged.
+//!
+//! That symmetry is the reason this module carries **no** element-type
+//! gate. A cross-buffer move of an owned-class element
+//! (`dst[j] = src[i]`) aliases one object into two owning slots and is
+//! freed twice — in safe checked code, with no `unsafe` in sight
+//! (`roadmap/bugs.md` §0.08). Refusing the unchecked spelling of it would
+//! send the user to the spelling that crashes, which is worse than saying
+//! nothing.
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
+use crate::hir_builder::bounds::check_index_access;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::access_grp::access::require_integer_index;
 use crate::hir_builder::expr::convert_expression;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
+
 use axle_hir::{
     BoundsCheckPolicy, HirAssignExpr, HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirType,
     IndexSignedness,
@@ -54,6 +60,17 @@ use crate::hir_builder::expr::dispatch::calls::wrap_implicit_widening;
 pub(crate) const GET_UNCHECKED: &str = "getUnchecked";
 /// Reserved intrinsic name for the unchecked write.
 pub(crate) const SET_UNCHECKED: &str = "setUnchecked";
+
+/// Whether `name` is one of the two intrinsic names this module intercepts.
+///
+/// The interception is by name and runs before any user function is looked
+/// up, so a user declaration under either name could never be called. Pass 1
+/// (`preregister_ids`) asks this at the declaration and refuses it there
+/// (E0003), the way a prelude name is refused — one owner for the list, so
+/// the declaration gate and the call gate cannot name different sets.
+pub(crate) fn is_reserved_intrinsic_name(name: &str) -> bool {
+    matches!(name, GET_UNCHECKED | SET_UNCHECKED)
+}
 
 /// Recognise and lower `getUnchecked` / `setUnchecked`. Returns `None`
 /// for any other callee so the normal free-function cascade runs.
@@ -85,7 +102,7 @@ pub(crate) fn try_unchecked_access(
 
     let receiver = convert_expression(ctx, &args[0]);
     let idx = convert_expression(ctx, &args[1]);
-    crate::hir_builder::expr::access_grp::access::require_integer_index(ctx, &idx, span);
+    require_integer_index(ctx, &idx, span);
     // The stored/read element type is the receiver's peeled element. A
     // non-indexable receiver degrades to `Unit` (the same leniency as a
     // checked `arr[i]`), so a downstream assignability check still fires.
@@ -94,6 +111,17 @@ pub(crate) fn try_unchecked_access(
         .peel_indexable()
         .cloned()
         .unwrap_or(HirType::Unit);
+    // The checker runs for its diagnostics alone: a constant index it can
+    // prove out of range or negative is a program error whether or not the
+    // runtime guard is wanted. Its verdict on the guard is dropped — the
+    // caller asked for `Elided`, and gets it below unconditionally.
+    let _ = check_index_access(
+        &receiver,
+        &idx,
+        &ctx.fn_ctx.bounds_scope,
+        &mut ctx.errors,
+        span,
+    );
 
     if is_get {
         Some(lower_unchecked_get(ctx, receiver, idx, elem, span))
@@ -119,6 +147,9 @@ fn lower_unchecked_get(
         HirExprKind::Index(HirIndexExpr {
             receiver: Box::new(receiver),
             idx: Box::new(idx),
+            // A placeholder, not a verdict: `hir_analyses::index_signedness`
+            // re-stamps every index node once the function is lowered, and
+            // codegen's `zext` / `sext` choice reads that stamp (CONV-001).
             idx_signedness: IndexSignedness::default(),
             check: BoundsCheckPolicy::Elided,
             len_source: axle_hir::HirLenSource::Unknown,
@@ -148,6 +179,9 @@ fn lower_unchecked_set(
     let target = HirLValue::Index {
         receiver: Box::new(receiver),
         idx: Box::new(idx),
+        // Re-stamped by `hir_analyses::index_signedness`, which walks lvalue
+        // index targets as well as reads; the default is not what codegen
+        // ends up reading.
         idx_signedness: IndexSignedness::default(),
         check: BoundsCheckPolicy::Elided,
         // An `unsafe` unchecked store: the guard is gone by the caller's own
@@ -169,4 +203,53 @@ fn lower_unchecked_set(
             value: Box::new(value),
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::error::{ErrorCode, SemanticError};
+
+    fn codes(errs: &[SemanticError]) -> Vec<ErrorCode> {
+        errs.iter().map(|e| e.code).collect()
+    }
+
+    /// A top-level `fn` under an intrinsic's name is refused at the
+    /// declaration (E0003), not shadowed at its calls: the call site resolves
+    /// the name to the intrinsic before any user function is consulted.
+    #[test]
+    fn test_declaring_get_unchecked_is_a_reserved_name_error() {
+        let src = "\
+fn getUnchecked(x : i32) : i32 { return x + 1; }
+fn main() : i32 { return 0; }";
+        let errs = crate::tests::analyze_code(src).expect_err("reserved name must be rejected");
+        assert!(codes(&errs).contains(&ErrorCode::E0003), "{errs:?}");
+        assert!(!codes(&errs).contains(&ErrorCode::E0708), "{errs:?}");
+    }
+
+    /// The write intrinsic is reserved the same way as the read.
+    #[test]
+    fn test_declaring_set_unchecked_is_a_reserved_name_error() {
+        let src = "\
+fn setUnchecked(x : i32) : i32 { return x; }
+fn main() : i32 { return 0; }";
+        let errs = crate::tests::analyze_code(src).expect_err("reserved name must be rejected");
+        assert!(codes(&errs).contains(&ErrorCode::E0003), "{errs:?}");
+    }
+
+    /// A plain-value element is the surface the intrinsics exist for and
+    /// stays accepted — the gate must not over-reach onto scalars.
+    #[test]
+    fn test_get_unchecked_on_scalar_element_is_accepted() {
+        let src = "\
+fn main() : i32 {
+    let arr : i64[] = malloc<i64>(4);
+    let v : i64 = 0;
+    unsafe {
+        setUnchecked(arr, 1, 7);
+        v = getUnchecked(arr, 1);
+    }
+    return v as i32;
+}";
+        crate::tests::analyze_code(src).expect("scalar unchecked access must be accepted");
+    }
 }

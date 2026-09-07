@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0003
+// `getUnchecked` / `setUnchecked` are compiler intrinsics resolved by name
+// ahead of every user function, so a top-level `fn` under either name could
+// never be called: outside `unsafe` its call is E0708, inside it the call
+// is the intrinsic. The declaration is refused where it is written — the
+// same treatment a prelude name gets — instead of being silently shadowed.
+fn getUnchecked(x : i32) : i32 {
+    return x + 1;
+}
+
+fn main() : i32 {
+    return 0;
+}

@@ -12,6 +12,7 @@ use super::{classify_use_bindings, reg_fn, reg_type, register_import_binding, Sy
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::declaration_visitor;
+use crate::hir_builder::expr::dispatch::calls::{checked_narrow, unchecked_index, vector_builtins};
 use crate::hir_builder::type_def;
 use axle_ast::declaration::{ClassDecl, ClassMember, ImplSelfBody, TraitDecl, TypePattern};
 use axle_common::abi::mod_path;
@@ -52,13 +53,7 @@ impl RegisterVisitor<'_> {
             template_id: None,
             span,
         };
-        let id = ctx.program.push_type(placeholder);
-        debug_assert_eq!(
-            id.0 as usize,
-            ctx.program.types.len() - 1,
-            "type placeholder drift: id must be the table length at push"
-        );
-        id
+        ctx.program.push_type(placeholder)
     }
 
     /// Reserve a `TypeId` and bind the name — shared pre-registration of
@@ -85,13 +80,7 @@ impl RegisterVisitor<'_> {
         // `id` is left at its `Default`; `push_function` assigns the real
         // id (the vector length at push time), so a placeholder would mislead.
         let placeholder = axle_hir::HirFunction::placeholder(name.to_string(), span);
-        let id = ctx.program.push_function(placeholder);
-        debug_assert_eq!(
-            id.0 as usize,
-            ctx.program.functions.len() - 1,
-            "placeholder drift: id must be the table length at push"
-        );
-        id
+        ctx.program.push_function(placeholder)
     }
 }
 
@@ -103,11 +92,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         f: &axle_ast::declaration::FunctionDecl,
         span: Span,
     ) {
-        // A top-level user `fn` cannot shadow a prelude name. The
-        // stdlib itself is allowed (the prelude lives inside it).
-        if !ctx.is_stdlib_module && ctx.prelude_has(&f.name) {
-            ctx.err(SemanticError::prelude_name_reserved(&f.name, span));
-        }
+        reject_reserved_fn_name(ctx, &f.name, span);
         let id = self.take_fn(ctx, &f.name, span);
         reg_fn(
             &mut ctx.naming.ids,
@@ -434,4 +419,28 @@ fn stdlib_path_holds(ctx: &mut LowerCtx, written_module: &str, name: &str, span:
     };
     ctx.errors.push(err);
     false
+}
+
+/// Refuse a user `fn` declared under a name a call never resolves to it:
+/// a prelude name, an intrinsic's (`getUnchecked` / `setUnchecked`), or a
+/// SIMD literal constructor's (`f32x8`, …). Each of those is intercepted by
+/// name ahead of every user function, so a declaration under it is
+/// unreachable — refused where it is written, top-level or nested, rather
+/// than silently shadowed at each call. The stdlib itself is allowed: the
+/// prelude lives inside it.
+pub(crate) fn reject_reserved_fn_name(ctx: &mut LowerCtx, name: &str, span: Span) {
+    if ctx.is_stdlib_module {
+        return;
+    }
+    // One declaration, one diagnostic. A name in both sets is refused for the
+    // same reason twice, and the prelude message is the one that names
+    // something the author can look up, so it goes first.
+    if ctx.prelude_has(name) {
+        ctx.err(SemanticError::prelude_name_reserved(name, span));
+    } else if unchecked_index::is_reserved_intrinsic_name(name)
+        || checked_narrow::is_reserved_intrinsic_name(name)
+        || vector_builtins::is_reserved_construct_name(name)
+    {
+        ctx.err(SemanticError::reserved_intrinsic_name(name, span));
+    }
 }

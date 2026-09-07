@@ -21,6 +21,7 @@ pub mod var_decl;
 
 use super::ctx::LowerCtx;
 use super::expr;
+use super::passes::reject_reserved_fn_name;
 use axle_ast::{Statement as AstStatement, StatementKind};
 use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirType};
 
@@ -184,6 +185,9 @@ fn lower_nested_function(
     fdecl: &axle_ast::FunctionDecl,
     span: axle_diagnostics::Span,
 ) -> HirStmt {
+    // A nested `fn` is registered by name like a top-level one, and a name a
+    // call never resolves to it is refused the same way.
+    reject_reserved_fn_name(ctx, &fdecl.name, span);
     let mut nested = ctx::LowerFnCtx::new(ctx);
     let hf = function::convert(&mut nested, fdecl, &[], span);
     let fid = nested.program.push_function(hf);

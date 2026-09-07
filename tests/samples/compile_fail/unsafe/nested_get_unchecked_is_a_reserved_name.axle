@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0003
+// A nested `fn` is registered by name like a top-level one, and a name the
+// intrinsic dispatch intercepts ahead of every user function is refused at
+// the declaration whichever level it is written at.
+fn main() : i32 {
+    fn getUnchecked(x : i32) : i32 {
+        return x;
+    }
+    return 0;
+}

@@ -85,6 +85,13 @@ pub(crate) fn try_vector_construct(
     Some(splat::build_literal_construct(ctx, shape, args, span))
 }
 
+/// `true` for a name the literal-list constructor intercepts ahead of every
+/// user function (`f32x8`, `i32x4`, …): a user `fn` under such a name is
+/// unreachable, so its declaration is refused where it is written.
+pub(crate) fn is_reserved_construct_name(name: &str) -> bool {
+    parse_vec_recv(name).is_some()
+}
+
 fn parse_vec_recv(name: &str) -> Option<VectorShape> {
     let ty = crate::hir_builder::types::parse_simd_vec_name(name)?;
     VectorShape::from_vec_type(&ty)

@@ -1,7 +1,11 @@
-//! Memory-safety diagnostics — the `unsafe` gate on raw-pointer
-//! operations. Raw `ptr<T>` deref and `i64 ↔ ptr<T>` casts are only
-//! legal inside an `unsafe { … }` block; outside one they surface as
-//! E0707 so the unchecked surface stays confined and grep-exhaustive.
+//! Memory-safety diagnostics — the `unsafe` gate and what it does not
+//! license. Raw `ptr<T>` deref and `i64 ↔ ptr<T>` casts are only legal
+//! inside an `unsafe { … }` block (E0707), and so are the two
+//! bounds-guard-skipping intrinsics (E0708), so the unchecked surface stays
+//! confined and grep-exhaustive. Inside the block, `unsafe` waives the
+//! bounds guard and nothing else: the element-ownership rewrites key on node
+//! shape, so an unchecked access carries exactly the bookkeeping its checked
+//! spelling does.
 
 use crate::error::diag::def_error;
 use crate::error::SemanticError;
