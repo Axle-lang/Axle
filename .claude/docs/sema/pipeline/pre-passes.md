@@ -13,6 +13,41 @@ Six sequential walkers over the AST, before any body is fully lowered. Avoids de
 | `check_inheritance` | Validate the inheritance graph once every class id is registered — order-independent. Rejects a user `class` extending `Exception` transitively (E0001) and any inheritance cycle (E0032). The guard lives here, not in per-class body lowering, because a forward-referenced base is still a placeholder during `lower_declarations`. |
 | `lower_declarations` | Walks bodies. Builds `HirFunction` / `HirTypeDef` payloads in the reserved slots. |
 
+## What pass 1 reserves, and why the kind is part of it too
+
+A reservation is a real slot pushed up front, so a type synthesised mid-lowering
+cannot take an id that is already promised. Pass 3 fills the slots in **source
+order**, so while declaration *k* is lowered every type declared after it is
+still a reservation — and a lowering-time rule that asks about one of those gets
+its answer from the reservation.
+
+So the reservation carries the **declared kind**
+([`HirTypeDef::reserved`](../../../../crates/0-base/axle_hir/src/program/type_def.rs)).
+A kind-blind one — every declaration reserved as an empty `Struct` — answered
+two rules wrongly for anything declared below its use:
+
+- `b as i32` on an `enum`: `cast_classify::is_enum_type` said "not an enum", the
+  `EnumToInt` arm was skipped, and the program was refused with
+  `invalid cast: cannot cast Btn to i32`. Moving the enum up compiled it.
+- `Box { x: 7 }` on a `class`: the refusal that keeps a class from being
+  brace-initialised (E0741 — a class carries a runtime type tag brace-init
+  cannot populate) asks whether the type is a class, so it did not fire. The
+  object came out **untagged** and `c is Box` answered `false`. A silently wrong
+  program, not a bad diagnostic.
+
+What a reservation does **not** carry is contents, and that half is held by
+`HirProgram::resolved_def`, which returns `None` for one. Every predicate that
+folds over a definition's fields or variants answers the permissive way on an
+empty collection — `.iter().all(…)` over nothing is `true` — so a reservation
+must not reach the fold at all. `is_tag_only_enum` would call a
+payload-*bearing* enum a scalar with nothing to release (a leak), and
+`is_inert_value_type`, whose own doc calls a wrong `true` a double free, would
+call anything inert. Both ask through `resolved_def` and answer `false` on a
+reservation: not resolved yet is not *known* inert.
+
+A **kind** question needs no such care and stays on `HirProgram` — the
+reservation carries the kind, so the answer is true.
+
 ## What pass 2 records, and why the kind is part of it
 
 A call site asks the placeholder two questions, not one: *how many

@@ -26,6 +26,33 @@ pub struct HirField {
     pub visibility: Visibility,
 }
 
+/// Which declaration a **reserved** slot stands in for.
+///
+/// Pass 1 reserves a [`TypeId`] for every declaration before any body is
+/// lowered, so a rule that runs *during* lowering and asks another type's
+/// **kind** must get the truth even when that type is declared further down the
+/// file. The reservation therefore carries the kind the declaration wrote.
+///
+/// It carries nothing else, because nothing else is known yet — which is the
+/// other half of the contract, held by [`HirProgram::resolved_def`].
+///
+/// [`HirProgram::resolved_def`]: crate::HirProgram::resolved_def
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeclaredKind {
+    /// `struct S { … }`
+    Struct,
+    /// `class C { … }`
+    Class,
+    /// `exception E { … }` — a class on the throwable circuit.
+    Exception,
+    /// `trait T { … }`
+    Trait,
+    /// `enum E { … }`
+    Enum,
+    /// `type A = …;`
+    Alias,
+}
+
 /// Definition of a user-defined type, addressed by [`TypeId`].
 #[derive(Debug, Clone)]
 pub enum HirTypeDef {
@@ -181,6 +208,81 @@ pub enum HirTypeDef {
 }
 
 impl HirTypeDef {
+    /// The empty definition pass 1 reserves for a declaration of `kind`.
+    ///
+    /// **Kind-correct on purpose.** A reservation that claimed to be a struct
+    /// whatever the declaration said made two rules answer wrongly for any type
+    /// declared below its use: `b as i32` on an `enum` became a hard "invalid
+    /// cast", and a brace-initialised `class` slipped past the refusal that
+    /// exists because brace-init cannot populate a runtime type tag — the
+    /// object came out untagged and `c is C` answered `false`.
+    ///
+    /// Its **contents** are still empty, and that is why
+    /// [`HirProgram::resolved_def`] refuses to hand a reservation out: an
+    /// emptiness read as data is the permissive answer everywhere
+    /// (`variants.iter().all(…)` over no variants is `true`), and for
+    /// `is_inert_value_type` the permissive answer is a double free.
+    ///
+    /// [`HirProgram::resolved_def`]: crate::HirProgram::resolved_def
+    pub fn reserved(kind: DeclaredKind, name: &str, span: Span) -> Self {
+        let name = name.to_string();
+        match kind {
+            DeclaredKind::Struct => HirTypeDef::Struct {
+                name,
+                fields: Vec::new(),
+                implements: Vec::new(),
+                methods: Vec::new(),
+                type_params: Vec::new(),
+                type_args: Vec::new(),
+                template_id: None,
+                span,
+            },
+            DeclaredKind::Class => HirTypeDef::Class {
+                name,
+                base: None,
+                traits: Vec::new(),
+                fields: Vec::new(),
+                methods: Vec::new(),
+                type_params: Vec::new(),
+                type_args: Vec::new(),
+                template_id: None,
+                facts: Default::default(),
+                span,
+            },
+            DeclaredKind::Exception => HirTypeDef::Exception {
+                name,
+                base: None,
+                traits: Vec::new(),
+                fields: Vec::new(),
+                methods: Vec::new(),
+                span,
+            },
+            DeclaredKind::Trait => HirTypeDef::Trait {
+                name,
+                methods: Vec::new(),
+                extends: Vec::new(),
+                span,
+            },
+            DeclaredKind::Enum => HirTypeDef::Enum {
+                name,
+                // The declared backing is read off the `: T` annotation during
+                // lowering; a reservation has not seen it. Nothing may read it
+                // from here — `scalar_signedness` collects it from the
+                // completed table, which is the only place it is true.
+                backing: crate::HirType::I32,
+                variants: Vec::new(),
+                implements: Vec::new(),
+                methods: Vec::new(),
+                span,
+            },
+            DeclaredKind::Alias => HirTypeDef::Alias {
+                name,
+                target: crate::HirType::Error,
+                span,
+            },
+        }
+    }
+
     /// The declared name, which every shape carries.
     ///
     /// Total rather than fallible: a definition with no name cannot be

@@ -52,12 +52,13 @@ pub use node_id_alloc::NodeIdAllocator;
 pub use node_id_uniqueness::duplicate_node_ids;
 pub use queries::{class_implements, collect_trait_closure, trait_chain_reaches};
 pub use type_def::{
-    HirConstValue, HirEnumVariant, HirField, HirGlobal, HirTraitMethod, HirTypeDef,
+    DeclaredKind, HirConstValue, HirEnumVariant, HirField, HirGlobal, HirTraitMethod, HirTypeDef,
 };
 
 use crate::analysis::{PurityInfo, TerminationInfo};
 use crate::ids::{FunctionId, HirNodeId, LambdaId, StringId, TypeId};
 use crate::ty::LayoutRepr;
+use axle_diagnostics::Span;
 use axle_sema_kernel::interval::Interval;
 use axle_sema_kernel::relational::Dbc;
 
@@ -93,6 +94,21 @@ pub struct HirProgram {
     /// class definition. External code that pushes into `.types`
     /// directly silently breaks the `id == index` invariant.
     pub types: Vec<(TypeId, HirTypeDef)>,
+    /// The type slots pass 1 has **reserved** and no lowering has filled in.
+    ///
+    /// A reservation carries its declared kind and nothing else (see
+    /// [`HirTypeDef::reserved`]), so a *kind* question is answerable from it and
+    /// a *contents* question is not. This set is what tells the two apart:
+    /// [`Self::resolved_def`] refuses a reserved slot, so a rule that reads a
+    /// definition's fields, variants, methods or base cannot read emptiness as
+    /// an answer. Emptiness is the permissive answer everywhere it is read —
+    /// `.iter().all(…)` over nothing is `true` — and for
+    /// [`Self::is_inert_value_type`] the permissive answer is a double free.
+    ///
+    /// Filled by [`Self::reserve_type`] and emptied by [`Self::set_type`], so
+    /// membership means exactly "pass 3 has not reached this declaration yet".
+    /// Not serialised: the stdlib blob carries only lowered definitions.
+    pub reserved_types: std::collections::HashSet<TypeId>,
     pub lambdas: Vec<HirLambda>,
     /// Top-level `let` / `const` bindings, addressed by [`crate::GlobalId`].
     pub globals: Vec<HirGlobal>,
@@ -808,15 +824,47 @@ impl HirProgram {
         id
     }
 
+    /// Reserve a slot for a declaration of `kind`, to be filled by
+    /// [`Self::set_type`] when pass 3 reaches it.
+    ///
+    /// The one door for a reservation, so "is this slot still a reservation"
+    /// has one writer and cannot drift from the slot's contents.
+    pub fn reserve_type(&mut self, kind: DeclaredKind, name: &str, span: Span) -> TypeId {
+        let id = self.push_type(HirTypeDef::reserved(kind, name, span));
+        self.reserved_types.insert(id);
+        id
+    }
+
+    /// The definition at `id`, or `None` while the slot is still the
+    /// reservation pass 1 made.
+    ///
+    /// **Read this, not `types[id]`, for anything that inspects a definition's
+    /// contents** — its fields, variants, methods, base or implemented traits.
+    /// A reservation has none of those yet, and every predicate that folds over
+    /// them answers the permissive way on an empty collection. The `None` is
+    /// the caller's cue to give the conservative answer instead of a vacuous
+    /// one; a *kind* question needs no such care, because a reservation carries
+    /// its kind.
+    pub fn resolved_def(&self, id: TypeId) -> Option<&HirTypeDef> {
+        if self.reserved_types.contains(&id) {
+            return None;
+        }
+        self.types.get(id.0 as usize).map(|(_, def)| def)
+    }
+
     /// Overwrite the type definition at `id`, preserving the id — the
     /// type counterpart of [`Self::set_function`]. Pairs with the
     /// placeholder slot `RegisterVisitor` reserves so a type synthesised
     /// mid-lowering can't take a not-yet-committed id. Panics out of range.
+    ///
+    /// This is what ends a reservation: after it, [`Self::resolved_def`] hands
+    /// the definition out.
     pub fn set_type(&mut self, id: TypeId, def: HirTypeDef) {
         *self
             .types
             .get_mut(id.0 as usize)
             .expect("set_type id must address a slot pre-reserved by push_type") = (id, def);
+        self.reserved_types.remove(&id);
     }
 
     /// Add a type definition and return its [`TypeId`]. Alias for

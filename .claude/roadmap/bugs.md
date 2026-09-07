@@ -509,39 +509,6 @@ reproduced with a minimal program through `axle build` + run):
 
 ---
 
-### 21.7. Un cast d'`enum` vers un entier dépend de l'ordre de déclaration 🟠
-
-`b as i32` sur une valeur d'`enum` est rejeté — *invalid cast: cannot cast
-Button to i32* — quand l'enum est déclaré **après** la fonction qui fait le
-cast, et accepté quand il est déclaré avant.
-
-```axle
-enum Ev {
-    Click(Btn),
-    fn tag(self) : i32 {
-        return match self { Ev::Click(b) => b as i32 };   // E0001 ici
-    }
-}
-enum Btn : i8 { Left = 1, Right = 2 }                     // déclaré après
-```
-
-Déplacer `Btn` au-dessus d'`Ev` suffit. Le lowering du cast
-(`hir_builder::expr::coerce::type_ops`, prédicat `is_enum_type`) demande « ce
-`User(id)` est-il un enum ? » **pendant** le lowering, et la passe 1 réserve
-chaque id avec un placeholder `HirTypeDef::Struct` vide que la passe 3
-remplace en ordre de déclaration : un type déclaré plus bas répond donc
-« pas un enum ».
-
-C'est la même famille que le `E0006` de l'appel statique et que la règle de
-payload d'enum : une règle qui lit la **définition** d'un autre type ne peut pas
-s'exécuter pendant le lowering. Le correctif est du
-même ordre — déplacer la classification du cast enum→entier vers un point où
-le programme est complet, ou faire porter le verdict par le type lui-même.
-
-Repro : `tests/samples/compile_pass/enums/payload_carries_enum.axle` lit son
-payload avant-déclaré par égalité (`b == Button::Right`) précisément pour
-contourner ça ; le cast y est écrit sur l'enum déclaré au-dessus.
-
 ### 21.8. `T | null` sur un type valeur **possédant une ressource** 🟢
 
 La représentation taguée `{ i1 present, T value }` couvre maintenant les

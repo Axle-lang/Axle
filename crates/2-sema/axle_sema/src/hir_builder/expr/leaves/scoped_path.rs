@@ -253,21 +253,23 @@ fn render_scoped_path(expr: &AstExpression) -> Option<String> {
 /// the enum's name (so the caller can emit `unknown_enum_variant`).
 /// `None` when `ns_id` is not an enum (genuine associated-constant
 /// namespace) or `name` is a real variant.
+///
+/// The variant list is a *contents* question, so it is asked of
+/// [`axle_hir::HirProgram::resolved_def`]: a declaration lowered before the
+/// enum it names — `Button::Right` in a method body above `enum Button` —
+/// still holds pass 1's reservation, whose variant list is empty. Reading it
+/// directly would report every variant of a forward-declared enum missing.
+/// The `None` routes the caller to the bare-tag `ScopedPath`, which the enum's
+/// own lowering later completes.
 fn enum_name_if_missing_variant(ctx: &LowerCtx, ns_id: TypeId, name: &str) -> Option<String> {
-    // `TypeId.0` is the index into `types` (program `id == index`
-    // invariant) — O(1) bounded access, `.get` degrades to `None`
-    // on an out-of-range id exactly like the previous `.find` miss.
-    ctx.program
-        .types
-        .get(ns_id.0 as usize)
-        .and_then(|(_, def)| match def {
-            HirTypeDef::Enum {
-                name: enum_name,
-                variants,
-                ..
-            } if !variants.iter().any(|v| v.name == name) => Some(enum_name.clone()),
-            _ => None,
-        })
+    ctx.program.resolved_def(ns_id).and_then(|def| match def {
+        HirTypeDef::Enum {
+            name: enum_name,
+            variants,
+            ..
+        } if !variants.iter().any(|v| v.name == name) => Some(enum_name.clone()),
+        _ => None,
+    })
 }
 
 /// When `ns_id` is a **payload-bearing** enum and `name` one of its
@@ -279,23 +281,20 @@ fn payload_enum_variant(
     ns_id: TypeId,
     name: &str,
 ) -> Option<(u32, i64, usize, String)> {
-    // O(1) bounded access via the `id == index` invariant — see
-    // `enum_name_if_missing_variant`.
-    ctx.program
-        .types
-        .get(ns_id.0 as usize)
-        .and_then(|(_, def)| match def {
-            HirTypeDef::Enum {
-                name: enum_name,
-                variants,
-                ..
-            } if variants.iter().any(|v| !v.fields.is_empty()) => variants
-                .iter()
-                .enumerate()
-                .find(|(_, v)| v.name == name)
-                .map(|(i, v)| (i as u32, v.discriminant, v.fields.len(), enum_name.clone())),
-            _ => None,
-        })
+    // A *contents* question — see `enum_name_if_missing_variant` for why a
+    // reservation must not answer it.
+    ctx.program.resolved_def(ns_id).and_then(|def| match def {
+        HirTypeDef::Enum {
+            name: enum_name,
+            variants,
+            ..
+        } if variants.iter().any(|v| !v.fields.is_empty()) => variants
+            .iter()
+            .enumerate()
+            .find(|(_, v)| v.name == name)
+            .map(|(i, v)| (i as u32, v.discriminant, v.fields.len(), enum_name.clone())),
+        _ => None,
+    })
 }
 
 #[cfg(test)]

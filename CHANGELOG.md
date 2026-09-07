@@ -60,6 +60,16 @@ under **Breaking**.
 
 ### Fixed
 
+- **A type declared further down the file is the type it declared.** Two rules
+  read a type's *kind* while lowering a body above it, and got the wrong answer
+  because a not-yet-lowered declaration reported itself as a struct whatever it
+  was. `b as i32` on an `enum` declared below was refused outright — *invalid
+  cast: cannot cast Btn to i32* — and compiled once the enum was moved up. Worse,
+  `Box { x: 7 }` on a **class** declared below was *accepted*: brace-init cannot
+  fill in a class's runtime type tag, which is why it is refused when the class
+  is declared above, so the object came out untagged and `c is Box` answered
+  false. Both now behave the same wherever the declaration sits.
+
 - **An `enum` with an unsigned backing type widens to its own value.**
   `enum E : u8 { B = 200 }` gave `E::B as i32 == -56`: the tag was read as
   signed whatever the declaration said, so every `u8` / `u16` / `u32` repr
