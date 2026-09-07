@@ -38,7 +38,8 @@ pub(super) fn emit_try_body_with_scope<'ctx, 'hir>(
     body_result?;
     // Normal try-body completion routes through `finally_bb` (run the
     // finally, then branch to `exit_bb`) when a `finally` is present.
-    cg.branch_if_live(layout.finally_bb.unwrap_or(layout.exit_bb))?;
+    cg.ir()
+        .branch_to(layout.finally_bb.unwrap_or(layout.exit_bb))?;
     Ok(())
 }
 
@@ -197,7 +198,8 @@ pub(super) fn emit_catch_handlers<'ctx, 'hir>(
         }
         // A catch that completes normally routes through `finally_bb`
         // (run the finally, then branch to `exit_bb`) when present.
-        cg.branch_if_live(layout.finally_bb.unwrap_or(layout.exit_bb))?;
+        cg.ir()
+            .branch_to(layout.finally_bb.unwrap_or(layout.exit_bb))?;
     }
     Ok(())
 }

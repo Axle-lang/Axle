@@ -57,7 +57,7 @@ pub(in crate::hir_codegen) fn lower_if<'ctx, 'hir>(
         ColdArm::Neither => {}
     }
     dispatcher::lower_block(cg, then_block)?;
-    cg.branch_if_live(merge_bb)?;
+    cg.ir().branch_to(merge_bb)?;
 
     if let Some(else_bb) = else_bb {
         cg.ir().position(else_bb);
@@ -66,7 +66,7 @@ pub(in crate::hir_codegen) fn lower_if<'ctx, 'hir>(
         } else if let Some(ei) = else_if {
             dispatcher::lower(cg, ei)?;
         }
-        cg.branch_if_live(merge_bb)?;
+        cg.ir().branch_to(merge_bb)?;
     }
 
     // merge — leave the builder positioned at it even if both

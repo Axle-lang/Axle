@@ -97,7 +97,7 @@ pub(super) fn emit_range_update<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // Close the body's fall-through if it's still open — the body
     // lowering does not emit its own trailing branch.
-    cg.branch_if_live(update_bb)?;
+    cg.ir().branch_to(update_bb)?;
     cg.ir().position(update_bb);
     emit_latch(cg, i_value, header_bb, vectorize_hint, nuw)
 }

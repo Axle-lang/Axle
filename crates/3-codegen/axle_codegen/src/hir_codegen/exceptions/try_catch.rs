@@ -48,7 +48,7 @@ pub(in crate::hir_codegen) fn lower_try_catch<'ctx, 'hir>(
     if let (Some(fb), Some(finally_bb)) = (finally, layout.finally_bb) {
         cg.ir().position(finally_bb);
         crate::hir_codegen::dispatch_stmt::lower_block(cg, fb)?;
-        cg.branch_if_live(layout.exit_bb)?;
+        cg.ir().branch_to(layout.exit_bb)?;
     }
 
     cg.ir().position(layout.exit_bb);

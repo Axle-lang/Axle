@@ -10,7 +10,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::nullable::{self, NullTest};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::labels;
-use axle_codegen_kernel::Diamond;
+use axle_codegen_kernel::{CondGuard, CondGuardLabels, GuardedEdge};
 use axle_hir::{HirBlock, HirExpr, HirNullCoalesce, HirType};
 use inkwell::values::BasicValueEnum;
 
@@ -66,58 +66,33 @@ fn null_coalesce_branch<'ctx, 'hir>(
     rhs: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let function = cg
-        .ir()
-        .insert_block()
-        .and_then(|b| b.get_parent())
-        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     // Evaluate the (possibly nullable) lhs once, then reduce it to the
     // test and the value that flows on the non-null edge.
     let lhs_val = cg.lower_expr(lhs)?;
     let (is_null, live_lhs) = nullable::test_and_value(cg, &lhs.ty, lhs_val, NullTest::Absent)?;
-    let lhs_block = cg
-        .ir()
-        .insert_block()
-        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-    let coalesce_bb = cg.ir().append_in(function, labels::LL_IFX_ELSE);
-    let merge_bb = cg.ir().append_in(function, labels::LL_IFX_MERGE);
-    let br = cg.ir().cond_br(is_null, coalesce_bb, merge_bb)?;
-    branch_weights::attach_flipped(cg.context, br, BranchProfile::NullCheck)?;
 
-    // Coalesce branch — evaluate the fallback. The `rhs` may itself
-    // early-terminate (a block-expr ending in `return` / `throw` /
-    // `break`): in that case it never reaches `merge_bb`, so its edge
-    // must be kept out of the phi or the phi's predecessor set
-    // disagrees with the CFG and `verify()` rejects the function.
-    // `branch_if_live` returns `false` exactly when the branch
-    // terminated, which is also when we drop the rhs incoming.
-    cg.ir().position(coalesce_bb);
-    let rhs_val = cg.lower_expr(rhs)?;
-    // Sema accepts a narrower fallback (`i64_null ?? -1`, the `-1` an
-    // i32) by widening it to the result type; LLVM's phi needs both
-    // incomings at the exact result width, so coerce the fallback here.
-    // A no-op for pointer-shaped results (string `?? "default"`).
-    let rhs_val = super::numeric::coerce_numeric(cg, rhs_val, result_ty)?;
-    let rhs_exit = cg.ir().insert_block();
-    let rhs_live = cg.branch_if_live(merge_bb)?;
-
-    cg.ir().position(merge_bb);
-    let ty = cg.mcg.type_mapper.map(result_ty)?;
-    // The non-null `lhs` edge always reaches `merge_bb` (the conditional
-    // branch's false target). The coalesce arm counts as live only when it
-    // both survived and reported an exit block; anything else is the
-    // dead-branch shape and contributes no incoming.
-    let coalesce = match (rhs_live, rhs_exit) {
-        (true, Some(exit)) => (Some(rhs_val), Some(exit)),
-        _ => (None, None),
-    };
-    Ok(Diamond::seal(
+    let guard = CondGuard::open(
         &cg.ir(),
-        ty,
-        (Some(live_lhs), Some(lhs_block)),
-        coalesce,
-        labels::LL_IFX_PHI,
-    )?)
+        is_null,
+        GuardedEdge::WhenTrue,
+        CondGuardLabels {
+            work: labels::LL_IFX_ELSE,
+            join: labels::LL_IFX_MERGE,
+        },
+    )?;
+    branch_weights::attach_flipped(cg.context, guard.branch(), BranchProfile::NullCheck)?;
+
+    // The fallback may itself early-terminate (a block-expr ending in
+    // `return` / `throw` / `break`), in which case it never reaches the merge
+    // and owes no φ incoming — the region reads that from the builder.
+    let rhs_val = cg.lower_expr(rhs)?;
+    // Sema accepts a narrower fallback (`i64_null ?? -1`, the `-1` an i32) by
+    // widening it to the result type; the φ needs both incomings at the exact
+    // result width. A no-op for pointer-shaped results.
+    let rhs_val = super::numeric::coerce_numeric(cg, rhs_val, result_ty)?;
+
+    let ty = cg.mcg.type_mapper.map(result_ty)?;
+    Ok(guard.seal(&cg.ir(), ty, rhs_val, live_lhs, labels::LL_IFX_PHI)?)
 }
 
 pub(in crate::hir_codegen) fn lower_diamond<'ctx, 'hir>(
