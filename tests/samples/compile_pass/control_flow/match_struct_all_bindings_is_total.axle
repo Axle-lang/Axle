@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 3
+// A struct pattern whose every listed field binds or ignores its value
+// matches every value of that struct type: the arm is irrefutable, so the
+// match is exhaustive without a redundant `_` arm. The pattern names the
+// scrutinee's own class (a mismatch is refused statically), and the
+// scrutinee is not nullable — `match_struct_pattern_on_nullable_not_total.axle`
+// is the case where the same arm still leaves `null` uncovered.
+
+class Point {
+    pub x : i32;
+    pub y : i32;
+}
+
+fn main() : i32 {
+    let p : Point = new Point();
+    p.x = 1;
+    p.y = 2;
+    return match p {
+        Point { x: a, y: b } => a + b,
+    };
+}

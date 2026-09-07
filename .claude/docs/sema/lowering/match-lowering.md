@@ -179,14 +179,28 @@ deferred item tracked in `.claude/roadmap/README.md`.
 `is_match_exhaustive`, which proves coverage in exactly two cases:
 
 1. Some arm is **irrefutable and unguarded** — a `Wildcard` / bare
-   `Binding`, or an `Or` with at least one irrefutable branch
-   (`pattern_is_irrefutable` descends into `Or`, so `1 | _` counts).
+   `Binding`, an `Or` with at least one irrefutable branch
+   (`pattern_is_irrefutable` descends into `Or`, so `1 | _` counts), or a
+   `Struct` pattern whose every listed field is a wildcard / binding
+   (`Point { x: a, y: _ }` matches every `Point`). The struct arm is judged
+   against the scrutinee type: lowering already refused a pattern naming a
+   class the scrutinee is not, so the only value it can miss is `null`, and
+   a `Nullable` scrutinee keeps it refutable. A nested struct or or-pattern
+   in a field is not descended into (the walk holds no field types), so it
+   leaves the arm refutable — the safe direction.
 2. The scrutinee is `bool` and both `true` and `false` appear unguarded
    across the arms (`collect_bool_literals` flattens or-branches and also
-   honours a `ConstEq` naming a known-`bool` const).
+   honours a `ConstEq` naming a `const bool`: a function-local one through
+   `FunctionCtx::const_bool_locals`, a module-level one through the value
+   the pre-pass evaluated into `HirGlobal::init` — the two forms get one
+   answer).
 
 For an **enum** scrutinee, `missing_enum_variants` names the uncovered
-variants (a guarded arm never contributes coverage). A `Nullable<Enum>`
+variants (a guarded arm never contributes coverage). Coverage is by variant
+index only: `HirPattern::EnumVariant::bindings` holds `LocalId`s, never a
+nested pattern, so a variant arm cannot be refutable past its tag — the
+proof is sound by that type, and the field's doc names this walk as its
+dependent. A `Nullable<Enum>`
 carries `null` as an extra inhabitant no variant covers, so an
 all-variants-but-no-`null` match is reported non-exhaustive with `null`
 listed. Integer / class exhaustiveness is deliberately not proven (it would
@@ -200,9 +214,15 @@ generic `match_not_exhaustive`.
 `check_arm_reachability` walks the arms in source order and flags an arm
 the chain can never reach, two ways.
 
-**After an unguarded irrefutable arm** (`unreachable_match_arm`) — codegen
+**After an unguarded catch-all arm** (`unreachable_match_arm`) — codegen
 builds the if/else chain in that order, so a wildcard or bare binding
 consumes every remaining value (catches `match x { _ => 1, 2 => 3 }`).
+"Catch-all" is the pattern's own shape (`pattern_is_catch_all`: `_`, a
+binding, an `Or` carrying one), narrower on purpose than the
+exhaustiveness proof: a struct pattern of bindings makes the match
+exhaustive, but a `_` written after it is the arm the language required
+before that totality was proven, so it stays accepted rather than being
+reported dead.
 
 **After the same literal** (`duplicate_match_arm`) — `literal_keys`
 enumerates the values an arm claims, as a `LiteralKey` per int / bool /

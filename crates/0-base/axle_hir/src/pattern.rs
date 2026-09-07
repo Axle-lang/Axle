@@ -110,6 +110,13 @@ pub enum HirPattern {
     /// `bindings` pairs a payload field index with the fresh local it
     /// binds — empty for a nullary variant. On a tag match codegen
     /// GEP/bitcast/loads each bound payload field into its local.
+    ///
+    /// A payload position holds a `LocalId`, never a nested pattern: a
+    /// variant arm is refutable on its tag alone. `match_expr`'s
+    /// exhaustiveness proof (`collect_covered_variants`) counts a variant
+    /// covered by its index without reading `bindings`, and that is sound
+    /// only while this field cannot hold a refutable sub-pattern — widening
+    /// it to a `HirPattern` moves the coverage proof with it.
     EnumVariant {
         enum_ty: crate::ids::TypeId,
         variant_index: u32,

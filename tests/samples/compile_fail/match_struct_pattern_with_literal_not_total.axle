@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0001
+// A struct pattern is irrefutable only when every listed sub-pattern is:
+// `Point { x: 1, y: b }` pins `x` to a literal, so a `Point` whose `x` is
+// not 1 falls through every arm. The match is non-exhaustive without a
+// `_` arm — the twin of `match_struct_all_bindings_is_total.axle`, where
+// both fields bind.
+
+class Point {
+    pub x : i32;
+    pub y : i32;
+}
+
+fn main() : i32 {
+    let p : Point = new Point();
+    p.x = 1;
+    p.y = 2;
+    return match p {
+        Point { x: 1, y: b } => b,
+    };
+}
