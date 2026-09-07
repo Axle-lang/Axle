@@ -1,35 +1,10 @@
-//! The two-way branch on a condition: [`CondBranch`] when both arms are
-//! written, [`CondGuard`] when only one is.
+//! [`CondBranch`] — the two-way region, both arms written.
 //!
-//! [`TagSwitch`](crate::tag_switch::TagSwitch) is the `n`-way sibling and this
-//! follows its shape deliberately: `open`, fill, `close`, with the builder
-//! left somewhere useful at each step. What it adds over the switch is the
-//! join value, because a two-way branch is the shape a back end reaches for
-//! when it wants one answer computed two ways.
-//!
-//! # The predecessor is the arm's exit, not its entry
-//!
-//! This is the whole reason the region owns the bookkeeping. An arm rarely
-//! ends in the block it started in: it emits a guard of its own, a null test,
-//! a nested branch — and the block that reaches the join is the last one, not
-//! the first. A hand-rolled copy names the entry block in the φ because that
-//! is the one it has a variable for, and LLVM then reports a φ whose incoming
-//! block is not a predecessor: a malformed function, far from the site.
-//!
-//! `CondBranch` never asks the caller for a block. It reads the builder's
-//! current position when the arm is sealed, which is by construction the block
-//! the arm ends in, and it reads it again for the second arm. An arm that
-//! terminated itself — a `return`, a `throw` — reaches the join through no
-//! block at all, and contributes no φ incoming rather than a wrong one.
-//!
-//! # What the caller keeps
-//!
-//! The condition, the values, and the branch. The condition and the values
-//! because they are what the region is *for*; the branch instruction because
-//! which side is hot is a judgement about the program and this module has no
-//! view on it — [`CondBranch::branch`] hands it back the way
-//! [`NullGuard::branch`](crate::diamond::NullGuard::branch) does.
+//! The join value is what this adds over the one-armed forms in
+//! [`super::guard`]: a two-way branch is the shape a back end reaches for when
+//! it wants one answer computed two ways.
 
+use super::seal_arm_at;
 use crate::builder::{FnBuilder, IrResult};
 use crate::diamond::{BranchOutcome, Diamond};
 use inkwell::basic_block::BasicBlock;
@@ -202,107 +177,18 @@ impl<'ctx> CondBranch<'ctx> {
         Ok(())
     }
 
-    /// Branch the block the builder currently sits in to the join, and report
-    /// what that arm contributes to the φ.
+    /// What the arm the builder sits in contributes to the φ.
     ///
-    /// The exit block is read from the builder, never taken from the caller:
-    /// an arm that opened control flow of its own ends somewhere other than
-    /// where it started, and that last block is the join's predecessor. An arm
-    /// that terminated itself reaches the join through no block, so it
-    /// contributes `(None, None)` — [`Diamond::seal`]'s spelling for a dead
-    /// branch — rather than a value with nowhere to come from.
+    /// [`super::seal_arm_at`] owns the branch and the exit block; this only
+    /// pairs the value with it, and drops the value when the arm turned out to
+    /// be dead — `(None, None)` is [`Diamond::seal`]'s spelling for a branch
+    /// with nowhere to come from.
     fn seal_arm(
         &self,
         fb: &FnBuilder<'ctx, '_>,
         value: Option<BasicValueEnum<'ctx>>,
     ) -> IrResult<BranchOutcome<'ctx>> {
-        if fb.is_terminated() {
-            return Ok((None, None));
-        }
-        let exit = fb.insert_block();
-        fb.br(self.join)?;
-        Ok((value, exit))
-    }
-}
-
-/// The two labels a [`CondGuard`] gives the blocks it appends.
-pub struct CondGuardLabels<'a> {
-    /// Names the block entered when the condition holds.
-    pub work: &'a str,
-    /// Names the block the false edge goes to directly, and where the builder
-    /// is left after [`CondGuard::close`].
-    pub join: &'a str,
-}
-
-/// An open `if cond { … }` region on an arbitrary condition: two blocks, one
-/// branch, and the builder inside the guarded work.
-///
-/// [`CondBranch`] with no `otherwise` expresses the same thing and appends an
-/// empty `else` block to do it. That block is correct IR and LLVM removes it,
-/// but at `-O0` it is a block a reader of the dump has to account for, so a
-/// site that has only one arm says so and gets two blocks instead of three.
-///
-/// [`NullGuard`](crate::diamond::NullGuard) is the null-shaped sibling and
-/// keeps the opposite polarity deliberately: a null test reads as "skip when
-/// null", so its work runs on the *false* edge. This one runs its work when
-/// the condition holds, which is how every other guard in a back end is
-/// spelled.
-///
-/// Dropping one without closing leaves the work block without a terminator —
-/// invalid IR that `verify()` reports far from here, which is what the
-/// `#[must_use]` is for.
-#[must_use = "an open guard leaves the builder inside the guarded block; \
-              close it to reach the join"]
-pub struct CondGuard<'ctx> {
-    join: BasicBlock<'ctx>,
-    branch: InstructionValue<'ctx>,
-}
-
-impl<'ctx> CondGuard<'ctx> {
-    /// Open the region on `cond`, positioning the builder in the work block.
-    ///
-    /// # Errors
-    /// [`IrError::Shape`](crate::builder::IrError) when the builder sits in no
-    /// function, or when the current block already has a terminator.
-    pub fn open(
-        fb: &FnBuilder<'ctx, '_>,
-        cond: IntValue<'ctx>,
-        labels: CondGuardLabels<'_>,
-    ) -> IrResult<Self> {
-        let function = fb.current_function()?;
-        let work = fb.append_in(function, labels.work);
-        let join = fb.append_in(function, labels.join);
-        let branch = fb.cond_br(cond, work, join)?;
-        fb.position(work);
-        Ok(Self { join, branch })
-    }
-
-    /// The emitted `cond_br`, for a caller with a branch-weight profile to
-    /// attach. See [`CondBranch::branch`] for why it is handed back rather
-    /// than annotated here.
-    pub fn branch(&self) -> InstructionValue<'ctx> {
-        self.branch
-    }
-
-    /// The join block — for a caller that needs to name it.
-    pub fn join(&self) -> BasicBlock<'ctx> {
-        self.join
-    }
-
-    /// Close the region: branch to the join and position there.
-    ///
-    /// A body that terminated on its own gets no branch — there is no edge
-    /// left to add, and adding one would be a second terminator. The exit
-    /// block is the builder's own, so a body that opened control flow of its
-    /// own is branched from where it ends.
-    ///
-    /// # Errors
-    /// Propagates an inkwell builder error from the branch.
-    pub fn close(self, fb: &FnBuilder<'ctx, '_>) -> IrResult<()> {
-        if !fb.is_terminated() {
-            fb.br(self.join)?;
-        }
-        fb.position(self.join);
-        Ok(())
+        let exit = seal_arm_at(fb, self.join)?;
+        Ok((exit.and(value), exit))
     }
 }

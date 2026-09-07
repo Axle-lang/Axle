@@ -22,16 +22,17 @@
 //!   panicking `into_*_value()`), plus [`IrError`] (mapped back to
 //!   `CodegenError` by one `From` on the codegen side).
 //! - [`diamond`] — [`diamond::Diamond`], the 2-way control-flow diamond
-//!   φ-seal, decoupled from `ProgramCodegen`, plus [`diamond::NullGuard`],
-//!   its valueless one-armed sibling.
-//! - [`cond_branch`] — [`cond_branch::CondBranch`], the whole two-way region
-//!   above that seal: it appends the blocks, emits the `cond_br`, and takes
-//!   each arm's φ predecessor from the builder rather than from the caller —
-//!   an arm that opened control flow of its own ends somewhere other than
-//!   where it started, and naming its entry block in the φ is the mistake a
-//!   hand-rolled copy makes because the entry is the block it has a variable
-//!   for. [`cond_branch::CondGuard`] is the one-armed form on an arbitrary
-//!   condition, for a site that would otherwise pay an empty `else` block.
+//!   φ-seal, decoupled from `ProgramCodegen`. It assembles the φ and nothing
+//!   else; the regions that append the blocks and emit the branch are below.
+//! - [`cond_branch`] — the regions above that seal, one per arm count:
+//!   [`cond_branch::CondBranch`] (two arms, a φ or nothing),
+//!   [`cond_branch::CondGuard`] (one arm, no empty `else` block to pay for),
+//!   and [`cond_branch::NullGuard`] (that guard with its condition and its
+//!   edge chosen). All three take each arm's φ predecessor from the builder
+//!   rather than from the caller — an arm that opened control flow of its own
+//!   ends somewhere other than where it started, and naming its entry block in
+//!   the φ is the mistake a hand-rolled copy makes because the entry is the
+//!   block it has a variable for.
 //! - [`layout`] — [`layout::AbiLayout`], the datalayout-driven ABI
 //!   size / alignment oracle a back-end queries for concrete `align N`
 //!   / `dereferenceable(N)` operands.
@@ -136,10 +137,13 @@ pub use builder::{
     WindowGuard, WindowGuardLabels,
 };
 pub use builtins::{Arity, BuiltinDispatcher};
-pub use cond_branch::{CondBranch, CondBranchLabels, CondGuard, CondGuardLabels};
+pub use cond_branch::{
+    CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge, NullGuard,
+    NullGuardLabels,
+};
 pub use counted_loop::{CountedLoop, CountedLoopLabels};
 pub use dense_map::DenseMap;
-pub use diamond::{Diamond, NullGuard, NullGuardLabels};
+pub use diamond::Diamond;
 pub use emit::{verify_and_write, BackendError, EmitTimings};
 pub use globals::{get_or_define_tls_global, GlobalScope};
 pub use intrinsics::{get_or_create_global, get_or_declare_fn};

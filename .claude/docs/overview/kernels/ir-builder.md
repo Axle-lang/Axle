@@ -213,13 +213,23 @@ handed back by `CondBranch::branch` for a caller with a weight profile to
 attach, the way `NullGuard::branch` does: which side is hot is a fact about the
 program, and the kernel has none.
 
-`CondGuard` is the one-armed form on an arbitrary condition — `open` / fill /
-`close`, two blocks, no φ. `CondBranch` with no `otherwise` says the same thing
-and pays an empty `else` block for it, which LLVM removes but a reader of a
-`-O0` dump still has to account for. It keeps the opposite polarity from
-`NullGuard` deliberately: a null test reads as "skip when null" so its work runs
-on the false edge, while every other guard runs its work when the condition
-holds.
+`CondGuard` is the one-armed form — `open` / fill / `close`, two blocks, no φ,
+or `seal` for the version that answers a question. `CondBranch` with no
+`otherwise` says the same thing and pays an empty `else` block for it, which
+LLVM removes but a reader of a `-O0` dump still has to account for.
+
+Which edge runs the work is a `GuardedEdge`, not a positional `bool`: at a call
+site `true` says only that somebody chose, and a guard opened on the wrong edge
+produces IR that verifies and runs the wrong body — the one failure here that
+nothing downstream reports.
+
+`NullGuard` is that guard with its condition and its edge already chosen
+(`is_null`, `WhenFalse`), and it carries no mechanism of its own. A null test
+reads as "skip when null", so spelling it `WhenTrue` would need an `xor` in the
+IR for a symmetry nobody reads. Because the three share one implementation, the
+refcount increment's valueless region and the decrement's value-producing one
+are the same code with the same φ rules — which is what stopped the decrement
+from tracking its own φ predecessor by hand.
 
 ## `tag_switch` — the `n`-way branch on a tag
 

@@ -45,7 +45,9 @@ use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::read;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, CondGuard, CondGuardLabels, NullGuard, NullGuardLabels};
+use axle_codegen_kernel::{
+    expect_int, CondGuard, CondGuardLabels, GuardedEdge, NullGuard, NullGuardLabels,
+};
 use axle_common::abi::fn_name;
 use axle_common::abi::{REFCOUNT_DEC_UNDERFLOW_MSG, REFCOUNT_INC_OVERFLOW_MSG};
 use axle_hir::{HirExpr, HirExprKind, RefcountAtomicity, TypeId};
@@ -405,6 +407,7 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     let guard = CondGuard::open(
         &cg.ir(),
         is_last,
+        GuardedEdge::WhenTrue,
         CondGuardLabels {
             work: labels::LL_REFCOUNT_DROP_BB,
             join: labels::LL_REFCOUNT_END_BB,

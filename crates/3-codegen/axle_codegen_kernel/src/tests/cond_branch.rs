@@ -1,4 +1,5 @@
-//! [`CondBranch`] and [`CondGuard`] — the two-way branch on a condition.
+//! [`CondBranch`], [`CondGuard`] and [`NullGuard`] — the two-way branch on a
+//! condition and its one-armed forms.
 //!
 //! The properties here are the ones invisible in the source of a hand-rolled
 //! copy: the φ is keyed on each arm's **exit** block rather than its entry, an
@@ -8,9 +9,13 @@
 //! the site that caused them, which is the argument for the engine.
 
 use super::i64_fn_fixture;
-use crate::{CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, FnBuilder};
+use crate::{
+    Addr, CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, FnBuilder, GuardedEdge,
+    NullGuard, NullGuardLabels,
+};
 use inkwell::context::Context;
 use inkwell::types::BasicType;
+use inkwell::AddressSpace;
 use inkwell::IntPredicate;
 
 fn labels() -> CondBranchLabels<'static> {
@@ -259,6 +264,7 @@ fn test_cond_guard_emits_no_else_block() {
     let guard = CondGuard::open(
         &fb,
         cond,
+        GuardedEdge::WhenTrue,
         CondGuardLabels {
             work: "work",
             join: "after",
@@ -305,6 +311,7 @@ fn test_cond_guard_closes_from_the_block_the_body_ends_in() {
     let guard = CondGuard::open(
         &fb,
         cond,
+        GuardedEdge::WhenTrue,
         CondGuardLabels {
             work: "work",
             join: "after",
@@ -345,6 +352,7 @@ fn test_cond_guard_leaves_a_self_terminated_body_alone() {
     let guard = CondGuard::open(
         &fb,
         cond,
+        GuardedEdge::WhenTrue,
         CondGuardLabels {
             work: "work",
             join: "after",
@@ -357,4 +365,294 @@ fn test_cond_guard_leaves_a_self_terminated_body_alone() {
     fb.ret(Some(&x)).expect("the join returns");
 
     assert_valid!(module);
+}
+
+/// The guard hands its branch back rather than annotating it: which side of a
+/// null test is hot is a judgement about the program, and the caller is the one
+/// holding it.
+#[test]
+fn null_guard_hands_back_the_branch_it_emitted() {
+    let ctx = Context::create();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    let ptr_ty = ctx.ptr_type(AddressSpace::default());
+    let holder = fb.alloca_in_entry(ptr_ty, "holder").unwrap();
+    let ptr = fb
+        .load_at(Addr::assume(holder, ptr_ty.into()), "p")
+        .unwrap()
+        .into_pointer_value();
+
+    let guard = NullGuard::open(
+        &fb,
+        ptr,
+        NullGuardLabels {
+            test: "isnull",
+            work: "work",
+            join: "join",
+        },
+    )
+    .unwrap();
+    assert!(
+        guard.branch().is_conditional().unwrap(),
+        "the guard's branch is the conditional one a profile attaches to"
+    );
+    guard.close(&fb).unwrap();
+    fb.ret(Some(&ctx.i64_type().const_zero())).unwrap();
+
+    assert_valid!(module);
+}
+
+/// The shape `?.` lowers to: a slot pre-set to the answer for null, written
+/// again under the guard, and read once at the join. The null path costs no
+/// block of its own — the guard branches straight there — so the function holds
+/// entry, work and join and nothing else.
+#[test]
+fn null_guard_join_reads_the_slot_both_paths_left_written() {
+    let ctx = Context::create();
+    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    let ptr_ty = ctx.ptr_type(AddressSpace::default());
+    let holder = fb.alloca_in_entry(ptr_ty, "holder").unwrap();
+    let ptr = fb
+        .load_at(Addr::assume(holder, ptr_ty.into()), "p")
+        .unwrap()
+        .into_pointer_value();
+
+    let slot = Addr::assume(fb.alloca_in_entry(i64t, "slot").unwrap(), i64t.into());
+    fb.store_at(slot, i64t.const_zero()).unwrap();
+
+    let guard = NullGuard::open(
+        &fb,
+        ptr,
+        NullGuardLabels {
+            test: "isnull",
+            work: "work",
+            join: "join",
+        },
+    )
+    .unwrap();
+    fb.store_at(slot, i64t.const_int(42, false)).unwrap();
+    guard.close(&fb).unwrap();
+
+    let merged = fb.load_at(slot, "val").unwrap();
+    fb.ret(Some(&merged)).unwrap();
+
+    assert_eq!(
+        f.count_basic_blocks(),
+        3,
+        "entry, work and join — the null path branches to the join directly"
+    );
+    assert_valid!(module);
+}
+
+/// The value-producing close: the φ joins the guarded answer with the value
+/// the skipped path stands for, and neither incoming block came from the
+/// caller.
+///
+/// This is the refcount decrement's shape — "did this drop the last
+/// reference?" is `false` on a null pointer — and the null incoming is the
+/// block the region opened from, which has no name at any call site.
+#[test]
+fn null_guard_seal_joins_the_work_answer_with_the_skip_value() {
+    let ctx = Context::create();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    let ptr_ty = ctx.ptr_type(AddressSpace::default());
+    let holder = fb.alloca_in_entry(ptr_ty, "holder").unwrap();
+    let ptr = fb
+        .load_at(Addr::assume(holder, ptr_ty.into()), "p")
+        .unwrap()
+        .into_pointer_value();
+
+    let guard = NullGuard::open(
+        &fb,
+        ptr,
+        NullGuardLabels {
+            test: "isnull",
+            work: "work",
+            join: "join",
+        },
+    )
+    .unwrap();
+    let answer = fb.int_add(i64t.const_int(1, false), i64t.const_int(2, false), "sum");
+    let answer = answer.unwrap();
+    let merged = guard
+        .seal(
+            &fb,
+            i64t.into(),
+            answer.into(),
+            i64t.const_zero().into(),
+            "answer",
+        )
+        .unwrap();
+    fb.ret(Some(&merged)).unwrap();
+
+    assert_valid!(module);
+    let ir = module.print_to_string().to_string();
+    assert!(ir.contains("phi i64"), "the seal owes a phi:\n{ir}");
+    assert!(
+        ir.contains("%work ]") && ir.contains("%entry ]"),
+        "the two incomings are the work exit and the block the region opened \
+         from — the null edge has no block of its own:\n{ir}"
+    );
+}
+
+/// A guarded body that opened control flow of its own reaches the φ from the
+/// block it **ends** in. Naming `work` there would be a φ incoming that is not
+/// a predecessor — the failure the region exists to make unwritable.
+#[test]
+fn null_guard_seal_keys_the_phi_on_the_block_the_body_ends_in() {
+    let ctx = Context::create();
+    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    let ptr_ty = ctx.ptr_type(AddressSpace::default());
+    let holder = fb.alloca_in_entry(ptr_ty, "holder").unwrap();
+    let ptr = fb
+        .load_at(Addr::assume(holder, ptr_ty.into()), "p")
+        .unwrap()
+        .into_pointer_value();
+
+    let guard = NullGuard::open(
+        &fb,
+        ptr,
+        NullGuardLabels {
+            test: "isnull",
+            work: "work",
+            join: "join",
+        },
+    )
+    .unwrap();
+    // The body's own continuation, standing in for the underflow guard the
+    // refcount decrement emits between `open` and the seal.
+    let after = fb.append_in(f, "work.after");
+    fb.br(after).unwrap();
+    fb.position(after);
+    let answer = fb.int_add(i64t.const_int(1, false), i64t.const_int(2, false), "sum");
+    let merged = guard
+        .seal(
+            &fb,
+            i64t.into(),
+            answer.unwrap().into(),
+            i64t.const_zero().into(),
+            "answer",
+        )
+        .unwrap();
+    fb.ret(Some(&merged)).unwrap();
+
+    assert_valid!(module);
+    let ir = module.print_to_string().to_string();
+    assert!(
+        ir.contains("%work.after ]"),
+        "the phi's work incoming is the block the body ends in:\n{ir}"
+    );
+    assert!(
+        !ir.contains("%work ]"),
+        "the block the body started in is no longer a predecessor:\n{ir}"
+    );
+}
+
+/// A guarded body that returned reaches the join through no block, so the φ
+/// mirrors the skip value alone rather than claiming an incoming it has no
+/// edge for.
+#[test]
+fn null_guard_seal_over_a_self_terminated_body_keeps_only_the_skip_value() {
+    let ctx = Context::create();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    let ptr_ty = ctx.ptr_type(AddressSpace::default());
+    let holder = fb.alloca_in_entry(ptr_ty, "holder").unwrap();
+    let ptr = fb
+        .load_at(Addr::assume(holder, ptr_ty.into()), "p")
+        .unwrap()
+        .into_pointer_value();
+
+    let guard = NullGuard::open(
+        &fb,
+        ptr,
+        NullGuardLabels {
+            test: "isnull",
+            work: "work",
+            join: "join",
+        },
+    )
+    .unwrap();
+    fb.ret(Some(&i64t.const_int(7, false))).unwrap();
+    let merged = guard
+        .seal(
+            &fb,
+            i64t.into(),
+            i64t.const_int(9, false).into(),
+            i64t.const_zero().into(),
+            "answer",
+        )
+        .unwrap();
+    fb.ret(Some(&merged)).unwrap();
+
+    assert_valid!(module);
+    let ir = module.print_to_string().to_string();
+    assert!(
+        !ir.contains("%work ]"),
+        "a body that returned is not a predecessor of the join:\n{ir}"
+    );
+}
+
+/// The edge is a value the caller states, and it reaches the emitted `cond_br`
+/// as the swapped pair.
+///
+/// A guard opened on the wrong edge produces IR that verifies and runs the
+/// wrong body — the one failure in this module nothing downstream reports, so
+/// it is asserted against the branch text rather than against `verify()`.
+#[test]
+fn test_guarded_edge_decides_which_side_of_the_branch_holds_the_work() {
+    for (edge, expected) in [
+        (
+            GuardedEdge::WhenTrue,
+            "br i1 %positive, label %work, label %after",
+        ),
+        (
+            GuardedEdge::WhenFalse,
+            "br i1 %positive, label %after, label %work",
+        ),
+    ] {
+        let ctx = Context::create();
+        let (module, builder, f) = i64_fn_fixture(&ctx);
+        let fb = FnBuilder::new(&ctx, &builder);
+        let i64t = ctx.i64_type();
+        let x = f
+            .get_nth_param(0)
+            .expect("the fixture takes one i64")
+            .into_int_value();
+
+        let cond = fb
+            .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+            .expect("the condition");
+        let guard = CondGuard::open(
+            &fb,
+            cond,
+            edge,
+            CondGuardLabels {
+                work: "work",
+                join: "after",
+            },
+        )
+        .expect("open");
+        guard.close(&fb).expect("close");
+        fb.ret(Some(&x)).expect("the join returns");
+
+        assert_valid!(module);
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains(expected),
+            "{edge:?} must emit `{expected}`:\n{ir}"
+        );
+    }
 }
