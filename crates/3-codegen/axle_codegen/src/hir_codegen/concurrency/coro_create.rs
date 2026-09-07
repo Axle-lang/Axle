@@ -89,19 +89,15 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
     // destructor), which a still-live `&hir_fn.return_type` would conflict
     // with.
     let return_ty = hir_fn.return_type.clone();
-    // A `Future<string>` (or `Future<Shared<T>>` / plain-class `Future<T>`)
-    // coroutine's *result* — the `i64` its resume fn returns on completion —
-    // is never touched by the in-body `drop_insertion` cleanup (that
-    // machinery only ever sees the *frame*, not the boxed return value
-    // handed to the runtime); its sole release paths are a normal `await`
-    // (ownership transfers to the caller) or `axle_future_cancel` discarding
-    // it. The async fn's logical element type (`return_type`, kept distinct
-    // from the `i64` resume ABI in `effective_return_type`) is the stamped
-    // source of truth `result_drop_descriptor` classifies; `peel_nullable`
-    // strips a `T | null` layer so a resolved-non-null result under a
-    // `Future<T | null>` signature is still released on `cancel` — the
-    // runtime's release primitives are all null-safe, so a resolved-null
-    // result releases harmlessly instead of leaking.
+    // The coroutine's *result* is invisible to `drop_insertion`, which only
+    // ever sees the frame. Its two release paths are the `await` that hands it
+    // to the caller and the `axle_future_cancel` that discards it, so the
+    // descriptor below is what a cancel releases through.
+    //
+    // Classified from `return_type` — the logical element type, kept distinct
+    // from the `i64` resume ABI by `effective_return_type` — with the nullable
+    // layer peeled, so a resolved value under a `Future<T | null>` signature is
+    // still released. The runtime's release primitives are null-safe.
     let (result_kind, result_dtor_ptr) = result_drop_descriptor(cg, &return_ty, ptr_ty)?;
     let null_ptr = ptr_ty.const_null();
     for &idx in &owned_str_fields {

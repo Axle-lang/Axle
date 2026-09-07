@@ -26,6 +26,7 @@ pub(crate) mod attr;
 mod block_cache_state;
 mod block_caches;
 mod cache_api;
+mod cache_api_addresses;
 mod cache_api_array_spill;
 mod cache_keys;
 pub(crate) mod cleanup;

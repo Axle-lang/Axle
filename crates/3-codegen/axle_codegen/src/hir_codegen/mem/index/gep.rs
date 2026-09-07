@@ -204,39 +204,16 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // emitting `[0 x T] [0, i]` here would walk a zero-sized array
     // and silently corrupt anything stored after the pointer slot.
     let direct_array = receiver.ty.peel_array().filter(|t| t.is_static_array());
-    // Bounds guard for a `Checked` index. One unsigned `icmp uge`
-    // covers both bounds — a negative index sext'd to i64 becomes a
-    // huge unsigned value ≥ len, a too-large positive one is caught
-    // directly — and traps through `axle_panic_oob`. The length source
-    // depends on the receiver shape:
+    // One unsigned `icmp uge` covers both bounds: a negative index sext'd to
+    // i64 becomes a huge unsigned value ≥ len, and a too-large positive one is
+    // caught directly. Each arm below names the length it compares against.
     //
-    //   * Static inline array `T[N]` → the compile-time `N` from the
-    //     type.
-    //   * Const-count heap/dynamic buffer (`malloc<T>(N)` /
-    //     `T[N](v)` with a const N, carried on `static_buf_count`) →
-    //     the same compile-time `N`. LLVM's SCEV can still prove
-    //     `i < N` and drop the guard in a `for i { buf[i] }` loop.
-    //   * Runtime-length dynamic array `T[]` → the `length` field of
-    //     the `[ capacity | length ]` header at `ptr - 8` (a
-    //     `malloc<T>(n)` buffer, which always carries the header).
-    //   * Any other pointer receiver with no known count (a scalar
-    //     `HeapOwned<T>` indexed as a raw pointer) is **deliberately
-    //     left unguarded** — nothing in the program says how many
-    //     elements it has, so there is no length to compare against.
-    //     Sema stamps `Checked` only as a conservative default
-    //     (`check_index_access`) and pairs it with `HirLenSource::Unknown`,
-    //     which is what says "no length exists here". A full dynamic guard
-    //     for that shape is out of scope here; the silence is intentional,
-    //     not an omission.
+    // Emitted before the GEP-CSE lookup, never after: an `Elided` access would
+    // otherwise populate the cache and a later `Checked` access to the same GEP
+    // would return early and skip its trap.
     //
-    // The guard is emitted before the GEP-CSE lookup below, never after:
-    // an `Elided` access could otherwise populate the GEP cache and a
-    // later `Checked` access to the same GEP would return early and skip
-    // its trap. Trap-then-lookup keeps the guard dominating every reuse.
-    // The evidence the `inbounds` claim rests on, produced before it is made.
-    // Every path names what it rests on, and the path that rests on nothing
-    // says so with a value the kernel routes to a GEP that makes no claim —
-    // there is no spelling here that reaches `inbounds` without evidence.
+    // The proof is a value, so there is no spelling here that reaches
+    // `inbounds` without one.
     let proof =
         match (check, len_source) {
             (axle_hir::BoundsCheckPolicy::Checked, axle_hir::HirLenSource::Const(n)) => {
