@@ -14,6 +14,19 @@
 //!   type declarations, non-Range for-of, …). Surface as
 //!   [`crate::error::CodegenError::Unsupported`].
 
+/// Two `HirLocal`s of one function carry the same `LocalId` — a sema-side
+/// write-once violation, the shape a minter seeded from `locals.len()`
+/// produces over a table with holes. Refused in every build profile: the
+/// index would otherwise keep whichever binding came second, and
+/// `current_local` would answer with the wrong `slot_class` or
+/// `static_buf_count` with nothing red.
+pub fn duplicate_local_id(fn_name: &str, id: u32, first: u32, second: u32) -> String {
+    format!(
+        "duplicate LocalId {id} in `{fn_name}` at positions {first} and {second}: \
+         a sema minter handed one id to two bindings"
+    )
+}
+
 /// Index lvalue whose receiver isn't a pointer / array.
 pub fn index_lvalue_non_indexable(other: impl std::fmt::Debug) -> String {
     format!("Index lvalue over non-indexable type: {:?}", other)
@@ -161,6 +174,21 @@ pub fn float_literal_non_float_type(ty: impl std::fmt::Debug) -> String {
 }
 
 // ── Internal invariant violations — phrasing shared across sites.
+/// A `CheckedIntNarrowing` cast whose operand or target is not an integer.
+/// Sema builds this kind only from `narrowChecked<T>(x)` after refusing every
+/// non-integer pair with a typed diagnostic, so reaching codegen with one
+/// means that gate was bypassed.
+pub const CHECKED_NARROWING_NON_INTEGER: &str =
+    "CheckedIntNarrowing cast between types that are not both integers";
+
+/// A `CheckedIntNarrowing` whose target holds every value of its source, so
+/// no comparison could fail. Sema refuses that pair (`checked_narrow`'s
+/// lossless rule) before stamping the kind; reaching codegen with one means
+/// the two readings of the same type pair have drifted, and lowering it
+/// would drop the assertion the program asked for.
+pub const CHECKED_NARROWING_CHECKS_NOTHING: &str =
+    "CheckedIntNarrowing cast whose target holds every value of its source — \
+     sema must refuse a check that cannot fail";
 
 pub const HIR_ERROR_REACHED_CODEGEN: &str =
     "HirExprKind::Error reached codegen — sema should have stopped compilation";

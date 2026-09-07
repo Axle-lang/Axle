@@ -82,7 +82,9 @@ collision) and records the alias.
 ctx.naming.ids.freeze()
 ```
 
-Locks the name → id tables and publishes `next_node_id` on the program so later passes can mint fresh `HirNodeId`s without colliding. Every typed setter on `IdTable` asserts `assert_unfrozen` so transforms can't accidentally mint a new id codegen wouldn't recognise.
+Locks the name → id tables and publishes `next_node_id` on the program so later passes can mint fresh `HirNodeId`s without colliding. Every typed setter on `IdTable` asserts `assert_unfrozen` so transforms can't accidentally mint a new id codegen wouldn't recognise. The `try_insert_*` pair reports a collision and writes nothing on it, so the first declaration of a name is the one the table keeps and E0003 points the duplicate at.
+
+The freeze reaches the **maps**, not the id-indexed **vectors**: `HirProgram::{functions, types, globals}` are append-only, never frozen. `push_function` / `push_type` / `push_global` mint the id from the table length, so a push after the freeze moves no id already handed out — which is what lets `synth_dtor` and `async_lowering` push below. The only forbidden write is a direct `.push` on the `pub` field, the one caller that could compute its own id; `check_program_tables_pushed_through_one_door.sh` holds every crate but `axle_hir` to that.
 
 After the freeze — and before any check runs — `synth_dtor::run` synthesises field-freeing destructors:
 

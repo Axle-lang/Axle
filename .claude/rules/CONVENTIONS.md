@@ -454,14 +454,25 @@ a real fact is not.
 
 ### CONV-027 — Function / id table is "write-once", frozen between passes
 **Rule**: an index addressed by `FunctionId.0` / `TypeId.0` is written in
-one pass and frozen (`freeze`) before the reading pass; any post-freeze
-write panics by construction.
-**Why**: a late push shifts indices already observed → silent IR
-corruption. The freeze materialises the write-once contract (mirror of
-`IdTable::freeze` in sema).
-**✅**: `ModuleCg::freeze` + `declare_function` with `assert!(!self.frozen, …)`.
-**❌**: `self.mcg.functions.push(f)` during pass 3 (body emission).
-**Enforcement**: runtime `assert!` + `reviewer`.
+one pass and frozen (`freeze`) before the reading pass. The guarantee has
+two halves, held by two mechanisms: the **name → id maps** (`IdTable`,
+`ModuleCg`) refuse any post-freeze write with an `assert!` that fires in
+release too; the **id-indexed vectors** (`HirProgram::{functions, types,
+globals}`) are *append-only*, never frozen — a pass may push after the
+freeze (`synth_dtor`, `async_lowering`), because `push_*` mints the id from
+the table length and an append moves no id already handed out. What that
+half forbids is the write that bypasses the door: a direct `.push` on the
+`pub` field, which is the only caller that could compute its own id.
+**Why**: a late push that shifts an index already observed is silent IR
+corruption. The freeze materialises the write-once contract on the maps;
+the single minting door materialises it on the vectors.
+**✅**: `ModuleCg::freeze` + `declare_function` with `assert!(!self.frozen, …)`;
+`ctx.program.push_function(f)` after the freeze.
+**❌**: `self.mcg.functions.push(f)` during pass 3 (body emission);
+`ctx.program.functions.push(f)` anywhere outside `axle_hir`.
+**Enforcement**: runtime `assert!` on the maps +
+`check_program_tables_pushed_through_one_door.sh` on the vectors +
+`reviewer`.
 
 ### CONV-028 — `HirVisit` / `HirVisitMut` exhaustive; never in codegen
 **Rule**: every HIR walker goes through `HirVisit` / `HirVisitMut`
@@ -725,7 +736,7 @@ Mapping:
 | CONV-024 | hard | `axle_internal_lint` `no-dummy-span` |
 | CONV-025 | hard | `axle_internal_lint` `no-typeid-zero` |
 | CONV-026 | hard | `axle_internal_lint` `handwritten-hir-function` |
-| CONV-027 | hard (assert) + soft | runtime `assert!` + `reviewer` |
+| CONV-027 | hard (assert + gate) + soft | runtime `assert!` + `check_program_tables_pushed_through_one_door.sh` + `reviewer` |
 | CONV-028 | hard | `axle_internal_lint` `hir-visit-in-codegen` + exhaustiveness |
 | CONV-029 | soft | `reviewer` |
 | CONV-030 | soft | `reviewer` |
@@ -778,6 +789,7 @@ this list exists so nothing is reachable only by `ls`.
 | `check_staticlib_set_is_complete.sh` | a build line that assembles the Axle archives names every stem `abi::libraries` declares — a job that links programs with two of three fails at `RuntimeLibNotFound` |
 | `check_staticlib_toolchain_is_pinned.sh` | the archives on disk carry the toolchain their directory pins — the ordinary profiles `rust-toolchain.toml`'s, `release-libs` the nightly `tools/build-libs.sh` names. Cargo calls a pre-bump archive fresh, and a mixed set still links, so nothing else notices that every program is linking code the tree no longer holds |
 | `check_toolchain_llvm_matches.sh` | the `rust-toolchain.toml` pin, the dated nightly `tools/build-libs.sh` names, and the LLVM `axle_codegen` links all carry one major — a divergence still links (the archives carry native COFF beside their bitcode) and only stops cross-language LTO, silently |
+| `check_program_tables_pushed_through_one_door.sh` | `HirProgram::{functions,types,globals}` grow only through `push_*`, which mints the id from the table length — the append-only half of CONV-027. A direct `.push` on the `pub` field is the one write that can compute its own id and shift a slot every consumer has indexed |
 | `axle_internal_lint` `test-module-is-last` | an inline test module is the last item in its file, so the length gate is not measuring blind |
 | `track_hardcoded_strings.sh` | informational literal tracking, supports §2 |
 | `report_large_files.sh` | informational companion to `check_file_lengths.sh` |

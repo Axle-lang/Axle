@@ -752,6 +752,18 @@ impl HirProgram {
     }
 
     /// Add a function and return its [`FunctionId`].
+    ///
+    /// The id is the table length at the push, so an append never moves an
+    /// id already handed out: this is what lets a pass run after the name
+    /// tables freeze (`synth_dtor`, `async_lowering`) and still push. The
+    /// three `push_*` are the only **appenders** of `functions` / `types` /
+    /// `globals` outside this crate — `set_function` and `set_type` fill a
+    /// slot one of them already reserved, which moves nothing.
+    /// `check_program_tables_pushed_through_one_door.sh` holds every
+    /// length-changing or order-changing call on the field to that, because a
+    /// caller that computed its own id — or reordered the table under one
+    /// already handed out — is the write that shifts a slot every consumer
+    /// has indexed.
     pub fn push_function(&mut self, mut f: HirFunction) -> FunctionId {
         let id = FunctionId::new(self.functions.len() as u32);
         f.id = id;
@@ -787,7 +799,9 @@ impl HirProgram {
             .expect("set_function id must address a slot pre-reserved by push_function") = hf;
     }
 
-    /// Add a type definition and return its [`TypeId`].
+    /// Add a type definition and return its [`TypeId`]. Append-only for the
+    /// same reason as [`Self::push_function`]: the id is the table length,
+    /// minted here and nowhere else.
     pub fn push_type(&mut self, def: HirTypeDef) -> TypeId {
         let id = TypeId::new(self.types.len() as u32);
         self.types.push((id, def));
@@ -967,6 +981,43 @@ mod tests {
         assert_ne!(a, c);
         assert_eq!(p.string(a), "hello");
         assert_eq!(p.string(c), "world");
+    }
+
+    /// The three tables mint ids from their own length, independently of
+    /// one another and of anything pushed before — an append after other
+    /// appends lands one past the last id, never on a slot already handed
+    /// out. This is the whole write-once contract the vectors carry: they
+    /// are append-only, not frozen.
+    #[test]
+    fn test_push_ids_are_the_table_length_at_push() {
+        let mut p = HirProgram::new();
+        let f = |name: &str| HirFunction {
+            name: name.into(),
+            body: HirBlock::empty(Span::dummy()),
+            ..Default::default()
+        };
+        let alias = |name: &str| HirTypeDef::Alias {
+            name: name.into(),
+            target: HirType::I32,
+            span: Span::dummy(),
+        };
+        let g = |name: &str| HirGlobal {
+            id: crate::ids::GlobalId::new(999),
+            name: name.into(),
+            ty: HirType::I32,
+            init: HirConstValue::Int(0),
+            span: Span::dummy(),
+        };
+        assert_eq!(p.push_function(f("a")), FunctionId::new(0));
+        assert_eq!(p.push_type(alias("A")), TypeId::new(0));
+        assert_eq!(p.push_global(g("G")), crate::ids::GlobalId::new(0));
+        assert_eq!(p.push_function(f("b")), FunctionId::new(1));
+        assert_eq!(p.push_function(f("c")), FunctionId::new(2));
+        assert_eq!(p.push_type(alias("B")), TypeId::new(1));
+        let gid = p.push_global(g("H"));
+        assert_eq!(gid, crate::ids::GlobalId::new(1));
+        assert_eq!(p.globals[gid.0 as usize].id, gid);
+        assert_eq!(p.function(FunctionId::new(2)).name, "c");
     }
 
     #[test]

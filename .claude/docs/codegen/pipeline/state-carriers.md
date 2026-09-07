@@ -79,7 +79,12 @@ Per-function bindings + class/method context.
   position in f.locals`, rebuilt at `emit_body` entry. Not a CONV-004
   fact mirror: it stores no stamped `HirLocal` field, only the offset
   into the HIR's own locals table, so `current_local(id)` is an O(1)
-  index instead of a per-expression linear scan.
+  index instead of a per-expression linear scan. The build is the one
+  place that sees two `HirLocal`s carrying one `LocalId` — the shape a
+  minter seeded from `locals.len()` produces over a table with holes —
+  and refuses it with a typed `CodegenError` in every build profile
+  rather than keeping whichever came second: last-writer-wins would hand
+  `current_local` the wrong `slot_class` with nothing red.
 - `current_fn_uses_arena: bool` — mirror of `HirFunction.uses_arena`.
 - `current_fn_arena_mark: Option<IntValue<'ctx>>` — the `axle_arena_mark`
   snapshot taken in this function's entry block, rewound to on every exit
