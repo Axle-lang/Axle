@@ -144,7 +144,7 @@ fn table_exceeds_llc<'ctx, 'hir>(
 fn host_cache_size<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
-    if let Some(cached) = cg.state.caches.llc_bytes {
+    if let Some(cached) = *cg.state.caches.llc_bytes {
         return Ok(cached);
     }
     let i64_ty = cg.context.i64_type();
@@ -160,7 +160,7 @@ fn host_cache_size<'ctx, 'hir>(
         .call_at_top_of(entry, func, &[], labels::LL_PREFETCH_LLC)?;
     let value = cg.call_basic_value(site, msg::PREFETCH_HOST_QUERY_NO_VALUE.to_string())?;
     let value = expect_int(value, "__axle_llc_bytes answers an i64 byte count")?;
-    cg.state.caches.llc_bytes = Some(value);
+    *cg.state.caches.llc_bytes = Some(value);
     Ok(value)
 }
 

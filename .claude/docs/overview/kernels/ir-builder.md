@@ -205,3 +205,12 @@ the IR it is told to.
 - [`../kernels.md`](../kernels.md) — the L0 kernels overview
 - [`../crate-layout.md`](../crate-layout.md) — R-09 (L0 purity)
 - `crates/3-codegen/axle_codegen_kernel/src/` — implementation
+A cache wrapped in `BlockScoped` / `FnScoped` states its scope where the field
+is declared, and `ScopedCacheSet` is asked instead of a list being recited. One
+list survives — the `add` calls that build the set — and it is the one that can
+be *counted*: `live_entries` and `registered` turn "is every cache wired in"
+into a number, so the test asserts an equality rather than walking a third
+enumeration of field names. `axle_codegen`'s `BlockCaches` is the consumer, and
+adopting this found a cache the name-walking tests had never asked about — an
+`Option` rather than a map, so no enumeration of maps had ever included it.
+
