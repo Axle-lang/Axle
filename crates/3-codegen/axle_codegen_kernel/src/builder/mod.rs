@@ -143,6 +143,8 @@ mod abi64;
 mod arith;
 mod bounds;
 mod callable;
+/// Minting a constant against the type that will hold it.
+pub mod consts;
 mod downcast;
 mod fat_ptr;
 mod flags;

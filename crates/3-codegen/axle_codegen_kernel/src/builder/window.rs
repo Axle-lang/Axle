@@ -38,6 +38,52 @@ impl IntWindow {
     pub fn holds_all_of(self, other: Self) -> bool {
         self.min <= other.min && self.max >= other.max
     }
+
+    /// Whether `value` is one of the values `self` holds.
+    pub fn holds(self, value: i128) -> bool {
+        self.min <= value && value <= self.max
+    }
+
+    /// The values an `bits`-wide integer holds when it is read **signed**.
+    ///
+    /// `None` past 64 bits: the bounds no longer fit an `i128` for every
+    /// width, and every consumer here mints through LLVM's `u64`-taking
+    /// constant door anyway.
+    pub fn signed(bits: u32) -> Option<Self> {
+        (1..=64).contains(&bits).then(|| {
+            let half = 1i128 << (bits - 1);
+            Self::new(-half, half - 1)
+        })
+    }
+
+    /// The values an `bits`-wide integer holds when it is read **unsigned**.
+    pub fn unsigned(bits: u32) -> Option<Self> {
+        (1..=64)
+            .contains(&bits)
+            .then(|| Self::new(0, (1i128 << bits) - 1))
+    }
+
+    /// The values an `bits`-wide integer holds under **either** reading —
+    /// `[-128, 255]` at eight bits.
+    ///
+    /// An LLVM integer type carries a width and no signedness, so this is the
+    /// only window that answers "can this type hold this value" without the
+    /// caller first stating a reading it may not have. `0xFF` and `-1` are both
+    /// eight-bit values; a rule that admitted one and refused the other would
+    /// reject writing a byte.
+    ///
+    /// It is the same union the front end's provable-truncation refusal takes,
+    /// and deliberately so: a constant codegen mints and a cast sema refuses
+    /// answer to one definition of "fits", or the two disagree about a program
+    /// that reached the back end.
+    pub fn either_reading(bits: u32) -> Option<Self> {
+        let signed = Self::signed(bits)?;
+        let unsigned = Self::unsigned(bits)?;
+        Some(Self::new(
+            signed.min.min(unsigned.min),
+            signed.max.max(unsigned.max),
+        ))
+    }
 }
 
 /// The names a range guard's blocks and compares carry.

@@ -114,6 +114,7 @@ pub use attributes::{
     set_call_site_conv, Access, AttrKind, MemoryEffectSpec,
 };
 pub use builder::code_fn_type;
+pub use builder::consts;
 pub use builder::tag_first_constant;
 pub use builder::{
     expect_aggregate_struct, expect_array_type, expect_float, expect_float_type, expect_int,
