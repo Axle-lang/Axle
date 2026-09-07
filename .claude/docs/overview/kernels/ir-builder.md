@@ -213,6 +213,14 @@ handed back by `CondBranch::branch` for a caller with a weight profile to
 attach, the way `NullGuard::branch` does: which side is hot is a fact about the
 program, and the kernel has none.
 
+`CondGuard` is the one-armed form on an arbitrary condition — `open` / fill /
+`close`, two blocks, no φ. `CondBranch` with no `otherwise` says the same thing
+and pays an empty `else` block for it, which LLVM removes but a reader of a
+`-O0` dump still has to account for. It keeps the opposite polarity from
+`NullGuard` deliberately: a null test reads as "skip when null" so its work runs
+on the false edge, while every other guard runs its work when the condition
+holds.
+
 ## `tag_switch` — the `n`-way branch on a tag
 
 `TagSwitch::open` remembers the block the builder sits in and appends the

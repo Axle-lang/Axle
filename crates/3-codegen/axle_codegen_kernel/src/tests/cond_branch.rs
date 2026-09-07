@@ -1,4 +1,4 @@
-//! [`CondBranch`] — the two-way branch on a condition.
+//! [`CondBranch`] and [`CondGuard`] — the two-way branch on a condition.
 //!
 //! The properties here are the ones invisible in the source of a hand-rolled
 //! copy: the φ is keyed on each arm's **exit** block rather than its entry, an
@@ -8,7 +8,7 @@
 //! the site that caused them, which is the argument for the engine.
 
 use super::i64_fn_fixture;
-use crate::{CondBranch, CondBranchLabels, FnBuilder};
+use crate::{CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, FnBuilder};
 use inkwell::context::Context;
 use inkwell::types::BasicType;
 use inkwell::IntPredicate;
@@ -233,5 +233,128 @@ fn test_cond_branch_hands_back_the_branch_it_emitted() {
     );
     br.close(&fb).expect("close");
     fb.ret(Some(&x)).expect("the join returns");
+    assert_valid!(module);
+}
+
+/// The one-armed form emits two blocks, not three: no empty `else` sits in the
+/// dump for a reader to account for.
+#[test]
+fn test_cond_guard_emits_no_else_block() {
+    let ctx = Context::create();
+    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.i64_type();
+    let x = f
+        .get_nth_param(0)
+        .expect("the fixture takes one i64")
+        .into_int_value();
+
+    let slot = fb
+        .alloca(i64t.as_basic_type_enum(), "slot")
+        .expect("a slot");
+    fb.store(slot, i64t.const_zero()).expect("init");
+    let cond = fb
+        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .expect("the condition");
+    let guard = CondGuard::open(
+        &fb,
+        cond,
+        CondGuardLabels {
+            work: "work",
+            join: "after",
+        },
+    )
+    .expect("open");
+    fb.store(slot, x).expect("the guarded write");
+    guard.close(&fb).expect("close");
+
+    let read = fb
+        .load(i64t.as_basic_type_enum(), slot, "read")
+        .expect("the join reads the slot");
+    fb.ret(Some(&read)).expect("the join returns");
+
+    assert_valid!(module);
+    let ir = module.print_to_string().to_string();
+    assert_eq!(
+        f.count_basic_blocks(),
+        3,
+        "entry, work and the join — and nothing else:\n{ir}"
+    );
+    assert!(
+        ir.contains("br i1 %positive, label %work, label %after"),
+        "the false edge goes straight to the join:\n{ir}"
+    );
+}
+
+/// A guarded body that opened control flow of its own is branched from the
+/// block it ends in — the same property `CondBranch` holds for its arms.
+#[test]
+fn test_cond_guard_closes_from_the_block_the_body_ends_in() {
+    let ctx = Context::create();
+    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.i64_type();
+    let x = f
+        .get_nth_param(0)
+        .expect("the fixture takes one i64")
+        .into_int_value();
+
+    let cond = fb
+        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .expect("the condition");
+    let guard = CondGuard::open(
+        &fb,
+        cond,
+        CondGuardLabels {
+            work: "work",
+            join: "after",
+        },
+    )
+    .expect("open");
+
+    let inner = fb.append_in(f, "inner");
+    fb.br(inner).expect("the body branches on");
+    fb.position(inner);
+    guard.close(&fb).expect("close");
+    fb.ret(Some(&x)).expect("the join returns");
+
+    assert_valid!(module);
+    let ir = module.print_to_string().to_string();
+    assert!(
+        ir.contains("inner:") && ir.contains("br label %after"),
+        "the block the body ends in reaches the join:\n{ir}"
+    );
+}
+
+/// A body that terminated itself gets no branch: a second terminator is
+/// invalid IR, and the join stays reachable through the false edge alone.
+#[test]
+fn test_cond_guard_leaves_a_self_terminated_body_alone() {
+    let ctx = Context::create();
+    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.i64_type();
+    let x = f
+        .get_nth_param(0)
+        .expect("the fixture takes one i64")
+        .into_int_value();
+
+    let cond = fb
+        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .expect("the condition");
+    let guard = CondGuard::open(
+        &fb,
+        cond,
+        CondGuardLabels {
+            work: "work",
+            join: "after",
+        },
+    )
+    .expect("open");
+    fb.ret(Some(&i64t.const_zero()))
+        .expect("the guarded body returns");
+    guard.close(&fb).expect("close over a terminated body");
+    fb.ret(Some(&x)).expect("the join returns");
+
     assert_valid!(module);
 }

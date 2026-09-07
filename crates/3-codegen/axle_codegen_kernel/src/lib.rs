@@ -30,7 +30,8 @@
 //!   an arm that opened control flow of its own ends somewhere other than
 //!   where it started, and naming its entry block in the φ is the mistake a
 //!   hand-rolled copy makes because the entry is the block it has a variable
-//!   for.
+//!   for. [`cond_branch::CondGuard`] is the one-armed form on an arbitrary
+//!   condition, for a site that would otherwise pay an empty `else` block.
 //! - [`layout`] — [`layout::AbiLayout`], the datalayout-driven ABI
 //!   size / alignment oracle a back-end queries for concrete `align N`
 //!   / `dereferenceable(N)` operands.
@@ -135,7 +136,7 @@ pub use builder::{
     WindowGuard, WindowGuardLabels,
 };
 pub use builtins::{Arity, BuiltinDispatcher};
-pub use cond_branch::{CondBranch, CondBranchLabels};
+pub use cond_branch::{CondBranch, CondBranchLabels, CondGuard, CondGuardLabels};
 pub use counted_loop::{CountedLoop, CountedLoopLabels};
 pub use dense_map::DenseMap;
 pub use diamond::{Diamond, NullGuard, NullGuardLabels};

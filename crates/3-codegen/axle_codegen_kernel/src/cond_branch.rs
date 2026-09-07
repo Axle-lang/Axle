@@ -1,5 +1,5 @@
-//! [`CondBranch`] — the two-way branch on a condition, as blocks, a
-//! `cond_br` and an optional φ.
+//! The two-way branch on a condition: [`CondBranch`] when both arms are
+//! written, [`CondGuard`] when only one is.
 //!
 //! [`TagSwitch`](crate::tag_switch::TagSwitch) is the `n`-way sibling and this
 //! follows its shape deliberately: `open`, fill, `close`, with the builder
@@ -122,7 +122,8 @@ impl<'ctx> CondBranch<'ctx> {
     ///
     /// Calling it is optional. A region closed without it is the one-armed
     /// guard `if cond { … }`: the `else` block stays empty and falls through
-    /// to the join.
+    /// to the join. A site that knows it has one arm should say so with
+    /// [`CondGuard`] instead and get two blocks rather than three.
     ///
     /// # Errors
     /// Propagates an inkwell builder error from the branch to the join.
@@ -221,5 +222,87 @@ impl<'ctx> CondBranch<'ctx> {
         let exit = fb.insert_block();
         fb.br(self.join)?;
         Ok((value, exit))
+    }
+}
+
+/// The two labels a [`CondGuard`] gives the blocks it appends.
+pub struct CondGuardLabels<'a> {
+    /// Names the block entered when the condition holds.
+    pub work: &'a str,
+    /// Names the block the false edge goes to directly, and where the builder
+    /// is left after [`CondGuard::close`].
+    pub join: &'a str,
+}
+
+/// An open `if cond { … }` region on an arbitrary condition: two blocks, one
+/// branch, and the builder inside the guarded work.
+///
+/// [`CondBranch`] with no `otherwise` expresses the same thing and appends an
+/// empty `else` block to do it. That block is correct IR and LLVM removes it,
+/// but at `-O0` it is a block a reader of the dump has to account for, so a
+/// site that has only one arm says so and gets two blocks instead of three.
+///
+/// [`NullGuard`](crate::diamond::NullGuard) is the null-shaped sibling and
+/// keeps the opposite polarity deliberately: a null test reads as "skip when
+/// null", so its work runs on the *false* edge. This one runs its work when
+/// the condition holds, which is how every other guard in a back end is
+/// spelled.
+///
+/// Dropping one without closing leaves the work block without a terminator —
+/// invalid IR that `verify()` reports far from here, which is what the
+/// `#[must_use]` is for.
+#[must_use = "an open guard leaves the builder inside the guarded block; \
+              close it to reach the join"]
+pub struct CondGuard<'ctx> {
+    join: BasicBlock<'ctx>,
+    branch: InstructionValue<'ctx>,
+}
+
+impl<'ctx> CondGuard<'ctx> {
+    /// Open the region on `cond`, positioning the builder in the work block.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`](crate::builder::IrError) when the builder sits in no
+    /// function, or when the current block already has a terminator.
+    pub fn open(
+        fb: &FnBuilder<'ctx, '_>,
+        cond: IntValue<'ctx>,
+        labels: CondGuardLabels<'_>,
+    ) -> IrResult<Self> {
+        let function = fb.current_function()?;
+        let work = fb.append_in(function, labels.work);
+        let join = fb.append_in(function, labels.join);
+        let branch = fb.cond_br(cond, work, join)?;
+        fb.position(work);
+        Ok(Self { join, branch })
+    }
+
+    /// The emitted `cond_br`, for a caller with a branch-weight profile to
+    /// attach. See [`CondBranch::branch`] for why it is handed back rather
+    /// than annotated here.
+    pub fn branch(&self) -> InstructionValue<'ctx> {
+        self.branch
+    }
+
+    /// The join block — for a caller that needs to name it.
+    pub fn join(&self) -> BasicBlock<'ctx> {
+        self.join
+    }
+
+    /// Close the region: branch to the join and position there.
+    ///
+    /// A body that terminated on its own gets no branch — there is no edge
+    /// left to add, and adding one would be a second terminator. The exit
+    /// block is the builder's own, so a body that opened control flow of its
+    /// own is branched from where it ends.
+    ///
+    /// # Errors
+    /// Propagates an inkwell builder error from the branch.
+    pub fn close(self, fb: &FnBuilder<'ctx, '_>) -> IrResult<()> {
+        if !fb.is_terminated() {
+            fb.br(self.join)?;
+        }
+        fb.position(self.join);
+        Ok(())
     }
 }
