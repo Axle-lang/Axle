@@ -36,6 +36,12 @@ its full lowered `HirFunction` — body included — plus a name table:
   `axle_stdlib/build_modules/generic_body_refs.rs::collect_generic_body_refs`.
   **Names are the only stable key** across two independent `HirProgram`s (the
   stdlib build vs. the user compilation), so the user side re-maps ids by name.
+- `HirTraitMethodExport::default_body` / `default_body_refs` — the same pair
+  for a stdlib trait's **default method body**, so a user class that
+  `implements` the trait and omits the method can be grafted the stdlib body.
+  Same mechanism, same hazard: the blob carries a whole `HirFunction`, so the
+  shape canary in `axle_stdlib/tests/ffi_symbols.rs` watches both carriers and
+  the HIR node types they embed.
 
 The collector (`BodyRefCollector`, a read-only `HirVisit`) is the
 **mirror** of the user-side remap (`body_remap::remap_stdlib_body`, which
@@ -65,28 +71,48 @@ template class from the carried bodies, then monomorphises per concrete arg:
    `generic_body_refs` name tables, rewriting every id site: `TypeId` (in
    `HirType`, alloc strategies, field/struct-init origins, type-checks, cast
    targets, match-type arms, …), `FunctionId` call targets, `StringId`
-   literals, and re-allocates `HirNodeId`s fresh. An unmapped `StringId` or
-   `FunctionId` (a `stdlib_meta.bin`-vs-compiler drift) is **not** left at
+   literals, and re-allocates `HirNodeId`s fresh. An unmapped id of any of
+   the three kinds (a `stdlib_meta.bin`-vs-compiler drift) is **not** left at
    identity: `remap_stdlib_body` returns an `IdDrift` that `generic_template`
    surfaces as a typed `stdlib_metadata_id_drift` diagnostic, because a
    surviving stdlib-relative id would index the wrong user-table entry — a
-   wrong string literal or an out-of-range read (CONV-001). (An unmapped
-   `TypeId` *does* stay at identity — `build_type_map` drops names it cannot
-   resolve — because a stale class id is caught downstream by assignability /
-   well-formedness; hardening that into a loud failure is tracked in
-   `roadmap/README.md`.) Self-method calls are `HirCallTarget::Method { class, .. }`
-   slots, retargeted by `body_remap::MethodSlotRemapper` against the instance's
-   method table; that stdlib→user slot map is matched by method *name*, and a
-   duplicate short name (reachable only on `stdlib_meta.bin` drift, since member
-   uniqueness is not enforced for synthesised classes) raises a typed
-   `stdlib_template_slot_name_collision` diagnostic rather than silently
-   overwriting a slot and mis-dispatching every internal call.
+   wrong class layout, a wrong string literal or an out-of-range read
+   (CONV-001). The type map is complete before the walk or the body is given
+   up: `build_type_map` resolves every name the collector wrote, synthesising
+   on demand, and a name declared in no module is reported as drift there
+   (a name declared but unbuildable is left to its synthesiser's own
+   diagnostic). Nothing downstream would catch a stale class id — it names
+   whichever user class inherited the slot, and that class's layout is what
+   every field access through it reads. Self-method calls are
+   `HirCallTarget::Method { class, .. }` slots, retargeted by
+   `body_remap::MethodSlotRemapper` against the class's final method table;
+   that stdlib→user slot map matches the k-th stdlib occurrence of a short
+   name to the k-th user occurrence, which is what lets an overload set
+   (`sort(self)` / `sort(self, dir)`) remap without a per-signature key. The
+   match is positional, so the user table must hold every declared method in
+   declaration order: `register_methods` never skips one — a method whose
+   body is missing from the metadata or whose carried ids do not remap is
+   reported as drift and the class keeps **no** method table, because a
+   table with one overload dropped would seat every later overload of that
+   name one slot early and mis-dispatch every internal call. A slot the map
+   still cannot place (the build's `method_slots` and the class's `methods`
+   disagree) is the same drift, reported by `remap_template_method_slots`,
+   and the class gives up its table over it too. A `Method` target on
+   *another* class is refused the same way: its slot indexes that class's
+   table, which the remapper is not handed, so the value can neither be
+   retargeted nor trusted (`body_remap::MethodSlotRemapper::foreign`).
 3. **Monomorphise** — `instantiate::BodySubstituter` substitutes
    `TypeParam(i) → concrete_arg[i]` and `User(template) → User(instance)` over
-   the remapped body (a `match type` fold prepass, then the same shared
-   `HirTypeIdRewrite` configured with the substitution maps), cached per
-   concrete-arg tuple (see
+   the remapped body (a `match type` fold prepass — which leaves a scrutinee
+   the substitution did not make concrete for a later instantiation — then
+   the same shared `HirTypeIdRewrite` configured with the substitution maps),
+   cached per concrete-arg tuple (see
    [`../typing/traits-and-generics.md`](../typing/traits-and-generics.md)).
+   A call in the body to a generic free `fn` made with one of the class's own
+   parameters was specialised at lowering on an abstract argument — a copy
+   that keeps its `type_params` and is skipped by codegen — and is
+   re-specialised here (`instantiate/respecialise.rs`) now that the argument
+   types are concrete.
 4. **Emit locally** — `instantiate::method_clone` re-mangles the template's
    `link_name` for the user side; because the carried pure-Axle collection
    methods carry `link_name = None` at the stdlib build, the clone's

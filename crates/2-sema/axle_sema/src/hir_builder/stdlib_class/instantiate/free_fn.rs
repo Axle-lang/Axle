@@ -7,9 +7,16 @@
 //! `TypeParam(i)` substituted out, fresh node ids, empty `type_params` — which
 //! is pushed as an ordinary function the call dispatches to. Mirrors the class
 //! instantiation path; codegen sees a normal function, no `TypeParam` (CONV-001).
+//!
+//! A call made from a template body with the template's own parameter infers
+//! an argument that is still abstract (`describe(self.value)` inside
+//! `Wrap<U>` is `describe` at `T = U`). The copy cut for it is typed in the
+//! caller's parameter space and keeps its `type_params`, so it is skipped by
+//! codegen exactly like a template; the instantiation that makes the caller
+//! concrete re-specialises the call through [`super::respecialise`].
 
 use super::body_subst::BodySubstituter;
-use super::subst::substitute;
+use super::subst::{contains_type_param, substitute};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
@@ -74,11 +81,23 @@ fn unify(param: &HirType, arg: &HirType, solved: &mut [Option<HirType>]) {
 
 /// Clone `template_fid`, substitute `concrete` for its type parameters, and
 /// push the specialised function (cached per concrete-argument tuple).
-fn instantiate(ctx: &mut LowerCtx, template_fid: FunctionId, concrete: &[HirType]) -> FunctionId {
+///
+/// `concrete` may still name a type parameter — the call sits in a template
+/// body. The copy is then an abstract specialisation: typed in the caller's
+/// parameter space, kept out of codegen by its retained `type_params`, and
+/// re-specialised by [`super::respecialise`] when the caller is
+/// instantiated. A `template_fid` that is itself such a copy is specialised
+/// the same way, which is how the second cut reaches a concrete body.
+pub(super) fn instantiate(
+    ctx: &mut LowerCtx,
+    template_fid: FunctionId,
+    concrete: &[HirType],
+) -> FunctionId {
     let key = (template_fid, format!("{concrete:?}"));
     if let Some(&fid) = ctx.free_fn_instances.get(&key) {
         return fid;
     }
+    let abstract_args = concrete.iter().any(contains_type_param);
     let mut f = ctx.program.function(template_fid).clone();
     for p in &mut f.params {
         p.ty = substitute(&p.ty, concrete);
@@ -110,13 +129,54 @@ fn instantiate(ctx: &mut LowerCtx, template_fid: FunctionId, concrete: &[HirType
         std::mem::take(&mut subst.failures)
     });
 
-    // The specialised copy is a concrete instance: no type params (so codegen
-    // emits it), a fresh unique symbol, no `@link_name`.
-    f.type_params = Vec::new();
+    // A concrete instance carries no type params, so codegen emits it; an
+    // abstract one keeps them, so codegen skips it like the template — a
+    // body with a `TypeParam` in its signature has no LLVM type to take.
+    // "Concrete" is read off the result, not off the arguments alone: a
+    // `TypeParam` the substitution left standing (an index past `concrete`'s
+    // arity, from a caller space that does not match) keeps the copy skipped
+    // rather than handed to codegen with a hole in its signature. Either way
+    // a fresh unique symbol and no `@link_name`.
+    //
+    // The **locals** are asked too, not only the signature. A local the
+    // substitution left abstract is the same hole in the body that a
+    // parameter is in the signature, and it is the one a deferred
+    // `match type` is reached through: `match_type_fold` leaves the node
+    // standing when its scrutinee is still a `TypeParam`, so a copy whose
+    // signature happens to be concrete would have its `type_params` cleared,
+    // be emitted, and hand codegen a `MatchType` — an internal error where
+    // sema had a diagnostic.
+    let still_abstract = abstract_args
+        || f.params.iter().any(|p| contains_type_param(&p.ty))
+        || contains_type_param(&f.return_type)
+        || f.locals.iter().any(|l| contains_type_param(&l.ty));
+    if !still_abstract {
+        f.type_params = Vec::new();
+    }
     f.link_name = None;
     f.name = format!("{}$mono{}", f.name, ctx.free_fn_instances.len());
     let fid = ctx.program.push_function(f);
+    // Cached before the body is walked below: a generic function that calls
+    // itself re-specialises through this same key, and the walk must find it.
     ctx.free_fn_instances.insert(key, fid);
+
+    // A concrete body may still call a generic function it was handed an
+    // abstract argument for at lowering; those calls are cut to the concrete
+    // copy now that the argument types are known. The body is taken out of
+    // the table for the walk, which pushes the copies it cuts.
+    if !abstract_args {
+        let body = ctx
+            .program
+            .functions
+            .get_mut(fid.0 as usize)
+            .map(|func| std::mem::take(&mut func.body));
+        if let Some(mut body) = body {
+            super::respecialise::run(ctx, &mut body, concrete);
+            if let Some(func) = ctx.program.functions.get_mut(fid.0 as usize) {
+                func.body = body;
+            }
+        }
+    }
 
     // A `match type` in the body that selected an `unsupported` arm or fell
     // through at this instantiation is a sema error, not a codegen leak.

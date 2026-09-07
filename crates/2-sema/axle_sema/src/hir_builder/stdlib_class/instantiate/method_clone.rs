@@ -273,6 +273,10 @@ fn substitute_body_types(
         }
         failures
     });
+    // A call to a generic free function made with a `TypeParam` of this
+    // class targets an abstract copy codegen skips; the argument types are
+    // concrete now, so the call is cut to a concrete copy.
+    super::respecialise::run(ctx, &mut new_fn.body, resolved_args);
     super::match_type_fold::emit_match_type_failures(ctx, failures);
 }
 
