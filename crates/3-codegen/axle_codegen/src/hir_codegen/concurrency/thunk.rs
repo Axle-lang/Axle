@@ -27,6 +27,7 @@
 //! before the return below) is hand-written here precisely because
 //! it can't piggy-back on the outer EmitState.
 
+use super::abi64_map::abi64_encoding_of;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
 use crate::hir_codegen::concurrency::spawn::{SpawnArgsPlan, SpawnKind};
@@ -290,78 +291,34 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
 /// `Task<T>` / `Future<T>` at the call site in `spawn_expr`).
 /// `value == None` represents a `void`-returning target.
 ///
-/// Composite returns (`Tuple` / `User` struct / `Array<Static>`) don't fit
-/// in an `i64`, so they get **boxed**: allocate a heap struct via
-/// `axle_spawn_args_alloc(size_of(T))`, store the SSA value into it, and return
-/// the pointer widened to `i64`. The matching
-/// [`super::await_op::narrow_i64_to_hir_type`] does the inverse — inttoptr,
-/// load, free — so the user-visible memory model is "the box exists exactly
-/// long enough for the await to copy out". This must stay symmetric with
-/// `narrow_i64_to_hir_type`: every type one handles, the other must too.
+/// The conversion itself is the kernel's: `abi64_map` decides the encoding
+/// and [`FnBuilder::widen_to_abi64`] performs it, so this side and
+/// `await_op::narrow_i64_to_hir_type` cannot disagree about a type — they read
+/// the same value. What stays here is the half the kernel does not own: a
+/// composite too large for the slot is boxed on the heap through
+/// `axle_spawn_args_alloc`, and the await side unboxes and frees it.
 pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: Option<BasicValueEnum<'ctx>>,
     result_ty: &HirType,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
-
-    match (value, result_ty) {
-        (None, _) | (_, HirType::Unit) => Ok(i64_ty.const_zero()),
-        // `bool` (`i1`) and `char` (`i32` Unicode codepoint, always
-        // ≥ 0) widen by zero-extension — both are unsigned values, so
-        // a sign-extend would be wrong. The narrow side truncates back.
-        (Some(BasicValueEnum::IntValue(v)), HirType::Bool | HirType::Char) => Ok(cg
-            .ir()
-            .int_z_extend(v, i64_ty, labels::LL_SPAWN_RET_ZEXT_I64)?),
-        (Some(BasicValueEnum::IntValue(v)), HirType::I8 | HirType::I16 | HirType::I32) => Ok(cg
-            .ir()
-            .int_s_extend(v, i64_ty, labels::LL_SPAWN_RET_SEXT_I64)?),
-        (Some(BasicValueEnum::IntValue(v)), HirType::I64) => Ok(v),
-        (Some(BasicValueEnum::FloatValue(v)), HirType::F32) => {
-            let as_f64 =
-                cg.ir()
-                    .float_ext(v, cg.context.f64_type(), labels::LL_SPAWN_RET_F32_TO_F64)?;
-            Ok(expect_int(
-                cg.ir()
-                    .bit_cast(as_f64, i64_ty, labels::LL_SPAWN_RET_F64_BITS)?,
-                "spawn F32 return f64-bit pattern is i64",
-            )?)
-        }
-        (Some(BasicValueEnum::FloatValue(v)), HirType::F64) => Ok(expect_int(
-            cg.ir().bit_cast(v, i64_ty, labels::LL_SPAWN_RET_F64_BITS)?,
-            "spawn F64 return f64-bit pattern is i64",
-        )?),
-        (Some(BasicValueEnum::PointerValue(v)), HirType::HeapOwned(_))
-        | (Some(BasicValueEnum::PointerValue(v)), HirType::HeapShared(_))
-        | (Some(BasicValueEnum::PointerValue(v)), HirType::HeapWeak(_))
-        | (Some(BasicValueEnum::PointerValue(v)), HirType::ArenaRef(..))
-        | (Some(BasicValueEnum::PointerValue(v)), HirType::Borrow(_))
-        | (Some(BasicValueEnum::PointerValue(v)), HirType::String) => {
-            Ok(cg
-                .ir()
-                .ptr_to_int(v, i64_ty, labels::LL_SPAWN_RET_PTR_TO_I64)?)
-        }
-        // A stdlib handle class value is already the i64 registry
-        // handle.
-        (Some(BasicValueEnum::IntValue(v)), HirType::User(id)) if cg.is_stdlib_handle(*id) => Ok(v),
-        // Composite returns (Tuple / User-struct / Array) — box on
-        // the heap, return the pointer widened to i64. The await
-        // side unboxes + frees.
-        (Some(v), HirType::Tuple(_) | HirType::User(_) | HirType::Array { .. }) => {
-            box_composite_result(cg, v, result_ty)
-        }
-        // Catch-all for any `(value kind, HirType)` pair the arms above
-        // don't handle. The pair space is open, so this is a wildcard
-        // that surfaces a typed internal error rather than a
-        // compile-forced enumeration. Sema's async return-type gate
-        // (E0729) rejects any non-portable handle type upstream, so a
-        // mismatch reaching here is a sema ↔ thunk drift, not a
-        // user-facing feature gap.
-        (Some(_v), _other) => Err(internal_err(msg::spawn_widen_value_unmatched(
+    // A `void` target produces nothing to encode, whatever its declared type
+    // says; the slot carries the conventional zero.
+    let Some(value) = value else {
+        return Ok(cg.context.i64_type().const_zero());
+    };
+    let Some(encoding) = abi64_encoding_of(cg, result_ty) else {
+        return Err(internal_err(msg::spawn_widen_value_unmatched(
             std::any::type_name_of_val(&value),
             result_ty,
-        ))),
+        )));
+    };
+    if encoding.needs_box() {
+        return box_composite_result(cg, value, result_ty);
     }
+    Ok(cg
+        .ir()
+        .widen_to_abi64(value, encoding, labels::LL_SPAWN_RET_ABI64)?)
 }
 
 /// Allocate a result box of `size_of(target_ty)` via

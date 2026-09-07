@@ -7,6 +7,9 @@
 //! bare `ProgramCodegen` probe function and proves the emitted IR
 //! with `module.verify()`.
 
+use axle_codegen_kernel::Abi64Encoding;
+
+use super::abi64_map::abi64_encoding_of;
 use super::await_op::narrow_i64_to_hir_type;
 use super::thunk::widen_value_to_i64;
 use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
@@ -208,4 +211,79 @@ fn test_widen_narrow_unportable_types_are_rejected_by_both_sides() {
         .module
         .verify()
         .expect("the rejection paths must emit no IR that breaks the module verifier");
+}
+
+/// The classification table itself, not the round trip over it.
+///
+/// The round-trip tests above drive both directions and would pass on a table
+/// that mapped a type to the *wrong* encoding, as long as it did so
+/// consistently — which is exactly what a single shared projection makes easy
+/// to do. This pins the rows: what rides the slot as bits, what rides it
+/// extended, and which extension.
+#[test]
+fn test_abi64_encoding_of_classifies_each_portable_type() {
+    let context = Context::create();
+    let hir = HirProgram::default();
+    let cg = cg_in_probe(&context, &hir);
+
+    for (ty, expected) in [
+        (HirType::Unit, Abi64Encoding::Unit),
+        // Never negative: a `bool` is one bit, a `char` a Unicode scalar.
+        // Sign-extending either would carry a set high bit into the slot.
+        (HirType::Bool, Abi64Encoding::UnsignedInt { bits: 1 }),
+        (HirType::Char, Abi64Encoding::UnsignedInt { bits: 32 }),
+        (HirType::I8, Abi64Encoding::SignedInt { bits: 8 }),
+        (HirType::I16, Abi64Encoding::SignedInt { bits: 16 }),
+        (HirType::I32, Abi64Encoding::SignedInt { bits: 32 }),
+        (HirType::I64, Abi64Encoding::SignedInt { bits: 64 }),
+        (HirType::F32, Abi64Encoding::FloatBits { bits: 32 }),
+        (HirType::F64, Abi64Encoding::FloatBits { bits: 64 }),
+        (HirType::String, Abi64Encoding::Pointer),
+        (
+            HirType::HeapOwned(Box::new(HirType::I32)),
+            Abi64Encoding::Pointer,
+        ),
+        (
+            HirType::Tuple(vec![HirType::I32, HirType::I64].into()),
+            Abi64Encoding::Boxed,
+        ),
+        (
+            HirType::Array {
+                elem: Box::new(HirType::I32),
+                size: ArraySize::Static(4),
+            },
+            Abi64Encoding::Boxed,
+        ),
+    ] {
+        assert_eq!(
+            abi64_encoding_of(&cg, &ty),
+            Some(expected),
+            "{ty:?} must ride the slot as {expected:?}"
+        );
+    }
+}
+
+/// The other half of the table: a type the slot cannot carry answers `None`,
+/// and both directions turn that into a typed internal error rather than
+/// emitting a conversion. Sema's E0729 refuses these upstream, so reaching one
+/// is a drift — which is only reportable if the projection admits it does not
+/// know the type.
+#[test]
+fn test_abi64_encoding_of_refuses_what_the_slot_cannot_carry() {
+    let context = Context::create();
+    let hir = HirProgram::default();
+    let cg = cg_in_probe(&context, &hir);
+
+    for ty in [
+        HirType::U64,
+        HirType::Ptr(None),
+        HirType::Nullable(Box::new(HirType::I32)),
+        HirType::Error,
+    ] {
+        assert_eq!(
+            abi64_encoding_of(&cg, &ty),
+            None,
+            "{ty:?} has no encoding and must be refused, not converted"
+        );
+    }
 }

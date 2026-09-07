@@ -8,12 +8,14 @@
 //! reserved keyword in Rust 2018+ and can't be used as an
 //! unescaped module path.
 
+use super::abi64_map::abi64_encoding_of;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::exceptions::emit_post_call_unwind_check;
 use crate::hir_codegen::read;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_float, expect_int, Diamond};
+use axle_codegen_kernel::Abi64Encoding;
+use axle_codegen_kernel::{expect_int, Diamond};
 use axle_common::abi::symbol;
 use axle_hir::{AwaitRuntime, HirExpr, HirType};
 use inkwell::types::BasicType;
@@ -223,87 +225,34 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
 }
 
 /// Convert the `i64` returned by the await runtime entry into a value of
-/// `target_ty`. Inverse of `super::thunk::widen_value_to_i64` — the
-/// `pub(super)` visibility exists so the symmetry tests in
-/// `super::tests` can drive the pair directly.
+/// `target_ty`. The exact inverse of `super::thunk::widen_value_to_i64`, and
+/// inverse by construction rather than by agreement: both read the encoding
+/// `abi64_map` derives from the type, and the kernel's `widen_to_abi64` /
+/// `narrow_from_abi64` are two projections of that one value.
+///
+/// The `pub(super)` visibility exists so the symmetry tests in `super::tests`
+/// can drive the pair directly.
 pub(super) fn narrow_i64_to_hir_type<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     raw: IntValue<'ctx>,
     target_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    match target_ty {
-        HirType::Unit => Ok(cg.unit_placeholder()),
-        HirType::Bool => Ok(cg
-            .ir()
-            .int_truncate(raw, cg.context.bool_type(), labels::LL_AWAIT_TRUNC_BOOL)?
-            .into()),
-        HirType::I8 => Ok(cg
-            .ir()
-            .int_truncate(raw, cg.context.i8_type(), labels::LL_AWAIT_TRUNC_I8)?
-            .into()),
-        HirType::I16 => Ok(cg
-            .ir()
-            .int_truncate(raw, cg.context.i16_type(), labels::LL_AWAIT_TRUNC_I16)?
-            .into()),
-        HirType::I32 => Ok(cg
-            .ir()
-            .int_truncate(raw, cg.context.i32_type(), labels::LL_AWAIT_TRUNC_I32)?
-            .into()),
-        // `char` is a 32-bit Unicode codepoint — truncate back to i32
-        // (the widen side zero-extended it). Mirror of `widen_value_to_i64`.
-        HirType::Char => Ok(cg
-            .ir()
-            .int_truncate(raw, cg.context.i32_type(), labels::LL_AWAIT_TRUNC_I32)?
-            .into()),
-        HirType::I64 => Ok(raw.into()),
-        HirType::F32 => {
-            let f64v = expect_float(
-                cg.ir()
-                    .bit_cast(raw, cg.context.f64_type(), labels::LL_AWAIT_F64_BITS)?,
-                "await F32 narrow f64-bit pattern is f64",
-            )?;
-            let f32v =
-                cg.ir()
-                    .float_trunc(f64v, cg.context.f32_type(), labels::LL_AWAIT_F64_TO_F32)?;
-            Ok(f32v.into())
-        }
-        HirType::F64 => {
-            Ok(cg
-                .ir()
-                .bit_cast(raw, cg.context.f64_type(), labels::LL_AWAIT_F64_BITS)?)
-        }
-        HirType::HeapOwned(_)
-        | HirType::HeapShared(_)
-        | HirType::HeapWeak(_)
-        | HirType::ArenaRef(..)
-        | HirType::Borrow(_)
-        | HirType::String => Ok(cg
-            .ir()
-            .int_to_ptr(
-                raw,
-                cg.context.ptr_type(AddressSpace::default()),
-                labels::LL_AWAIT_TO_PTR,
-            )?
-            .into()),
-        // A stdlib handle class IS an i64 at the LLVM level (the
-        // registry handle) — `Future<Socket>` resolves to it raw.
-        HirType::User(id) if cg.is_stdlib_handle(*id) => Ok(raw.into()),
-        // Composite results were boxed by the thunk via
-        // `axle_spawn_args_alloc`. Mirror that: inttoptr to a struct
-        // pointer, load the value, free the box. The user-visible
-        // semantic is "the box exists exactly long enough for the
-        // await to copy out" — same lifetime contract as the spawn
-        // args struct.
-        HirType::Tuple(_) | HirType::User(_) | HirType::Array { .. } => {
-            unbox_composite_result(cg, raw, target_ty)
-        }
-        // Symmetric with `thunk::widen_value_to_i64`'s catch-all: sema's
-        // async return-type gate (E0729) rejects any handle type the i64
-        // round-trip can't carry, so reaching here is a sema↔codegen
-        // drift, not a user-facing feature gap — surface it as an
-        // internal error, the same class the widen side uses.
-        other => Err(internal_err(msg::await_cannot_produce(other))),
+    let Some(encoding) = abi64_encoding_of(cg, target_ty) else {
+        return Err(internal_err(msg::await_cannot_produce(target_ty)));
+    };
+    // The kernel moves a box's *address*; loading the value out of it and
+    // freeing it is this side's, because the allocator symbol is.
+    if encoding.needs_box() {
+        return unbox_composite_result(cg, raw, target_ty);
     }
+    // `Unit` decodes to the conventional zero, which is not a value the rest
+    // of codegen can use — the unit placeholder is.
+    if matches!(encoding, Abi64Encoding::Unit) {
+        return Ok(cg.unit_placeholder());
+    }
+    Ok(cg
+        .ir()
+        .narrow_from_abi64(raw, encoding, labels::LL_AWAIT_ABI64)?)
 }
 
 /// Inverse of `super::thunk::box_composite_result`. Cast the i64
