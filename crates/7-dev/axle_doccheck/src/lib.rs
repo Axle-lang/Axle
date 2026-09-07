@@ -61,7 +61,19 @@ impl Config {
     pub fn for_repo(repo: PathBuf) -> Self {
         Self {
             repo,
-            roots: vec![".claude/docs".to_string(), "docs".to_string()],
+            roots: vec![
+                ".claude/docs".to_string(),
+                "docs".to_string(),
+                // `.claude/rules/CONVENTIONS.md` *is* the authoritative list of
+                // watchdogs, so it is the one file where a gate name that
+                // names nothing survives indefinitely: no other page has to
+                // agree with it, and the list it heads is what a reader
+                // consults instead of `ls`. Scanning it costs two findings
+                // over the whole tree — both from `tools/build-libs.sh`, whose
+                // tail spells a watchdog — which is why the word boundary in
+                // `checks::symbols` now counts a hyphen.
+                ".claude/rules".to_string(),
+            ],
             rust_roots: vec!["crates".to_string()],
             exceptions: "tools/doccheck.toml".to_string(),
             want_mesh: false,

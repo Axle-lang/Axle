@@ -30,7 +30,15 @@ fixing something it lists **deletes** the entry.
 ## The gate — `axle_doccheck`
 
 [`crates/7-dev/axle_doccheck/`](../../../crates/7-dev/axle_doccheck/README.md)
-checks both trees on every `cargo test --workspace`.
+checks three trees on every `cargo test --workspace`: `.claude/docs`, `docs`,
+and `.claude/rules`.
+
+The third is one file, and it is there for a reason no other page has.
+[`CONVENTIONS.md`](../../rules/CONVENTIONS.md) *is* the authoritative list of
+watchdogs — §11's table is what a reader consults instead of `ls
+tools/watchdogs/` — so it is the one place where a gate name that names nothing
+survives indefinitely: no other page has to agree with it, and a reader who
+trusts it goes looking for a script that was never written.
 
 | Check | The claim it decides | The closed set that decides it |
 |---|---|---|
@@ -63,6 +71,9 @@ fixtures:
   nothing word-like touches either edge — and this very paragraph is why the
   rule is worded that way rather than carved out per family: written as its own
   code span, a fragment *is* a claim, and the gate is right to say so.
+  A hyphen is word-like for the same reason a letter is: `tools/build-libs.sh`
+  ends in a tail that spells a watchdog exactly, and that tail names nothing.
+  Those two findings were the whole cost of scanning `.claude/rules`.
 
 Exceptions live in [`tools/doccheck.toml`](../../../tools/doccheck.toml), one
 entry per silenced finding, each carrying its `why`. **An entry that silences

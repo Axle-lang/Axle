@@ -642,16 +642,19 @@ not a partial one; a broken reference sends it nowhere.
 real pipeline + R-01…R-08.
 **❌**: a reference to a file that does not exist at the cited path.
 **Enforcement**: hard — `axle_doccheck` (`crates/7-dev/axle_doccheck/`) runs
-over both documentation trees **and over every Rust file's comments** on each
-`cargo test --workspace` and in CI: every markdown
+over the two documentation trees, **over this file** and **over every Rust
+file's comments** on each `cargo test --workspace` and in CI: every markdown
 link, `#anchor`, backticked repository path, `file.rs:120` citation and
 closed-namespace name (`E0xxx`, `CONV-XXX`, `check_*.sh`, `Hir*Kind::Variant`)
 must resolve. Only closed namespaces are checked, deliberately — a scanner that
 also verified open sets would report the 87% of backticked spans that are
 ordinary prose, and a gate that cries wolf is a gate somebody silences.
 Exceptions live in `tools/doccheck.toml` with one justification each, and an
-entry that silences nothing fails the run. Plus `reviewer` + `coherence` for
-what no gate can decide: whether the page is *complete*.
+entry that silences nothing fails the run. §11 below is scanned for the same
+reason it exists: it *is* the authoritative watchdog list, so it is the one
+place a gate name that names nothing survives with nobody to contradict it.
+Plus `reviewer` + `coherence` for what no gate can decide: whether the page is
+*complete*.
 
 ### CONV-037 — A pass declares its tier; "optional" is a claim two guards hold
 **Rule**: every row of a sema pass table declares a

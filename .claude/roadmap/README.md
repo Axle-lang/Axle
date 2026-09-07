@@ -138,7 +138,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§29` | `&param` ne compte pas comme une mutation pour E0281 | [`bugs.md`](bugs.md) |
 | `§31` | `int_eval` dérive un fait partagé depuis `hir_builder` | [`refactor.md`](refactor.md) |
 | `§32` | `HirProgram` porte 39 tables annexes | [`refactor.md`](refactor.md) |
-| `§33.1` | La vérification avant émission d'objet est une convention, pas un gate | [`refactor.md`](refactor.md) |
 | `§35` | Une dérivation à l'échelle du programme est refaite jusqu'à neuf fois | [`refactor.md`](refactor.md) |
 | `§37` | Résidus de balayage, front-end et codegen | [`bugs.md`](bugs.md) |
 | `§38` | Un champ `static` est une constante, pas encore du stockage mutable | [`features.md`](features.md) |
