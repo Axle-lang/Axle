@@ -43,9 +43,10 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
   must stay heap-resident — a stack/arena promotion would fire its
   destructor at scope exit and free the allocation the escapee still points
   at (a worker thread reading `job.dayState` after `job` was dropped). The
-  shared helper `escape::peel_escape_receiver` peels the receiver; both the
-  stack collector (`mark_if_heap`) and the arena `FrameWalker`
-  (`collect_alloc_ids` / `record_escaped_slot`) recurse into it.
+  shared helper `escape::peel_escape_receiver` peels the receiver; the
+  stack collector (`mark_if_heap` and its reassignment classifier
+  `reassign_source`) and the arena `FrameWalker`
+  (`collect_alloc_ids` / `record_escaped_slot`) all recurse into it.
 - **Laundered through a reassigned local then escaped.** The shared
   `OriginMap` (`escape/origin.rs`) records, at each `VariableDecl`, the
   alloc `HirNodeId` a binding's init ultimately points at — peeling a
@@ -65,8 +66,12 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
   (target slot + the alloc / alias it may hold) and reconciles it
   against the set of escaping local slots after the walk (`seal` in
   `collector/mod.rs`, `seal_reassigns` in `arena/escape.rs`), to a fixpoint
-  that also follows alias chains (`q = p; r = q; return r`). Conservative:
-  a slot that does not escape leaves its reassigned value free to promote.
+  that also follows alias chains (`q = p; r = q; return r`). The
+  reassignment classifier peels a projection the same way the origin map
+  does, so `q = c.child; return q;` records the edge on `c`'s alloc — the
+  container, not the child, is what a stack promotion would free under the
+  returned pointer. Conservative: a slot that does not escape leaves its
+  reassigned value free to promote.
 
 Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)` flowing into a read-only borrow stays a stack candidate.
 
@@ -83,12 +88,15 @@ and the arena sub-pass. An inlined owned container (`ctor_inline` spliced
 its ctor at the `let` site) that the stack pass just made `StackAlloc` is
 frame-confined, so its single-write owned-heap **leaf** children belong on
 the stack with it — their tier follows the container's. This step rewrites
-those children `HeapAlloc` → `StackAlloc` and records the container in
-`HirProgram::dtor_elided_containers`, so `drop_insertion` elides its
+those children `HeapAlloc` → `StackAlloc` and stamps the container's
+binding `HirLocal::frame_reclaims_owned_graph`, so `drop_insertion` elides its
 `StackDtor` (a stack child freed by `libc::free` would corrupt the frame;
 eliding the dtor also unblocks SROA on the container alloca). No fixpoint
 is needed — the container being `StackAlloc` proves it doesn't escape. The
 gate is atomic: promotion of every owned child ⟺ elision of the destructor.
+A write counts whichever operator made it — the scan reads `Assign` and
+`Compound` stores alike, so a field written twice by two spellings is
+multi-write.
 
 ### 3. `arena/` sub-pass
 

@@ -180,7 +180,15 @@ impl<'a> EscapeCollector<'a> {
                 .decl_loop_depth
                 .get(&id.0)
                 .is_none_or(|depth| *depth < self.loop_depth),
-            _ => false,
+            // A store through a field, an element or a pointer is not a slot
+            // write: the walk escapes its value outright, so no iteration
+            // question arises. A rejected lvalue carries no value at all.
+            // Enumerated so a new lvalue naming a frame slot cannot land
+            // here by default and skip the escape a loop write needs.
+            HirLValue::Field { .. }
+            | HirLValue::Index { .. }
+            | HirLValue::Deref(_)
+            | HirLValue::Error => false,
         }
     }
 
@@ -203,7 +211,18 @@ impl<'a> EscapeCollector<'a> {
 /// which keeps an allocation heap-resident that might have been promotable —
 /// the direction that costs a tier; not peeling it drops the edge entirely
 /// and promotes an allocation whose pointer left through `q`.
+///
+/// A field / element read peels to its receiver for the same reason and by
+/// the same rule as `mark_if_heap` and `OriginMap::resolve`
+/// (`super::peel_escape_receiver`): `q = c.child; return q;` hands out a
+/// pointer the container owns, so the edge recorded is the container's. The
+/// three classifiers must answer alike here — the reassignment form is the
+/// one `local_origins` cannot see, and a peel missing only on this path
+/// leaves the container stack-promoted while its child's address escapes.
 fn reassign_source(rhs: &HirExpr) -> Option<ReassignSource> {
+    if let Some(recv) = super::peel_escape_receiver(rhs) {
+        return reassign_source(recv);
+    }
     match &rhs.kind {
         HirExprKind::HeapAlloc(_) => Some(ReassignSource::Origin(rhs.id)),
         HirExprKind::Closure(_) => Some(ReassignSource::Origin(rhs.id)),

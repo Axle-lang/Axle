@@ -150,7 +150,7 @@ pass and the arena sub-pass) then promotes each single-write owned-heap
 **leaf** child of a `StackAlloc` container to `StackAlloc` too — no
 fixpoint needed, since the container being stack is itself the proof it
 doesn't escape. When **every** owned field is promoted the container is
-recorded in `HirProgram::dtor_elided_containers` and `drop_insertion`
+stamped `HirLocal::frame_reclaims_owned_graph` and `drop_insertion`
 **elides** its `StackDtor`: promotion of every child ⟺ elision of the
 destructor is one atomic fact — a stack child freed by `libc::free` would
 corrupt the frame, and eliding the dtor is also what unblocks SROA on the
