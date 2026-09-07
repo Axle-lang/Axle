@@ -78,6 +78,45 @@ distinct pair, `(LiveOwned, LiveBorrow)`, which folds to the conservative
 `LiveBorrow`; a `debug_assert!` pins that no other pair can reach it, so a stray
 corruption surfaces as E0504 on the next consume rather than a panic.
 
+`BindingState::join` (`flow/state.rs`), the per-binding algebra `State::meet`
+folds over every key, is total and commutative — every pair of states has a
+defined answer, so there is no unreachable-pair fallback to get wrong:
+
+```
+   pre-branch state S
+          │
+   ┌──────┼──────┐            fork S once per arm (If / Ternary / Match /
+   ▼      ▼      ▼            MatchType / ?? / try-catch), via walk_branch_body
+  arm1   arm2   arm3          (expression position) or walk_scoped_block
+   │      │      │            (statement position)
+   ▼      ▼      ▼
+ forget arm-locals (each arm's own `let`s never leak into the join)
+   │      │      │
+   └──────┴──────┘
+          ▼
+    State::meet  (BindingState::join, per binding key, table below)
+          ▼
+   joined state after the branch
+```
+
+| `join(a, b)` | LiveOwned | LiveBorrow | Consumed | MaybeConsumed | Dropped |
+|---|---|---|---|---|---|
+| **LiveOwned** | LiveOwned | LiveBorrow | MaybeConsumed | MaybeConsumed | Dropped |
+| **LiveBorrow** | LiveBorrow | LiveBorrow | MaybeConsumed | MaybeConsumed | Dropped |
+| **Consumed** | MaybeConsumed | MaybeConsumed | Consumed (earliest span) | MaybeConsumed | Dropped |
+| **MaybeConsumed** | MaybeConsumed | MaybeConsumed | MaybeConsumed | MaybeConsumed | Dropped |
+| **Dropped** | Dropped | Dropped | Dropped | Dropped | Dropped (earliest span) |
+
+`Dropped` dominates every pairing (a use-after-free is already reported on
+that path); `Consumed`/`LiveOwned`/`LiveBorrow` widen to `MaybeConsumed`
+where the branches disagree (`E0505` on the next read); `Consumed` on both
+sides stays `Consumed`, keeping the earliest move's span so the double-move
+diagnostic names the first move, not the last one the walker happened to
+visit. A key present on only one side is kept as-is — absence means "this
+binding does not exist on that path", the opposite convention from the L0
+kernel's `MapLattice` (absence there means "unconstrained"), which is why
+this domain does not ride it.
+
 The walker handles short-circuiting branch shapes (`If`, `Ternary`, `Match`,
 `MatchType`, `??` / `NullCoalesce`, and each `try` / `catch` frame) with a
 clone-and-meet pattern: the per-arm state is forked from the pre-branch state,

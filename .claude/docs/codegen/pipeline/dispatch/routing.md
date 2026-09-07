@@ -251,6 +251,32 @@ the cases store into and the merge reads back.
 After the merge, `exceptions::emit_post_call_unwind_check` polls once for an
 exception any case body may have stashed.
 
+```
+receiver.m(args)
+        │
+   load i32 __type_id  (offset 0 — never shifted; E0609 bars a throwable
+        │                implementer)
+   switch tag {
+        case tag_for_name(Class_1): call program.trait_dispatch_rows[(trait,C1)][idx]  ─┐
+        case tag_for_name(Class_2): call program.trait_dispatch_rows[(trait,C2)][idx]  ─┤ store into
+        …                                                                              ─┤ result slot
+        case tag_for_name(Class_N): call program.trait_dispatch_rows[(trait,CN)][idx]  ─┘
+        default: axle_panic_msg(TRAIT_DISPATCH_NO_MATCH_PANIC) + unreachable  ← unreachable
+   }                                                                             in a
+        │                                                                       conformant
+   merge: load result slot                                                      build
+        │
+   emit_post_call_unwind_check   (one poll, after the merge — not per case)
+```
+
+Case order follows `TypeId` (reproducibility only); the `switch` key is the
+FNV-1a name tag, minted once by `rtti_tag::rtti_tag_value` for both the
+allocation site and this `switch` — never the `TypeId` itself, since the
+implementer may have been compiled into a different bitcode blob than the
+call site. `hir_checks::trait_conformance` makes the implementor set
+exhaustive, so the `default` arm is reachable only on a
+`trait_dispatch_rows` ↔ live-class-set drift, not on ordinary input.
+
 #### Trait-object arrays (`dyn Trait[]`)
 
 A `dyn Trait[]` is `HirType::Array { elem: User(trait_id), .. }`; `User(trait_id)`

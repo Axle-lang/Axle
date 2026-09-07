@@ -126,7 +126,38 @@ the dispatch chain, never re-walked in the backend.
 ### Unwind-edge cleanups
 
 The unwind branch of the post-call check
-(`exceptions/post_call_check.rs`) has three shapes. The first is the
+(`exceptions/post_call_check.rs`) has three shapes:
+
+```
+                     axle_has_exception() == true
+                              │
+                  is_bare_unwind_edge?  (no try-scope, no active finally,
+                              │          no call-site cleanup, empty unwind_chain)
+              ┌───────────────┴───────────────┐
+              │ yes                           │ no
+              ▼                               ▼
+        bare edge:                  take_exception_into_ssa
+        terminator alone            (class_id, then ptr — clears both slots)
+        (thread-local left                     │
+         exactly as the callee        enclosing try-scope on the stack?
+         set it)                    ┌───────────┴───────────┐
+                                     │ yes                   │ no
+                                     ▼                       ▼
+                       run finallies above          run every active finally
+                       scope.finally_depth           (depth 0, thread-local
+                       + cleanups above               already clear)
+                       scope.cleanup_depth                    │
+                                     │              re-emit call_site_unwind_
+                                     ▼              cleanups[call_id] (LIFO)
+                       TryScope::store_and_branch                │
+                       (ptr, class) → dispatch BB                ▼
+                                                     emit_unwind_propagation
+                                                     (__axle_throw + return-undef
+                                                      chain, or axle_unhandled_
+                                                      exception in main)
+```
+
+The first is the
 **bare edge**: nothing at all runs between the branch and the
 terminator — no try-scope, no active `finally`, no call-site unwind
 cleanup for this site, and an empty `ctx::cleanup::unwind_chain` (no

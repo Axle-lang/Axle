@@ -41,6 +41,25 @@ entirely by sema (`hir_builder/expr/ctrl/match_type.rs`):
   that makes the caller concrete (`Wrap<i32>`) re-specialises the call
   (`instantiate/respecialise.rs`), at which point the fold picks the arm.
 
+```
+              match type T { … }
+                     │
+                     ▼
+      T has no TypeParam (concrete scrutinee) ─────yes────▶ fold_concrete (lowering)
+                     │ no                                    ├─ arm names T exactly ─▶ splice arm, node gone
+                     ▼                                        ├─ no arm, no `_` ─▶ E0001 match_not_exhaustive
+      HirExprKind::MatchType node carried to instantiation     └─ selects `unsupported "m"` ─▶ E0602
+                     │
+                     ▼           (match_type_fold::fold, at instantiation)
+      substituted scrutinee still contains a TypeParam? ──yes──▶ fold DEFERS the node
+                     │ no                                        (kept as its own template,
+                     ▼                                            re-specialised when the
+      fold picks the matching arm                                 outer call turns concrete)
+        ├─ arm found, real body ─▶ splice, node gone
+        ├─ arm found, `unsupported "m"` ─▶ MatchTypeInstFailure::Unsupported → E0602
+        └─ no matching arm ─▶ MatchTypeInstFailure::NonExhaustive → E0001
+```
+
 ## `dyn Trait`
 
 The explicit, Rust/TS-familiar spelling of a trait-object receiver. Because
@@ -83,6 +102,15 @@ lower to a guarded opaque pointer — `decl_types` / `types.rs` route
   `shared` onto a `StructField.is_shared` bool sema never consults), so an
   `own` field would leak its object and a `shared` one is never
   refcount-balanced — the resource silently leaks with no diagnostic.
+
+| | Boxed value | Class implementer |
+|---|---|---|
+| Source | primitive / `struct` / `enum` coerced into the trait at a boundary (`calls::trait_box`) | an object of a class that implements the trait |
+| Field storage | header-carrying box (guarded opaque pointer, same shape as the other case) | guarded opaque pointer to the object itself |
+| Ownership qualifier | irrelevant — boxed on coercion | `own` / `shared` **dropped** by `type_def::lower_field` (parser collapses onto `StructField.is_shared`, sema never reads it) |
+| Reached through the field | conservatively **leaked** — memory-safe, documented limitation | `own` leaks its object; `shared` is never refcount-balanced — silent resource leak |
+| Diagnostic | none — compiles (`primitive_to_trait_value_escaping.axle`) | **E0709** (`trait_field_gate`) |
+| Told apart by | `HirProgram::trait_box_rows` (`box_class`) marks it a recorded box | a `(trait, class)` row in `trait_dispatch_rows` whose class is **not** a recorded box |
 
 `hir_checks::trait_field_gate` rejects the second case with **E0709**, run in
 `run_value_trait_check` alongside E0605 and gated off the LSP / stdlib paths.

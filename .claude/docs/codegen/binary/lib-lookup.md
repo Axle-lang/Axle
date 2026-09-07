@@ -33,6 +33,26 @@ deliberate mix and stands the set rule down.
 7. Typed `CodegenError::RuntimeLibNotFound { lib_name, searched }` —
    the error lists every path tried
 
+```
+                    resolve {stdlib, runtime, tls} archives
+                              │
+        does one directory among 1..4 hold all three?  ── yes ──▶ that directory
+                              │                                    answers for all three
+                              │ no
+                              ▼
+              per-archive fallback (steps 1-6 above, independently
+              for each of stdlib / runtime / tls)
+                              │
+              found for this archive?  ── yes ──▶ use it
+                              │ no
+                              ▼
+              CodegenError::RuntimeLibNotFound { lib_name, searched }
+```
+
+A full-path override (`AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS`) is a
+deliberate mix and always stands the set rule down for that archive, even
+when the other two were found together as a set.
+
 Env var names and the stems come from `axle_common::abi::libraries`
 (`STDLIB_STEM` / `RUNTIME_STEM` / `TLS_STEM` / `STDLIB_PATH_ENV` /
 `RUNTIME_PATH_ENV` / `TLS_PATH_ENV` / `LIB_DIR_ENV`). The same lookup is

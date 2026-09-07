@@ -116,6 +116,24 @@ sema can gate on it:
 - The marker then **lowers to an ordinary `HirStmtKind::Block`** — its
   only effect is the sema-side depth bump.
 
+```
+  fn caller() {                    unsafe_depth: 0
+      unsafe {                     unsafe_depth: 1   (with_unsafe enter)
+          raw op                   in_unsafe() = true ──▶ OK
+          unsafe {                 unsafe_depth: 2   (nested)
+              raw op               OK
+          }                        unsafe_depth: 1   (restored on inner exit)
+          raw op                   OK (still depth 1)
+      }                            unsafe_depth: 0   (restored on outer exit)
+      raw op                       in_unsafe() = false ──▶ E0707 (lexical, not latched)
+      callee();                    callee's OWN unsafe_depth starts at 0
+  }                                (FunctionCtx-scoped — not propagated across calls)
+
+  fn callee() {                    unsafe_depth: 0, independent of every caller
+      raw op                       in_unsafe() = false ──▶ E0707, even when
+  }                                every caller invokes callee() from inside unsafe
+```
+
 Two consequences the regression samples lock down:
 
 - **Lexical, not latched.** The depth is restored on block exit, so a

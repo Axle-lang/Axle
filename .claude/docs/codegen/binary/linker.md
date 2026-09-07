@@ -23,6 +23,20 @@ The command line itself is built by `linker/argv.rs`, as a `Vec<OsString>`, for
 both platforms and by neither consumer — which is what lets the ordering
 invariants be asserted by a test that reads a vector rather than a process.
 
+| | Windows | Unix |
+|---|---|---|
+| Linker reached | `axle_codegen_kernel::lld` (`lld-link` argv), in-process | `cc`/`gcc`/`clang` driver, `-fuse-ld=lld` (`ld.lld`), subprocess |
+| Entry point | CRT's `mainCRTStartup` (no `/ENTRY`) | `_start` from `crt1.o` (`-e main` would skip CRT init) |
+| Dead-code drop | `/OPT:REF,ICF` | `-Wl,--gc-sections` (+ `-Wl,--icf=safe -Wl,-O2` on ELF; `-Wl,-dead_strip` on macOS) |
+| Debug info | `/DEBUG` (sidecar `.pdb`), gated on `AXLE_DEBUG_INFO` | `-Wl,--strip-debug` instead of `-Wl,--strip-all`, same gate |
+| Static/PIE control | no `-no-pie` equivalent; both COFF shapes stay PIC | `-no-pie` only under `RelocMode::Static` on ELF; macOS never |
+| Reproducibility flag | — | `-Wl,--build-id=none` (ELF only) |
+| Re-entrant link | `lld::lldMain` refused once LLD reports its state spent (process-wide flag) | a fresh `cc` subprocess every call — no shared state to spend |
+| Subprocess timeout | none — an in-process call cannot be interrupted from its own thread | none — `cmd.output()` blocks until the driver exits |
+
+Both share `LinkInputs { objects, output, axle_stdlib, axle_runtime,
+axle_reactor, axle_tls }` and the same archive tail order (§"Inputs" below).
+
 ## Inputs
 
 Both platform paths share `LinkInputs { objects, output, axle_stdlib,

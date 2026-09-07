@@ -32,13 +32,17 @@ Each binding holds one of these `BindingState` values (`flow/state.rs`) at every
 
 There is no separate `LiveShared` lattice state. Refcount balance is tracked **outside** the state lattice, by two per-binding counters (`retain_counts` / `release_counts` in `flow/tracker.rs`) fed by the `RefcountInc` statements `hir_passes::refcount_balance` inserts at alias and co-ownership store sites and the `RefcountDec` statements `hir_passes::drop_insertion` inserts at scope exit. At function exit the walker emits **E0508** for any binding whose retains ≠ releases.
 
-A binding is **branch-aware** : it can be `Consumed` on one path and readable on the other. At the join point, the lattice `meet` (`flow/state.rs`) resolves each key by these rules :
+A binding is **branch-aware** : it can be `Consumed` on one path and readable on the other. At the join point, the lattice `meet` (`flow/state.rs`) resolves each key by these rules, tried in this order :
 
-- `Consumed` on one side + readable on the other → `MaybeConsumed` (E0505 on any subsequent read).
-- `Dropped` on either side → `Dropped` (use-after-free already a known error, so it wins).
-- `MaybeConsumed` on either side sticks.
-- `Consumed` on **both** sides (`if c { take(own w) } else { take(own w) }`) → `Consumed`, keeping the **earliest** span so the double-move diagnostic points at the first move.
-- One side missing → take the other.
+| Left branch | Right branch | `meet` result | Why |
+|---|---|---|---|
+| `Dropped` | anything | `Dropped` | use-after-free already a known error, so it wins |
+| `MaybeConsumed` | anything | `MaybeConsumed` | sticks once reached |
+| `Consumed` | `LiveOwned` / `LiveBorrow` | `MaybeConsumed` | E0505 on any subsequent read |
+| `Consumed` | `Consumed` | `Consumed`, keeping the **earliest** span | so a double-move diagnostic points at the first move |
+| any state | missing (branch declared the local locally) | take the other side | the join carries no dead-binding entry |
+
+The catch-all is a `debug_assert`-guarded `LiveBorrow` : the only construction-reachable readable-but-distinct pair is `(LiveOwned, LiveBorrow)`, so in release a stray corruption surfaces as E0504 on the next consume rather than an internal panic.
 
 The catch-all is a `debug_assert`-guarded `LiveBorrow` : the only construction-reachable readable-but-distinct pair is `(LiveOwned, LiveBorrow)`, so in release a stray corruption surfaces as E0504 on the next consume rather than an internal panic.
 

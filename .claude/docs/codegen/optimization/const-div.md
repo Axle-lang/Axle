@@ -165,6 +165,25 @@ dead, along one of three paths, in this order:
    that isn't `INT_MIN`. Same conclusion clang / rustc reach on constant
    operands. A non-constant divisor returns `false` and keeps the guard.
 
+```
+                          l / r   or   l % r    (signed)
+                                │
+   const_int_div_strength_reduce(r)?  ── Some ──▶ multiply/shift sequence,
+                                │                  no sdiv/srem — no guard
+                                │ None (r not a usable constant)
+                                ▼
+   HirProgram::div_guard_safe.contains(node_id)?  ── yes ──▶ SignedDivGuard::Elide
+                                │                             (sema proved r ≥ 1)
+                                │ no (or the node-less `/=` path)
+                                ▼
+   is_const_signed_div_safe(l, r)?  ── true ──▶ guard skipped
+                                │                (constant-fold fallback)
+                                │ false
+                                ▼
+                    emit_signed_div_guard → axle_panic_msg on r==0 or
+                    (l==INT_MIN && r==-1), labels::LL_SDIV_GUARD_*
+```
+
 `arith_int` emits the guard only when *all* of: the op is `Div`/`Mod`,
 the operands are signed, `guard == Emit`, and `is_const_signed_div_safe`
 is `false`. Every current scalar integer is signed, so the signed path

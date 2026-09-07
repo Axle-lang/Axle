@@ -56,6 +56,21 @@ The trivial inliner can substitute a body that surfaces consume / borrow pattern
 
 Folding and escape promotion **precede** because they only narrow value shapes the walkers analyse against — a walker sees a better HIR to decide on. That is also why the promotion cannot be optional: an optional rewrite the walkers read would make a diagnostic depend on the optimisation level. The escape *fact* is a separate row (`escape_analyse`) that stamps `AllocEscape` and rewrites nothing.
 
+```
+  pre-check transforms          blocking checks (safety walkers)         post-check transforms
+  only NARROW value shapes  ──▶ decide on what the user actually  ──▶    may surface new shapes
+  the walkers analyse against   wrote — ownership / exception /         the walkers never saw
+                                 flow / … (checks_schedule.rs)
+        │                               │                                       │
+   const_fold, peephole,          ownership::check (E0281…),          inline_trivial (substitutes
+   abs_idiom, array_idioms,       refcount_balance, field_reclaim,    a callee body — may expose
+   ctor_inline, escape_promote    drop_insertion, exception_check…    consume/borrow the Call hid),
+                                                                       self_tail_call, licm, cse, dce,
+                                                                       auto_vectorize, strength_reduce,
+                                                                       slot_class (last — sees the
+                                                                       post-inline shape)
+```
+
 ## `slot_class` last rationale
 
 Runs last to see the post-inline shape. Otherwise, a local that seemed to escape before inlining could appear clean after — and we'd miss the stack-promote opportunity.

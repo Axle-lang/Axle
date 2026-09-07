@@ -28,6 +28,37 @@ blob, so a malformed function — a return type disagreeing with its
 `ret` operand, say — fails at its source module instead of as a
 downstream `merge_bitcodes` `Invalid record`.
 
+```
+ProgramCodegen::compile(hir)
+        │
+        ▼
+  Pass 1 — decl_types::declare_all           errors accumulate,
+        │   (topo order on struct → struct)   no bail yet
+        ▼
+  Pass 2 — functions::declare                 errors accumulate,
+        │   (signature + linkage + LLVM attrs)  no bail yet
+        ▼
+  ── both declaration passes clean? ──┬─ no ──▶ return accumulated errors
+        │ yes                        │
+        ▼                            (never reaches pass 3)
+  TypeIndices::compute(hir) + mcg.freeze()     locks mcg.functions
+        │
+        ▼
+  Pass 3 — functions::emit_body (per fn)
+        │   1. fresh EmitState
+        │   2. entry block
+        │   3. bind params (alloca + store)
+        │   4. stmt::dispatcher / expr::dispatcher
+        │   5. emit_function_exit chain
+        ▼
+     LLVM Module ──▶ module.verify() ──▶ optimize / emit
+```
+
+A bad type declaration in pass 1 does not hide a bad function signature in
+pass 2 — both run to completion before either error set is inspected; only a
+clean pair of declaration passes reaches pass 3, since body emission indexes
+`mcg.functions` by the frozen `FunctionId` table pass 2 built.
+
 ## Pass 1 — declare types
 
 `decl_types::declare_all` registers every user struct/class in the LLVM context in **topological order**, so field references resolve when bodies emit.
@@ -98,6 +129,14 @@ kernel never reads the HIR — deciding *what* to emit stays in
   timeout merge, the spawn thunk's boxed/throw join, the nullable
   string-equality join. A hand-written merge φ is how the both-dead
   shape gets forgotten site by site.
+
+  | `then` branch | `els` branch | Emitted merge |
+  |---|---|---|
+  | live | live, same SSA value as `then` | the shared value, no φ |
+  | live | live, different value | 2-incoming `phi` |
+  | live | dead (terminated) | 1-incoming `phi` (the live value) |
+  | dead | live | 1-incoming `phi` (the live value) |
+  | dead | dead | `unreachable` + a zero of `ty` |
 - **General GEPs**: an address computation at a computed index or a
   byte offset goes through the kernel's `unsafe` GEP family —
   `element_gep(ElemGep::{Inline,Flat}, ptr, idx, label)` for an element,

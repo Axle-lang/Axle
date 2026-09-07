@@ -70,6 +70,37 @@ because a single descriptor produces both.
 
 ## What pass 1 does with a `use`
 
+```
+                       RegisterVisitor::on_use(path)
+                                │
+      root names a declared dependency? ──yes──▶ xcrate::register_xcrate_use
+                                │ no                (resolves each leaf against
+                                ▼                    that crate's export table:
+              classify against the stdlib            E0036 / E0028)
+                                │
+    joined path == a stdlib module, or a
+    strict prefix of one? ──yes──▶ module alias
+                                │ no
+                                ▼
+                          SymbolImport { alias, name, written_module }
+                                │
+   names/aliases an INTERNAL_PREFIX (__) symbol,
+   outside a stdlib module? ──yes──▶ E0002 reserved_internal_identifier
+                                │ no
+                                ▼
+   StdlibMetadata::resolve_import(written_module, name)
+        ├─ exported by that module, or any module below it ──▶ ok, proceeds
+        ├─ symbol_home finds it under a different module ────▶ E0756 import_not_under_path
+        ├─ resolves_as_member (a class member instead) ───────▶ passes through, diagnosed
+        │                                                       better at the call site (E0002)
+        ├─ non-`std` root, or an empty metadata blob ──────────▶ passes through untouched
+        └─ nothing declares the symbol ─────────────────────────▶ E0756 import_names_nothing
+                                │
+                                ▼
+   register_import_binding — competed against the fn/type/global/import
+   namespaces (E0003 on a collision), alias recorded
+```
+
 `RegisterVisitor::on_use` routes by the path's **root** before anything else: a
 root naming a declared dependency goes to `xcrate::register_xcrate_use`, which
 resolves each leaf against that crate's export table (E0036 / E0028). Everything

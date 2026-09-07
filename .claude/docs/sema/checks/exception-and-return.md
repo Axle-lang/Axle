@@ -130,6 +130,13 @@ reading the HIR drops it. The pair
 both directions across that crossing; the same pair against a locally declared
 trait cannot, since a lost contract rejects the conforming case too.
 
+| | Coverage check (`is_covered_chain`, thrown ↔ caught / `!` set) | Trait conformance (`impl_throws_within_contract`) |
+|---|---|---|
+| Compares by | `TypeId` (`thrown_chains`, the `base` id-chain) | class **name** (`thrown_name_chain`) |
+| Why | aligned with codegen's *capture* by `TypeId` (`HirProgram::catch_closure`) — the two verdicts must never diverge | a stdlib trait's contract resolves its `throws` names to `TypeId`s distinct from the ones the implementing class resolves (fresh per `stdlib_meta.bin` decode); a `TypeId` comparison would spuriously reject every conforming stdlib impl |
+| Failure direction on an unresolved name | — (names are not compared here) | fails towards **accepting**: an unresolved implementation throw ⇒ empty chain, skipped; an unresolved *contract* throw ⇒ the whole contract is skipped (not treated as empty, which would reject every conformer) |
+| Pinned by | `compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle` | `compile_pass/traits/impl_stdlib_trait_contract_throws.axle` + `compile_fail/exceptions/impl_throws_beyond_stdlib_trait_contract.axle` |
+
 ### Owned-local release on the propagation edge
 
 This check governs *which* exceptions may propagate; the memory model

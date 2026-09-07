@@ -65,7 +65,26 @@ explicit unsupported error rather than silently evaluating the arm to
 `Pattern`. A `Binding(name)` allocates a fresh `LocalId` at the scrutinee
 type, registers it in the current scope, and pushes it onto
 `current_locals` (so the arm body resolves references to it) — but only
-after two disambiguations run first:
+after two disambiguations run first, in this order (`pattern_lower.rs`):
+
+```
+   AstPattern::Binding(name)
+        │
+        ▼
+   const_value_ref(ctx, name)? ──found, arm-comparable type──▶ ConstEq { value }
+        │ None
+        ▼
+   bare_name_is_enum_variant(ctx, name, scrutinee_ty)? ──yes──▶ convert_variant_pattern
+        │ None                                                  (nullary EnumVariant)
+        ▼
+   HirPattern::Binding(LocalId)   (fresh local, registered in scope, pushed onto current_locals)
+```
+
+Reversing the order would be a soundness hole, not a style choice: skipping
+the const check turns `match cmd { START => … }` into an irrefutable
+binding that swallows every input silently, and skipping the variant check
+turns a bare `Red` into a catch-all that mis-flags every later arm
+unreachable.
 
 - **Name resolving to a `const`** (`const_value_ref`) — an immutable
   local / param / global of a type an arm can compare (integer / `bool` /
