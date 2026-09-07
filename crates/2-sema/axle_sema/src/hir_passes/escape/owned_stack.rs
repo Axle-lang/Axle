@@ -38,7 +38,9 @@
 //! `frame_reclaims_owned_graph` ⟺ every owned child is stack. Single-write is
 //! mandatory twice over: a reassigned owned field is freed by `field_reclaim`
 //! via `libc::free` before its overwrite (a stack pointer must never reach
-//! that free), and the scope-exit dtor is all-or-nothing.
+//! that free), and the scope-exit dtor is all-or-nothing. A write is a write
+//! whichever operator made it: the scan counts `Assign` and `Compound`
+//! stores alike, so the gate reads every write a field receives.
 
 use super::owned_util::{collect_destructor_classes, owned_heap_field_indices};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_expr_mut, walk_hir_stmt, HirVisit, HirVisitMut};
@@ -168,22 +170,36 @@ impl HirVisit for Scan<'_> {
     }
 
     fn visit_expr(&mut self, e: &HirExpr) {
-        if let HirExprKind::Assign(a) = &e.kind {
-            if let HirLValue::Field {
+        // A plain and a compound assignment are both writes to the field.
+        // The count must see every one: a field written once plainly and
+        // again by a compound would otherwise pass the single-write gate
+        // with its superseded value still bound for `field_reclaim`'s free.
+        let store = match &e.kind {
+            HirExprKind::Assign(a) => Some((&a.target, Some(&a.value))),
+            // A compound is a write, but its operand is not what the field
+            // ends up holding — `p.f op= v` stores `old op v`. So it counts,
+            // and it characterises nothing: reading a class off `v` would
+            // name a value the slot never holds.
+            HirExprKind::Compound(c) => Some((&c.target, None)),
+            _ => None,
+        };
+        if let Some((
+            HirLValue::Field {
                 receiver, index, ..
-            } = &a.target
-            {
-                if let HirExprKind::Local(id) = &receiver.kind {
-                    let entry = self.stores.entry((id.0, *index)).or_default();
-                    entry.count += 1;
-                    // The class is meaningful only for a single HeapAlloc
-                    // store; a second store keeps `count > 1`, which the gate
-                    // rejects regardless of the class recorded here.
-                    entry.heap_leaf_class = match &a.value.kind {
-                        HirExprKind::HeapAlloc(alloc) => Some(alloc.ty),
-                        _ => None,
-                    };
-                }
+            },
+            value,
+        )) = store
+        {
+            if let HirExprKind::Local(id) = &receiver.kind {
+                let entry = self.stores.entry((id.0, *index)).or_default();
+                entry.count += 1;
+                // The class is meaningful only for a single HeapAlloc
+                // store; a second store keeps `count > 1`, which the gate
+                // rejects regardless of the class recorded here.
+                entry.heap_leaf_class = value.and_then(|v| match &v.kind {
+                    HirExprKind::HeapAlloc(alloc) => Some(alloc.ty),
+                    _ => None,
+                });
             }
         }
         walk_hir_expr(self, e);
@@ -231,8 +247,8 @@ mod tests {
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAllocation, HirAssignExpr, HirExpr, HirField, HirFunction, HirLValue,
-        HirType, HirVariableDecl, ParamId, Visibility,
+        ArithOp, CompoundOp, FunctionId, HirAllocation, HirAssignExpr, HirCompoundExpr, HirExpr,
+        HirField, HirFunction, HirLValue, HirType, HirVariableDecl, ParamId, Visibility,
     };
 
     fn sp() -> Span {
@@ -315,6 +331,32 @@ mod tests {
             }),
         );
         HirStmt::new(HirStmtKind::Expression(assign), sp())
+    }
+
+    /// `p.field<index> += new Wrap()` — a compound write to the same slot; the
+    /// operator is irrelevant to the count.
+    fn field_compound_store(index: u32, child_id: u32) -> HirStmt {
+        let target = HirLValue::Field {
+            receiver: Box::new(HirExpr::new(
+                HirNodeId::new(100 + index),
+                sp(),
+                HirType::HeapOwned(Box::new(HirType::User(PAIR))),
+                HirExprKind::Local(LocalId::new(0)),
+            )),
+            index,
+            origin: PAIR,
+        };
+        let compound = HirExpr::new(
+            HirNodeId::new(child_id),
+            sp(),
+            wrap_owned_ty(),
+            HirExprKind::Compound(HirCompoundExpr {
+                op: CompoundOp::Arith(ArithOp::Add),
+                target,
+                value: Box::new(alloc(child_id, WRAP, false)),
+            }),
+        );
+        HirStmt::new(HirStmtKind::Expression(compound), sp())
     }
 
     /// A program with a `Pair { a, b : Wrap }` container built inline at
@@ -444,6 +486,26 @@ mod tests {
         );
         promote_owned_children_to_stack(&mut prog);
         assert_eq!(child_store_kinds(&prog), vec!["heap", "heap", "heap"]);
+        assert!(elided_locals(&prog).is_empty());
+    }
+
+    /// The single-write gate counts a compound write as a write: a field
+    /// written once plainly and once through `+=` is multi-write, so no child
+    /// promotes and the container is not stamped. A scan that counted only
+    /// `Assign` passes this shape and hands `field_reclaim`'s free a stack
+    /// pointer.
+    #[test]
+    fn test_compound_rewrite_of_owned_field_blocks_promotion() {
+        let mut prog = program_with(
+            vec![
+                field_store(0, 11),
+                field_store(1, 12),
+                field_compound_store(0, 13),
+            ],
+            false,
+        );
+        promote_owned_children_to_stack(&mut prog);
+        assert_eq!(child_store_kinds(&prog)[..2].to_vec(), vec!["heap", "heap"]);
         assert!(elided_locals(&prog).is_empty());
     }
 
