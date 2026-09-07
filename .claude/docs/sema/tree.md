@@ -306,6 +306,12 @@ entry point.
 Line counts include inline test modules; `[test]` marks a file that is entirely
 tests (skipped by the line-length watchdog).
 
+> **The counts and the membership are hand-maintained, and they drift.** No tool
+> produces this block, so a file added or a body grown updates it only if its
+> author remembers. Read the taxonomy — which directory holds what, and which
+> pass family a module belongs to — as authoritative, and the numbers as an
+> order of magnitude. Ledger §60 carries the fix.
+
 ```
 src/
   lib.rs                                      78
@@ -566,12 +572,13 @@ src/
         logic.rs                             101
         mod.rs                                66
         range.rs                             196
-      coerce/                               1753  (6 fichiers)
+      coerce/                               1869  (7 fichiers)
+        cast_classify.rs                     194
         fn_ptr_cast.rs                        64
-        into_slot.rs                         122
-        mod.rs                                10
+        into_slot.rs                         166
+        mod.rs                                11
         string_concat.rs                     359
-        type_ops.rs                          872
+        type_ops.rs                          749
         unary.rs                             326
       ctrl/                                 2957  (8 fichiers)
         catch_expr.rs                        313
@@ -579,48 +586,51 @@ src/
         lambda_capture.rs                    185
         match_type.rs                        213
         mod.rs                               213
-        match_expr/                         1505  (3 fichiers)
-          mod.rs                             787
+        match_expr/                         1829  (4 fichiers)
+          exhaustive.rs                      272
+          mod.rs                             839
           pattern_lower.rs                   561
           pattern_variant.rs                 157
-      dispatch/                             6265  (35 fichiers)
-        calls_tests.rs                       608  [test]
+      dispatch/                             6673  (36 fichiers)
+        calls_tests.rs                       619  [test]
         concurrency.rs                       263
         mod.rs                                10
-        calls/                              5384  (32 fichiers)
+        calls/                              5994  (34 fichiers)
           async_call.rs                      111
+          checked_narrow.rs                  203
           enum_ctor.rs                       132
-          free_function.rs                   599
+          free_function.rs                   484
           lambda_args.rs                     232
-          method.rs                          329
-          mod.rs                              47
+          method.rs                          344
+          mod.rs                              51
           named_args.rs                      145
           primitives.rs                      130
-          resolution.rs                      149
+          resolution.rs                      175
           return_ty.rs                       127
           safe_method.rs                      49
-          safe_nav.rs                        149
-          shared_call.rs                      88
+          safe_nav.rs                        148
+          scoped_call.rs                     193
+          shared_call.rs                      91
           signature.rs                       349
-          static_call.rs                     184
+          static_call.rs                     218
           struct_receiver.rs                  34
           task_methods.rs                     94
           trait_dispatch.rs                  288
           trait_fallback.rs                  126
-          unchecked_index.rs                 172
+          unchecked_index.rs                 377
           weak_call.rs                        39
-          method/                            143  (1 fichiers)
-            finish.rs                        143
+          method/                            158  (1 fichiers)
+            finish.rs                        158
           trait_box/                         557  (2 fichiers)
             mod.rs                           236
             synth.rs                         321
-          vector_builtins/                  1132  (8 fichiers)
+          vector_builtins/                  1139  (8 fichiers)
             blend.rs                          68
             helpers.rs                       110
             lane.rs                          118
             mask.rs                           99
             memory.rs                         40
-            mod.rs                           413
+            mod.rs                           420
             shape.rs                         198
             splat.rs                          86
       leaves/                               1250  (5 fichiers)
@@ -668,32 +678,38 @@ src/
       orchestrate.rs                         443
       support.rs                              41
       whole_order.rs                         165
-    stdlib_class/                           7142  (27 fichiers)
-      body_remap.rs                          171
+    stdlib_class/                           7958  (32 fichiers)
+      body_remap.rs                          256
+      ctor_shape.rs                          117
+      definition.rs                          102
       free_function.rs                       211
-      generic_template.rs                    259
-      mod.rs                                 188
+      generic_template.rs                    303
+      handle_verdict.rs                       69
+      mod.rs                                 197
       native_fn.rs                           212
-      register.rs                            536
-      register_methods.rs                    103
-      synthesize.rs                          717
+      register.rs                            472
+      register_methods.rs                    112
+      synthesize.rs                          898
+      synthesize_const.rs                     71
+      synthesize_struct.rs                   147
       synthesize_trait.rs                    221
-      type_ref.rs                            496
-      instantiate/                          4028  (17 fichiers)
+      type_ref.rs                            501
+      instantiate/                          4171  (18 fichiers)
         args.rs                              126
         body_subst.rs                         90
         bounds.rs                            297
         element_ownership.rs                 263
         element_reclaim.rs                   437
-        free_fn.rs                           125
-        match_type_fold.rs                   123
-        method_clone.rs                      316
+        free_fn.rs                           175
+        match_type_fold.rs                   135
+        method_clone.rs                      320
         mint.rs                               96
-        mod.rs                               566
+        mod.rs                               567
         queries.rs                            73
+        respecialise.rs                       64
         subst.rs                             438
-        table_rebuild.rs                      78
-        when_materialise.rs                  105
+        table_rebuild.rs                      79
+        when_materialise.rs                  116
         fuse_entries/                        895  (3 fichiers)
           mod.rs                             334
           rewrite.rs                         386
@@ -741,6 +757,7 @@ src/
     util/                                      3  (1 fichiers)
       mod.rs                                   3
   hir_checks/                              11809  (45 fichiers)
+    aggregate_equality.rs                    161
     async_check.rs                           734
     closeable_check.rs                       595
     closure_capture.rs                       176
