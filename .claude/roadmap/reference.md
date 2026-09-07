@@ -71,6 +71,8 @@ code.
 | 3 | `Result<T, E>` ? | Pas urgent. Le set d'erreurs `! E` couvre la majorité. |
 | 4 | Boxing wrappers ? | Attendre overload resolution FFI. |
 | 5 | `BigInteger` / `BigDecimal` ? | Hors scope tant que primitifs 64-bit suffisent. Dépendance `num` côté FFI si demandé. |
+| 6 | `malloc` / `free` sont des mots-clés qui ne décrivent pas ce qu'ils font | `malloc<T>(n)` rend un tableau **borné et possédé** (`HirExprKind::MallocArray`), pas un bloc brut ; et parce que les deux noms sont réservés, la vraie liaison libc doit s'appeler `libc_malloc` / `libc_free` (`docs/src/interop/ffi.md`). Trois issues : garder (rupture nulle, le mot-clé continue de mentir) · ajouter `new T[n]` comme orthographe canonique et déprécier `malloc` · renommer sec (rupture sur tout le corpus, `tests/samples` compris). |
+| 7 | `floorToInt` / `truncToInt` / `ceilToInt` rendent `i64` | Cohérent entre eux et documenté (`crates/5-stdlib/axle_stdlib/axle/numeric/math.axle`), mais le choix n'est justifié nulle part, et un appelant qui veut un `i32` écrit un `as i32` à chaque site. Trois issues : ajouter `floorToI32` à côté (aucune rupture) · changer le type de retour (**rupture silencieuse** : le code existant compile encore et tronque) · `floor() : f64` plus un cast explicite unique. |
 
 #### 11.4 Known gaps (cosmetic / dependent)
 

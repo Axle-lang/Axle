@@ -40,8 +40,11 @@ collections drifting native is the regression to undo.
 
 - **Dynamic raw alloc on the Axle side.** Static `i32[N]` works;
   dynamic-size buffers + grow + memcpy need `axle_arena_allocate`
-  / `axle_heap_alloc` callable from `.axle` source, with pointer
-  arithmetic primitives.
+  / `axle_heap_alloc` callable from `.axle` source. Indexing a raw
+  pointer is no longer part of what blocks this — `p[i]` reads and
+  writes through `ptr<T>`. What is still missing is producing an
+  offset pointer to store or pass: `p + n` is an E0001, and the
+  decision behind it is `§70`.
 - **`T[]` truly generic.** Phase 3 mono works for methods on
   generic classes but not for array types — `T[N]` where `T` is a
   type parameter degrades. Need codegen-aware specialisation for
@@ -820,3 +823,153 @@ externe avec un nom mangled par classe.
 `synchronized` est l'outil, et ce serait le seul état mutable partagé du langage,
 dans un modèle bâti sur le propriétaire unique. Ça se dit dans la doc au même
 endroit que la fonctionnalité.
+
+---
+
+## §70. `ptr<T>` n'est pas un type de première classe 🟡
+
+Deux manques, un seul type, et ils se tiennent.
+
+- **Pas d'auto-déréférencement.** `HirType::peel_class_id`
+  (`crates/0-base/axle_hir/src/ty/peel.rs`) s'arrête à `HirType::Ptr` — son test
+  `test_peel_class_id_stops_at_a_pointer` le dit — et `resolve_field_or_error`
+  (`crates/2-sema/axle_sema/src/hir_builder/expr/access_grp/access.rs`) l'appelle,
+  donc `p.champ` est un **E0016**. `(*p).champ` est obligatoire. Côté écriture,
+  `field_access_lvalue` (`crates/2-sema/axle_sema/src/hir_builder/expr/access_grp/lvalue.rs`)
+  gate déjà `unsafe` (E0707) puis échoue sur le même peel.
+- **Pas de `p + n`.** `p[i]` est livré (`HirType::peel_indexable` peel
+  `Ptr(Some(inner))`, lecture **et** écriture) ; produire un pointeur décalé à
+  stocker ou à passer ne l'est pas — `hir_builder/expr/binary/arith.rs` n'a aucun
+  bras `HirType::Ptr`, donc **E0001**.
+
+**Ce qui le bloque** : deux décisions non prises, pas du code manquant.
+
+1. *`p.champ` est-il du sucre pour `(*p).champ` ?* Le peel suffit techniquement,
+   et le gate E0707 existant couvre déjà l'écriture. Mais accepter le sucre
+   retire la propriété « tout déréférencement est visible » — qui n'est écrite
+   nulle part aujourd'hui (`.claude/docs/memory/philosophy.md` parle du gate
+   `unsafe`, pas de la visibilité de l'étoile). Le sucre est admissible **à
+   condition d'écrire** que c'est le `unsafe` qui rend le déréférencement
+   visible, pas l'astérisque.
+2. *Quelle arithmétique ?* `p + n` mis à l'échelle de `sizeof(T)` fait que deux
+   opérandes entiers voisins n'ont plus la même unité ; `p.offset(n)` /
+   `p.byteOffset(n)` mettent l'unité dans le nom sans nouvelle grammaire.
+
+**Et la question que les deux traînent** : un `ptr<T>` est **opaque** aux passes
+de preuve (`relational`, `bounds`). Chaque octet adressé par arithmétique de
+pointeur sort du domaine prouvé, donc élargir la surface pointeur rétrécit ce
+que le compilateur sait. À répondre avant de poser la syntaxe, pas après.
+
+## §71. Aucun bloc ne porte de valeur, donc `unsafe` n'est pas une expression 🟡
+
+`Token::Unsafe` n'est traité que dans `parse_statement`
+(`crates/1-frontend/axle_parser/src/statements/mod.rs`) → `StatementKind::Unsafe`,
+donc `let h = unsafe { … };` est un *unexpected 'unsafe' in expression position*.
+Et il n'y a pas non plus d'`unsafe fn` : aucun `is_unsafe` dans `axle_ast` ni
+dans `axle_parser`, `unsafe_depth` est strictement porté par
+`StatementKind::Unsafe` via `LowerCtx::with_unsafe`
+(`.claude/docs/sema/checks/unsafe-gate.md`).
+
+La cause est commune avec l'absence d'`if`-expression : **la grammaire n'a aucun
+bloc porteur de valeur**. Le ternaire (`ExpressionKind::Ternary`) couvre le cas
+scalaire et existe depuis longtemps ; ce qui manque est un bloc dont la queue est
+la valeur.
+
+**Ce qui le bloque** : l'ownership de la valeur de queue. Un bloc-expression
+oblige `drop_insertion` à savoir qu'un *tail-store* transfère la propriété —
+c'est le trou déjà nommé « value-position block tail store » de `§3.2`, et c'est
+lui le chantier, pas le parser. Le périmètre se décide avec : `unsafe` seul est
+étroit et laisse une asymétrie de grammaire à expliquer pour toujours ; `if` /
+`match` / `unsafe` ensemble est cohérent et touche l'insertion de destructeurs.
+
+## §72. Un appel `extern "C"` n'est pas une opération unsafe 🟡
+
+`extern "C" fn abs(...)` appelé hors `unsafe` compile : aucun gate dans
+`hir_builder/expr/dispatch/calls/free_function.rs`.
+`.claude/docs/memory/philosophy.md` énumère ce qui est gaté — déréférencement de
+`ptr<T>`, cast `i64 ↔ ptr<T>` — et l'appel étranger n'y est pas. C'est un
+**silence, pas une décision**.
+
+Et une page le contredit frontalement :
+`.claude/docs/language/interop-and-crates.md` affirme que la surface pointeur
+brut « stays confined and grep-exhaustive ». Un appel `extern "C"` non gaté rend
+cette phrase fausse, et c'est elle que cite le badge « unsafe : OS edge only ».
+
+**Ce qui le bloque** : gater l'appel étranger est une rupture sur **tout** le
+corpus `.axle`, stdlib comprise, qui appelle libc partout — donc une migration
+et un avertissement d'abord, pas un flip. Trois issues, à trancher comme une
+seule question : (a) modèle Rust complet, `unsafe fn` oblige l'appelant et tout
+appel étranger est unsafe, la promesse redevient vraie ; (b) `unsafe fn` comme
+simple marqueur de corps, sans obligation à l'appel — retire des niveaux
+d'indentation, laisse le modèle percé ; (c) statu quo, mais on **écrit** dans
+`philosophy.md` que l'appel étranger est délibérément hors gate.
+
+Corollaire à ne pas confondre avec un bug : `unsafe_depth` vit sur `FunctionCtx`
+et ne se propage pas aux appelants — c'est documenté et voulu
+(`.claude/docs/sema/checks/unsafe-gate.md`).
+
+## §73. Aucune assertion à la compilation 🟢
+
+Zéro occurrence de `static_assert` dans `crates/`, `.claude/docs/` et `docs/`.
+Un programme qui veut vérifier une taille ou un décalage le fait à l'exécution.
+
+**Ce qui le bloque** : rien de structurel, et c'est ce qui rend l'entrée
+intéressante. Le substrat existe déjà — `SizeOf` et `OffsetOf` sont des nœuds
+AST (`crates/0-base/axle_ast/src/expression/mod.rs`) et `hir_builder/int_eval`
+évalue déjà des entiers sous une politique de débordement. Ce qui reste à
+choisir est le **périmètre const-évaluable** : la même question que `§31` pose
+sur `int_eval`, et les deux se répondent ensemble ou l'une contredira l'autre.
+
+## §76. Deux paramètres nommés `_` entrent en collision 🟢
+
+`_` est un identifiant ordinaire : un seul passe, **deux collident** —
+`fn f(_: u32, _: u32)` produit deux **E0003** `Duplicate parameter name '_'`
+(`crates/2-sema/axle_sema/src/hir_builder/function/lower_param.rs`).
+
+**Ce qui le bloque** : rien. Il suffit d'exempter `_` du contrôle de doublon.
+La seule chose à décider avec est de savoir si `_` devient aussi la manière
+d'éteindre l'avertissement de paramètre inutilisé — qui n'existe pas encore
+(`§75`), donc le silence d'aujourd'hui n'a aucune justification à préserver.
+
+## §77. Pas de surcharge d'opérateurs 🔴
+
+Aucun mot-clé `operator` dans le lexer ni le parser, et aucune trace de la
+question dans `.claude/docs/` ni dans le CHANGELOG — ni refus argumenté, ni plan.
+Un `Vec3` reste en méthodes nommées.
+
+**Ce qui le bloque** : `§5.12` — la résolution de surcharge **ne détecte aucune
+ambiguïté**. Livrer la surcharge par-dessus rend des appels silencieusement mal
+résolus, ce qui est strictement pire que l'absence. Fermer `§5.12` est le
+préalable, quelle que soit la forme retenue (par trait, cohérent avec la
+conformance structurelle déjà en place ; ou membre `operator +` réservé aux
+`struct` valeur, périmètre minimal et opt-in).
+
+## §78. Un enum à payload ne peut pas en porter un autre 🔴
+
+`enum_payload_unsupported` est un **E0001**
+(`crates/2-sema/axle_sema/src/error/msg/flow.rs`) : « a scalar, a payload-free
+`enum`, `string`, owning object, `Shared`/`Weak` reference, or dynamic array
+payload is supported … a tuple, vector, or payload-bearing `enum` is not ».
+
+**Ce qui le bloque** : la représentation. L'union étiquetée est **inline**,
+dimensionnée à la plus grande variante (`.claude/docs/memory/README.md`) — un
+payload récursif n'a donc pas de taille. Trois issues, et deux d'entre elles
+touchent une promesse du modèle mémoire : indirection pour le cas imbriqué (met
+un `malloc` là où le modèle promet une union inline) ; rester refusé mais le dire
+mieux (un code dédié qui nomme le dimensionnement inline et le contournement
+`Shared<Inner>`, déjà admis en payload) ; union inline récursive avec plafond de
+profondeur (garde la propriété « jamais de tas », coûte une analyse de taille et
+un diagnostic de récursion).
+
+## §79. Pas de visibilité de répertoire ni de port 🟡
+
+Aucune orthographe `pub(dir)` / `pub(port)` : la règle « aucun fichier portable
+ne nomme un port » est tenue par un script de bibliothèque, pas par le
+compilateur.
+
+**Ce qui le bloque** : ce n'est pas un ajout, c'est un **revirement**.
+`.claude/docs/overview/ports.md` place explicitement l'invariant côté
+bibliothèque, avec son argument. Le rouvrir demande d'écrire pourquoi cette
+position change, pas seulement d'ajouter une syntaxe. L'issue intermédiaire — un
+`axle ports --check` qui vérifie la propriété sans nouvelle syntaxe de
+visibilité — ne contredit rien et se livre seule.

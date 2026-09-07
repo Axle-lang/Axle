@@ -12,10 +12,34 @@
 ### 17. Documentation debt
 
 Link, anchor, backticked-path, `file.rs:120` and symbol references are
-gated by `cargo run -p axle_doccheck` over `.claude/docs/` and `docs/`
-(exceptions in `tools/doccheck.toml`). What is left is content, not
-integrity — and `.claude/roadmap/` is **outside** the gate's roots, so
-nothing checks the citations in this ledger.
+gated by `cargo run -p axle_doccheck` over `.claude/docs/`, `docs/` and
+`.claude/rules/` (exceptions in `tools/doccheck.toml`). What is left is
+content, not integrity — and `.claude/roadmap/` is **outside** the gate's
+roots, so nothing checks the citations in this ledger.
+
+**Shipped and documented nowhere.** Each of these exists, is tested, and a
+reader of `docs/` cannot find it — which is the same thing as absent from the
+point of view of somebody writing Axle. Measured against a real 17 k-line
+consumer, each cost that author a workaround:
+
+- The **ternary** (`ExpressionKind::Ternary`, `parse_infix_ternary`, test
+  `test_ternary`) appears in no page of `docs/`.
+- **Parameter mutability**: every parameter is already mutable
+  (`crates/2-sema/axle_sema/src/hir_builder/function/lower_param.rs` sets
+  `Mutability::Mutable` unconditionally), and `mut p : T` parses. Two texts say
+  the opposite — the comment in `hir_builder/expr/access_grp/lvalue.rs` and
+  `.claude/docs/language/declarations.md`, which promises an E0004 on parameter
+  reassignment. No `compile_fail` sample holds that promise, so the pages are
+  what is wrong, and they are what a reader believed.
+- **Field shorthand** `Name { x, y }` works (`parse_struct_init`), documented
+  only in a module doc-comment.
+- **`p[i]` through a `ptr<T>`** shipped in 0.7.1 and is in the CHANGELOG, not in
+  the language pages.
+- **`A | B` patterns and `if` guards** in `match` (`patterns.rs`) are in
+  `docs/src/language/pattern-matching.md` but absent from the tour's `match`
+  section, where a reader looks first.
+- **Static class vs free function**: nothing says which to reach for, and the
+  answer is not derivable from either page.
 
 - **Dual `ErrorCode` enums** :
   `axle_diagnostics::code::ErrorCode` (family-numbered E0101…, W0101…

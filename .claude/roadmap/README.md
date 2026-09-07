@@ -148,6 +148,16 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§57` | Sur un unix sans `futex`, l'attente des primitives de synchronisation est une sieste | [`bugs.md`](bugs.md) |
 | `§58` | Sous Windows, `axle profile` n'a que le chemin échantillonné, qui exige l'élévation | [`bugs.md`](bugs.md) |
 | `§59` | L'inventaire `sema/tree.md` est compté à la main et dérive | [`docs.md`](docs.md) |
+| `§70` | `ptr<T>` n'est pas un type de première classe : ni auto-déréférencement, ni `p + n` | [`features.md`](features.md) |
+| `§71` | Aucun bloc ne porte de valeur, donc `unsafe` n'est pas une expression | [`features.md`](features.md) |
+| `§72` | Un appel `extern "C"` n'est pas une opération unsafe | [`features.md`](features.md) |
+| `§73` | Aucune assertion à la compilation (`static_assert`) | [`features.md`](features.md) |
+| `§74` | Pas de `axle test` : un test utilisateur est un exemple à code de sortie | [`tooling.md`](tooling.md) |
+| `§75` | La famille de warnings est déclarée et jamais émise | [`tooling.md`](tooling.md) |
+| `§76` | Deux paramètres nommés `_` entrent en collision | [`features.md`](features.md) |
+| `§77` | Pas de surcharge d'opérateurs | [`features.md`](features.md) |
+| `§78` | Un enum à payload ne peut pas en porter un autre | [`features.md`](features.md) |
+| `§79` | Pas de visibilité de répertoire ni de port | [`features.md`](features.md) |
 
 ## Comment ajouter une entrée
 
