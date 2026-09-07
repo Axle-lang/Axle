@@ -43,6 +43,8 @@ use crate::error::{internal_err, msg, CodegenError};
 use axle_codegen_kernel::{Arity, BuiltinDispatcher};
 use axle_common::abi::fn_name;
 use axle_hir::{BuiltinId, HirExpr};
+use bits::family::{BITREVERSE, BSWAP, CTLZ, CTPOP, CTTZ, FSHL, FSHR};
+use bits::lower_bit_intrinsic as bit;
 use inkwell::values::BasicValueEnum;
 
 /// A lowering fn pointer selected by [`lower_fn_for`].
@@ -73,20 +75,20 @@ fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 22] {
         (fn_name::HASH_KEY, hash::lower_hash_key),
         (fn_name::COMPARE, cmp3::lower_compare),
         (fn_name::SORT_KEY, sortkey::lower_sort_key),
-        (fn_name::CTTZ_I32, bits::lower_cttz_i32),
-        (fn_name::CTTZ_I64, bits::lower_cttz_i64),
-        (fn_name::CTLZ_I32, bits::lower_ctlz_i32),
-        (fn_name::CTLZ_I64, bits::lower_ctlz_i64),
-        (fn_name::POPCNT_I32, bits::lower_popcnt_i32),
-        (fn_name::POPCNT_I64, bits::lower_popcnt_i64),
+        (fn_name::CTTZ_I32, bit::<{ CTTZ }, 32>),
+        (fn_name::CTTZ_I64, bit::<{ CTTZ }, 64>),
+        (fn_name::CTLZ_I32, bit::<{ CTLZ }, 32>),
+        (fn_name::CTLZ_I64, bit::<{ CTLZ }, 64>),
+        (fn_name::POPCNT_I32, bit::<{ CTPOP }, 32>),
+        (fn_name::POPCNT_I64, bit::<{ CTPOP }, 64>),
         (fn_name::STRING_BYTE_AT, strings::lower_string_byte_at),
         (fn_name::STRING_WORD_AT, strings::lower_string_word_at),
         (fn_name::STRING_BYTE_LEN, strings::lower_string_byte_len),
         (fn_name::STRING_CLONE, string_clone::lower_string_clone),
-        (fn_name::BITREVERSE_I64, bits::lower_bitreverse_i64),
-        (fn_name::BSWAP_I64, bits::lower_bswap_i64),
-        (fn_name::ROTL_I64, bits::lower_rotl_i64),
-        (fn_name::ROTR_I64, bits::lower_rotr_i64),
+        (fn_name::BITREVERSE_I64, bit::<{ BITREVERSE }, 64>),
+        (fn_name::BSWAP_I64, bit::<{ BSWAP }, 64>),
+        (fn_name::ROTL_I64, bit::<{ FSHL }, 64>),
+        (fn_name::ROTR_I64, bit::<{ FSHR }, 64>),
     ]
 }
 

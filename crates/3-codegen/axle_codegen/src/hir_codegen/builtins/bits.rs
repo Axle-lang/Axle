@@ -64,142 +64,82 @@ pub(super) fn lower_abs<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::LLVM_ABS_NO_VALUE))
 }
 
-pub(super) fn lower_cttz_i32<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let int_ty = cg.context.i32_type();
-    lower_unary_intrinsic(
-        cg,
-        args,
-        &labels::ll_cttz_intrinsic(int_ty.get_bit_width()),
-        int_ty,
-        true,
-    )
+/// Which bit intrinsic a lowering row asks for.
+///
+/// A `u8` because a const generic parameter may be an integer and not an
+/// enum, and the ten wrappers this replaces differed in exactly this and the
+/// width. Named constants rather than bare numbers at the registration rows:
+/// `lower_bit_intrinsic::<CTTZ, 32>` says which intrinsic, where a `0` would
+/// have said only that somebody counted.
+pub(super) mod family {
+    /// `llvm.cttz` — count trailing zeros, `is_zero_poison = false`.
+    pub(in crate::hir_codegen::builtins) const CTTZ: u8 = 0;
+    /// `llvm.ctlz` — count leading zeros, `is_zero_poison = false`.
+    pub(in crate::hir_codegen::builtins) const CTLZ: u8 = 1;
+    /// `llvm.ctpop` — population count; takes no poison flag.
+    pub(in crate::hir_codegen::builtins) const CTPOP: u8 = 2;
+    /// `llvm.bitreverse` — reverse the bit order.
+    pub(in crate::hir_codegen::builtins) const BITREVERSE: u8 = 3;
+    /// `llvm.bswap` — reverse the byte order.
+    pub(in crate::hir_codegen::builtins) const BSWAP: u8 = 4;
+    /// `llvm.fshl` — funnel shift left, the rotate-left lowering.
+    pub(in crate::hir_codegen::builtins) const FSHL: u8 = 5;
+    /// `llvm.fshr` — funnel shift right, the rotate-right lowering.
+    pub(in crate::hir_codegen::builtins) const FSHR: u8 = 6;
 }
 
-pub(super) fn lower_cttz_i64<'ctx, 'hir>(
+/// One lowering for every `(family, width)` the bit builtins name.
+///
+/// Ten functions stood here, each twelve lines and each differing from its
+/// neighbour in three things: the width, which `labels::ll_*_intrinsic`
+/// factory names the symbol, and whether the intrinsic takes the
+/// `is_zero_poison` flag. Written out, the differences were the part a reader
+/// had to diff two functions to find; as a table they are the part they read
+/// first — and the registration rows in [`super`] now name the width and the
+/// family instead of encoding them in a function name.
+///
+/// The parameters are const generics because a `LowerFn` row is a plain `fn`
+/// pointer with nowhere to carry data: `lower_bit_intrinsic::<CTTZ, 32>` is
+/// one, a closure over `(CTTZ, 32)` is not.
+///
+/// # Errors
+/// Propagates the shared body's: an operand whose width is not `BITS` is a
+/// sema ↔ codegen drift (see [`check_intrinsic_width`]), and an intrinsic
+/// call that yields no value is an internal error.
+pub(super) fn lower_bit_intrinsic<'ctx, 'hir, const FAMILY: u8, const BITS: u32>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let int_ty = cg.context.i64_type();
-    lower_unary_intrinsic(
-        cg,
-        args,
-        &labels::ll_cttz_intrinsic(int_ty.get_bit_width()),
-        int_ty,
-        true,
-    )
-}
-
-pub(super) fn lower_ctlz_i32<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let int_ty = cg.context.i32_type();
-    lower_unary_intrinsic(
-        cg,
-        args,
-        &labels::ll_ctlz_intrinsic(int_ty.get_bit_width()),
-        int_ty,
-        true,
-    )
-}
-
-pub(super) fn lower_ctlz_i64<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let int_ty = cg.context.i64_type();
-    lower_unary_intrinsic(
-        cg,
-        args,
-        &labels::ll_ctlz_intrinsic(int_ty.get_bit_width()),
-        int_ty,
-        true,
-    )
-}
-
-pub(super) fn lower_popcnt_i32<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let int_ty = cg.context.i32_type();
-    lower_unary_intrinsic(
-        cg,
-        args,
-        &labels::ll_ctpop_intrinsic(int_ty.get_bit_width()),
-        int_ty,
-        false,
-    )
-}
-
-pub(super) fn lower_popcnt_i64<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let int_ty = cg.context.i64_type();
-    lower_unary_intrinsic(
-        cg,
-        args,
-        &labels::ll_ctpop_intrinsic(int_ty.get_bit_width()),
-        int_ty,
-        false,
-    )
-}
-
-pub(super) fn lower_bitreverse_i64<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let int_ty = cg.context.i64_type();
-    lower_unary_intrinsic(
-        cg,
-        args,
-        &labels::ll_bitreverse_intrinsic(int_ty.get_bit_width()),
-        int_ty,
-        false,
-    )
-}
-
-pub(super) fn lower_bswap_i64<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let int_ty = cg.context.i64_type();
-    lower_unary_intrinsic(
-        cg,
-        args,
-        &labels::ll_bswap_intrinsic(int_ty.get_bit_width()),
-        int_ty,
-        false,
-    )
-}
-
-pub(super) fn lower_rotl_i64<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let int_ty = cg.context.i64_type();
-    lower_funnel_rotate(
-        cg,
-        args,
-        &labels::ll_fshl_intrinsic(int_ty.get_bit_width()),
-        int_ty,
-    )
-}
-
-pub(super) fn lower_rotr_i64<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let int_ty = cg.context.i64_type();
-    lower_funnel_rotate(
-        cg,
-        args,
-        &labels::ll_fshr_intrinsic(int_ty.get_bit_width()),
-        int_ty,
-    )
+    let int_ty = match BITS {
+        32 => cg.context.i32_type(),
+        _ => cg.context.i64_type(),
+    };
+    // The symbol and the width come from the same two constants the row named,
+    // so a name saying `.i32` beside a signature built at 64 bits is not a
+    // shape this can take.
+    let symbol = match FAMILY {
+        family::CTTZ => labels::ll_cttz_intrinsic(BITS),
+        family::CTLZ => labels::ll_ctlz_intrinsic(BITS),
+        family::CTPOP => labels::ll_ctpop_intrinsic(BITS),
+        family::BITREVERSE => labels::ll_bitreverse_intrinsic(BITS),
+        family::BSWAP => labels::ll_bswap_intrinsic(BITS),
+        family::FSHL => labels::ll_fshl_intrinsic(BITS),
+        _ => labels::ll_fshr_intrinsic(BITS),
+    };
+    match FAMILY {
+        // A rotate is a funnel shift over the value twice, with the count as
+        // the third operand — a different arity, so a different body.
+        family::FSHL | family::FSHR => lower_funnel_rotate(cg, args, &symbol, int_ty),
+        // `cttz` / `ctlz` carry the `is_zero_poison` flag; `ctpop` and the two
+        // permutations do not.
+        _ => lower_unary_intrinsic(
+            cg,
+            args,
+            &symbol,
+            int_ty,
+            matches!(FAMILY, family::CTTZ | family::CTLZ),
+        ),
+    }
 }
 
 /// Lower a rotate to a funnel-shift intrinsic: `rotl(x, n) =
