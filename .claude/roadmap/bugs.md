@@ -156,15 +156,8 @@ les échantillons qui piègent, rouge aujourd'hui.
 ### 0.07. Narrowing casts — what the proof does not reach yet 🟡
 
 `as` is refused when sema proves no value of the target's width is the
-operand (`type_ops::report_provable_truncation`). Two shapes it cannot
-reach, each with the reason:
+operand (`type_ops::report_provable_truncation`). One shape it cannot reach:
 
-- **A `let` binding carries no range.** `let x : i32 = 300; x as i8` still
-  truncates in silence, where the same code with `const` is refused: only a
-  `const` binds its initialiser's range into `BoundsScope`, because a `let`
-  would need the range invalidated at every write. The invalidation is the
-  work — and the same scope feeds bounds-check elision, so a wrong
-  invalidation there is a missing guard, not a missing diagnostic.
 - **An unprovable narrowing is silent, and that is the deliberate half.**
   `(c - first) as i8` with `first` unbounded truncates: refusing it would
   reject every masked and bounded narrowing. The opt-in is

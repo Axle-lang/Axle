@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0001
+// A `let` nothing writes is as fixed as a `const`, and the cast is refused
+// for the same reason: `as` names a width, it does not license a loss the
+// compiler can already prove.
+//
+// The `const` sibling holds by the type of the binding — sema rejects every
+// reassignment through `Mutability::Const`. This one holds by evidence read
+// off the body before it is lowered: no assignment, no compound, no `++`,
+// no `&x` anywhere names `x`, so there is no second value for a later read
+// to meet. The range is the one bounds-check elision reads, so the same
+// widening also makes `let i : i32 = -1; arr[i]` the E0294 its `const`
+// spelling already was. `compile_pass/types/narrowing_cast_written_operand_still_narrows.axle`
+// is the other side — a binding a write *can* reach carries no range, and
+// its cast truncates as `as` says it does.
+fn main() : i32 {
+    let x : i32 = 300;
+    let y : i8 = x as i8;
+    return y as i32;
+}

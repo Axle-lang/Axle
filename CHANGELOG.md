@@ -35,6 +35,18 @@ under **Breaking**.
   range the compiler cannot bound — `as` truncates there, which is what it
   is for. Mask the operand (`(x & 0xff) as i8`) when a truncation is what
   you mean.
+- **A `let` the body never writes carries its initialiser's value, and the
+  compiler holds it to it.** The rules that read a binding's proven range
+  refused what they could see through a `const` — `const x : i32 = 300; x as
+  i8`, `const i : i32 = -1; arr[i]` — and let the same code through one
+  keyword away. A `let` that no assignment, compound, `++` or `&x` in the body
+  can reach holds its initialiser's value at every read, so it now carries the
+  same range: a narrowing `as` no value of the target's width can represent is
+  an error, and so is a provably negative index. A binding any write can reach
+  carries no range and behaves exactly as before. Mask the operand (`(x &
+  0xff) as i8`) when a truncation is what you mean, or use
+  `narrowChecked<i8>(x)` to trap.
+
 - **`getUnchecked` / `setUnchecked` and the SIMD constructors are reserved
   names.** A `fn` declared under either intrinsic's name, or under a vector
   constructor's (`f32x8`, …), top-level or nested, is now rejected with

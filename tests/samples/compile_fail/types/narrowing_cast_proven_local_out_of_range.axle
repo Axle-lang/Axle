@@ -5,9 +5,8 @@
 // literal form is. The proof travels with the value, which is the whole
 // reason lowering a type is safe to do at all.
 //
-// A `let` does not carry one: the range would have to be invalidated at each
-// write, which sema does not attempt, so `let x : i32 = 300; x as i8` is
-// still accepted and truncates.
+// A `let` no write in the body can reach carries one too, by different
+// evidence — see `narrowing_cast_proven_let_out_of_range.axle`.
 fn main() : i32 {
     const x : i32 = 300;
     let y : i8 = x as i8;

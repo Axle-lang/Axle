@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// The two shapes a declaration-site range must NOT be read through, and the
+// reason is the same for both: lowering walks a body once, forwards.
+//
+//   * a binding written later — the write invalidates the range where the
+//     walk meets it, which is after the cast it has already lowered, so the
+//     cast is judged on a value the binding may no longer hold;
+//   * a loop — the back edge puts the cast before a write that has already
+//     run, so the second iteration reads a value the declaration never
+//     mentioned.
+//
+// Neither is refused. `as` truncates, which is what it is for, and a `let`
+// that any write can reach carries no range at all — the answer is read off
+// the body before the walk starts, so a write anywhere in it counts, whether
+// it comes before or after.
+//
+// exit codes:
+//  1 — the straight-line truncation did not wrap
+//  2 — the loop truncation did not see the written value
+fn main() : i32 {
+    let straight : i32 = 300;
+    let narrowed : i8 = straight as i8;
+    straight = 5;
+    if (narrowed as i32 + straight != 49) {
+        return 1;
+    }
+
+    let carried : i32 = 300;
+    let n : i32 = 0;
+    let last : i8 = 0 as i8;
+    while (n < 2) {
+        last = carried as i8;
+        carried = 5;
+        n += 1;
+    }
+    if (last as i32 != 5) {
+        return 2;
+    }
+    return 0;
+}
