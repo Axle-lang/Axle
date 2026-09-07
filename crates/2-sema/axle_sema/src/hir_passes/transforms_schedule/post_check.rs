@@ -58,6 +58,10 @@ pub(super) fn post_check_schedule(
             |t, _| t.const_fold,
             |p, i| const_fold::fold_program_preserving_allocations(p, i.const_propagate_let),
         ),
+        // Runs before the `scalar_signedness` analysis: the three-way fold
+        // synthesises `CmpBinary` nodes with a `Default` signedness for that
+        // analysis to stamp. Cross-table, so prose here and a positional
+        // test in `whole_order` rather than a `requires` edge.
         xform_req(
             "peephole_cleanup",
             PassTier::Optimise,

@@ -34,6 +34,31 @@ The set is never mirrored onto `HirLocal` or into codegen's `EmitState`; the
 only durable output is the per-node `idx_signedness` / `signedness` variant
 codegen reads.
 
+### Guards
+
+The risk is asymmetric, and the guards are split along it. A stamp that is
+too conservative (`Signed` on a value that is always positive) costs a `sext`
+of a positive, which is correct; a stamp that is too generous (`KnownNonNeg`
+on a value that can be negative) turns a negative index into a large positive
+one — an out-of-bounds access with no diagnostic.
+
+- **The non-negative half**:
+  `crates/3-codegen/axle_codegen/src/hir_codegen/mem/tests.rs` (`KnownNonNeg`
+  → `zext`, and no `sext`, on a hand-built HIR — proves codegen follows the
+  field) and the
+  `nonneg_*` integration tests under `crates/6-tools/axle_cli/tests/integration/`
+  (`assume`, `udiv` / `urem`, the folded guard). A generous stamp makes every
+  one of these greener.
+- **The signed half**: `signed_index_widening_ir.rs`, read from
+  `tests/samples/compile_pass/optimize/signed_index_widening.axle` — an
+  `i % 32` index on a signed dividend and a range over two parameters must
+  widen with `sext` and compare `slt`, beside a control function whose
+  `for`-of induction widens with `zext` and whose literal range compares
+  `ult`. From source, not a hand-built HIR, so it is sema's refusal to raise
+  the stamp that is under test; on the raw module, before InstCombine can
+  rewrite an extension it range-proves. This is the guard that reddens when
+  `nonneg` claims too much.
+
 ## `scalar_signedness`
 
 The scalar mirror of `index_signedness`: it stamps a `signedness:
@@ -46,14 +71,24 @@ single producer): arithmetic and comparison read their `unified_ty`, a **cast**
 reads its *source* operand type. Rides the canonical `HirVisitMut`, and runs
 late in the analyses phase — after every transform that synthesises an
 arithmetic / comparison / cast node (`const_fold`, `cse`, `licm`,
-`auto_vectorize`, …) — so those nodes are stamped too.
+`auto_vectorize`, …) — so those nodes are stamped too. The three-way peephole
+fold (`peephole/three_way.rs`) leans on exactly that: the `CmpBinary` it
+synthesises carries a `Default` signedness and no derivation of its own, so
+this analysis is the single producer for it as for a source-written
+comparison. That order crosses two tables and no `requires` edge can carry
+it; `whole_order` pins `peephole_cleanup` ahead of `scalar_signedness` by
+position.
 
-Every Axle scalar integer is signed today, so the stamp resolves to `Signed` at
-every node and the emitted IR is unchanged; the pass has **no `analyses_run`
-bit** — the stamp defaults to the conservative `Signed`, so an un-run pass
-cannot miscompile (it is verified through the emitted instruction, like
-`trait_box_synth`). It exists so that an unsigned scalar type, once added, is
-honoured with no codegen edit.
+`u8`…`u64` are ordinary scalar types, so the stamp decides a real instruction at
+every integer node. The pass is therefore **mandatory**, not an optimisation:
+a node it does not reach keeps the `Signed` default and codegen sign-extends an
+unsigned value, so skipping it is not a lost fold but `4000000000 / 2`
+answering `-147483648`. There is nothing downstream to fail either — the IR is
+well-formed, it computes something else — which is also why the pass has **no
+`analyses_run` bit**: nothing asks whether the stamp was written, every
+consumer reads it off the node. It is verified through the emitted instruction
+(`compile_pass/enums/unsigned_repr_widening.axle`, which returns the tag it
+declared rather than its sign-extended reading).
 
 ## `nonneg_params`
 

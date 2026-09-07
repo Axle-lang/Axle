@@ -8,7 +8,11 @@
 //!
 //! Entry: any bool-typed `HirExpr` the parent dispatcher hands to
 //! [`fold`]. Exit: the node is a plain `CmpBinary(a, b)` when the pattern
-//! matched, otherwise untouched.
+//! matched, otherwise untouched — with its `signedness` left at `Default`,
+//! because the witness is `scalar_signedness`'s to stamp, not a transform's
+//! to derive. That analysis runs after every post-check transform
+//! (`whole_order` pins `peephole_cleanup` ahead of it), so the synthesised
+//! node is stamped like a source-written `a <OP> b` before codegen reads it.
 
 use axle_common::abi::fn_name;
 use axle_hir::{CmpOp, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType};
@@ -49,7 +53,11 @@ pub(super) fn fold(expr: &mut HirExpr) -> bool {
         (_, Some(c)) if super::literal_eq(&cb.lhs, 0) => (false, c),
         _ => return false,
     };
-    let (a, b) = (&call.args[0], &call.args[1]);
+    // The arity is checked here, where the operands are read, so the guard
+    // is local to its use rather than two functions away in `as_compare_call`.
+    let [a, b] = call.args.as_slice() else {
+        return false;
+    };
     // Same-typed, directly-comparable operands only (see doc-comment).
     if a.ty != b.ty || !is_directly_comparable(&a.ty) {
         return false;
@@ -60,14 +68,14 @@ pub(super) fn fold(expr: &mut HirExpr) -> bool {
         flip_cmp(cb.op)
     };
     let unified_ty = a.ty.clone();
-    // Reproduce the witness the normal `a <OP> b` carries: a pure function
-    // of the operand type (the `scalar_signedness` analysis re-stamps it
-    // identically after every transform).
-    let signedness = unified_ty.scalar_signedness();
     let lhs = Box::new(a.clone());
     let rhs = Box::new(b.clone());
+    // `signedness` is not derived here: `scalar_signedness` stamps every
+    // `CmpBinary` after the post-check transforms, this node included, and a
+    // value computed in a transform would be a second answer to the same
+    // question (CONV-001) — right only while the analysis still overwrote it.
     expr.kind = HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
-        signedness,
+        signedness: Default::default(),
         op,
         lhs,
         rhs,
@@ -76,9 +84,16 @@ pub(super) fn fold(expr: &mut HirExpr) -> bool {
     true
 }
 
-/// `Some(call)` when `expr` is a call to the three-way `compare` builtin
-/// with exactly two arguments. `name_for` is an O(1) index lookup, so the
-/// builtin identity check costs nothing on the non-`compare` path.
+/// `Some(call)` when `expr` is a call to the three-way `compare` builtin.
+/// The arity is not asked here — [`fold`] destructures the two operands
+/// where it reads them, so the guard sits at its use rather than two
+/// functions away. `name_for` is an O(1) index lookup, so the builtin
+/// identity check costs nothing on the non-`compare` path.
+///
+/// The identity is the builtin named `compare`, and the fold assumes that
+/// builtin is the -1/0/1 three-way order — the one `fn_name::COMPARE`
+/// documents. A `HirCallTarget::Builtin` is the only shape admitted, so a
+/// user function of the same name never reaches the fold.
 fn as_compare_call(expr: &HirExpr) -> Option<&HirCallExpr> {
     let HirExprKind::Call(call) = &expr.kind else {
         return None;
@@ -86,7 +101,7 @@ fn as_compare_call(expr: &HirExpr) -> Option<&HirCallExpr> {
     let HirCallTarget::Builtin(id) = call.target else {
         return None;
     };
-    if axle_hir::builtins::name_for(id) == Some(fn_name::COMPARE) && call.args.len() == 2 {
+    if axle_hir::builtins::name_for(id) == Some(fn_name::COMPARE) {
         Some(call)
     } else {
         None

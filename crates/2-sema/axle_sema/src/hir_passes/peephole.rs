@@ -1006,6 +1006,35 @@ mod tests {
         );
     }
 
+    /// The fold is keyed on the builtin's identity, not on its shape: a
+    /// two-argument call to another builtin compared against `0` stays a
+    /// `Call`, so the -1/0/1 assumption is applied to `compare` alone.
+    #[test]
+    fn test_three_way_non_compare_builtin_is_not_folded() {
+        let id = axle_hir::builtins::id_for(fn_name::HASH_KEY).expect("hash_key is registered");
+        let other = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: HirCallTarget::Builtin(id),
+                args: vec![local_of(HirType::I32), local_of(HirType::I32)],
+                callee_span: Span::dummy(),
+                effect: axle_hir::CallEffect::default(),
+            }),
+        );
+        let mut e = bool_cmp_i32(CmpOp::Less, other, lit(0));
+        try_rewrite_in_place(&mut e);
+        let HirExprKind::CmpBinary(cb) = &e.kind else {
+            panic!("expected a CmpBinary, got {:?}", e.kind);
+        };
+        assert!(
+            matches!(cb.lhs.kind, HirExprKind::Call(_)),
+            "a non-compare builtin must stay a Call, got {:?}",
+            cb.lhs.kind
+        );
+    }
+
     /// `compare(s1, s2) < 0` on `string` operands must NOT fold: sema
     /// rejects `<` on a string, so the `compare` (→ `__stringCompare`)
     /// call has to survive — the left side stays a `Call`.

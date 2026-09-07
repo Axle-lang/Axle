@@ -50,6 +50,31 @@ value must fit the binding's declared integer type, or it is not recorded
 | `c ? x : x` | `x` (purity-gated) |
 | `!!b` | `b` |
 
+### `three_way` — `compare(a, b) <OP> 0` → `a <OP> b`
+
+`hir_passes/peephole/three_way.rs`, a sibling file of the catalogue. The
+builtin `compare(a, b)` (the introsort driver, -1/0/1) compared against a
+literal `0` on either side folds to the direct comparison of its operands —
+the mirror `0 <OP> compare(a, b)` flips the predicate. One `icmp` replaces
+the three-way lowering's two `icmp` + two `zext` + `sub` + `icmp`, which is
+what matters at `-O0`, where LLVM runs no instcombine.
+
+Gated to same-typed integer operands, the domain where the builtin's result
+and the direct predicate agree exactly. Refused: **float** (`compare` is a
+NaN-last total order, `fcmp` is IEEE — `NaN == NaN` differs), **char** (the
+builtin lowers `char` unsigned while a synthesised `CmpBinary` is stamped
+`Signed`, so the two diverge above `2³¹`), **string / bool / user** (sema
+lowers no `<` on them; the call must survive), and mixed operand types.
+
+The identity is the builtin named `compare` — a `HirCallTarget::Builtin`
+alone, so a user function of that name never reaches the fold — and the
+fold assumes that builtin is the three-way order `fn_name::COMPARE`
+documents. The synthesised `CmpBinary` carries a `Default` `signedness`:
+the witness is `scalar_signedness`'s to stamp, and that analysis runs after
+every post-check transform. The order is cross-table (no `requires` edge
+can express it), so `whole_order` pins `peephole_cleanup` ahead of
+`scalar_signedness` by position.
+
 The comparison folds are gated to non-float operands: NaN makes `x == x`
 false, `x != x` true, and every ordered predicate false. Negation is
 exempt — it flips the sign bit, so `-(-x)` restores the bit pattern even
