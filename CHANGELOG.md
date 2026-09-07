@@ -10,6 +10,109 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [Unreleased]
+
+### Added
+
+- **`narrowChecked<T>(x)` — the narrowing that asserts.** `x as T` names a
+  width and takes whatever arrives, which is right for a mask and wrong for
+  lowering a type because a value is believed bounded: the belief is stated
+  and nothing checks it. `narrowChecked<i8>(n)` compares against `i8`'s own
+  range and aborts naming the value and the window when it misses, so a
+  negative reaching a `u8` is a trap and not a silent 255. It costs nothing
+  where the compiler already knows: an operand proven in range emits no
+  check, one proven out of range is a compile error, and a target that holds
+  every value of the source is refused — a check that cannot fire is not
+  one. `narrowChecked` is a reserved name (E0003).
+
+### Breaking
+
+- **A narrowing `as` the compiler can prove wrong is an error.** `let y : i8
+  = 300 as i8;` compiled and stored 44; writing `as` no longer silences a
+  loss sema can already prove, and `let y : i8 = 300` was rejected one line
+  higher. The rule is the target's *width*, read signed or unsigned, so a
+  byte pattern (`0xFF as i8`) is unaffected, and so is any operand whose
+  range the compiler cannot bound — `as` truncates there, which is what it
+  is for. Mask the operand (`(x & 0xff) as i8`) when a truncation is what
+  you mean.
+- **`getUnchecked` / `setUnchecked` and the SIMD constructors are reserved
+  names.** A `fn` declared under either intrinsic's name, or under a vector
+  constructor's (`f32x8`, …), top-level or nested, is now rejected with
+  E0003. It was accepted and silently unreachable: a call to it resolved to
+  the intrinsic. Rename the function.
+- **`getUnchecked` / `setUnchecked` keep the compile-time bounds proof
+  (E0293 / E0294).** `unsafe { getUnchecked(a, 100000) }` on an `i32[3]`
+  compiled and read past the buffer. `unsafe` waives the *runtime* guard
+  only: a literal index the compiler can prove past a fixed-size array's
+  end, or negative, is rejected exactly as `a[100000]` is. Fix the index.
+- **A `super(...)` into a throwing base constructor must be attested
+  (E0005).** A derived constructor relaying to a base `constructor(...) ! E`
+  neither declared the exception nor counted as throwing, so the base
+  constructor's exception crossed `new Derived()` unseen and the program took
+  the non-throw branch. The derived constructor now catches or declares it,
+  like any call into a throwing function.
+- **A `match type` whose first arm is `unsupported` no longer hides a type
+  mismatch.** In a generic body, `let s : string = match type T { f64 =>
+  unsupported "…", i32 => 1, _ => 0 };` compiled, because the switch took its
+  type from the `unsupported` placeholder. It takes the type of the first
+  real arm, so the `string` / `i32` mismatch is reported like it is when the
+  arms are reordered.
+
+### Fixed
+
+- **An `enum` with an unsigned backing type widens to its own value.**
+  `enum E : u8 { B = 200 }` gave `E::B as i32 == -56`: the tag was read as
+  signed whatever the declaration said, so every `u8` / `u16` / `u32` repr
+  came back negative past its signed half. The declaration is checked
+  against `0..=255` at the variant and is now what the widening reads.
+  Signed reprs are unchanged.
+- **A module-level `const bool` proves a `match` exhaustive.** `const YES :
+  bool = true; const NO : bool = false;` at the top of a file, then `match b {
+  YES => …, NO => … }`, was rejected as non-exhaustive while the same two
+  consts declared inside the function were accepted. Both forms now prove the
+  coverage.
+- **A struct pattern that only binds is irrefutable.** `match p { Point { x:
+  a, y: b } => … }` matches every `Point`, yet it was refused as
+  non-exhaustive until a redundant `_` arm was added. The arm now counts as
+  total on a non-nullable scrutinee; on `Point | null` the match still needs
+  a `null` arm. A `_` written after such an arm is still accepted — it was
+  the arm the language required — so no existing program changes.
+- **A generic free `fn` called from a generic class with the class's own
+  type parameter compiles.** `describe(self.value)` inside `class Wrap<U>`
+  specialised `describe` at `T = U`, still abstract: a `match type T` in it
+  with no `_` arm was reported non-exhaustive (E0001) on a legitimate
+  program, and with a `_` arm the abstract copy reached the backend and
+  failed LLVM verification. The specialisation is now cut again when
+  `Wrap<i32>` is instantiated, and a `match type` whose scrutinee is still
+  abstract is deferred to that instantiation.
+- **A standard library whose metadata does not match the compiler is
+  reported, not obeyed.** A mismatch between the shipped `stdlib_meta.bin`
+  and the compiler reading it could crash the build or, worse, compile: a
+  class hierarchy cycling through `extends` recursed without bound, a type
+  the name tables did not cover kept an id belonging to another class, and
+  a method the metadata carried no body for shifted every later overload of
+  its name onto the wrong slot. Each is now an internal error naming what
+  drifted, and the class it belongs to dispatches nothing rather than
+  dispatching wrongly. A class whose field is typed as itself — a list node
+  — is not a cycle and synthesises as declared.
+- **A child reassigned out of its container and returned no longer points
+  into a dead frame.** `q = c.child; return q;` left `c` eligible for stack
+  promotion — the `let q = c.child` form already kept it on the heap — so the
+  caller read the child through a popped frame. The reassignment now escapes
+  the container like the declaration does.
+- **A plain `a[i]` after an `unsafe { getUnchecked(a, i) }` keeps its bounds
+  trap.** The unchecked access counted as an earlier guard on the same
+  index, so the checked read below it lost its trap — the out-of-bounds
+  hazard `unsafe` confines to its own site reached a safe access.
+- **Comparing two values that have no equality is a diagnostic, not a compiler
+  crash (E0761).** `a == b` on two `struct`s — or on two tuples, two fixed-size
+  arrays, two SIMD vectors — was accepted and then failed inside the code
+  generator with `Internal codegen error: IR-assembly invariant violated`. It
+  is now refused at the comparison, naming the type and what to do instead:
+  compare the parts that make up the identity, or declare the type a `class`
+  and `@derive(Eq)` for an `equals` method. `x == null` on a `T | null` over
+  such a value is unaffected — it is a present-flag test.
+
 ## [0.13.0] - 2026-09-06
 
 ### Added
