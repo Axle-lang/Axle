@@ -61,7 +61,18 @@ enum Level : i8 {
 ```
 
 A variant's integer value is reachable with an `as` cast to the backing
-type (or any wider integer):
+type (or any wider integer). The widening reads the tag the way the
+backing type is declared, so an unsigned repr keeps its value:
+
+```axle
+enum Flags : u8 {
+    All = 200,
+}
+
+fn main() : i32 {
+    return Flags::All as i32;   // 200
+}
+```
 
 ```axle
 enum Level : i8 {

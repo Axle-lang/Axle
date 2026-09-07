@@ -10,21 +10,41 @@
 //! The witness is a pure function of the operand type
 //! ([`axle_hir::HirType::scalar_signedness`], the single producer):
 //! arithmetic and comparison read their `unified_ty`, a cast reads its
-//! **source** operand type. Every Axle scalar integer is signed today, so
-//! the stamp resolves to `Signed` at every node and the emitted IR is
-//! unchanged; the pass exists so that an unsigned scalar type, once added,
-//! is honoured with no codegen edit.
+//! **source** operand type. The stamp is load-bearing: `u8`…`u64` are
+//! ordinary scalars, so a node this pass does not reach keeps the `Signed`
+//! default and codegen sign-extends an unsigned value — the miscompile
+//! `compile_pass/enums/unsigned_repr_widening.axle` holds.
+//!
+//! An `enum` operand is the one source whose type does not answer on its
+//! own: `E::B as i32` reads a tag stored at the enum's **backing** width,
+//! and `HirType::User(id)` says nothing about that width's signedness.
+//! The declaration does — `enum E : u8` is checked against `0..=255` at
+//! every variant — so the backing type's signedness is collected from the
+//! type table here and stamped on the cast. Without it the widening reads
+//! every tag as signed, and `E::B = 200` on a `u8` enum arrives as `-56`.
 //!
 //! Runs in the analyses phase (after every transform that synthesises an
 //! arithmetic / comparison / cast node — `const_fold`, `cse`, `licm`,
 //! `auto_vectorize`, …), so those nodes are stamped too.
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirExpr, HirExprKind, HirProgram};
+use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef, ScalarSignedness, TypeId};
+use std::collections::HashMap;
 
 /// Entry point — stamp every scalar op node in every function body.
 pub(crate) fn run(program: &mut HirProgram) {
-    let mut stamper = ScalarSignednessStamper;
+    // The enums' backing signedness, read before the bodies are borrowed
+    // mutably. An enum's tag is stored at its backing width, so a cast off
+    // one widens by that type's rule and not by `User(id)`'s default.
+    let enum_backing: HashMap<TypeId, ScalarSignedness> = program
+        .types
+        .iter()
+        .filter_map(|(id, def)| match def {
+            HirTypeDef::Enum { backing, .. } => Some((*id, backing.scalar_signedness())),
+            _ => None,
+        })
+        .collect();
+    let mut stamper = ScalarSignednessStamper { enum_backing };
     for f in program.functions.iter_mut() {
         stamper.visit_block(&mut f.body);
     }
@@ -34,7 +54,24 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// arithmetic / comparison / cast node. Descent is the canonical walk so
 /// nested operands (`(a / b) < c`, a cast inside an arm) are reached
 /// without a hand-rolled recursion.
-struct ScalarSignednessStamper;
+struct ScalarSignednessStamper {
+    enum_backing: HashMap<TypeId, ScalarSignedness>,
+}
+
+impl ScalarSignednessStamper {
+    /// The signedness a cast off `ty` widens by: an enum's declared backing
+    /// type, else the operand type's own answer.
+    fn source_signedness(&self, ty: &axle_hir::HirType) -> ScalarSignedness {
+        match ty {
+            axle_hir::HirType::User(id) => self
+                .enum_backing
+                .get(id)
+                .copied()
+                .unwrap_or_else(|| ty.scalar_signedness()),
+            _ => ty.scalar_signedness(),
+        }
+    }
+}
 
 impl HirVisitMut for ScalarSignednessStamper {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
@@ -66,7 +103,7 @@ impl HirVisitMut for ScalarSignednessStamper {
                 c.signedness = if c.kind == axle_hir::CastKind::FloatToInt {
                     c.to.scalar_signedness()
                 } else {
-                    c.expr.ty.scalar_signedness()
+                    self.source_signedness(&c.expr.ty)
                 };
             }
             _ => {}
@@ -83,6 +120,14 @@ mod tests {
         ArithOp, BitOp, CastKind, CmpOp, HirArithBinary, HirBitBinary, HirCastExpr, HirCmpBinary,
         HirNodeId, HirType, ScalarSignedness,
     };
+
+    /// A stamper with no enum in scope — the shape every test below drives,
+    /// since none of them casts off an enum.
+    fn stamper() -> ScalarSignednessStamper {
+        ScalarSignednessStamper {
+            enum_backing: HashMap::new(),
+        }
+    }
 
     fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
@@ -105,7 +150,7 @@ mod tests {
                 signedness: ScalarSignedness::Unsigned,
             }),
         );
-        ScalarSignednessStamper.visit_expr(&mut e);
+        stamper().visit_expr(&mut e);
         match e.kind {
             HirExprKind::ArithBinary(b) => assert_eq!(b.signedness, ScalarSignedness::Signed),
             _ => panic!("expected ArithBinary"),
@@ -124,7 +169,7 @@ mod tests {
                 signedness: ScalarSignedness::Unsigned,
             }),
         );
-        ScalarSignednessStamper.visit_expr(&mut e);
+        stamper().visit_expr(&mut e);
         match e.kind {
             HirExprKind::CmpBinary(b) => assert_eq!(b.signedness, ScalarSignedness::Signed),
             _ => panic!("expected CmpBinary"),
@@ -143,7 +188,7 @@ mod tests {
                 narrowing_fit: Default::default(),
             }),
         );
-        ScalarSignednessStamper.visit_expr(&mut e);
+        stamper().visit_expr(&mut e);
         match e.kind {
             HirExprKind::Cast(c) => assert_eq!(c.signedness, ScalarSignedness::Signed),
             _ => panic!("expected Cast"),
@@ -168,7 +213,7 @@ mod tests {
                 signedness: ScalarSignedness::Signed,
             }),
         );
-        ScalarSignednessStamper.visit_expr(&mut e);
+        stamper().visit_expr(&mut e);
         match e.kind {
             HirExprKind::BitBinary(b) => assert_eq!(b.signedness, ScalarSignedness::Unsigned),
             _ => panic!("expected BitBinary"),
@@ -189,7 +234,7 @@ mod tests {
                 signedness: ScalarSignedness::Unsigned,
             }),
         );
-        ScalarSignednessStamper.visit_expr(&mut e);
+        stamper().visit_expr(&mut e);
         match e.kind {
             HirExprKind::BitBinary(b) => assert_eq!(b.signedness, ScalarSignedness::Signed),
             _ => panic!("expected BitBinary"),
@@ -215,7 +260,7 @@ mod tests {
                 signedness: ScalarSignedness::Signed,
             }),
         );
-        ScalarSignednessStamper.visit_expr(&mut e);
+        stamper().visit_expr(&mut e);
         match e.kind {
             HirExprKind::Cast(c) => assert_eq!(c.signedness, ScalarSignedness::Unsigned),
             _ => panic!("expected Cast"),
@@ -237,7 +282,7 @@ mod tests {
                 signedness: ScalarSignedness::Signed,
             }),
         );
-        ScalarSignednessStamper.visit_expr(&mut e);
+        stamper().visit_expr(&mut e);
         match e.kind {
             HirExprKind::Cast(c) => assert_eq!(c.signedness, ScalarSignedness::Unsigned),
             _ => panic!("expected Cast"),

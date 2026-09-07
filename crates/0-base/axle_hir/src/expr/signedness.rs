@@ -103,24 +103,25 @@ pub enum RangeSignedness {
 /// `srem`/`urem`, the `SLT`/`SLE`/`SGT`/`SGE` vs `ULT`/`ULE`/`UGT`/`UGE`
 /// order predicates, `sext`/`zext` widening, and `sitofp`/`uitofp`.
 ///
-/// Every Axle scalar integer is signed today (`i8`..`i64`; `Bool` is `i1`
-/// and `Char` a non-negative codepoint), so the stamp resolves to
-/// [`ScalarSignedness::Signed`] everywhere and the emitted IR is byte for
-/// byte the same as the previously hard-coded signed selection. The
-/// variant exists so that the day an unsigned scalar type is introduced,
-/// sema stamps [`ScalarSignedness::Unsigned`] from the operand type and
-/// codegen switches instruction with no codegen-side shape decision
-/// (CONV-001): the fact is decided once, in sema, and only read here.
+/// `u8`…`u64` are ordinary scalar types, so the stamp decides a real
+/// instruction at every integer node rather than resolving one way: a node
+/// the stamping pass does not reach keeps the [`ScalarSignedness::Signed`]
+/// default, and codegen sign-extends an unsigned value. Which is why the
+/// pass is mandatory and not an optimisation — an un-stamped node yields
+/// well-formed IR that computes something else. The fact is decided once,
+/// in sema, and only read here (CONV-001).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum ScalarSignedness {
     /// Signed integer op — `sdiv`/`srem`, the `S*` order predicates,
-    /// `sext` widening, `sitofp`. The witness every current scalar
-    /// integer carries.
+    /// `sext` widening, `sitofp`. The witness `i8`…`i64`, a signed `enum`
+    /// backing, `Bool` and `Char` carry. It is the default because it is
+    /// the answer for the operand shapes that carry no stamp at all, not
+    /// because it is the answer for every operand.
     #[default]
     Signed,
     /// Unsigned integer op — `udiv`/`urem`, the `U*` order predicates,
-    /// `zext` widening, `uitofp`. Reserved for a future unsigned scalar
-    /// type; unreachable under the present type system.
+    /// `zext` widening, `uitofp`. The witness `u8`…`u64` and an unsigned
+    /// `enum` backing (`enum E : u8`) carry.
     Unsigned,
 }
 
