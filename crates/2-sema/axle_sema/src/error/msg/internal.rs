@@ -49,6 +49,34 @@ impl SemanticError {
     );
 
     def_error!(
+        stdlib_metadata_class_cycle(name: &str) = E0001,
+        "internal: stdlib metadata describes a class hierarchy that cycles \
+         through `{name}`'s `extends` chain — the compiled `stdlib_meta.bin` \
+         is malformed. Rebuild the stdlib (clean + rebuild `axle_stdlib`)"
+    );
+
+    def_error!(
+        stdlib_metadata_cross_class_method_slot(class: &str, callee: &str) = E0001,
+        "internal: `{class}`'s carried generic body calls a method on `{callee}`, \
+         and a carried body addresses methods by the stdlib build's slot \
+         numbers. This pass re-maps `{class}`'s own slots and is handed no \
+         table for `{callee}`, so the call would dispatch through whichever \
+         method inherited that slot on the user side. `{class}` dispatches \
+         nothing rather than dispatching wrongly: route the call through a \
+         method of `{class}`, or through a free function"
+    );
+
+    def_error!(
+        stdlib_metadata_parent_layout_unfinished(child: &str, parent: &str) = E0001,
+        "internal: `{child}` inherits `{parent}`, whose own layout is not \
+         finished — `{parent}` was reached again through one of its own \
+         descendants before it could be laid out, so `{child}` has no \
+         inherited fields to prepend. Declaring `{parent}`'s field as the \
+         base type, or breaking the reference, is what the stdlib source has \
+         to change"
+    );
+
+    def_error!(
         stdlib_metadata_missing() = E0001,
         "internal: StringConcat lowering needs stdlib metadata that was \
          not injected before sema ran (typically a partial LSP bring-up \

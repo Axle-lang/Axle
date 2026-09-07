@@ -5,109 +5,21 @@
 //! `register_empty_ctor` the defined no-op for field-less throwables).
 //! All four pick up a class's FFI symbols from `StdlibMetadata` and wire
 //! the ctor into the `naming.sigs.method_tables` lookup codegen consults
-//! at every `new Class(args)` site. Per-method registration lives in the
-//! sibling [`super::register_methods`].
+//! at every `new Class(args)` site. The receiver / table-key / argument
+//! shape they share lives in [`super::ctor_shape`]; per-method registration
+//! in the sibling [`super::register_methods`].
 
+use super::ctor_shape::{ctor_self_abi, ctor_self_param, ctor_table_key, push_ctor_arg_params};
 use super::free_function::{build_native_hir_function, with_saved_fn_counters};
-use super::type_ref::lower_type_ref;
+use super::type_ref::resolve_throws_names;
 use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
-use axle_ast::Visibility;
+use axle_ast::{OwnershipKind, Visibility};
+use axle_common::abi::stdlib_naming::{factory_name_for, CTOR_METHOD_KEY};
+use axle_common::abi::symbol_dispatch::mangle_method;
 use axle_diagnostics::Span;
-use axle_hir::{FunctionId, HirParameter, HirType, MethodId, ParamId, SelfAbiKind, TypeId};
-
-/// The receiver (`self`) parameter for a synthesised stdlib ctor.
-///
-/// One decision point for every ctor synthesiser so the self ABI can
-/// never silently disagree across the three forms. A **handle class**
-/// (`i64`-backed, registered in `stdlib_handle_classes`) takes a
-/// by-value `User(class)` self — the native `_new(args) -> i64` shim
-/// receives no receiver, and `declare::abi_param_slice` strips this
-/// exact `User(class)` slot before emitting the LLVM signature. Every
-/// other class (exception roots, body-bearing regular heap classes)
-/// crosses the receiver as a `HeapOwned<User(class)>` struct pointer —
-/// the shape `invoke_ctor` prepends and the compiled `__ctor` body
-/// expects. A by-value self on a non-handle class would make codegen
-/// decode the passed struct pointer as an inline value and corrupt it.
-fn ctor_self_param(ctx: &LowerCtx, class_id: TypeId, self_id: ParamId, span: Span) -> HirParameter {
-    let base = if ctx.program.stdlib_handle_classes.contains(&class_id) {
-        HirParameter::self_param(class_id, span)
-    } else {
-        HirParameter::self_ptr(class_id, span)
-    };
-    HirParameter {
-        id: self_id,
-        ..base
-    }
-}
-
-/// How the receiver of a synthesised stdlib ctor crosses the ABI — the same
-/// decision [`ctor_self_param`] makes, stated as the contract rather than as a
-/// type, so codegen reads it instead of re-deriving it from the function's name
-/// and its first parameter's type.
-///
-/// A **handle class**'s ctor keeps a synthetic `self` the LLVM signature does
-/// not take: the native `_new(args) -> i64` shim allocates the handle and
-/// returns it, so sema holds the slot only for the arity rule and codegen
-/// strips it. Every other class passes the receiver as a struct pointer.
-/// Kept beside [`ctor_self_param`] because the two must answer for the same
-/// class alike — a stripped real receiver leaves the callee reading its first
-/// argument as `self`, and an unstripped synthetic one makes the declaration
-/// disagree with every call site.
-fn ctor_self_abi(ctx: &LowerCtx, class_id: TypeId) -> SelfAbiKind {
-    if ctx.program.stdlib_handle_classes.contains(&class_id) {
-        SelfAbiKind::SynthesizedNotPassed
-    } else {
-        SelfAbiKind::Pointer
-    }
-}
-
-/// The `method_tables` key under which a synthesised ctor is registered.
-///
-/// One decision point for every ctor synthesiser so the dual-key
-/// convention can never silently disagree across the ctor forms. A
-/// **handle class** (`i64`-backed) has no mangled `__ctor` — only a
-/// native `_new` symbol — so its ctor is keyed under
-/// `stdlib_naming::CTOR_METHOD_KEY` (`"new"`), the slot
-/// `ctor_check::ctor_user_param_types_on`'s fallback probes. Every
-/// other class (exception roots, body-bearing regular heap classes,
-/// generic reconstructions) keys under `naming::CTOR_NAME` (`"__ctor"`),
-/// the slot `invoke_ctor` / `check_ctor_signature` consult. Deciding by
-/// handle-class-ness here mirrors [`ctor_self_param`]: a heap ctor
-/// mistakenly keyed under `"new"` (or vice versa) would make
-/// `new Class(args)` unresolvable.
-fn ctor_table_key(ctx: &LowerCtx, class_id: TypeId) -> &'static str {
-    if ctx.program.stdlib_handle_classes.contains(&class_id) {
-        axle_common::abi::stdlib_naming::CTOR_METHOD_KEY
-    } else {
-        axle_hir::naming::CTOR_NAME
-    }
-}
-
-/// Append one HIR parameter per metadata type to `params`, after the
-/// implicit `self` slot the caller has already pushed.
-///
-/// One decision point for the user-argument shape shared by every ctor
-/// synthesiser (native `_new` stub, external `__ctor`, defined empty
-/// ctor): each argument fresh-allocates its `ParamId`, takes the
-/// positional `synthetic_arg_name(i)`, resolves its type through
-/// [`lower_type_ref`], and defaults its ownership. Factored so the three
-/// forms cannot drift on arg naming / id allocation / ownership.
-fn push_ctor_arg_params(
-    ctx: &mut LowerCtx,
-    params: &mut Vec<HirParameter>,
-    param_tys: &[axle_hir::stdlib_metadata::HirTypeRef],
-    span: Span,
-) {
-    for (i, p_ty) in param_tys.iter().enumerate() {
-        params.push(HirParameter::new(
-            ctx.alloc_param_id(),
-            axle_hir::naming::synthetic_arg_name(i),
-            lower_type_ref(ctx, p_ty, span),
-            axle_ast::OwnershipKind::default(),
-            span,
-        ));
-    }
-}
+use axle_hir::naming::{ctor_of, CTOR_NAME};
+use axle_hir::stdlib_metadata::{HirClassExport, HirTypeRef};
+use axle_hir::{FunctionId, HirParameter, HirType, MethodId, TypeId};
 
 /// Synthesise a constructor for a stdlib handle class that maps
 /// directly to `__axle_stdlib_<module>_<Class>_new(args)`.
@@ -123,14 +35,18 @@ pub(super) fn register_synthetic_ctor(
     class_name: &str,
     module_path: &str,
     method_idx: u32,
-    ctor_params_meta: &[axle_hir::stdlib_metadata::HirTypeRef],
+    class_export: &HirClassExport,
     span: Span,
 ) -> Option<FunctionId> {
-    let ffi_symbol = axle_common::abi::symbol_dispatch::mangle_method(
-        module_path,
-        class_name,
-        axle_common::abi::stdlib_naming::CTOR_METHOD_KEY,
-    );
+    let ffi_symbol = mangle_method(module_path, class_name, CTOR_METHOD_KEY);
+    let ctor_params_meta = &class_export.ctor_params;
+    // The declaration's own error set, carried rather than defaulted to
+    // empty: `may_throw` reads it off this function through the ctor index,
+    // and an empty set is the claim that `new C(...)` cannot raise. The stdlib
+    // build refuses a handle class whose constructor declares one, so this is
+    // empty for every shipped class — but a fact that is read must be the
+    // declared one, not the one the convention predicts.
+    let throws = resolve_throws_names(ctx, &class_export.ctor_throws, span);
 
     // Ctor synthesis runs mid-lowering of a real function (`new
     // HashMap()` inside `main`); `with_saved_fn_counters` guards the
@@ -148,11 +64,11 @@ pub(super) fn register_synthetic_ctor(
         // by-value self on a non-handle struct.
         let self_id = ctx.alloc_param_id();
         let mut params = vec![ctor_self_param(ctx, class_id, self_id, span)];
-        let factory_params: Vec<axle_hir::stdlib_metadata::HirTypeRef>;
-        let param_tys: &[axle_hir::stdlib_metadata::HirTypeRef] = if !ctor_params_meta.is_empty() {
+        let factory_params: Vec<HirTypeRef>;
+        let param_tys: &[HirTypeRef] = if !ctor_params_meta.is_empty() {
             ctor_params_meta
         } else {
-            let factory_name = axle_common::abi::stdlib_naming::factory_name_for(class_name);
+            let factory_name = factory_name_for(class_name);
             match ctx.stdlib_meta.lookup_function(module_path, &factory_name) {
                 Some(f) => {
                     factory_params = f.params.clone();
@@ -164,15 +80,13 @@ pub(super) fn register_synthetic_ctor(
         push_ctor_arg_params(ctx, &mut params, param_tys, span);
         let return_type = HirType::User(class_id);
         let mut hf =
-            build_native_hir_function(ffi_symbol.clone(), params, return_type, Vec::new(), span);
+            build_native_hir_function(ffi_symbol.clone(), params, return_type, throws, span);
         hf.self_abi = ctor_self_abi(ctx, class_id);
         let fid = ctx.program.push_function(hf);
         ctx.naming.ids.insert_function(ffi_symbol.clone(), fid);
         // Register under the canonical `Class::__ctor` key so
         // `check_ctor_signature` can validate `new Class(args)` arity.
-        ctx.naming
-            .ids
-            .insert_function(axle_hir::naming::ctor_of(class_name), fid);
+        ctx.naming.ids.insert_function(ctor_of(class_name), fid);
         fid
     });
 
@@ -218,7 +132,7 @@ pub(super) fn register_exception_ctor(
                 msg_id,
                 "message".to_string(),
                 HirType::String,
-                axle_ast::OwnershipKind::default(),
+                OwnershipKind::default(),
                 span,
             ),
         ];
@@ -257,7 +171,7 @@ pub(super) fn register_exception_ctor(
         );
         let hf = HirFunction {
             id: FunctionId::new(0),
-            name: axle_hir::naming::ctor_of(class_name),
+            name: ctor_of(class_name),
             kind: HirFunctionKind::Constructor {
                 class: class_id,
                 self_param: self_id,
@@ -270,9 +184,7 @@ pub(super) fn register_exception_ctor(
             ..Default::default()
         };
         let fid = ctx.program.push_function(hf);
-        ctx.naming
-            .ids
-            .insert_function(axle_hir::naming::ctor_of(class_name), fid);
+        ctx.naming.ids.insert_function(ctor_of(class_name), fid);
         fid
     });
     register_ctor_table_entry(ctx, class_id, method_idx, fid);
@@ -329,15 +241,11 @@ pub(super) fn register_external_ctor(
     class_name: &str,
     module_path: &str,
     method_idx: u32,
-    class_export: &axle_hir::stdlib_metadata::HirClassExport,
+    class_export: &HirClassExport,
     span: Span,
 ) -> FunctionId {
     use axle_hir::{HirBlock, HirFunction, HirFunctionKind};
-    let ffi_symbol = axle_common::abi::symbol_dispatch::mangle_method(
-        module_path,
-        class_name,
-        axle_hir::naming::CTOR_NAME,
-    );
+    let ffi_symbol = mangle_method(module_path, class_name, CTOR_NAME);
     // The declaration's own error set. Resolved from names, because that is
     // the only form that survives the trip: a stdlib module is compiled alone,
     // so a cross-module exception is `HirType::Error` in its HIR.
@@ -346,7 +254,7 @@ pub(super) fn register_external_ctor(
     // point — `may_throw::compute` reads `HirFunction.throws`, so a
     // constructor reported as infallible has its call site compiled with no
     // landing pad, and a `throw` in its body lands nowhere.
-    let throws = super::type_ref::resolve_throws_names(ctx, &class_export.ctor_throws, span);
+    let throws = resolve_throws_names(ctx, &class_export.ctor_throws, span);
     let fid = with_saved_fn_counters(ctx, |ctx| {
         let self_id = ctx.alloc_param_id();
         // `HeapOwned(User(_))` self lowers to a struct pointer (the
@@ -362,7 +270,7 @@ pub(super) fn register_external_ctor(
             // and reads the `throws` above — the declaration's own, so a
             // constructor that cannot fail does not taint every `new C()`
             // caller, and one that can is called through a landing pad.
-            name: axle_hir::naming::ctor_of(class_name),
+            name: ctor_of(class_name),
             kind: HirFunctionKind::Constructor {
                 class: class_id,
                 self_param: self_id,
@@ -383,9 +291,7 @@ pub(super) fn register_external_ctor(
         let fid = ctx.program.push_function(hf);
         // Register under the canonical `Class::__ctor` key so
         // `check_ctor_signature` validates `new Class(args)` arity.
-        ctx.naming
-            .ids
-            .insert_function(axle_hir::naming::ctor_of(class_name), fid);
+        ctx.naming.ids.insert_function(ctor_of(class_name), fid);
         fid
     });
     register_ctor_table_entry(ctx, class_id, method_idx, fid);
@@ -412,7 +318,7 @@ pub(super) fn register_empty_ctor(
     class_id: TypeId,
     class_name: &str,
     method_idx: u32,
-    ctor_params_meta: &[axle_hir::stdlib_metadata::HirTypeRef],
+    ctor_params_meta: &[HirTypeRef],
     span: Span,
 ) -> FunctionId {
     use axle_hir::{HirBlock, HirFunction, HirFunctionKind};
@@ -422,7 +328,7 @@ pub(super) fn register_empty_ctor(
         push_ctor_arg_params(ctx, &mut params, ctor_params_meta, span);
         let hf = HirFunction {
             id: FunctionId::new(0),
-            name: axle_hir::naming::ctor_of(class_name),
+            name: ctor_of(class_name),
             kind: HirFunctionKind::Constructor {
                 class: class_id,
                 self_param: self_id,
@@ -435,9 +341,7 @@ pub(super) fn register_empty_ctor(
             ..Default::default()
         };
         let fid = ctx.program.push_function(hf);
-        ctx.naming
-            .ids
-            .insert_function(axle_hir::naming::ctor_of(class_name), fid);
+        ctx.naming.ids.insert_function(ctor_of(class_name), fid);
         fid
     });
     register_ctor_table_entry(ctx, class_id, method_idx, fid);
@@ -448,7 +352,7 @@ pub(super) fn register_empty_ctor(
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::HirFunctionKind;
+    use axle_hir::{HirFunctionKind, ParamId, SelfAbiKind};
 
     /// A handle class keeps the by-value `User(class)` self — the shape
     /// `declare::abi_param_slice` strips before the native `_new` LLVM

@@ -16,8 +16,19 @@ use axle_hir::{FunctionId, MethodId, TypeId};
 /// Synthesise and register one native `HirFunction` per method the
 /// class export declares. Returns the per-method `FunctionId`s in
 /// declaration order (the index a `MethodId` keys into the class's
-/// `method_tables`); a missing metadata entry is reported as a
-/// diagnostic and skipped rather than aborting the whole class.
+/// `method_tables`), or `None` when a method could not be registered.
+///
+/// A method that cannot be registered — a body absent from the metadata,
+/// a carried template body whose ids do not remap — is a
+/// `stdlib_meta.bin`-vs-compiler drift, and it is reported at the site
+/// that found it. It is never skipped: the returned list is the class's
+/// method table, and `remap_template_method_slots` matches a carried
+/// body's `self.m(…)` slots to it by (short name, k-th occurrence), so a
+/// list missing one overload shifts every later slot of that name onto
+/// the wrong method. The whole class gives up its table instead, the way
+/// `instantiate` abandons an instance whose method clone fails: a class
+/// with no method table dispatches nothing, a class with a compacted one
+/// dispatches the wrong thing.
 pub(super) fn register_methods(
     ctx: &mut LowerCtx,
     class_id: TypeId,
@@ -25,7 +36,7 @@ pub(super) fn register_methods(
     module_path: &str,
     export: &HirClassExport,
     span: Span,
-) -> Vec<FunctionId> {
+) -> Option<Vec<FunctionId>> {
     let mut method_ids: Vec<FunctionId> = Vec::with_capacity(export.methods.len());
     let mut table: std::collections::HashMap<String, Vec<MethodEntry>> =
         std::collections::HashMap::new();
@@ -34,17 +45,13 @@ pub(super) fn register_methods(
     // `sort(dir)` / …); the metadata carries one body per overload in the
     // same declaration order we iterate `export.methods` here. Matching the
     // k-th occurrence of the name to the k-th metadata body gives each
-    // overload its own signature/body — a unique name always resolves at
-    // k == 0, identical to the old first-match behaviour.
+    // overload its own signature/body — a unique name resolves at k == 0.
     let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
 
     for method_name in &export.methods {
         // Stdlib functions export their class methods as
         // `"ClassName.methodName"` — see `axle_stdlib/build.rs`.
         let qualified = axle_hir::naming::qualified_method_key(class_name, method_name);
-        // Advance the occurrence counter unconditionally (even on a missing
-        // body below), so overload k always keys the k-th metadata body and
-        // a drift-dropped overload never shifts the ones after it.
         let occ = {
             let c = seen.entry(qualified.clone()).or_insert(0);
             let v = *c;
@@ -66,18 +73,17 @@ pub(super) fn register_methods(
                 module_path,
                 span,
             ));
-            continue;
+            return None;
         };
 
         // A generic stdlib class (`HashMap` / `ArrayList` / …) carries its
         // pure-Axle method body in the metadata: reconstruct the real
         // (non-native) template method so user compilation monomorphises
         // it locally. Native-FFI methods keep the empty extern stub.
+        // The template synthesiser has already reported the drift that
+        // made it return `None`.
         let fn_id = if export_fn.generic_body.is_some() {
-            match synthesise_generic_template_fn(ctx, class_id, class_name, &export_fn, span) {
-                Some(fid) => fid,
-                None => continue,
-            }
+            synthesise_generic_template_fn(ctx, class_id, class_name, &export_fn, span)?
         } else {
             synthesise_native_fn(
                 ctx,
@@ -102,5 +108,5 @@ pub(super) fn register_methods(
             });
     }
     ctx.naming.sigs.method_tables.insert(class_id, table);
-    method_ids
+    Some(method_ids)
 }
