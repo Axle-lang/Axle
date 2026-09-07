@@ -37,7 +37,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::labels;
-use axle_codegen_kernel::{expect_ptr, Diamond};
+use axle_codegen_kernel::{expect_ptr, CondBranch, CondBranchLabels};
 use axle_common::abi::{fn_name, symbol};
 use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicType;
@@ -144,17 +144,19 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     let nullability = recovery.nullability;
     let is_unique = super::refcount::emit_dec_is_last(cg, shared, atomicity, nullability)?;
 
-    let function = cg.current_function()?;
-    let unique_bb = cg.ir().append_in(function, labels::LL_TRY_UNWRAP_UNIQUE_BB);
-    let shared_bb = cg.ir().append_in(function, labels::LL_TRY_UNWRAP_SHARED_BB);
-    let end_bb = cg.ir().append_in(function, labels::LL_TRY_UNWRAP_END_BB);
-
-    cg.ir().cond_br(is_unique, unique_bb, shared_bb)?;
+    let mut arms = CondBranch::open(
+        &cg.ir(),
+        is_unique,
+        CondBranchLabels {
+            then: labels::LL_TRY_UNWRAP_UNIQUE_BB,
+            els: labels::LL_TRY_UNWRAP_SHARED_BB,
+            join: labels::LL_TRY_UNWRAP_END_BB,
+        },
+    )?;
 
     // Unique branch — we held the last reference. Copy the payload into
     // a fresh owned buffer, release the now-orphaned refcount header,
     // and yield the owned pointer.
-    cg.ir().position(unique_bb);
     // Acquire fence before reading the payload, mirroring the runtime's
     // last-drop `fence(Acquire)`: the decrement above used `Release`, so this
     // fence synchronises with every prior release-decrement and the memcpy
@@ -171,33 +173,22 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
         .arg_ptr(shared)
         .build(labels::LL_TRY_UNWRAP_SHARED_FREE)?;
-    // The block this arm *leaves* from, which is not the one it entered:
-    // `emit_struct_malloc` branches on the allocator's answer, so the arm
-    // continues in the guard's ok-block. A phi naming `unique_bb` would name a
-    // block that no longer reaches the merge — `PHI node entries do not match
-    // predecessors`, rejected by `module.verify()`.
-    let unique_exit = cg.ir().insert_block();
-    cg.ir().br(end_bb)?;
+    // This arm does not leave from the block it entered: `emit_struct_malloc`
+    // branches on the allocator's answer, so it continues in that guard's
+    // ok-block. The region reads the exit from the builder, so the φ names the
+    // block that actually reaches the merge.
+    arms.otherwise(&cg.ir(), Some(own.into()))?;
 
     // Contended branch — another reference is still live. Our reference
     // is already released by the decrement above; yield `None`. No
     // restore-increment: the surviving holders own the object now.
-    cg.ir().position(shared_bb);
-    let shared_exit = cg.ir().insert_block();
-    cg.ir().br(end_bb)?;
-
-    // Merge — `Nullable<own T>` is an opaque pointer, so `Some` is the
-    // owned pointer and `None` is `null`.
-    cg.ir().position(end_bb);
+    // `Nullable<own T>` is an opaque pointer, so `Some` is the owned pointer
+    // and `None` is `null`.
     let ptr_ty = cg.opaque_ptr_type();
-    let null = ptr_ty.const_null();
-    // Both arms end in an unconditional `br end_bb`, so the diamond is the
-    // two-live shape: the owned pointer against the `None` null.
-    Ok(Diamond::seal(
+    Ok(arms.seal(
         &cg.ir(),
         ptr_ty.into(),
-        (Some(own.into()), unique_exit),
-        (Some(null.into()), shared_exit),
+        ptr_ty.const_null().into(),
         labels::LL_TRY_UNWRAP_RESULT,
     )?)
 }

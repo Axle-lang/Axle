@@ -9,7 +9,7 @@
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr, Diamond};
+use axle_codegen_kernel::{expect_int, expect_ptr, CondGuard, CondGuardLabels, GuardedEdge};
 use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
 use axle_hir::{CmpOp, HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
@@ -124,33 +124,28 @@ pub(in crate::hir_codegen) fn string_equals_maybe_null<'ctx, 'hir>(
         return string_equals(cg, value, other);
     }
     let nptr = expect_ptr(value, "nullable string value is a pointer")?;
-    let function = cg
-        .ir()
-        .insert_block()
-        .and_then(|b| b.get_parent())
-        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     let present = cg.ir().is_not_null(nptr, labels::LL_NULLABLE_IS_NULL)?;
-    let entry = cg
-        .ir()
-        .insert_block()
-        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-    let cmp_bb = cg.ir().append_in(function, labels::LL_NULLABLE_STREQ);
-    let merge_bb = cg.ir().append_in(function, labels::LL_NULLABLE_STREQ_MERGE);
-    cg.ir().cond_br(present, cmp_bb, merge_bb)?;
-    cg.ir().position(cmp_bb);
+    // A null operand is unequal to any string, and the comparison is skipped
+    // rather than run against a null buffer. The region owns both φ
+    // predecessors: the comparison's exit — `string_equals` may branch, so it
+    // is not the block the arm entered — and the block the skip edge leaves,
+    // which has no name at this site.
+    let guard = CondGuard::open(
+        &cg.ir(),
+        present,
+        GuardedEdge::WhenTrue,
+        CondGuardLabels {
+            work: labels::LL_NULLABLE_STREQ,
+            join: labels::LL_NULLABLE_STREQ_MERGE,
+        },
+    )?;
     let eq = string_equals(cg, nptr.into(), other)?;
-    let cmp_exit = cg
-        .ir()
-        .insert_block()
-        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-    cg.ir().br(merge_bb)?;
-    cg.ir().position(merge_bb);
     let bool_ty = cg.context.bool_type();
-    let joined = Diamond::seal(
+    let joined = guard.seal(
         &cg.ir(),
         bool_ty.into(),
-        (Some(bool_ty.const_zero().into()), Some(entry)),
-        (Some(eq.into()), Some(cmp_exit)),
+        eq.into(),
+        bool_ty.const_zero().into(),
         labels::LL_NULLABLE_STREQ,
     )?;
     Ok(expect_int(

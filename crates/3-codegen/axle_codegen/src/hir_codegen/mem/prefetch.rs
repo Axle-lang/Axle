@@ -52,7 +52,10 @@
 use inkwell::values::BasicValueEnum;
 use inkwell::IntPredicate;
 
-use axle_codegen_kernel::{expect_int, get_or_declare_fn, PrefetchLocality, PrefetchSpec};
+use axle_codegen_kernel::{
+    expect_int, get_or_declare_fn, CondGuard, CondGuardLabels, GuardedEdge, PrefetchLocality,
+    PrefetchSpec,
+};
 use axle_common::abi::host_symbol;
 use axle_hir::{HirExpr, HirExprKind, HirIndexExpr, HirLenSource};
 
@@ -81,18 +84,20 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // loop-invariant chain rather than one buried in a conditional block.
     let too_big = table_exceeds_llc(cg, ix, &place.ty)?;
 
-    let function = cg.current_function()?;
-    let hint_bb = cg.ir().append_in(function, labels::LL_PREFETCH_HINT_BB);
-    let cont_bb = cg.ir().append_in(function, labels::LL_PREFETCH_CONT_BB);
     // No branch weights: which way this goes is a property of the host, not a
     // static profile, and a hot/cold hint here would be an invention.
-    cg.ir().cond_br(too_big, hint_bb, cont_bb)?;
-
-    cg.ir().position(hint_bb);
+    let guard = CondGuard::open(
+        &cg.ir(),
+        too_big,
+        GuardedEdge::WhenTrue,
+        CondGuardLabels {
+            work: labels::LL_PREFETCH_HINT_BB,
+            join: labels::LL_PREFETCH_CONT_BB,
+        },
+    )?;
     emit_hint(cg, ix)?;
-    cg.ir().br(cont_bb)?;
+    guard.close(&cg.ir())?;
 
-    cg.ir().position(cont_bb);
     // A fresh constant, so it is valid in the block the caller continues in
     // rather than the one it entered — no φ is owed for a value nothing reads.
     Ok(cg.unit_placeholder())
