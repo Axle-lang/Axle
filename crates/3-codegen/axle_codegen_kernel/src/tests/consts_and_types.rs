@@ -9,6 +9,11 @@
 //! six others must come back as `IrError::Shape` carrying the caller's
 //! invariant verbatim, which is what catches an arm quietly dropped from an
 //! exhaustive `match`.
+//!
+//! The constants split in two, and the tests below say which is which: the
+//! width-named helpers are *patterns* and truncate by contract, while
+//! `const_exact` is the *value* door and refuses what the width does not hold
+//! (see [`crate::builder::consts`]).
 
 use super::i64_fn_fixture;
 use crate::builder::{
@@ -17,7 +22,8 @@ use crate::builder::{
 };
 use crate::{FnBuilder, IrError};
 use inkwell::context::Context;
-use inkwell::types::BasicTypeEnum;
+use inkwell::types::{BasicTypeEnum, IntType};
+use std::num::NonZeroU32;
 
 #[test]
 fn test_const_i8_carries_the_i8_width_and_value() {
@@ -240,5 +246,140 @@ fn test_expect_array_type_accepts_only_the_array_kind() {
         expect_array_type,
         "array",
         "inline storage must be an array"
+    );
+}
+
+/// `custom_width_int_type` for a width a test states as a literal.
+fn int_ty(ctx: &Context, bits: u32) -> IntType<'_> {
+    ctx.custom_width_int_type(NonZeroU32::new(bits).expect("a width is non-zero"))
+        .expect("LLVM holds every width these tests name")
+}
+
+/// The failure this module exists to prevent: `300` reaching an `i8`.
+/// inkwell's own door answers `44` for it.
+#[test]
+fn test_const_exact_value_past_the_width_is_refused() {
+    let ctx = Context::create();
+    let (_m, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    let err = fb
+        .const_exact(ctx.i8_type(), 300)
+        .expect_err("300 is not an i8");
+    let rendered = format!("{err:?}");
+    assert!(
+        rendered.contains("300") && rendered.contains("-128") && rendered.contains("255"),
+        "the refusal must name the value and both ends of the window: {rendered}"
+    );
+}
+
+/// The other end, and the one a signed-only rule would have missed.
+#[test]
+fn test_const_exact_value_below_the_width_is_refused() {
+    let ctx = Context::create();
+    let (_m, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    assert!(fb.const_exact(ctx.i8_type(), -129).is_err());
+}
+
+/// A byte pattern and a negative are both eight-bit values. A window read
+/// one way only would refuse one of them, and refusing `0xFF as i8` is
+/// refusing how a byte is written.
+#[test]
+fn test_const_exact_both_readings_of_the_width_are_accepted() {
+    let ctx = Context::create();
+    let (_m, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    let i8_ty = ctx.i8_type();
+    assert!(
+        fb.const_exact(i8_ty, 255).is_ok(),
+        "0xFF is an eight-bit value"
+    );
+    assert!(fb.const_exact(i8_ty, -128).is_ok(), "so is -128");
+}
+
+/// The migration's contract: for every value inkwell's door already got
+/// right, this one produces the identical constant. A refactor of the call
+/// sites must not move a bit.
+#[test]
+fn test_const_exact_reproduces_the_raw_constant_for_every_accepted_value() {
+    let ctx = Context::create();
+    let (_m, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    for (bits, value) in [
+        (1u32, 0i128),
+        (1, 1),
+        (1, -1),
+        (8, 0),
+        (8, 127),
+        (8, 128),
+        (8, 255),
+        (8, -1),
+        (8, -128),
+        (32, 2_147_483_647),
+        (32, -2_147_483_648),
+        (32, 4_294_967_295),
+        (64, i64::MAX as i128),
+        (64, i64::MIN as i128),
+    ] {
+        let ty = int_ty(&ctx, bits);
+        let minted = fb
+            .const_exact(ty, value)
+            .unwrap_or_else(|e| panic!("i{bits} {value}: {e:?}"));
+        let raw = ty.const_int(value as u64, value < 0);
+        assert_eq!(
+            minted.get_zero_extended_constant(),
+            raw.get_zero_extended_constant(),
+            "i{bits} {value} must mint the bits the raw door mints"
+        );
+    }
+}
+
+/// The claim the module doc rests on: at this call shape the extension
+/// flag decides nothing. Without it, "the bool is not a hazard" is a
+/// sentence in a comment, and the day a caller passes a narrower pattern
+/// it becomes a wrong one.
+#[test]
+fn test_const_exact_ignores_the_extension_flag_at_this_call_shape() {
+    let ctx = Context::create();
+    for (bits, value) in [
+        (1u32, -1i128),
+        (8, -1),
+        (8, -128),
+        (8, 255),
+        (32, -2_147_483_648),
+        (64, i64::MIN as i128),
+        (64, -1),
+    ] {
+        let ty = int_ty(&ctx, bits);
+        assert_eq!(
+            ty.const_int(value as u64, true)
+                .get_zero_extended_constant(),
+            ty.const_int(value as u64, false)
+                .get_zero_extended_constant(),
+            "i{bits} {value}: the flag must decide nothing on a full pattern"
+        );
+    }
+}
+
+/// A width LLVM's `u64` door could not carry is refused rather than
+/// truncated to the low 64 bits.
+#[test]
+fn test_const_exact_width_past_sixty_four_bits_is_refused() {
+    let ctx = Context::create();
+    let (_m, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    assert!(fb.const_exact(int_ty(&ctx, 128), 1).is_err());
+}
+
+#[test]
+fn test_zero_and_all_ones_are_the_width_s_own() {
+    let ctx = Context::create();
+    let (_m, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    let ty = ctx.i8_type();
+    assert_eq!(ty.const_zero().get_zero_extended_constant(), Some(0));
+    assert_eq!(
+        fb.const_all_ones(ty).get_zero_extended_constant(),
+        Some(255)
     );
 }
