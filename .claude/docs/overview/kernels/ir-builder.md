@@ -174,6 +174,38 @@ boundary, surfacing far from the site that encoded it.
 one enum, so a new encoding is a compile error in both — reciprocity becomes a
 property of the type instead of a convention.
 
+## `counted_loop` — `for i in 0..bound`
+
+Five blocks, two branches and an induction variable, as one value. The counter
+slot is the caller's, because where a stack slot is allocated is a rule the
+back-end owns: a walk may itself run inside a user loop, and only an
+entry-block alloca survives that without growing the frame once per iteration.
+`open` leaves the builder in the body with `iv()` live; `close` emits the latch
+and reaches the exit. `#[must_use]`, because an open loop that is never closed
+is a body with no way back.
+
+## `tag_switch` — the `n`-way branch on a tag
+
+`TagSwitch::open` remembers the block the builder sits in and appends the
+continuation; `arm(tag)` appends a case block and positions the builder in it;
+`close(default)` emits the `switch` **in the remembered block** and leaves the
+builder at the continuation.
+
+Three things go wrong when the shape is written by hand, and none of them is
+visible in the source:
+
+| mistake | what LLVM reports |
+|---|---|
+| the `switch` emitted in the last case rather than the block that dominates them | a malformed function — the cases are unreachable |
+| a case block left without a branch to the continuation | a block with no terminator |
+| a branch added to a case that already returned | a block with two terminators |
+
+All three are reported by `verify()` far from the site that caused them, which
+is the argument for one copy. The tag constants stay the caller's — only it
+knows whether a case is a discriminant, a class id or an exception tag — and so
+does the default arm: what an unmatched tag *means* is the dispatch's decision,
+not the kernel's.
+
 ## `scoped_cache` — scope-tagged memoisation
 
 Scope-tagged value caches, invalidated without a hand-kept list. A back-end
@@ -186,6 +218,15 @@ Hand-written, that is one `.clear()` per cache at every invalidation point,
 enumerated from memory — and a cache left out of one enumeration is neither a
 compile error nor a failing test, it is a stale value reused across a block
 boundary.
+
+A cache wrapped in `BlockScoped` / `FnScoped` states its scope where the field
+is declared, and `ScopedCacheSet` is asked instead of a list being recited. One
+list survives — the `add` calls that build the set — and it is the one that can
+be *counted*: `live_entries` and `registered` turn "is every cache wired in"
+into a number, so the test asserts an equality rather than walking a third
+enumeration of field names. `axle_codegen`'s `BlockCaches` is the consumer, and
+adopting this found a cache the name-walking tests had never asked about — an
+`Option` rather than a map, so no enumeration of maps had ever included it.
 
 ## `strength_reduce` — integer division constants
 
@@ -205,12 +246,3 @@ the IR it is told to.
 - [`../kernels.md`](../kernels.md) — the L0 kernels overview
 - [`../crate-layout.md`](../crate-layout.md) — R-09 (L0 purity)
 - `crates/3-codegen/axle_codegen_kernel/src/` — implementation
-A cache wrapped in `BlockScoped` / `FnScoped` states its scope where the field
-is declared, and `ScopedCacheSet` is asked instead of a list being recited. One
-list survives — the `add` calls that build the set — and it is the one that can
-be *counted*: `live_entries` and `registered` turn "is every cache wired in"
-into a number, so the test asserts an equality rather than walking a third
-enumeration of field names. `axle_codegen`'s `BlockCaches` is the consumer, and
-adopting this found a cache the name-walking tests had never asked about — an
-`Option` rather than a map, so no enumeration of maps had ever included it.
-
