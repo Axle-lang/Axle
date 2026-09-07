@@ -348,3 +348,41 @@ survit entre deux rangs de la table, là où chaque passe prend aujourd'hui
 
 **Risque.** Réécriture d'une passe mémoire. Branche à soi, `--alloc-stats` sur
 tout le corpus des deux côtés.
+
+---
+
+## §80. Un type LLVM est minté au site de lowering, pas demandé au mapper 🟡
+
+`hir_codegen/types.rs::HirTypeMapper` est la porte `HirType` → `BasicTypeEnum`
+— elle porte le cache des layouts nommés, les classes-handle (`i32` de
+registre), les `T | null` tagués, les traits sans layout propre. Elle n'est pas
+la seule à produire des types LLVM.
+
+Comptés sur `axle_codegen/src` :
+
+| forme | sites |
+|---|---|
+| `context.iN_type()` / `bool_type()` / `ptr_type()` | 269 |
+| `.fn_type(…)` — une signature construite sur place | 125 |
+| `.struct_type(…)` | 12 |
+
+**Ce n'est pas une violation de CONV-001**, et il faut le dire pour que
+l'entrée ne soit pas relue comme telle : CONV-001 admet explicitement qu'un
+`&HirType` est une donnée que codegen lit pour choisir ses types LLVM. Le coût
+est ailleurs — une signature d'intrinsèque assemblée à la main peut nommer une
+largeur et en construire une autre, ce qui n'est signalé qu'au `module.verify()`,
+loin du site. `builtins/bits.rs` a livré exactement cette forme.
+
+**Ce qui le bloque** : rien de conceptuel, mais le périmètre n'est pas un seul
+geste. Les 269 `iN_type()` ne sont pas tous la même chose — certains sont la
+traduction d'un `HirType` (à faire passer par le mapper), d'autres sont la
+largeur *de l'ABI runtime* (`i64` de slot, `i32` de compteur de refcount, `i1`
+de prédicat), qui ne vient d'aucun `HirType` et n'a rien à faire dans le mapper.
+Trier les deux est le travail ; poser une porte avant de l'avoir fait
+déplacerait simplement le problème.
+
+**Et la question à ne pas confondre avec celle-là** : faire parler le kernel en
+`HirType` est refusé par R-09, et pas pour la forme. `axle_codegen_kernel` vaut
+ce qu'il vaut parce que ses tests montent un module LLVM jouet en dix lignes ;
+s'il nommait `HirType`, tester une région de blocs demanderait de fabriquer du
+HIR, et un bug du φ se cacherait derrière un bug de la politique sema.

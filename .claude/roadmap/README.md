@@ -158,6 +158,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§77` | Pas de surcharge d'opérateurs | [`features.md`](features.md) |
 | `§78` | Un enum à payload ne peut pas en porter un autre | [`features.md`](features.md) |
 | `§79` | Pas de visibilité de répertoire ni de port | [`features.md`](features.md) |
+| `§80` | Un type LLVM est minté au site de lowering, pas demandé au mapper | [`refactor.md`](refactor.md) |
 
 ## Comment ajouter une entrée
 
