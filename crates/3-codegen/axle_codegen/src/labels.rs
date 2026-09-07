@@ -259,9 +259,10 @@ pub const LL_TRAIT_DISPATCH_VAL: &str = "trait.val";
 /// `trait_dispatch_rows` drift).
 pub const LL_TRAIT_DISPATCH_ABORT: &str = "trait.dispatch.abort";
 
-pub fn ll_trait_case(i: usize) -> String {
-    format!("trait.case{}", i)
-}
+/// Base name for a trait-dispatch case block. `TagSwitch` appends the arm's
+/// index, so the blocks read `trait.case.0`, `trait.case.1`, … in the order
+/// the implementor rows were opened.
+pub const LL_TRAIT_CASE: &str = "trait.case";
 
 // ── SafeField (`?.`) ─────────────────────────────────────────────────────────
 pub const LL_SAFE_SLOT: &str = "safe.slot";
@@ -1218,11 +1219,6 @@ mod tests {
     #[test]
     fn test_ll_closure_env_gep_and_load_are_distinct() {
         assert_ne!(ll_closure_env_gep(0), ll_closure_env_load(0));
-    }
-
-    #[test]
-    fn test_ll_trait_case_formats_index() {
-        assert_eq!(ll_trait_case(2), "trait.case2");
     }
 
     #[test]

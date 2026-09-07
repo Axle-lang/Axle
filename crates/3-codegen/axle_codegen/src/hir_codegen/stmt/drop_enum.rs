@@ -28,7 +28,7 @@ use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::read;
 use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr};
+use axle_codegen_kernel::{expect_int, expect_ptr, TagSwitch, TagSwitchLabels};
 use axle_hir::{ArrayElementCleanup, ElementOwnership, EnumPayloadDrop, HirType, LocalId, TypeId};
 use inkwell::types::BasicTypeEnum;
 use inkwell::AddressSpace;
@@ -89,18 +89,29 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
         .ir()
         .struct_gep(enum_st, slot_ptr, 1, labels::LL_ENUM_PAYLOAD_GEP)?;
 
-    let entry_bb = cg
-        .ir()
-        .insert_block()
-        .ok_or_else(|| internal_err(msg::DROP_ENUM_NO_BLOCK))?;
-    let cur_fn = cg.current_function()?;
-    let cont_bb = cg.ir().append_in(cur_fn, labels::LL_DROP_ENUM_CONT);
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    // The blocks, the per-case branch to the continuation and the `switch`
+    // itself are the kernel's: what is left here is what each case *does*.
+    let mut switch = TagSwitch::open(
+        &cg.ir(),
+        tag,
+        TagSwitchLabels {
+            case: labels::LL_DROP_ENUM_CASE,
+            cont: labels::LL_DROP_ENUM_CONT,
+        },
+    )?;
 
-    let mut cases = Vec::with_capacity(owning.len());
     for (disc, field_tys, owning_fields) in &owning {
-        let case_bb = cg.ir().append_in(cur_fn, labels::LL_DROP_ENUM_CASE);
-        cg.ir().position(case_bb);
+        // Invariant: the discriminant is non-negative and fits the tag width
+        // (sema assigns enum discriminants in `[0, 2^width)` — the same
+        // convention `aggregates::enum_ctor` writes the tag with and
+        // `expr::match_enum` reads it with), so the case constant reproduces
+        // the value the active variant stored. A negative or over-wide one
+        // would desync the case from the stored tag and leak the variant's
+        // owning fields — an upstream invariant breach, not a representable
+        // enum here.
+        let case_tag = cg.ir().const_exact(tag_ty, i128::from(*disc))?;
+        switch.arm(&cg.ir(), case_tag)?;
         let variant_st = cg.context.struct_type(field_tys, false);
         for (fi, drop, field_ty) in owning_fields {
             // Each owning field is a single pointer-shaped value in the union
@@ -185,24 +196,12 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
                 }
             }
         }
-        cg.ir().br(cont_bb)?;
-        // Invariant: the discriminant is non-negative and fits the tag
-        // width (sema assigns enum discriminants in `[0, 2^width)` — the
-        // same convention the construction side, `aggregates::enum_ctor`,
-        // and the match side, `expr::match_enum`, write/read the tag
-        // with). `sign_extend = false` therefore reproduces the exact
-        // tag value the active variant stored; a switch case keyed on it
-        // matches the stored tag and the variant's owning fields are
-        // freed. A negative or over-wide discriminant would desync the
-        // case from the stored tag and leak the variant's `string`
-        // fields — but that is an upstream invariant breach, not a
-        // representable enum here.
-        cases.push((cg.ir().const_exact(tag_ty, i128::from(*disc))?, case_bb));
     }
 
-    cg.ir().position(entry_bb);
-    cg.ir().switch(tag, cont_bb, &cases)?;
-    cg.ir().position(cont_bb);
+    // A tag naming no owning variant has nothing to release, so the default
+    // is the continuation.
+    let cont = switch.cont();
+    switch.close(&cg.ir(), cont)?;
     Ok(())
 }
 

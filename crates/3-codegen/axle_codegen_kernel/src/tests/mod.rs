@@ -77,6 +77,7 @@ mod phi;
 mod position;
 mod scoped_cache;
 mod sizes;
+mod tag_switch;
 mod target;
 mod terminators;
 mod vector;

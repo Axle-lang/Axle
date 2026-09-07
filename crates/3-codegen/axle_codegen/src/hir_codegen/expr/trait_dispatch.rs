@@ -27,9 +27,9 @@ use crate::hir_codegen::expr::args;
 use crate::hir_codegen::read;
 use crate::hir_codegen::runtime::call_builder;
 use crate::labels;
-use axle_codegen_kernel::expect_int;
 use axle_codegen_kernel::Addr;
-use axle_hir::{CallEffect, FunctionId, HirExpr, HirType, TypeId};
+use axle_codegen_kernel::{expect_int, TagSwitch, TagSwitchLabels};
+use axle_hir::{CallEffect, HirExpr, HirType, TypeId};
 use inkwell::values::BasicValueEnum;
 
 /// Lower a trait method call. `args[0]` is the receiver (the object
@@ -78,12 +78,21 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     )?;
 
     let current_fn = cg.current_function()?;
-    let merge_bb = cg
-        .ir()
-        .append_in(current_fn, labels::LL_TRAIT_DISPATCH_MERGE);
+    // The blocks, the per-case branch to the merge and the `switch` are the
+    // kernel's; the default arm is this site's, because what a tag outside the
+    // implementor set means is a decision only this dispatch can make.
+    let mut switch = TagSwitch::open(
+        &cg.ir(),
+        tag,
+        TagSwitchLabels {
+            case: labels::LL_TRAIT_CASE,
+            cont: labels::LL_TRAIT_DISPATCH_MERGE,
+        },
+    )?;
     let default_bb = cg
         .ir()
         .append_in(current_fn, labels::LL_TRAIT_DISPATCH_DEFAULT);
+    let merge_bb = switch.cont();
 
     // A non-Unit result is funnelled through a slot the cases store into
     // and the merge reads back, sidestepping a phi over the case blocks.
@@ -93,41 +102,23 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         _ => Some(cg.build_entry_alloca(result_llvm, labels::LL_TRAIT_DISPATCH_SLOT)?),
     };
 
-    // One case block per implementing class, in `rows` order.
-    let case_blocks: Vec<(inkwell::basic_block::BasicBlock<'ctx>, FunctionId)> = rows
-        .iter()
-        .enumerate()
-        .map(|(i, (_, fid))| {
-            (
-                cg.ir().append_in(current_fn, &labels::ll_trait_case(i)),
-                *fid,
-            )
-        })
-        .collect();
-    // Each case is keyed by the implementing class's runtime tag — the same
-    // value its allocation stamped, whichever compilation emitted that
-    // allocation. `rtti_tag` owns it for exactly that reason: a `TypeId` is an
-    // index into the unit that minted it, and the object may have been built
-    // by another one.
-    let mut cases: Vec<(
-        inkwell::values::IntValue<'ctx>,
-        inkwell::basic_block::BasicBlock<'ctx>,
-    )> = Vec::with_capacity(rows.len());
-    for ((class_id, _), (bb, _)) in rows.iter().zip(case_blocks.iter()) {
-        let tag = cg.rtti_tag_value(*class_id)?;
-        cases.push((cg.ir().const_int_of(i32_ty, u64::from(tag), false), *bb));
-    }
-    cg.ir().switch(tag, default_bb, &cases)?;
+    for (class_id, fid) in rows.iter() {
+        // Each case is keyed by the implementing class's runtime tag — the
+        // same value its allocation stamped, whichever compilation emitted
+        // that allocation. `rtti_tag` owns it for exactly that reason: a
+        // `TypeId` is an index into the unit that minted it, and the object
+        // may have been built by another one.
+        let tag_value = cg.rtti_tag_value(*class_id)?;
+        let case_tag = cg.ir().const_exact(i32_ty, i128::from(tag_value))?;
+        switch.arm(&cg.ir(), case_tag)?;
 
-    for (bb, fid) in &case_blocks {
-        cg.ir().position(*bb);
         let fn_val = cg.resolve_function(*fid)?;
         let site = cg.ir().call(fn_val, &lowered, labels::LL_CALL)?;
         if let (Some(slot), Some(v)) = (slot, llvm_helpers::call_site_basic(site)) {
             cg.ir().store(slot, v)?;
         }
-        cg.ir().br(merge_bb)?;
     }
+    switch.close(&cg.ir(), default_bb)?;
 
     // Conformance makes the implementor set exhaustive, so no tag outside
     // it can reach here. Should `trait_dispatch_rows` ever drift from the live
@@ -152,7 +143,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // path consults for its single callee. Sema takes these very edges in
     // its own fixpoint (`hir_analyses::may_throw`'s `TraitMethod` arm), so
     // the two cannot disagree about which bodies are in the set.
-    let any_case_throws = case_blocks.iter().any(|(_, fid)| cg.callee_may_throw(*fid));
+    let any_case_throws = rows.iter().any(|(_, fid)| cg.callee_may_throw(*fid));
     if any_case_throws {
         exceptions::emit_post_call_unwind_check(cg, effect.unwind_cleanups())?;
     }
