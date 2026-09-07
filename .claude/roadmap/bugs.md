@@ -126,32 +126,44 @@ hypothèses nommées vivent dans `reference.md`.
 - **RUNTIME S3-1** : même verdict que **Stdlib metadata F1** ci-dessus — un fix
   à quatre couches plus un bump de schéma pour une fuite bornée.
 
-### 0.09. À `-O2`, un piège runtime sort avec -1 au lieu de 1 🟡
+### 0.09. À `-O2`, un piège runtime sort avec -1 au lieu de 1 🟡 (Windows)
 
 Tout programme qui abandonne par un piège (`axle_panic_oob`,
 `axle_panic_narrow`, et par construction les autres, tous terminés par le
-`exit(1)` de libc) rend `4294967295` au shell à partir de `-O2`, alors qu'il
-rend bien `1` à `-O0`. Le message stderr est correct et identique aux deux
-niveaux ; seul le code de sortie change. Une sortie *normale* n'est pas
-touchée : `exit_code.axle` rend 0 à `-O2`.
+`exit(1)` de libc) rend `4294967295` au shell à partir de `-O2` **sous
+Windows**, alors qu'il rend bien `1` à `-O0`. Le message stderr est correct et
+identique aux deux niveaux ; seul le code de sortie change. Une sortie
+*normale* n'est pas touchée : `exit_code.axle` rend 0 à `-O2`.
 
 Mesuré sur `compile_pass/arrays/index_one_past_the_end_traps.axle` et
 `compile_pass/types/checked_narrow_traps_on_a_value_the_target_cannot_hold.axle`
-(2026-09-07, Windows x86-64, `axle build -O 2` puis exécution) :
+(Windows x86-64, `axle build -O 2` puis exécution) :
 
 | Niveau | stderr | code |
 |---|---|---|
 | `-O0` | `axle: index 5 out of bounds for length 4` | 1 |
 | `-O2` | identique | -1 |
 
-Un CI qui distingue « a échoué comme prévu » d'un crash lit ce code, et une
-`EXPECTED_EXIT: 1` ne le voit pas : le corpus compile au niveau par défaut.
-Piste : ce que devient le `call` + `unreachable` du bloc d'abandon une fois
-les attributs runtime (`noreturn`, `cold`) appliqués — comparer le module
-`-O0` et `-O2` autour de l'appel avant de toucher au runtime.
+**Ne reproduit pas sous Linux**, et la piste que cette entrée portait est
+écartée. Mesuré sur la même machine que le reste du dépôt :
 
-Garde à écrire avec le fix : le corpus `EXPECTED_EXIT` rejoué à `-O2` sur
-les échantillons qui piègent, rouge aujourd'hui.
+- exécution Linux x86-64 aux quatre niveaux : `1`, `1`, `1`, `1` ;
+- l'IR à `-O0` et `-O2` porte le même `call` / `unreachable` et la même
+  déclaration `cold noreturn nounwind` — les attributs runtime ne changent
+  rien au bloc d'abandon ;
+- l'assembleur **émis pour la cible Windows** aux deux niveaux porte le même
+  `callq axle_panic_oob`, sans `jmp`, sans `ud2`. La seule différence à `-O2`
+  est le `malloc` mort replié, qui ne peut pas changer un code de sortie.
+
+Ce qui reste donc suspect est du côté Windows du lien — l'entrée du CRT, ou le
+`libc::exit` de l'archive runtime — et cela demande une machine Windows pour
+être tranché, ce que la piste précédente ne demandait pas.
+
+Le garde que l'entrée réclamait existe désormais et est vert ici :
+`axle_cli`'s `opt_floor_equivalence` compare le plancher à `-O1` **et à
+`-O2`**, code de sortie et stdout, sur tout le corpus `EXPECTED_EXIT`. Il ne
+voyait auparavant que `-O0` contre `-O1`, c'est-à-dire les deux niveaux où ce
+bug n'apparaît pas.
 
 ### 0.07. Narrowing casts — what the proof does not reach yet 🟡
 
