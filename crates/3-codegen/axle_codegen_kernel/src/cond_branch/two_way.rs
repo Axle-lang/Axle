@@ -11,12 +11,15 @@
 //! [`super::guard`]: a two-way branch is the shape a back end reaches for when
 //! it wants one answer computed two ways.
 
-use super::seal_arm_at;
-use crate::builder::{FnBuilder, IrResult};
+use crate::builder::{FnBuilder, IrError, IrResult};
 use crate::diamond::{BranchOutcome, Diamond};
 use inkwell::basic_block::BasicBlock;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, InstructionValue, IntValue};
+
+/// One arm produced a value and the other did not, so the φ would have one
+/// incoming and the join two predecessors.
+const ARMS_DISAGREE: &str = "CondBranchElse::seal: the `then` arm produced no value";
 
 /// The three labels a [`CondBranch`] gives the blocks it appends.
 ///
@@ -93,7 +96,9 @@ impl<'ctx> CondBranch<'ctx> {
     /// Seal the `then` arm with the value it produced and move to the `else`
     /// arm.
     ///
-    /// `value` is `None` when the arm produces nothing. It is taken here rather
+    /// `value` is `None` when the arm produces nothing, which pairs with
+    /// [`CondBranchElse::close`]; a region that answers a question passes one
+    /// here and closes with [`CondBranchElse::seal`]. It is taken here rather
     /// than at the close because this is where the value is live: past this
     /// call the builder is in the other arm and the `then` block is behind it.
     ///
@@ -104,7 +109,7 @@ impl<'ctx> CondBranch<'ctx> {
         fb: &FnBuilder<'ctx, '_>,
         value: Option<BasicValueEnum<'ctx>>,
     ) -> IrResult<CondBranchElse<'ctx>> {
-        let then = seal_arm_at(fb, self.join, value)?;
+        let then = fb.branch_to_with(self.join, value)?;
         fb.position(self.els);
         Ok(CondBranchElse {
             join: self.join,
@@ -120,7 +125,7 @@ impl<'ctx> CondBranchElse<'ctx> {
     /// # Errors
     /// Propagates an inkwell builder error from the branch.
     pub fn close(self, fb: &FnBuilder<'ctx, '_>) -> IrResult<()> {
-        seal_arm_at(fb, self.join, None)?;
+        fb.branch_to(self.join)?;
         fb.position(self.join);
         Ok(())
     }
@@ -134,9 +139,11 @@ impl<'ctx> CondBranchElse<'ctx> {
     /// caller.
     ///
     /// # Errors
-    /// Propagates an inkwell builder error from the branch, and
-    /// [`IrError::Shape`](crate::builder::IrError) from [`Diamond::seal`] when
-    /// an arm claims a value with no live exit.
+    /// [`IrError::Shape`](crate::builder::IrError) when the `then` arm reached
+    /// the join without a value — the φ would then have one incoming and the
+    /// join two predecessors, which `verify()` rejects far from here. Also
+    /// propagates an inkwell builder error from the branch, and
+    /// [`Diamond::seal`]'s own refusal.
     pub fn seal(
         self,
         fb: &FnBuilder<'ctx, '_>,
@@ -144,7 +151,10 @@ impl<'ctx> CondBranchElse<'ctx> {
         else_value: BasicValueEnum<'ctx>,
         phi_label: &str,
     ) -> IrResult<BasicValueEnum<'ctx>> {
-        let els = seal_arm_at(fb, self.join, Some(else_value))?;
+        if let (None, Some(_)) = self.then {
+            return Err(IrError::shape(ARMS_DISAGREE));
+        }
+        let els = fb.branch_to_with(self.join, Some(else_value))?;
         fb.position(self.join);
         Diamond::seal(fb, ty, self.then, els, phi_label)
     }

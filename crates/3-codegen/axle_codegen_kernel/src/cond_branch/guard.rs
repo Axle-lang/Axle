@@ -1,7 +1,6 @@
 //! [`CondGuard`] — the one-armed region, and [`NullGuard`], that region with
 //! its condition and its edge already chosen.
 
-use super::seal_arm_at;
 use crate::builder::{FnBuilder, IrError, IrResult};
 use crate::diamond::Diamond;
 use inkwell::basic_block::BasicBlock;
@@ -107,7 +106,7 @@ impl<'ctx> CondGuard<'ctx> {
     /// # Errors
     /// Propagates an inkwell builder error from the branch.
     pub fn close(self, fb: &FnBuilder<'ctx, '_>) -> IrResult<()> {
-        seal_arm_at(fb, self.join, None)?;
+        fb.branch_to(self.join)?;
         fb.position(self.join);
         Ok(())
     }
@@ -134,7 +133,7 @@ impl<'ctx> CondGuard<'ctx> {
         skip_value: BasicValueEnum<'ctx>,
         phi_label: &str,
     ) -> IrResult<BasicValueEnum<'ctx>> {
-        let work = seal_arm_at(fb, self.join, Some(work_value))?;
+        let work = fb.branch_to_with(self.join, Some(work_value))?;
         fb.position(self.join);
         Diamond::seal(
             fb,

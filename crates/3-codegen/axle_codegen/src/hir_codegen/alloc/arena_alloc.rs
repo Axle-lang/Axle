@@ -10,7 +10,6 @@
 //! slot this path reads through `super::`.
 
 use axle_common::abi::symbol;
-use inkwell::basic_block::BasicBlock;
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
 use inkwell::IntPredicate;
 
@@ -23,16 +22,17 @@ use crate::hir_codegen::optimization::intrinsics::assume::intr_assume;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::{ArenaGlobals, ProgramCodegen};
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr, Diamond};
+use axle_codegen_kernel::{expect_int, expect_ptr, CondBranch, CondBranchElse, CondBranchLabels};
 
-/// SSA values produced by the bump-pointer prologue, threaded
-/// through the fast / slow / merge branches.
-struct AllocSites<'ctx> {
+/// The two SSA values the bump-pointer prologue produces, which both paths
+/// read: the aligned offset the fast path addresses through, and the cursor
+/// it commits.
+///
+/// The blocks used to travel here too. They are the region's now, which is why
+/// the fast path no longer has to argue that it ends where it started.
+struct Bump<'ctx> {
     aligned: IntValue<'ctx>,
     new_cur: IntValue<'ctx>,
-    fast: BasicBlock<'ctx>,
-    slow: BasicBlock<'ctx>,
-    done: BasicBlock<'ctx>,
 }
 
 /// Declare-or-fetch the `axle_arena_alloc_slow` external function.
@@ -75,10 +75,11 @@ pub(in crate::hir_codegen) fn emit_arena_alloc<'ctx, 'hir>(
     // any power of two ≤ that yields a correctly-aligned pointer; clamp the
     // object's ABI alignment there and floor at 1.
     let align = (align as u64).clamp(1, symbol::ARENA_ALIGN);
-    let sites = emit_bump_check(cg, size_const, align, slot)?;
-    let fast_end = emit_fast_path(cg, &sites, slot)?;
-    let slow_end = emit_slow_path(cg, &globals, slow_fn, size_const, &sites, slot)?;
-    emit_merge_phi(cg, &sites, fast_end, slow_end)
+    let (paths, bump) = emit_bump_check(cg, size_const, align, slot)?;
+    let fast_ptr = emit_fast_path(cg, &bump, slot)?;
+    let paths = paths.otherwise(&cg.ir(), Some(fast_ptr.into()))?;
+    let slow_ptr = emit_slow_path(cg, &globals, slow_fn, size_const, slot)?;
+    seal_paths(cg, paths, slow_ptr)
 }
 
 /// Prologue: read cursor + chunk cap from their hot slots, compute
@@ -108,17 +109,8 @@ fn emit_bump_check<'ctx, 'hir>(
     size_const: IntValue<'ctx>,
     align: u64,
     slot: PointerValue<'ctx>,
-) -> Result<AllocSites<'ctx>, CodegenError> {
+) -> Result<(CondBranch<'ctx>, Bump<'ctx>), CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let parent_fn = cg
-        .ir()
-        .insert_block()
-        .and_then(|bb| bb.get_parent())
-        .ok_or_else(|| internal_err(msg::ARENA_INLINE_NO_INSERT_BLOCK))?;
-    let fast = cg.ir().append_in(parent_fn, labels::LL_ARENA_FAST_BB);
-    let slow = cg.ir().append_in(parent_fn, labels::LL_ARENA_SLOW_BB);
-    let done = cg.ir().append_in(parent_fn, labels::LL_ARENA_DONE_BB);
-
     // Cursor from the mem2reg-promoted slot, not the thread-local global.
     let cur = expect_int(
         cg.ir().load(i64_ty, slot, labels::LL_ARENA_CUR_LOAD)?,
@@ -144,30 +136,35 @@ fn emit_bump_check<'ctx, 'hir>(
     let fits = cg
         .ir()
         .int_compare(IntPredicate::ULE, new_cur, end, labels::LL_ARENA_FITS)?;
-    let br = cg.ir().cond_br(fits, fast, slow)?;
+    let paths = CondBranch::open(
+        &cg.ir(),
+        fits,
+        CondBranchLabels {
+            then: labels::LL_ARENA_FAST_BB,
+            els: labels::LL_ARENA_SLOW_BB,
+            join: labels::LL_ARENA_DONE_BB,
+        },
+    )?;
     // The branch is built on `fits` — true is the hot in-chunk path — so
     // the exhaustion profile lands inverted.
-    branch_weights::attach_flipped(cg.context, br, BranchProfile::ArenaChunkExhausted)?;
+    branch_weights::attach_flipped(
+        cg.context,
+        paths.branch(),
+        BranchProfile::ArenaChunkExhausted,
+    )?;
 
-    Ok(AllocSites {
-        aligned,
-        new_cur,
-        fast,
-        slow,
-        done,
-    })
+    Ok((paths, Bump { aligned, new_cur }))
 }
 
 /// Fast path: chunk has room. Read the chunk base from its hot slot, commit the
 /// new cursor, materialise the returned pointer as `chunk_base + aligned`.
 fn emit_fast_path<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    sites: &AllocSites<'ctx>,
+    bump: &Bump<'ctx>,
     slot: PointerValue<'ctx>,
-) -> Result<(BasicBlock<'ctx>, PointerValue<'ctx>), CodegenError> {
+) -> Result<PointerValue<'ctx>, CodegenError> {
     let ptr_ty = cg.opaque_ptr_type();
     let assume_fn = intr_assume(cg.context, &cg.mcg.module)?;
-    cg.ir().position(sites.fast);
     let base_slot = chunk_slots(cg)?.base;
     let base = expect_ptr(
         cg.ir()
@@ -184,21 +181,16 @@ fn emit_fast_path<'ctx, 'hir>(
         .call(assume_fn, &[is_nonnull.into()], labels::LL_NOOP)?;
     // Commit to the slot, not `@axle_arena_cursor` — mem2reg keeps it in a
     // register across the loop.
-    cg.ir().store(slot, sites.new_cur)?;
+    cg.ir().store(slot, bump.new_cur)?;
     // SAFETY: the `arena.fits` ULE check above guarantees
     // `aligned + size_const <= chunk_end == base + CHUNK_SIZE`, so the
     // byte-granular step `base + aligned` stays inside the chunk's
     // allocation — the `inbounds` obligation `byte_gep` carries.
     let ptr = unsafe {
         cg.ir()
-            .byte_gep(base, sites.aligned, labels::LL_ARENA_FAST_PTR)?
+            .byte_gep(base, bump.aligned, labels::LL_ARENA_FAST_PTR)?
     };
-    cg.ir().br(sites.done)?;
-    // `position_at_end(sites.fast)` then a single un-branched
-    // emission means the active block is still `sites.fast`. We
-    // return it as the phi predecessor — re-reading the builder's
-    // insert block would be a tautology.
-    Ok((sites.fast, ptr))
+    Ok(ptr)
 }
 
 /// Slow path: chunk full or uninitialised. Call into the Rust
@@ -210,11 +202,9 @@ fn emit_slow_path<'ctx, 'hir>(
     globals: &ArenaGlobals<'ctx>,
     slow_fn: FunctionValue<'ctx>,
     size_const: IntValue<'ctx>,
-    sites: &AllocSites<'ctx>,
     slot: PointerValue<'ctx>,
-) -> Result<(BasicBlock<'ctx>, PointerValue<'ctx>), CodegenError> {
+) -> Result<PointerValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
-    cg.ir().position(sites.slow);
     // Cold scratch for `alloc_slow`'s cursor out-param. Passing the hot slot's
     // address to the opaque call would make it address-taken and block
     // mem2reg's promotion of the cursor; instead the runtime writes this cold
@@ -246,28 +236,22 @@ fn emit_slow_path<'ctx, 'hir>(
     // `axle_arena_alloc_slow` wrote `chunk_base` / `chunk_end` through the
     // addresses passed above, so the hot slots are stale from here on.
     refill_chunk_slots(cg)?;
-    cg.ir().br(sites.done)?;
-    Ok((sites.slow, ptr))
+    Ok(ptr)
 }
 
-/// Merge block: phi the fast/slow result and leave the builder
-/// positioned at the merge so the surrounding pipeline (zero-init
-/// + ctor) emits on the joined path.
-fn emit_merge_phi<'ctx, 'hir>(
+/// Close the region: φ the fast / slow pointer and leave the builder at the
+/// merge, so the surrounding pipeline (zero-init + ctor) emits on the joined
+/// path.
+fn seal_paths<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    sites: &AllocSites<'ctx>,
-    (fast_end, fast_ptr): (BasicBlock<'ctx>, PointerValue<'ctx>),
-    (slow_end, slow_ptr): (BasicBlock<'ctx>, PointerValue<'ctx>),
+    paths: CondBranchElse<'ctx>,
+    slow_ptr: PointerValue<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let ptr_ty = cg.opaque_ptr_type();
-    cg.ir().position(sites.done);
-    // Both paths always reach `sites.done` — each ends in an unconditional
-    // `br` — so the diamond is the two-live shape.
-    let joined = Diamond::seal(
+    let joined = paths.seal(
         &cg.ir(),
         ptr_ty.into(),
-        (Some(fast_ptr.into()), Some(fast_end)),
-        (Some(slow_ptr.into()), Some(slow_end)),
+        slow_ptr.into(),
         labels::LL_ARENA_PHI,
     )?;
     Ok(expect_ptr(

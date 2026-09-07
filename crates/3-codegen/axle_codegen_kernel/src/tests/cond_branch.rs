@@ -619,3 +619,29 @@ fn test_guarded_edge_decides_which_side_of_the_branch_holds_the_work() {
         );
     }
 }
+
+/// A region whose arms disagree about producing a value is refused, not built.
+///
+/// The φ would have one incoming and the join two predecessors — valid to
+/// construct, rejected by `verify()` far from the arm that skipped its value.
+#[test]
+fn test_cond_branch_seal_refuses_arms_that_disagree_about_a_value() {
+    let ctx = Context::create();
+    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.i64_type();
+    let x = f
+        .get_nth_param(0)
+        .expect("the fixture takes one i64")
+        .into_int_value();
+
+    let cond = fb
+        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .expect("the condition");
+    CondBranch::open(&fb, cond, labels())
+        .expect("open")
+        .otherwise(&fb, None)
+        .expect("otherwise, with no value")
+        .seal(&fb, i64t.as_basic_type_enum(), x.into(), "answer")
+        .expect_err("an else value with no then value is not a phi");
+}

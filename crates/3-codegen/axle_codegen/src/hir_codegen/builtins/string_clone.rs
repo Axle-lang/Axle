@@ -76,7 +76,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr, Diamond};
+use axle_codegen_kernel::{diamond::BranchOutcome, expect_int, expect_ptr, Diamond};
 use axle_common::abi::symbol;
 use axle_common::limits::{
     STRING_ALLOC_OVERHEAD_BYTES, STRING_HEADER_SIZE, STRING_MAX_PAYLOAD_BYTES,
@@ -177,14 +177,14 @@ fn emit_header_read<'ctx, 'hir>(
 }
 
 /// `fast` + `copy`: allocate `HEADER + len + 1`, and on success write the
-/// header, the payload and the terminating NUL. Returns the block the copy
-/// ends in and the data pointer it produced.
+/// header, the payload and the terminating NUL. Answers with the data pointer
+/// and the block the copy reaches `done` from.
 fn emit_copy<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     sites: &CloneSites<'ctx>,
     src: PointerValue<'ctx>,
     len: IntValue<'ctx>,
-) -> Result<(BasicBlock<'ctx>, PointerValue<'ctx>), CodegenError> {
+) -> Result<BranchOutcome<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
     let i8_ty = cg.context.i8_type();
     let ptr_ty = cg.opaque_ptr_type();
@@ -252,8 +252,7 @@ fn emit_copy<'ctx, 'hir>(
     // The trailing NUL keeps the payload usable as a C string, exactly as
     // `alloc_string_uninit` writes it.
     cg.ir().store(end, i8_ty.const_zero())?;
-    cg.ir().br(sites.done)?;
-    Ok((sites.copy, data))
+    Ok(cg.ir().branch_to_with(sites.done, Some(data.into()))?)
 }
 
 /// `slow`: hand the whole job to the runtime shim, which owns the
@@ -262,7 +261,7 @@ fn emit_slow<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     sites: &CloneSites<'ctx>,
     src: PointerValue<'ctx>,
-) -> Result<(BasicBlock<'ctx>, PointerValue<'ctx>), CodegenError> {
+) -> Result<BranchOutcome<'ctx>, CodegenError> {
     let ptr_ty = cg.opaque_ptr_type();
     cg.ir().position(sites.slow);
     let clone_ty = ptr_ty.fn_type(&[ptr_ty.into()], false);
@@ -275,32 +274,28 @@ fn emit_slow<'ctx, 'hir>(
             .ok_or_else(|| internal_err(msg::STRING_CLONE_NO_VALUE))?,
         "axle_string_clone returns a pointer",
     )?;
-    cg.ir().br(sites.done)?;
-    Ok((sites.slow, ptr))
+    Ok(cg.ir().branch_to_with(sites.done, Some(ptr.into()))?)
 }
 
 /// `done`: join the copied and the shim-produced pointer, leaving the builder
 /// on the merged path so the element store emits there.
 ///
-/// Through the kernel's [`Diamond`] rather than a hand-assembled φ — the same
-/// door `alloc::arena_alloc` uses for its own fast/slow join. It owns the shapes
-/// this site does not have to think about: a branch that terminated early, and
-/// two arms yielding the identical SSA value (where the φ is redundant).
+/// Through the kernel's [`Diamond`], which owns the shapes this site does not
+/// have to think about: an arm that terminated early, and two arms yielding the
+/// identical SSA value, where the φ is redundant.
 fn emit_merge<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     sites: &CloneSites<'ctx>,
-    (copy_end, copied): (BasicBlock<'ctx>, PointerValue<'ctx>),
-    (slow_end, from_shim): (BasicBlock<'ctx>, PointerValue<'ctx>),
+    copied: BranchOutcome<'ctx>,
+    from_shim: BranchOutcome<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let ptr_ty = cg.opaque_ptr_type();
     cg.ir().position(sites.done);
-    // Both paths always reach `done` — each ends in an unconditional `br` — so
-    // this is the two-live shape.
     let joined = Diamond::seal(
         &cg.ir(),
         ptr_ty.into(),
-        (Some(copied.into()), Some(copy_end)),
-        (Some(from_shim.into()), Some(slow_end)),
+        copied,
+        from_shim,
         labels::LL_STR_CLONE_PHI,
     )?;
     Ok(expect_ptr(

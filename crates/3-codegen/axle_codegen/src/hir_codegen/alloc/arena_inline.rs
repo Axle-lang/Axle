@@ -43,13 +43,13 @@ use inkwell::types::BasicType;
 use inkwell::values::{IntValue, PointerValue};
 use inkwell::IntPredicate;
 
-use crate::error::{internal_err, msg, CodegenError};
+use crate::error::CodegenError;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::runtime::call_builder::RuntimeReturn;
 use crate::hir_codegen::{ArenaGlobals, ProgramCodegen};
 use crate::labels;
-use axle_codegen_kernel::{expect_int, get_or_define_tls_global};
+use axle_codegen_kernel::{expect_int, get_or_define_tls_global, CondBranch, CondBranchLabels};
 
 /// The two entry-block slots holding the active chunk's start address and its
 /// offset cap — the pair [`chunk_slots`] creates and [`refill_chunk_slots`]
@@ -378,33 +378,35 @@ pub(in crate::hir_codegen) fn emit_arena_reset_to_mark<'ctx, 'hir>(
         .ir()
         .and(chunks_eq, bigs_eq, labels::LL_ARENA_RESET_UNCHANGED)?;
 
-    let parent_fn = cg
-        .ir()
-        .insert_block()
-        .and_then(|bb| bb.get_parent())
-        .ok_or_else(|| internal_err(msg::ARENA_INLINE_NO_INSERT_BLOCK))?;
-    let fast = cg.ir().append_in(parent_fn, labels::LL_ARENA_RESET_FAST_BB);
-    let slow = cg.ir().append_in(parent_fn, labels::LL_ARENA_RESET_SLOW_BB);
-    let done = cg.ir().append_in(parent_fn, labels::LL_ARENA_RESET_DONE_BB);
-    let br = cg.ir().cond_br(unchanged, fast, slow)?;
+    let paths = CondBranch::open(
+        &cg.ir(),
+        unchanged,
+        CondBranchLabels {
+            then: labels::LL_ARENA_RESET_FAST_BB,
+            els: labels::LL_ARENA_RESET_SLOW_BB,
+            join: labels::LL_ARENA_RESET_DONE_BB,
+        },
+    )?;
     // `unchanged` true is the hot rewind; the cold free path lands on the
     // false edge — same inverted shape as the alloc's `fits` branch.
-    branch_weights::attach_flipped(cg.context, br, BranchProfile::ArenaChunkExhausted)?;
+    branch_weights::attach_flipped(
+        cg.context,
+        paths.branch(),
+        BranchProfile::ArenaChunkExhausted,
+    )?;
 
     let slot = cg.state.bindings.arena_cursor_slot;
 
     // Fast: bare cursor rewind. Rewind the global (for the caller) and the
     // slot (for a post-reset alloc, e.g. a per-loop scope's next iteration).
-    cg.ir().position(fast);
     cg.ir().store(g.cursor.as_pointer_value(), marked_cursor)?;
     if let Some(slot) = slot {
         cg.ir().store(slot, marked_cursor)?;
     }
-    cg.ir().br(done)?;
+    let paths = paths.otherwise(&cg.ir(), None)?;
 
     // Slow: hand the whole reset to the runtime, which frees the excess
     // chunks/bigs and writes every global back — including the two counts.
-    cg.ir().position(slow);
     RuntimeCall::new(cg, symbol::ARENA_RESET_TO_MARK, RuntimeReturn::Void)
         .arg_int(mark)
         .arg_ptr(g.cursor.as_pointer_value())
@@ -428,8 +430,6 @@ pub(in crate::hir_codegen) fn emit_arena_reset_to_mark<'ctx, 'hir>(
     // It also popped the excess chunks, so the active chunk — and with it the
     // base / cap the fast path caches — is no longer the one the slots hold.
     refill_chunk_slots(cg)?;
-    cg.ir().br(done)?;
-
-    cg.ir().position(done);
+    paths.close(&cg.ir())?;
     Ok(())
 }

@@ -16,42 +16,13 @@
 //! for, and LLVM then reports a φ whose incoming block is not a predecessor: a
 //! malformed function, far from the site.
 //!
-//! None of the three ever asks a caller for a block. [`seal_arm_at`] reads the
-//! builder's position at the moment the arm is sealed, which is by
-//! construction the block the arm ends in; an arm that terminated itself — a
-//! `return`, a `throw` — reaches the join through no block at all and
-//! contributes no φ incoming rather than a wrong one. The three share that one
-//! copy, so they cannot answer the question differently.
+//! None of the three ever asks a caller for a block: they ride
+//! [`FnBuilder::branch_to`], which reads the builder's position at the moment
+//! the arm is sealed. An arm that terminated itself reaches the join through no
+//! block at all and contributes no φ incoming rather than a wrong one.
 
 mod guard;
 mod two_way;
 
 pub use guard::{CondGuard, CondGuardLabels, GuardedEdge, NullGuard, NullGuardLabels};
 pub use two_way::{CondBranch, CondBranchElse, CondBranchLabels};
-
-use crate::builder::{FnBuilder, IrResult};
-use crate::diamond::BranchOutcome;
-use inkwell::basic_block::BasicBlock;
-use inkwell::values::BasicValueEnum;
-
-/// Branch the block the builder currently sits in to `join`, and report what
-/// that arm contributes to the φ.
-///
-/// A live arm contributes its value and the block it reached the join from — see
-/// the module doc for why that block is read here rather than taken from the
-/// caller. A terminated one owes no branch (a second terminator is invalid IR)
-/// and contributes `(None, None)`, which is [`crate::Diamond::seal`]'s spelling
-/// for a branch with nowhere to come from. Pairing the value with the exit
-/// happens here so no region has to remember to drop the value of a dead arm.
-fn seal_arm_at<'ctx>(
-    fb: &FnBuilder<'ctx, '_>,
-    join: BasicBlock<'ctx>,
-    value: Option<BasicValueEnum<'ctx>>,
-) -> IrResult<BranchOutcome<'ctx>> {
-    if fb.is_terminated() {
-        return Ok((None, None));
-    }
-    let exit = fb.insert_block();
-    fb.br(join)?;
-    Ok((exit.and(value), exit))
-}

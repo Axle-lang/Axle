@@ -537,6 +537,47 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         Ok(self.builder.build_switch(value, else_block, cases)?)
     }
 
+    /// Branch the current block to `dst` and report which block that was, or
+    /// `None` when it had already terminated.
+    ///
+    /// The pair every merge needs: a φ incoming names the block an arm *ends*
+    /// in, and an arm that opened control flow of its own does not end where it
+    /// started. Reading it from the builder is the only spelling that cannot be
+    /// stale; naming the entry block instead is a φ whose incoming is not a
+    /// predecessor, which `verify()` reports far from the arm.
+    ///
+    /// [`crate::CondBranch`] and its siblings ride this. A site whose shape
+    /// they do not model — several tests falling to one shared block — takes it
+    /// directly rather than tracking the exit by hand.
+    ///
+    /// # Errors
+    /// Propagates an inkwell builder error from the branch.
+    pub fn branch_to(&self, dst: BasicBlock<'ctx>) -> IrResult<Option<BasicBlock<'ctx>>> {
+        if self.is_terminated() {
+            return Ok(None);
+        }
+        let exit = self.insert_block();
+        self.br(dst)?;
+        Ok(exit)
+    }
+
+    /// [`Self::branch_to`], paired with the value the arm produced.
+    ///
+    /// A dead arm carries no value: `(None, None)` is [`crate::Diamond::seal`]'s
+    /// spelling for a branch with nowhere to come from, and pairing here is what
+    /// stops each caller from remembering to drop the value itself.
+    ///
+    /// # Errors
+    /// Propagates an inkwell builder error from the branch.
+    pub fn branch_to_with(
+        &self,
+        dst: BasicBlock<'ctx>,
+        value: Option<BasicValueEnum<'ctx>>,
+    ) -> IrResult<crate::diamond::BranchOutcome<'ctx>> {
+        let exit = self.branch_to(dst)?;
+        Ok((exit.and(value), exit))
+    }
+
     /// Bitwise `lhs ^ rhs`.
     ///
     /// # Errors
