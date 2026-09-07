@@ -13,7 +13,8 @@
 //! to a pointer (an `i32` slot with the flag has nothing to apply to)
 //! — `noalias` is only meaningful on a pointer-shaped LLVM slot.
 
-use axle_codegen_kernel::{apply_param_attr, AttrKind};
+use crate::error::CodegenError;
+use axle_codegen_kernel::{apply_param_attr, nth_param, AttrKind};
 use axle_hir::HirParameter;
 use inkwell::context::Context;
 use inkwell::types::BasicTypeEnum;
@@ -26,12 +27,13 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     params: &[HirParameter],
-) {
+) -> Result<(), CodegenError> {
     for (i, p) in params.iter().enumerate() {
         if p.abi_attrs.noalias {
-            apply_noalias_if_pointer(context, llvm_fn, i);
+            apply_noalias_if_pointer(context, llvm_fn, i)?;
         }
     }
+    Ok(())
 }
 
 /// Attach the LLVM `noalias` attribute to parameter `index` when
@@ -42,14 +44,13 @@ fn apply_noalias_if_pointer<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     index: usize,
-) {
-    let Some(param_value) = llvm_fn.get_nth_param(index as u32) else {
-        return;
-    };
+) -> Result<(), CodegenError> {
+    let param_value = nth_param(llvm_fn, index)?;
     if !matches!(param_value.get_type(), BasicTypeEnum::PointerType(_)) {
-        return;
+        return Ok(());
     }
     apply_param_attr(context, llvm_fn, AttrKind::Noalias, index as u32);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -88,7 +89,8 @@ mod tests {
         let f = module.add_function("two_ptrs", fn_ty, None);
 
         // Slot 0 stamped, slot 1 not.
-        apply(&context, f, &[param(true), param(false)]);
+        apply(&context, f, &[param(true), param(false)])
+            .expect("the fixture's LLVM signature matches its parameter list");
 
         let ir = module.print_to_string().to_string();
         assert_eq!(
@@ -116,7 +118,8 @@ mod tests {
         let fn_ty = context.void_type().fn_type(&[i64_ty.into()], false);
         let f = module.add_function("int_param", fn_ty, None);
 
-        apply(&context, f, &[param(true)]);
+        apply(&context, f, &[param(true)])
+            .expect("the fixture's LLVM signature matches its parameter list");
 
         let ir = module.print_to_string().to_string();
         assert!(
@@ -134,7 +137,8 @@ mod tests {
         let fn_ty = context.void_type().fn_type(&[ptr_ty.into()], false);
         let f = module.add_function("one_ptr", fn_ty, None);
 
-        apply(&context, f, &[param(false)]);
+        apply(&context, f, &[param(false)])
+            .expect("the fixture's LLVM signature matches its parameter list");
 
         let ir = module.print_to_string().to_string();
         assert!(

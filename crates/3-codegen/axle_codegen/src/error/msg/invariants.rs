@@ -53,20 +53,6 @@ pub fn literal_slot_not_in_its_own_buffer(index: usize, count: usize) -> String 
     )
 }
 
-/// A `static_buf_count` overflowed inkwell's `u32` array-type bound when
-/// synthesising the `[N x elem]` GEP source type. Counts above `u32::MAX`
-/// are rejected upstream by sema / limits, so this is an internal
-/// invariant break: a typed error keeps the truncating `as u32` cast (it
-/// would synthesise `[0 x elem]` and corrupt `inbounds`) out of the emitter.
-pub fn array_count_exceeds_llvm_limit(n: u64) -> String {
-    format!(
-        "array element count {} exceeds LLVM's u32 array-type bound — \
-         a static buffer count this large should have been rejected by \
-         sema / limits before codegen",
-        n
-    )
-}
-
 /// `hir_analyses::field_layout` recorded a field permutation that is not one:
 /// two fields claim the same slot, or a slot is out of range. Every field
 /// access is addressed through that table, so the layout it describes would be
@@ -125,12 +111,6 @@ pub fn string_id_out_of_range(id: impl std::fmt::Display) -> String {
 /// can't carry.
 pub fn interior_nul_in_string(err: impl std::fmt::Display) -> String {
     format!("interior NUL in string literal: {}", err)
-}
-
-/// LLVM didn't return a parameter at the index the HIR call
-/// arity claimed — codegen / inkwell out-of-sync.
-pub fn param_index_missing(i: impl std::fmt::Display) -> String {
-    format!("param index {} missing on LLVM function", i)
 }
 
 /// `IntLiteral` carries a non-integer `HirType`.
@@ -266,7 +246,6 @@ pub const EMIT_BODY_FN_INDEX_OUT_OF_RANGE: &str =
 pub const NO_ENCLOSING_FUNCTION: &str = "no enclosing function (builder has no insertion block)";
 pub const SELF_PARAM_MISSING: &str =
     "super(...) called outside a method/ctor — current_self missing";
-pub const ARGV_PARAM_MISSING: &str = "thunk missing argv parameter";
 pub const EXIT_CODE_NOT_I32: &str =
     "main's exit value reached __axle_exit as a non-i32 — sema types main's \
      effective return as i32";
@@ -315,11 +294,6 @@ pub const CONCAT_NO_INSERT_BLOCK: &str = "array_concat: no insert block";
 /// compile-time size (all three fields are fixed-width scalars) — an
 /// unsized `size_of` here is a struct-layout invariant break upstream.
 pub const JOIN_FRAME_NO_SIZE: &str = "internal: join frame struct has no computable size";
-/// The synthesised join-resume function is minted with exactly one
-/// parameter (its frame pointer); a missing param 0 is a codegen
-/// signature-synthesis invariant break, never a user error.
-pub const JOIN_RESUME_FRAME_PARAM_MISSING: &str =
-    "internal: join-resume function missing its frame pointer parameter";
 pub const FILL_HEAP_BUFFER_UNSIZED_ELEMENT: &str =
     "fill_heap_buffer: unsized element type for memset";
 
@@ -707,13 +681,6 @@ mod tests {
     }
 
     #[test]
-    fn test_array_count_exceeds_llvm_limit_embeds_count() {
-        let msg = array_count_exceeds_llvm_limit(5_000_000_000);
-        assert!(msg.contains("5000000000"));
-        assert!(msg.starts_with("array element count 5000000000 exceeds"));
-    }
-
-    #[test]
     fn test_stdlib_handle_not_class_embeds_id() {
         assert_eq!(
             stdlib_handle_not_class(TypeId::new(3)),
@@ -747,14 +714,6 @@ mod tests {
         assert_eq!(
             interior_nul_in_string("nul byte found in provided data"),
             "interior NUL in string literal: nul byte found in provided data"
-        );
-    }
-
-    #[test]
-    fn test_param_index_missing_embeds_index() {
-        assert_eq!(
-            param_index_missing(2),
-            "param index 2 missing on LLVM function"
         );
     }
 

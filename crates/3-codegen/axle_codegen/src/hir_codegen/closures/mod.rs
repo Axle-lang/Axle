@@ -24,7 +24,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::read;
 use crate::labels;
-use axle_codegen_kernel::{expect_ptr, expect_struct};
+use axle_codegen_kernel::{expect_ptr, expect_struct, nth_param};
 use axle_hir::{CaptureSource, EnvTier, HirClosure, HirType, LocalId};
 use inkwell::types::{BasicType, StructType};
 use inkwell::values::BasicValueEnum;
@@ -130,9 +130,7 @@ pub(in crate::hir_codegen) fn lower_env_capture<'ctx, 'hir>(
 
     let llvm_fn = cg.current_function()?;
     let env_ptr = expect_ptr(
-        llvm_fn
-            .get_nth_param(env_slot)
-            .ok_or_else(|| internal_err(msg::param_index_missing(env_slot as usize)))?,
+        nth_param(llvm_fn, env_slot as usize)?,
         "closure environment is the trailing pointer parameter",
     )?;
 

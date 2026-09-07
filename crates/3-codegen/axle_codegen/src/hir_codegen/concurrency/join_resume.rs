@@ -25,7 +25,7 @@
 //!    convention (`thunk::widen_value_to_i64`), store `ASYNC_STATE_DONE` and
 //!    return it.
 
-use crate::error::{internal_err, msg, CodegenError};
+use crate::error::CodegenError;
 use crate::hir_codegen::alloc::tier_resolver::emit_buffer_free;
 use crate::hir_codegen::array_storage::widen_to_storage;
 use crate::hir_codegen::concurrency::await_op::narrow_i64_to_hir_type;
@@ -34,7 +34,7 @@ use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::mem::{dynamic_array_alloc_base, malloc_array_core};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr, ElemGep};
+use axle_codegen_kernel::{expect_int, expect_ptr, nth_param, ElemGep};
 use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
 use axle_hir::{ArraySize, HirAllocStrategy, HirType};
 use inkwell::module::Linkage;
@@ -68,9 +68,7 @@ pub(super) fn build_join_resume<'ctx, 'hir>(
     cg.ir().position(entry);
 
     let frame_ptr = expect_ptr(
-        resume
-            .get_nth_param(0)
-            .ok_or_else(|| internal_err(msg::JOIN_RESUME_FRAME_PARAM_MISSING))?,
+        nth_param(resume, 0)?,
         "join-resume frame param is a pointer",
     )?;
 

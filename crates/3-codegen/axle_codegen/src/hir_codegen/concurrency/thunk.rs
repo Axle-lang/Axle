@@ -35,7 +35,7 @@ use crate::hir_codegen::concurrency::spawn_args_layout::SpawnArgsLayout;
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr, Diamond};
+use axle_codegen_kernel::{expect_int, expect_ptr, nth_param, Diamond};
 use axle_common::abi::symbol;
 use axle_hir::HirType;
 use inkwell::module::Linkage;
@@ -70,9 +70,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
     cg.ir().position(entry);
 
     let args_ptr = expect_ptr(
-        thunk
-            .get_nth_param(0)
-            .ok_or_else(|| internal_err(msg::ARGV_PARAM_MISSING))?,
+        nth_param(thunk, 0)?,
         "spawn thunk args-struct param is a pointer",
     )?;
 

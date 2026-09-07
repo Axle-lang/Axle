@@ -153,6 +153,7 @@ mod overflow;
 mod phi_seal;
 mod position;
 mod prefetch;
+mod signature;
 mod sizes;
 mod tagged;
 mod vector;
@@ -171,6 +172,7 @@ pub use flags::IntWrapFlags;
 pub use gep::{Addr, ElemGep};
 pub use phi_seal::PhiSeal;
 pub use prefetch::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec};
+pub use signature::{array_type_of, nth_param};
 pub use tagged::tag_first_constant;
 pub use window::{IntWindow, WindowGuard, WindowGuardLabels};
 

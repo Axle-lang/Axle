@@ -36,7 +36,7 @@
 
 use crate::hir_codegen::ProgramCodegen;
 use crate::CodegenError;
-use axle_codegen_kernel::{apply_param_align, apply_param_dereferenceable};
+use axle_codegen_kernel::{apply_param_align, apply_param_dereferenceable, nth_param};
 use axle_hir::{HirParameter, HirType};
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::FunctionValue;
@@ -55,9 +55,7 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
         if !p.abi_attrs.nonnull {
             continue;
         }
-        let Some(param_value) = llvm_fn.get_nth_param(i as u32) else {
-            continue;
-        };
+        let param_value = nth_param(llvm_fn, i)?;
         if !matches!(param_value.get_type(), BasicTypeEnum::PointerType(_)) {
             continue;
         }

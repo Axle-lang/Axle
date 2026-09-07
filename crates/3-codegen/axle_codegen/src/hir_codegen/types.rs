@@ -6,6 +6,7 @@
 //! are binary-compatible where they overlap.
 
 use crate::error::{internal_err, msg, CodegenError};
+use axle_codegen_kernel::array_type_of;
 use axle_hir::{ArraySize, HirType};
 use inkwell::context::Context;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
@@ -255,9 +256,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
             Array { elem, size } => match size {
                 ArraySize::Static(n) => {
                     let elem_ty = self.array_elem_storage_type(elem)?;
-                    let count = u32::try_from(*n)
-                        .map_err(|_| internal_err(msg::ARRAY_ELEMENT_COUNT_OVERFLOW))?;
-                    elem_ty.array_type(count).as_basic_type_enum()
+                    array_type_of(elem_ty, *n)?.as_basic_type_enum()
                 }
                 // Dynamic-sized arrays (`T[]`) lower to an opaque
                 // pointer: the underlying storage is always heap-

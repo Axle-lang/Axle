@@ -25,6 +25,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::call_site_basic;
 use crate::hir_codegen::read;
 use crate::labels::{LL_CALL, LL_ENTRY_BB};
+use axle_codegen_kernel::nth_param;
 use axle_common::abi::symbol;
 use axle_hir::{FunctionId, HirType};
 use inkwell::module::Linkage;
@@ -132,9 +133,7 @@ fn adapter_for<'ctx, 'hir>(
     // ignored trailing env at slot n.
     let mut forwarded: Vec<BasicMetadataValueEnum<'ctx>> = Vec::with_capacity(real_params.len());
     for i in 0..real_params.len() {
-        let arg = adapter
-            .get_nth_param(i as u32)
-            .ok_or_else(|| internal_err(msg::param_index_missing(i)))?;
+        let arg = nth_param(adapter, i)?;
         forwarded.push(arg.into());
     }
     let site = cg.ir().call(real_fn, &forwarded, LL_CALL)?;

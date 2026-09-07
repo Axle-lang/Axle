@@ -16,7 +16,8 @@
 //! — the scope-exit free is selected on the same stamped tier, so a
 //! divergent local decision would risk a deallocator mismatch (CONV-001).
 
-use inkwell::types::{BasicType, StructType};
+use axle_codegen_kernel::array_type_of;
+use inkwell::types::StructType;
 use inkwell::values::{IntValue, PointerValue};
 
 use super::layout::{align_for_size, elem_size_bytes, AGGREGATE_ALLOC_ALIGN};
@@ -62,16 +63,14 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
     // sharing the alloca placement convention used by every other
     // entry-block alloca in codegen. Promoting later allocas to the
     // entry block keeps LLVM's `mem2reg` / `sroa` pass happy.
-    // `total <= STACK_ALLOC_BYTES_MAX` (32 KiB) with `elem_size >= 1`
-    // bounds `count_const` far below `u32::MAX`; the cast can only
-    // truncate if that guard is ever loosened.
-    debug_assert!(
-        count_const <= u32::MAX as u64,
-        "stack array count exceeds u32"
-    );
     let align = align_for_size(Some(elem_size));
     let elem_ty = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
-    let arr_ty = elem_ty.array_type(count_const as u32);
+    // The 32 KiB stack bound puts `count_const` far below `u32::MAX`, so this
+    // refusal is unreachable while that bound holds. It is the door and not a
+    // `debug_assert` because a release build asserts nothing, and the failure
+    // it would let through is an `[N x T]` shorter than the program asked for
+    // — every address computed through it landing inside the shorter one.
+    let arr_ty = array_type_of(elem_ty, count_const)?;
     let alloca = cg.build_entry_alloca(arr_ty.into(), labels::LL_ARRAY_ALLOCA)?;
 
     // memset the buffer in one shot. A zero fill folds the `0` immediate

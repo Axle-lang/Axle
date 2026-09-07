@@ -93,8 +93,8 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     // pointer slot. `nullness::apply` reads `abi_attrs.nonnull` /
     // `noundef`. Both are pure projections of sema's stamp — codegen
     // derives no aliasing or nullness fact from the HIR type here.
-    annotated::apply(cg.context, llvm_fn, effective_params);
-    nullness::apply(cg.context, llvm_fn, effective_params);
+    annotated::apply(cg.context, llvm_fn, effective_params)?;
+    nullness::apply(cg.context, llvm_fn, effective_params)?;
     // `dereferenceable(size_of(pointee))` on the non-null pointer params
     // whose pointee is a sized, live user class — reads the same
     // `abi_attrs.nonnull` stamp plus the class layout (`resolve_struct_type`
@@ -103,7 +103,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     // `readonly` / `nocapture` from sema's `param_ref_attrs` writes-through
     // + escape proof. Both ride `HirParameter.abi_attrs`; codegen only
     // reads the bits and stamps the LLVM attribute on the pointer slot.
-    ref_attrs::apply(cg.context, llvm_fn, effective_params);
+    ref_attrs::apply(cg.context, llvm_fn, effective_params)?;
     // Return-position `nonnull` / `noundef` (mirror of `nullness` on the
     // result slot) plus `noalias` when sema proved the body returns a
     // fresh allocation (`returns_fresh_alloc`). Both are pure projections

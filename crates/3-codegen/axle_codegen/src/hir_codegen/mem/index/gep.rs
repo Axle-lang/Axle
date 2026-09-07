@@ -16,7 +16,9 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::CastCacheKey;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_array_type, expect_int, Addr, ElemGep, InBounds, IndexProof};
+use axle_codegen_kernel::{
+    array_type_of, expect_array_type, expect_int, Addr, ElemGep, InBounds, IndexProof,
+};
 use axle_hir::HirExpr;
 
 /// One indexed access and every fact sema stamped on it.
@@ -285,15 +287,13 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
             .peel_indexable()
             .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
         let elem_storage = cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?;
-        use inkwell::types::BasicType;
         // `array_type` takes a `u32`; a truncating `as u32` on a count above
-        // `u32::MAX` would synthesise a `[0 x elem]` (`2^32` wraps to `0`) and
-        // mark every index > 0 as `inbounds` UB. Such a count is impossible
-        // (sema / limits reject it first), so refuse it as a typed error
-        // instead of silently under-sizing the GEP source type.
-        let n_u32 =
-            u32::try_from(n).map_err(|_| internal_err(msg::array_count_exceeds_llvm_limit(n)))?;
-        ElemGep::Inline(elem_storage.array_type(n_u32))
+        // A count LLVM cannot carry would synthesise a shorter array and mark
+        // every index past its end as `inbounds` UB. Sema and `limits` reject
+        // such a count first, so the door's refusal is unreachable — and it is
+        // the door rather than a local `try_from` so that a count is converted
+        // in one place across codegen.
+        ElemGep::Inline(array_type_of(elem_storage, n)?)
     } else {
         // Flat heap `T` buffer: stride by the element type with `[i]`.
         let elem_hir = receiver

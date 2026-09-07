@@ -21,7 +21,8 @@
 //! miscompiles — so the soundness lives wholly in the sema proof this
 //! module transcribes.
 
-use axle_codegen_kernel::{apply_param_attr, AttrKind};
+use crate::error::CodegenError;
+use axle_codegen_kernel::{apply_param_attr, nth_param, AttrKind};
 use axle_hir::HirParameter;
 use inkwell::context::Context;
 use inkwell::types::BasicTypeEnum;
@@ -34,14 +35,12 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     params: &[HirParameter],
-) {
+) -> Result<(), CodegenError> {
     for (i, p) in params.iter().enumerate() {
         if !p.abi_attrs.readonly && !p.abi_attrs.writeonly && !p.abi_attrs.nocapture {
             continue;
         }
-        let Some(param_value) = llvm_fn.get_nth_param(i as u32) else {
-            continue;
-        };
+        let param_value = nth_param(llvm_fn, i)?;
         if !matches!(param_value.get_type(), BasicTypeEnum::PointerType(_)) {
             continue;
         }
@@ -57,6 +56,7 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
             apply_param_attr(context, llvm_fn, AttrKind::CapturesNone, i as u32);
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -87,7 +87,8 @@ mod tests {
         let fn_ty = context.void_type().fn_type(&[ptr_ty.into()], false);
         let f = module.add_function("one_ptr", fn_ty, None);
 
-        apply(&context, f, &[param(true, true)]);
+        apply(&context, f, &[param(true, true)])
+            .expect("the fixture's LLVM signature matches its parameter list");
 
         let ir = module.print_to_string().to_string();
         assert!(ir.contains("readonly"), "expected readonly; got:\n{ir}");
@@ -115,7 +116,7 @@ mod tests {
             },
             ..Default::default()
         };
-        apply(&context, f, &[p]);
+        apply(&context, f, &[p]).expect("the fixture's LLVM signature matches its parameter list");
 
         let ir = module.print_to_string().to_string();
         assert!(ir.contains("writeonly"), "expected writeonly; got:\n{ir}");
@@ -136,7 +137,8 @@ mod tests {
         let fn_ty = context.void_type().fn_type(&[i64_ty.into()], false);
         let f = module.add_function("int_param", fn_ty, None);
 
-        apply(&context, f, &[param(true, true)]);
+        apply(&context, f, &[param(true, true)])
+            .expect("the fixture's LLVM signature matches its parameter list");
 
         let ir = module.print_to_string().to_string();
         assert!(
@@ -214,7 +216,8 @@ mod tests {
         let fn_ty = context.void_type().fn_type(&[ptr_ty.into()], false);
         let f = module.add_function("one_ptr", fn_ty, None);
 
-        apply(&context, f, &[param(false, false)]);
+        apply(&context, f, &[param(false, false)])
+            .expect("the fixture's LLVM signature matches its parameter list");
 
         let ir = module.print_to_string().to_string();
         assert!(

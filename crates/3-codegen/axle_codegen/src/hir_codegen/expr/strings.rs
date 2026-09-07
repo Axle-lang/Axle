@@ -20,7 +20,7 @@ use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_codegen_kernel::ElemGep;
+use axle_codegen_kernel::{array_type_of, ElemGep};
 use axle_common::abi::symbol;
 use axle_common::limits::STRING_CONCAT_VARIADIC_MIN_PARTS;
 use axle_hir::stdlib_metadata::InternalRole;
@@ -64,7 +64,7 @@ fn concat_variadic<'ctx, 'hir>(
     let ptr_ty = cg.opaque_ptr_type();
     // Parts fit a `u32` array length: a flat `StringConcat`'s part count is the
     // source operand / interpolation-segment count, far under `u32::MAX`.
-    let arr_ty = ptr_ty.array_type(parts.len() as u32);
+    let arr_ty = array_type_of(ptr_ty, parts.len() as u64)?;
     let arr_alloca =
         cg.build_entry_alloca(arr_ty.as_basic_type_enum(), labels::LL_STR_CONCAT_N_PARTS)?;
 

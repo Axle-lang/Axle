@@ -15,9 +15,9 @@
 //! (`SelfAbiKind::SynthesizedNotPassed`) is therefore absent from both sides,
 //! and never shifts a user argument onto the wrong slot.
 
-use crate::error::{internal_err, CodegenError};
+use crate::error::CodegenError;
 use crate::hir_codegen::{read, slot, ProgramCodegen};
-use axle_codegen_kernel::Addr;
+use axle_codegen_kernel::{nth_param, Addr};
 use axle_hir::{HirFunction, SlotClass};
 
 pub(super) fn bind_parameters<'ctx, 'hir>(
@@ -39,9 +39,7 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
          disagree about the receiver's ABI contract"
     );
     for (i, p) in abi_params.iter().enumerate() {
-        let incoming = llvm_fn
-            .get_nth_param(i as u32)
-            .ok_or_else(|| internal_err(crate::error::msg::param_index_missing(i)))?;
+        let incoming = nth_param(llvm_fn, i)?;
         let s = match p.slot_class {
             // The alloca lives in the entry BB so mem2reg can sink
             // it at -O1+.

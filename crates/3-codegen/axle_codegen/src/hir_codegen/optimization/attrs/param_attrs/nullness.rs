@@ -24,7 +24,8 @@
 //! (`param_abi_attrs::derive`) must stop setting `noundef` for it —
 //! this emission site trusts that decision and does not re-check it.
 
-use axle_codegen_kernel::{apply_param_attr, AttrKind};
+use crate::error::CodegenError;
+use axle_codegen_kernel::{apply_param_attr, nth_param, AttrKind};
 use axle_hir::HirParameter;
 use inkwell::context::Context;
 use inkwell::types::BasicTypeEnum;
@@ -36,11 +37,9 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     params: &[HirParameter],
-) {
+) -> Result<(), CodegenError> {
     for (i, p) in params.iter().enumerate() {
-        let Some(param_value) = llvm_fn.get_nth_param(i as u32) else {
-            continue;
-        };
+        let param_value = nth_param(llvm_fn, i)?;
         let is_ptr = matches!(param_value.get_type(), BasicTypeEnum::PointerType(_));
 
         if is_ptr && p.abi_attrs.nonnull {
@@ -50,6 +49,7 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
             apply_param_attr(context, llvm_fn, AttrKind::Noundef, i as u32);
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -80,7 +80,8 @@ mod tests {
         let fn_ty = context.void_type().fn_type(&[ptr_ty.into()], false);
         let f = module.add_function("one_ptr", fn_ty, None);
 
-        apply(&context, f, &[param(true, true)]);
+        apply(&context, f, &[param(true, true)])
+            .expect("the fixture's LLVM signature matches its parameter list");
 
         let ir = module.print_to_string().to_string();
         assert!(ir.contains("nonnull"), "expected nonnull; got:\n{ir}");
@@ -98,7 +99,8 @@ mod tests {
         let fn_ty = context.void_type().fn_type(&[i64_ty.into()], false);
         let f = module.add_function("int_param", fn_ty, None);
 
-        apply(&context, f, &[param(true, true)]);
+        apply(&context, f, &[param(true, true)])
+            .expect("the fixture's LLVM signature matches its parameter list");
 
         let ir = module.print_to_string().to_string();
         assert!(
@@ -121,7 +123,8 @@ mod tests {
         let fn_ty = context.void_type().fn_type(&[ptr_ty.into()], false);
         let f = module.add_function("one_ptr", fn_ty, None);
 
-        apply(&context, f, &[param(false, false)]);
+        apply(&context, f, &[param(false, false)])
+            .expect("the fixture's LLVM signature matches its parameter list");
 
         let ir = module.print_to_string().to_string();
         assert!(

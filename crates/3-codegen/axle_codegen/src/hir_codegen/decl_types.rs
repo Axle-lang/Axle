@@ -14,6 +14,7 @@
 //!      sound.
 
 use super::{read, ProgramCodegen};
+use axle_codegen_kernel::array_type_of;
 use std::collections::HashMap;
 
 use crate::error::{internal_err, msg, CodegenError};
@@ -341,9 +342,10 @@ fn union_storage<'ctx>(
         4 => (cg.context.i32_type(), 4),
         _ => (cg.context.i64_type(), 8),
     };
-    let n = u32::try_from(size.div_ceil(elem_bytes).max(1))
-        .map_err(|_| internal_err(msg::UNION_STORAGE_TOO_LARGE))?;
-    Ok(elem.array_type(n))
+    // The same conversion door as every other array type, re-worded: what is
+    // too large here is a union's storage, not an element count a user wrote.
+    array_type_of(elem, size.div_ceil(elem_bytes).max(1))
+        .map_err(|_| internal_err(msg::UNION_STORAGE_TOO_LARGE))
 }
 
 /// Map each `HirField` of `host` to its LLVM type, in declaration order.
