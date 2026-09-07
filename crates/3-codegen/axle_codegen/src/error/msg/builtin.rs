@@ -202,6 +202,18 @@ pub fn bit_intrinsic_width_mismatch(
     )
 }
 
+/// A bit-intrinsic registration row named a `(family, width)` pair the
+/// lowering table has no entry for.
+///
+/// The row picks the LLVM symbol *and* the signature width from the same two
+/// const generics, so a pair with no entry would otherwise have to pick one of
+/// them by default — declaring `llvm.cttz.i16` against an `i64` signature, an
+/// intrinsic LLVM only rejects at `module.verify()`, far from the row that
+/// asked for it. The refusal names the pair instead.
+pub fn bit_intrinsic_unknown_row(family: u8, bits: u32) -> String {
+    format!("bit intrinsic: no lowering for family {family} at width i{bits}")
+}
+
 /// A faithful-libm intrinsic call (`@llvm.sqrt.f64`, …) reached
 /// codegen with the wrong arity. The libm bindings sema stamps
 /// `intrinsic` on are all single-`f64`, so another count is a
@@ -352,6 +364,14 @@ mod tests {
         assert_eq!(
             bit_intrinsic_width_mismatch("ctlz_i64", 32, 64),
             "ctlz_i64: operand width 32 does not match intrinsic width 64"
+        );
+    }
+
+    #[test]
+    fn test_bit_intrinsic_unknown_row_embeds_the_family_and_the_width() {
+        assert_eq!(
+            bit_intrinsic_unknown_row(9, 16),
+            "bit intrinsic: no lowering for family 9 at width i16"
         );
     }
 

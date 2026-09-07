@@ -26,6 +26,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_codegen_kernel::expect_int;
 use axle_hir::HirExpr;
+use inkwell::context::Context;
 use inkwell::types::{BasicType, IntType};
 use inkwell::values::{BasicValueEnum, IntValue};
 
@@ -67,14 +68,17 @@ pub(super) fn lower_abs<'ctx, 'hir>(
 /// Which bit intrinsic a lowering row asks for.
 ///
 /// A `u8` because a const generic parameter may be an integer and not an
-/// enum, and the ten wrappers this replaces differed in exactly this and the
-/// width. Named constants rather than bare numbers at the registration rows:
-/// `lower_bit_intrinsic::<CTTZ, 32>` says which intrinsic, where a `0` would
-/// have said only that somebody counted.
+/// enum (`adt_const_params` is unstable), and the ten wrappers this replaces
+/// differed in exactly this and the width. Named constants rather than bare
+/// numbers at the registration rows: `lower_bit_intrinsic::<CTTZ, 32>` says
+/// which intrinsic, where a `0` would have said only that somebody counted.
 pub(super) mod family {
-    /// `llvm.cttz` — count trailing zeros, `is_zero_poison = false`.
+    /// `llvm.cttz` — count trailing zeros; carries the `is_zero_poison`
+    /// operand, which this back end always passes `false` (see the module
+    /// doc for the wrapper contract that pins the value).
     pub(in crate::hir_codegen::builtins) const CTTZ: u8 = 0;
-    /// `llvm.ctlz` — count leading zeros, `is_zero_poison = false`.
+    /// `llvm.ctlz` — count leading zeros; carries the `is_zero_poison`
+    /// operand, same value and same reason as [`CTTZ`].
     pub(in crate::hir_codegen::builtins) const CTLZ: u8 = 1;
     /// `llvm.ctpop` — population count; takes no poison flag.
     pub(in crate::hir_codegen::builtins) const CTPOP: u8 = 2;
@@ -86,6 +90,69 @@ pub(super) mod family {
     pub(in crate::hir_codegen::builtins) const FSHL: u8 = 5;
     /// `llvm.fshr` — funnel shift right, the rotate-right lowering.
     pub(in crate::hir_codegen::builtins) const FSHR: u8 = 6;
+}
+
+/// How an intrinsic's operand list is shaped — the one thing that differs
+/// between the families beyond the symbol.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OperandShape {
+    /// One operand plus the trailing `is_zero_poison` flag — `cttz` / `ctlz`.
+    UnaryPoisonFlagged,
+    /// One operand and nothing else — `ctpop`, `bitreverse`, `bswap`.
+    Unary,
+    /// Value, value, count — a rotate lowered as a funnel shift.
+    FunnelRotate,
+}
+
+/// One `(family, width)` resolved: the LLVM symbol, the type its signature is
+/// built at, and the operand shape.
+///
+/// The three travel together because they are one decision, and keeping them
+/// apart is what let a symbol naming one width sit beside a signature built at
+/// another.
+struct BitIntrinsicRow<'ctx> {
+    symbol: String,
+    int_ty: IntType<'ctx>,
+    shape: OperandShape,
+}
+
+impl<'ctx> BitIntrinsicRow<'ctx> {
+    /// The row for `(family, bits)`, or `None` when the table names no such
+    /// pair.
+    ///
+    /// Both matches are **total**: an unknown width and an unknown family both
+    /// leave without a row rather than defaulting to one. A default here is
+    /// the mistake the shape invites — picking `i64` for an unnamed width mints
+    /// `llvm.cttz.i16` against a 64-bit signature, which LLVM reports only at
+    /// `module.verify()`, far from the registration row that asked for it.
+    fn of(context: &'ctx Context, family: u8, bits: u32) -> Option<Self> {
+        let int_ty = match bits {
+            32 => context.i32_type(),
+            64 => context.i64_type(),
+            _ => return None,
+        };
+        let (symbol, shape) = match family {
+            family::CTTZ => (
+                labels::ll_cttz_intrinsic(bits),
+                OperandShape::UnaryPoisonFlagged,
+            ),
+            family::CTLZ => (
+                labels::ll_ctlz_intrinsic(bits),
+                OperandShape::UnaryPoisonFlagged,
+            ),
+            family::CTPOP => (labels::ll_ctpop_intrinsic(bits), OperandShape::Unary),
+            family::BITREVERSE => (labels::ll_bitreverse_intrinsic(bits), OperandShape::Unary),
+            family::BSWAP => (labels::ll_bswap_intrinsic(bits), OperandShape::Unary),
+            family::FSHL => (labels::ll_fshl_intrinsic(bits), OperandShape::FunnelRotate),
+            family::FSHR => (labels::ll_fshr_intrinsic(bits), OperandShape::FunnelRotate),
+            _ => return None,
+        };
+        Some(Self {
+            symbol,
+            int_ty,
+            shape,
+        })
+    }
 }
 
 /// One lowering for every `(family, width)` the bit builtins name.
@@ -100,45 +167,30 @@ pub(super) mod family {
 ///
 /// The parameters are const generics because a `LowerFn` row is a plain `fn`
 /// pointer with nowhere to carry data: `lower_bit_intrinsic::<CTTZ, 32>` is
-/// one, a closure over `(CTTZ, 32)` is not.
+/// one, a closure over `(CTTZ, 32)` is not. The cost of that is a `u8` where
+/// an enum belongs, and [`BitIntrinsicRow::of`] is what pays it back: the pair
+/// is validated once, at the top, instead of each of its two halves defaulting
+/// independently further down.
 ///
 /// # Errors
-/// Propagates the shared body's: an operand whose width is not `BITS` is a
-/// sema ↔ codegen drift (see [`check_intrinsic_width`]), and an intrinsic
-/// call that yields no value is an internal error.
+/// [`msg::bit_intrinsic_unknown_row`] when the row names a pair the table has
+/// no entry for. Otherwise the shared body's: an operand whose width is not
+/// `BITS` is a sema ↔ codegen drift (see [`check_intrinsic_width`]), and an
+/// intrinsic call that yields no value is an internal error.
 pub(super) fn lower_bit_intrinsic<'ctx, 'hir, const FAMILY: u8, const BITS: u32>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let int_ty = match BITS {
-        32 => cg.context.i32_type(),
-        _ => cg.context.i64_type(),
-    };
-    // The symbol and the width come from the same two constants the row named,
-    // so a name saying `.i32` beside a signature built at 64 bits is not a
-    // shape this can take.
-    let symbol = match FAMILY {
-        family::CTTZ => labels::ll_cttz_intrinsic(BITS),
-        family::CTLZ => labels::ll_ctlz_intrinsic(BITS),
-        family::CTPOP => labels::ll_ctpop_intrinsic(BITS),
-        family::BITREVERSE => labels::ll_bitreverse_intrinsic(BITS),
-        family::BSWAP => labels::ll_bswap_intrinsic(BITS),
-        family::FSHL => labels::ll_fshl_intrinsic(BITS),
-        _ => labels::ll_fshr_intrinsic(BITS),
-    };
-    match FAMILY {
+    let row = BitIntrinsicRow::of(cg.context, FAMILY, BITS)
+        .ok_or_else(|| internal_err(msg::bit_intrinsic_unknown_row(FAMILY, BITS)))?;
+    match row.shape {
         // A rotate is a funnel shift over the value twice, with the count as
         // the third operand — a different arity, so a different body.
-        family::FSHL | family::FSHR => lower_funnel_rotate(cg, args, &symbol, int_ty),
-        // `cttz` / `ctlz` carry the `is_zero_poison` flag; `ctpop` and the two
-        // permutations do not.
-        _ => lower_unary_intrinsic(
-            cg,
-            args,
-            &symbol,
-            int_ty,
-            matches!(FAMILY, family::CTTZ | family::CTLZ),
-        ),
+        OperandShape::FunnelRotate => lower_funnel_rotate(cg, args, &row.symbol, row.int_ty),
+        OperandShape::UnaryPoisonFlagged => {
+            lower_unary_intrinsic(cg, args, &row.symbol, row.int_ty, true)
+        }
+        OperandShape::Unary => lower_unary_intrinsic(cg, args, &row.symbol, row.int_ty, false),
     }
 }
 
@@ -250,4 +302,118 @@ fn check_intrinsic_width<'ctx>(
         )));
     }
     Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::family::{BITREVERSE, BSWAP, CTLZ, CTPOP, CTTZ, FSHL, FSHR};
+    use super::{BitIntrinsicRow, OperandShape};
+    use inkwell::context::Context;
+
+    /// Every `(family, width)` pair the registration rows in [`super::super`]
+    /// name, so this table and that one cannot drift apart silently.
+    const REGISTERED: &[(u8, u32)] = &[
+        (CTTZ, 32),
+        (CTTZ, 64),
+        (CTLZ, 32),
+        (CTLZ, 64),
+        (CTPOP, 32),
+        (CTPOP, 64),
+        (BITREVERSE, 64),
+        (BSWAP, 64),
+        (FSHL, 64),
+        (FSHR, 64),
+    ];
+
+    /// The symbol names the width the signature is built at.
+    ///
+    /// This is the property the const-generic table exists to hold, and the
+    /// one a `_ => i64_type()` default silently broke: it would mint
+    /// `llvm.cttz.i16` against a 64-bit signature, which LLVM reports only at
+    /// `module.verify()`, far from the row that asked for it.
+    #[test]
+    fn test_every_registered_row_names_the_width_its_signature_is_built_at() {
+        let ctx = Context::create();
+        for &(family, bits) in REGISTERED {
+            let row = BitIntrinsicRow::of(&ctx, family, bits)
+                .unwrap_or_else(|| panic!("family {family} at i{bits} is a registered row"));
+            assert_eq!(
+                row.int_ty.get_bit_width(),
+                bits,
+                "family {family}: the signature width must be the one the row named"
+            );
+            assert!(
+                row.symbol.ends_with(&format!(".i{bits}")),
+                "family {family}: symbol {} must name width i{bits}",
+                row.symbol
+            );
+        }
+    }
+
+    /// No two families answer to the same symbol at one width — the check that
+    /// a copy-pasted `labels::ll_*_intrinsic` row would fail.
+    #[test]
+    fn test_registered_rows_have_pairwise_distinct_symbols() {
+        let ctx = Context::create();
+        let mut seen: Vec<String> = Vec::new();
+        for &(family, bits) in REGISTERED {
+            let row = BitIntrinsicRow::of(&ctx, family, bits)
+                .unwrap_or_else(|| panic!("family {family} at i{bits} is a registered row"));
+            assert!(
+                !seen.contains(&row.symbol),
+                "family {family} at i{bits} reuses symbol {}",
+                row.symbol
+            );
+            seen.push(row.symbol);
+        }
+    }
+
+    /// Only `cttz` / `ctlz` carry the `is_zero_poison` operand; threading it
+    /// through `ctpop` would be an arity mismatch LLVM accepts at declaration.
+    #[test]
+    fn test_only_the_counting_families_carry_the_poison_operand() {
+        let ctx = Context::create();
+        let shape = |family: u8, bits: u32| {
+            BitIntrinsicRow::of(&ctx, family, bits)
+                .unwrap_or_else(|| panic!("family {family} at i{bits} is a registered row"))
+                .shape
+        };
+        assert_eq!(shape(CTTZ, 32), OperandShape::UnaryPoisonFlagged);
+        assert_eq!(shape(CTLZ, 64), OperandShape::UnaryPoisonFlagged);
+        assert_eq!(shape(CTPOP, 32), OperandShape::Unary);
+        assert_eq!(shape(BITREVERSE, 64), OperandShape::Unary);
+        assert_eq!(shape(BSWAP, 64), OperandShape::Unary);
+        assert_eq!(shape(FSHL, 64), OperandShape::FunnelRotate);
+        assert_eq!(shape(FSHR, 64), OperandShape::FunnelRotate);
+    }
+
+    /// A width the table does not name yields no row at all.
+    ///
+    /// Fails without the fix: the width match answered `i64` for anything but
+    /// 32, so `(CTTZ, 16)` produced a row whose symbol said `.i16`.
+    #[test]
+    fn test_an_unnamed_width_yields_no_row() {
+        let ctx = Context::create();
+        for bits in [1, 8, 16, 128] {
+            assert!(
+                BitIntrinsicRow::of(&ctx, CTTZ, bits).is_none(),
+                "i{bits} is not a width this table names — it must refuse, not default"
+            );
+        }
+    }
+
+    /// A family constant the table does not name yields no row.
+    ///
+    /// Fails without the fix: the family match ended in a wildcard that
+    /// answered `fshr`, so any unnamed constant lowered as a rotate.
+    #[test]
+    fn test_an_unnamed_family_yields_no_row() {
+        let ctx = Context::create();
+        for family in [7u8, 9, 200, u8::MAX] {
+            assert!(
+                BitIntrinsicRow::of(&ctx, family, 64).is_none(),
+                "family {family} is not one this table names — it must refuse, not default"
+            );
+        }
+    }
 }
