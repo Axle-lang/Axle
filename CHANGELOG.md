@@ -12,6 +12,8 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-09-07
+
 ### Added
 
 - **`narrowChecked<T>(x)` — the narrowing that asserts.** `x as T` names a
