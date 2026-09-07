@@ -26,9 +26,15 @@
 //!      object and the guard length is identical at both.
 //!   2. **Same induction variable.** `A` and `D` share the affine index
 //!      variable `v` (or both are constant-indexed).
-//!   3. **`D` runs first.** `D` precedes `A` in the same basic block, or
-//!      `D`'s block strictly dominates `A`'s (every path to `A` runs `D`
-//!      first — [`DomTree`]).
+//!   3. **`D` runs first, and `D` was itself checked.** `D` precedes `A` in
+//!      the same basic block, or `D`'s block strictly dominates `A`'s (every
+//!      path to `A` runs `D` first — [`DomTree`]) — and `D` carries a guard
+//!      of its own. An access already stamped `Elided` emits no predicate, so
+//!      "`D` ran" says nothing was checked; and the stamp does not record
+//!      *why* the guard is gone, so an `unsafe { getUnchecked(a, v + kD) }`
+//!      reads here exactly like a bound sema proved. Only the second would be
+//!      safe to inherit, so neither is — the same rule
+//!      `bounds_dom::sig::note_index` applies to its own dominator set.
 //!   4. **`D` covers `A`'s upper bound.** `kD >= kA`, so `v + kA <= v + kD`.
 //!   5. **`A`'s lower bound holds independently.** `kA >= 0` and `v` is
 //!      proven `>= 0` ([`axle_hir::HirFunction::nonneg_locals`], stamped by
@@ -124,6 +130,13 @@ fn compute_elide(
                 continue;
             }
             let Some(d) = d else { continue };
+            // An elided dominator emits no predicate: there is nothing for
+            // `a` to stand behind, and the stamp cannot say whether the guard
+            // went because sema proved the bound or because an `unsafe`
+            // waived it (rule 3).
+            if !d.checked {
+                continue;
+            }
             if covers(d, a, nonneg) && runs_first(d, d_seq, a, a_seq, dom) {
                 elide.insert(a_seq);
                 break;

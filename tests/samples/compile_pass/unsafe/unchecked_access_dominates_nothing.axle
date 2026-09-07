@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 4
+// An `unsafe { getUnchecked(a, i) }` is stamped `Elided` on the programmer's
+// word, not on a proof. The dominance elision (`hir_analyses::bounds_dom`)
+// flips a later identical `a[i]` to `Elided` when an earlier access with the
+// same signature already guards it — and an unchecked access guards nothing,
+// so it must not count as that earlier access. Here the checked `a[i]` after
+// the unchecked read keeps its `axle_panic_oob` trap; the IR guard is
+// `crates/6-tools/axle_cli/tests/integration/unchecked_dominance_ir.rs`.
+//
+// At runtime every index is in range, so the program's value is the same
+// with or without the trap — which is why the IR text is the guard.
+fn probe(a : i32[], i : i64) : i32 {
+    let first : i32 = 0;
+    unsafe {
+        first = getUnchecked(a, i);
+    }
+    return first + a[i];
+}
+
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(4);
+    a[0] = 1;
+    a[1] = 2;
+    a[2] = 3;
+    a[3] = 4;
+    return probe(a, 1);
+}

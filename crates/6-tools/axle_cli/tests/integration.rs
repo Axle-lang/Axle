@@ -137,6 +137,11 @@ mod loop_invariant_divisor;
 #[path = "integration/nonneg_upper_bound.rs"]
 mod nonneg_upper_bound;
 
+#[path = "integration/signed_index_widening_ir.rs"]
+mod signed_index_widening_ir;
+#[path = "integration/unchecked_dominance_ir.rs"]
+mod unchecked_dominance_ir;
+
 #[path = "integration/thread_local_shared_rc.rs"]
 mod thread_local_shared_rc;
 
