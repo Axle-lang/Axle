@@ -16,7 +16,11 @@ entirely by sema (`hir_builder/expr/ctrl/match_type.rs`):
   by `fold_concrete` in `match_type.rs`.
 
 - **Abstract scrutinee** (a `TypeParam` in a template body) — a
-  `HirExprKind::MatchType` node is carried to instantiation, where
+  `HirExprKind::MatchType` node is carried to instantiation. The node
+  stands in for its value with the type of the first arm that has a real
+  body — an `unsupported` arm's body is an `Error` placeholder, and reading
+  a placeholder as the node's type would absorb every check the template
+  body runs on the value. The arms are not reconciled against each other here — the instantiation's fold checks the arm it selects — and a switch whose every arm is `unsupported` stands in as `Unit` until an instantiation selects one and reports E0602. At instantiation
   `match_type_fold::fold` (driven by `BodySubstituter`) substitutes the
   scrutinee and splices in the chosen arm's body. A selected `unsupported`
   arm or a non-exhaustive switch at the instantiation is recorded as a
@@ -25,6 +29,17 @@ entirely by sema (`hir_builder/expr/ctrl/match_type.rs`):
   codegen. The codegen dispatcher keeps its `MATCH_TYPE_REACHED_CODEGEN`
   `internal_err` only as a safety net for a residual node in an
   un-instantiated template body, which `is_template_body` already skips.
+
+- **Scrutinee still abstract after substitution** — an instantiation can
+  itself be a template: a generic free `fn` called from a generic class's
+  body with that class's own parameter (`describe(self.value)` inside
+  `Wrap<U>`) is specialised at `T = U`. No `Exact` arm can name an abstract
+  type, so `fold` **defers** the node instead of reporting it non-exhaustive
+  (`contains_type_param` on the rewritten scrutinee, the same test the
+  lowering-side guard applies). The abstract specialisation keeps its
+  `type_params` — codegen skips it like a template — and the instantiation
+  that makes the caller concrete (`Wrap<i32>`) re-specialises the call
+  (`instantiate/respecialise.rs`), at which point the fold picks the arm.
 
 ## `dyn Trait`
 

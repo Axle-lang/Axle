@@ -31,7 +31,8 @@ an already-handled HIR form by an `axle_sema` pass.
 | Primitive bound call | `HirCallTarget::TraitMethod` | `prim_bound_dispatch` pass retargets to `impl Self` | static dispatch |
 | `when T: Bound` blocks | gated methods on `class_when_methods` | materialise at instantiation via `when_materialise` | method table only for satisfied bounds |
 | `match type` — concrete | folded at lowering | `fold_concrete` per arm, no node survives | N/A |
-| `match type` — abstract | `HirExprKind::MatchType` | carried to instantiation, `match_type_fold::fold` at instantiation | skipped in template |
+| `match type` — abstract | `HirExprKind::MatchType`, typed by its first non-`unsupported` arm | carried to instantiation, `match_type_fold::fold` at instantiation | skipped in template |
+| `match type` — abstract after substitution | `HirExprKind::MatchType` kept | deferred by `fold`; the generic-fn copy keeps `type_params`, `respecialise` cuts the concrete copy when the caller is instantiated | skipped like a template |
 | `dyn Trait` spelling | resolved to named trait | parser marker consumed, no new type | same as trait dispatch |
 | Zero-implementor trait use | E0605 rejection | `value_trait_use` check post–dispatch-rows | unreachable |
 | `dyn Trait` field — boxed | normal, no gate | coerced on store | works, conservatively leaked |
