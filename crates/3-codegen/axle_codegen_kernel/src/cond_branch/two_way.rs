@@ -1,4 +1,11 @@
-//! [`CondBranch`] — the two-way region, both arms written.
+//! [`CondBranch`] — the two-way region, in its two states.
+//!
+//! The region is two types because it has two states, and the second is
+//! reachable only through the first: [`CondBranch::open`] leaves the builder in
+//! the `then` arm, [`CondBranch::otherwise`] consumes it and hands back a
+//! [`CondBranchElse`] with the builder in the other arm, and only that one
+//! closes. A caller cannot seal a region whose first arm it never sealed,
+//! because there is no value of the right type to call `seal` on.
 //!
 //! The join value is what this adds over the one-armed forms in
 //! [`super::guard`]: a two-way branch is the shape a back end reaches for when
@@ -21,19 +28,18 @@ pub struct CondBranchLabels<'a> {
     pub then: &'a str,
     /// Names the block entered when it does not.
     pub els: &'a str,
-    /// Names the block both arms reach, and where the builder is left after
-    /// [`CondBranch::close`] or [`CondBranch::seal`].
+    /// Names the block both arms reach, and where the builder is left once the
+    /// region closes.
     pub join: &'a str,
 }
 
-/// An open two-way region: the three blocks exist, the `cond_br` is emitted,
-/// and the builder sits in the `then` arm.
+/// An open two-way region with the builder in its `then` arm.
 ///
-/// Dropping one without closing leaves both arms without a terminator and the
-/// join unreachable — invalid IR that `verify()` reports far from here, which
-/// is what the `#[must_use]` is for.
-#[must_use = "an open branch leaves the builder inside the `then` arm; close \
-              it so both arms reach the join and the builder reaches it too"]
+/// Dropping one leaves both arms without a terminator and the join
+/// unreachable — invalid IR that `verify()` reports far from here, which is
+/// what the `#[must_use]` is for.
+#[must_use = "an open branch leaves the builder inside the `then` arm; call \
+              `otherwise` to reach the other one"]
 pub struct CondBranch<'ctx> {
     /// Where the builder goes when the `then` arm is sealed.
     els: BasicBlock<'ctx>,
@@ -41,9 +47,17 @@ pub struct CondBranch<'ctx> {
     join: BasicBlock<'ctx>,
     /// The emitted `cond_br`, for a caller with a profile to attach.
     branch: InstructionValue<'ctx>,
-    /// The `then` arm's value and exit block once sealed; `None` while the
-    /// builder is still inside that arm.
-    then_outcome: Option<BranchOutcome<'ctx>>,
+}
+
+/// The same region past its `then` arm, with the builder in the `else` one.
+///
+/// It carries the `then` arm's outcome — the value it produced and the block it
+/// reached the join from — because that pair is what the φ is keyed on and it
+/// stops being observable the moment the builder leaves.
+#[must_use = "the `else` arm has no terminator until the region is closed"]
+pub struct CondBranchElse<'ctx> {
+    join: BasicBlock<'ctx>,
+    then: BranchOutcome<'ctx>,
 }
 
 impl<'ctx> CondBranch<'ctx> {
@@ -64,12 +78,7 @@ impl<'ctx> CondBranch<'ctx> {
         let join = fb.append_in(function, labels.join);
         let branch = fb.cond_br(cond, then, els)?;
         fb.position(then);
-        Ok(Self {
-            els,
-            join,
-            branch,
-            then_outcome: None,
-        })
+        Ok(Self { els, join, branch })
     }
 
     /// The emitted `cond_br`, for a caller with a branch-weight profile to
@@ -81,44 +90,38 @@ impl<'ctx> CondBranch<'ctx> {
         self.branch
     }
 
-    /// The join block — for a caller that needs to name it, typically to jump
-    /// there early from inside an arm.
-    pub fn join(&self) -> BasicBlock<'ctx> {
-        self.join
-    }
-
     /// Seal the `then` arm with the value it produced and move to the `else`
     /// arm.
     ///
-    /// `value` is `None` when the arm produces nothing — a valueless region,
-    /// or an arm whose only job is a side effect. It is taken here rather than
-    /// at [`Self::seal`] because this is where the value is live: past this
+    /// `value` is `None` when the arm produces nothing. It is taken here rather
+    /// than at the close because this is where the value is live: past this
     /// call the builder is in the other arm and the `then` block is behind it.
-    ///
-    /// Calling it is optional. A region closed without it is the one-armed
-    /// guard `if cond { … }`: the `else` block stays empty and falls through
-    /// to the join. A site that knows it has one arm should say so with
-    /// [`CondGuard`] instead and get two blocks rather than three.
     ///
     /// # Errors
     /// Propagates an inkwell builder error from the branch to the join.
     pub fn otherwise(
-        &mut self,
+        self,
         fb: &FnBuilder<'ctx, '_>,
         value: Option<BasicValueEnum<'ctx>>,
-    ) -> IrResult<()> {
-        self.seal_then(fb, value)?;
+    ) -> IrResult<CondBranchElse<'ctx>> {
+        let then = seal_arm_at(fb, self.join, value)?;
         fb.position(self.els);
-        Ok(())
+        Ok(CondBranchElse {
+            join: self.join,
+            then,
+        })
     }
+}
 
+impl<'ctx> CondBranchElse<'ctx> {
     /// Close a region that produces no value: both arms reach the join and the
     /// builder is left there.
     ///
     /// # Errors
-    /// Propagates an inkwell builder error from either branch.
-    pub fn close(mut self, fb: &FnBuilder<'ctx, '_>) -> IrResult<()> {
-        self.finish(fb, None)?;
+    /// Propagates an inkwell builder error from the branch.
+    pub fn close(self, fb: &FnBuilder<'ctx, '_>) -> IrResult<()> {
+        seal_arm_at(fb, self.join, None)?;
+        fb.position(self.join);
         Ok(())
     }
 
@@ -131,64 +134,18 @@ impl<'ctx> CondBranch<'ctx> {
     /// caller.
     ///
     /// # Errors
-    /// Propagates an inkwell builder error from either branch, and
+    /// Propagates an inkwell builder error from the branch, and
     /// [`IrError::Shape`](crate::builder::IrError) from [`Diamond::seal`] when
     /// an arm claims a value with no live exit.
     pub fn seal(
-        mut self,
+        self,
         fb: &FnBuilder<'ctx, '_>,
         ty: BasicTypeEnum<'ctx>,
         else_value: BasicValueEnum<'ctx>,
         phi_label: &str,
     ) -> IrResult<BasicValueEnum<'ctx>> {
-        let (then, els) = self.finish(fb, Some(else_value))?;
-        Diamond::seal(fb, ty, then, els, phi_label)
-    }
-
-    /// Seal both arms and land at the join, answering with each arm's outcome.
-    ///
-    /// Shared by [`Self::close`] and [`Self::seal`] so the two orders — seal
-    /// `then` if the caller never did, seal `else`, position the join — cannot
-    /// diverge between the valueless and the value-producing path.
-    fn finish(
-        &mut self,
-        fb: &FnBuilder<'ctx, '_>,
-        else_value: Option<BasicValueEnum<'ctx>>,
-    ) -> IrResult<(BranchOutcome<'ctx>, BranchOutcome<'ctx>)> {
-        // No `otherwise` means the caller wrote a one-armed guard: the builder
-        // is still in `then`, and `else` is the empty block it never entered.
-        if self.then_outcome.is_none() {
-            self.otherwise(fb, None)?;
-        }
-        let els = self.seal_arm(fb, else_value)?;
+        let els = seal_arm_at(fb, self.join, Some(else_value))?;
         fb.position(self.join);
-        let then = self.then_outcome.unwrap_or((None, None));
-        Ok((then, els))
-    }
-
-    /// Record the `then` arm's outcome. Separate from [`Self::seal_arm`] only
-    /// to keep the field write in one place.
-    fn seal_then(
-        &mut self,
-        fb: &FnBuilder<'ctx, '_>,
-        value: Option<BasicValueEnum<'ctx>>,
-    ) -> IrResult<()> {
-        self.then_outcome = Some(self.seal_arm(fb, value)?);
-        Ok(())
-    }
-
-    /// What the arm the builder sits in contributes to the φ.
-    ///
-    /// [`super::seal_arm_at`] owns the branch and the exit block; this only
-    /// pairs the value with it, and drops the value when the arm turned out to
-    /// be dead — `(None, None)` is [`Diamond::seal`]'s spelling for a branch
-    /// with nowhere to come from.
-    fn seal_arm(
-        &self,
-        fb: &FnBuilder<'ctx, '_>,
-        value: Option<BasicValueEnum<'ctx>>,
-    ) -> IrResult<BranchOutcome<'ctx>> {
-        let exit = seal_arm_at(fb, self.join)?;
-        Ok((exit.and(value), exit))
+        Diamond::seal(fb, ty, self.then, els, phi_label)
     }
 }

@@ -643,7 +643,7 @@ real pipeline + R-01…R-08.
 **❌**: a reference to a file that does not exist at the cited path.
 **Enforcement**: hard — `axle_doccheck` (`crates/7-dev/axle_doccheck/`) runs
 over the two documentation trees, **over this file** and **over every Rust
-file's comments** on each `cargo test --workspace` and in CI: every markdown
+file's comments** on every `cargo test --workspace` and in CI: every markdown
 link, `#anchor`, backticked repository path, `file.rs:120` citation and
 closed-namespace name (`E0xxx`, `CONV-XXX`, `check_*.sh`, `Hir*Kind::Variant`)
 must resolve. Only closed namespaces are checked, deliberately — a scanner that

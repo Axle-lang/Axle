@@ -73,7 +73,9 @@ fixtures:
   code span, a fragment *is* a claim, and the gate is right to say so.
   A hyphen is word-like for the same reason a letter is: `tools/build-libs.sh`
   ends in a tail that spells a watchdog exactly, and that tail names nothing.
-  Those two findings were the whole cost of scanning `.claude/rules`.
+  A `/` before such a tail means a path the page is citing, which `dead-path`
+  verifies; a `-` means the token is half of a word, and half of a word claims
+  nothing.
 
 Exceptions live in [`tools/doccheck.toml`](../../../tools/doccheck.toml), one
 entry per silenced finding, each carrying its `why`. **An entry that silences

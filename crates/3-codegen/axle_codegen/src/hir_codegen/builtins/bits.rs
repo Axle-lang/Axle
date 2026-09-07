@@ -310,8 +310,15 @@ mod tests {
     use super::{BitIntrinsicRow, OperandShape};
     use inkwell::context::Context;
 
-    /// Every `(family, width)` pair the registration rows in [`super::super`]
-    /// name, so this table and that one cannot drift apart silently.
+    /// The `(family, width)` pairs the registration rows in [`super::super`]
+    /// name today.
+    ///
+    /// Restated rather than read: a row is a `LowerFn` pointer, and its two
+    /// const generics are erased into it, so nothing can recover the pair from
+    /// the table. A row added there and left out here is therefore untested by
+    /// *this* file — what catches it is the exact-call-text IR test each
+    /// builtin already carries in [`super::super`], which is the end-to-end
+    /// half. These are the properties that hold for the table as a table.
     const REGISTERED: &[(u8, u32)] = &[
         (CTTZ, 32),
         (CTTZ, 64),

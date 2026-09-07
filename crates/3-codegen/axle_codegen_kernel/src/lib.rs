@@ -25,7 +25,8 @@
 //!   φ-seal, decoupled from `ProgramCodegen`. It assembles the φ and nothing
 //!   else; the regions that append the blocks and emit the branch are below.
 //! - [`cond_branch`] — the regions above that seal, one per arm count:
-//!   [`cond_branch::CondBranch`] (two arms, a φ or nothing),
+//!   [`cond_branch::CondBranch`] (two arms, a φ or nothing — two types, so a
+//!   region whose first arm was never sealed has no value to close),
 //!   [`cond_branch::CondGuard`] (one arm, no empty `else` block to pay for),
 //!   and [`cond_branch::NullGuard`] (that guard with its condition and its
 //!   edge chosen). All three take each arm's φ predecessor from the builder
@@ -138,8 +139,8 @@ pub use builder::{
 };
 pub use builtins::{Arity, BuiltinDispatcher};
 pub use cond_branch::{
-    CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge, NullGuard,
-    NullGuardLabels,
+    CondBranch, CondBranchElse, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge,
+    NullGuard, NullGuardLabels,
 };
 pub use counted_loop::{CountedLoop, CountedLoopLabels};
 pub use dense_map::DenseMap;

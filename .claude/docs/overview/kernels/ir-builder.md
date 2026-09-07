@@ -187,11 +187,16 @@ is a body with no way back.
 ## `cond_branch` — the two-way branch on a condition
 
 `CondBranch::open(cond)` appends the three blocks, emits the `cond_br` and
-positions the builder in the `then` arm; `otherwise(then_value)` seals that arm
-and moves to the `else` one; `seal(ty, else_value, label)` closes and returns
-the φ, or `close()` does the same for a region that produces nothing. Omitting
-`otherwise` entirely is the one-armed guard `if cond { … }`, with an empty else
-that falls through.
+positions the builder in the `then` arm. `otherwise(then_value)` seals that arm
+and hands back a `CondBranchElse` with the builder in the other one, and only
+that closes: `seal(ty, else_value, label)` for the φ, `close()` for a region
+that produces nothing.
+
+Two types because there are two states, and the second is reachable only
+through the first. A caller cannot close a region whose first arm it never
+sealed — there is no value of the right type to call `close` on — so the "what
+if `otherwise` was skipped" case has no runtime answer to get wrong, and the
+one-armed shape is `CondGuard`'s alone.
 
 `Diamond::seal` already owned the φ's live-shape cases — two live arms, one, or
 neither. What `CondBranch` adds is the pair of exit blocks that φ is keyed on,
@@ -203,10 +208,12 @@ and that is the half a hand-rolled copy gets wrong:
 | an arm that `return`ed is still given a branch to the join | a block with two terminators |
 | an arm that `return`ed is still given a φ incoming | a φ operand with no reaching edge |
 
-None of the three is visible at the arm. The region never asks the caller for a
-block: it reads the builder's position when the arm is sealed, which is by
-construction the block the arm ends in, and an arm that terminated itself
-contributes `(None, None)` — `Diamond::seal`'s spelling for a dead branch.
+None of the three is visible at the arm. No region here asks the caller for a
+block: one `seal_arm_at` reads the builder's position when the arm is sealed,
+which is by construction the block the arm ends in, and an arm that terminated
+itself contributes `(None, None)` — `Diamond::seal`'s spelling for a dead
+branch. All three regions call it, so they cannot answer that question
+differently.
 
 The condition, the values and the branch stay the caller's. The branch is
 handed back by `CondBranch::branch` for a caller with a weight profile to
@@ -214,9 +221,10 @@ attach, the way `NullGuard::branch` does: which side is hot is a fact about the
 program, and the kernel has none.
 
 `CondGuard` is the one-armed form — `open` / fill / `close`, two blocks, no φ,
-or `seal` for the version that answers a question. `CondBranch` with no
-`otherwise` says the same thing and pays an empty `else` block for it, which
-LLVM removes but a reader of a `-O0` dump still has to account for.
+or `seal` for the version that answers a question. Two blocks and not three:
+its skip edge branches straight to the join instead of through an empty `else`,
+which LLVM would remove but a reader of a `-O0` dump would still have to
+account for.
 
 Which edge runs the work is a `GuardedEdge`, not a positional `bool`: at a call
 site `true` says only that somebody chose, and a guard opened on the wrong edge

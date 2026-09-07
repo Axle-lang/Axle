@@ -18,8 +18,10 @@
 //! the great majority of spans, which are ordinary English prose, and a gate
 //! that cries wolf is a gate somebody adds `|| true` to.
 //!
-//! Both trees are scanned: `.claude/docs/` (the design source of truth) and
-//! `docs/` (the user-facing tree), because CONV-035 makes them one duty.
+//! Three trees are scanned: `.claude/docs/` (the design source of truth) and
+//! `docs/` (the user-facing tree), because CONV-035 makes them one duty, plus
+//! `.claude/rules/`, which holds the authoritative watchdog list and so is the
+//! one page with nobody to contradict a gate name that names nothing.
 
 pub mod checks;
 pub mod corpus;
@@ -64,14 +66,11 @@ impl Config {
             roots: vec![
                 ".claude/docs".to_string(),
                 "docs".to_string(),
-                // `.claude/rules/CONVENTIONS.md` *is* the authoritative list of
+                // `.claude/rules/CONVENTIONS.md` is the authoritative list of
                 // watchdogs, so it is the one file where a gate name that
-                // names nothing survives indefinitely: no other page has to
-                // agree with it, and the list it heads is what a reader
-                // consults instead of `ls`. Scanning it costs two findings
-                // over the whole tree — both from `tools/build-libs.sh`, whose
-                // tail spells a watchdog — which is why the word boundary in
-                // `checks::symbols` now counts a hyphen.
+                // names nothing has nobody to contradict it: no other page has
+                // to agree with it, and the list it heads is what a reader
+                // consults instead of `ls`.
                 ".claude/rules".to_string(),
             ],
             rust_roots: vec!["crates".to_string()],

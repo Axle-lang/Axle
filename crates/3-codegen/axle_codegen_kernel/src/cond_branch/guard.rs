@@ -1,18 +1,15 @@
 //! [`CondGuard`] — the one-armed region, and [`NullGuard`], that region with
 //! its condition and its edge already chosen.
-//!
-//! [`super::CondBranch`] with no `otherwise` expresses the same thing
-//! and appends an empty `else` block to do it. That block is correct IR and
-//! LLVM removes it, but at `-O0` it is a block a reader of the dump has to
-//! account for, so a site that has only one arm says so and gets two blocks
-//! instead of three.
 
-use super::{opening_block, seal_arm_at};
-use crate::builder::{FnBuilder, IrResult};
+use super::seal_arm_at;
+use crate::builder::{FnBuilder, IrError, IrResult};
 use crate::diamond::Diamond;
 use inkwell::basic_block::BasicBlock;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, InstructionValue, IntValue, PointerValue};
+
+/// The builder sits in no block, so the skip edge has no predecessor to name.
+const GUARD_NO_ENTRY: &str = "CondGuard::open: the builder is in no block";
 
 /// The two labels a one-armed guard gives the blocks it appends.
 pub struct CondGuardLabels<'a> {
@@ -82,7 +79,9 @@ impl<'ctx> CondGuard<'ctx> {
         let function = fb.current_function()?;
         let work = fb.append_in(function, labels.work);
         let join = fb.append_in(function, labels.join);
-        let entry = opening_block(fb)?;
+        let entry = fb
+            .insert_block()
+            .ok_or_else(|| IrError::shape(GUARD_NO_ENTRY))?;
         let branch = match edge {
             GuardedEdge::WhenTrue => fb.cond_br(cond, work, join)?,
             GuardedEdge::WhenFalse => fb.cond_br(cond, join, work)?,
@@ -102,18 +101,13 @@ impl<'ctx> CondGuard<'ctx> {
         self.branch
     }
 
-    /// The join block — for a caller that needs to name it.
-    pub fn join(&self) -> BasicBlock<'ctx> {
-        self.join
-    }
-
     /// Close a region that produces nothing: branch to the join and position
     /// there.
     ///
     /// # Errors
     /// Propagates an inkwell builder error from the branch.
     pub fn close(self, fb: &FnBuilder<'ctx, '_>) -> IrResult<()> {
-        self.seal_work(fb)?;
+        seal_arm_at(fb, self.join, None)?;
         fb.position(self.join);
         Ok(())
     }
@@ -140,23 +134,15 @@ impl<'ctx> CondGuard<'ctx> {
         skip_value: BasicValueEnum<'ctx>,
         phi_label: &str,
     ) -> IrResult<BasicValueEnum<'ctx>> {
-        let work_exit = self.seal_work(fb)?;
+        let work = seal_arm_at(fb, self.join, Some(work_value))?;
         fb.position(self.join);
         Diamond::seal(
             fb,
             ty,
-            (work_exit.map(|_| work_value), work_exit),
+            work,
             (Some(skip_value), Some(self.entry)),
             phi_label,
         )
-    }
-
-    /// Branch the guarded body to the join and report the block it reached it
-    /// from. [`super::seal_arm_at`] is the shared copy — this region and the
-    /// two-armed one answer that question the same way or one of them is
-    /// wrong.
-    fn seal_work(&self, fb: &FnBuilder<'ctx, '_>) -> IrResult<Option<BasicBlock<'ctx>>> {
-        seal_arm_at(fb, self.join)
     }
 }
 

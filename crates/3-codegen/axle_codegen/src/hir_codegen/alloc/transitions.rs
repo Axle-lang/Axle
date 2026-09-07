@@ -144,7 +144,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     let nullability = recovery.nullability;
     let is_unique = super::refcount::emit_dec_is_last(cg, shared, atomicity, nullability)?;
 
-    let mut arms = CondBranch::open(
+    let unique_arm = CondBranch::open(
         &cg.ir(),
         is_unique,
         CondBranchLabels {
@@ -157,6 +157,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     // Unique branch — we held the last reference. Copy the payload into
     // a fresh owned buffer, release the now-orphaned refcount header,
     // and yield the owned pointer.
+    //
     // Acquire fence before reading the payload, mirroring the runtime's
     // last-drop `fence(Acquire)`: the decrement above used `Release`, so this
     // fence synchronises with every prior release-decrement and the memcpy
@@ -177,7 +178,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     // branches on the allocator's answer, so it continues in that guard's
     // ok-block. The region reads the exit from the builder, so the φ names the
     // block that actually reaches the merge.
-    arms.otherwise(&cg.ir(), Some(own.into()))?;
+    let shared_arm = unique_arm.otherwise(&cg.ir(), Some(own.into()))?;
 
     // Contended branch — another reference is still live. Our reference
     // is already released by the decrement above; yield `None`. No
@@ -185,7 +186,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     // `Nullable<own T>` is an opaque pointer, so `Some` is the owned pointer
     // and `None` is `null`.
     let ptr_ty = cg.opaque_ptr_type();
-    Ok(arms.seal(
+    Ok(shared_arm.seal(
         &cg.ir(),
         ptr_ty.into(),
         ptr_ty.const_null().into(),

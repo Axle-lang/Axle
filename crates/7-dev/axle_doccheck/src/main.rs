@@ -13,7 +13,7 @@ use std::process::ExitCode;
 #[derive(Parser)]
 #[command(
     name = "axle_doccheck",
-    about = "Checks the references of the documentation trees (.claude/docs and docs/)"
+    about = "Checks the references of the documentation trees and of the Rust comments"
 )]
 struct Cli {
     /// Repository root. Discovered by walking up from the working directory

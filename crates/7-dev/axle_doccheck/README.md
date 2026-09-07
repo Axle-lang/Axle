@@ -5,8 +5,9 @@ A written reference is a claim that rots: a page cites
 and the citation points at an empty line with nothing going red. This is that
 gate.
 
-**Both trees and the code.** The markdown pages under `.claude/docs/` and
-`docs/`, and the **comments** of every Rust file under `crates/`. A `//!` block
+**Three trees and the code.** The markdown pages under `.claude/docs/`,
+`docs/` and `.claude/rules/`, and the **comments** of every Rust file under
+`crates/`. A `//!` block
 cites the same things a page does — a repository path, a `file.rs:120` line, an
 `E0xxx`, a `check_*.sh` — and retiring a gate or splitting a file leaves those
 citations behind just as surely.
