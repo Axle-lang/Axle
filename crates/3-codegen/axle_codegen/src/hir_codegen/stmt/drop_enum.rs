@@ -197,7 +197,7 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
         // case from the stored tag and leak the variant's `string`
         // fields — but that is an upstream invariant breach, not a
         // representable enum here.
-        cases.push((tag_ty.const_int(*disc as u64, false), case_bb));
+        cases.push((cg.ir().const_exact(tag_ty, i128::from(*disc))?, case_bb));
     }
 
     cg.ir().position(entry_bb);

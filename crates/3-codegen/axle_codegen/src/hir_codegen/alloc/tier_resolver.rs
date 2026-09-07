@@ -115,7 +115,7 @@ pub(in crate::hir_codegen) fn emit_buffer_free<'ctx, 'hir>(
     match free_size {
         Some(n) => {
             let sym = cg.abi().resolve_runtime(fn_name::HUGE_FREE)?;
-            let size = cg.context.i64_type().const_int(n, false);
+            let size = cg.ir().const_exact(cg.context.i64_type(), i128::from(n))?;
             RuntimeCall::new(cg, &sym, RuntimeReturn::Void)
                 .arg_ptr(base)
                 .arg_int(size)

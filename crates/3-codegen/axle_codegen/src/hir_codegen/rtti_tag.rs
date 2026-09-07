@@ -171,7 +171,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let i32_ty = self.context.i32_type();
         let tag = self.rtti_tag_value(ty)?;
         self.ir()
-            .store(tag_ptr, i32_ty.const_int(u64::from(tag), false))?;
+            .store(tag_ptr, self.ir().const_exact(i32_ty, i128::from(tag))?)?;
         Ok(())
     }
 

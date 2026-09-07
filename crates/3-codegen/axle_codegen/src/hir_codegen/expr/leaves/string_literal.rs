@@ -52,7 +52,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let arr: Vec<_> = data
         .iter()
-        .map(|b| i8_ty.const_int(*b as u64, false))
+        .map(|b| i8_ty.const_int(u64::from(*b), false))
         .collect();
     // `{ i64 byte_len, [N+1 x i8] data }` — the i64 forces 8-byte struct
     // alignment, so the data starts at offset 8 (= the header size) and
@@ -90,6 +90,10 @@ fn byte_ptr_of<'ctx, 'hir>(
     global: GlobalValue<'ctx>,
 ) -> PointerValue<'ctx> {
     let i8_ty = cg.context.i8_type();
+    // A design magnitude on an `i64`, and a site with no `FnBuilder` to
+    // reach: the address is a constant expression on a global, computed
+    // outside any function body. `const_exact` is a `FnBuilder` method, so
+    // this stays on the raw door — see `builder::consts` for the split.
     let off = cg.context.i64_type().const_int(STRING_HEADER, false);
     // SAFETY: the global is `{ i64, [.. x i8] }`; the byte payload begins
     // at offset `STRING_HEADER`, in bounds of the global.

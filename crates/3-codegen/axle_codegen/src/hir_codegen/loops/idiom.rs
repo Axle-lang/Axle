@@ -46,7 +46,7 @@ pub(in crate::hir_codegen) fn lower_array_fill<'ctx, 'hir>(
     af: &HirArrayFillStmt,
 ) -> Result<(), CodegenError> {
     let byte = match &af.fill_byte {
-        FillByte::Const(b) => cg.context.i8_type().const_int(*b as u64, false),
+        FillByte::Const(b) => cg.ir().const_exact(cg.context.i8_type(), i128::from(*b))?,
         FillByte::Runtime(expr) => {
             let raw = cg.lower_int(expr)?;
             cg.ir()
@@ -140,7 +140,7 @@ fn lower_range_bounds<'ctx, 'hir>(
         .ir()
         .int_sub(hi_i64, lo_i64, labels::LL_ARR_FILL_COUNT_I64)?;
     let count = if range.inclusive {
-        let one = i64_ty.const_int(1, false);
+        let one = cg.ir().const_exact(i64_ty, 1)?;
         cg.ir().int_add(count, one, labels::LL_ARR_FILL_COUNT_I64)?
     } else {
         count
@@ -162,7 +162,7 @@ fn offset_bytes_from_lo<'ctx, 'hir>(
     index_offset: i64,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let offset_const = i64_ty.const_int(index_offset as u64, true);
+    let offset_const = cg.ir().const_exact(i64_ty, i128::from(index_offset))?;
     let shifted_lo = cg
         .ir()
         .int_add(lo_i64, offset_const, labels::LL_ARR_FILL_COUNT_I64)?;
@@ -173,7 +173,9 @@ fn offset_bytes_from_lo<'ctx, 'hir>(
         // const-folding a huge unsigned offset.
         if let Some(lo_const) = shifted_lo.get_sign_extended_constant() {
             if lo_const >= 0 {
-                return Ok(i64_ty.const_int((lo_const as u64).saturating_mul(s), false));
+                return Ok(cg
+                    .ir()
+                    .const_exact(i64_ty, i128::from((lo_const as u64).saturating_mul(s)))?);
             }
         }
     }
@@ -316,7 +318,7 @@ fn compute_byte_extent<'ctx, 'hir>(
         .ir()
         .int_sub(hi_i64, lo_i64, labels::LL_ARR_FILL_COUNT_I64)?;
     let count = if range.inclusive {
-        let one = i64_ty.const_int(1, false);
+        let one = cg.ir().const_exact(i64_ty, 1)?;
         cg.ir().int_add(count, one, labels::LL_ARR_FILL_COUNT_I64)?
     } else {
         count
@@ -344,8 +346,12 @@ fn compute_byte_extent<'ctx, 'hir>(
             // a multi-exabyte `memset`. Degenerate ranges fall through to
             // the dynamic path instead.
             if lo_const >= 0 && count_const > 0 {
-                let start = i64_ty.const_int((lo_const as u64).saturating_mul(s), false);
-                let total = i64_ty.const_int((count_const as u64).saturating_mul(s), false);
+                let start = cg
+                    .ir()
+                    .const_exact(i64_ty, i128::from((lo_const as u64).saturating_mul(s)))?;
+                let total = cg
+                    .ir()
+                    .const_exact(i64_ty, i128::from((count_const as u64).saturating_mul(s)))?;
                 return Ok((start, total));
             }
         }

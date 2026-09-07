@@ -119,7 +119,7 @@ fn match_any_id<'ctx, 'hir>(
         let cmp = cg.ir().int_compare(
             IntPredicate::EQ,
             class_val,
-            i32_ty.const_int(*id as u64, false),
+            cg.ir().const_exact(i32_ty, i128::from(*id))?,
             &labels::ll_try_dispatch_cmp_sub(dispatch_idx, j),
         )?;
         acc = Some(match acc {

@@ -85,10 +85,10 @@ pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
             .checked_mul(sz)
             .and_then(|data| data.checked_add(header))
             .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_SIZE_OVERFLOW))?;
-        return Ok(i64_ty.const_int(bytes, false));
+        return Ok(cg.ir().const_exact(i64_ty, i128::from(bytes))?);
     }
     let size_v = match elem_size {
-        Some(sz) => i64_ty.const_int(sz, false),
+        Some(sz) => cg.ir().const_exact(i64_ty, i128::from(sz))?,
         // A composite element has no byte size in the HIR view; the LLVM
         // storage type has one, and it is read as a literal off the layout
         // oracle rather than as `size_of()`'s constant expression. The `mul`
@@ -110,7 +110,7 @@ pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
         let product = cg
             .ir()
             .int_mul(count, size_v, labels::LL_ARR_SIZE_MUL_VAL)?;
-        let header_v = i64_ty.const_int(header, false);
+        let header_v = cg.ir().const_exact(i64_ty, i128::from(header))?;
         return cg
             .ir()
             .int_add(product, header_v, labels::LL_ARR_SIZE_ADD_VAL)
@@ -246,7 +246,7 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
     let (total, bad) = match header {
         None => (product, mul_ovf),
         Some(hdr) => {
-            let header_v = i64_ty.const_int(hdr, false);
+            let header_v = cg.ir().const_exact(i64_ty, i128::from(hdr))?;
             let uadd = cg.declare_runtime_fn(labels::LL_UADD_OVF_I64, fn_ty)?;
             let (total, add_ovf) = cg.ir().call_overflow_intrinsic(
                 uadd,

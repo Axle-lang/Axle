@@ -78,7 +78,7 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
     // into the intrinsic; a non-zero byte-replicable value (e.g.
     // `i32[4](-1)` widened to byte 0xFF) takes the same path.
     let i64_ty = cg.context.i64_type();
-    let len_const = i64_ty.const_int(total, false);
+    let len_const = cg.ir().const_exact(i64_ty, i128::from(total))?;
     cg.memset_buffer(alloca, align, fill, len_const)?;
     Ok(Some(alloca))
 }
@@ -115,8 +115,8 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
     // `calloc` on x86_64-pc-windows-msvc takes two `size_t` (i64)
     // arguments; `__axle_runtime_huge_calloc` shares that signature.
     let i64_ty = cg.context.i64_type();
-    let nmemb = i64_ty.const_int(count_const, false);
-    let size = i64_ty.const_int(elem_size, false);
+    let nmemb = cg.ir().const_exact(i64_ty, i128::from(count_const))?;
+    let size = cg.ir().const_exact(i64_ty, i128::from(elem_size))?;
     let calloc_ty = cg
         .opaque_ptr_type()
         .fn_type(&[i64_ty.into(), i64_ty.into()], false);
@@ -182,7 +182,7 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
             // takes `usize` — matches every target Axle currently emits.
             if ops.is_huge() {
                 let i64_ty = cg.context.i64_type();
-                let size_const = i64_ty.const_int(total, false);
+                let size_const = cg.ir().const_exact(i64_ty, i128::from(total))?;
                 let huge_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
                 let huge = cg.declare_runtime_fn(ops.allocator, huge_ty)?;
                 return cg.emit_checked_alloc(huge, &[size_const.into()], align, Some(total));
@@ -193,7 +193,7 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
                 // an `i32` argument would leave the register's high
                 // bits undefined at the call boundary.
                 let i64_ty = cg.context.i64_type();
-                let size_const = i64_ty.const_int(total, false);
+                let size_const = cg.ir().const_exact(i64_ty, i128::from(total))?;
                 let malloc_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
                 let malloc = cg.declare_runtime_fn(ops.allocator, malloc_ty)?;
                 return cg.emit_checked_alloc(malloc, &[size_const.into()], align, Some(total));
@@ -232,7 +232,7 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
             .int_s_extend(count_v, i64_ty, labels::LL_MALLOC_ARR)?
     };
     let size_v = match static_elem_size {
-        Some(sz) => i64_ty.const_int(sz, false),
+        Some(sz) => cg.ir().const_exact(i64_ty, i128::from(sz))?,
         // Composite / user element type: no static byte size in the HIR view,
         // so the width comes from the LLVM storage type — as a literal, read
         // off the layout oracle. The `mul` below is a genuine instruction

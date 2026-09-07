@@ -59,7 +59,7 @@ pub(in crate::hir_codegen) fn const_int_div_strength_reduce<'ctx, 'hir>(
             return Ok(None);
         }
         let k = u.trailing_zeros();
-        let k_c = ty.const_int(u64::from(k), false);
+        let k_c = cg.ir().const_exact(ty, i128::from(k))?;
         let out = match op {
             ArithOp::Div => cg.ir().right_shift(l, k_c, false, labels::LL_LSHR)?,
             ArithOp::Mod => {
@@ -80,9 +80,9 @@ pub(in crate::hir_codegen) fn const_int_div_strength_reduce<'ctx, 'hir>(
     // Positive power of two → sign-biased shift sequence.
     if c >= 2 && (c as u64).is_power_of_two() {
         let k = (c as u64).trailing_zeros();
-        let k_c = ty.const_int(u64::from(k), false);
-        let wm1 = ty.const_int(u64::from(width - 1), false);
-        let wmk = ty.const_int(u64::from(width - k), false);
+        let k_c = cg.ir().const_exact(ty, i128::from(k))?;
+        let wm1 = cg.ir().const_exact(ty, i128::from(width - 1))?;
+        let wmk = cg.ir().const_exact(ty, i128::from(width - k))?;
         let sign = cg.ir().right_shift(l, wm1, true, labels::LL_ASHR)?;
         let bias = cg.ir().right_shift(sign, wmk, false, labels::LL_LSHR)?;
         let biased = cg.ir().int_add(l, bias, labels::LL_ADD)?;
@@ -148,7 +148,7 @@ fn magic_div_i64<'ctx, 'hir>(
     } else if c < 0 && magic > 0 {
         q = cg.ir().int_sub(q, l, labels::LL_SUB)?;
     }
-    let s_c = ty.const_int(u64::from(s), false);
+    let s_c = cg.ir().const_exact(ty, i128::from(s))?;
     let quotient = shift_and_signbit(cg, q, s_c)?;
     let out = match op {
         ArithOp::Div => quotient,
@@ -176,7 +176,7 @@ pub(in crate::hir_codegen) fn shift_and_signbit<'ctx, 'hir>(
     let q = cg
         .ir()
         .right_shift(q_corrected, shift, true, labels::LL_ASHR)?;
-    let wm1 = ty.const_int(63, false);
+    let wm1 = cg.ir().const_exact(ty, 63)?;
     let sign_bit = cg.ir().right_shift(q, wm1, false, labels::LL_LSHR)?;
     Ok(cg.ir().int_add(q, sign_bit, labels::LL_MAGIC_Q)?)
 }

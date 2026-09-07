@@ -62,7 +62,7 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
     let alloca = cg.build_entry_alloca(llvm_ty, labels::LL_ARRAY_ALLOCA)?;
     let i32_ty = cg.context.i32_type();
     for (i, v) in values.into_iter().enumerate() {
-        let idx_i = i32_ty.const_int(i as u64, false);
+        let idx_i = cg.ir().const_exact(i32_ty, i as i128)?;
         // SAFETY: `i` ranges over `0..elements.len()`, and sema guarantees
         // the stamped array type is `[elements.len() x T]` (asserted above),
         // so the alloca is `[N x T]` with `N == elements.len()` and the

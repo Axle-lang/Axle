@@ -208,7 +208,7 @@ pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
     };
 
     let strong = shared_strong_field(cg, ptr, labels::LL_REFCOUNT_STRONG_GEP)?;
-    let one = i32_ty.const_int(1, false);
+    let one = cg.ir().const_exact(i32_ty, 1)?;
     let prev = match atomicity {
         RefcountAtomicity::Atomic => emit_inc_atomic(cg, strong, one)?,
         RefcountAtomicity::Plain => emit_inc_plain(cg, strong, one)?,
@@ -217,7 +217,7 @@ pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
     // strong count from `u32::MAX` to 0 would let the next decrement free
     // still-live data. Unreachable in practice (the live handles would
     // exhaust memory long first), so this is a cold branch never taken.
-    let max = i32_ty.const_int(u32::MAX as u64, false);
+    let max = cg.ir().const_exact(i32_ty, i128::from(u32::MAX))?;
     let ovf = cg
         .ir()
         .int_compare(IntPredicate::EQ, prev, max, labels::LL_REFCOUNT_INC_OVF_CMP)?;
@@ -301,7 +301,7 @@ pub(in crate::hir_codegen) fn emit_dec_is_last<'ctx, 'hir>(
     };
 
     let strong = shared_strong_field(cg, ptr, labels::LL_REFCOUNT_STRONG_GEP)?;
-    let one = i32_ty.const_int(1, false);
+    let one = cg.ir().const_exact(i32_ty, 1)?;
     let prev = match atomicity {
         RefcountAtomicity::Atomic => emit_dec_atomic(cg, strong, one)?,
         RefcountAtomicity::Plain => emit_dec_plain(cg, strong, one)?,
@@ -323,7 +323,9 @@ pub(in crate::hir_codegen) fn emit_dec_is_last<'ctx, 'hir>(
         labels::LL_REFCOUNT_DEC_UF_ABORT,
         REFCOUNT_DEC_UNDERFLOW_MSG,
     )?;
-    let sentinel = i32_ty.const_int(REFCOUNT_LAST_DROP, false);
+    let sentinel = cg
+        .ir()
+        .const_exact(i32_ty, i128::from(REFCOUNT_LAST_DROP))?;
     let is_last_do = cg.ir().int_compare(
         IntPredicate::EQ,
         prev,

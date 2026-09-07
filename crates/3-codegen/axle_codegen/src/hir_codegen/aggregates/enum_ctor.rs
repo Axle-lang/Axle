@@ -73,8 +73,10 @@ pub(in crate::hir_codegen) fn build_enum_value<'ctx, 'hir>(
     let tag_ptr = cg
         .ir()
         .struct_gep(enum_st, slot, 0, labels::LL_ENUM_TAG_GEP)?;
-    cg.ir()
-        .store(tag_ptr, tag_ty.const_int(discriminant as u64, false))?;
+    cg.ir().store(
+        tag_ptr,
+        cg.ir().const_exact(tag_ty, i128::from(discriminant))?,
+    )?;
 
     if !payload.is_empty() {
         let storage_ptr = cg

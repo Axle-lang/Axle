@@ -95,7 +95,7 @@ pub(in crate::hir_codegen) fn runtime_magic_div<'ctx, 'hir>(
     // `|r| ≥ 2` ⇔ `r < −1 ∨ r > 1` — the magic-eligible range (rules out the
     // 0 / ±1 cases the runtime helper returns no magic for).
     let neg_one = i64_ty.const_all_ones();
-    let one = i64_ty.const_int(1, false);
+    let one = cg.ir().const_exact(i64_ty, 1)?;
     let below = cg
         .ir()
         .int_compare(IntPredicate::SLT, r, neg_one, labels::LL_MAGIC_ELIGIBLE)?;
@@ -164,12 +164,12 @@ fn emit_magic<'ctx, 'hir>(
     // survives as an unsigned byte). Unpack both.
     let byte_mask = i64_ty.const_int(0xff, false);
     let shift = cg.ir().and(aux, byte_mask, labels::LL_MAGIC_SHIFT)?;
-    let eight = i64_ty.const_int(8, false);
+    let eight = cg.ir().const_exact(i64_ty, 8)?;
     let add_hi = cg
         .ir()
         .right_shift(aux, eight, false, labels::LL_MAGIC_ADD)?;
     let add_biased = cg.ir().and(add_hi, byte_mask, labels::LL_MAGIC_ADD)?;
-    let one = i64_ty.const_int(1, false);
+    let one = cg.ir().const_exact(i64_ty, 1)?;
     let add = cg.ir().int_sub(add_biased, one, labels::LL_MAGIC_ADD)?;
 
     // q = mulhiₛ(l, M) + add·l, then the shared shift + sign-bit tail.

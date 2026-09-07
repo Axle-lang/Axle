@@ -60,8 +60,10 @@ pub(in crate::hir_codegen) fn emit_memset_inline<'ctx, 'hir>(
     align: u32,
 ) -> Result<(), CodegenError> {
     let memset_fn = intr_memset_inline(cg.context, &cg.mcg.module)?;
-    let len_v = cg.context.i64_type().const_int(len, false);
-    let is_volatile = cg.context.bool_type().const_int(0, false);
+    let len_v = cg
+        .ir()
+        .const_exact(cg.context.i64_type(), i128::from(len))?;
+    let is_volatile = cg.ir().const_exact(cg.context.bool_type(), 0)?;
     let site = cg.ir().call(
         memset_fn,
         &[dst.into(), val.into(), len_v.into(), is_volatile.into()],

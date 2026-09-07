@@ -127,10 +127,10 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
     }
 
     // 2. total = Σ(1 per plain element) + Σ(len per spread).
-    let mut total = i64_ty.const_int(0, false);
+    let mut total = cg.ir().const_exact(i64_ty, 0)?;
     for p in &prepared {
         let add = match p {
-            Prepared::One(_) => i64_ty.const_int(1, false),
+            Prepared::One(_) => cg.ir().const_exact(i64_ty, 1)?,
             Prepared::Spread { len, .. } => *len,
         };
         total = cg.ir().int_add(total, add, labels::LL_CONCAT_TOTAL)?;
@@ -155,7 +155,7 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
     // 4. Copy each segment in order, threading the write cursor (pure SSA:
     // a spread loop keys its store off `cursor + j`, so the cursor is never
     // mutated inside the loop).
-    let mut cursor = i64_ty.const_int(0, false);
+    let mut cursor = cg.ir().const_exact(i64_ty, 0)?;
     for p in prepared {
         match p {
             Prepared::One(v) => {
@@ -170,7 +170,7 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
                 )?;
                 cursor = cg.ir().int_add(
                     cursor,
-                    i64_ty.const_int(1, false),
+                    cg.ir().const_exact(i64_ty, 1)?,
                     labels::LL_CONCAT_CURSOR_ADD,
                 )?;
             }
@@ -221,7 +221,7 @@ fn spread_len<'ctx, 'hir>(
     src_ptr: PointerValue<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     if let Some(n) = source.ty.static_array_len() {
-        return Ok(cg.context.i64_type().const_int(n, false));
+        return Ok(cg.ir().const_exact(cg.context.i64_type(), i128::from(n))?);
     }
     let len_gep = crate::hir_codegen::mem::header_slot(
         cg,
@@ -319,9 +319,11 @@ fn copy_spread<'ctx, 'hir>(
         elem,
         labels::LL_CONCAT_DST_GEP,
     )?;
-    let next = cg
-        .ir()
-        .int_add(jv, i64_ty.const_int(1, false), labels::LL_CONCAT_J_NEXT)?;
+    let next = cg.ir().int_add(
+        jv,
+        cg.ir().const_exact(i64_ty, 1)?,
+        labels::LL_CONCAT_J_NEXT,
+    )?;
     cg.ir().store(j_slot, next)?;
     cg.ir().br(cond_bb)?;
 

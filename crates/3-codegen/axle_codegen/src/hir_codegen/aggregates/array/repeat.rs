@@ -70,7 +70,9 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
     // Materialise the sema-stamped fill byte (if any) as an `i8`
     // constant. `StackAlloca` and the memset arm of the malloc path
     // consume it; the loop arm consumes `v` when it is `None`.
-    let fill_byte_v = fill_byte.map(|b| cg.context.i8_type().const_int(b as u64, false));
+    let fill_byte_v = fill_byte
+        .map(|b| cg.ir().const_exact(cg.context.i8_type(), i128::from(b)))
+        .transpose()?;
 
     match strategy {
         HirAllocStrategy::StackAlloca => {
@@ -178,7 +180,9 @@ fn array_repeat_headered<'ctx, 'hir>(
     )?;
     let v_raw = cg.lower_expr(value)?;
     let v = crate::hir_codegen::array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
-    let fill_byte_v = fill_byte.map(|b| cg.context.i8_type().const_int(b as u64, false));
+    let fill_byte_v = fill_byte
+        .map(|b| cg.ir().const_exact(cg.context.i8_type(), i128::from(b)))
+        .transpose()?;
     fill_heap_buffer_with(cg, buffer_ptr, &value.ty, count_v, v, fill_byte_v)?;
     Ok(buffer)
 }

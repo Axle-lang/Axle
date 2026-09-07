@@ -72,8 +72,10 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
     let state_gep = cg
         .ir()
         .struct_gep(frame_st, frame_ptr, 0, labels::LL_CORO_STATE_GEP)?;
-    cg.ir()
-        .store(state_gep, i64_ty.const_int(ASYNC_STATE_START as u64, false))?;
+    cg.ir().store(
+        state_gep,
+        cg.ir().const_exact(i64_ty, i128::from(ASYNC_STATE_START))?,
+    )?;
 
     // Null the owned-string fields so the frame teardown's free is a no-op
     // until the body assigns them — `frame_pool` recycles frames, so a
@@ -157,7 +159,7 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
             size.into(),
             offsets_ptr.into(),
             offsets_len.into(),
-            i64_ty.const_int(result_kind as u64, false).into(),
+            cg.ir().const_exact(i64_ty, i128::from(result_kind))?.into(),
             result_dtor_ptr.into(),
         ],
         labels::LL_CORO_CREATE_CALL,
@@ -231,7 +233,7 @@ fn owned_string_offsets_global<'ctx, 'hir>(
                     let off = layout
                         .offset_of_element(&frame_st, idx)
                         .ok_or_else(|| internal_err(msg::CORO_OWNED_STR_FIELD_OUT_OF_RANGE))?;
-                    Ok(i64_ty.const_int(off, false))
+                    Ok(cg.ir().const_exact(i64_ty, i128::from(off))?)
                 })
                 .collect::<Result<Vec<_>, CodegenError>>()?;
             let init = i64_ty.const_array(&offsets);
@@ -244,6 +246,6 @@ fn owned_string_offsets_global<'ctx, 'hir>(
     };
     Ok((
         global.as_pointer_value(),
-        i64_ty.const_int(field_indices.len() as u64, false),
+        cg.ir().const_exact(i64_ty, field_indices.len() as i128)?,
     ))
 }

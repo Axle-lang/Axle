@@ -230,9 +230,11 @@ fn narrow_trap_args<'ctx, 'hir>(
     let readings = narrow_trap::Readings::new(!signedness.is_signed(), !dst.is_signed());
     let words = [
         value.into(),
-        i64_ty.const_int(dst.min() as u64, true).into(),
-        i64_ty.const_int(dst.max() as u64, true).into(),
-        i64_ty.const_int(readings.word() as u64, true).into(),
+        cg.ir().const_exact(i64_ty, dst.min())?.into(),
+        cg.ir().const_exact(i64_ty, dst.max())?.into(),
+        cg.ir()
+            .const_exact(i64_ty, i128::from(readings.word()))?
+            .into(),
     ];
     let panic_ty = cg.context.void_type().fn_type(&[i64_ty.into(); 4], false);
     let panic_fn = cg.declare_runtime_fn(axle_common::abi::symbol::PANIC_NARROW, panic_ty)?;

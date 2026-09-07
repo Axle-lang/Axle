@@ -96,7 +96,9 @@ fn emit_memset_fill<'ctx, 'hir>(
                 cg, buffer, byte, total, align,
             )?;
         } else {
-            let total_v = cg.context.i64_type().const_int(total, false);
+            let total_v = cg
+                .ir()
+                .const_exact(cg.context.i64_type(), i128::from(total))?;
             cg.memset_buffer(buffer, align, byte, total_v)?;
         }
         return Ok(());
@@ -141,8 +143,8 @@ fn emit_loop_fill<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let elem_ty = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
     let counter_ty = count.get_type();
-    let zero = counter_ty.const_int(0, false);
-    let one = counter_ty.const_int(1, false);
+    let zero = cg.ir().const_exact(counter_ty, 0)?;
+    let one = cg.ir().const_exact(counter_ty, 1)?;
 
     let function = cg
         .ir()

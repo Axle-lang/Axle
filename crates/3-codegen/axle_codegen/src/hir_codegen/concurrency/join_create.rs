@@ -75,8 +75,10 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
     let state_gep = cg
         .ir()
         .struct_gep(frame_ty, frame_ptr, 0, labels::LL_JOIN_STATE_GEP)?;
-    cg.ir()
-        .store(state_gep, i64_ty.const_int(ASYNC_STATE_START as u64, false))?;
+    cg.ir().store(
+        state_gep,
+        cg.ir().const_exact(i64_ty, i128::from(ASYNC_STATE_START))?,
+    )?;
     let children_gep = cg
         .ir()
         .struct_gep(frame_ty, frame_ptr, 1, labels::LL_JOIN_CHILDREN_GEP)?;

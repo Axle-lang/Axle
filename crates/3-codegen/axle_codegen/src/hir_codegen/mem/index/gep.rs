@@ -243,7 +243,7 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
                 IndexProof::Bounded(emit_bounds_trap(
                     cg,
                     idx_val,
-                    cg.context.i64_type().const_int(n, false),
+                    cg.ir().const_exact(cg.context.i64_type(), i128::from(n))?,
                 )?)
             }
             (axle_hir::BoundsCheckPolicy::Checked, axle_hir::HirLenSource::Header) => {

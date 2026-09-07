@@ -49,7 +49,7 @@ pub(in crate::hir_codegen) fn emit_enter<'ctx>(
         return Ok(None);
     }
     let i64_ty = cg.context.i64_type();
-    let id = i64_ty.const_int(u64::from(f.id.0), false);
+    let id = cg.ir().const_exact(i64_ty, i128::from(f.id.0))?;
     let depth = RuntimeCall::new(cg, symbol::PROF_ENTER, RuntimeReturn::Basic(i64_ty.into()))
         .arg_int(id)
         .build(LL_PROF_ENTER)?;

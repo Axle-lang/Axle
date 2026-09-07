@@ -114,7 +114,7 @@ fn emit_latch<'ctx, 'hir>(
     nuw: InductionNuw,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let i_int = expect_int(i_value, "range induction value is an integer")?;
-    let one = i_int.get_type().const_int(1, false);
+    let one = cg.ir().const_exact(i_int.get_type(), 1)?;
     let next = build_induction_inc(cg, i_int, one, nuw)?;
     let latch_br = cg.ir().br(header_bb)?;
     if let Some(hint) = vectorize_hint {

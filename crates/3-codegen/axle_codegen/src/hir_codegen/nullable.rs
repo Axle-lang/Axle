@@ -97,7 +97,7 @@ pub(in crate::hir_codegen) fn coerce_nullable_boundary<'ctx>(
     let agg = expect_aggregate_struct(
         cg.ir().insert_value(
             struct_ty.get_undef(),
-            cg.context.bool_type().const_int(1, false),
+            cg.ir().const_exact(cg.context.bool_type(), 1)?,
             0,
             labels::LL_NULLABLE_PRESENT,
         )?,

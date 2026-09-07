@@ -117,7 +117,9 @@ fn table_exceeds_llc<'ctx, 'hir>(
     };
 
     let count = mem::stamped_array_len(cg, &ix.receiver, ix.len_source)?;
-    let width = cg.context.i64_type().const_int(width, false);
+    let width = cg
+        .ir()
+        .const_exact(cg.context.i64_type(), i128::from(width))?;
     let bytes = cg.ir().int_mul(count, width, labels::LL_PREFETCH_BYTES)?;
 
     let llc = host_cache_size(cg)?;

@@ -61,7 +61,10 @@ pub(in crate::hir_codegen) fn array_len<'ctx, 'hir>(
     len: &axle_hir::HirArrayLen,
 ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
     if let axle_hir::HirLenSource::Const(n) = len.len_source {
-        return Ok(cg.context.i64_type().const_int(n, false).into());
+        return Ok(cg
+            .ir()
+            .const_exact(cg.context.i64_type(), i128::from(n))?
+            .into());
     }
     let base_ptr = receiver::receiver_base_ptr(cg, &len.receiver, labels::LL_IDX_LEN_GEP)?;
     let loaded = load_dynamic_array_len(cg, base_ptr)?;
@@ -83,7 +86,9 @@ pub(in crate::hir_codegen) fn stamped_array_len<'ctx, 'hir>(
     len_source: axle_hir::HirLenSource,
 ) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
     match len_source {
-        axle_hir::HirLenSource::Const(n) => Ok(cg.context.i64_type().const_int(n, false)),
+        axle_hir::HirLenSource::Const(n) => {
+            Ok(cg.ir().const_exact(cg.context.i64_type(), i128::from(n))?)
+        }
         axle_hir::HirLenSource::Header => {
             let base_ptr = receiver::receiver_base_ptr(cg, receiver, labels::LL_IDX_LEN_GEP)?;
             load_dynamic_array_len(cg, base_ptr)

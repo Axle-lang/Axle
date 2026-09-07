@@ -143,7 +143,7 @@ pub(super) fn build_join_resume<'ctx, 'hir>(
     let is_pending = cg.ir().int_compare(
         IntPredicate::EQ,
         status,
-        i64_ty.const_int(JOIN_STEP_PENDING as u64, false),
+        cg.ir().const_exact(i64_ty, i128::from(JOIN_STEP_PENDING))?,
         labels::LL_JOIN_RESUME_IS_PENDING,
     )?;
     cg.ir().cond_br(is_pending, pending_bb, settled_bb)?;
@@ -160,7 +160,7 @@ pub(super) fn build_join_resume<'ctx, 'hir>(
     let is_threw = cg.ir().int_compare(
         IntPredicate::EQ,
         status,
-        i64_ty.const_int(JOIN_STEP_THREW as u64, false),
+        cg.ir().const_exact(i64_ty, i128::from(JOIN_STEP_THREW))?,
         labels::LL_JOIN_RESUME_IS_THREW,
     )?;
     cg.ir().cond_br(is_threw, threw_bb, done_bb)?;
@@ -307,7 +307,10 @@ fn join_finish<'ctx>(
     let finish_fn = cg.declare_runtime_fn(symbol::JOIN_FINISH, finish_ty)?;
     cg.ir().call(
         finish_fn,
-        &[js.into(), i64_ty.const_int(threw as u64, false).into()],
+        &[
+            js.into(),
+            cg.ir().const_exact(i64_ty, i128::from(threw))?.into(),
+        ],
         labels::LL_JOIN_RESUME_FINISH,
     )?;
     Ok(())
@@ -344,7 +347,9 @@ fn store_done<'ctx>(
     let state_gep = cg
         .ir()
         .struct_gep(frame_ty, frame_ptr, 0, labels::LL_JOIN_STATE_GEP)?;
-    cg.ir()
-        .store(state_gep, i64_ty.const_int(ASYNC_STATE_DONE as u64, false))?;
+    cg.ir().store(
+        state_gep,
+        cg.ir().const_exact(i64_ty, i128::from(ASYNC_STATE_DONE))?,
+    )?;
     Ok(())
 }

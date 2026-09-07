@@ -55,7 +55,7 @@ pub(in crate::hir_codegen) fn emit_class_registry<'ctx, 'hir>(
     let i32_ty = cg.context.i32_type();
     for (class_id, name) in pairs {
         let name_ptr = intern_cstring(cg, &name, labels::LL_CSTR)?;
-        let id_const = i32_ty.const_int(class_id as u64, false);
+        let id_const = cg.ir().const_exact(i32_ty, i128::from(class_id))?;
         RuntimeCall::new(cg, symbol::REGISTER_EXCEPTION_CLASS, RuntimeReturn::Void)
             .arg_ptr(name_ptr)
             .arg(

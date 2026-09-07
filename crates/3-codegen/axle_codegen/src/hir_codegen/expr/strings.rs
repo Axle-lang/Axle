@@ -71,7 +71,7 @@ fn concat_variadic<'ctx, 'hir>(
     let i32_ty = cg.context.i32_type();
     for (i, part) in parts.iter().enumerate() {
         let value = cg.lower_expr(part)?;
-        let idx_i = i32_ty.const_int(i as u64, false);
+        let idx_i = cg.ir().const_exact(i32_ty, i as i128)?;
         // SAFETY: `i` ranges over `0..parts.len()` and the alloca is
         // `[parts.len() x ptr]`, so the inline `[0, i]` GEP addresses an
         // in-bounds slot of the array.
@@ -86,7 +86,9 @@ fn concat_variadic<'ctx, 'hir>(
         cg.ir().store(slot, value)?;
     }
 
-    let count = cg.context.i64_type().const_int(parts.len() as u64, false);
+    let count = cg
+        .ir()
+        .const_exact(cg.context.i64_type(), parts.len() as i128)?;
     RuntimeCall::new(
         cg,
         symbol::STRING_CONCAT_N,

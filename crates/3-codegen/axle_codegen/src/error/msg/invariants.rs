@@ -39,6 +39,20 @@ pub fn index_receiver_not_indexable(other: impl std::fmt::Debug) -> String {
     format!("Index receiver is not a pointer or array: {:?}", other)
 }
 
+/// A literal's own slot index could not be discharged against the buffer
+/// allocated for it. The two are the same number by construction — the buffer
+/// is allocated for `elements.len()` slots and the index runs below it — so a
+/// refusal here is an internal invariant break, not a program the user wrote.
+/// It is a typed error rather than an `unsafe` block with a paragraph, because
+/// a paragraph cannot be checked and this can.
+pub fn literal_slot_not_in_its_own_buffer(index: usize, count: usize) -> String {
+    format!(
+        "slot {index} is not inside the {count}-element buffer allocated for \
+         this array literal — the index and the count are the same number by \
+         construction, so this is a break in that construction"
+    )
+}
+
 /// A `static_buf_count` overflowed inkwell's `u32` array-type bound when
 /// synthesising the `[N x elem]` GEP source type. Counts above `u32::MAX`
 /// are rejected upstream by sema / limits, so this is an internal

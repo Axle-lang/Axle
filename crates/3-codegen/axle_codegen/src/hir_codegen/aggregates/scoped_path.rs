@@ -52,7 +52,9 @@ pub(in crate::hir_codegen) fn scoped_path<'ctx, 'hir>(
     // `discriminant as u64` reinterprets a negative tag's two's-complement
     // bits; `const_int` truncates to the backing width, so the comparison
     // against this variant in `match` sees the same bit pattern.
-    let tag = int_ty.const_int(variant.discriminant as u64, false);
+    let tag = cg
+        .ir()
+        .const_exact(int_ty, i128::from(variant.discriminant))?;
     // An enum is the kernel's tag-first aggregate: field 0 is the
     // discriminant, anything after it the payload union a variant named
     // without arguments does not write. The layout is asserted there rather
