@@ -60,6 +60,18 @@ under **Breaking**.
 
 ### Fixed
 
+- **Two arrays sharing an owned object no longer free it twice.** `dst[0] =
+  src[0]` on two `T[]` of a class with a `drop()` copied the pointer with no
+  transfer and no counter, and both arrays destroyed and freed the object at
+  scope exit — a double free in a program with no `unsafe` in it. A per-slot
+  release is now emitted only for a buffer nothing outside the binding can
+  reach the objects of. Where that cannot be proven, the buffer is freed and
+  its objects are left alone: the program leaks instead of crashing, and the
+  cases that were already correct (an array this scope allocated and filled
+  with `new`, with a call that hands back a fresh object, or through a local
+  holding one) keep freeing their elements exactly once. `Shared<T>[]`,
+  `Weak<T>[]` and `string[]` are unchanged.
+
 - **A raw-pointer index no longer promises a bound nothing establishes.** A
   `ptr<T>` addressed as a buffer has no length anywhere in the program, so no
   bounds guard is emitted for it — and the generated code claimed

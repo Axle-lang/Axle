@@ -46,7 +46,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§0.05` | Résidus des campagnes front-end | [`bugs.md`](bugs.md) |
 | `§0.06` | Sprint-11 perf review — latent soundness hazards (deferred) | [`bugs.md`](bugs.md) |
 | `§0.07` | Narrowing casts — what the proof does not reach yet | [`bugs.md`](bugs.md) |
-| `§0.08` | Élément de classe possédée aliasé entre deux buffers — double-free | [`bugs.md`](bugs.md) |
 | `§0.09` | À `-O2`, un piège runtime sort avec -1 au lieu de 1 | [`bugs.md`](bugs.md) |
 | `§1` | Context & ground rules | [`reference.md`](reference.md) |
 | `§2` | Open runtime bugs | [`bugs.md`](bugs.md) |

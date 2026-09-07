@@ -1,0 +1,379 @@
+//! The per-slot release a dynamic array owes its elements, and the evidence
+//! [`ArrayElementCleanup::classify`] requires before it will name one.
+//!
+//! Entry: an element type, a destructor registry, and the caller's statement of
+//! what this array's slots are *its own* to release. Exit: one cleanup verdict.
+//! Nothing here reads or writes a program — it is the single door every
+//! per-slot release goes through, which is what makes the evidence a
+//! precondition rather than a convention.
+//!
+//! # Why a release needs evidence and a decrement does not
+//!
+//! The four verdicts are not equally dangerous. `RefcountDec` and `WeakDec`
+//! balance a count the store itself incremented, so running one on a slot two
+//! arrays share is arithmetic, not a free. `FreeString` and `DtorThenFree`
+//! **release storage**: run either on a slot another owner still holds and the
+//! second release is a double free — a crash in a program with no `unsafe` in
+//! it. So exactly those two arms are gated, and the gate is a parameter the
+//! caller cannot omit.
+//!
+//! # Which way conservative runs
+//!
+//! Towards **leaking**. Withheld evidence costs the elements their release: the
+//! buffer is freed and the payloads are abandoned, which is memory-safe and
+//! visible only as RSS. The failure the gate is protecting against is the other
+//! one, and it is not recoverable. A caller that cannot prove sole ownership
+//! must say [`SlotOwnership::Borrowed`] and take the leak.
+
+use crate::ids::TypeId;
+use crate::ty::HirType;
+
+/// Per-element cleanup discriminator for [`HirStmtKind::FreeArray`].
+///
+/// Sema's cleanup classifier picks one variant per `T[]` binding at
+/// scope exit based on the element type. Codegen consumes the
+/// discriminator in `alloc::array_free::lower_free_array` to emit
+/// the matching per-slot LLVM IR.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ArrayElementCleanup {
+    /// POD element type — slot release is a no-op, only the array
+    /// buffer is freed.
+    None,
+    /// `Shared<U>` element — `axle_refcount_decrement(slot)` runs on
+    /// every non-null slot; on the `== 1` (last-strong) branch codegen
+    /// calls U's destructor (when `Some` — the class has one registered)
+    /// before `axle_shared_free(slot)`. The runtime's `axle_shared_free`
+    /// only releases storage; the user destructor is the compiler's
+    /// responsibility, so the class id rides here for codegen to look up.
+    /// `None` for a `Shared<U>` whose `U` has no destructor (POD payload).
+    ///
+    /// The second field is the atomic-vs-plain decrement shape — see
+    /// [`crate::HirExprKind::RefcountInc`]'s `atomicity` contract. Defaults
+    /// to [`crate::RefcountAtomicity::Atomic`]; `hir_analyses::thread_locality`
+    /// stamps [`crate::RefcountAtomicity::Plain`] in place.
+    RefcountDec(Option<TypeId>, crate::RefcountAtomicity),
+    /// User class with a `drop()` destructor — the destructor is called
+    /// on every non-null slot, followed by `libc::free(slot)`, before
+    /// the buffer is freed.
+    DtorThenFree(TypeId),
+    /// Owned `string` element — `axle_string_free(slot)` runs on every non-null
+    /// slot before the buffer is freed (bare type, no class id — CONV-016; safe
+    /// on a literal's static tag and on a zeroed unwritten slot). Stamped only
+    /// for a collection's backing element-owning `string[]` field, never a plain
+    /// user `string[]` whose elements may alias or be borrowed.
+    FreeString,
+    /// `Weak<U>` element — a **non-owning** weak reference. Codegen emits the
+    /// null-safe `axle_weak_decrement(slot)` on every non-null slot, never a
+    /// strong release: freeing here would double-free the payload a live strong
+    /// owner still holds. No class id / atomicity (mirror of the scalar-field
+    /// [`crate::HirExprKind::WeakDec`]).
+    WeakDec,
+}
+
+/// Whether an array's slots of one element kind are the array's own to
+/// release, or somebody else's to keep.
+///
+/// A two-variant enum rather than a bare positional `bool` (CONV-015): the
+/// call site reads `SlotOwnership::Borrowed`, not `false`, and the two
+/// spellings of the answer cannot be swapped by accident.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SlotOwnership {
+    /// The array is the only owner of these slots — release each live one at
+    /// teardown.
+    Owned,
+    /// Somebody else owns them. Leave them alone; the array frees its buffer
+    /// and abandons the payloads.
+    #[default]
+    Borrowed,
+}
+
+/// The evidence [`ArrayElementCleanup::classify`] requires, one answer per
+/// element kind whose release could double-free.
+///
+/// The two travel together through every caller, so they are a named struct
+/// rather than two positionals of one type — which is also the shape that
+/// makes a swap impossible to write (CONV-014).
+///
+/// The two questions have **different evidence** and must not be collapsed
+/// into one flag. A collection's backing `string[]` field is stamped
+/// element-owning at generic instantiation; a local `T[]` of an owned class is
+/// proven element-owning by walking the function that declares it. A caller
+/// holding one proof and not the other says so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ElementOwnership {
+    /// Whether this array's `string` slots are its own to `axle_string_free`.
+    pub strings: SlotOwnership,
+    /// Whether this array's owned-class slots are its own to destruct and
+    /// free.
+    pub objects: SlotOwnership,
+}
+
+impl ElementOwnership {
+    /// Neither kind is proven — the array releases its buffer and nothing
+    /// else. The answer a caller gives when it has no proof to offer, and the
+    /// [`Default`].
+    pub fn borrowed() -> Self {
+        Self::default()
+    }
+
+    /// The array solely owns its owned-class slots; its `string` slots are
+    /// still somebody else's.
+    ///
+    /// The asymmetry is not an oversight. A container's `string[]` earns its
+    /// element walk from a stamp `hir_builder` writes at instantiation, and no
+    /// caller of this constructor holds that stamp; every one of them is
+    /// instead speaking for an aggregate that owns its objects outright — a
+    /// class field released by that class's destructor, an enum payload
+    /// released with its variant, or the zeroing decision, which must assume
+    /// the widest walk any later caller could ask for.
+    pub fn owns_objects() -> Self {
+        Self {
+            strings: SlotOwnership::Borrowed,
+            objects: SlotOwnership::Owned,
+        }
+    }
+}
+
+impl ArrayElementCleanup {
+    /// Pick the per-slot cleanup for a dynamic-array element of type `elem`.
+    ///
+    /// Order matters (see the inline comments): `Shared<U>` and then `Weak<U>`
+    /// both match before the plain-class dtor lookup, so a class is routed by
+    /// its ownership wrapper — refcount, weak-only, or `DtorThenFree` — and
+    /// never dropped twice.
+    ///
+    /// The one classifier shared by `hir_passes::drop_insertion` (a
+    /// local `T[]`'s scope-exit cleanup) and `hir_builder::synth_dtor`
+    /// (an owned `T[]` field's destructor cleanup).
+    ///
+    /// `owns` is the evidence, and it gates the two arms that **release
+    /// storage** — `FreeString` and `DtorThenFree`. Without it neither can be
+    /// named, whatever the element type says: an element type states what a
+    /// slot *is*, never who is entitled to free it, and the whole family of
+    /// double frees this gate exists to prevent came from reading the first as
+    /// an answer to the second. `RefcountDec` and `WeakDec` are ungated —
+    /// each balances a count the store incremented, so a second decrement on a
+    /// shared slot is arithmetic rather than a release.
+    ///
+    /// `has_dtor(class)` reports whether a user class owns a destructor
+    /// (explicit or synthesised).
+    pub fn classify(
+        elem: &HirType,
+        has_dtor: impl Fn(TypeId) -> bool,
+        owns: ElementOwnership,
+    ) -> Self {
+        if matches!(elem, HirType::HeapShared(_)) {
+            // Carry the inner class id only when it owns a destructor, so
+            // codegen runs it before `axle_shared_free` on the last drop.
+            let class = elem.peel_class_id().filter(|&c| has_dtor(c));
+            return Self::RefcountDec(class, crate::RefcountAtomicity::default());
+        }
+        // A `Weak<U>` element is a non-owning weak reference: release its weak
+        // count only (`axle_weak_decrement`), never a strong dtor/free. This
+        // arm MUST precede the `peel_class_id` dtor lookup below —
+        // `peel_class_id` traverses `HeapWeak` down to `U`, so without it a
+        // `Weak<UserClass>` whose `U` owns a `drop()` would misclassify as an
+        // owned `DtorThenFree` and free `U` alongside its real strong owner
+        // (double-free).
+        if matches!(elem, HirType::HeapWeak(_)) {
+            return Self::WeakDec;
+        }
+        // An owned class with a destructor — the arm that runs `__dtor` and
+        // `libc::free` on every live slot. It is emitted only against proof
+        // that no other owner holds those slots: `peel_class_id` traverses
+        // `Nullable` and `Borrow` as well as `HeapOwned`, so the element type
+        // alone cannot tell an array that made its objects from one handed
+        // pointers somebody else frees.
+        if matches!(owns.objects, SlotOwnership::Owned) {
+            if let Some(class) = elem.peel_class_id() {
+                if has_dtor(class) {
+                    return Self::DtorThenFree(class);
+                }
+            }
+        }
+        if matches!(elem, HirType::String) && matches!(owns.strings, SlotOwnership::Owned) {
+            return Self::FreeString;
+        }
+        Self::None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // ── ArrayElementCleanup::classify ───────────────────────────────
+    //
+    // The classifier picks the per-slot cleanup of a `T[]` at scope
+    // exit. A wrong variant is a double-free (Shared + dtor fired
+    // twice) or a leak (dtor never fired), so each branch is locked.
+
+    #[test]
+    fn test_classify_shared_with_dtor_carries_class_for_refcount() {
+        let class = TypeId::new(7);
+        let elem = HirType::HeapShared(Box::new(HirType::User(class)));
+        // The inner class has a destructor → its id rides on the
+        // refcount path so codegen fires the dtor before shared_free.
+        // The object evidence is granted deliberately: with it withheld the
+        // owned-class arm is off anyway and the arm-ordering claim below would
+        // hold for the wrong reason.
+        let got =
+            ArrayElementCleanup::classify(&elem, |c| c == class, ElementOwnership::owns_objects());
+        assert_eq!(
+            got,
+            ArrayElementCleanup::RefcountDec(Some(class), crate::RefcountAtomicity::default())
+        );
+    }
+
+    #[test]
+    fn test_classify_shared_pod_payload_refcount_without_class() {
+        let class = TypeId::new(7);
+        let elem = HirType::HeapShared(Box::new(HirType::User(class)));
+        // No destructor on the inner class → refcount path with no id.
+        let got = ArrayElementCleanup::classify(&elem, |_| false, ElementOwnership::borrowed());
+        assert_eq!(
+            got,
+            ArrayElementCleanup::RefcountDec(None, crate::RefcountAtomicity::default())
+        );
+    }
+
+    #[test]
+    fn test_classify_bare_class_with_dtor_and_evidence_uses_dtor_then_free() {
+        let class = TypeId::new(3);
+        let elem = HirType::User(class);
+        let got =
+            ArrayElementCleanup::classify(&elem, |c| c == class, ElementOwnership::owns_objects());
+        assert_eq!(got, ArrayElementCleanup::DtorThenFree(class));
+    }
+
+    #[test]
+    fn test_classify_pod_element_is_none() {
+        let got = ArrayElementCleanup::classify(
+            &HirType::I32,
+            |_| true,
+            ElementOwnership {
+                strings: SlotOwnership::Owned,
+                objects: SlotOwnership::Owned,
+            },
+        );
+        assert_eq!(got, ArrayElementCleanup::None);
+    }
+
+    #[test]
+    fn test_classify_bare_class_without_dtor_is_none() {
+        let class = TypeId::new(3);
+        let elem = HirType::User(class);
+        // A plain class with no destructor needs no slot cleanup — and the
+        // evidence is granted, so the `None` comes from the missing destructor
+        // and not from a withheld proof.
+        let got = ArrayElementCleanup::classify(&elem, |_| false, ElementOwnership::owns_objects());
+        assert_eq!(got, ArrayElementCleanup::None);
+    }
+
+    /// An owned `string` element (a collection's stamped backing field)
+    /// frees each live slot via `FreeString`.
+    #[test]
+    fn test_classify_owned_string_element_uses_free_string() {
+        let got = ArrayElementCleanup::classify(
+            &HirType::String,
+            |_| false,
+            ElementOwnership {
+                strings: SlotOwnership::Owned,
+                objects: SlotOwnership::Owned,
+            },
+        );
+        assert_eq!(got, ArrayElementCleanup::FreeString);
+    }
+
+    /// A borrowed `string` element (a plain user `string[]`) is left
+    /// alone — freeing a possibly-aliased element would double-free.
+    #[test]
+    fn test_classify_borrowed_string_element_is_none() {
+        let got = ArrayElementCleanup::classify(
+            &HirType::String,
+            |_| false,
+            ElementOwnership::borrowed(),
+        );
+        assert_eq!(got, ArrayElementCleanup::None);
+    }
+
+    /// A `Weak<U>` element releases only its weak reference (`WeakDec`),
+    /// never a strong dtor/free — a live strong owner still holds `U`.
+    #[test]
+    fn test_classify_weak_element_uses_weak_dec() {
+        let elem = HirType::HeapWeak(Box::new(HirType::User(TypeId::new(4))));
+        let got = ArrayElementCleanup::classify(&elem, |_| false, ElementOwnership::owns_objects());
+        assert_eq!(got, ArrayElementCleanup::WeakDec);
+    }
+
+    /// A `Weak<UserClass>` whose `U` owns a `drop()` MUST still classify as
+    /// `WeakDec`, not `DtorThenFree`: the weak arm precedes the class dtor
+    /// lookup, so the destructor never fires on a non-owning weak slot
+    /// (which would double-free `U` alongside its real strong owner).
+    #[test]
+    fn test_classify_weak_of_dtor_class_stays_weak_dec_not_owned() {
+        let class = TypeId::new(9);
+        let elem = HirType::HeapWeak(Box::new(HirType::User(class)));
+        // With the object evidence granted, so the weak arm is shown to win
+        // over an owned-class arm that is switched on rather than absent.
+        let got =
+            ArrayElementCleanup::classify(&elem, |c| c == class, ElementOwnership::owns_objects());
+        assert_eq!(got, ArrayElementCleanup::WeakDec);
+    }
+
+    /// The gate, stated as a test: an owned class with a destructor is a
+    /// `DtorThenFree` **only** against evidence. Without it the array frees
+    /// its buffer and leaks the objects, which is the direction this whole
+    /// module errs in.
+    #[test]
+    fn test_classify_owned_class_without_evidence_releases_no_slot() {
+        let class = TypeId::new(4);
+        let elem = HirType::HeapOwned(Box::new(HirType::User(class)));
+        let got = ArrayElementCleanup::classify(&elem, |_| true, ElementOwnership::borrowed());
+        assert_eq!(got, ArrayElementCleanup::None);
+    }
+
+    /// The same element type, with the evidence supplied.
+    #[test]
+    fn test_classify_owned_class_with_evidence_destructs_each_slot() {
+        let class = TypeId::new(4);
+        let elem = HirType::HeapOwned(Box::new(HirType::User(class)));
+        let got = ArrayElementCleanup::classify(&elem, |_| true, ElementOwnership::owns_objects());
+        assert_eq!(got, ArrayElementCleanup::DtorThenFree(class));
+    }
+
+    /// `T?[]` — a nullable slot peels to the same class, so the element type
+    /// alone would free through it. The evidence is what separates an array
+    /// that made its objects from one holding pointers another owner frees.
+    #[test]
+    fn test_classify_nullable_class_without_evidence_releases_no_slot() {
+        let class = TypeId::new(5);
+        let elem = HirType::Nullable(Box::new(HirType::User(class)));
+        let got = ArrayElementCleanup::classify(&elem, |_| true, ElementOwnership::borrowed());
+        assert_eq!(got, ArrayElementCleanup::None);
+    }
+
+    /// The two faces are independent: string evidence does not license an
+    /// object release, and neither does the reverse.
+    #[test]
+    fn test_classify_string_evidence_does_not_license_an_object_release() {
+        let class = TypeId::new(6);
+        let elem = HirType::HeapOwned(Box::new(HirType::User(class)));
+        let owns = ElementOwnership {
+            strings: SlotOwnership::Owned,
+            objects: SlotOwnership::Borrowed,
+        };
+        assert_eq!(
+            ArrayElementCleanup::classify(&elem, |_| true, owns),
+            ArrayElementCleanup::None
+        );
+        assert_eq!(
+            ArrayElementCleanup::classify(
+                &HirType::String,
+                |_| false,
+                ElementOwnership::owns_objects()
+            ),
+            ArrayElementCleanup::None
+        );
+    }
+}

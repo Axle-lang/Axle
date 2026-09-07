@@ -153,46 +153,6 @@ les attributs runtime (`noreturn`, `cold`) appliqués — comparer le module
 Garde à écrire avec le fix : le corpus `EXPECTED_EXIT` rejoué à `-O2` sur
 les échantillons qui piègent, rouge aujourd'hui.
 
-### 0.08. Un élément de classe possédée aliasé entre deux buffers est libéré deux fois 🔴
-
-`dst[j] = src[i]` sur deux tableaux d'une classe **possédée** copie le
-pointeur sans co-propriété : rien n'incrémente (une classe possédée n'a pas
-de compteur), et les deux tableaux libèrent l'objet à la sortie de portée.
-Double-free, en code sûr, sans `unsafe`. Repro minimal :
-
-```axle
-class Node { pub(file) n : i32; constructor(v : i32) { self.n = v; } }
-
-fn main() : i32 {
-    let src : Node[] = malloc<Node>(1);
-    let dst : Node[] = malloc<Node>(1);
-    src[0] = new Node(5);
-    dst[0] = src[0];          // alias, pas de transfert
-    return 0;                 // les deux slots libèrent — exit 127
-}
-```
-
-`Shared<T>` (mesuré : le `RefcountInc` est bien émis) et `string` (mesuré)
-sont corrects ; c'est la classe possédée — la seule sorte d'élément qui
-n'a ni compteur ni move — qui manque. La forme
-`setUnchecked(dst, j, getUnchecked(src, i))` est identique à la garde de
-bornes près, les rewrites d'ownership lisant la forme du nœud et non
-`BoundsCheckPolicy` : elle ne mérite donc pas de porte à elle.
-
-Deux directions, aucune tranchée :
-- **Refuser la lecture.** `src[i]` en position de valeur sur un élément de
-  classe possédée est un move ou rien — c'est le choix Rust. Casse le code
-  qui lit un champ à travers (`src[i].n`), sauf à distinguer projection et
-  valeur.
-- **Reconnaître le move.** Étendre le rewrite d'ownership à une source
-  `Index`, avec le fait « le slot source est abandonné » — interprocédural
-  dès que le tableau traverse un appel, la même machinerie que le résidu
-  `element_reclaim` du §2.
-
-Garde à écrire avec le fix : un sample `compile_pass/memory/` observant la
-destruction par compteur (modèle
-`arrays/concat_fresh_plain_shared_element_freed.axle`), rouge aujourd'hui.
-
 ### 0.07. Narrowing casts — what the proof does not reach yet 🟡
 
 `as` is refused when sema proves no value of the target's width is the
@@ -375,13 +335,26 @@ reproduced with a minimal program through `axle build` + run):
   `addAll` reading a live foreign container must **not** dec its source. That
   lands in `field_reclaim` / `drop_insertion` — the same deferred machinery as
   (a)'s residue, so the two close together or not at all.
-- **Un élément de classe possédée copié d'un buffer à un autre est libéré
-  deux fois — en code sûr.** Voir §0.08, qui porte le repro. La forme
-  `setUnchecked(dst, j, getUnchecked(src, i))` est la même à la garde de
-  bornes près : les rewrites d'ownership lisent la *forme* du nœud, pas
-  `BoundsCheckPolicy`. Aucune porte côté intrinsèques — refuser l'écriture
-  `unsafe` d'un bug que l'écriture sûre a aussi enverrait l'auteur vers celle
-  qui plante.
+- **Un élément de classe possédée blanchi par un appel fuit sans
+  diagnostic.** `put(dst, src[0])` sort l'objet de la vue de
+  `drop_insertion::elem_ownership`, qui disqualifie alors les deux buffers :
+  aucun des deux ne marche ses slots, l'objet fuit. C'est la direction sûre —
+  le double-free est fermé par construction (`ArrayElementCleanup::classify`
+  ne peut pas nommer `DtorThenFree` sans preuve) — mais la fuite est
+  silencieuse. La fermer demande un résumé interprocédural « ce callee prend
+  possession de l'argument », la même machinerie que le résidu
+  `element_reclaim` du §2. La forme `setUnchecked(dst, j, getUnchecked(src,
+  i))` tombe du même côté, et pour la même raison : la preuve porte sur les
+  apparitions du buffer, pas sur `BoundsCheckPolicy`.
+- **La face « champ » de la preuve d'éléments est affirmée, pas dérivée.**
+  `hir_builder::synth_dtor::field_cleanup` passe `objects: SlotOwnership::Owned`
+  pour tout champ `T[]`, sur l'argument de propriété unique (un champ n'est
+  rempli que par une valeur `own` / `new` — un emprunt est E0513). L'argument
+  tient pour la valeur du champ ; il n'est vérifié pour aucun de ses **slots**.
+  Aucune forme mesurée ne le casse aujourd'hui (`a.items[0] = b.items[0]` entre
+  deux classes rend un seul `drop()`), donc c'est un trou de conception à
+  refermer, pas un bug fiché : la même analyse deny-par-défaut, portée sur un
+  champ, la remplacerait par une preuve.
 - **`std/io` async streams segfault at runtime.** `FileInputStream.readAsync`
   / `FileOutputStream.writeAsync` (instance `extern "C" fn` returning `Future<…>`
   via the `Offload` worker, mirroring `Socket.readAsync`) compile + link but

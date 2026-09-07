@@ -16,7 +16,7 @@
 //! owed here — never "one is owed but unclassified".
 
 use super::Walker;
-use axle_hir::{HirExprKind, HirType, TypeId};
+use axle_hir::{ElementOwnership, HirExprKind, HirType, LocalId, SlotOwnership, TypeId};
 
 impl Walker<'_> {
     /// Returns the class `TypeId` if `decl.init` is a `StackAlloc`
@@ -93,15 +93,39 @@ impl Walker<'_> {
     /// against this walker's destructor registry via the shared
     /// [`axle_hir::ArrayElementCleanup::classify`].
     ///
-    /// A local `string[]` is [`StringElemOwnership::Borrowed`]: its
-    /// elements may be literals, borrows, or aliased into a collection, so
-    /// a per-slot free would risk a double-free. Only a collection's
-    /// stamped backing field owns its string elements (see `synth_dtor`).
-    pub(super) fn classify_array_element(&self, elem: &HirType) -> axle_hir::ArrayElementCleanup {
+    /// Both faces of the evidence are answered here, and neither is answered
+    /// by the element type.
+    ///
+    /// A local `string[]` is [`SlotOwnership::Borrowed`]: its elements may be
+    /// literals, borrows, or aliased into a collection, and only a
+    /// collection's stamped backing field owns them (see `synth_dtor`). A
+    /// local `T[]` of an owned class is `Owned` exactly when
+    /// [`super::elem_ownership`] proved this binding the only route to the
+    /// objects its slots hold — the buffer's own initialiser, every store a
+    /// fresh owner, and no appearance that could hand a slot on.
+    ///
+    /// Which way it runs: withheld evidence abandons the elements at teardown
+    /// (a leak); granted evidence that was wrong is two `free`s on one
+    /// address. The `local` is therefore part of the question — the same
+    /// element type answers differently for two bindings, because ownership is
+    /// a fact about the binding and never about the type.
+    pub(super) fn classify_array_element(
+        &self,
+        elem: &HirType,
+        local: LocalId,
+    ) -> axle_hir::ArrayElementCleanup {
+        let objects = if self.sole_object_owners.contains(&local) {
+            SlotOwnership::Owned
+        } else {
+            SlotOwnership::Borrowed
+        };
         axle_hir::ArrayElementCleanup::classify(
             elem,
             |class| self.destructors.contains(&class),
-            axle_hir::StringElemOwnership::Borrowed,
+            ElementOwnership {
+                strings: SlotOwnership::Borrowed,
+                objects,
+            },
         )
     }
 }

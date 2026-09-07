@@ -63,6 +63,7 @@ pub(super) fn with_walker(body: impl FnOnce(&mut Walker<'_>)) -> Vec<SemanticErr
         unwind_stamps: &mut unwind_stamps,
         reclaim_locals: HashSet::new(),
         reclaim_flow_sites: HashSet::new(),
+        sole_object_owners: HashSet::new(),
     };
     body(&mut walker);
     drop(walker);

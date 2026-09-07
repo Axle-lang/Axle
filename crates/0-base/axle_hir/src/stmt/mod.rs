@@ -13,12 +13,16 @@
 //! `HirCatchClause`, `HirResourceDecl`, `NestedItemRef`) live in
 //! [`payloads`] and are re-exported here so
 //! consumers keep their `use axle_hir::stmt::HirIfStmt` etc imports
-//! unchanged.
+//! unchanged. `FreeArray`'s per-slot cleanup discriminator and the evidence
+//! its classifier requires live in [`element_cleanup`], for the same reason
+//! and with the same re-export.
 
+mod element_cleanup;
 mod loop_unroll;
 mod payloads;
 mod trip_count;
 
+pub use element_cleanup::{ArrayElementCleanup, ElementOwnership, SlotOwnership};
 pub use loop_unroll::LoopUnrollDirective;
 pub use trip_count::HirTripCount;
 
@@ -34,121 +38,6 @@ use crate::expr::HirExpr;
 use crate::ids::{LocalId, TypeId};
 use crate::ty::HirType;
 use axle_diagnostics::Span;
-
-/// Per-element cleanup discriminator for [`HirStmtKind::FreeArray`].
-///
-/// Sema's cleanup classifier picks one variant per `T[]` binding at
-/// scope exit based on the element type. Codegen consumes the
-/// discriminator in `alloc::array_free::lower_free_array` to emit
-/// the matching per-slot LLVM IR.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum ArrayElementCleanup {
-    /// POD element type — slot release is a no-op, only the array
-    /// buffer is freed.
-    None,
-    /// `Shared<U>` element — `axle_refcount_decrement(slot)` runs on
-    /// every non-null slot; on the `== 1` (last-strong) branch codegen
-    /// calls U's destructor (when `Some` — the class has one registered)
-    /// before `axle_shared_free(slot)`. The runtime's `axle_shared_free`
-    /// only releases storage; the user destructor is the compiler's
-    /// responsibility, so the class id rides here for codegen to look up.
-    /// `None` for a `Shared<U>` whose `U` has no destructor (POD payload).
-    ///
-    /// The second field is the atomic-vs-plain decrement shape — see
-    /// [`crate::HirExprKind::RefcountInc`]'s `atomicity` contract. Defaults
-    /// to [`crate::RefcountAtomicity::Atomic`]; `hir_analyses::thread_locality`
-    /// stamps [`crate::RefcountAtomicity::Plain`] in place.
-    RefcountDec(Option<TypeId>, crate::RefcountAtomicity),
-    /// User class with a `drop()` destructor — the destructor is called
-    /// on every non-null slot, followed by `libc::free(slot)`, before
-    /// the buffer is freed.
-    DtorThenFree(TypeId),
-    /// Owned `string` element — `axle_string_free(slot)` runs on every non-null
-    /// slot before the buffer is freed (bare type, no class id — CONV-016; safe
-    /// on a literal's static tag and on a zeroed unwritten slot). Stamped only
-    /// for a collection's backing element-owning `string[]` field, never a plain
-    /// user `string[]` whose elements may alias or be borrowed.
-    FreeString,
-    /// `Weak<U>` element — a **non-owning** weak reference. Codegen emits the
-    /// null-safe `axle_weak_decrement(slot)` on every non-null slot, never a
-    /// strong release: freeing here would double-free the payload a live strong
-    /// owner still holds. No class id / atomicity (mirror of the scalar-field
-    /// [`crate::HirExprKind::WeakDec`]).
-    WeakDec,
-}
-
-/// Whether an array's `string` elements are **owned** by the array (so
-/// each live slot is freed at teardown) or **borrowed** (left alone).
-///
-/// Gates the `String => FreeString` classification in
-/// [`ArrayElementCleanup::classify`]: only a collection's backing
-/// `string[]` field, stamped as element-owning at generic instantiation,
-/// frees its slots. A plain user `string[]` (a local, or a non-generic
-/// field) stays [`ArrayElementCleanup::None`] — its elements may be
-/// literals, borrows, or aliased into another owner, so freeing them
-/// would risk a double-free. The bare positional signal is a two-variant
-/// enum rather than a `bool` (CONV-015).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StringElemOwnership {
-    /// The array owns its `string` slots — free each live one at teardown.
-    Owned,
-    /// The array borrows its `string` slots — leave them for their owner.
-    Borrowed,
-}
-
-impl ArrayElementCleanup {
-    /// Pick the per-slot cleanup for a dynamic-array element of type
-    /// `elem`. `has_dtor(class)` reports whether a user class owns a
-    /// destructor (explicit or synthesised).
-    ///
-    /// Order matters (see the inline comments): `Shared<U>` and then `Weak<U>`
-    /// both match before the plain-class dtor lookup, so a class is routed by
-    /// its ownership wrapper — refcount, weak-only, or `DtorThenFree` — and
-    /// never dropped twice.
-    ///
-    /// The one classifier shared by `hir_passes::drop_insertion` (a
-    /// local `T[]`'s scope-exit cleanup) and `hir_builder::synth_dtor`
-    /// (an owned `T[]` field's destructor cleanup).
-    ///
-    /// `string_elems` gates the `String => FreeString` arm: a synthesised
-    /// collection destructor passes [`StringElemOwnership::Owned`] for a
-    /// backing `string[]` field stamped element-owning at instantiation;
-    /// every other caller (a local `string[]`, a non-generic field) passes
-    /// [`StringElemOwnership::Borrowed`], keeping the element unfreed. The
-    /// class-element and `Shared<U>` arms don't consult it — their
-    /// ownership is settled by the element type alone.
-    pub fn classify(
-        elem: &HirType,
-        has_dtor: impl Fn(TypeId) -> bool,
-        string_elems: StringElemOwnership,
-    ) -> Self {
-        if matches!(elem, HirType::HeapShared(_)) {
-            // Carry the inner class id only when it owns a destructor, so
-            // codegen runs it before `axle_shared_free` on the last drop.
-            let class = elem.peel_class_id().filter(|&c| has_dtor(c));
-            return Self::RefcountDec(class, crate::RefcountAtomicity::default());
-        }
-        // A `Weak<U>` element is a non-owning weak reference: release its weak
-        // count only (`axle_weak_decrement`), never a strong dtor/free. This
-        // arm MUST precede the `peel_class_id` dtor lookup below —
-        // `peel_class_id` traverses `HeapWeak` down to `U`, so without it a
-        // `Weak<UserClass>` whose `U` owns a `drop()` would misclassify as an
-        // owned `DtorThenFree` and free `U` alongside its real strong owner
-        // (double-free).
-        if matches!(elem, HirType::HeapWeak(_)) {
-            return Self::WeakDec;
-        }
-        if let Some(class) = elem.peel_class_id() {
-            if has_dtor(class) {
-                return Self::DtorThenFree(class);
-            }
-        }
-        if matches!(elem, HirType::String) && matches!(string_elems, StringElemOwnership::Owned) {
-            return Self::FreeString;
-        }
-        Self::None
-    }
-}
 
 /// A sequence of statements — the body of a function, block
 /// expression, `if`-branch, loop body, etc.
@@ -534,105 +423,5 @@ mod tests {
     fn for_pattern_variants() {
         let _ = HirForPattern::Identifier(LocalId::new(0));
         let _ = HirForPattern::Destructure(vec![LocalId::new(1), LocalId::new(2)]);
-    }
-
-    // ── ArrayElementCleanup::classify ───────────────────────────────
-    //
-    // The classifier picks the per-slot cleanup of a `T[]` at scope
-    // exit. A wrong variant is a double-free (Shared + dtor fired
-    // twice) or a leak (dtor never fired), so each branch is locked.
-
-    #[test]
-    fn test_classify_shared_with_dtor_carries_class_for_refcount() {
-        let class = TypeId::new(7);
-        let elem = HirType::HeapShared(Box::new(HirType::User(class)));
-        // The inner class has a destructor → its id rides on the
-        // refcount path so codegen fires the dtor before shared_free.
-        let got =
-            ArrayElementCleanup::classify(&elem, |c| c == class, StringElemOwnership::Borrowed);
-        assert_eq!(
-            got,
-            ArrayElementCleanup::RefcountDec(Some(class), crate::RefcountAtomicity::default())
-        );
-    }
-
-    #[test]
-    fn test_classify_shared_pod_payload_refcount_without_class() {
-        let class = TypeId::new(7);
-        let elem = HirType::HeapShared(Box::new(HirType::User(class)));
-        // No destructor on the inner class → refcount path with no id.
-        let got = ArrayElementCleanup::classify(&elem, |_| false, StringElemOwnership::Borrowed);
-        assert_eq!(
-            got,
-            ArrayElementCleanup::RefcountDec(None, crate::RefcountAtomicity::default())
-        );
-    }
-
-    #[test]
-    fn test_classify_bare_class_with_dtor_uses_dtor_then_free() {
-        let class = TypeId::new(3);
-        let elem = HirType::User(class);
-        let got =
-            ArrayElementCleanup::classify(&elem, |c| c == class, StringElemOwnership::Borrowed);
-        assert_eq!(got, ArrayElementCleanup::DtorThenFree(class));
-    }
-
-    #[test]
-    fn test_classify_pod_element_is_none() {
-        let got =
-            ArrayElementCleanup::classify(&HirType::I32, |_| true, StringElemOwnership::Owned);
-        assert_eq!(got, ArrayElementCleanup::None);
-    }
-
-    #[test]
-    fn test_classify_bare_class_without_dtor_is_none() {
-        let class = TypeId::new(3);
-        let elem = HirType::User(class);
-        // A plain class with no destructor needs no slot cleanup.
-        let got = ArrayElementCleanup::classify(&elem, |_| false, StringElemOwnership::Borrowed);
-        assert_eq!(got, ArrayElementCleanup::None);
-    }
-
-    /// An owned `string` element (a collection's stamped backing field)
-    /// frees each live slot via `FreeString`.
-    #[test]
-    fn test_classify_owned_string_element_uses_free_string() {
-        let got =
-            ArrayElementCleanup::classify(&HirType::String, |_| false, StringElemOwnership::Owned);
-        assert_eq!(got, ArrayElementCleanup::FreeString);
-    }
-
-    /// A borrowed `string` element (a plain user `string[]`) is left
-    /// alone — freeing a possibly-aliased element would double-free.
-    #[test]
-    fn test_classify_borrowed_string_element_is_none() {
-        let got = ArrayElementCleanup::classify(
-            &HirType::String,
-            |_| false,
-            StringElemOwnership::Borrowed,
-        );
-        assert_eq!(got, ArrayElementCleanup::None);
-    }
-
-    /// A `Weak<U>` element releases only its weak reference (`WeakDec`),
-    /// never a strong dtor/free — a live strong owner still holds `U`.
-    #[test]
-    fn test_classify_weak_element_uses_weak_dec() {
-        let elem = HirType::HeapWeak(Box::new(HirType::User(TypeId::new(4))));
-        let got = ArrayElementCleanup::classify(&elem, |_| false, StringElemOwnership::Borrowed);
-        assert_eq!(got, ArrayElementCleanup::WeakDec);
-    }
-
-    /// A `Weak<UserClass>` whose `U` owns a `drop()` MUST still classify as
-    /// `WeakDec`, not `DtorThenFree`: the weak arm precedes the class dtor
-    /// lookup, so the destructor never fires on a non-owning weak slot
-    /// (which would double-free `U` alongside its real strong owner).
-    #[test]
-    fn test_classify_weak_of_dtor_class_stays_weak_dec_not_owned() {
-        let class = TypeId::new(9);
-        let elem = HirType::HeapWeak(Box::new(HirType::User(class)));
-        let got =
-            ArrayElementCleanup::classify(&elem, |c| c == class, StringElemOwnership::Borrowed);
-        assert_eq!(got, ArrayElementCleanup::WeakDec);
     }
 }

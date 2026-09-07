@@ -170,7 +170,7 @@ impl HirVisit for ExitEscapeCollector<'_> {
             // free, leaking the pointer buffer.
             //
             // Only when the escaping value is a `string`. A local array's
-            // elements are classified `StringElemOwnership::Borrowed`
+            // elements are classified `SlotOwnership::Borrowed`
             // (`walker_ops::classify_array_element`), so its cleanup is
             // `ArrayElementCleanup::None`: freeing the buffer frees the
             // pointers, never the strings they point at, and the escaped

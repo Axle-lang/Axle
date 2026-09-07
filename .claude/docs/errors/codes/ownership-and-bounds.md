@@ -34,7 +34,7 @@ The ownership declaration prefixes, index bounds, the flow lattice that tracks c
 | E0513 | A reference-typed `borrowed`/`mut` binding escapes its owner — *returned* from the function, *stored into a field*, *stored into an array element*, or *stored through a pointer*. Second-class references: only `own`/`Shared<T>` may outlive the call. The receiver `self` is exempt (returning `self` for chaining is sound). See [`../../sema/checks/borrow-escape.md`](../../sema/checks/borrow-escape.md). |
 | E0514 | `free(p)` where `p` is a **parameter the callee only borrowed**. Raised by the flow walker's `Free` arm (`hir_checks/ownership/flow/walk/stmt.rs`), which reads the current function's parameter table for the one fact that makes a release legitimate: the binding was transferred. The failure it closes is asymmetric and worth stating — a borrowed buffer is still owned by the caller, whose teardown releases it too, so the callee's `free` does not leak, it **double-frees**, and the crash lands in the caller on a line that did nothing wrong. `own p : T[]` both grants the right and suppresses the caller's teardown, so the fix is one keyword. Guards: `tests/samples/compile_fail/memory/free_of_a_borrowed_parameter.axle` (rejected) and `tests/samples/compile_pass/memory/free_of_an_owned_parameter.axle` (accepted, and run — a double free would surface as a non-zero exit rather than a failed assertion). |
 
-**Reserved** : E0502, E0503, E0507 — lattice expansions gated on the loop-fixpoint refinement; defined in `axle_diagnostics::ErrorCode` but no factory mints them. E0512 — the variant exists in `error::code::ErrorCode` but no factory mints it: `malloc<T>(n)` over a refcount- or destructor-bearing element type compiles safely, because the cleanup pass emits the matching per-element walk through `HirStmtKind::FreeArray`, so no diagnostic is needed.
+**Reserved** : E0502, E0503, E0507 — lattice expansions gated on the loop-fixpoint refinement; defined in `axle_diagnostics::ErrorCode` but no factory mints them. E0512 — the variant exists in `error::code::ErrorCode` but no factory mints it: `malloc<T>(n)` over a refcount- or destructor-bearing element type compiles safely. A refcount element gets its per-slot walk unconditionally; a destructor-bearing one gets it against the ownership evidence `ArrayElementCleanup::classify` requires, and abandons its elements without it. Both outcomes are safe, so no diagnostic is needed.
 
 ## `own ↔ Shared<T>` transitions (E0520-E0522, reserved)
 
@@ -68,7 +68,13 @@ The E0520-E0522 range stays reserved for dedicated transition diagnostics if tho
 
 ## Aliasing (E0526, reserved)
 
-**Reserved — not minted.** The `ErrorCode` enum has no E0526 variant and no factory allocates it. The dynamic-array alias case is handled conservatively by the cleanup pass (`hir_passes::drop_insertion`), which deduplicates aliases and emits a single cleanup per underlying buffer rather than rejecting the program. The slot is reserved for a dedicated diagnostic if an unresolvable alias origin ever needs to be surfaced as an error.
+**Reserved — not minted.** The `ErrorCode` enum has no E0526 variant and no factory allocates it. The dynamic-array alias case is handled conservatively by the cleanup pass rather than by rejecting the program, and the conservatism has two halves.
+
+For the **buffer**, `hir_passes::drop_insertion` deduplicates aliases through the kernel release ledger and emits a single cleanup per underlying backing.
+
+For the **elements**, no claim can be filed at all — a slot's pointer is a runtime value — so `drop_insertion::elem_ownership` proves the buffer is the objects' only route before the per-slot release walk is emitted, and withholds the walk otherwise. `dst[0] = src[0]` therefore leaks both objects instead of freeing each twice. The gate lives in `ArrayElementCleanup::classify`, which cannot name a `DtorThenFree` or a `FreeString` without the evidence, so the unsafe emission is unreachable rather than merely unlikely.
+
+The slot stays reserved for a dedicated diagnostic if an unresolvable alias origin ever needs to be surfaced as an error rather than absorbed.
 
 ## See also
 

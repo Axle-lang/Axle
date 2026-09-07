@@ -15,7 +15,7 @@ use std::collections::HashSet;
 
 use axle_hir::{
     CrateId, HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, HirTypeDef,
-    NodeIdAllocator, ParamId, StringElemOwnership, TypeId,
+    NodeIdAllocator, ParamId, SlotOwnership, TypeId,
 };
 
 use super::field_cleanup::{field_cleanup_stmt, owned_field_cleanup, OwnedField};
@@ -128,9 +128,9 @@ pub(super) fn plan_for_class(
         .skip(own_from)
         .filter_map(|(i, f)| {
             let string_elems = if owned_string.contains(&(tid, i as u32)) {
-                StringElemOwnership::Owned
+                SlotOwnership::Owned
             } else {
-                StringElemOwnership::Borrowed
+                SlotOwnership::Borrowed
             };
             let owns_string = owned_strings.contains(&(tid, i as u32));
             owned_field_cleanup(&f.ty, all_dtors, string_elems, owns_string).map(|cleanup| {

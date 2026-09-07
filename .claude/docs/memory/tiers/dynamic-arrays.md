@@ -42,7 +42,8 @@ stack and double-freeing a stack address corrupts the allocator.
 | `string` (any other plain user `string[]`) | safe | safe **against a double free**, and it leaks the payloads | the array is *borrowed*: its slots may hold literals, borrows, or payloads a container owns, so no per-slot cleanup |
 | `string` (a collection's stamped backing `string[]`) | safe | walk `axle_string_free`s each non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::FreeString }` ; owned elements freed once, no leak |
 | `Shared<MyClass>` (`HeapShared<T>`)  | `RefcountInc(new)` on every store (co-own); a displaced live referent is not dec'd — a fresh slot is null (`zero_data`), an overwrite in user code conservatively leaks it, and a collection mutator reclaims it via `ReclaimSlot` | walk decrements each non-null slot ; on the last-strong drop it runs U's destructor (when U has one registered) then `axle_shared_free(slot)`, before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::RefcountDec(class) }` ; no leak at teardown |
-| `User<MyClass>` (`new`-allocated, not `shared`) with a `drop()` | copy of the incoming handle; a displaced slot is not dropped at the store (conservative leak, memory-safe) | walk calls `<class>::__dtor(slot)` + `libc::free(slot)` per non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::DtorThenFree(class) }` ; no leak at teardown |
+| `User<MyClass>` (`new`-allocated, not `shared`) with a `drop()`, in a buffer this scope alone owns the objects of | copy of the incoming handle; a displaced slot is not dropped at the store (conservative leak, memory-safe) | walk calls `<class>::__dtor(slot)` + `libc::free(slot)` per non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::DtorThenFree(class) }` ; no leak at teardown |
+| `User<MyClass>` with a `drop()`, in any other buffer | safe | safe **against a double free**, and it leaks the objects | the buffer is not proven the objects' only route, so no per-slot cleanup — see §"Element cleanup walk" |
 | Pointer / `ptr<T>` / opaque handles  | safe | safe | The array owns the handle bytes, not what they point at |
 
 A `string` value is a single pointer to a length-prefixed,
@@ -125,15 +126,55 @@ For element types that carry ownership, cleanup is `HirStmtKind::FreeArray { ptr
 
 The `ArrayElementCleanup::classify` function (called by `hir_passes::drop_insertion` and `synth_dtor`) decides the cleanup shape:
 
-| Element type | ArrayElementCleanup | Emitted walk |
-|---|---|---|
-| `HeapShared<U>` | `RefcountDec(class)` | Per non-null slot: `axle_refcount_decrement`; on strong==1: `U::__dtor()` (if registered), then `axle_shared_free` |
-| User class with `drop()` | `DtorThenFree(class)` | Per non-null slot: `U::__dtor()` (if registered), then `libc::free` |
-| `string` in a **collection** (owned) | `FreeString` | Per non-null slot: `axle_string_free` |
-| `string` in a **local** (borrowed) | `None` | No per-slot work (prevents double-free, accepts leak) |
-| Everything else | `None` | No per-slot work |
+| Element type | Evidence | ArrayElementCleanup | Emitted walk |
+|---|---|---|---|
+| `HeapShared<U>` | none needed | `RefcountDec(class)` | Per non-null slot: `axle_refcount_decrement`; on strong==1: `U::__dtor()` (if registered), then `axle_shared_free` |
+| `HeapWeak<U>` | none needed | `WeakDec` | Per non-null slot: `axle_weak_decrement` — never a strong release |
+| User class with `drop()` | `objects: Owned` | `DtorThenFree(class)` | Per non-null slot: `U::__dtor()` (if registered), then `libc::free` |
+| User class with `drop()` | `objects: Borrowed` | `None` | No per-slot work (prevents a double free, accepts a leak) |
+| `string` | `strings: Owned` | `FreeString` | Per non-null slot: `axle_string_free` |
+| `string` | `strings: Borrowed` | `None` | No per-slot work (prevents a double free, accepts a leak) |
+| Everything else | — | `None` | No per-slot work |
 
-The ownership of `string` elements is **stamped** per field/local: `StringElemOwnership::Owned` (collection's synthesised `string[]` field) vs. borrowed (user's local). A `FreeString` walk is null-safe over unwritten capacity because `malloc<string>` is zero-filled (`hir_analyses::alloc_routing` stamps `zero_data`), so every slot past the logical length is null and skipped.
+### Why the two releasing arms need evidence
+
+The first two rows are **arithmetic**, not releases: a decrement balances a
+count the store itself incremented, so running one on a slot two arrays share
+costs nothing. The `DtorThenFree` and `FreeString` rows **release storage**, and
+running either on a slot another owner still holds is a double free.
+
+That release passes through no ledger. The kernel's
+`ReleaseLedger` guarantees one release per backing for everything filed
+against a backing, and a slot's pointer is a runtime value no static claim can
+name — so the mechanism that makes a second release impossible does not reach
+the per-slot walk. The arity has to be proven about the **buffer** instead: the
+walk is emitted only when nothing outside the binding can reach what its slots
+hold.
+
+`ArrayElementCleanup::classify` therefore takes an `ElementOwnership`, one
+`SlotOwnership` per releasing arm, and cannot name either verdict without it.
+Where each caller's answer comes from:
+
+| Caller | `strings` | `objects` |
+|---|---|---|
+| `hir_passes::drop_insertion` (a local `T[]`) | `Borrowed` — a local's payloads may be literals, borrows, or a container's | `drop_insertion::elem_ownership`, per binding |
+| `hir_builder::synth_dtor` (a class's `T[]` field) | the instantiation stamp | `Owned` — a field is filled only by an `own` / `new` value (a borrow is E0513), so the parent's destructor is its sole releaser |
+| `axle_codegen`'s `DropEnumPayload` (an enum payload `T[]`) | `Borrowed` — an enum carries no instantiation stamp | `Owned` — constructing the variant moves the array in |
+| `hir_analyses::alloc_routing` (the zeroing decision) | `Borrowed` — `string` is zeroed unconditionally one line above | `Owned` — this decides whether the buffer is *zeroed*, and it must assume the widest walk a later caller could earn |
+
+`drop_insertion::elem_ownership` is deny-by-default: the binding's initialiser
+must be a buffer this scope allocated, every store must move in an object
+nothing else owns, and every appearance of the buffer must be one of a short
+list (the store, `arr.length`, a field read through a slot, a slot handed to a
+parameter the callee only borrows, or a `let k = arr[i]` alias judged by those
+same rows). `ArrayRepeat` and `ArrayConcat` are not accepted initialisers even
+though each mints a buffer: the first writes one object into every slot, the
+second copies element pointers out of two source arrays, and both make the
+slots aliases.
+
+A `FreeString` or `DtorThenFree` walk is null-safe over unwritten capacity
+because such a buffer is zero-filled (`hir_analyses::alloc_routing` stamps
+`zero_data`), so every slot past the logical length is null and skipped.
 
 ### Code shape
 
