@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0761
+// The same rule over the other aggregate shapes: a tuple, like a `struct`, is
+// compared as a whole value and has no word to compare.
+fn main() : i32 {
+    let a = (1, 2);
+    let b = (1, 2);
+    if (a == b) { return 1; }
+    return 0;
+}

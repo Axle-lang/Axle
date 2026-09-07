@@ -3,6 +3,8 @@
 //!
 //! Each submodule owns one diagnostic family:
 //!
+//! - [`aggregate_equality`] — `E0761` `==` on a value no comparison
+//!   lowering can consume (a `struct`, a tuple, a `T[N]`, a vector).
 //! - [`closeable_check`] — `E0511` resource leak (a `Closeable`
 //!   local that never observed a `close()` call).
 //! - [`exception_check`] — `E0005` uncaught throw / catch type
@@ -28,6 +30,7 @@
 //! - [`type_circuit`] — `E0001` for a `base` edge that crosses between
 //!   the class and exception circuits, in either direction.
 
+pub mod aggregate_equality;
 pub mod async_check;
 pub mod closeable_check;
 pub mod closure_capture;

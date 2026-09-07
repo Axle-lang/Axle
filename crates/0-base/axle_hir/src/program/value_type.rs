@@ -37,6 +37,21 @@ impl HirProgram {
         )
     }
 
+    /// `true` when `id` names a `struct` — the one `User` kind whose value
+    /// is an **aggregate** rather than a word.
+    ///
+    /// A class, an exception and a trait object are addresses; an `enum` is
+    /// its tag. Each of those fits a register, which is what every rule that
+    /// asks this needs: a struct does not, so an operation defined on words
+    /// (`==`, a numeric coercion) has no shape for it and must refuse it
+    /// rather than hand an aggregate to a scalar core.
+    pub fn is_struct_type(&self, id: TypeId) -> bool {
+        matches!(
+            self.types.get(id.0 as usize).map(|(_, def)| def),
+            Some(HirTypeDef::Struct { .. })
+        )
+    }
+
     /// The `User` ids a `T | null` has to carry as the tagged
     /// `{ present, value }` pair — the value types, minus the stdlib
     /// handle classes, whose runtime value is an `i64` with `0` as its own
