@@ -132,6 +132,9 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             let bound = width.const_int(bound as u64, bound < 0);
             let bad = self.int_compare(pred, value, bound, compare)?;
             let (_, br) = self.guard_condition(
+                // The guard is about `value`; the evidence it mints is
+                // therefore about `value` and cannot be carried to a GEP index.
+                value,
                 bad,
                 GuardLabels {
                     compare,

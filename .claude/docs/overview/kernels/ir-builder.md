@@ -94,14 +94,35 @@ becomes a wrong read. The obligation used to travel as an `unsafe` block and a
 `// SAFETY:` paragraph naming the guard above it, with nothing tying the two,
 so moving the guard left the paragraph behind still reading true.
 
-So the claim is a value. `guard_index` / `guard_condition` mint an `InBounds`
-by *emitting* the branch that makes an out-of-range index unreachable — that
-one cannot be forged. `InBounds::assume_static(reason)` is the other door, for
-an index a compile-time bound already settles, and it is named so every
-unproven claim is one grep and carries its reason at the site.
-`FnBuilder::element_addr` takes the proof and is therefore not `unsafe`;
-`element_gep_unchecked` is the deliberate opposite — no claim, so nothing for a
-caller to get wrong.
+So the claim is a value, and so is its absence. `FnBuilder::element_addr` takes
+an **`IndexProof`**, and the two arms route to different instructions:
+
+- `IndexProof::Bounded(InBounds)` → `getelementptr inbounds`.
+- `IndexProof::Unbounded { because }` → `element_gep_unchecked`, the GEP that
+  claims nothing. The address is still formed — the program addresses it — and
+  the optimiser is told nothing about the range.
+
+That is what makes an unbacked `inbounds` **unrepresentable** rather than
+merely discouraged: there is no path from a caller to the keyword that does not
+pass through an `InBounds`, and there is somewhere honest for a caller with no
+proof to go. Its predecessor was a `&'static str` the caller wrote, which is
+not evidence.
+
+Three doors mint an `InBounds`, and each carries the index it is *about*:
+
+- `guard_index` / `guard_condition` mint one by **emitting** the branch that
+  makes the out-of-range path unreachable. That one cannot be forged.
+- `InBounds::from_const_bound(idx, len)` is the kernel's own: it checks
+  `idx < len` itself and returns `None` otherwise — a refusal, not a claim.
+- `InBounds::assume_static(idx, reason)` asserts on the caller's behalf, for a
+  bound settled before emission (a stamped element count, a length sema proved
+  against). Named separately so every asserted claim is one grep.
+
+The **index** field is not decoration. `guard_condition` mints a proof for any
+condition a caller guarded — the narrowing window guard mints one for an
+integer range check with no GEP near it — so a token with no identity could be
+carried from there to an unrelated address and claim a bound nothing
+established. `element_addr` compares the two and refuses a mismatch.
 
 ## `diamond` — φ-join for 2-way splits
 

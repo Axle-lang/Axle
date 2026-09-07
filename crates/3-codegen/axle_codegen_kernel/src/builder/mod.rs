@@ -158,7 +158,7 @@ mod vector;
 mod window;
 
 pub use abi64::Abi64Encoding;
-pub use bounds::{GuardAbort, GuardLabels, GuardSplit, InBounds, SplitLabels};
+pub use bounds::{GuardAbort, GuardLabels, GuardSplit, InBounds, IndexProof, SplitLabels};
 pub use callable::{code_fn_type, CallShape};
 pub use downcast::{
     call_site_basic, expect_aggregate_struct, expect_array_type, expect_float, expect_float_type,

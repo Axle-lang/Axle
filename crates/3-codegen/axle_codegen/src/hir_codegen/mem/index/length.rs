@@ -106,7 +106,7 @@ pub(in crate::hir_codegen) fn emit_bounds_trap<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     idx_i64: inkwell::values::IntValue<'ctx>,
     len_v: inkwell::values::IntValue<'ctx>,
-) -> Result<InBounds, CodegenError> {
+) -> Result<InBounds<'ctx>, CodegenError> {
     let panic_ty = cg.context.void_type().fn_type(
         &[cg.context.i64_type().into(), cg.context.i64_type().into()],
         false,

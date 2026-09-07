@@ -28,26 +28,78 @@ use inkwell::IntPredicate;
 /// named so every unproven claim is one grep and carries its reason at the
 /// site.
 #[derive(Debug, Clone, Copy)]
-pub struct InBounds {
+pub struct InBounds<'ctx> {
     /// Why the index is in range, for the reader who finds this call.
     reason: &'static str,
+    /// The index this evidence is *about*.
+    ///
+    /// Without it the token says only "some guard was emitted somewhere", which
+    /// is not what `inbounds` needs. [`FnBuilder::guard_condition`] mints one
+    /// for **any** condition a caller guarded — the narrowing window guard
+    /// already mints one for an integer range check with no GEP anywhere near
+    /// it — so a token with no identity could be carried from that guard to an
+    /// unrelated element address and claim a bound nothing established.
+    /// [`FnBuilder::element_addr`] compares this against the index it is given
+    /// and refuses a mismatch.
+    index: IntValue<'ctx>,
 }
 
-impl InBounds {
-    /// Claim the index is in range on the strength of a bound proven before
-    /// emission — a static array's length, a stamped element count.
+/// Whether an index carries the evidence `inbounds` demands.
+///
+/// The absence of a proof is a **value**, not a caller-written excuse and not a
+/// silent default: it routes [`FnBuilder::element_addr`] to the GEP that makes
+/// no claim. That is what makes an unbacked `inbounds` unrepresentable rather
+/// than merely discouraged — there is no path from a caller to the `inbounds`
+/// keyword that does not pass through an [`InBounds`] this module minted.
+///
+/// The shape is [`crate`]'s house pattern for "no proof": an arm of the answer
+/// that a consumer must handle, mirroring `axle_sema_kernel`'s
+/// `Claim::Unproven` and the existing `element_gep_unchecked` route.
+pub enum IndexProof<'ctx> {
+    /// The index was constrained. `getelementptr inbounds`.
+    Bounded(InBounds<'ctx>),
+    /// Nothing bounds this index. The address is still formed — the program
+    /// addresses it — but the promise is not made, so the optimiser may not
+    /// fold against a range nobody established. `because` says why there is no
+    /// proof, at the site that knows.
+    Unbounded { because: &'static str },
+}
+
+impl<'ctx> InBounds<'ctx> {
+    /// Claim `index` is in range on the strength of a bound proven before
+    /// emission — a stamped element count, a length sema proved against.
     ///
-    /// The runtime guard is the other constructor and it proves what it
-    /// claims; this one asserts. `reason` says on what, and is the whole point
-    /// of the constructor being separate: a claim nobody can name is a claim
-    /// nobody checked.
-    pub fn assume_static(reason: &'static str) -> Self {
-        Self { reason }
+    /// The runtime guard is the other constructor and it proves what it claims;
+    /// this one asserts on the caller's behalf. `reason` says on what, and the
+    /// constructor is separate so every asserted claim is one grep. What it may
+    /// **not** be used for is an index nothing bounds: that is
+    /// [`IndexProof::Unbounded`], which routes elsewhere.
+    pub fn assume_static(index: IntValue<'ctx>, reason: &'static str) -> Self {
+        Self { reason, index }
+    }
+
+    /// The kernel's own door: a constant index against a constant length, with
+    /// `index < len` **checked here** rather than asserted by the caller.
+    ///
+    /// `None` when the index is not in range, or when either operand is not a
+    /// constant — a refusal, not a claim, so a caller that cannot satisfy it
+    /// has to reach for [`IndexProof::Unbounded`] and take the honest GEP.
+    pub fn from_const_bound(index: IntValue<'ctx>, len: u64) -> Option<Self> {
+        let k = index.get_zero_extended_constant()?;
+        (k < len).then_some(Self {
+            reason: "a constant index the kernel checked against a constant length",
+            index,
+        })
     }
 
     /// What the claim rests on.
     pub fn reason(self) -> &'static str {
         self.reason
+    }
+
+    /// The index this evidence is about.
+    pub fn index(self) -> IntValue<'ctx> {
+        self.index
     }
 }
 
@@ -128,9 +180,9 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         len: IntValue<'ctx>,
         labels: GuardLabels<'_>,
         on_out_of_range: GuardAbort<'ctx, '_>,
-    ) -> IrResult<(InBounds, Option<InstructionValue<'ctx>>)> {
+    ) -> IrResult<(InBounds<'ctx>, Option<InstructionValue<'ctx>>)> {
         let bad = self.int_compare(IntPredicate::UGE, idx, len, labels.compare)?;
-        self.guard_condition(bad, labels, on_out_of_range)
+        self.guard_condition(idx, bad, labels, on_out_of_range)
     }
 
     /// The same guard over a condition the caller computed: branch to an
@@ -148,14 +200,16 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// is not inside a function.
     pub fn guard_condition(
         &self,
+        about: IntValue<'ctx>,
         bad: IntValue<'ctx>,
         labels: GuardLabels<'_>,
         on_out_of_range: GuardAbort<'ctx, '_>,
-    ) -> IrResult<(InBounds, Option<InstructionValue<'ctx>>)> {
+    ) -> IrResult<(InBounds<'ctx>, Option<InstructionValue<'ctx>>)> {
         let Some(split) = self.guard_split(bad, &labels.split())? else {
             return Ok((
                 InBounds {
                     reason: "the range compare folded to a constant false",
+                    index: about,
                 },
                 None,
             ));
@@ -169,6 +223,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         Ok((
             InBounds {
                 reason: "a runtime compare made the out-of-range path unreachable",
+                index: about,
             },
             Some(self.resume_after_guard(split)),
         ))

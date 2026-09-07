@@ -194,6 +194,16 @@ pub fn ll_closure_env_load(i: u32) -> String {
 
 // ── Index / aggregates ───────────────────────────────────────────────────────
 pub const LL_INDEX_GEP: &str = "idx";
+/// The address of an element whose index nothing bounds — a scalar
+/// `HeapOwned<T>` or a raw `ptr<T>` addressed as a buffer.
+///
+/// It replaces the site's own label rather than decorating it, so the
+/// un-promised address is recognisable in the IR by name. That matters twice:
+/// a reader lands on the one GEP in a module that carries no `inbounds` and
+/// can see at once that the omission was decided rather than dropped, and the
+/// corpus gate that requires `inbounds` everywhere else has a marker to exempt
+/// instead of a directory to trust.
+pub const LL_UNBOUNDED_INDEX_GEP: &str = "idx.unbounded";
 pub const LL_TUPLE_ALLOCA: &str = "tuple";
 pub const LL_ARRAY_ALLOCA: &str = "arr";
 

@@ -650,40 +650,6 @@ la compilation.
 ---
 
 
-## §47 — Un `inbounds` est revendiqué sur un indice qu'aucune longueur ne borne 🟠
-
-`mem::index::gep` produit désormais la preuve sur laquelle repose son
-`getelementptr inbounds` (`kernel::InBounds`), et un chemin ne peut pas la
-produire : un receveur estampé `Checked` par sema mais dont la source de
-longueur est `HirLenSource::Unknown` — un `HeapOwned<T>` scalaire indexé comme
-un pointeur brut. Rien dans le programme ne dit combien d'éléments il a, donc
-il n'y a pas de longueur à comparer, aucune garde n'est émise, et la
-revendication est faite quand même :
-
-```rust
-(Checked, HirLenSource::Unknown) =>
-    InBounds::assume_static("no length exists for this receiver; unbacked")
-```
-
-Ce n'est pas une régression — le site émettait déjà un `gep inbounds` non
-gardé, et le mécanisme `InBounds` est ce qui l'a rendu **greppable** au lieu de
-le laisser en paragraphe. Mais `inbounds` est une promesse : sur un indice qui
-peut sortir de l'allocation, LLVM est en droit de replier contre elle, y compris
-en supprimant une garde de bornes quelques instructions plus loin — un trap
-propre devient une lecture fausse.
-
-**Deux sorties, à trancher.** Donner une longueur à cette forme (une garde
-dynamique lue sur l'allocation, ce qui suppose un en-tête que ce buffer n'a
-pas), ou retirer `inbounds` de ce seul chemin — ce qui coûte le repliement que
-`inbounds` autorise, sur une forme rare, et rend la revendication vraie. La
-seconde est la petite, et elle est celle qui ne ment pas.
-
-**Le garde qui manquera** : aucun échantillon n'exerce aujourd'hui un
-`HeapOwned<T>` scalaire indexé hors bornes ; la preuve que le repliement mord
-demande un test-IR à `-O2`, pas un code de sortie.
-
----
-
 ## §57 — Sur un unix sans `futex`, l'attente des primitives de synchronisation est une sieste 🟡
 
 `concurrency/sync/sys_unix.rs` ne parque un thread que sous Linux

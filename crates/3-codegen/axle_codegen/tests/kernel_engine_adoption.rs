@@ -107,6 +107,16 @@ fn non_inbounds_geps(ir: &str) -> (usize, Vec<String>) {
         if line.contains("%prefetch.idx") {
             continue;
         }
+        // The one address the language cannot promise anything about: a raw
+        // `ptr<T>` or a scalar `HeapOwned<T>` addressed as a buffer has no
+        // length, so nothing bounds the index. `inbounds` there would let the
+        // optimiser fold against a range nobody established. `mem/index/gep.rs`
+        // names it `labels::LL_UNBOUNDED_INDEX_GEP` precisely so this gate can
+        // exempt the decided omission and still report a dropped one anywhere
+        // else.
+        if line.contains("idx.unbounded") {
+            continue;
+        }
         seen += 1;
         // Checked as a bare keyword rather than as `getelementptr inbounds`:
         // LLVM prints the flag group (`inbounds nuw nusw`) in its own order,

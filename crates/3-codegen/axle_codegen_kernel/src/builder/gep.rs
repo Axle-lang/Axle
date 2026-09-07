@@ -26,11 +26,16 @@ use axle_common::limits::{SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET, SHARED_WEAK_
 use inkwell::types::{ArrayType, BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{IntValue, PointerValue};
 
-use super::bounds::InBounds;
+use super::bounds::IndexProof;
 use super::{FnBuilder, IrError, IrResult, TERMINATED_GEP};
 
 /// See [`FnBuilder::field_addr`].
 const FIELD_ADDR_INDEX: &str = "field_addr: the struct declares no field at that index";
+/// The in-bounds evidence handed to `element_addr` was minted for a different
+/// index. A proof is about one value; carrying one across is how a guard on an
+/// unrelated compare would come to justify an `inbounds` nothing established.
+const PROOF_NAMES_ANOTHER_INDEX: &str =
+    "element_addr: the in-bounds evidence is about a different index";
 /// See [`FnBuilder::header_slot`].
 const HEADER_SLOT_OFFSET: &str = "header_slot: the slot is not inside the declared header";
 /// See [`FnBuilder::header_slot`].
@@ -353,15 +358,36 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         shape: ElemGep<'ctx>,
         ptr: PointerValue<'ctx>,
         idx: IntValue<'ctx>,
-        proof: InBounds,
+        proof: IndexProof<'ctx>,
         name: &str,
     ) -> IrResult<Addr<'ctx>> {
-        let _ = proof;
-        // SAFETY: `proof` is the in-bounds obligation, discharged by its
-        // holder — either a runtime compare whose out-of-range path ends in
-        // `unreachable`, or a bound settled before emission and named at the
-        // site that claimed it.
-        let p = unsafe { self.element_gep(shape, ptr, idx, name)? };
+        let p = match proof {
+            IndexProof::Bounded(evidence) => {
+                // The evidence has to be about *this* index. A token minted for
+                // another one says a guard was emitted somewhere, which is not
+                // what `inbounds` means — and `guard_condition` mints one for
+                // any condition a caller guarded, so the mismatch is reachable
+                // rather than hypothetical.
+                if evidence.index() != idx {
+                    return Err(IrError::illegal_argument(
+                        PROOF_NAMES_ANOTHER_INDEX,
+                        evidence.reason().to_string(),
+                    ));
+                }
+                // SAFETY: `evidence` is the in-bounds obligation, discharged by
+                // its holder — either a runtime compare whose out-of-range path
+                // ends in `unreachable`, or a bound settled before emission and
+                // named at the site that claimed it.
+                unsafe { self.element_gep(shape, ptr, idx, name)? }
+            }
+            // No proof, so no promise: the address is formed and the optimiser
+            // is told nothing about the range. The variant's `because` is not
+            // read here and is not meant to be — it exists so the site has to
+            // state why nothing bounds this index, the same way an `.expect`
+            // message states the invariant that makes its panic unreachable.
+            // The reader it is written for is the one holding the call site.
+            IndexProof::Unbounded { .. } => self.element_gep_unchecked(shape, ptr, idx, name)?,
+        };
         Ok(Addr::assume(p, shape.element_type()))
     }
 

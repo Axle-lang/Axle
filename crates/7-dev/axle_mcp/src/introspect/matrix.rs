@@ -145,6 +145,7 @@ impl Counts {
             ("calls", c.calls),
             ("checked_indices", c.checked_indices),
             ("elided_indices", c.elided_indices),
+            ("waived_indices", c.waived_indices),
             ("allocations", c.allocations),
         ])
     }
@@ -180,6 +181,10 @@ struct HirCounts {
     calls: usize,
     checked_indices: usize,
     elided_indices: usize,
+    /// Accesses whose guard the **author** waived under `unsafe`, counted
+    /// apart from the ones sema proved: a matrix that added them together
+    /// would report an elision the compiler never made.
+    waived_indices: usize,
     allocations: usize,
 }
 
@@ -253,6 +258,7 @@ impl HirCounts {
     fn tally_index(&mut self, check: BoundsCheckPolicy) {
         match check {
             BoundsCheckPolicy::Elided => self.elided_indices += 1,
+            BoundsCheckPolicy::Waived => self.waived_indices += 1,
             BoundsCheckPolicy::Checked => self.checked_indices += 1,
         }
     }

@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 3
+// A raw `ptr<T>` addressed as a buffer. Nothing in the program says how many
+// elements it has, so no bounds guard is emitted — and, since nothing bounds
+// the index, no `inbounds` is claimed for it either.
+//
+// `inbounds` is a promise, not a description. On an index that can leave the
+// allocation LLVM is entitled to fold against it, including deleting a bounds
+// check a few instructions later — a clean trap becomes a wrong read. The
+// address is still formed; only the promise is withheld.
+//
+// The IR half of this is pinned by `ptr_index_no_unbacked_inbounds_ir.rs`;
+// this sample is the behaviour half, so the withheld promise is not paid for
+// with a wrong value.
+fn readByte(buf : ptr<i8>, i : i64) : i32 {
+    unsafe {
+        return (buf[i]) as i32;
+    }
+}
+
+fn main() : i32 {
+    let a : i8[] = i8[4](0);
+    a[0] = 1 as i8;
+    a[1] = 2 as i8;
+    a[2] = 3 as i8;
+    unsafe {
+        let p : ptr<i8> = a as ptr<i8>;
+        return readByte(p, 2);
+    }
+}

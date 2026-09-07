@@ -137,6 +137,8 @@ mod loop_invariant_divisor;
 #[path = "integration/nonneg_upper_bound.rs"]
 mod nonneg_upper_bound;
 
+#[path = "integration/ptr_index_no_unbacked_inbounds_ir.rs"]
+mod ptr_index_no_unbacked_inbounds_ir;
 #[path = "integration/signed_index_widening_ir.rs"]
 mod signed_index_widening_ir;
 #[path = "integration/unchecked_dominance_ir.rs"]

@@ -16,7 +16,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::CastCacheKey;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_array_type, expect_int, Addr, ElemGep, InBounds};
+use axle_codegen_kernel::{expect_array_type, expect_int, Addr, ElemGep, InBounds, IndexProof};
 use axle_hir::HirExpr;
 
 /// One indexed access and every fact sema stamped on it.
@@ -234,30 +234,47 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // later `Checked` access to the same GEP would return early and skip
     // its trap. Trap-then-lookup keeps the guard dominating every reuse.
     // The evidence the `inbounds` claim rests on, produced before it is made.
-    // Every path names what it rests on, so an unbacked claim is one grep and
-    // carries its reason where it is written.
-    let proof = match (check, len_source) {
-        (axle_hir::BoundsCheckPolicy::Checked, axle_hir::HirLenSource::Const(n)) => {
-            emit_bounds_trap(cg, idx_val, cg.context.i64_type().const_int(n, false))?
-        }
-        (axle_hir::BoundsCheckPolicy::Checked, axle_hir::HirLenSource::Header) => {
-            let len_v = load_dynamic_array_len(cg, ptr)?;
-            emit_bounds_trap(cg, idx_val, len_v)?
-        }
-        // No length exists for this receiver — see the "deliberately left
-        // unguarded" case above. A header load here would compare the index
-        // against whatever precedes the buffer, so nothing is emitted, and the
-        // claim below is the one thing here that is not backed. Ledger §47
-        // carries the two ways out and which one is the small one.
-        (axle_hir::BoundsCheckPolicy::Checked, axle_hir::HirLenSource::Unknown) => {
-            InBounds::assume_static("no length exists for this receiver; unbacked")
-        }
-        // Sema elided the guard on a bound it proved — a static array's length
-        // or a stamped element count.
-        (axle_hir::BoundsCheckPolicy::Elided, _) => {
-            InBounds::assume_static("sema proved the bound and elided the guard")
-        }
-    };
+    // Every path names what it rests on, and the path that rests on nothing
+    // says so with a value the kernel routes to a GEP that makes no claim —
+    // there is no spelling here that reaches `inbounds` without evidence.
+    let proof =
+        match (check, len_source) {
+            (axle_hir::BoundsCheckPolicy::Checked, axle_hir::HirLenSource::Const(n)) => {
+                IndexProof::Bounded(emit_bounds_trap(
+                    cg,
+                    idx_val,
+                    cg.context.i64_type().const_int(n, false),
+                )?)
+            }
+            (axle_hir::BoundsCheckPolicy::Checked, axle_hir::HirLenSource::Header) => {
+                let len_v = load_dynamic_array_len(cg, ptr)?;
+                IndexProof::Bounded(emit_bounds_trap(cg, idx_val, len_v)?)
+            }
+            // No length exists for this receiver — a scalar `HeapOwned<T>` or a raw
+            // `ptr<T>` addressed as a buffer. A header load would compare the index
+            // against whatever precedes the allocation, so no guard is emitted; and
+            // because nothing bounds the index, no claim is made either. `inbounds`
+            // on an index that can leave the allocation lets the optimiser fold
+            // against a range nobody established, including deleting a bounds check
+            // further down — a clean trap becomes a wrong read.
+            (axle_hir::BoundsCheckPolicy::Checked, axle_hir::HirLenSource::Unknown) => {
+                IndexProof::Unbounded {
+                    because: "no length exists for this receiver",
+                }
+            }
+            // Sema proved the bound and elided the guard — a static array's length
+            // or a stamped element count. The claim is the compiler's own.
+            (axle_hir::BoundsCheckPolicy::Elided, _) => IndexProof::Bounded(
+                InBounds::assume_static(idx_val, "sema proved the bound and elided the guard"),
+            ),
+            // The author signed for the bound under `unsafe`. The claim rests on
+            // that signature, not on anything the compiler proved — and it is a
+            // claim the language already lets them make, so it is honoured and
+            // named for what it is.
+            (axle_hir::BoundsCheckPolicy::Waived, _) => IndexProof::Bounded(
+                InBounds::assume_static(idx_val, "`unsafe` waived the guard; the author signed"),
+            ),
+        };
     // The addressing shape and the pointee type are one decision, carried in
     // a single `ElemGep` so the `[0, i]`-vs-`[i]` index count can never be
     // paired with the wrong pointee (a `[0, i]` on a scalar, or a `[i]` on an
@@ -329,10 +346,18 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
         Addressing::Hint => cg
             .ir()
             .element_gep_unchecked(shape, ptr, idx_val, plan.gep_label)?,
-        Addressing::Value | Addressing::Place => cg
-            .ir()
-            .element_addr(shape, ptr, idx_val, proof, plan.gep_label)?
-            .ptr(),
+        Addressing::Value | Addressing::Place => {
+            // The address that makes no claim is named for what it is, so the
+            // one GEP in a module without `inbounds` reads as a decision
+            // rather than as an omission.
+            let label = match proof {
+                IndexProof::Bounded(_) => plan.gep_label,
+                IndexProof::Unbounded { .. } => labels::LL_UNBOUNDED_INDEX_GEP,
+            };
+            cg.ir()
+                .element_addr(shape, ptr, idx_val, proof, label)?
+                .ptr()
+        }
     };
     cg.record_gep(key, gep);
     // The element type the address holds is `shape`'s own — the same value the

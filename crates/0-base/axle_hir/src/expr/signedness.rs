@@ -29,9 +29,23 @@ pub enum BoundsCheckPolicy {
     /// adds a redundant check, never UB.
     #[default]
     Checked,
-    /// Sema proved `0 ≤ idx < N` against the live range scope —
-    /// codegen emits the bare GEP, no guard.
+    /// **Sema proved** `0 ≤ idx < N` against the live range scope — codegen
+    /// emits the bare GEP, no guard.
+    ///
+    /// Distinct from [`Self::Waived`], and the distinction is the point: both
+    /// mean "emit no guard", and they mean opposite things about *why*. A
+    /// proof is the compiler's, so an access standing behind it may be reasoned
+    /// from — a dominator set may be seeded from it, and `inbounds` may be
+    /// claimed on the strength of it. A waiver is the author's, and the
+    /// compiler knows nothing. Collapsing the two left codegen's own reason
+    /// string ("sema proved the bound") false on every `unsafe` access, and
+    /// left the elision passes unable to state which one they were declining.
     Elided,
+    /// The **author** signed for the bound under `unsafe` (`getUnchecked` /
+    /// `setUnchecked`). Codegen emits no guard, exactly as for [`Self::Elided`],
+    /// and nothing else may be inferred: the compiler proved nothing here, so
+    /// no dominator set is seeded from it and no claim rests on it.
+    Waived,
 }
 
 /// Where an indexed receiver's element count comes from.

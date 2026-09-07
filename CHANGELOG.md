@@ -60,6 +60,14 @@ under **Breaking**.
 
 ### Fixed
 
+- **A raw-pointer index no longer promises a bound nothing establishes.** A
+  `ptr<T>` addressed as a buffer has no length anywhere in the program, so no
+  bounds guard is emitted for it — and the generated code claimed
+  `getelementptr inbounds` anyway. `inbounds` is a promise: on an index that can
+  leave the allocation the optimiser may fold against it, including deleting a
+  bounds check a few instructions later, turning a clean trap into a wrong read.
+  The address is still formed; only the promise is withheld.
+
 - **A type declared further down the file is the type it declared.** Two rules
   read a type's *kind* while lowering a body above it, and got the wrong answer
   because a not-yet-lowered declaration reported itself as a struct whatever it

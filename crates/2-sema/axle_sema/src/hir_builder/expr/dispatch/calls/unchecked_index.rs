@@ -3,7 +3,7 @@
 //!
 //! These are the Axle counterpart of Rust's `slice::get_unchecked`: the
 //! caller asserts `0 ≤ i < arr.length` and sema stamps
-//! [`BoundsCheckPolicy::Elided`] so codegen emits a bare `inbounds` GEP
+//! [`BoundsCheckPolicy::Waived`] so codegen emits a bare `inbounds` GEP
 //! with no `axle_panic_oob` guard. A wrong index is out-of-bounds memory
 //! access with no diagnostic, so both are gated to an `unsafe { … }`
 //! block (E0708) exactly like raw `ptr<T>` indexing.
@@ -151,7 +151,7 @@ fn lower_unchecked_get(
             // re-stamps every index node once the function is lowered, and
             // codegen's `zext` / `sext` choice reads that stamp (CONV-001).
             idx_signedness: IndexSignedness::default(),
-            check: BoundsCheckPolicy::Elided,
+            check: BoundsCheckPolicy::Waived,
             len_source: axle_hir::HirLenSource::Unknown,
         }),
     )
@@ -183,7 +183,7 @@ fn lower_unchecked_set(
         // index targets as well as reads; the default is not what codegen
         // ends up reading.
         idx_signedness: IndexSignedness::default(),
-        check: BoundsCheckPolicy::Elided,
+        check: BoundsCheckPolicy::Waived,
         // An `unsafe` unchecked store: the guard is gone by the caller's own
         // assertion, so there is no length for anything to read.
         len_source: axle_hir::HirLenSource::Unknown,
