@@ -401,3 +401,160 @@ fn null_guard_join_reads_the_slot_both_paths_left_written() {
     );
     assert_valid!(module);
 }
+
+/// The value-producing close: the φ joins the guarded answer with the value
+/// the skipped path stands for, and neither incoming block came from the
+/// caller.
+///
+/// This is the refcount decrement's shape — "did this drop the last
+/// reference?" is `false` on a null pointer — and the null incoming is the
+/// block the region opened from, which has no name at any call site.
+#[test]
+fn null_guard_seal_joins_the_work_answer_with_the_skip_value() {
+    let ctx = Context::create();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    let ptr_ty = ctx.ptr_type(AddressSpace::default());
+    let holder = fb.alloca_in_entry(ptr_ty, "holder").unwrap();
+    let ptr = fb
+        .load_at(Addr::assume(holder, ptr_ty.into()), "p")
+        .unwrap()
+        .into_pointer_value();
+
+    let guard = NullGuard::open(
+        &fb,
+        ptr,
+        NullGuardLabels {
+            test: "isnull",
+            work: "work",
+            join: "join",
+        },
+    )
+    .unwrap();
+    let answer = fb.int_add(i64t.const_int(1, false), i64t.const_int(2, false), "sum");
+    let answer = answer.unwrap();
+    let merged = guard
+        .seal(
+            &fb,
+            i64t.into(),
+            answer.into(),
+            i64t.const_zero().into(),
+            "answer",
+        )
+        .unwrap();
+    fb.ret(Some(&merged)).unwrap();
+
+    assert_valid!(module);
+    let ir = module.print_to_string().to_string();
+    assert!(ir.contains("phi i64"), "the seal owes a phi:\n{ir}");
+    assert!(
+        ir.contains("%work ]") && ir.contains("%entry ]"),
+        "the two incomings are the work exit and the block the region opened \
+         from — the null edge has no block of its own:\n{ir}"
+    );
+}
+
+/// A guarded body that opened control flow of its own reaches the φ from the
+/// block it **ends** in. Naming `work` there would be a φ incoming that is not
+/// a predecessor — the failure the region exists to make unwritable.
+#[test]
+fn null_guard_seal_keys_the_phi_on_the_block_the_body_ends_in() {
+    let ctx = Context::create();
+    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    let ptr_ty = ctx.ptr_type(AddressSpace::default());
+    let holder = fb.alloca_in_entry(ptr_ty, "holder").unwrap();
+    let ptr = fb
+        .load_at(Addr::assume(holder, ptr_ty.into()), "p")
+        .unwrap()
+        .into_pointer_value();
+
+    let guard = NullGuard::open(
+        &fb,
+        ptr,
+        NullGuardLabels {
+            test: "isnull",
+            work: "work",
+            join: "join",
+        },
+    )
+    .unwrap();
+    // The body's own continuation, standing in for the underflow guard the
+    // refcount decrement emits between `open` and the seal.
+    let after = fb.append_in(f, "work.after");
+    fb.br(after).unwrap();
+    fb.position(after);
+    let answer = fb.int_add(i64t.const_int(1, false), i64t.const_int(2, false), "sum");
+    let merged = guard
+        .seal(
+            &fb,
+            i64t.into(),
+            answer.unwrap().into(),
+            i64t.const_zero().into(),
+            "answer",
+        )
+        .unwrap();
+    fb.ret(Some(&merged)).unwrap();
+
+    assert_valid!(module);
+    let ir = module.print_to_string().to_string();
+    assert!(
+        ir.contains("%work.after ]"),
+        "the phi's work incoming is the block the body ends in:\n{ir}"
+    );
+    assert!(
+        !ir.contains("%work ]"),
+        "the block the body started in is no longer a predecessor:\n{ir}"
+    );
+}
+
+/// A guarded body that returned reaches the join through no block, so the φ
+/// mirrors the skip value alone rather than claiming an incoming it has no
+/// edge for.
+#[test]
+fn null_guard_seal_over_a_self_terminated_body_keeps_only_the_skip_value() {
+    let ctx = Context::create();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    let ptr_ty = ctx.ptr_type(AddressSpace::default());
+    let holder = fb.alloca_in_entry(ptr_ty, "holder").unwrap();
+    let ptr = fb
+        .load_at(Addr::assume(holder, ptr_ty.into()), "p")
+        .unwrap()
+        .into_pointer_value();
+
+    let guard = NullGuard::open(
+        &fb,
+        ptr,
+        NullGuardLabels {
+            test: "isnull",
+            work: "work",
+            join: "join",
+        },
+    )
+    .unwrap();
+    fb.ret(Some(&i64t.const_int(7, false))).unwrap();
+    let merged = guard
+        .seal(
+            &fb,
+            i64t.into(),
+            i64t.const_int(9, false).into(),
+            i64t.const_zero().into(),
+            "answer",
+        )
+        .unwrap();
+    fb.ret(Some(&merged)).unwrap();
+
+    assert_valid!(module);
+    let ir = module.print_to_string().to_string();
+    assert!(
+        !ir.contains("%work ]"),
+        "a body that returned is not a predecessor of the join:\n{ir}"
+    );
+}

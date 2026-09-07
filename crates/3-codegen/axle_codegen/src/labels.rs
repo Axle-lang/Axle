@@ -487,7 +487,6 @@ pub const LL_REFCOUNT_INC_OVF_OK: &str = "rc.inc.ovf.ok";
 pub const LL_REFCOUNT_INC_OVF_ABORT: &str = "rc.inc.ovf.abort";
 pub const LL_REFCOUNT_DEC_NULL_CMP: &str = "rc.dec.null";
 pub const LL_REFCOUNT_DEC_DO_BB: &str = "rc.dec.do";
-pub const LL_REFCOUNT_DEC_NULL_BB: &str = "rc.dec.null.bb";
 pub const LL_REFCOUNT_DEC_CONT_BB: &str = "rc.dec.cont";
 pub const LL_REFCOUNT_DEC_UF_CMP: &str = "rc.dec.underflow";
 pub const LL_REFCOUNT_DEC_UF_PANIC: &str = "rc.dec.uf.panic";

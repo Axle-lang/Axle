@@ -40,12 +40,12 @@
 
 use super::runtime_call::{emit_runtime_guard, RuntimeCall, RuntimeReturn};
 use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
+use crate::error::CodegenError;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::read;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, NullGuard, NullGuardLabels};
+use axle_codegen_kernel::{expect_int, CondGuard, CondGuardLabels, NullGuard, NullGuardLabels};
 use axle_common::abi::fn_name;
 use axle_common::abi::{REFCOUNT_DEC_UNDERFLOW_MSG, REFCOUNT_INC_OVERFLOW_MSG};
 use axle_hir::{HirExpr, HirExprKind, RefcountAtomicity, TypeId};
@@ -279,27 +279,61 @@ pub(in crate::hir_codegen) fn emit_dec_is_last<'ctx, 'hir>(
     atomicity: RefcountAtomicity,
     nullability: PointerNullability,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let i32_ty = cg.context.i32_type();
     let bool_ty = cg.context.bool_type();
-
-    let null_edge = match nullability {
-        PointerNullability::MaybeNull => {
-            let parent_fn = cg.current_function()?;
-            let do_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_DEC_DO_BB);
-            let null_bb = cg
-                .ir()
-                .append_in(parent_fn, labels::LL_REFCOUNT_DEC_NULL_BB);
-            let cont_bb = cg
-                .ir()
-                .append_in(parent_fn, labels::LL_REFCOUNT_DEC_CONT_BB);
-            let is_null = cg.ir().is_null(ptr, labels::LL_REFCOUNT_DEC_NULL_CMP)?;
-            cg.ir().cond_br(is_null, null_bb, do_bb)?;
-            cg.ir().position(do_bb);
-            Some((null_bb, cont_bb))
-        }
+    // The same region the increment opens, and it answers a question, so it is
+    // closed with `seal` rather than `close`. The underflow guard below splits
+    // the do-path, which is exactly why neither block reaches the φ from here:
+    // the guard leaves the builder in its own continuation, and a hand-written
+    // φ keyed on the block the region *started* in would name an incoming that
+    // is not a predecessor.
+    let guard = match nullability {
+        PointerNullability::MaybeNull => Some(NullGuard::open(
+            &cg.ir(),
+            ptr,
+            NullGuardLabels {
+                test: labels::LL_REFCOUNT_DEC_NULL_CMP,
+                work: labels::LL_REFCOUNT_DEC_DO_BB,
+                join: labels::LL_REFCOUNT_DEC_CONT_BB,
+            },
+        )?),
         PointerNullability::NonNull => None,
     };
 
+    let is_last_do = emit_dec_and_test(cg, ptr, atomicity)?;
+
+    match guard {
+        // A skipped null decrement dropped nothing, so the null edge answers
+        // `false`.
+        Some(guard) => expect_int(
+            guard.seal(
+                &cg.ir(),
+                bool_ty.as_basic_type_enum(),
+                is_last_do.into(),
+                bool_ty.const_zero().into(),
+                labels::LL_REFCOUNT_IS_LAST_PHI,
+            )?,
+            "refcount dec last-drop predicate is i1",
+        )
+        .map_err(Into::into),
+        // Proven non-null: there is no null edge to join — the do-path
+        // comparison is the whole answer.
+        None => Ok(is_last_do),
+    }
+}
+
+/// Decrement the strong count and answer whether this decrement owned the last
+/// strong reference.
+///
+/// Split from [`emit_dec_is_last`] because the null-guarded and the proven
+/// non-null paths run exactly this and differ only in what surrounds it — and
+/// a second copy is how the underflow guard comes to exist on one path and not
+/// the other.
+fn emit_dec_and_test<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ptr: PointerValue<'ctx>,
+    atomicity: RefcountAtomicity,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let i32_ty = cg.context.i32_type();
     let strong = shared_strong_field(cg, ptr, labels::LL_REFCOUNT_STRONG_GEP)?;
     let one = cg.ir().const_exact(i32_ty, 1)?;
     let prev = match atomicity {
@@ -326,43 +360,12 @@ pub(in crate::hir_codegen) fn emit_dec_is_last<'ctx, 'hir>(
     let sentinel = cg
         .ir()
         .const_exact(i32_ty, i128::from(REFCOUNT_LAST_DROP))?;
-    let is_last_do = cg.ir().int_compare(
+    Ok(cg.ir().int_compare(
         IntPredicate::EQ,
         prev,
         sentinel,
         labels::LL_REFCOUNT_IS_ZERO,
-    )?;
-
-    let Some((null_bb, cont_bb)) = null_edge else {
-        // Proven non-null: there is no null edge to merge into a φ — the
-        // do-path comparison is the whole answer.
-        return Ok(is_last_do);
-    };
-
-    // The underflow guard split the do-path, so the φ predecessor is the
-    // block the builder now sits in (the guard's ok continuation), not `do_bb`.
-    let do_exit = cg
-        .ir()
-        .insert_block()
-        .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
-    cg.ir().br(cont_bb)?;
-
-    cg.ir().position(null_bb);
-    cg.ir().br(cont_bb)?;
-
-    cg.ir().position(cont_bb);
-    let is_last = expect_int(
-        cg.ir().phi(
-            bool_ty.as_basic_type_enum(),
-            &[
-                (is_last_do.into(), do_exit),
-                (bool_ty.const_zero().into(), null_bb),
-            ],
-            labels::LL_REFCOUNT_IS_LAST_PHI,
-        )?,
-        "refcount dec last-drop predicate is i1",
-    )?;
-    Ok(is_last)
+    )?)
 }
 
 /// The dec-then-conditional-drop diamond documented in the module header:
@@ -399,23 +402,22 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     };
     let free_sym = cg.abi().resolve_runtime(free_role)?;
 
-    let parent_fn = cg
-        .ir()
-        .insert_block()
-        .and_then(|bb| bb.get_parent())
-        .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
-    let drop_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_DROP_BB);
-    let end_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_END_BB);
-    let drop_br = cg.ir().cond_br(is_last, drop_bb, end_bb)?;
-    // Tag `drop_bb` (the last-strong edge, `is_last == true`) as the cold
-    // arm: for aliased `shared<T>` a decrement is usually *not* the last
-    // reference, so the destructor + `axle_shared_free` sequence stays off
-    // the hot dec path. The `RuntimeErrorGuard` profile `(1, 1000)` puts
-    // the weight on the false (continue) edge — the same cold-when-true
-    // shape the inc/dec overflow guards in this file already carry.
-    branch_weights::attach(cg.context, drop_br, BranchProfile::RuntimeErrorGuard)?;
+    let guard = CondGuard::open(
+        &cg.ir(),
+        is_last,
+        CondGuardLabels {
+            work: labels::LL_REFCOUNT_DROP_BB,
+            join: labels::LL_REFCOUNT_END_BB,
+        },
+    )?;
+    // Tag the last-strong edge (`is_last == true`) as the cold arm: for
+    // aliased `shared<T>` a decrement is usually *not* the last reference, so
+    // the destructor + `axle_shared_free` sequence stays off the hot dec path.
+    // The `RuntimeErrorGuard` profile puts the weight on the false (continue)
+    // edge — the same cold-when-true shape the inc/dec overflow guards in this
+    // file already carry.
+    branch_weights::attach(cg.context, guard.branch(), BranchProfile::RuntimeErrorGuard)?;
 
-    cg.ir().position(drop_bb);
     // Acquire fence on the last-drop edge, mirroring the runtime's
     // `fence(Acquire)`: it synchronises with every prior release-decrement
     // (this dec used `Release`) so the destructor below reads the latest
@@ -437,8 +439,6 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
         .arg_ptr(ptr)
         .build(labels::LL_REFCOUNT_FREE_CALL)?;
-    cg.ir().br(end_bb)?;
-
-    cg.ir().position(end_bb);
+    guard.close(&cg.ir())?;
     Ok(())
 }

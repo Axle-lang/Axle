@@ -86,6 +86,9 @@ fn require_exit(exit: Option<BasicBlock<'_>>) -> IrResult<BasicBlock<'_>> {
 /// a branch's exit block turns out to be gone.
 const NO_LIVE_EXIT: &str = "diamond branch produced a value without a live exit block";
 
+/// The builder sits in no block, so the null edge has no predecessor to name.
+const NULL_GUARD_NO_ENTRY: &str = "NullGuard::open: the builder is in no block";
+
 /// The three labels a [`NullGuard`] names: the null test, the guarded
 /// block, and the join every path lands on.
 ///
@@ -110,9 +113,22 @@ pub struct NullGuardLabels<'a> {
 /// each release keeps the four blocks-and-branch lines from being
 /// re-typed per site, where an inverted `cond_br` reads exactly like the
 /// correct one.
+///
+/// It comes in a valueless form and a value-producing one — [`Self::close`]
+/// and [`Self::seal`] — because the increment and the decrement of a refcount
+/// are the same region and only one of them answers a question. Written as two
+/// mechanisms they read as two shapes, and the second one grows the block
+/// bookkeeping back by hand.
 #[must_use = "an open guard leaves the builder inside the guarded block; \
               close it to reach the join"]
 pub struct NullGuard<'ctx> {
+    /// The block holding the `cond_br`, and therefore the join's predecessor
+    /// on the null edge — the incoming block a φ needs for the skip value.
+    ///
+    /// Captured at [`Self::open`] rather than asked of the caller: the null
+    /// edge has no block of its own, so the predecessor is whichever block the
+    /// region opened from, and that is a fact only the region holds by then.
+    entry: BasicBlock<'ctx>,
     join: BasicBlock<'ctx>,
     branch: InstructionValue<'ctx>,
 }
@@ -133,9 +149,16 @@ impl<'ctx> NullGuard<'ctx> {
         let work = fb.append_in(function, labels.work);
         let join = fb.append_in(function, labels.join);
         let is_null = fb.is_null(ptr, labels.test)?;
+        let entry = fb
+            .insert_block()
+            .ok_or_else(|| IrError::shape(NULL_GUARD_NO_ENTRY))?;
         let branch = fb.cond_br(is_null, join, work)?;
         fb.position(work);
-        Ok(Self { join, branch })
+        Ok(Self {
+            entry,
+            join,
+            branch,
+        })
     }
 
     /// The emitted branch, for a caller with a profile to attach.
@@ -156,10 +179,53 @@ impl<'ctx> NullGuard<'ctx> {
     /// # Errors
     /// Propagates an inkwell builder error from the branch.
     pub fn close(self, fb: &FnBuilder<'ctx, '_>) -> IrResult<()> {
-        if !fb.is_terminated() {
-            fb.br(self.join)?;
-        }
+        self.seal_work(fb)?;
         fb.position(self.join);
         Ok(())
+    }
+
+    /// Close a region that answers a question: land at the join and return the
+    /// φ joining `work_value` with the `null_value` the skipped path stands
+    /// for.
+    ///
+    /// The two incoming blocks are the region's, never the caller's. The work
+    /// arm's is read from the builder — an arm that emitted a guard of its own
+    /// ends somewhere other than where it started, and naming its entry block
+    /// is how a φ acquires an incoming that is not a predecessor. The null
+    /// arm's is the block the region opened from, since the null edge has no
+    /// block at all.
+    ///
+    /// # Errors
+    /// Propagates an inkwell builder error from the branch, and
+    /// [`IrError::Shape`] from [`Diamond::seal`].
+    pub fn seal(
+        self,
+        fb: &FnBuilder<'ctx, '_>,
+        ty: BasicTypeEnum<'ctx>,
+        work_value: BasicValueEnum<'ctx>,
+        null_value: BasicValueEnum<'ctx>,
+        phi_label: &str,
+    ) -> IrResult<BasicValueEnum<'ctx>> {
+        let work_exit = self.seal_work(fb)?;
+        fb.position(self.join);
+        Diamond::seal(
+            fb,
+            ty,
+            (work_exit.map(|_| work_value), work_exit),
+            (Some(null_value), Some(self.entry)),
+            phi_label,
+        )
+    }
+
+    /// Branch the guarded body to the join and report the block it reached it
+    /// from, or `None` when it terminated itself — there is no edge left to
+    /// add, and adding one would be a second terminator.
+    fn seal_work(&self, fb: &FnBuilder<'ctx, '_>) -> IrResult<Option<BasicBlock<'ctx>>> {
+        if fb.is_terminated() {
+            return Ok(None);
+        }
+        let exit = fb.insert_block();
+        fb.br(self.join)?;
+        Ok(exit)
     }
 }
