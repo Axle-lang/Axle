@@ -304,38 +304,34 @@ fn emit_guard_with<'ctx, 'hir>(
     fill_panic: impl FnOnce(&mut ProgramCodegen<'ctx, 'hir>) -> Result<(), CodegenError>,
 ) -> Result<(), CodegenError> {
     use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
+    use axle_codegen_kernel::SplitLabels;
 
-    // A condition that is constantly false guards nothing: emitting it costs two
-    // basic blocks, a branch, a panic call and an `unreachable` for a path no
-    // execution takes, and it splits the block a caller was mid-way through for
-    // no reason. The caller simply continues where it stood.
-    //
-    // Only the provably-false constant is folded. A constantly *true* condition
-    // is left alone on purpose: it means the caller has computed a guard that
-    // always trips, which is a bug in the caller worth seeing in the IR rather
-    // than a shape to optimise.
-    if matches!(bad.get_zero_extended_constant(), Some(0)) {
+    // The blocks, the branch and the fold of a compare that cannot be true are
+    // the kernel's guard skeleton — the same one `guard_index` and the
+    // narrowing window ride. A `None` is that fold: nothing was emitted and
+    // the builder stands where it did, so the caller simply continues.
+    let labels = SplitLabels {
+        abort_block: panic_bb_label,
+        ok_block: ok_bb_label,
+    };
+    let Some(split) = cg.ir().guard_split(bad, &labels)? else {
         return Ok(());
-    }
-
-    let function = cg.current_function()?;
-    let panic_bb = cg.ir().append_in(function, panic_bb_label);
-    let ok_bb = cg.ir().append_in(function, ok_bb_label);
-    let br = cg.ir().cond_br(bad, panic_bb, ok_bb)?;
-    // The `RuntimeErrorGuard` profile (`(1, 1000)`) was authored for
-    // this site (see `branch_weights::BranchProfile` doc). Without it,
-    // LLVM's CFG layout treats the unwind-and-abort branch as equally
-    // likely and leaves the panic block inline with the hot path —
-    // poisoning branch prediction and stretching the I-cache window
-    // around every divisor / array-size / bounds check.
-    branch_weights::attach(cg.context, br, BranchProfile::RuntimeErrorGuard)?;
-    cg.ir().position(panic_bb);
+    };
+    // The builder stands in the panic block: the abort body is the caller's,
+    // and the kernel's receipt is what moves on to the ok path afterwards.
     fill_panic(cg)?;
     // The panic arm ends in `unreachable`, so the branch itself already
-    // states that `bad` is false in every block `ok_bb` dominates — that is
-    // what carries the invariant downstream (a `count <= 0` guard leaves
+    // states that `bad` is false in every block the ok block dominates — that
+    // is what carries the invariant downstream (a `count <= 0` guard leaves
     // every later `count` use known-positive), and it needs no restating.
-    cg.ir().position(ok_bb);
+    let br = cg.ir().resume_after_guard(split);
+    // The `RuntimeErrorGuard` profile (`(1, 1000)`) was authored for this site
+    // (see `branch_weights::BranchProfile` doc). Without it, LLVM's CFG layout
+    // treats the unwind-and-abort branch as equally likely and leaves the
+    // panic block inline with the hot path — poisoning branch prediction and
+    // stretching the I-cache window around every divisor / array-size /
+    // bounds check.
+    branch_weights::attach(cg.context, br, BranchProfile::RuntimeErrorGuard)?;
     Ok(())
 }
 

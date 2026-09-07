@@ -80,10 +80,29 @@ runtime primitive needs them.
 | `emit_runtime_guard(cg, bad_i1, panic_label, ok_label, abort_label, msg)` | `if bad { axle_panic_msg(msg); unreachable; }` + reposition builder at the OK continuation. |
 | `emit_oob_guard(cg, bad_i1, index, len, panic_label, ok_label, call_label)` | `if bad { axle_panic_oob(index, len); unreachable; }` + reposition builder at the OK continuation — the `arr[i]` array-bounds trap, naming the offending index + length. |
 
-Both guard helpers share the `emit_guard_with` skeleton, which attaches
-the `RuntimeErrorGuard` branch-weight profile (so LLVM keeps the panic
-block off the hot path) and the `@llvm.assume(!bad)` on the OK
-continuation.
+The checked narrowing's trap is **not** in this table: `axle_panic_narrow`
+is declared and called from `expr/casts.rs`, not from this module. It names
+the value it refused and the window it missed, and takes a fourth word saying
+how to read the other three (bit 0 the value, bit 1 the window) — a `u64`
+bound does not fit an `i64`, and printing one signed reports `0..=-1`. The
+readings are built from `axle_common::abi::narrow_trap`, which the runtime
+takes apart with the same constants.
+
+The two guard helpers above share the `emit_guard_with` skeleton, and that
+skeleton is itself the kernel's: `FnBuilder::guard_split` owns the two blocks,
+the branch, and the fold of a compare that cannot be true. `emit_guard_with`
+is `guard_split` plus a caller-filled abort body; `FnBuilder::guard_condition`
+is `guard_split` plus a call-and-`unreachable`, which is what the checked
+narrowing rides (`expr/casts.rs`, through `guard_int_window` — one guard per
+bound the source can miss). Each site attaches its own `RuntimeErrorGuard`
+branch-weight profile, so LLVM keeps the panic block off the hot path; the
+kernel hands the branch back rather than deciding it, because how cold an
+abort path is is a judgement about the program.
+
+**No `@llvm.assume(!bad)` is emitted.** The abort arm ends in `unreachable`,
+so the branch already states that `bad` is false in every block the ok arm
+dominates, and an `assume` would restate it as an instruction the optimiser
+then has to carry.
 
 ## Idempotent declaration
 

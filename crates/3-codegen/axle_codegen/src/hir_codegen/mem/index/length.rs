@@ -17,7 +17,7 @@ use crate::hir_codegen::optimization::invariant_md;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, InBounds, IndexAbort, IndexGuardLabels};
+use axle_codegen_kernel::{expect_int, GuardAbort, GuardLabels, InBounds};
 use axle_common::limits::ARRAY_LEN_OFFSET;
 use axle_hir::HirExpr;
 use inkwell::values::PointerValue;
@@ -115,13 +115,13 @@ pub(in crate::hir_codegen) fn emit_bounds_trap<'ctx, 'hir>(
     let (proof, br) = cg.ir().guard_index(
         idx_i64,
         len_v,
-        IndexGuardLabels {
+        GuardLabels {
             compare: labels::LL_IDX_BOUNDS_CMP,
             abort_block: labels::LL_IDX_BOUNDS_PANIC,
             ok_block: labels::LL_IDX_BOUNDS_OK,
             abort_call: labels::LL_IDX_BOUNDS_CALL,
         },
-        IndexAbort {
+        GuardAbort {
             panic_fn,
             args: &[idx_i64.into(), len_v.into()],
         },

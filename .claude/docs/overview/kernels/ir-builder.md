@@ -56,6 +56,53 @@ Two watchdogs enforce the funnel:
 - `check_no_burst_builder.sh` — every IR op goes through `cg.ir()`, no raw `cg.mcg.builder`
 - `axle_internal_lint` `panicking-downcast` — no panicking `into_*_value()` / `into_*_type()` in codegen
 
+## `bounds` + `window` — the guard skeleton, and the proof it mints
+
+One shape, three riders: a compare, a cold block that calls and never returns,
+and an ok block execution resumes in.
+
+- `FnBuilder::guard_split(bad, SplitLabels)` is the skeleton alone — the two
+  blocks, the branch, and the fold of a compare that cannot be true (`None`,
+  nothing emitted, the builder untouched). It leaves the builder **inside** the
+  abort block and hands back a `GuardSplit` receipt; `resume_after_guard`
+  consumes it to reach the ok path, so no caller has to name that block itself.
+  A caller whose abort body is not one call takes this door.
+- `FnBuilder::guard_condition(bad, GuardLabels, GuardAbort)` is that plus the
+  one call-and-`unreachable` an abort that takes its arguments as data needs.
+- `FnBuilder::guard_index(idx, len, …)` is `guard_condition` with the single
+  unsigned compare an index needs: `uge` covers both ends, because a negative
+  index sign-extended to the pointer width reads as a huge unsigned value.
+- `FnBuilder::guard_int_window(value, source, target, signed, …)` is one
+  `guard_condition` per bound the source can actually miss — which of them is
+  needed is a question about the two `IntWindow`s, and how they are compared
+  comes from the **source's** reading, because a negative `i32` must compare
+  below a `u8`'s zero where an unsigned predicate reads it as very large.
+  `IntWindow::holds_all_of` is the reading a caller uses to decline a guard
+  that could never fire, before emitting anything.
+
+What the kernel deliberately does not decide: which symbol aborts and what it
+is told (`GuardAbort` carries both as data, so no caller's error type reaches
+here), and how cold the abort path is — the branches are handed back for the
+caller to annotate, because that is a judgement about the program.
+
+### `InBounds` — the claim as a value
+
+`getelementptr inbounds` is a promise, not a description: claimed on an index
+that can run past the allocation, the optimiser is entitled to fold against it,
+including deleting a bounds check a few instructions later — a clean trap
+becomes a wrong read. The obligation used to travel as an `unsafe` block and a
+`// SAFETY:` paragraph naming the guard above it, with nothing tying the two,
+so moving the guard left the paragraph behind still reading true.
+
+So the claim is a value. `guard_index` / `guard_condition` mint an `InBounds`
+by *emitting* the branch that makes an out-of-range index unreachable — that
+one cannot be forged. `InBounds::assume_static(reason)` is the other door, for
+an index a compile-time bound already settles, and it is named so every
+unproven claim is one grep and carries its reason at the site.
+`FnBuilder::element_addr` takes the proof and is therefore not `unsafe`;
+`element_gep_unchecked` is the deliberate opposite — no claim, so nothing for a
+caller to get wrong.
+
 ## `diamond` — φ-join for 2-way splits
 
 `Diamond::seal` joins a 2-way control-flow diamond with a φ, handling both-live /

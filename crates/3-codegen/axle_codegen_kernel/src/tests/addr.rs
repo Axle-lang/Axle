@@ -14,10 +14,10 @@
 //! this pair was written for.
 
 use super::i64_fn_fixture;
-use crate::{Addr, ElemGep, FnBuilder, InBounds, IndexAbort, IndexGuardLabels, IrError};
+use crate::{Addr, ElemGep, FnBuilder, GuardAbort, GuardLabels, InBounds, IrError};
 
 /// The names both guard tests emit under.
-const GUARD_LABELS: IndexGuardLabels<'static> = IndexGuardLabels {
+const GUARD_LABELS: GuardLabels<'static> = GuardLabels {
     compare: "oob.cmp",
     abort_block: "oob.panic",
     ok_block: "oob.ok",
@@ -170,7 +170,7 @@ fn test_guard_index_folds_away_when_the_compare_cannot_be_true() {
             idx,
             len,
             GUARD_LABELS,
-            IndexAbort {
+            GuardAbort {
                 panic_fn,
                 args: &[],
             },
@@ -202,7 +202,7 @@ fn test_guard_index_emits_the_branch_and_leaves_the_builder_on_the_ok_path() {
             idx,
             len,
             GUARD_LABELS,
-            IndexAbort {
+            GuardAbort {
                 panic_fn,
                 args: &[],
             },
