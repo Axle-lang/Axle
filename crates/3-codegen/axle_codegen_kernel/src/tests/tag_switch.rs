@@ -163,3 +163,88 @@ fn test_tag_switch_with_no_arm_sends_every_tag_to_the_default() {
 
     module.verify().expect("an armless switch must verify");
 }
+
+/// A case body that opens control flow of its own is sealed from the block it
+/// **ends** in, not from the block the arm appended.
+///
+/// This is the shape `drop_enum` takes: each variant's release runs behind a
+/// null guard, so the body branches away from the arm block and lands in a
+/// merge. Sealing the arm block would put a second terminator there and leave
+/// the merge open — two malformed blocks from one mistake, and `verify()`
+/// names neither the arm nor the engine.
+#[test]
+fn test_tag_switch_seals_a_case_from_the_block_its_body_ends_in() {
+    let ctx = Context::create();
+    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.i64_type();
+    let tag = f
+        .get_nth_param(0)
+        .expect("the fixture takes one i64")
+        .into_int_value();
+
+    let default_bb = fb.append_in(f, "default");
+    let mut sw = TagSwitch::open(&fb, tag, labels()).expect("open in the entry block");
+    sw.arm(&fb, i64t.const_zero()).expect("arm");
+
+    // The case body's own two-way branch, ending somewhere other than the arm.
+    let then_bb = fb.append_in(f, "case.then");
+    let merge_bb = fb.append_in(f, "case.merge");
+    let cond = fb
+        .int_compare(inkwell::IntPredicate::EQ, tag, i64t.const_zero(), "is_zero")
+        .expect("the guard's compare");
+    fb.cond_br(cond, then_bb, merge_bb).expect("the guard");
+    fb.position(then_bb);
+    fb.br(merge_bb).expect("the guarded arm rejoins");
+    fb.position(merge_bb);
+
+    let cont = sw.cont();
+    sw.close(&fb, default_bb).expect("close");
+
+    fb.position(default_bb);
+    fb.ret(Some(&i64t.const_zero())).expect("default returns");
+    fb.position(cont);
+    fb.ret(Some(&i64t.const_zero()))
+        .expect("the continuation returns");
+
+    module
+        .verify()
+        .expect("a case with nested control flow must still verify");
+    let ir = module.print_to_string().to_string();
+    assert!(
+        ir.contains("case.merge:") && ir.contains("br label %cont"),
+        "the block the body ends in is the one branched to the continuation:\n{ir}"
+    );
+}
+
+/// Closing over an entry block the caller already terminated is refused.
+///
+/// The `switch` belongs to the block the region opened from. If that block
+/// ended in the meantime there is nowhere left to put it, and appending after
+/// a terminator is invalid IR `verify()` reports far from here. The refusal is
+/// typed and happens at `close`.
+#[test]
+fn test_tag_switch_refuses_to_close_over_a_terminated_entry_block() {
+    let ctx = Context::create();
+    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.i64_type();
+    let tag = f
+        .get_nth_param(0)
+        .expect("the fixture takes one i64")
+        .into_int_value();
+
+    let default_bb = fb.append_in(f, "default");
+    let entry = fb.insert_block().expect("the fixture positions an entry");
+    let mut sw = TagSwitch::open(&fb, tag, labels()).expect("open in the entry block");
+    sw.arm(&fb, i64t.const_zero()).expect("arm");
+
+    // The caller goes back and ends the entry block itself — the mistake.
+    fb.position(entry);
+    fb.ret(Some(&i64t.const_zero()))
+        .expect("the entry terminates itself");
+    fb.position(sw.cont());
+
+    sw.close(&fb, default_bb)
+        .expect_err("a switch cannot be emitted into a block that already ended");
+}

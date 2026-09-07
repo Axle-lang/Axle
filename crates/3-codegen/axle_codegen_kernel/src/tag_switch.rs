@@ -130,7 +130,11 @@ impl<'ctx> TagSwitch<'ctx> {
     /// refusal the caller emits itself.
     ///
     /// # Errors
-    /// Propagates an inkwell builder error from the branch or the switch.
+    /// [`IrError::Shape`](crate::builder::IrError) when the block the region
+    /// opened from was terminated before the switch could be emitted into it —
+    /// the caller ended its entry block after [`Self::open`], and the cases
+    /// have no reachable predecessor. Otherwise propagates an inkwell builder
+    /// error from the branch or the switch.
     pub fn close(self, fb: &FnBuilder<'ctx, '_>, default: BasicBlock<'ctx>) -> IrResult<()> {
         self.seal_open_case(fb)?;
         fb.position(self.entry);
@@ -145,6 +149,15 @@ impl<'ctx> TagSwitch<'ctx> {
     /// Called before opening the next arm and before emitting the switch, so a
     /// case block cannot be left without a terminator whichever way the caller
     /// leaves it.
+    ///
+    /// It seals the block the builder **currently** sits in, not the block
+    /// [`Self::arm`] appended, and that difference is the contract: a case
+    /// body may open control flow of its own — a null guard, a nested
+    /// diamond — and end somewhere else entirely. Sealing the arm block would
+    /// then emit a second terminator into a block the body already branched
+    /// out of, while the block the body actually ends in would be left open.
+    /// `cases.is_empty()` is exact for "no arm has been opened", so the entry
+    /// block is never sealed this way — it takes the `switch` instead.
     fn seal_open_case(&self, fb: &FnBuilder<'ctx, '_>) -> IrResult<()> {
         if self.cases.is_empty() || fb.is_terminated() {
             return Ok(());
