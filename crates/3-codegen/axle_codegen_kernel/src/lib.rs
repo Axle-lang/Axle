@@ -22,7 +22,15 @@
 //!   panicking `into_*_value()`), plus [`IrError`] (mapped back to
 //!   `CodegenError` by one `From` on the codegen side).
 //! - [`diamond`] — [`diamond::Diamond`], the 2-way control-flow diamond
-//!   φ-seal, decoupled from `ProgramCodegen`.
+//!   φ-seal, decoupled from `ProgramCodegen`, plus [`diamond::NullGuard`],
+//!   its valueless one-armed sibling.
+//! - [`cond_branch`] — [`cond_branch::CondBranch`], the whole two-way region
+//!   above that seal: it appends the blocks, emits the `cond_br`, and takes
+//!   each arm's φ predecessor from the builder rather than from the caller —
+//!   an arm that opened control flow of its own ends somewhere other than
+//!   where it started, and naming its entry block in the φ is the mistake a
+//!   hand-rolled copy makes because the entry is the block it has a variable
+//!   for.
 //! - [`layout`] — [`layout::AbiLayout`], the datalayout-driven ABI
 //!   size / alignment oracle a back-end queries for concrete `align N`
 //!   / `dereferenceable(N)` operands.
@@ -83,6 +91,7 @@ pub mod attr_plan;
 pub mod attributes;
 pub mod builder;
 pub mod builtins;
+pub mod cond_branch;
 pub mod counted_loop;
 pub mod dense_map;
 pub mod diamond;
@@ -126,6 +135,7 @@ pub use builder::{
     WindowGuard, WindowGuardLabels,
 };
 pub use builtins::{Arity, BuiltinDispatcher};
+pub use cond_branch::{CondBranch, CondBranchLabels};
 pub use counted_loop::{CountedLoop, CountedLoopLabels};
 pub use dense_map::DenseMap;
 pub use diamond::{Diamond, NullGuard, NullGuardLabels};

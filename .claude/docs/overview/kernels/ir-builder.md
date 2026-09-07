@@ -184,6 +184,35 @@ entry-block alloca survives that without growing the frame once per iteration.
 and reaches the exit. `#[must_use]`, because an open loop that is never closed
 is a body with no way back.
 
+## `cond_branch` — the two-way branch on a condition
+
+`CondBranch::open(cond)` appends the three blocks, emits the `cond_br` and
+positions the builder in the `then` arm; `otherwise(then_value)` seals that arm
+and moves to the `else` one; `seal(ty, else_value, label)` closes and returns
+the φ, or `close()` does the same for a region that produces nothing. Omitting
+`otherwise` entirely is the one-armed guard `if cond { … }`, with an empty else
+that falls through.
+
+`Diamond::seal` already owned the φ's live-shape cases — two live arms, one, or
+neither. What `CondBranch` adds is the pair of exit blocks that φ is keyed on,
+and that is the half a hand-rolled copy gets wrong:
+
+| mistake | what LLVM reports |
+|---|---|
+| the φ names the arm's **entry** block, but the arm opened control flow of its own and ends elsewhere | a φ whose incoming block is not a predecessor — a malformed function |
+| an arm that `return`ed is still given a branch to the join | a block with two terminators |
+| an arm that `return`ed is still given a φ incoming | a φ operand with no reaching edge |
+
+None of the three is visible at the arm. The region never asks the caller for a
+block: it reads the builder's position when the arm is sealed, which is by
+construction the block the arm ends in, and an arm that terminated itself
+contributes `(None, None)` — `Diamond::seal`'s spelling for a dead branch.
+
+The condition, the values and the branch stay the caller's. The branch is
+handed back by `CondBranch::branch` for a caller with a weight profile to
+attach, the way `NullGuard::branch` does: which side is hot is a fact about the
+program, and the kernel has none.
+
 ## `tag_switch` — the `n`-way branch on a tag
 
 `TagSwitch::open` remembers the block the builder sits in and appends the

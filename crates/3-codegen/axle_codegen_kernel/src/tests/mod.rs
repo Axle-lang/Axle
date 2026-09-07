@@ -59,6 +59,7 @@ mod arith_ops;
 mod attr_plan;
 mod builder_core;
 mod casts;
+mod cond_branch;
 mod consts_and_types;
 mod diamond;
 mod distinct_md;
