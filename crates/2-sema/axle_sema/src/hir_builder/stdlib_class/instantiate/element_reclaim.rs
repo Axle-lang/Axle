@@ -53,8 +53,8 @@ enum Acquire {
 /// Insert a [`HirStmtKind::ReclaimSlot`] before every co-own / move-in element
 /// store that needs a per-slot drop, and stamp `container_move = Consumes` on
 /// the source parameter of each **move-in** store (an owned `string` or an
-/// owned-class element — **never** a co-owned `Shared<U>`, per the audit's
-/// §11.0 correction). An owned-class move-in is consume-only: it is stamped but
+/// owned-class element — **never** a co-owned `Shared<U>`, whose store is an
+/// inc, not a move). An owned-class move-in is consume-only: it is stamped but
 /// gets no reclaim (a plain class has no destructor to run on the displaced
 /// slot). The caller applies this under the same gate as
 /// [`insert_element_incs`] (public mutator only), so the reclaim never fires in
