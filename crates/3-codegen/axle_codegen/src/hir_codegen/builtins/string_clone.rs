@@ -74,30 +74,27 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::llvm_helpers::call_site_basic;
+use crate::hir_codegen::mem::header_slot;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::labels;
-use axle_codegen_kernel::{diamond::BranchOutcome, expect_int, expect_ptr, Diamond};
+use axle_codegen_kernel::{
+    apply_allocator_attrs, expect_int, expect_ptr, FastPath, FastPathLabels,
+};
 use axle_common::abi::symbol;
 use axle_common::limits::{
     STRING_ALLOC_OVERHEAD_BYTES, STRING_HEADER_SIZE, STRING_MAX_PAYLOAD_BYTES,
     STRING_STATIC_LEN_TAG,
 };
 use axle_hir::HirExpr;
-use inkwell::basic_block::BasicBlock;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use inkwell::IntPredicate;
 
-/// The blocks of the clone, allocated up front so each guard can branch to
-/// `slow` before its successor is filled.
-struct CloneSites<'ctx> {
-    hdr: BasicBlock<'ctx>,
-    fast: BasicBlock<'ctx>,
-    copy: BasicBlock<'ctx>,
-    slow: BasicBlock<'ctx>,
-    done: BasicBlock<'ctx>,
-}
-
 /// `__string_clone(s) : string` — copy `s`'s payload into a fresh owned buffer.
+///
+/// The three preconditions are stated here rather than inside the steps: they
+/// *are* the shape, and the module doc's block diagram is meant to be readable
+/// off this function.
 pub(super) fn lower_string_clone<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
@@ -107,50 +104,75 @@ pub(super) fn lower_string_clone<'ctx, 'hir>(
     let src = cg.lower_expr(&args[0])?;
     let src = expect_ptr(src, "__string_clone source AxleString lowers to a pointer")?;
 
-    let sites = open_sites(cg)?;
+    // Every failed precondition lands on the shim, so the region names that
+    // block once and no step below has to carry it.
+    let path = FastPath::open(
+        &cg.ir(),
+        FastPathLabels {
+            fallback: labels::LL_STR_CLONE_SLOW_BB,
+            join: labels::LL_STR_CLONE_DONE_BB,
+        },
+    )?;
+
     let non_null = cg.ir().is_not_null(src, labels::LL_STR_CLONE_GOT)?;
-    let br = cg.ir().cond_br(non_null, sites.hdr, sites.slow)?;
-    // Phrased positively (`src != null`), so the cold edge is the false one.
-    branch_weights::attach_flipped(cg.context, br, BranchProfile::RuntimeErrorGuard)?;
+    cold_guard(cg, &path, non_null, labels::LL_STR_CLONE_HDR_BB)?;
 
-    let len = emit_header_read(cg, &sites, src)?;
-    let copied = emit_copy(cg, &sites, src, len)?;
-    let from_shim = emit_slow(cg, &sites, src)?;
-    emit_merge(cg, &sites, copied, from_shim).map(BasicValueEnum::from)
+    let len = read_masked_len(cg, src)?;
+    let fits = fits_ceiling(cg, len)?;
+    cold_guard(cg, &path, fits, labels::LL_STR_CLONE_FAST_BB)?;
+
+    let base = alloc_buffer(cg, len)?;
+    let got = cg.ir().is_not_null(base, labels::LL_STR_CLONE_ALLOCATED)?;
+    cold_guard(cg, &path, got, labels::LL_STR_CLONE_COPY_BB)?;
+
+    let copied = write_copy(cg, src, base, len)?;
+
+    let path = path.otherwise(&cg.ir(), Some(copied.into()))?;
+    let from_shim = call_shim(cg, src)?;
+
+    let ptr_ty = cg.opaque_ptr_type();
+    let joined = path.seal(
+        &cg.ir(),
+        ptr_ty.into(),
+        Some(from_shim.into()),
+        labels::LL_STR_CLONE_PHI,
+    )?;
+    let merged = expect_ptr(
+        joined,
+        "__string_clone inline/shim merge phi joins two pointers",
+    )?;
+    Ok(merged.into())
 }
 
-/// Allocate the five blocks in the current function.
-fn open_sites<'ctx, 'hir>(
+/// One precondition of the hot path: `cond` must hold to continue in `next`,
+/// and anything else is the shim's.
+///
+/// All three are phrased positively — `src != null`, `len <= ceiling`,
+/// `base != null` — so the cold edge is the false one on each, which is what
+/// the flipped profile says.
+fn cold_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-) -> Result<CloneSites<'ctx>, CodegenError> {
-    let parent_fn = cg
-        .ir()
-        .insert_block()
-        .and_then(|bb| bb.get_parent())
-        .ok_or_else(|| internal_err(msg::STRING_CLONE_NO_INSERT_BLOCK))?;
-    Ok(CloneSites {
-        hdr: cg.ir().append_in(parent_fn, labels::LL_STR_CLONE_HDR_BB),
-        fast: cg.ir().append_in(parent_fn, labels::LL_STR_CLONE_FAST_BB),
-        copy: cg.ir().append_in(parent_fn, labels::LL_STR_CLONE_COPY_BB),
-        slow: cg.ir().append_in(parent_fn, labels::LL_STR_CLONE_SLOW_BB),
-        done: cg.ir().append_in(parent_fn, labels::LL_STR_CLONE_DONE_BB),
-    })
+    path: &FastPath<'ctx>,
+    cond: IntValue<'ctx>,
+    next: &str,
+) -> Result<(), CodegenError> {
+    let branch = path.require(&cg.ir(), cond, next)?;
+    branch_weights::attach_flipped(cg.context, branch, BranchProfile::RuntimeErrorGuard)
 }
 
-/// `hdr`: read the payload length off the header and check it against the
-/// allocation ceiling. Leaves the builder on `fast`.
-fn emit_header_read<'ctx, 'hir>(
+/// `hdr`: the payload length, with the static-literal tag masked off.
+///
+/// The clone is a heap buffer, so it must carry a plain length both to copy the
+/// right number of bytes and to be releasable.
+fn read_masked_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    sites: &CloneSites<'ctx>,
     src: PointerValue<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
-    cg.ir().position(sites.hdr);
     // The header sits immediately before the payload; the offset is the negated
     // header size, derived from the `axle_common::limits` SSOT rather than
     // restated, exactly as `strings::lower_string_byte_len` addresses it.
     let header_offset = -(STRING_HEADER_SIZE as i64);
-    let header_ptr = crate::hir_codegen::mem::header_slot(
+    let header_ptr = header_slot(
         cg,
         src,
         STRING_HEADER_SIZE,
@@ -161,37 +183,38 @@ fn emit_header_read<'ctx, 'hir>(
         cg.ir().load_at(header_ptr, labels::LL_STR_CLONE_RAW)?,
         "__string_clone loaded length header is an i64",
     )?;
-    // Mask the static-literal tag off: the clone is a heap buffer, so it must
-    // carry a plain length both to copy the right number of bytes and to be
-    // releasable.
-    let mask = i64_ty.const_int(!STRING_STATIC_LEN_TAG, false);
-    let len = cg.ir().and(raw, mask, labels::LL_STR_CLONE_LEN)?;
 
-    let ceiling = i64_ty.const_int(STRING_MAX_PAYLOAD_BYTES, false);
-    let fits = cg
-        .ir()
-        .int_compare(IntPredicate::ULE, len, ceiling, labels::LL_STR_CLONE_FITS)?;
-    let br = cg.ir().cond_br(fits, sites.fast, sites.slow)?;
-    branch_weights::attach_flipped(cg.context, br, BranchProfile::RuntimeErrorGuard)?;
-    Ok(len)
+    let mask = cg
+        .context
+        .i64_type()
+        .const_int(!STRING_STATIC_LEN_TAG, false);
+    Ok(cg.ir().and(raw, mask, labels::LL_STR_CLONE_LEN)?)
 }
 
-/// `fast` + `copy`: allocate `HEADER + len + 1`, and on success write the
-/// header, the payload and the terminating NUL. Answers with the data pointer
-/// and the block the copy reaches `done` from.
-fn emit_copy<'ctx, 'hir>(
+/// `len <= STRING_MAX_PAYLOAD_BYTES` — the same bound `alloc_string_uninit`
+/// applies, read from the one place it is written.
+fn fits_ceiling<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    sites: &CloneSites<'ctx>,
-    src: PointerValue<'ctx>,
     len: IntValue<'ctx>,
-) -> Result<BranchOutcome<'ctx>, CodegenError> {
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let ceiling = cg
+        .context
+        .i64_type()
+        .const_int(STRING_MAX_PAYLOAD_BYTES, false);
+    Ok(cg
+        .ir()
+        .int_compare(IntPredicate::ULE, len, ceiling, labels::LL_STR_CLONE_FITS)?)
+}
+
+/// `fast`: take `HEADER + len + 1` bytes from the string-buffer recycler.
+fn alloc_buffer<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    len: IntValue<'ctx>,
+) -> Result<PointerValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let i8_ty = cg.context.i8_type();
     let ptr_ty = cg.opaque_ptr_type();
 
-    cg.ir().position(sites.fast);
-    // `len + HEADER + 1` — the header, the payload, the NUL. The ceiling check
-    // in `hdr` is what makes this add non-wrapping.
+    // The ceiling check above is what makes this add non-wrapping.
     //
     // The overhead is read from the shared table, not added up here: this total
     // *is* the recycler's size class, and `axle_string_free` computes the same
@@ -201,106 +224,86 @@ fn emit_copy<'ctx, 'hir>(
     // eight bytes more than it has, on a fraction of the inputs.
     let overhead = i64_ty.const_int(STRING_ALLOC_OVERHEAD_BYTES, false);
     let total = cg.ir().int_add(len, overhead, labels::LL_STR_CLONE_TOTAL)?;
-    // The thread-local string-buffer recycler, not `malloc`: this is one of the
-    // two ends of every string buffer in the language, and both must key the
-    // same size classes or a recycled block is handed out smaller than its
-    // class promises. The swap is shape-preserving — one out-of-line call
-    // before, one after — so the header stores and the `memcpy` below stay
-    // inline exactly as they were.
+
+    // The recycler and not `malloc`: this is one of the two ends of every
+    // string buffer in the language, and both must key the same size classes or
+    // a recycled block is handed out smaller than its class promises.
     //
     // The allocator attributes are stamped rather than inherited from libc's
     // `malloc` declaration: the result must stay *known not to alias anything
-    // live*, which is what the copy below is optimised against and the whole
-    // reason this path does not call through the opaque shim. `RuntimeCall` is
+    // live*, which is what the copy is optimised against and the whole reason
+    // this path does not call through the opaque shim. `RuntimeCall` is
     // deliberately not used — it flushes the arena cursor before every call,
     // and this callee cannot run a user callback that would allocate arena.
     let alloc_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
     let pool_alloc = cg.declare_runtime_fn(symbol::STRING_POOL_ALLOC, alloc_ty)?;
-    axle_codegen_kernel::apply_allocator_attrs(cg.context, pool_alloc)?;
+    apply_allocator_attrs(cg.context, pool_alloc)?;
+
     let site = cg
         .ir()
         .call(pool_alloc, &[total.into()], labels::LL_STR_CLONE_BASE)?;
-    let base = expect_ptr(
-        crate::hir_codegen::ctx::llvm_helpers::call_site_basic(site)
-            .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
+    Ok(expect_ptr(
+        call_site_basic(site).ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
         "the string pool allocator returns a pointer",
-    )?;
-    let got = cg.ir().is_not_null(base, labels::LL_STR_CLONE_ALLOCATED)?;
-    let br = cg.ir().cond_br(got, sites.copy, sites.slow)?;
-    branch_weights::attach_flipped(cg.context, br, BranchProfile::RuntimeErrorGuard)?;
+    )?)
+}
 
-    cg.ir().position(sites.copy);
-    // The length header, untagged — see the module doc on the literal case.
+/// `copy`: the length header, the payload and the terminating NUL. Answers the
+/// data pointer — the payload, one header past `base`.
+fn write_copy<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    src: PointerValue<'ctx>,
+    base: PointerValue<'ctx>,
+    len: IntValue<'ctx>,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    // Untagged — see the module doc on the literal case.
     cg.ir().store(base, len)?;
-    let header_bytes = i64_ty.const_int(STRING_HEADER_SIZE, false);
-    // SAFETY: `malloc(HEADER + len + 1)` returned non-null on this edge, so
-    // `base + HEADER` and `base + HEADER + len` are both inside that one
-    // allocation — `byte_gep`'s in-allocation obligation. Byte-granular
+
+    let header_bytes = cg.context.i64_type().const_int(STRING_HEADER_SIZE, false);
+    // SAFETY: the allocation of `HEADER + len + 1` returned non-null on this
+    // edge, so `base + HEADER` and `base + HEADER + len` are both inside that
+    // one allocation — `byte_gep`'s in-allocation obligation. Byte-granular
     // stepping is what this is, so the kernel's `byte_gep` says it rather than
     // an `i8` element GEP saying it by coincidence.
     let data = unsafe {
         cg.ir()
             .byte_gep(base, header_bytes, labels::LL_STR_CLONE_DATA)?
     };
+
     // Byte alignment on both sides: a literal source is a module global of
     // unknown alignment, and claiming more than one byte would be a promise
     // neither side makes. LLVM still widens the copy itself.
     cg.memcpy_buffer(data, 1, src, 1, len)?;
+
     // SAFETY: as above — `data + len` is the NUL slot inside the same
     // allocation, one byte before its end.
     let end = unsafe { cg.ir().byte_gep(data, len, labels::LL_STR_CLONE_END)? };
     // The trailing NUL keeps the payload usable as a C string, exactly as
     // `alloc_string_uninit` writes it.
-    cg.ir().store(end, i8_ty.const_zero())?;
-    Ok(cg.ir().branch_to_with(sites.done, Some(data.into()))?)
+    cg.ir().store(end, cg.context.i8_type().const_zero())?;
+
+    Ok(data)
 }
 
 /// `slow`: hand the whole job to the runtime shim, which owns the
 /// out-of-memory contract and is null-safe on its source.
-fn emit_slow<'ctx, 'hir>(
+///
+/// The builder is already there — the region positions it at its fallback the
+/// moment the hot path is sealed.
+fn call_shim<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    sites: &CloneSites<'ctx>,
     src: PointerValue<'ctx>,
-) -> Result<BranchOutcome<'ctx>, CodegenError> {
+) -> Result<PointerValue<'ctx>, CodegenError> {
     let ptr_ty = cg.opaque_ptr_type();
-    cg.ir().position(sites.slow);
     let clone_ty = ptr_ty.fn_type(&[ptr_ty.into()], false);
     let clone_fn = cg.declare_runtime_fn(symbol::STRING_CLONE, clone_ty)?;
+
     let site = cg
         .ir()
         .call(clone_fn, &[src.into()], labels::LL_STR_CLONE_CALL)?;
-    let ptr = expect_ptr(
-        crate::hir_codegen::ctx::llvm_helpers::call_site_basic(site)
-            .ok_or_else(|| internal_err(msg::STRING_CLONE_NO_VALUE))?,
-        "axle_string_clone returns a pointer",
-    )?;
-    Ok(cg.ir().branch_to_with(sites.done, Some(ptr.into()))?)
-}
-
-/// `done`: join the copied and the shim-produced pointer, leaving the builder
-/// on the merged path so the element store emits there.
-///
-/// Through the kernel's [`Diamond`], which owns the shapes this site does not
-/// have to think about: an arm that terminated early, and two arms yielding the
-/// identical SSA value, where the φ is redundant.
-fn emit_merge<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    sites: &CloneSites<'ctx>,
-    copied: BranchOutcome<'ctx>,
-    from_shim: BranchOutcome<'ctx>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
-    let ptr_ty = cg.opaque_ptr_type();
-    cg.ir().position(sites.done);
-    let joined = Diamond::seal(
-        &cg.ir(),
-        ptr_ty.into(),
-        copied,
-        from_shim,
-        labels::LL_STR_CLONE_PHI,
-    )?;
     Ok(expect_ptr(
-        joined,
-        "__string_clone inline/shim merge phi joins two pointers",
+        call_site_basic(site).ok_or_else(|| internal_err(msg::STRING_CLONE_NO_VALUE))?,
+        "axle_string_clone returns a pointer",
     )?)
 }
 

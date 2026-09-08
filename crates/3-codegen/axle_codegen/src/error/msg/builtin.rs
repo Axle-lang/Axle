@@ -106,12 +106,6 @@ pub const COMPARE_STRING_NATIVE_NO_VALUE: &str =
 pub const STRING_CLONE_NO_VALUE: &str =
     "__string_clone: axle_string_clone returned void unexpectedly";
 
-/// `__string_clone` lowering ran with no active insert block, so its
-/// fast/slow blocks have no parent function to be appended to. A builder
-/// invariant, not a user error — the builtin is only reached from an
-/// expression position inside a function body.
-pub const STRING_CLONE_NO_INSERT_BLOCK: &str = "__string_clone: builder has no active insert block";
-
 /// String `==` / `!=` lowering called `__stringEquals` but the LLVM
 /// call site yielded no SSA value (extern declared with the wrong
 /// return type).
