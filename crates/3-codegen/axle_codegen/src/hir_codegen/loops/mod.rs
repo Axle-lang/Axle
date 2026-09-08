@@ -7,14 +7,12 @@
 //! conditionally branch
 //! back, land on the exit block.
 
-use super::dispatch_stmt::lower_block;
-use super::optimization::metadata::branch_weights::{self, BranchProfile};
+use super::dispatch_stmt;
 use super::ProgramCodegen;
-use super::{alloc, dispatch_stmt};
-use crate::error::{internal_err, msg, CodegenError};
+use crate::error::{msg, CodegenError};
 use crate::labels;
 use axle_hir::{HirBlock, HirExpr, HirStmt, HirTripCount};
-use inkwell::values::InstructionValue;
+use emit::{emit_body_and_latch, emit_condition, emit_update_block, IterationScope, LoopBlocks};
 
 /// Which kind of loop is being lowered. Determines where the
 /// condition lives and where `continue` branches.
@@ -131,136 +129,38 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         if let Some(i) = init {
             dispatch_stmt::lower(cg, i)?;
         }
-
-        // Hoisted bounds prechecks — emitted in the preheader (the current
-        // block) before the branch into the header, so a failing bound traps
-        // once and the body's `arr[i]` guards were flipped to `Elided`
-        // (`hir_analyses::loop_bounds_hoist`).
+        // Hoisted bounds prechecks, emitted in the preheader before the branch
+        // into the header: a failing bound traps once, and the body's `arr[i]`
+        // guards were flipped to `Elided` by `hir_analyses::loop_bounds_hoist`.
         precheck::emit_bounds_prechecks(cg, bounds_prechecks)?;
 
-        let function = cg.current_function()?;
-        let (header_label, body_label, exit_label) = labels_for(shape);
-        let header_bb = cg.ir().append_in(function, header_label);
-        let body_bb = cg.ir().append_in(function, body_label);
-        let update_bb = if matches!(shape, LoopShape::For) && update.is_some() {
-            Some(cg.ir().append_in(function, labels::LL_FOR_UPDATE))
-        } else {
-            None
-        };
-        let exit_bb = cg.ir().append_in(function, exit_label);
+        let blocks = LoopBlocks::open(cg, shape, update.is_some())?;
+        // A `do-while` runs its body before testing, so the preheader jumps
+        // straight into it; every other shape tests first.
+        cg.ir().br(match shape {
+            LoopShape::While | LoopShape::For => blocks.header,
+            LoopShape::DoWhile => blocks.body,
+        })?;
 
-        // Pre-header: jump into whichever block evaluates first.
-        let first = match shape {
-            LoopShape::While | LoopShape::For => header_bb,
-            LoopShape::DoWhile => body_bb,
-        };
-        cg.ir().br(first)?;
+        emit_condition(cg, shape, condition, &blocks, trip_count)?;
 
-        // Header / condition block.
-        cg.ir().position(header_bb);
-        match shape {
-            LoopShape::While | LoopShape::For => {
-                let cond = match condition {
-                    Some(c) => cg.lower_int(c)?,
-                    // Infinite loop — fall through to the body.
-                    None => cg.const_bool(true),
-                };
-                let br = cg.ir().cond_br(cond, body_bb, exit_bb)?;
-                branch_weights::attach(
-                    cg.context,
-                    br,
-                    BranchProfile::LoopContinuation(trip_count),
-                )?;
-            }
-            LoopShape::DoWhile => {
-                // The header block is the post-body condition. We
-                // emit the cond + back-edge here so the body can
-                // `continue` to it.
-                let cond_expr =
-                    condition.ok_or_else(|| internal_err(msg::DO_WHILE_NO_CONDITION))?;
-                let cond = cg.lower_int(cond_expr)?;
-                let br = cg.ir().cond_br(cond, body_bb, exit_bb)?;
-                branch_weights::attach(
-                    cg.context,
-                    br,
-                    BranchProfile::LoopContinuation(trip_count),
-                )?;
-            }
-        }
-
-        // Body — push the loop context so break / continue resolve.
-        cg.ir().position(body_bb);
-        let continue_target = match shape {
-            LoopShape::While => header_bb,
-            LoopShape::DoWhile => header_bb, // header is the cond block here
-            LoopShape::For => update_bb.unwrap_or(header_bb),
-        };
-        let arena_mark = if arena_per_iteration {
-            Some(alloc::arena_inline::emit_arena_mark(cg)?)
-        } else {
-            None
-        };
-        // Captured beside the bump position, and gated separately: these two
-        // calls land in the hot loop, and a body of plain data — what the
-        // per-iteration arena exists for — must keep paying nothing.
-        let arena_finalizer_mark = if arena_finalizers_per_iteration {
-            Some(alloc::arena_finalizer::emit_mark(cg)?)
-        } else {
-            None
-        };
-        let ffi_string_depth =
-            cg.push_loop_context(continue_target, exit_bb, arena_mark, arena_finalizer_mark);
-        lower_block(cg, body)?;
-        // End-of-iteration cleanups before the back-edge, as break /
-        // continue do in `stmt::break_continue`.
-        if !cg.current_block_is_terminated() {
-            // Free this iteration's owned FFI strings — else the slot is
-            // overwritten next iteration without a free. Only non-escaping
-            // strings register here; the freed slot is nulled so the exit
-            // sweep never re-frees.
-            cg.emit_owned_ffi_string_frees_above_depth(ffi_string_depth)?;
-            // This iteration's registered teardowns run **before** the rewind:
-            // their objects live in the chunks it is about to hand back, and
-            // the next iteration bumps into those same chunks.
-            if let Some(at) = arena_finalizer_mark {
-                alloc::arena_finalizer::emit_run_to(cg, at)?;
-            }
-            // Rewind the bump allocator to reuse the arena region.
-            if let Some(mark) = arena_mark {
-                alloc::arena_inline::emit_arena_reset_to_mark(cg, mark)?;
-            }
-        }
-        cg.state.scopes.loop_stack.pop();
-        // The body's tail closes the back-edge — that branch (or the
-        // dedicated `update_bb` branch below) is the "loop latch"
-        // LLVM looks at for `!llvm.loop` metadata. Capture whichever
-        // branch ends up being the latch and stamp the metadata onto
-        // it once the loop has finished closing.
-        let mut latch_br: Option<InstructionValue<'ctx>> = None;
-        if !cg.current_block_is_terminated() {
-            let br = cg.ir().br(continue_target)?;
-            if update_bb.is_none() {
-                // No dedicated update block — the back-edge we just
-                // emitted IS the latch.
-                latch_br = Some(br);
-            }
-        }
-
-        // Update block (for-loop only).
-        if let Some(ub) = update_bb {
-            cg.ir().position(ub);
-            if let Some(u) = update {
-                let _ = cg.lower_expr(u)?;
-            }
-            let br = cg.ir().br(header_bb)?;
-            latch_br = Some(br);
-        }
+        let body_latch = emit_body_and_latch(
+            cg,
+            shape,
+            &blocks,
+            body,
+            IterationScope {
+                arena_per_iteration,
+                arena_finalizers_per_iteration,
+            },
+        )?;
+        let latch_br = emit_update_block(cg, &blocks, update)?.or(body_latch);
 
         if let (Some(br), Some(hint)) = (latch_br, vectorize_hint) {
             metadata::attach_loop_metadata(cg, br, hint)?;
         }
 
-        cg.ir().position(exit_bb);
+        cg.ir().position(blocks.exit);
         Ok(())
     }
 }
@@ -433,6 +333,7 @@ pub(super) fn lower_for_of<'ctx, 'hir>(
     }
 }
 
+mod emit;
 mod idiom;
 mod metadata;
 mod precheck;

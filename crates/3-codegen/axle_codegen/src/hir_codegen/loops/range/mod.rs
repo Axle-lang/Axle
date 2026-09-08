@@ -119,85 +119,33 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         trip_count,
     } = *plan;
     let (local_id, range) = unpack_range_pattern(pattern, iterable)?;
-    // The induction phi steps by 1 and is compared / incremented as an
-    // integer (`into_int_value` below). A non-integer element type (a
-    // floating-point range) has no valid lowering here; sema's
-    // `hir_checks::range_check` rejects it with E0518, so reaching this
-    // point with a non-integer element is an internal invariant breach —
-    // surface it as `internal_err` rather than letting `into_int_value`
-    // panic.
+
+    // The induction φ steps by 1 and is compared and incremented as an
+    // integer. A floating-point range has no valid lowering here; sema's
+    // `hir_checks::range_check` rejects it with E0518, so reaching this point
+    // with a non-integer element is an invariant breach — surfaced as a typed
+    // error rather than left to panic inside `into_int_value`.
     if !elem_ty.is_integer() {
         return Err(internal_err(msg::FOR_OF_RANGE_ELEM_NOT_INTEGER));
     }
     let ll_elem = cg.mcg.type_mapper.map(elem_ty)?;
-    // The witness read here is `range.signedness`: sema's
-    // `index_signedness` analysis stamps `RangeSignedness::BothNonNeg`
-    // only when both `lo` and `hi` are provably ≥ 0, which is exactly
-    // when the unsigned loop predicate (`ULT`/`ULE`) is sound.
-    let both_bounds_nonneg = matches!(range.signedness, axle_hir::RangeSignedness::BothNonNeg);
-    // The induction step mirrors the comparison predicate's signedness:
-    // `nuw` is sound only when both bounds are proven ≥ 0. A range that
-    // can start negative steps through `-1 → 0` and a `nuw` add there
-    // poisons the phi (and the header branches on that poison — UB).
-    let induction_nuw = if both_bounds_nonneg {
-        InductionNuw::Allowed
-    } else {
-        InductionNuw::Forbidden
-    };
+    let order = RangeOrder::of(range);
 
-    // Sema marks the for-of induction variable `Const` (mutate
-    // check, Phase 2.4) — it's bound once per iteration and never
-    // written. That lets us skip the alloca + load triple and
-    // carry `i` as a phi-driven SSA value through the loop bodies.
-    // Same shape mem2reg produces at -O1+.
-    let lo_val = cg.lower_expr(&range.lo)?;
-    let lo_val = crate::hir_codegen::numeric::coerce_numeric(cg, lo_val, elem_ty)?;
-    // Hoisted bounds checks — one `hi <= arr.length` trap per array before
-    // the loop, so its per-iteration guards are `Elided` (stamped by
-    // `hir_analyses::loop_bounds_hoist`). Emitted here, in the preheader,
-    // before `preheader_bb` is captured: each guard lands the fall-through
-    // on a fresh `ok` block, and that final block becomes the phi's
-    // preheader predecessor below (`lo_val` dominates it).
-    super::precheck::emit_bounds_prechecks(cg, bounds_prechecks)?;
-    let preheader_bb = cg
-        .ir()
-        .insert_block()
-        .ok_or_else(|| internal_err(msg::FOR_OF_RANGE_NO_INSERT_BLOCK))?;
+    let (lo_val, preheader_bb) = seed_preheader(cg, range, elem_ty, bounds_prechecks)?;
+    let blocks = RangeBlocks::open(cg, body_has_outer_continue)?;
+    cg.ir().br(blocks.header)?;
 
-    let function = cg.current_function()?;
-    let header_bb = cg.ir().append_in(function, labels::LL_FOR_HEADER);
-    let body_bb = cg.ir().append_in(function, labels::LL_FOR_BODY);
-    // The dedicated update block is **only** appended when the body
-    // can `continue` to it. Without an outer `continue`, the
-    // increment folds into the tail of `body_bb` and the extra
-    // basic block (plus its unconditional branch back to the
-    // header) is dead overhead at -O0. The flag arrives precomputed
-    // from sema (`analysis::loop_shape::run`), so codegen never has
-    // to re-walk the body to make this decision.
-    let update_bb = if body_has_outer_continue {
-        Some(cg.ir().append_in(function, labels::LL_FOR_UPDATE))
-    } else {
-        None
-    };
-    let exit_bb = cg.ir().append_in(function, labels::LL_FOR_EXIT);
-
-    cg.ir().br(header_bb)?;
-
-    // Header: build the empty phi first so the body sees `i` as a
-    // direct SSA value, then emit the bounds compare + branch.
-    cg.ir().position(header_bb);
+    // Header: the φ is built empty first, so the body reads `i` as a direct
+    // SSA value before the back-edge incoming exists; the edges are added at
+    // the latch below.
+    cg.ir().position(blocks.header);
     let mut phi = cg.ir().phi_seal(ll_elem, labels::LL_LOOP_IND_LOAD)?;
-    // The induction value is read by the body before the back-edge incoming
-    // exists — `PhiSeal::value` serves that; the edges are added at the latch
-    // below and `seal` then verifies the φ is non-empty.
     let i_value: BasicValueEnum<'ctx> = phi.value();
     cg.state
         .bindings
         .locals
         .insert(local_id.0, LocalSlot::Direct(i_value));
-    // The loop predicate's signedness rides `both_bounds_nonneg`,
-    // derived from the sema-stamped `range.signedness`; codegen keeps
-    // no ephemeral state and re-derives nothing.
+
     emit_range_compare(
         cg,
         RangeCompare {
@@ -205,66 +153,195 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
             elem_ty,
             hi_expr: &range.hi,
             inclusive: range.inclusive,
-            body_bb,
-            exit_bb,
-            both_bounds_nonneg,
+            body_bb: blocks.body,
+            exit_bb: blocks.exit,
+            both_bounds_nonneg: order.unsigned(),
             trip_count,
         },
     )?;
 
-    // `continue` lands on whichever block runs the increment — the
-    // dedicated `update_bb` when the body needs it, otherwise the
-    // body's own tail (which folds the increment in-place).
-    let continue_target = update_bb.unwrap_or(body_bb);
     emit_range_body(
         cg,
         RangeBodySites {
-            body_bb,
-            continue_target,
-            exit_bb,
+            body_bb: blocks.body,
+            // `continue` lands on whichever block runs the increment — the
+            // dedicated update block when the body needs one, otherwise the
+            // body's own tail, which folds the increment in place.
+            continue_target: blocks.continue_target(),
+            exit_bb: blocks.exit,
         },
         body,
         arena_per_iteration,
         arena_finalizers_per_iteration,
     )?;
 
-    // Two predecessors of the header phi: the preheader (lo seed)
-    // and whichever block the increment was emitted in. When the
-    // increment was folded into the body tail, that block is the
-    // body itself; otherwise it's the dedicated update block.
-    let (next_value, increment_bb) = match update_bb {
-        Some(ub) => (
-            emit_range_update(cg, ub, i_value, header_bb, vectorize_hint, induction_nuw)?,
-            ub,
-        ),
-        None => emit_range_increment_in_body_tail(
-            cg,
-            body_bb,
-            i_value,
-            header_bb,
-            vectorize_hint,
-            induction_nuw,
-        )?,
-    };
+    let (next_value, increment_bb) =
+        emit_increment(cg, &blocks, i_value, vectorize_hint, order.induction_nuw())?;
 
-    // Phi can only be wired once both predecessors exist —
-    // preheader already terminates with the unconditional branch
-    // above; the increment block just terminated with its own
-    // branch back to header.
+    // Both predecessors terminate by this point — the preheader with its
+    // branch into the header, the increment block with its back-edge — which
+    // is the condition for wiring the φ at all.
     phi.add_incoming(&lo_val, preheader_bb)
         .add_incoming(&next_value, increment_bb);
-    // Enforce the non-empty-φ invariant; the joined value was already taken
-    // as `i_value` above (the loop body reads it before this back-edge wiring).
+    close_induction(cg, phi, local_id)?;
+    cg.ir().position(blocks.exit);
+    Ok(())
+}
+
+/// Whether the loop's bounds let it be walked unsigned.
+///
+/// One fact, read once off sema's stamp, that decides two things: the header's
+/// comparison predicate and whether the induction step may carry `nuw`. They
+/// are the same question — a range that can start negative steps through
+/// `-1 → 0`, where a `nuw` add poisons the φ and the header then branches on
+/// that poison, which is UB.
+#[derive(Clone, Copy)]
+enum RangeOrder {
+    /// Sema's `index_signedness` proved both `lo` and `hi` are ≥ 0.
+    BothNonNeg,
+    /// One of them may be negative.
+    MaySignExtend,
+}
+
+impl RangeOrder {
+    fn of(range: &axle_hir::HirRangeBinary) -> Self {
+        match range.signedness {
+            axle_hir::RangeSignedness::BothNonNeg => Self::BothNonNeg,
+            _ => Self::MaySignExtend,
+        }
+    }
+
+    /// `true` when the unsigned predicate (`ULT` / `ULE`) is sound.
+    fn unsigned(self) -> bool {
+        matches!(self, Self::BothNonNeg)
+    }
+
+    fn induction_nuw(self) -> InductionNuw {
+        match self {
+            Self::BothNonNeg => InductionNuw::Allowed,
+            Self::MaySignExtend => InductionNuw::Forbidden,
+        }
+    }
+}
+
+/// The blocks a range loop runs through.
+struct RangeBlocks<'ctx> {
+    header: BasicBlock<'ctx>,
+    body: BasicBlock<'ctx>,
+    /// Present only when the body can `continue` to it — see [`Self::open`].
+    update: Option<BasicBlock<'ctx>>,
+    exit: BasicBlock<'ctx>,
+}
+
+impl<'ctx> RangeBlocks<'ctx> {
+    /// Append them.
+    ///
+    /// The dedicated update block is appended **only** when the body can
+    /// `continue` to it. Without an outer `continue` the increment folds into
+    /// the body's tail, and the extra block plus its branch back to the header
+    /// is dead weight at `-O0`. The flag arrives stamped by sema's
+    /// `analysis::loop_shape::run`, so codegen never re-walks the body to
+    /// decide it.
+    fn open(
+        cg: &ProgramCodegen<'ctx, '_>,
+        body_has_outer_continue: bool,
+    ) -> Result<Self, CodegenError> {
+        let function = cg.current_function()?;
+        Ok(Self {
+            header: cg.ir().append_in(function, labels::LL_FOR_HEADER),
+            body: cg.ir().append_in(function, labels::LL_FOR_BODY),
+            update: body_has_outer_continue
+                .then(|| cg.ir().append_in(function, labels::LL_FOR_UPDATE)),
+            exit: cg.ir().append_in(function, labels::LL_FOR_EXIT),
+        })
+    }
+
+    /// Where a `continue` lands: the update block when there is one, else the
+    /// body's own tail.
+    fn continue_target(&self) -> BasicBlock<'ctx> {
+        self.update.unwrap_or(self.body)
+    }
+}
+
+/// Lower the low bound and discharge the hoisted bounds prechecks, answering
+/// the seed value and the block the φ's preheader edge comes from.
+///
+/// The prechecks are emitted **before** the preheader block is captured: each
+/// guard lands its fall-through on a fresh `ok` block, and that final block is
+/// what the φ names — `lo_val` dominates it. One `hi <= arr.length` trap per
+/// array here is what lets the per-iteration guards be `Elided`, stamped by
+/// `hir_analyses::loop_bounds_hoist`.
+fn seed_preheader<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    range: &axle_hir::HirRangeBinary,
+    elem_ty: &axle_hir::HirType,
+    bounds_prechecks: &[axle_hir::HirBoundsPrecheck],
+) -> Result<(BasicValueEnum<'ctx>, BasicBlock<'ctx>), CodegenError> {
+    // Sema marks the for-of induction variable `Const` — bound once per
+    // iteration, never written — which is what lets `i` be carried as a
+    // φ-driven SSA value rather than an alloca, the shape `mem2reg` would
+    // produce at `-O1`.
+    let lo_val = cg.lower_expr(&range.lo)?;
+    let lo_val = crate::hir_codegen::numeric::coerce_numeric(cg, lo_val, elem_ty)?;
+
+    super::precheck::emit_bounds_prechecks(cg, bounds_prechecks)?;
+
+    let preheader = cg
+        .ir()
+        .insert_block()
+        .ok_or_else(|| internal_err(msg::FOR_OF_RANGE_NO_INSERT_BLOCK))?;
+    Ok((lo_val, preheader))
+}
+
+/// Emit the induction step, answering the incremented value and the block it
+/// was emitted in — the φ's back-edge predecessor, which is the update block
+/// when there is one and the body's tail when the increment folded into it.
+fn emit_increment<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    blocks: &RangeBlocks<'ctx>,
+    i_value: BasicValueEnum<'ctx>,
+    vectorize_hint: Option<axle_common::VectorizeHint>,
+    induction_nuw: InductionNuw,
+) -> Result<(BasicValueEnum<'ctx>, BasicBlock<'ctx>), CodegenError> {
+    match blocks.update {
+        Some(update) => Ok((
+            emit_range_update(
+                cg,
+                update,
+                i_value,
+                blocks.header,
+                vectorize_hint,
+                induction_nuw,
+            )?,
+            update,
+        )),
+        None => emit_range_increment_in_body_tail(
+            cg,
+            blocks.body,
+            i_value,
+            blocks.header,
+            vectorize_hint,
+            induction_nuw,
+        ),
+    }
+}
+
+/// Seal the φ and drop the induction binding, which is out of scope past the
+/// loop's exit.
+fn close_induction(
+    cg: &mut ProgramCodegen<'_, '_>,
+    phi: axle_codegen_kernel::PhiSeal<'_>,
+    local_id: axle_hir::LocalId,
+) -> Result<(), CodegenError> {
+    // The non-empty-φ invariant. The joined value was already taken as
+    // `i_value`, the body having read it before the back-edge was wired.
     phi.seal()?;
 
-    // The induction variable is out of scope past the loop exit.
-    // Surface a missing binding as an internal_err rather than panicking
-    // — a LocalId that was never bound (or already removed) gets a
-    // diagnostic instead of a release-mode crash.
+    // A `LocalId` that was never bound — or already removed — gets a
+    // diagnostic rather than a release-mode crash.
     if cg.state.bindings.locals.remove(&local_id.0).is_none() {
         return Err(internal_err(msg::FOR_OF_RANGE_INDUCTION_UNBOUND));
     }
-    cg.ir().position(exit_bb);
     Ok(())
 }
 
