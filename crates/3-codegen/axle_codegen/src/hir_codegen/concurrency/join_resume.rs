@@ -32,7 +32,9 @@ use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::mem::{dynamic_array_alloc_base, malloc_array_core};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr, nth_param, SplitLabels};
+use axle_codegen_kernel::{
+    expect_int, expect_ptr, nth_param, CondGuard, CondGuardLabels, GuardedEdge, SplitLabels,
+};
 use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
 use axle_hir::{ArraySize, HirAllocStrategy, HirType};
 use inkwell::basic_block::BasicBlock;
@@ -81,11 +83,10 @@ pub(super) fn build_join_resume<'ctx, 'hir>(
     let js_gep = cg
         .ir()
         .struct_gep(frame.ty, frame.ptr, 3, labels::LL_JOIN_RESUME_JS_LOAD)?;
-    let step_bb = begin_collector_on_first_entry(cg, &frame, js_gep)?;
+    begin_collector_on_first_entry(cg, &frame, js_gep)?;
 
     // Reload the (now non-null) collector at the join of both predecessors —
     // it dominates them without a phi.
-    cg.ir().position(step_bb);
     let js = expect_ptr(
         cg.ir().load(
             cg.context.ptr_type(AddressSpace::default()),
@@ -132,12 +133,12 @@ fn open_resume_fn<'ctx>(
 
 /// Branch on whether the collector already exists — a null join-state field is
 /// the first entry — and allocate it over the children buffer when it does
-/// not. Answers the block both paths continue into.
+/// not. Leaves the builder at the block both paths continue into.
 fn begin_collector_on_first_entry<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame: &ResumeFrame<'ctx>,
     js_gep: PointerValue<'ctx>,
-) -> Result<BasicBlock<'ctx>, CodegenError> {
+) -> Result<(), CodegenError> {
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
 
@@ -147,11 +148,16 @@ fn begin_collector_on_first_entry<'ctx>(
         "join frame join-state field is a pointer",
     )?;
     let is_null = cg.ir().is_null(js0, labels::LL_JOIN_RESUME_JS_IS_NULL)?;
-    let begin_bb = cg.ir().append_in(frame.f, labels::LL_JOIN_RESUME_BEGIN_BB);
-    let step_bb = cg.ir().append_in(frame.f, labels::LL_JOIN_RESUME_STEP_BB);
-    cg.ir().cond_br(is_null, begin_bb, step_bb)?;
+    let guard = CondGuard::open(
+        &cg.ir(),
+        is_null,
+        GuardedEdge::WhenTrue,
+        CondGuardLabels {
+            work: labels::LL_JOIN_RESUME_BEGIN_BB,
+            join: labels::LL_JOIN_RESUME_STEP_BB,
+        },
+    )?;
 
-    cg.ir().position(begin_bb);
     let children_ptr = load_children(cg, frame)?;
     let count_gep =
         cg.ir()
@@ -173,9 +179,9 @@ fn begin_collector_on_first_entry<'ctx>(
         "axle_join_begin returns a pointer",
     )?;
     cg.ir().store(js_gep, js_new)?;
-    cg.ir().br(step_bb)?;
+    guard.close(&cg.ir())?;
 
-    Ok(step_bb)
+    Ok(())
 }
 
 /// One non-driving collection pass, then the two-way branch on how it settled.
