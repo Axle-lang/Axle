@@ -19,7 +19,6 @@ use axle_common::abi::symbol;
 use axle_hir::{AwaitRuntime, HirExpr, HirType};
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue};
-use inkwell::AddressSpace;
 
 /// Extract an `IntValue` from a `BasicValueEnum`, returning
 /// `internal_err` if the value is not integer-typed. Concurrency
@@ -251,7 +250,7 @@ fn unbox_composite_result<'ctx, 'hir>(
     raw: IntValue<'ctx>,
     target_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
     let i64_ty = cg.context.i64_type();
     let llvm_ty = cg.mcg.type_mapper.map(target_ty)?;
     let size_const = llvm_ty

@@ -163,6 +163,7 @@ mod window;
 pub use abi64::Abi64Encoding;
 pub use bounds::{GuardAbort, GuardLabels, GuardSplit, InBounds, IndexProof, SplitLabels};
 pub use callable::{code_fn_type, CallShape};
+pub use consts::opaque_ptr_type;
 pub use downcast::{
     call_site_basic, expect_aggregate_struct, expect_array_type, expect_float, expect_float_type,
     expect_int, expect_int_type, expect_ptr, expect_ptr_type, expect_struct, expect_struct_type,

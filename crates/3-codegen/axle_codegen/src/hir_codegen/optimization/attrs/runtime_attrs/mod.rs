@@ -194,6 +194,7 @@ mod tests {
     use axle_common::abi::host_symbol as host_sym;
     use axle_common::abi::stdlib_text;
     use axle_common::abi::symbol as sym;
+    use inkwell::AddressSpace;
 
     #[test]
     fn catalog_entries_are_unique() {
@@ -1874,7 +1875,7 @@ mod tests {
     fn apply_shared_alloc_emits_noalias_but_no_allocator_model_in_ir() {
         let ctx = Context::create();
         let module = ctx.create_module("t");
-        let ptr = ctx.ptr_type(inkwell::AddressSpace::default());
+        let ptr = ctx.ptr_type(AddressSpace::default());
         let i64_ty = ctx.i64_type();
         let f = module.add_function(
             sym::SHARED_ALLOC,
@@ -1909,7 +1910,7 @@ mod tests {
     fn apply_malloc_emits_the_full_allocator_model_in_ir() {
         let ctx = Context::create();
         let module = ctx.create_module("t");
-        let ptr = ctx.ptr_type(inkwell::AddressSpace::default());
+        let ptr = ctx.ptr_type(AddressSpace::default());
         let i64_ty = ctx.i64_type();
         let f = module.add_function(sym::MALLOC, ptr.fn_type(&[i64_ty.into()], false), None);
         apply(&ctx, sym::MALLOC, f)
@@ -1952,7 +1953,7 @@ mod tests {
         use inkwell::values::AnyValue;
         let ctx = Context::create();
         let module = ctx.create_module("t");
-        let ptr = ctx.ptr_type(inkwell::AddressSpace::default());
+        let ptr = ctx.ptr_type(AddressSpace::default());
         // Native producer → columns stamped.
         let rep = module.add_function(
             stdlib_text::STRING_REPEAT_MANGLED,

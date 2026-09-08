@@ -1276,3 +1276,71 @@ mod tests {
     )]);
     assert!(findings(&t, Rule::RawCondBrOutsideRegion).is_empty());
 }
+
+/// Building the pointer type instead of asking for it is rejected, in the
+/// import and in the qualified spelling that no import would have reported.
+#[test]
+fn test_an_address_space_named_in_codegen_is_rejected() {
+    let t = tree_at(&[(
+        &cg("builtins/hash.rs"),
+        r#"
+use inkwell::AddressSpace;
+
+pub fn ptr(cg: &Cg) -> PointerType<'_> {
+    cg.context.ptr_type(AddressSpace::default())
+}
+
+pub fn other(ctx: &Context) -> PointerType<'_> {
+    ctx.ptr_type(inkwell::AddressSpace::default())
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::AddressSpaceOutsideKernel).len(), 3);
+}
+
+/// The door's two spellings, which is what a lowerer writes instead.
+#[test]
+fn test_asking_the_kernel_for_the_pointer_type_is_accepted() {
+    let t = tree_at(&[(
+        &cg("builtins/hash.rs"),
+        r#"
+use axle_codegen_kernel::opaque_ptr_type;
+
+pub fn from_carrier(cg: &Cg) -> PointerType<'_> {
+    cg.opaque_ptr_type()
+}
+
+pub fn from_context(ctx: &Context) -> PointerType<'_> {
+    opaque_ptr_type(ctx)
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::AddressSpaceOutsideKernel).is_empty());
+}
+
+/// A fixture that spells the address space itself and compares against what
+/// production emits is a check on the door, not a copy of it — it is what goes
+/// red if the door starts answering something else.
+#[test]
+fn test_an_address_space_inside_a_test_module_is_accepted() {
+    let t = tree_at(&[(
+        &cg("builtins/hash.rs"),
+        r#"
+pub fn ptr(cg: &Cg) -> PointerType<'_> {
+    cg.opaque_ptr_type()
+}
+
+#[cfg(test)]
+mod tests {
+    use inkwell::AddressSpace;
+
+    #[test]
+    fn t() {
+        let expected = ctx.ptr_type(AddressSpace::default());
+        assert_eq!(super::ptr(&cg), expected);
+    }
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::AddressSpaceOutsideKernel).is_empty());
+}

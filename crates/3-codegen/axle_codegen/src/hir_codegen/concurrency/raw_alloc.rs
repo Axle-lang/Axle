@@ -8,7 +8,6 @@ use crate::hir_codegen::ProgramCodegen;
 use axle_codegen_kernel::expect_ptr;
 use axle_common::abi::symbol;
 use inkwell::values::{IntValue, PointerValue};
-use inkwell::AddressSpace;
 
 /// Call `axle_spawn_args_alloc(size)` and return the raw pointer.
 pub(super) fn alloc_raw_struct<'ctx, 'hir>(
@@ -17,7 +16,7 @@ pub(super) fn alloc_raw_struct<'ctx, 'hir>(
     label: &str,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
     let alloc_fn_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
     let alloc_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_ALLOC, alloc_fn_ty)?;
     let site = cg.ir().call(alloc_fn, &[size.into()], label)?;

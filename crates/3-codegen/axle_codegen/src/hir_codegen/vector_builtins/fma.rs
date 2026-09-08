@@ -19,7 +19,6 @@ use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorShape};
 use inkwell::types::VectorType;
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, VectorValue};
-use inkwell::AddressSpace;
 
 /// FMA operand bundle — every per-op `emit_*_fma` consumes the same
 /// `(shape, llvm vector type, three operand SSA values)` quintuple.
@@ -122,7 +121,7 @@ fn emit_runtime_fma<'ctx, 'hir>(
     cg.ir().store(b_ptr, inputs.b)?;
     cg.ir().store(c_ptr, inputs.c)?;
 
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
     let void_ty = cg.context.void_type();
     let fn_ty = void_ty.fn_type(
         &[ptr_ty.into(), ptr_ty.into(), ptr_ty.into(), ptr_ty.into()],

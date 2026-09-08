@@ -13,7 +13,8 @@ use inkwell::types::FunctionType;
 use inkwell::types::PointerType;
 use inkwell::types::StructType;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
-use inkwell::AddressSpace;
+
+use axle_codegen_kernel::opaque_ptr_type as kernel_opaque_ptr_type;
 use std::collections::{HashMap, HashSet};
 
 /// Mapper from [`HirType`] to LLVM [`BasicTypeEnum`]. Caches named
@@ -127,11 +128,11 @@ impl<'ctx> HirTypeMapper<'ctx> {
         axle_hir::nullable::is_tagged(inner, &self.tagged_nullable_user_ids)
     }
 
-    /// Opaque LLVM pointer in the default address space — mirrors
-    /// `ProgramCodegen::opaque_ptr_type` so both sides of the codegen spell
-    /// it the same way.
+    /// The default opaque LLVM pointer type, for a site holding the type
+    /// mapper. Both codegen spellings reach the kernel's one definition, so
+    /// they cannot answer differently.
     pub(super) fn opaque_ptr_type(&self) -> PointerType<'ctx> {
-        self.context.ptr_type(AddressSpace::default())
+        kernel_opaque_ptr_type(self.context)
     }
 
     /// LLVM element type for an array slot whose HIR element is `elem`.

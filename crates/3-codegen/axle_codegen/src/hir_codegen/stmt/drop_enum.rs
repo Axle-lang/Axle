@@ -32,7 +32,6 @@ use axle_codegen_kernel::{expect_int, expect_ptr, TagSwitch, TagSwitchLabels};
 use axle_hir::{ArrayElementCleanup, ElementOwnership, EnumPayloadDrop, HirType, LocalId, TypeId};
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::PointerValue;
-use inkwell::AddressSpace;
 
 // The teardown *shape* of a payload field is [`axle_hir::EnumPayloadDrop`],
 // produced by `HirType::enum_payload_drop`. Codegen reads it; it does not
@@ -101,7 +100,7 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
         .ir()
         .struct_gep(enum_st, slot_ptr, 1, labels::LL_ENUM_PAYLOAD_GEP)?;
 
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
     // The blocks, the per-case branch to the continuation and the `switch`
     // itself are the kernel's: what is left here is what each case *does*.
     let mut switch = TagSwitch::open(

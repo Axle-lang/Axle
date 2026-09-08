@@ -15,7 +15,6 @@ use axle_hir::{CmpOp, HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::BasicValueEnum;
 use inkwell::values::IntValue;
-use inkwell::AddressSpace;
 
 /// Content equality for `string == string` / `string != string`.
 /// Calls the pure-Axle `__stringEquals(a, b) : bool` and negates the
@@ -62,7 +61,7 @@ pub(in crate::hir_codegen) fn string_equals<'ctx, 'hir>(
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let symbol = stdlib_symbol::mangle(mod_path::TEXT, stdlib_text::STRING_EQUALS);
     let bool_ty = cg.context.bool_type();
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
     let fn_ty = bool_ty.fn_type(
         &[
             BasicMetadataTypeEnum::PointerType(ptr_ty),

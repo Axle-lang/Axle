@@ -41,7 +41,7 @@ use inkwell::basic_block::BasicBlock;
 use inkwell::module::Linkage;
 use inkwell::types::StructType;
 use inkwell::values::{FunctionValue, PointerValue};
-use inkwell::AddressSpace;
+
 use inkwell::IntPredicate;
 
 use super::join_create::join_frame_type;
@@ -88,11 +88,8 @@ pub(super) fn build_join_resume<'ctx, 'hir>(
     // Reload the (now non-null) collector at the join of both predecessors —
     // it dominates them without a phi.
     let js = expect_ptr(
-        cg.ir().load(
-            cg.context.ptr_type(AddressSpace::default()),
-            js_gep,
-            labels::LL_JOIN_RESUME_JS_LOAD,
-        )?,
+        cg.ir()
+            .load(cg.opaque_ptr_type(), js_gep, labels::LL_JOIN_RESUME_JS_LOAD)?,
         "join frame join-state field is a pointer",
     )?;
     let (threw_bb, done_bb) = step_and_park_if_pending(cg, &frame, js)?;
@@ -115,7 +112,7 @@ fn open_resume_fn<'ctx>(
     cg.mcg.thunk_counter += 1;
     let name = symbol::join_resume_name(cg.mcg.thunk_counter);
     let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
     let ty = join_frame_type(cg);
     let f = cg.mcg.module.add_function(
         &name,
@@ -140,7 +137,7 @@ fn begin_collector_on_first_entry<'ctx>(
     js_gep: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
 
     let js0 = expect_ptr(
         cg.ir()
@@ -196,7 +193,7 @@ fn step_and_park_if_pending<'ctx>(
     js: PointerValue<'ctx>,
 ) -> Result<(BasicBlock<'ctx>, BasicBlock<'ctx>), CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
 
     let step_ty = i64_ty.fn_type(&[ptr_ty.into()], false);
     let step_fn = cg.declare_runtime_fn(symbol::JOIN_STEP, step_ty)?;
@@ -275,7 +272,7 @@ fn emit_done_path<'ctx>(
 ) -> Result<(), CodegenError> {
     cg.ir().position(done_bb);
     let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
 
     let take_ty = ptr_ty.fn_type(&[ptr_ty.into()], false);
     let take_fn = cg.declare_runtime_fn(symbol::JOIN_TAKE_RAW, take_ty)?;
@@ -331,7 +328,7 @@ fn load_children<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame: &ResumeFrame<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
     let children_gep =
         cg.ir()
             .struct_gep(frame.ty, frame.ptr, 1, labels::LL_JOIN_RESUME_CHILDREN_LOAD)?;
@@ -350,7 +347,7 @@ fn join_finish<'ctx>(
     settled: Settled,
 ) -> Result<(), CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
     let finish_ty = cg
         .context
         .void_type()

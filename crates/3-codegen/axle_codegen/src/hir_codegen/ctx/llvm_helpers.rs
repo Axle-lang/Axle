@@ -1,14 +1,14 @@
-//! Small LLVM-shape helpers on `ProgramCodegen`. Centralises the
-//! per-type constants (i1 / i32 zero / unit placeholder / opaque
-//! pointer) so call sites read `cg.opaque_ptr_type()` instead of
-//! threading `cg.context.ptr_type(AddressSpace::default())`
-//! through every emit path.
+//! Small LLVM-shape helpers on `ProgramCodegen` — the per-type constants
+//! (i1, i32 zero, unit placeholder, opaque pointer) in the spelling a lowerer
+//! holding a carrier reaches for, so an emit path names what it wants rather
+//! than how LLVM builds it.
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::align_md;
 use crate::hir_codegen::optimization::metadata::noundef_md;
 use crate::hir_codegen::optimization::metadata::range_md;
+use axle_codegen_kernel::opaque_ptr_type as kernel_opaque_ptr_type;
 use axle_codegen_kernel::{expect_int, expect_ptr, Addr};
 use inkwell::types::BasicTypeEnum;
 use inkwell::types::PointerType;
@@ -17,7 +17,6 @@ use inkwell::values::InstructionValue;
 use inkwell::values::IntValue;
 use inkwell::values::Operand;
 use inkwell::values::{BasicValue, BasicValueEnum, PointerValue};
-use inkwell::AddressSpace;
 
 /// Pointer-shape downcast for `BasicValueEnum`. Replaces the
 /// open-coded `match v { PointerValue(p) => p, _ => Err(...) }`
@@ -80,11 +79,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         )?)
     }
 
-    /// The default opaque LLVM pointer type (`ptr` in textual IR).
-    /// Centralises the `self.context.ptr_type(AddressSpace::default())`
-    /// chain so every site that just wants "a pointer" reads the same.
+    /// The default opaque LLVM pointer type (`ptr` in textual IR), for a site
+    /// holding the carrier. The address space is the kernel's to choose.
     pub(in crate::hir_codegen) fn opaque_ptr_type(&self) -> PointerType<'ctx> {
-        self.context.ptr_type(AddressSpace::default())
+        kernel_opaque_ptr_type(self.context)
     }
 
     /// `undef` of an LLVM return type, for the unwind path's

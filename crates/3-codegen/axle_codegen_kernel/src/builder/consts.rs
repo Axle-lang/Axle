@@ -60,6 +60,7 @@
 //! question. There is no third outcome to trade against.
 
 use axle_common::{IntBits, IntKind};
+use inkwell::context::Context;
 use inkwell::types::{BasicTypeEnum, IntType, PointerType};
 use inkwell::values::IntValue;
 use inkwell::values::{BasicValueEnum, PointerValue};
@@ -104,10 +105,22 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 }
 
+/// The default opaque LLVM pointer type (`ptr` in textual IR).
+///
+/// A free function on the context because that is the only receiver every
+/// caller shares: a lowerer holds a carrier, an attribute helper holds a bare
+/// `&Context`, and the kernel's own type builders hold neither. One spelling
+/// means the address space is chosen in one place — every open-coded
+/// `ptr_type(AddressSpace::default())` is a site that would have to be found
+/// again the day a target's default is not zero.
+pub fn opaque_ptr_type(ctx: &Context) -> PointerType<'_> {
+    ctx.ptr_type(AddressSpace::default())
+}
+
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
-    /// The default opaque LLVM pointer type (`ptr` in textual IR).
+    /// See [`opaque_ptr_type`] — the carrier-shaped spelling of it.
     pub fn opaque_ptr_type(&self) -> PointerType<'ctx> {
-        self.ctx.ptr_type(AddressSpace::default())
+        opaque_ptr_type(self.ctx)
     }
 
     /// An `i1` constant.

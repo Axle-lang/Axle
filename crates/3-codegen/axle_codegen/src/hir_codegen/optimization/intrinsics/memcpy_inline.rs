@@ -19,7 +19,8 @@ use axle_codegen_kernel::{apply_call_param_align, get_or_declare_fn};
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::{FunctionValue, PointerValue};
-use inkwell::AddressSpace;
+
+use axle_codegen_kernel::opaque_ptr_type;
 
 /// LLVM symbol for the `i64`-length `@llvm.memcpy.inline` intrinsic —
 /// the single source of the spelling is [`labels::LL_INTR_MEMCPY_INLINE_I64`].
@@ -36,7 +37,7 @@ fn intr_memcpy_inline<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
 ) -> Result<FunctionValue<'ctx>, CodegenError> {
-    let ptr_ty = context.ptr_type(AddressSpace::default());
+    let ptr_ty = opaque_ptr_type(context);
     let i64_ty = context.i64_type();
     let i1_ty = context.bool_type();
     let void_ty = context.void_type();

@@ -49,7 +49,7 @@ use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
 use axle_hir::{HirExpr, HirType, ScalarSignedness};
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::{BasicValueEnum, IntValue};
-use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
+use inkwell::{FloatPredicate, IntPredicate};
 
 /// Lower `compare(a, b) : i32` to a three-way ordering in `{-1, 0, +1}`.
 ///
@@ -200,7 +200,7 @@ fn call_string_compare<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let symbol = stdlib_symbol::mangle(mod_path::TEXT, stdlib_text::STRING_COMPARE);
     let i32_ty = cg.context.i32_type();
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
     let fn_ty = i32_ty.fn_type(
         &[
             BasicMetadataTypeEnum::PointerType(ptr_ty),

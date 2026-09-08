@@ -38,7 +38,8 @@ use axle_codegen_kernel::{get_or_declare_fn, FnBuilder, IrResult};
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::{FunctionValue, PointerValue};
-use inkwell::AddressSpace;
+
+use axle_codegen_kernel::opaque_ptr_type;
 
 // Single source of the intrinsic spellings is `labels::LL_INTR_LIFETIME_*`.
 const INTR_LIFETIME_START: &str = labels::LL_INTR_LIFETIME_START;
@@ -68,7 +69,7 @@ fn declare_lifetime_intrinsic<'ctx>(
     module: &Module<'ctx>,
     name: &str,
 ) -> IrResult<FunctionValue<'ctx>> {
-    let ptr_ty = context.ptr_type(AddressSpace::default());
+    let ptr_ty = opaque_ptr_type(context);
     let i64_ty = context.i64_type();
     let void_ty = context.void_type();
     let fn_ty = void_ty.fn_type(&[i64_ty.into(), ptr_ty.into()], false);

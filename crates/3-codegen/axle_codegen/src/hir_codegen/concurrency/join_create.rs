@@ -26,7 +26,6 @@ use axle_common::abi::{symbol, ASYNC_STATE_START};
 use axle_common::limits::ARRAY_LEN_OFFSET;
 use axle_hir::HirJoinCreate;
 use inkwell::values::BasicValueEnum;
-use inkwell::AddressSpace;
 
 use super::join_resume::build_join_resume;
 use inkwell::types::StructType;
@@ -42,7 +41,7 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
     let futures_val = cg.lower_expr(&jc.futures)?;
     let futures_ptr = futures_val.expect_pointer("JoinCreate.futures")?;
     let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
 
     // Runtime element count off the futures buffer's `[cap|length]` header —
     // mirrors `array_concat`'s spread-length read (`ARRAY_LEN_OFFSET`).
@@ -134,7 +133,7 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
 /// [`super::join_resume`], which reads the same four fields.
 pub(super) fn join_frame_type<'ctx>(cg: &ProgramCodegen<'ctx, '_>) -> StructType<'ctx> {
     let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
     cg.context.struct_type(
         &[i64_ty.into(), ptr_ty.into(), i64_ty.into(), ptr_ty.into()],
         false,

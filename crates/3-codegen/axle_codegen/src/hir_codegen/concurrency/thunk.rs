@@ -43,7 +43,6 @@ use inkwell::types::BasicTypeEnum;
 use inkwell::types::{BasicType, StructType};
 use inkwell::values::BasicMetadataValueEnum;
 use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
-use inkwell::AddressSpace;
 
 /// Emit a fresh `internal i64 (*mut u8)` function that unpacks the
 /// args struct, executes the target (plain call or constructor
@@ -60,7 +59,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
     let name = symbol::spawn_thunk_name(cg.mcg.thunk_counter);
 
     let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
     let thunk_ty = i64_ty.fn_type(&[ptr_ty.into()], false);
     let thunk = cg
         .mcg

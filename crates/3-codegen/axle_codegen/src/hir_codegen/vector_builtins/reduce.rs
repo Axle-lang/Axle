@@ -18,7 +18,6 @@ use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
 use inkwell::types::{BasicType, VectorType};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, CallSiteValue, VectorValue};
-use inkwell::AddressSpace;
 
 /// Unwrap a reduction intrinsic/trampoline call to its scalar result and
 /// stamp the function's fast-math flags on it — under `@fast` this is what
@@ -186,7 +185,7 @@ fn emit_runtime_reduce<'ctx, 'hir>(
     let in_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_REDUCE_IN)?;
     let out_ptr = cg.build_entry_alloca(elem_ll, labels::LL_VEC_REDUCE_OUT)?;
     cg.ir().store(in_ptr, inputs.v)?;
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
     let void_ty = cg.context.void_type();
     let fn_ty = void_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
     let sym = symbol::simd_reduce_symbol(op_tag, inputs.shape.elem.bit_tag(), inputs.shape.lanes);

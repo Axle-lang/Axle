@@ -27,7 +27,6 @@ use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
 use inkwell::values::IntValue;
 use inkwell::values::PointerValue;
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue};
-use inkwell::AddressSpace;
 
 /// Return-type shape of the runtime primitive being declared.
 #[derive(Clone, Copy)]
@@ -79,7 +78,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
 
     /// Shortcut for a single pointer argument — the common case.
     pub(in crate::hir_codegen) fn arg_ptr(self, ptr: PointerValue<'ctx>) -> Self {
-        let ptr_ty = self.cg.context.ptr_type(AddressSpace::default());
+        let ptr_ty = self.cg.opaque_ptr_type();
         self.arg(
             BasicMetadataValueEnum::PointerValue(ptr),
             BasicMetadataTypeEnum::PointerType(ptr_ty),

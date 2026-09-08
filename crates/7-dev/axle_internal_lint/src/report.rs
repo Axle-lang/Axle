@@ -51,6 +51,8 @@ pub enum Rule {
     TestModuleIsLast,
     /// A two-way branch emitted by hand instead of through a kernel region.
     RawCondBrOutsideRegion,
+    /// An address space named in codegen instead of asked of the kernel.
+    AddressSpaceOutsideKernel,
 }
 
 impl Rule {
@@ -73,6 +75,7 @@ impl Rule {
             Rule::PanickingDowncast => "panicking-downcast",
             Rule::TestModuleIsLast => "test-module-is-last",
             Rule::RawCondBrOutsideRegion => "raw-cond-br-outside-region",
+            Rule::AddressSpaceOutsideKernel => "address-space-outside-kernel",
         }
     }
 
@@ -100,6 +103,7 @@ impl Rule {
             Rule::PanickingDowncast => "CONV-023",
             Rule::TestModuleIsLast => "CONV-017",
             Rule::RawCondBrOutsideRegion => "kernel regions",
+            Rule::AddressSpaceOutsideKernel => "kernel doors",
         }
     }
 
@@ -122,6 +126,7 @@ impl Rule {
         Rule::PanickingDowncast,
         Rule::TestModuleIsLast,
         Rule::RawCondBrOutsideRegion,
+        Rule::AddressSpaceOutsideKernel,
     ];
 }
 

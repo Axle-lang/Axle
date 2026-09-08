@@ -18,7 +18,7 @@ use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::IntValue;
 use inkwell::values::{BasicValueEnum, FunctionValue};
-use inkwell::{AddressSpace, IntPredicate};
+use inkwell::IntPredicate;
 
 /// Which stream a `print`/`println` family call writes to — `PRINT` /
 /// `PRINTLN` write stdout, `EPRINT` / `EPRINTLN` write stderr
@@ -59,7 +59,7 @@ pub(super) fn lower_print<'ctx, 'hir>(
         emit_print_arg(cg, arg, trailing_nl, stream)?;
     }
     if append_newline && args.is_empty() {
-        let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+        let ptr_ty = cg.opaque_ptr_type();
         let nl = intern_cstring(cg, "\n", labels::LL_CSTR)?;
         let printf_0_symbol = match stream {
             PrintStream::Stdout => fn_name::PRINTF_0,
@@ -166,7 +166,7 @@ fn emit_print_arg<'ctx, 'hir>(
     let value = cg.lower_expr(arg)?;
     let (spec, call_val, absent) = coerce_print_arg(cg, value, &arg.ty)?;
     let spec = stream_spec(stream, spec)?;
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
     // Embed `\n` in the fmt string when this is the last arg of a
     // `println` call. `intern_cstring` builds a private global per
     // unique string so both shapes (`"%d"` and `"%d\n"`) cohabit

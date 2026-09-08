@@ -21,7 +21,7 @@ use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirType};
 use inkwell::types::BasicTypeEnum;
 use inkwell::types::StructType;
 use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
-use inkwell::AddressSpace;
+
 use inkwell::AtomicOrdering;
 
 /// What the thunk actually invokes. Plain function calls and
@@ -96,7 +96,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     let thunk = thunk::build_thunk(cg, kind, result_ty, &args_plan, args_struct_size)?;
 
     let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
     let spawn_fn_ty = i64_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
     let spawn_fn = cg.declare_runtime_fn(symbol::THREAD_SPAWN, spawn_fn_ty)?;
 
@@ -296,7 +296,7 @@ fn pack_args<'ctx, 'hir>(
     arg_llvm_tys: &[BasicTypeEnum<'ctx>],
     evaluated: &[BasicValueEnum<'ctx>],
 ) -> Result<(PointerValue<'ctx>, IntValue<'ctx>), CodegenError> {
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
     let i64_ty = cg.context.i64_type();
     let layout = SpawnArgsLayout::from_arg_types(cg.context, arg_llvm_tys);
     if layout.is_empty() {

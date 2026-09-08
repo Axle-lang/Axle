@@ -23,7 +23,6 @@ use inkwell::types::PointerType;
 use inkwell::types::StructType;
 use inkwell::values::IntValue;
 use inkwell::values::{BasicValueEnum, PointerValue};
-use inkwell::AddressSpace;
 
 pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -65,7 +64,7 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::SPAWN_ARGS_NO_SIZE))?;
 
     let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
 
     // Frame allocation — same sized 8-aligned heap pair as the spawn
     // args struct; `axle_coro_await` frees it.
@@ -209,7 +208,7 @@ fn owned_string_offsets_global<'ctx, 'hir>(
     field_indices: &[u32],
 ) -> Result<(PointerValue<'ctx>, IntValue<'ctx>), CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
     if field_indices.is_empty() {
         return Ok((ptr_ty.const_null(), i64_ty.const_zero()));
     }

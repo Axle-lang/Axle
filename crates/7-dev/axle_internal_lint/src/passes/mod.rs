@@ -10,6 +10,7 @@
 use crate::corpus::Corpus;
 use crate::report::{Report, Rule};
 
+pub mod address_space_outside_kernel;
 pub mod diag_message_inline;
 pub mod hir_fact_call_in_codegen;
 pub mod hir_visit_in_codegen;
@@ -50,6 +51,7 @@ pub fn all() -> Vec<Box<dyn Pass>> {
         Box::new(structure::PanickingDowncast),
         Box::new(structure::TestModuleIsLast),
         Box::new(raw_cond_br_outside_region::RawCondBrOutsideRegion),
+        Box::new(address_space_outside_kernel::AddressSpaceOutsideKernel),
     ]
 }
 
