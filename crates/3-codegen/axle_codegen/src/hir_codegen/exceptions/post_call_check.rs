@@ -1,7 +1,7 @@
 //! Post-call exception polling — `axle_has_exception()` check
 //! inserted after every user-function call by `lower_llvm_call`.
 
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::cleanup::unwind_chain;
 use crate::hir_codegen::ctx::TryScope;
 use crate::hir_codegen::exceptions::unwind::{emit_unwind_propagation, emit_unwind_terminator};
@@ -9,7 +9,7 @@ use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr};
+use axle_codegen_kernel::{expect_int, expect_ptr, GuardSplit, SplitLabels};
 use axle_common::abi::symbol;
 use axle_hir::HirStmt;
 use inkwell::values::{IntValue, PointerValue};
@@ -36,7 +36,6 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     cg: &mut ProgramCodegen,
     unwind_cleanups: &[HirStmt],
 ) -> Result<(), CodegenError> {
-    let function = cg.current_function()?;
     let bool_ty = cg.context.bool_type();
 
     // Skip the check when the current block is already terminated —
@@ -65,18 +64,19 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
         "axle_has_exception returns a bool (i1)",
     )?;
 
-    let unwind_bb = cg.ir().append_in(function, labels::LL_POST_CALL_UNWIND);
-    let normal_bb = cg.ir().append_in(function, labels::LL_POST_CALL_CONT);
-    let branch_inst = cg.ir().cond_br(has_exc, unwind_bb, normal_bb)?;
-    // Tag the unwind path as cold (1 / 2000) so LLVM's CFG layout
-    // pushes the propagation block out of the hot path. Critical
-    // for the polling model — without the hint, the branch
-    // predictor + block reordering treat the two edges as equally
-    // likely.
-    branch_weights::attach(cg.context, branch_inst, BranchProfile::ExceptionUnwind)?;
-
-    // Unwind path.
-    cg.ir().position(unwind_bb);
+    // The guard skeleton is the kernel's: two blocks, the branch, and the
+    // builder left inside the cold one. What stays here is the body that arm
+    // runs, which is anything but one call.
+    let split = cg
+        .ir()
+        .guard_split(
+            has_exc,
+            &SplitLabels {
+                abort_block: labels::LL_POST_CALL_UNWIND,
+                ok_block: labels::LL_POST_CALL_CONT,
+            },
+        )?
+        .ok_or_else(|| internal_err(msg::POST_CALL_GUARD_FOLDED))?;
     // Nothing runs on this edge before the terminator: no try-scope to
     // dispatch into, no `finally` body, no call-site cleanup, and an empty
     // unwind chain. Taking the exception out of the runtime thread-local
@@ -87,8 +87,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     // very slot this frame would have rewritten.
     if is_bare_unwind_edge(cg, unwind_cleanups) {
         emit_unwind_terminator(cg)?;
-        cg.ir().position(normal_bb);
-        return Ok(());
+        return weight_unwind_edge(cg, split);
     }
     // Take the exception into SSA *first* on BOTH branches — read
     // class_id (non-clearing) then `take_exception` (clears both
@@ -103,9 +102,22 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
         None => propagate_out_of_frame(cg, unwind_cleanups, ptr_val, class_val)?,
     }
 
-    // Continue normal control flow.
-    cg.ir().position(normal_bb);
-    Ok(())
+    weight_unwind_edge(cg, split)
+}
+
+/// Resume on the hot path and weight the branch the guard emitted.
+///
+/// The cold edge is tagged so LLVM's CFG layout pushes the propagation block
+/// off the hot path — critical for the polling model, since without the hint
+/// the branch predictor and block reordering treat the two edges as equally
+/// likely. The branch is the guard's receipt: it is handed back only by the
+/// resume, which is what stops a caller weighting an edge it never left.
+fn weight_unwind_edge(
+    cg: &mut ProgramCodegen<'_, '_>,
+    split: GuardSplit<'_>,
+) -> Result<(), CodegenError> {
+    let branch = cg.ir().resume_after_guard(split);
+    branch_weights::attach(cg.context, branch, BranchProfile::ExceptionUnwind)
 }
 
 /// Hand the exception to the enclosing `try`'s dispatch chain — the same shape

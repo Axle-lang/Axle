@@ -25,14 +25,14 @@
 //!    convention (`thunk::widen_value_to_i64`), store `ASYNC_STATE_DONE` and
 //!    return it.
 
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::tier_resolver::emit_buffer_free;
 use crate::hir_codegen::concurrency::thunk::widen_value_to_i64;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::mem::{dynamic_array_alloc_base, malloc_array_core};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr, nth_param};
+use axle_codegen_kernel::{expect_int, expect_ptr, nth_param, SplitLabels};
 use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
 use axle_hir::{ArraySize, HirAllocStrategy, HirType};
 use inkwell::basic_block::BasicBlock;
@@ -202,24 +202,30 @@ fn step_and_park_if_pending<'ctx>(
         "axle_join_step returns an i64",
     )?;
 
-    let pending_bb = cg
-        .ir()
-        .append_in(frame.f, labels::LL_JOIN_RESUME_PENDING_BB);
-    let settled_bb = cg
-        .ir()
-        .append_in(frame.f, labels::LL_JOIN_RESUME_SETTLED_BB);
+    // Parked on a child: the cold arm returns, the hot one carries on — the
+    // guard skeleton, with the arm's body left here because it is a `ret`
+    // rather than the one abort call the sibling door emits.
     let is_pending = cg.ir().int_compare(
         IntPredicate::EQ,
         status,
         cg.ir().const_exact(i64_ty, i128::from(JOIN_STEP_PENDING))?,
         labels::LL_JOIN_RESUME_IS_PENDING,
     )?;
-    cg.ir().cond_br(is_pending, pending_bb, settled_bb)?;
-
-    cg.ir().position(pending_bb);
+    let parked = cg
+        .ir()
+        .guard_split(
+            is_pending,
+            &SplitLabels {
+                abort_block: labels::LL_JOIN_RESUME_PENDING_BB,
+                ok_block: labels::LL_JOIN_RESUME_SETTLED_BB,
+            },
+        )?
+        .ok_or_else(|| internal_err(msg::JOIN_STEP_GUARD_FOLDED))?;
     cg.ir().ret(Some(&i64_ty.const_zero()))?;
+    cg.ir().resume_after_guard(parked);
 
-    cg.ir().position(settled_bb);
+    // The second split is not a guard: both arms carry on, and the caller
+    // fills each. So the blocks are named and handed back rather than entered.
     let threw_bb = cg.ir().append_in(frame.f, labels::LL_JOIN_RESUME_THREW_BB);
     let done_bb = cg.ir().append_in(frame.f, labels::LL_JOIN_RESUME_DONE_BB);
     let is_threw = cg.ir().int_compare(
