@@ -69,6 +69,7 @@ mod fat_ptr;
 mod gep;
 mod globals;
 mod identity;
+mod instruction_of;
 mod int_flags;
 mod layout;
 mod link;

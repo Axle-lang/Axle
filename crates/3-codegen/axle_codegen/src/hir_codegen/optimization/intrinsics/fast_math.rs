@@ -16,6 +16,7 @@
 //!
 //! [`FpMode`]: axle_hir::FpMode
 
+use axle_codegen_kernel::instruction_of;
 use axle_hir::FpMode;
 use inkwell::values::BasicValueEnum;
 use inkwell::values::FastMathFlags;
@@ -97,13 +98,7 @@ pub(in crate::hir_codegen) fn apply_to_instruction(inst: InstructionValue<'_>, m
 /// integer op) that doesn't accept FMF. The uniform entry point for the
 /// vector-builtin call sites whose result type varies.
 pub(in crate::hir_codegen) fn apply_to_value(value: BasicValueEnum<'_>, mode: FpMode) {
-    let inst = match value {
-        BasicValueEnum::FloatValue(fv) => fv.as_instruction(),
-        BasicValueEnum::VectorValue(vv) => vv.as_instruction(),
-        BasicValueEnum::IntValue(iv) => iv.as_instruction(),
-        _ => None,
-    };
-    if let Some(inst) = inst {
+    if let Some(inst) = instruction_of(value) {
         apply_to_instruction(inst, mode);
     }
 }

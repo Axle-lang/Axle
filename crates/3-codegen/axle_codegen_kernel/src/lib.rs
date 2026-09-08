@@ -135,10 +135,10 @@ pub use builder::{array_type_of, nth_param, opaque_ptr_type};
 pub use builder::{
     expect_aggregate_struct, expect_array_type, expect_float, expect_float_type, expect_int,
     expect_int_type, expect_ptr, expect_ptr_type, expect_struct, expect_struct_type, expect_vector,
-    expect_vector_type, fat_pointer_type, Abi64Encoding, Addr, CallShape, ElemGep, FnBuilder,
-    GuardAbort, GuardLabels, GuardSplit, InBounds, IndexProof, IntWindow, IntWrapFlags, IrError,
-    IrResult, PhiSeal, PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec, SplitLabels,
-    WindowGuard, WindowGuardLabels,
+    expect_vector_type, fat_pointer_type, instruction_of, Abi64Encoding, Addr, CallShape, ElemGep,
+    FnBuilder, GuardAbort, GuardLabels, GuardSplit, InBounds, IndexProof, IntWindow, IntWrapFlags,
+    IrError, IrResult, PhiSeal, PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec,
+    SplitLabels, WindowGuard, WindowGuardLabels,
 };
 pub use builtins::{Arity, BuiltinDispatcher};
 pub use cond_branch::{

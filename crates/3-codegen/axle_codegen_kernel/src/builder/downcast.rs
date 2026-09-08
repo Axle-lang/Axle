@@ -11,8 +11,8 @@ use inkwell::types::{
     ArrayType, BasicTypeEnum, FloatType, IntType, PointerType, StructType, VectorType,
 };
 use inkwell::values::{
-    AggregateValueEnum, BasicValueEnum, CallSiteValue, FloatValue, IntValue, PointerValue,
-    StructValue, ValueKind, VectorValue,
+    AggregateValueEnum, BasicValueEnum, CallSiteValue, FloatValue, InstructionValue, IntValue,
+    PointerValue, StructValue, ValueKind, VectorValue,
 };
 
 use super::{IrError, IrResult};
@@ -27,6 +27,31 @@ pub fn call_site_basic(site: CallSiteValue<'_>) -> Option<BasicValueEnum<'_>> {
     match site.try_as_basic_value() {
         ValueKind::Basic(v) => Some(v),
         ValueKind::Instruction(_) => None,
+    }
+}
+
+/// The instruction that produced `value`, or `None` when it did not come from
+/// one — a constant, a parameter, a global.
+///
+/// Every back-end site that wants to *annotate* a value asks this first: an
+/// alignment, a `!range` node, a fast-math flag all live on the instruction,
+/// never on the value.
+///
+/// The match is exhaustive, and that is the whole reason it is here rather
+/// than at each site. inkwell puts `as_instruction` on the concrete value
+/// types and not on the enum, so a caller writes the dispatch — and the copy
+/// that only cared about floats wrote `_ => None`, which is a new
+/// `BasicValueEnum` variant silently annotating nothing. One copy with every
+/// arm named makes the next variant a build failure instead (CONV-003).
+pub fn instruction_of(value: BasicValueEnum<'_>) -> Option<InstructionValue<'_>> {
+    match value {
+        BasicValueEnum::IntValue(v) => v.as_instruction(),
+        BasicValueEnum::FloatValue(v) => v.as_instruction(),
+        BasicValueEnum::PointerValue(v) => v.as_instruction(),
+        BasicValueEnum::StructValue(v) => v.as_instruction(),
+        BasicValueEnum::ArrayValue(v) => v.as_instruction(),
+        BasicValueEnum::VectorValue(v) => v.as_instruction(),
+        BasicValueEnum::ScalableVectorValue(v) => v.as_instruction(),
     }
 }
 

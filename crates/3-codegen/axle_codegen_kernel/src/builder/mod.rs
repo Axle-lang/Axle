@@ -167,7 +167,7 @@ pub use consts::opaque_ptr_type;
 pub use downcast::{
     call_site_basic, expect_aggregate_struct, expect_array_type, expect_float, expect_float_type,
     expect_int, expect_int_type, expect_ptr, expect_ptr_type, expect_struct, expect_struct_type,
-    expect_vector, expect_vector_type,
+    expect_vector, expect_vector_type, instruction_of,
 };
 pub use fat_ptr::fat_pointer_type;
 pub use flags::IntWrapFlags;
