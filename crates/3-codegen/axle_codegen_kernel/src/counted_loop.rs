@@ -20,9 +20,9 @@
 //! picking one — an engine that picked would be adopted by half its sites
 //! and hand-rolled by the other half.
 
-use crate::builder::{expect_int, FnBuilder, IrResult};
+use crate::builder::{expect_int, Addr, FnBuilder, IrError, IrResult};
 use inkwell::basic_block::BasicBlock;
-use inkwell::values::{IntValue, PointerValue};
+use inkwell::values::IntValue;
 use inkwell::IntPredicate;
 
 /// The labels a [`CountedLoop`] names, one per block and per value it
@@ -70,12 +70,18 @@ impl CountOrder {
     }
 }
 
+/// The counter's slot does not hold the bound's type, so the header would
+/// load a width the slot was never sized for — silent with opaque pointers,
+/// and a stack overread when the load is the wider of the two.
+const SLOT_TYPE_MISMATCH: &str =
+    "CountedLoop::open: the counter slot does not hold the bound's type";
+
 /// An open counted loop: the blocks exist, the header tests the bound,
 /// and the builder sits in the body with [`Self::iv`] available.
 #[must_use = "an open loop leaves the builder in the body; close it to \
               emit the latch and reach the exit"]
 pub struct CountedLoop<'ctx, 'a> {
-    slot: PointerValue<'ctx>,
+    slot: Addr<'ctx>,
     header: BasicBlock<'ctx>,
     cont: BasicBlock<'ctx>,
     exit: BasicBlock<'ctx>,
@@ -97,7 +103,7 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
     /// propagates an inkwell builder error.
     pub fn open(
         fb: &FnBuilder<'ctx, '_>,
-        slot: PointerValue<'ctx>,
+        slot: Addr<'ctx>,
         bound: IntValue<'ctx>,
         order: CountOrder,
         labels: CountedLoopLabels<'a>,
@@ -109,11 +115,14 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
         let exit = fb.append_in(function, labels.exit);
 
         let counter_ty = bound.get_type();
-        fb.store(slot, counter_ty.const_zero())?;
+        if slot.holds() != counter_ty.into() {
+            return Err(IrError::shape(SLOT_TYPE_MISMATCH));
+        }
+        fb.store(slot.ptr(), counter_ty.const_zero())?;
         fb.br(header)?;
 
         fb.position(header);
-        let iv = expect_int(fb.load(counter_ty, slot, labels.iv)?, COUNTER_IS_INT)?;
+        let iv = expect_int(fb.load_at(slot, labels.iv)?, COUNTER_IS_INT)?;
         let in_range = fb.int_compare(order.predicate(), iv, bound, labels.test)?;
         fb.cond_br(in_range, body, exit)?;
 
@@ -154,7 +163,7 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
         fb.position(self.cont);
         let one = self.iv.get_type().const_int(1, false);
         let next = fb.int_add(self.iv, one, self.next_label)?;
-        fb.store(self.slot, next)?;
+        fb.store_at(self.slot, next)?;
         fb.br(self.header)?;
         fb.position(self.exit);
         Ok(())

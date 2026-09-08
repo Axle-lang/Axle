@@ -21,7 +21,7 @@
 //!    slot is `RefcountInc`-ed as it is copied.
 
 use axle_codegen_kernel::{
-    expect_int, expect_ptr, CountOrder, CountedLoop, CountedLoopLabels, ElemGep,
+    expect_int, expect_ptr, Addr, CountOrder, CountedLoop, CountedLoopLabels, ElemGep,
 };
 use axle_common::limits::ARRAY_LEN_OFFSET;
 use axle_hir::{HirAllocStrategy, HirArraySegment, HirExpr, HirType, RefcountAtomicity, TypeId};
@@ -148,7 +148,10 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
         .iter()
         .any(|p| matches!(p, Prepared::Spread { .. }))
     {
-        Some(cg.build_entry_alloca(i64_ty.into(), labels::LL_CONCAT_J_SLOT)?)
+        Some(Addr::assume(
+            cg.build_entry_alloca(i64_ty.into(), labels::LL_CONCAT_J_SLOT)?,
+            i64_ty.into(),
+        ))
     } else {
         None
     };
@@ -284,7 +287,7 @@ struct SpreadCopy<'ctx> {
     /// The refcount increment each copied slot owes, if any.
     inc: CopyInc,
     /// The entry-block counter slot the walk counts in.
-    j_slot: PointerValue<'ctx>,
+    j_slot: Addr<'ctx>,
 }
 
 /// Copy `spread.len` elements from the source into the destination at the

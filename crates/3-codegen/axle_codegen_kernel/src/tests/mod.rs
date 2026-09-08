@@ -61,6 +61,7 @@ mod builder_core;
 mod casts;
 mod cond_branch;
 mod consts_and_types;
+mod counted_loop;
 mod diamond;
 mod distinct_md;
 mod downcasts;

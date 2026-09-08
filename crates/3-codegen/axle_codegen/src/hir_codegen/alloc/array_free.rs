@@ -38,7 +38,7 @@ use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::mem::{array_total_bytes, dynamic_array_alloc_base, ArraySize, CountBound};
 use crate::labels;
 use axle_codegen_kernel::{
-    expect_int, expect_ptr, CountOrder, CountedLoop, CountedLoopLabels, ElemGep, NullGuard,
+    expect_int, expect_ptr, Addr, CountOrder, CountedLoop, CountedLoopLabels, ElemGep, NullGuard,
     NullGuardLabels,
 };
 use axle_common::abi::fn_name;
@@ -288,7 +288,10 @@ where
     // counter slot would re-allocate every iteration and overflow the stack.
     // Where a slot lives is codegen's rule, so the slot is made here and the
     // kernel loop is handed it; the loop re-initialises it to 0 on entry.
-    let i_slot = cg.build_entry_alloca(i64_ty.into(), labels::LL_ARR_FREE_I_SLOT)?;
+    let i_slot = Addr::assume(
+        cg.build_entry_alloca(i64_ty.into(), labels::LL_ARR_FREE_I_SLOT)?,
+        i64_ty.into(),
+    );
     let walk = CountedLoop::open(
         &cg.ir(),
         i_slot,
