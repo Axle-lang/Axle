@@ -1152,3 +1152,127 @@ mod tests {
     )]);
     assert!(findings(&t, Rule::TestModuleIsLast).is_empty());
 }
+
+/// A hand-rolled two-way branch in a lowerer is rejected, and the finding
+/// points at the `cond_br` rather than at the block it appended — that call is
+/// what the regions own.
+#[test]
+fn test_a_hand_rolled_cond_br_in_a_lowerer_is_rejected() {
+    let t = tree_at(&[(
+        &cg("aggregates/array/fill.rs"),
+        r#"
+pub fn fill(cg: &mut Cg) -> Result<(), E> {
+    let then_bb = cg.ir().append_in(f, "then");
+    let else_bb = cg.ir().append_in(f, "else");
+    cg.ir().cond_br(cond, then_bb, else_bb)?;
+    Ok(())
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::RawCondBrOutsideRegion).len(), 1);
+}
+
+/// rustfmt splits a long receiver chain across lines, and the call is the same
+/// call. This is the shape `check_no_burst_builder.sh` missed for months — a
+/// text gate written against the one-line spelling of what it forbids.
+#[test]
+fn test_a_cond_br_split_across_lines_is_still_rejected() {
+    let t = tree_at(&[(
+        &cg("aggregates/array/fill.rs"),
+        r#"
+pub fn fill(cg: &mut Cg) -> Result<(), E> {
+    cg.ir()
+        .cond_br(
+            cond,
+            then_bb,
+            else_bb,
+        )?;
+    Ok(())
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::RawCondBrOutsideRegion).len(), 1);
+}
+
+/// A lowerer that opens a region emits no branch of its own — the accepted
+/// half, without which the rule could be looking for nothing.
+#[test]
+fn test_a_lowerer_that_opens_a_region_is_accepted() {
+    let t = tree_at(&[(
+        &cg("aggregates/array/fill.rs"),
+        r#"
+use axle_codegen_kernel::{CondBranch, CondBranchLabels};
+
+pub fn fill(cg: &mut Cg) -> Result<(), E> {
+    let region = CondBranch::open(
+        &cg.ir(),
+        cond,
+        CondBranchLabels {
+            then: "then",
+            els: "else",
+            join: "join",
+        },
+    )?;
+    region.otherwise(&cg.ir(), None)?.close(&cg.ir())?;
+    Ok(())
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::RawCondBrOutsideRegion).is_empty());
+}
+
+/// The whitelisted sites keep their branch: each holds a shape no region
+/// models, and the entry beside it in the pass says which.
+#[test]
+fn test_a_whitelisted_site_keeps_its_own_cond_br() {
+    let t = tree_at(&[(
+        &cg("exceptions/dispatch.rs"),
+        r#"
+pub fn chain(cg: &mut Cg) -> Result<(), E> {
+    cg.ir().cond_br(cond, handler_bb, next_bb)?;
+    Ok(())
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::RawCondBrOutsideRegion).is_empty());
+}
+
+/// The kernel is where the regions are written, and every one of them ends in
+/// the branch this rule keeps out of their callers.
+#[test]
+fn test_the_kernel_may_emit_its_own_cond_br() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen_kernel/src/cond_branch/two_way.rs",
+        r#"
+pub fn open(fb: &FnBuilder) -> Result<(), E> {
+    fb.cond_br(cond, then_bb, els_bb)?;
+    Ok(())
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::RawCondBrOutsideRegion).is_empty());
+}
+
+/// A test that builds a branch by hand is exercising the emitter, not
+/// bypassing a region — the rule reads production code only.
+#[test]
+fn test_a_cond_br_inside_a_test_module_is_accepted() {
+    let t = tree_at(&[(
+        &cg("aggregates/array/fill.rs"),
+        r#"
+pub fn fill() -> u32 {
+    1
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn t() {
+        let fb = fixture();
+        fb.cond_br(cond, a, b).unwrap();
+    }
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::RawCondBrOutsideRegion).is_empty());
+}

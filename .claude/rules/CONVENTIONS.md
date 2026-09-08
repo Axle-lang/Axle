@@ -767,6 +767,7 @@ this list exists so nothing is reachable only by `ls`.
 | `check_no_hir_stmt_walk_wildcard.sh` | a hand-rolled statement walk carries no `_` arm |
 | `check_no_manual_full_hir_walk.sh` | and does not re-roll the visitor’s descent skeleton at all |
 | `check_no_burst_builder.sh` | every IR op goes through the kernel’s guarded `FnBuilder` |
+| `axle_internal_lint` `raw-cond-br-outside-region` | every two-way branch in `axle_codegen` is opened by a kernel region, never written by hand |
 | `axle_internal_lint` `panicking-downcast` | no panicking inkwell downcast in codegen production |
 | `check_object_emit_is_confined.sh` | one place calls `TargetMachine::write_to_file`, and it verifies first |
 | `check_lld_invocation_is_confined.sh` | one place calls LLD, and it is the kernel's door — reaching the shim directly skips the poison flag that stops a link running on state LLD declared spent, and spawning a linker again puts `lld-link` back on the user's `PATH` |

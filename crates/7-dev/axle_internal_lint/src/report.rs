@@ -49,6 +49,8 @@ pub enum Rule {
     PanickingDowncast,
     /// A production item written below the inline test module.
     TestModuleIsLast,
+    /// A two-way branch emitted by hand instead of through a kernel region.
+    RawCondBrOutsideRegion,
 }
 
 impl Rule {
@@ -70,11 +72,16 @@ impl Rule {
             Rule::EmitStateMirror => "emit-state-mirror",
             Rule::PanickingDowncast => "panicking-downcast",
             Rule::TestModuleIsLast => "test-module-is-last",
+            Rule::RawCondBrOutsideRegion => "raw-cond-br-outside-region",
         }
     }
 
     /// The convention the rule enforces, printed beside every finding so the
     /// reader can go read the rule rather than guess it from the message.
+    ///
+    /// A rule that holds no single CONV names its discipline instead — the
+    /// reader still needs somewhere to go, and a `CONV-XXX` chosen for the
+    /// shape of the field would send them to a rule that does not say this.
     pub fn conv(self) -> &'static str {
         match self {
             Rule::NoUnwrap => "CONV-021",
@@ -92,6 +99,7 @@ impl Rule {
             Rule::EmitStateMirror => "CONV-004",
             Rule::PanickingDowncast => "CONV-023",
             Rule::TestModuleIsLast => "CONV-017",
+            Rule::RawCondBrOutsideRegion => "kernel regions",
         }
     }
 
@@ -113,6 +121,7 @@ impl Rule {
         Rule::EmitStateMirror,
         Rule::PanickingDowncast,
         Rule::TestModuleIsLast,
+        Rule::RawCondBrOutsideRegion,
     ];
 }
 
