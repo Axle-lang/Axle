@@ -69,6 +69,7 @@ mod fast_path;
 mod fat_ptr;
 mod gep;
 mod globals;
+mod guard_split;
 mod identity;
 mod instruction_of;
 mod int_flags;
