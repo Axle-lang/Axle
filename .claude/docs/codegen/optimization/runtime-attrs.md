@@ -1,6 +1,6 @@
 # Runtime attrs — catalog for runtime fns
 
-`hir_codegen/optimization/attrs/runtime_attrs.rs` — keyed table of pre-defined LLVM attributes for each runtime fn declaration.
+`hir_codegen/optimization/attrs/runtime_attrs/` — a keyed table of pre-defined LLVM attributes for each runtime fn declaration, split in two: `catalog.rs` holds the column struct and the rows, `mod.rs` the projection onto the kernel plan and the three entry points that apply it. The table is the one file under `hir_codegen/` the length gate exempts — it has no cohesion boundary to cut at — and keeping the code out of it is what stops that exemption covering anything but rows.
 
 **Three entry points:**
 
