@@ -27,7 +27,6 @@ use crate::hir_codegen::expr::args;
 use crate::hir_codegen::read;
 use crate::hir_codegen::runtime::call_builder;
 use crate::labels;
-use axle_codegen_kernel::Addr;
 use axle_codegen_kernel::{expect_int, TagSwitch, TagSwitchLabels};
 use axle_hir::{CallEffect, HirExpr, HirType, TypeId};
 use inkwell::values::BasicMetadataValueEnum;
@@ -100,7 +99,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     let result_llvm = cg.mcg.type_mapper.map(result_ty)?;
     let slot = match result_ty {
         HirType::Unit => None,
-        _ => Some(cg.build_entry_alloca(result_llvm, labels::LL_TRAIT_DISPATCH_SLOT)?),
+        _ => Some(cg.entry_slot(result_llvm, labels::LL_TRAIT_DISPATCH_SLOT)?),
     };
 
     for (class_id, fid) in rows.iter() {
@@ -116,7 +115,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         let fn_val = cg.resolve_function(*fid)?;
         let site = cg.ir().call(fn_val, &lowered, labels::LL_CALL)?;
         if let (Some(slot), Some(v)) = (slot, llvm_helpers::call_site_basic(site)) {
-            cg.ir().store(slot, v)?;
+            cg.ir().store_at(slot, v)?;
         }
     }
     switch.close(&cg.ir(), default_bb)?;
@@ -149,11 +148,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         exceptions::emit_post_call_unwind_check(cg, effect.unwind_cleanups())?;
     }
     match slot {
-        Some(slot) => Ok(cg.typed_load(
-            Addr::assume(slot, result_llvm),
-            result_ty,
-            labels::LL_TRAIT_DISPATCH_VAL,
-        )?),
+        Some(slot) => Ok(cg.typed_load(slot, result_ty, labels::LL_TRAIT_DISPATCH_VAL)?),
         None => Ok(cg.unit_placeholder()),
     }
 }

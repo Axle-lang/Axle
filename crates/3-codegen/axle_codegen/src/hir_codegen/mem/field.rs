@@ -17,7 +17,7 @@ use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchPro
 use crate::hir_codegen::optimization::{dereferenceable_md, nonnull_md, tbaa};
 use crate::hir_codegen::{nullable, read, ProgramCodegen};
 use crate::labels;
-use axle_codegen_kernel::{Addr, NullGuard, NullGuardLabels};
+use axle_codegen_kernel::{NullGuard, NullGuardLabels};
 use axle_hir::{HirExpr, HirType, LoadAbiAttrs, TypeId};
 use inkwell::values::BasicValueEnum;
 
@@ -163,10 +163,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     };
 
     let result_llvm = cg.mcg.type_mapper.map(result_ty)?;
-    let slot = Addr::assume(
-        cg.build_entry_alloca(result_llvm, labels::LL_SAFE_SLOT)?,
-        result_llvm,
-    );
+    let slot = cg.entry_slot(result_llvm, labels::LL_SAFE_SLOT)?;
     // Null-initialise the slot so the null branch is a no-op.
     let zero = cg.zero_of(result_llvm);
     cg.typed_store(slot, zero, result_ty)?;

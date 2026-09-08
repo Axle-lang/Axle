@@ -10,7 +10,7 @@ use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 use crate::hir_codegen::slot::LocalSlot;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr, Addr};
+use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::abi::symbol;
 use axle_hir::{HirBlock, HirCatchClause, TypeId};
 use inkwell::values::BasicValueEnum;
@@ -274,10 +274,7 @@ fn bind_caught_exception<'ctx, 'hir>(
             // Every exception type lowers to the same opaque pointer, so the
             // binding alloca uses the first union member as the representative.
             let catch_ty = cg.mcg.type_mapper.map(&catch.exception_types[0])?;
-            let var_addr = Addr::assume(
-                cg.build_entry_alloca(catch_ty, &catch.variable_name)?,
-                catch_ty,
-            );
+            let var_addr = cg.entry_slot(catch_ty, &catch.variable_name)?;
             cg.ir().store_at(var_addr, bound)?;
             cg.state
                 .bindings

@@ -148,10 +148,7 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
         .iter()
         .any(|p| matches!(p, Prepared::Spread { .. }))
     {
-        Some(Addr::assume(
-            cg.build_entry_alloca(i64_ty.into(), labels::LL_CONCAT_J_SLOT)?,
-            i64_ty.into(),
-        ))
+        Some(cg.entry_slot(i64_ty.into(), labels::LL_CONCAT_J_SLOT)?)
     } else {
         None
     };

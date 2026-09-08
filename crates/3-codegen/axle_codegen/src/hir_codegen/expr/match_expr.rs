@@ -14,9 +14,10 @@ use super::ProgramCodegen;
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::runtime::call_builder;
 use crate::labels;
+use axle_codegen_kernel::Addr;
 use axle_hir::{HirExpr, HirType};
 use inkwell::basic_block::BasicBlock;
-use inkwell::values::{BasicValueEnum, FunctionValue, PointerValue};
+use inkwell::values::BasicValueEnum;
 
 /// The blocks and the slot every arm of one `match` site writes through.
 ///
@@ -24,16 +25,15 @@ use inkwell::values::{BasicValueEnum, FunctionValue, PointerValue};
 /// one named group rather than four positionals of which two are blocks
 /// (CONV-014).
 struct MatchLayout<'ctx, 'a> {
-    /// The function the arms append their blocks to.
-    function: FunctionValue<'ctx>,
     /// Reached by every arm that completes, and where the result is read.
     merge_bb: BasicBlock<'ctx>,
-    /// Entry-block slot holding the result. No initial `zero_of` store: a
-    /// non-exhaustive fall-through is routed to `unreachable`, so the slot is
-    /// only ever observed through an arm's store. A pre-store would silently
-    /// materialise `""` / `0` / `false` for an unmatched scrutinee, making the
-    /// match look like it had succeeded.
-    merge_alloca: PointerValue<'ctx>,
+    /// Entry-block slot holding the result, carrying the type it is read at.
+    ///
+    /// No initial `zero_of` store: a non-exhaustive fall-through is routed to
+    /// `unreachable`, so the slot is only ever observed through an arm's
+    /// store. A pre-store would silently materialise `""` / `0` / `false` for
+    /// an unmatched scrutinee, making the match look like it had succeeded.
+    merge_slot: Addr<'ctx>,
     /// The type every arm's value is coerced to before the store.
     result_ty: &'a HirType,
 }
@@ -46,12 +46,10 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let scrutinee_val = cg.lower_expr(scrutinee)?;
     let llvm_result_ty = cg.mcg.type_mapper.map(result_ty)?;
-    let function = cg.current_function()?;
 
     let layout = MatchLayout {
-        function,
-        merge_bb: cg.ir().append_in(function, labels::LL_MATCH_MERGE),
-        merge_alloca: cg.build_entry_alloca(llvm_result_ty, labels::LL_MATCH_SLOT)?,
+        merge_bb: cg.ir().append(labels::LL_MATCH_MERGE)?,
+        merge_slot: cg.entry_slot(llvm_result_ty, labels::LL_MATCH_SLOT)?,
         result_ty,
     };
 
@@ -62,7 +60,7 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
 
     cg.ir().position(layout.merge_bb);
     cg.ir()
-        .load(llvm_result_ty, layout.merge_alloca, labels::LL_MATCH_VAL)
+        .load_at(layout.merge_slot, labels::LL_MATCH_VAL)
         .map_err(Into::into)
 }
 
@@ -75,12 +73,8 @@ fn lower_arm<'ctx, 'hir>(
     scrutinee_val: BasicValueEnum<'ctx>,
     layout: &MatchLayout<'ctx, '_>,
 ) -> Result<(), CodegenError> {
-    let arm_body_bb = cg
-        .ir()
-        .append_in(layout.function, &labels::ll_match_arm(index));
-    let next_bb = cg
-        .ir()
-        .append_in(layout.function, &labels::ll_match_next(index));
+    let arm_body_bb = cg.ir().append(&labels::ll_match_arm(index))?;
+    let next_bb = cg.ir().append(&labels::ll_match_next(index))?;
 
     // Pattern-matching emission also discovers the arm's bindings — a
     // top-level `Binding` plus any nested inside a struct pattern. Each entry
@@ -93,10 +87,10 @@ fn lower_arm<'ctx, 'hir>(
     // before the body runs, so the matched case routes through a block of its
     // own. The bindings are already in `cg.state.bindings.locals`, which is how
     // the guard expression resolves them.
-    let guard_bb = arm.guard.as_ref().map(|_| {
-        cg.ir()
-            .append_in(layout.function, &labels::ll_match_guard(index))
-    });
+    let guard_bb = match arm.guard {
+        Some(_) => Some(cg.ir().append(&labels::ll_match_guard(index))?),
+        None => None,
+    };
     let on_match_bb = guard_bb.unwrap_or(arm_body_bb);
     cg.ir().cond_br(matches, on_match_bb, next_bb)?;
 
@@ -135,7 +129,7 @@ fn store_arm_result<'ctx, 'hir>(
         return Ok(());
     }
     let coerced = super::numeric::coerce_numeric(cg, body_val, layout.result_ty)?;
-    cg.ir().store(layout.merge_alloca, coerced)?;
+    cg.ir().store_at(layout.merge_slot, coerced)?;
     cg.ir().br(layout.merge_bb)?;
     Ok(())
 }

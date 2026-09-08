@@ -18,7 +18,7 @@ use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{Addr, CountOrder, CountedLoop, CountedLoopLabels, ElemGep};
+use axle_codegen_kernel::{CountOrder, CountedLoop, CountedLoopLabels, ElemGep};
 use axle_hir::HirType;
 
 /// Walk a freshly-malloc'd `count`-element heap buffer and store
@@ -144,11 +144,7 @@ fn emit_loop_fill<'ctx, 'hir>(
 
     // Where a slot lives is codegen's rule, so it is allocated here and the
     // kernel loop is handed it; the loop zeroes it on entry.
-    let counter_ty = count.get_type();
-    let counter = Addr::assume(
-        cg.build_entry_alloca(counter_ty.into(), labels::LL_ARR_FILL_I)?,
-        counter_ty.into(),
-    );
+    let counter = cg.entry_slot(count.get_type().into(), labels::LL_ARR_FILL_I)?;
     let walk = CountedLoop::open(
         &cg.ir(),
         counter,

@@ -19,7 +19,7 @@ use crate::hir_codegen::array_storage::widen_to_storage;
 use crate::hir_codegen::concurrency::await_op::narrow_i64_to_hir_type;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, Addr, CountOrder, CountedLoop, CountedLoopLabels, ElemGep};
+use axle_codegen_kernel::{expect_int, CountOrder, CountedLoop, CountedLoopLabels, ElemGep};
 use axle_hir::HirType;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{IntValue, PointerValue};
@@ -51,11 +51,9 @@ pub(super) fn narrow_children_into<'ctx>(
     // normal exit chain (`EmitState`'s tracking), which this synthesised,
     // separately-terminated join-resume function does not have — that mismatch
     // is a cross-function instruction reference LLVM rejects at verification.
-    let j_slot = Addr::assume(
-        cg.ir()
-            .alloca_in_entry(i64_ty, labels::LL_JOIN_RESUME_J_SLOT)?,
-        i64_ty.into(),
-    );
+    let j_slot = cg
+        .ir()
+        .slot_in_entry(i64_ty, labels::LL_JOIN_RESUME_J_SLOT)?;
 
     let loop_ = CountedLoop::open(
         &cg.ir(),

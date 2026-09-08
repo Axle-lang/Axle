@@ -21,6 +21,7 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::lifetime::{self, LifetimeSlot};
+use axle_codegen_kernel::Addr;
 use inkwell::types::{BasicTypeEnum, StructType};
 use inkwell::values::{BasicValueEnum, PointerValue};
 
@@ -35,6 +36,24 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// new stack slot per iteration — a long-running loop then
     /// process overflows its stack. Every site must use this
     /// helper rather than `self.mcg.builder.build_alloca` directly.
+    /// An entry-block slot carrying the type it was allocated at.
+    ///
+    /// The `Addr` form of [`Self::build_entry_alloca`], and the one to reach
+    /// for: the pointee travels with the pointer, so a later read cannot pick
+    /// its own width. `Addr::assume` at a call site is a claim about a slot
+    /// somebody else made; here the type in the answer is the type the
+    /// allocation was made at.
+    ///
+    /// # Errors
+    /// Propagates [`Self::build_entry_alloca`]'s.
+    pub(in crate::hir_codegen) fn entry_slot(
+        &mut self,
+        ty: BasicTypeEnum<'ctx>,
+        name: &str,
+    ) -> Result<Addr<'ctx>, CodegenError> {
+        Ok(Addr::assume(self.build_entry_alloca(ty, name)?, ty))
+    }
+
     pub(in crate::hir_codegen) fn build_entry_alloca(
         &mut self,
         ty: BasicTypeEnum<'ctx>,

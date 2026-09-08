@@ -10,8 +10,7 @@ use super::ProgramCodegen;
 use super::{numeric, slot, HeapPtrSlot};
 use crate::error::{internal_err, msg, CodegenError};
 use axle_codegen_kernel::Addr;
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::{BasicValueEnum, PointerValue};
+use inkwell::values::BasicValueEnum;
 
 pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -78,16 +77,16 @@ fn bind_alloca<'ctx, 'hir>(
     owns_ffi_string: bool,
 ) -> Result<(), CodegenError> {
     let llvm_ty = cg.mcg.type_mapper.map(ty)?;
-    let alloca = cg.build_entry_alloca(llvm_ty, name)?;
+    let slot = cg.entry_slot(llvm_ty, name)?;
 
     if let Some(init_expr) = init {
-        store_initialiser(cg, local, alloca, llvm_ty, ty, init_expr)?;
+        store_initialiser(cg, local, slot, ty, init_expr)?;
     }
 
-    cg.state.bindings.locals.insert(
-        local.0,
-        slot::LocalSlot::Alloca(Addr::assume(alloca, llvm_ty)),
-    );
+    cg.state
+        .bindings
+        .locals
+        .insert(local.0, slot::LocalSlot::Alloca(slot));
 
     // Sema flagged this local as owning a malloc'd `AxleString` buffer
     // returned from a `#[axle_native]` shim, so the alloca is registered for
@@ -97,8 +96,8 @@ fn bind_alloca<'ctx, 'hir>(
     // pointer on *every* path: hence the entry-block zero-init.
     // `axle_string_free(null)` is a no-op.
     if owns_ffi_string {
-        cg.zero_init_alloca_in_entry(alloca)?;
-        cg.state.scopes.owned_ffi_strings.push(alloca);
+        cg.zero_init_alloca_in_entry(slot.ptr())?;
+        cg.state.scopes.owned_ffi_strings.push(slot.ptr());
     }
     Ok(())
 }
@@ -107,13 +106,12 @@ fn bind_alloca<'ctx, 'hir>(
 fn store_initialiser<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     local: axle_hir::LocalId,
-    alloca: PointerValue<'ctx>,
-    llvm_ty: BasicTypeEnum<'ctx>,
+    slot: Addr<'ctx>,
     ty: &axle_hir::HirType,
     init_expr: &axle_hir::HirExpr,
 ) -> Result<(), CodegenError> {
     let v = lower_init(cg, init_expr, ty)?;
-    let store_inst = cg.typed_store(Addr::assume(alloca, llvm_ty), v, ty)?;
+    let store_inst = cg.typed_store(slot, v, ty)?;
 
     // A local whose slot holds the buffer's *address* rather than the buffer
     // (`HeapOwned<T>`, `HeapShared<T>`, `Borrow<T>`, `ArenaRef<T>`, `T[]`,

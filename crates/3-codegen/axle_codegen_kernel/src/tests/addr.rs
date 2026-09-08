@@ -331,3 +331,62 @@ fn test_from_const_bound_refuses_an_index_the_length_does_not_cover() {
     assert!(InBounds::from_const_bound(four, 4).is_none());
     assert!(InBounds::from_const_bound(three, 4).is_some());
 }
+
+/// The entry slot answers an [`Addr`] whose pointee **is** the type it was
+/// allocated at, so a later read cannot pick its own width.
+///
+/// `Addr::assume` at a call site is a claim about a slot somebody else made;
+/// here the pairing is a fact, and that is the whole reason the door exists.
+#[test]
+fn test_slot_in_entry_carries_the_type_it_was_allocated_at() {
+    let ctx = Context::create();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    let i32t = ctx.i32_type();
+
+    let slot = fb.slot_in_entry(i32t, "probe").expect("an entry slot");
+
+    assert_eq!(
+        slot.holds(),
+        i32t.as_basic_type_enum(),
+        "the slot reports the type it was allocated at"
+    );
+    fb.store_at(slot, i32t.const_int(7, false))
+        .expect("a store at the slot's own type");
+    let read = fb.load_at(slot, "read").expect("a load at the same type");
+    assert_eq!(read.get_type(), i32t.as_basic_type_enum());
+
+    fb.ret(Some(&ctx.i64_type().const_zero()))
+        .expect("the function returns");
+    assert_valid!(module);
+}
+
+/// The slot lands in the entry block whatever the builder's position — the
+/// property [`FnBuilder::alloca_in_entry`] holds and this door inherits. An
+/// alloca inside a loop body reserves a fresh frame slot per iteration.
+#[test]
+fn test_slot_in_entry_lands_in_the_entry_block_from_a_later_one() {
+    let ctx = Context::create();
+    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.i64_type();
+
+    let later = fb.append_in(f, "later");
+    fb.br(later).expect("reach the later block");
+    fb.position(later);
+    let slot = fb.slot_in_entry(i64t, "late.slot").expect("an entry slot");
+
+    let entry = f.get_first_basic_block().expect("the fixture has an entry");
+    assert_eq!(
+        slot.ptr()
+            .as_instruction()
+            .expect("an alloca is an instruction")
+            .get_parent()
+            .expect("the alloca sits in a block"),
+        entry,
+        "the slot is emitted in the entry block, not where the builder stood"
+    );
+    fb.ret(Some(&i64t.const_zero()))
+        .expect("the function returns");
+    assert_valid!(module);
+}

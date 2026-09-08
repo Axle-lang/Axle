@@ -161,6 +161,22 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         self.with_position_at_top_of(entry, |fb| fb.alloca(ty, name))
     }
 
+    /// An entry-block slot that carries the type it was allocated at.
+    ///
+    /// The [`Addr`] twin of [`Self::alloca_in_entry`]. Pairing the pointer with
+    /// its pointee is not a claim here but a fact: the type in the answer *is*
+    /// the type the allocation was made at, so [`Self::load_at`] and
+    /// [`Self::store_at`] cannot read the slot at a width it was never sized
+    /// for — which opaque pointers otherwise hide from LLVM and from
+    /// `verify()`.
+    ///
+    /// # Errors
+    /// Propagates [`Self::alloca_in_entry`]'s.
+    pub fn slot_in_entry<T: BasicType<'ctx>>(&self, ty: T, name: &str) -> IrResult<Addr<'ctx>> {
+        let holds = ty.as_basic_type_enum();
+        Ok(Addr::assume(self.alloca_in_entry(ty, name)?, holds))
+    }
+
     /// Load a `pointee_ty` value from `ptr`. Plain load — callers that
     /// need TBAA / `!align` / `!noundef` metadata use the codegen-side
     /// `typed_load` instead (it reads codegen state the kernel can't see).
