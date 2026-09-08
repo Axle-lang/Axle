@@ -148,6 +148,7 @@ mod downcast;
 mod fat_ptr;
 mod flags;
 mod gep;
+mod memory;
 mod ops;
 mod overflow;
 mod phi_seal;

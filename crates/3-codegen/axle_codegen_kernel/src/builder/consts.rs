@@ -59,8 +59,11 @@
 //! literal in the emitted program that no later pass has any reason to
 //! question. There is no third outcome to trade against.
 
-use inkwell::types::IntType;
+use axle_common::{IntBits, IntKind};
+use inkwell::types::{BasicTypeEnum, IntType, PointerType};
 use inkwell::values::IntValue;
+use inkwell::values::{BasicValueEnum, PointerValue};
+use inkwell::AddressSpace;
 
 use super::{FnBuilder, IntWindow, IrError, IrResult};
 
@@ -98,5 +101,110 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         // truncates it to `bits` and the extension flag has nothing left to
         // decide — see the module doc, and the test that pins it.
         Ok(ty.const_int(value as u64, value < 0))
+    }
+}
+
+impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
+    /// The default opaque LLVM pointer type (`ptr` in textual IR).
+    pub fn opaque_ptr_type(&self) -> PointerType<'ctx> {
+        self.ctx.ptr_type(AddressSpace::default())
+    }
+
+    /// An `i1` constant.
+    pub fn const_bool(&self, value: bool) -> IntValue<'ctx> {
+        self.ctx.bool_type().const_int(u64::from(value), false)
+    }
+
+    /// An `i8` constant carrying the low 8 bits of `v` (sign-extended into
+    /// the LLVM constant, so a negative `v` yields the two's-complement `i8`).
+    pub fn const_i8(&self, v: i64) -> IntValue<'ctx> {
+        self.const_int_of(self.ctx.i8_type(), v as u64, true)
+    }
+
+    /// The constant of `kind` denoting `value` — the one place a source
+    /// literal stops being a mathematical integer and becomes machine bits.
+    ///
+    /// A literal is carried at the width it may *denote* (no 64-bit integer
+    /// holds both `i64::MIN` and `u64::MAX`), and LLVM wants a constant of the
+    /// operand's own width. [`IntKind::wrap`] is what bridges them, and it is
+    /// the honest bridge: it is two's-complement reduction, which is exactly
+    /// what the hardware does to a value that leaves the window, so a literal
+    /// that fits produces itself and one that does not produces the value the
+    /// program would compute. Sema range-checks before this point; nothing here
+    /// silently accepts what it rejected.
+    ///
+    /// The `as u64` is safe by construction rather than by hope: `wrap` has
+    /// already reduced the value into a window at most 64 bits wide, so the
+    /// low 64 bits are the whole of it.
+    pub fn const_of_kind(&self, kind: IntKind, value: i128) -> IntValue<'ctx> {
+        let ty = self.int_type_of(kind);
+        self.const_int_of(ty, kind.wrap(value) as u64, kind.is_signed())
+    }
+
+    /// The LLVM integer type `kind` lowers to.
+    ///
+    /// Width only: LLVM integers carry no signedness, which lives on the
+    /// *instructions* (`sdiv`/`udiv`, `sext`/`zext`) rather than on the type.
+    pub fn int_type_of(&self, kind: IntKind) -> inkwell::types::IntType<'ctx> {
+        match kind.width() {
+            IntBits::B8 => self.ctx.i8_type(),
+            IntBits::B16 => self.ctx.i16_type(),
+            IntBits::B32 => self.ctx.i32_type(),
+            IntBits::B64 => self.ctx.i64_type(),
+        }
+    }
+
+    /// An `i16` constant carrying the low 16 bits of `v` (sign-extended).
+    pub fn const_i16(&self, v: i64) -> IntValue<'ctx> {
+        self.const_int_of(self.ctx.i16_type(), v as u64, true)
+    }
+
+    /// An `i32` constant carrying the low 32 bits of `v` (sign-extended).
+    pub fn const_i32(&self, v: i64) -> IntValue<'ctx> {
+        self.const_int_of(self.ctx.i32_type(), v as u64, true)
+    }
+
+    /// An `i64` constant equal to `v` (sign-extended, which is exact at 64
+    /// bits — the value round-trips).
+    pub fn const_i64(&self, v: i64) -> IntValue<'ctx> {
+        self.const_int_of(self.ctx.i64_type(), v as u64, true)
+    }
+
+    /// An `i64` constant equal to the unsigned `v` (zero-extended, exact at
+    /// 64 bits).
+    pub fn const_u64(&self, v: u64) -> IntValue<'ctx> {
+        self.const_int_of(self.ctx.i64_type(), v, false)
+    }
+
+    /// A null opaque pointer (`ptr null` in textual IR).
+    pub fn const_null(&self) -> PointerValue<'ctx> {
+        self.opaque_ptr_type().const_null()
+    }
+
+    /// The all-ones constant of `ty` (`-1` two's-complement, i.e. every bit
+    /// set) — the width-agnostic bitmask a caller ANDs / XORs against.
+    pub fn const_all_ones(&self, ty: IntType<'ctx>) -> IntValue<'ctx> {
+        ty.const_all_ones()
+    }
+
+    /// An integer constant of the explicit width `ty` holding `v`; when
+    /// `sign_extend` is set, `v`'s high bit is propagated to fill `ty` (the
+    /// two's-complement encoding of a negative value narrower than `ty`).
+    /// The primitive the width-named helpers above delegate to.
+    pub fn const_int_of(&self, ty: IntType<'ctx>, v: u64, sign_extend: bool) -> IntValue<'ctx> {
+        ty.const_int(v, sign_extend)
+    }
+
+    /// The zero / null value of an LLVM basic type.
+    pub fn zero_of(&self, ty: BasicTypeEnum<'ctx>) -> BasicValueEnum<'ctx> {
+        match ty {
+            BasicTypeEnum::IntType(it) => it.const_zero().into(),
+            BasicTypeEnum::FloatType(ft) => ft.const_zero().into(),
+            BasicTypeEnum::PointerType(pt) => pt.const_null().into(),
+            BasicTypeEnum::ArrayType(at) => at.const_zero().into(),
+            BasicTypeEnum::StructType(st) => st.const_zero().into(),
+            BasicTypeEnum::VectorType(vt) => vt.const_zero().into(),
+            BasicTypeEnum::ScalableVectorType(vt) => vt.const_zero().into(),
+        }
     }
 }
