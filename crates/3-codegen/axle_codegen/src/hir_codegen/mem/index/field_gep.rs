@@ -4,9 +4,10 @@
 //! `getelementptr`.
 
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::GepIndex;
 use crate::hir_codegen::ProgramCodegen;
 use axle_codegen_kernel::Addr;
-use axle_codegen_kernel::{ssa_key, type_key};
+use axle_codegen_kernel::{LlvmTypeIdentity, SsaIdentity};
 use inkwell::types::StructType;
 use inkwell::values::PointerValue;
 
@@ -35,11 +36,10 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
         .get_field_type_at_index(index)
         .ok_or_else(|| internal_err(msg::safe_field_unknown_field(struct_ty.get_name(), index)))?;
     let key = crate::hir_codegen::ctx::GepCacheKey {
-        base: ssa_key(recv_ptr),
-        index: index as u64,
-        elem_ty: type_key(struct_ty),
+        base: recv_ptr.ssa_id(),
+        index: GepIndex::Field(index),
+        elem_ty: struct_ty.llvm_type_id(),
         two_index: false,
-        struct_field: true,
         // A field GEP is never a prefetch address.
         hint: false,
     };

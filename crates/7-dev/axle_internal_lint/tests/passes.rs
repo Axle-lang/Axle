@@ -1376,18 +1376,18 @@ fn test_asking_the_kernel_for_an_identity_or_a_flag_is_accepted() {
     let t = tree_at(&[(
         &cg("loops/range/latch.rs"),
         r#"
-use axle_codegen_kernel::{ssa_key, type_key, IntWrapFlags};
+use axle_codegen_kernel::{IntWrapFlags, LlvmTypeIdentity, SsaIdentity};
 
-pub fn key(ty: BasicTypeEnum) -> u64 {
-    type_key(ty)
+pub fn key(ty: BasicTypeEnum) -> LlvmTypeId {
+    ty.llvm_type_id()
 }
 
 pub fn inc(cg: &Cg, i: IntValue, one: IntValue) -> Result<IntValue, E> {
     Ok(cg.ir().int_add_flags(i, one, IntWrapFlags::NSW_NUW, "inc")?)
 }
 
-pub fn cache(p: PointerValue) -> u64 {
-    ssa_key(p)
+pub fn cache(p: PointerValue) -> SsaId {
+    p.ssa_id()
 }
 "#,
     )]);

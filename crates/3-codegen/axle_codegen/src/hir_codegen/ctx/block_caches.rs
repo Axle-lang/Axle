@@ -68,11 +68,11 @@ impl<'a, 'ctx> BlockCacheRegistry<'a, 'ctx> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
+    use super::super::cache_keys::{ArithCacheKey, CastCacheKey, CastOp, GepCacheKey, GepIndex};
     use super::super::emit_state::HeapPtrSlot;
     use super::*;
     use crate::labels;
-    use axle_codegen_kernel::ssa_key;
+    use axle_codegen_kernel::{LlvmTypeId, LlvmTypeIdentity, SsaIdentity};
     use axle_hir::{ArithOp, HirNodeId};
     use inkwell::context::Context;
     use inkwell::module::Module;
@@ -99,6 +99,10 @@ mod tests {
         store: InstructionValue<'ctx>,
         /// Seeds `llc_bytes`, which holds a bare value rather than a map.
         size: inkwell::values::IntValue<'ctx>,
+        /// The GEP key's element type. A real interned type, because the
+        /// field's type says it is one — the previous seed passed a zero into
+        /// a bare `u64` and stood for nothing.
+        elem_ty: LlvmTypeId,
     }
 
     /// Build a throwaway module with one entry-block `alloca` + `store`
@@ -124,6 +128,7 @@ mod tests {
             value: value.into(),
             store,
             size: i32_ty.const_int(64, false),
+            elem_ty: i32_ty.llvm_type_id(),
         }
     }
 
@@ -131,7 +136,7 @@ mod tests {
     /// emptying exactly what it claims and leaving the rest alone. The count
     /// this produces is what `SEEDED_CACHE_COUNT` pins.
     fn seed_every_cache<'ctx>(state: &mut EmitState<'ctx>, seed: &SeedValues<'ctx>) {
-        let id = ssa_key(seed.ptr);
+        let id = seed.ptr.ssa_id();
         state.caches.local_load_cache.insert(0, seed.value);
         state
             .caches
@@ -140,10 +145,9 @@ mod tests {
         state.caches.gep_cache.insert(
             GepCacheKey {
                 base: id,
-                index: 0,
-                elem_ty: 0,
+                index: GepIndex::Field(0),
+                elem_ty: seed.elem_ty,
                 two_index: false,
-                struct_field: false,
                 hint: false,
             },
             seed.ptr,
@@ -156,8 +160,8 @@ mod tests {
             .insert(ArithCacheKey::for_op(ArithOp::Add, id, id), seed.value);
         state.caches.cast_cache.insert(
             CastCacheKey {
-                op_tag: CastCacheKey::SEXT,
-                src_id: id,
+                op: CastOp::SignExtend,
+                src: id,
                 dst_width: 64,
             },
             seed.value,

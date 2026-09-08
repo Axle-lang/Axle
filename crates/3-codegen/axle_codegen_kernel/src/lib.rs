@@ -150,7 +150,7 @@ pub use diamond::Diamond;
 pub use emit::{verify_and_write, BackendError, EmitTimings};
 pub use fast_path::{FastPath, FastPathFallback, FastPathLabels};
 pub use globals::{get_or_define_tls_global, GlobalScope};
-pub use identity::{same_ssa, ssa_key, type_key};
+pub use identity::{LlvmTypeId, LlvmTypeIdentity, SsaId, SsaIdentity};
 pub use intrinsics::{get_or_create_global, get_or_declare_fn};
 pub use layout::AbiLayout;
 pub use link::{

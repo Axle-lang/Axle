@@ -3,90 +3,100 @@
 //! for cast / arithmetic / GEP common-subexpression elimination. The
 //! lowering sites reach them through the `ctx` re-exports (`cache_api`,
 //! `ops::arith`, `mem::index::*`).
+//!
+//! Every field that is an LLVM identity is an [`SsaId`] or an [`LlvmTypeId`],
+//! never a number. A key is several identities side by side, which is exactly
+//! the shape where a transposition compiles and answers with the value
+//! computed for something else.
+//!
+//! **ABA safety.** An LLVM identity is the address the value is interned at,
+//! and reusing it as a key is sound only because LLVM never recycles an SSA
+//! value pointer *within one basic block* — and every cache here is cleared on
+//! block rotation by
+//! [`crate::hir_codegen::ctx::BlockCacheRegistry::rotate_for_new_block`]. Any
+//! change that lets an entry cross a block boundary must add a generation
+//! counter beside the identity.
 
-/// Key for the per-block cast CSE cache. `op_tag` distinguishes the
-/// cast opcode — `sext` vs `zext` at the GEP-index widening site, so a
-/// `zext`ed non-negative index and a `sext`ed signed one never share a
-/// cache slot. `src_id` is the SSA `LLVMValueRef` of the cast source;
-/// `dst_width` is the destination integer width in bits.
+use axle_codegen_kernel::{LlvmTypeId, SsaId};
+
+/// Which widening a cast emitted.
+///
+/// The two produce different values from one source — a `zext`ed non-negative
+/// index and a `sext`ed signed one — so they must not share a cache slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum CastOp {
+    /// `build_int_s_extend`.
+    SignExtend,
+    /// `build_int_z_extend`, chosen at the GEP-index widening site when the
+    /// index is provably non-negative.
+    ZeroExtend,
+}
+
+/// Key for the per-block cast CSE cache.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct CastCacheKey {
-    pub op_tag: u8,
-    pub src_id: u64,
+    pub op: CastOp,
+    /// The cast source.
+    pub src: SsaId,
+    /// Destination integer width, in bits.
     pub dst_width: u32,
 }
 
-impl CastCacheKey {
-    /// Sign-extend opcode tag (`build_int_s_extend`).
-    pub(crate) const SEXT: u8 = 0;
-    /// Zero-extend opcode tag (`build_int_z_extend`) — chosen at the
-    /// GEP-index widening site when the index is provably non-negative.
-    pub(crate) const ZEXT: u8 = 1;
-}
-
-/// Key for the per-block arithmetic CSE cache. `op_tag` is the
-/// compiler-generated discriminant of [`axle_hir::ArithOp`] (via
-/// [`std::mem::discriminant`]) so a new `ArithOp` variant gets a
-/// fresh tag automatically — no hand-maintained table to keep in
-/// sync. `lhs_id` / `rhs_id` are SSA pointer-identity
-/// (`LLVMValueRef as u64`); `u64` (not `usize`) keeps the keys
-/// 64-bit on 32-bit hosts so the cache stays sound regardless of
-/// host pointer width.
+/// Key for the per-block arithmetic CSE cache.
 ///
-/// **ABA safety.** Reusing a raw `LLVMValueRef` as the identity is
-/// only sound because LLVM never recycles an SSA value pointer
-/// *within the same basic block*, and the cache is cleared on every
-/// block rotation by
-/// [`crate::hir_codegen::ctx::BlockCacheRegistry::rotate_for_new_block`].
-/// Any future change that lets cache entries cross BB boundaries
-/// must add a generation counter alongside the `_id` fields.
+/// `op_tag` is the compiler-generated discriminant of [`axle_hir::ArithOp`] so
+/// a new variant gets a fresh tag with no hand-kept table to fall behind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ArithCacheKey {
     pub op_tag: std::mem::Discriminant<axle_hir::ArithOp>,
-    pub lhs_id: u64,
-    pub rhs_id: u64,
+    pub lhs: SsaId,
+    pub rhs: SsaId,
 }
 
 impl ArithCacheKey {
-    /// Build a cache key from `(op, lhs_id, rhs_id)`.
-    pub(in crate::hir_codegen) fn for_op(op: axle_hir::ArithOp, lhs_id: u64, rhs_id: u64) -> Self {
+    /// Build a cache key from `(op, lhs, rhs)`.
+    pub(in crate::hir_codegen) fn for_op(op: axle_hir::ArithOp, lhs: SsaId, rhs: SsaId) -> Self {
         Self {
             op_tag: std::mem::discriminant(&op),
-            lhs_id,
-            rhs_id,
+            lhs,
+            rhs,
         }
     }
 }
 
-/// Key for the per-block GEP CSE cache. Identity-based — two GEPs
-/// with the same `(base, index, elem_ty, shape)` produce the same
-/// SSA pointer.
+/// What a GEP walks its base by.
+///
+/// The two arms are different LLVM constructions — `build_in_bounds_gep`
+/// against `build_struct_gep` — and their operands are not comparable: one is
+/// the identity of an index expression, the other a literal position. Held as
+/// one number with a flag beside it, a field index `1` aliased an array index
+/// whose value happened to be interned at address `1`. As an enum the
+/// collision has no spelling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum GepIndex {
+    /// An array index: the identity of the index expression.
+    Value(SsaId),
+    /// A struct or tuple field: its position, a `u32` constant in the IR. Two
+    /// reads of one field name in one block hit the same slot however the
+    /// index was first lowered.
+    Field(u32),
+}
+
+/// Key for the per-block GEP CSE cache. Two GEPs with the same key produce the
+/// same SSA pointer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct GepCacheKey {
-    pub base: u64,
-    /// For array index GEPs this is the SSA value-ref of the index
-    /// expression. For struct/tuple field GEPs (`struct_field == true`)
-    /// it is the literal field index — those are u32 constants, so
-    /// reusing the same field name in the same block must hit the
-    /// cache regardless of how the index was first lowered.
-    pub index: u64,
-    pub elem_ty: u64,
-    /// `true` for the two-index `[0, i]` shape used by
-    /// fixed-length arrays; `false` for the flat `[i]` shape used
-    /// by every other pointer wrapper. Distinct shapes don't share
-    /// cache entries even if `base`/`index`/`elem_ty` line up.
+    pub base: SsaId,
+    pub index: GepIndex,
+    pub elem_ty: LlvmTypeId,
+    /// `true` for the two-index `[0, i]` shape fixed-length arrays use;
+    /// `false` for the flat `[i]` shape of every other pointer wrapper.
+    /// Distinct shapes share no entry even when the rest lines up.
     pub two_index: bool,
-    /// Distinguishes struct-field GEPs (`build_struct_gep`) from
-    /// array index GEPs (`build_in_bounds_gep`). Without this flag a
-    /// struct field index `1` would alias with an array index whose
-    /// SSA value-ref happens to be `1` (vanishingly unlikely, but
-    /// the LLVM ops are different shapes — keep separate cache
-    /// slots).
-    pub struct_field: bool,
     /// `true` for a prefetch's address, which is emitted **without**
-    /// `inbounds`. The two are different values for the same base and
-    /// index, and sharing one entry would hand a hint the stronger claim
-    /// it deliberately does not make — or hand a real access the weaker
-    /// one, costing the folding `inbounds` buys.
+    /// `inbounds`. The two are different values for one base and index, and
+    /// sharing an entry would hand a hint the stronger claim it deliberately
+    /// does not make — or hand a real access the weaker one, costing the
+    /// folding `inbounds` buys.
     pub hint: bool,
 }

@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use inkwell::basic_block::BasicBlock;
 use inkwell::values::{BasicValueEnum, PointerValue};
 
-use axle_codegen_kernel::{BlockScoped, FnScoped, ScopedCacheSet};
+use axle_codegen_kernel::{BlockScoped, FnScoped, ScopedCacheSet, SsaId};
 
 use super::cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
 use super::emit_state::HeapPtrSlot;
@@ -54,7 +54,7 @@ pub(crate) struct BlockCaches<'ctx> {
     pub(crate) gep_cache: BlockScoped<HashMap<GepCacheKey, PointerValue<'ctx>>>,
     /// Per-basic-block GEP store-forwarding cache.
     ///
-    /// The key is the SSA identity of the GEP pointer (`ssa_key(gep)`).
+    /// The key is the SSA identity of the GEP pointer (`gep.ssa_id()`).
     /// This is sound because no cached instruction is erased before the
     /// cache is invalidated: the only
     /// `erase_from_basic_block` on this path concerns pending `store`s
@@ -64,7 +64,7 @@ pub(crate) struct BlockCaches<'ctx> {
     /// invalidated (block rotation, aliasing calls,
     /// `invalidate_all_gep_values`), so a stale identity cannot survive
     /// into a later block.
-    pub(crate) gep_value_cache: BlockScoped<HashMap<u64, BasicValueEnum<'ctx>>>,
+    pub(crate) gep_value_cache: BlockScoped<HashMap<SsaId, BasicValueEnum<'ctx>>>,
     /// Per-basic-block **field**-load CSE (`obj.field` read forwarding),
     /// keyed by the field GEP's SSA identity. Distinct from
     /// `gep_value_cache` on purpose: it holds the value at its **HIR
@@ -74,7 +74,7 @@ pub(crate) struct BlockCaches<'ctx> {
     /// a load, never a store); invalidation regime documented on the
     /// `cached_field_load` / `seed_field_load` / `invalidate_all_gep_values`
     /// methods (block rotation, aliasing call, `Field`/`Deref` store).
-    pub(crate) field_load_cache: BlockScoped<HashMap<u64, BasicValueEnum<'ctx>>>,
+    pub(crate) field_load_cache: BlockScoped<HashMap<SsaId, BasicValueEnum<'ctx>>>,
     /// Per-basic-block arithmetic CSE.
     pub(crate) arith_cache: BlockScoped<HashMap<ArithCacheKey, BasicValueEnum<'ctx>>>,
     /// Per-basic-block CSE for *single-operand* casts

@@ -40,7 +40,7 @@ mod predicates;
 mod program_codegen;
 pub(crate) mod resolve;
 
-pub(crate) use cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
+pub(crate) use cache_keys::{ArithCacheKey, CastCacheKey, CastOp, GepCacheKey, GepIndex};
 pub(crate) use emit_fn_ctx::EmitFnCtx;
 pub(crate) use emit_state::{Cleanup, HeapPtrSlot, LoopContext, TryScope};
 // `EmitState` itself isn't named outside this crate — `ProgramCodegen.state`

@@ -13,13 +13,13 @@ use super::length::{emit_bounds_trap, load_dynamic_array_len};
 pub(super) use super::plan::{Addressing, GepPlan};
 use super::receiver;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ctx::CastCacheKey;
+use crate::hir_codegen::ctx::{CastOp, GepIndex};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::{
     array_type_of, expect_array_type, expect_int, Addr, ElemGep, InBounds, IndexProof,
 };
-use axle_codegen_kernel::{ssa_key, type_key};
+use axle_codegen_kernel::{LlvmTypeIdentity, SsaIdentity};
 use axle_hir::HirExpr;
 use inkwell::values::IntValue;
 use inkwell::values::PointerValue;
@@ -188,12 +188,12 @@ fn widen_index<'ctx, 'hir>(
     // Per-block CSE on the cast itself, keyed on the chosen opcode and the
     // source SSA id, so `arr[i] + brr[i]` reuses one extension across both.
     let cast_key = crate::hir_codegen::ctx::CastCacheKey {
-        op_tag: if idx_is_nonneg {
-            CastCacheKey::ZEXT
+        op: if idx_is_nonneg {
+            CastOp::ZeroExtend
         } else {
-            CastCacheKey::SEXT
+            CastOp::SignExtend
         },
-        src_id: ssa_key(idx_raw),
+        src: idx_raw.ssa_id(),
         dst_width: 64,
     };
     if let Some(cached) = cg.cached_cast(cast_key) {
@@ -341,11 +341,10 @@ fn emit_or_reuse_gep<'ctx, 'hir>(
     plan: GepPlan<'_>,
 ) -> Result<Addr<'ctx>, CodegenError> {
     let key = crate::hir_codegen::ctx::GepCacheKey {
-        base: ssa_key(ptr),
-        index: ssa_key(idx_val),
-        elem_ty: type_key(shape.pointee()),
+        base: ptr.ssa_id(),
+        index: GepIndex::Value(idx_val.ssa_id()),
+        elem_ty: shape.pointee().llvm_type_id(),
         two_index: shape.is_inline(),
-        struct_field: false,
         // A hint's GEP carries no `inbounds`, so the two are different values
         // for the same base and index. Sharing one would hand a hint the
         // stronger claim it deliberately does not make.

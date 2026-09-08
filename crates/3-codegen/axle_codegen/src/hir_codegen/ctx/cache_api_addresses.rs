@@ -16,7 +16,7 @@
 use super::cache_keys;
 use super::emit_state::HeapPtrSlot;
 use super::ProgramCodegen;
-use axle_codegen_kernel::ssa_key;
+use axle_codegen_kernel::SsaIdentity;
 use inkwell::basic_block::BasicBlock;
 use inkwell::values::BasicValueEnum;
 use inkwell::values::PointerValue;
@@ -33,7 +33,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         gep: PointerValue<'ctx>,
     ) -> Option<BasicValueEnum<'ctx>> {
-        self.cached_in(&Self::ssa_key(gep), |c| &c.gep_value_cache)
+        self.cached_in(&gep.ssa_id(), |c| &c.gep_value_cache)
     }
 
     /// Record the storage-typed value `value` as the most recent
@@ -49,7 +49,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         value: BasicValueEnum<'ctx>,
     ) {
         self.rotate_caches_for_current_block();
-        let key = ssa_key(gep);
+        let key = gep.ssa_id();
         // Invalidate every entry that isn't `gep` — see the field's
         // doc on `gep_value_cache` for why a store to a different
         // SSA GEP must clear unrelated entries.
@@ -71,7 +71,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         value: BasicValueEnum<'ctx>,
     ) {
         self.rotate_caches_for_current_block();
-        let key = ssa_key(gep);
+        let key = gep.ssa_id();
         self.state.caches.gep_value_cache.insert(key, value);
     }
 
@@ -99,7 +99,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         gep: PointerValue<'ctx>,
     ) -> Option<BasicValueEnum<'ctx>> {
-        self.cached_in(&Self::ssa_key(gep), |c| &c.field_load_cache)
+        self.cached_in(&gep.ssa_id(), |c| &c.field_load_cache)
     }
 
     /// Seed the field-load cache from a freshly emitted field **load**.
@@ -112,7 +112,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         gep: PointerValue<'ctx>,
         value: BasicValueEnum<'ctx>,
     ) {
-        self.record_in(Self::ssa_key(gep), value, |c| &mut c.field_load_cache);
+        self.record_in(gep.ssa_id(), value, |c| &mut c.field_load_cache);
     }
 
     /// Cache lookup for the heap-buffer pointer behind `slot`.

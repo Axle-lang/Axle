@@ -14,7 +14,8 @@
 //! `MdNode::distinct_self_referential`, minus the reserved identity slot that
 //! makes the shape's one mistake unwritable. And ten cache keys took
 //! `as_value_ref() as u64` inline, two of them in the very file holding the
-//! helper that answers it.
+//! helper that answers it — a `u64` the keys then held three of, side by side,
+//! where a transposition compiles.
 //!
 //! So the rule is the handle itself, not the `unsafe` around it: taking the
 //! pointer is safe and is where every one of those started.
@@ -52,7 +53,7 @@ impl Pass for RawLlvmHandleInCodegen {
                     file: file.path.clone(),
                     line,
                     found,
-                    remedy: "ask the kernel instead — `ssa_key` / `type_key` / `same_ssa` \
+                    remedy: "ask the kernel instead — `.ssa_id()` / `.llvm_type_id()` \
                              for an identity, `int_add_flags` for a no-wrap flag, \
                              `MdNode::distinct_self_referential` for a distinct node. \
                              A shape none of them holds is a door to add there, where \

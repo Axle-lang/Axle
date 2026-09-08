@@ -68,6 +68,7 @@ mod fast_path;
 mod fat_ptr;
 mod gep;
 mod globals;
+mod identity;
 mod int_flags;
 mod layout;
 mod link;
