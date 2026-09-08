@@ -51,6 +51,15 @@ pub fn apply_call_return_dereferenceable_or_null<'ctx>(
 /// `@llvm.memcpy.inline` / `@llvm.memset.inline` lowerings stamp `align`
 /// on their pointer operands this way — use [`apply_call_param_valued`]
 /// for the integer-valued forms.
+///
+/// The zero-payload form has no back-end caller, and that follows from where
+/// the facts live: a call-site attribute states something about *this* call
+/// that the declaration cannot state for every call, and sema stamps its
+/// nullness / aliasing verdicts on the **parameter**, which
+/// `functions::declare` reads onto the declaration. Nothing yet proves a
+/// per-call fact, so nothing yet has one to attach. It is exported as the
+/// call-site peer of [`apply_param_attr`](super::apply_param_attr), the way
+/// [`apply_call_param_valued`] and [`apply_call_param_align`] are.
 pub fn apply_call_param_attr<'ctx>(
     context: &'ctx Context,
     site: CallSiteValue<'ctx>,

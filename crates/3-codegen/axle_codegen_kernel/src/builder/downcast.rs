@@ -198,6 +198,13 @@ pub fn expect_float_type<'ctx>(
 /// `ty` as a pointer type; `invariant` names the violated expectation on
 /// mismatch. The type-side twin of [`expect_ptr`].
 ///
+/// No back-end site *demands* a pointer type today — the places that ask
+/// about one ask as a predicate ("attach this pointer-only attribute, or skip
+/// this slot"), which is a filter and not a refusal. It stays exported for the
+/// same reason a width is not missing from the `const_i*` family: a downcast
+/// table with a hole in it is one the next caller reaches around, by
+/// open-coding the `match` these exist to hold.
+///
 /// # Errors
 /// [`IrError::Shape`] carrying `invariant` when `ty` is not a pointer
 /// type.

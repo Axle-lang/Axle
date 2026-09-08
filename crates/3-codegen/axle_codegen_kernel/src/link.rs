@@ -225,6 +225,16 @@ pub fn import_ir_as_linkonce_odr<'ctx>(
 ///
 /// `name` labels the memory buffer for LLVM's diagnostics.
 ///
+/// **No back-end calls this today, and that is the correct reading of the
+/// blobs it ships.** The argument above is about a *whole-crate* blob: one
+/// defining globals with initialisers, mutable runtime state among them. The
+/// two blobs `axle_codegen` merges are not that — the stdlib's, whose bodies
+/// must be merged verbatim so the linker finds every Axle-defined non-extern
+/// fn, and the runtime's, which is a handful of hand-written forwarder
+/// functions and defines no global at all. A whole-crate blob is the shape
+/// this exists for; the day one is shipped, this is the door it goes through
+/// rather than `link_bitcode_module` plus `internalize`.
+///
 /// # Errors
 /// [`ModuleLinkError::Parse`] when `bitcode` is empty or does not parse;
 /// [`ModuleLinkError::Link`] when `link_in_module` rejects it.
