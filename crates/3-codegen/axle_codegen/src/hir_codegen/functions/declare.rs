@@ -82,10 +82,11 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     // keeps emitting `alwaysinline` on the strict trivial shape;
     // `fn_attrs` layers a soft suggestion for short multi-stmt bodies.
     fn_attrs::apply(cg.context, llvm_fn, f);
-    // Every position-bearing attribute is filed into one plan and attached
-    // in one go: the plan is screened whole, so a refusal leaves the
-    // declaration as it was found rather than half-attributed, and what a
-    // position ends up carrying is a value a test compares.
+    // Every position-bearing attribute is filed into one plan and attached in
+    // one go. The plan is screened whole before its first attribute lands, so
+    // it is all-or-nothing rather than half-applied — and what each position
+    // ends up carrying is a value a test can compare, which an IR substring
+    // search cannot answer.
     let mut plan = FnAttrPlan::default();
     param_attrs::contribute(cg, &mut plan, llvm_fn, effective_params)?;
     // A foreign body's return-nullness and freshness are the FFI author's

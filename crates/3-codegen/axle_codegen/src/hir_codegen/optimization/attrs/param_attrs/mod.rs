@@ -46,9 +46,10 @@ pub(in crate::hir_codegen) enum SlotShape {
 
 /// File every parameter-position attribute into `plan`.
 ///
-/// `params` is the post-`skip(1)` slice: parameter attributes index by LLVM
-/// slot, so passing the list with `self` still in it would attach a
-/// parameter's attributes onto the next one.
+/// `params` must be `read::function::abi_params`' slice, not `f.params`:
+/// attributes index by LLVM slot, and how many leading parameters the
+/// signature strips is the self-ABI's answer, not a fixed one. Passing the
+/// raw list would attach each parameter's attributes onto the next slot.
 ///
 /// # Errors
 /// [`CodegenError`] when a parameter has no matching LLVM slot — the two
@@ -72,8 +73,8 @@ pub(in crate::hir_codegen) fn contribute<'ctx>(
     Ok(())
 }
 
-/// What LLVM lowered parameter `index` to — the one question this module
-/// asks the module about, asked once per slot.
+/// What LLVM lowered parameter `index` to — the only thing here read off the
+/// emitted function rather than off sema's stamps, and read once per slot.
 fn slot_shape(llvm_fn: FunctionValue<'_>, index: usize) -> Result<SlotShape, CodegenError> {
     Ok(match nth_param(llvm_fn, index)?.get_type() {
         BasicTypeEnum::PointerType(_) => SlotShape::Pointer,

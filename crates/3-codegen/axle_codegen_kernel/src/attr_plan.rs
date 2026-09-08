@@ -65,12 +65,16 @@ impl AllocSizePlan {
         }
     }
 
-    /// The `calloc` shape: `count_arg` elements of `size_arg` bytes each.
+    /// The `calloc` shape: `size_arg` holds one element's size, `count_arg`
+    /// how many.
     ///
-    /// Named because the two indices are what an allocator's declaration
-    /// swaps — `calloc(count, size)` sizes from argument 1 and counts from
-    /// argument 0 — and a positional pair reads the same either way round.
-    pub const fn elements(count_arg: u32, size_arg: u32) -> Self {
+    /// Size first, which is both the field order above and LLVM's own —
+    /// `allocsize(<EltSizeParam>[, <NumElemsParam>])`. The two indices are
+    /// what an allocator's declaration swaps (libc's `calloc(nmemb, size)`
+    /// counts from argument 0 and sizes from argument 1), so a pair written
+    /// in a third order would read the same either way round with nothing to
+    /// catch the inversion.
+    pub const fn elements(size_arg: u32, count_arg: u32) -> Self {
         Self {
             elt_size_arg: size_arg,
             num_elts_arg: Some(count_arg),

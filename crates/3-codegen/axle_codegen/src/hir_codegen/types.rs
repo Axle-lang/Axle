@@ -7,7 +7,7 @@
 
 use crate::error::{internal_err, msg, CodegenError};
 use axle_codegen_kernel::array_type_of;
-use axle_hir::{ArraySize, HirType};
+use axle_hir::{ArraySize, HirType, TypeId};
 use inkwell::context::Context;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
 use std::collections::{HashMap, HashSet};
@@ -276,7 +276,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// typed as the trait is a pointer to the concrete object, and its named
     /// struct stays opaque, so it maps straight to a pointer rather than to
     /// the bodyless struct.
-    fn user_value_type(&self, id: axle_hir::TypeId) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
+    fn user_value_type(&self, id: TypeId) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
         if self.stdlib_handle_classes.contains(&id.0) {
             return Ok(self.context.i64_type().as_basic_type_enum());
         }

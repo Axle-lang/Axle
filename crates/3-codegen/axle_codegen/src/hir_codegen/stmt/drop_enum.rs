@@ -31,6 +31,7 @@ use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr, TagSwitch, TagSwitchLabels};
 use axle_hir::{ArrayElementCleanup, ElementOwnership, EnumPayloadDrop, HirType, LocalId, TypeId};
 use inkwell::types::BasicTypeEnum;
+use inkwell::values::PointerValue;
 use inkwell::AddressSpace;
 
 // The teardown *shape* of a payload field is [`axle_hir::EnumPayloadDrop`],
@@ -161,7 +162,7 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
 fn emit_field_teardown<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     field: &OwningField<'_>,
-    sv: inkwell::values::PointerValue<'ctx>,
+    sv: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
     match field.drop {
         // Unreachable: `collect_owning_variants` keeps only the fields whose
@@ -200,7 +201,7 @@ fn emit_field_teardown<'ctx>(
 fn emit_shared_dec<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     field_ty: &HirType,
-    sv: inkwell::values::PointerValue<'ctx>,
+    sv: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
     let class = field_ty.peel_class_id();
     let atomicity = cg.refcount_atomicity(class);
@@ -218,7 +219,7 @@ fn emit_shared_dec<'ctx>(
 fn emit_dyn_array_free<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     field_ty: &HirType,
-    sv: inkwell::values::PointerValue<'ctx>,
+    sv: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
     let element_cleanup = match field_ty {
         HirType::Array { elem, .. } => ArrayElementCleanup::classify(

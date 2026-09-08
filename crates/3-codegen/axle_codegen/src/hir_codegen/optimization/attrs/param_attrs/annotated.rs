@@ -5,13 +5,13 @@
 //! (`axle_sema::hir_analyses::param_abi_attrs`): it OR-es the explicit
 //! source `@noalias` annotation with the structural "lone `own<T>`
 //! pointer parameter" rule. Codegen does not re-derive it — it reads
-//! the field and attaches LLVM `noalias` on every pointer-shaped slot
+//! the field and answers LLVM `noalias` for every pointer-shaped slot
 //! that carries it, the same `restrict`-style invariant LLVM's
 //! vectoriser uses to emit SIMD loops instead of the scalar safe path.
 //!
-//! The attribute is silently skipped when the parameter doesn't lower
-//! to a pointer (an `i32` slot with the flag has nothing to apply to)
-//! — `noalias` is only meaningful on a pointer-shaped LLVM slot.
+//! Nothing is answered for a parameter that does not lower to a pointer:
+//! `noalias` is meaningful only on a pointer-shaped LLVM slot, and an
+//! `i32` slot carrying the flag has nothing to bear it.
 
 use axle_codegen_kernel::AttrKind;
 use axle_hir::HirParameter;

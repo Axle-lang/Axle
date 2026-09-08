@@ -3,10 +3,11 @@
 //! The classification rule lives in sema
 //! (`axle_sema::hir_analyses::param_abi_attrs`) and is
 //! stamped onto each [`HirParameter::abi_attrs`] before codegen
-//! runs. This file reads the stamp and applies the matching LLVM
+//! runs. This file reads the stamp and answers the matching LLVM
 //! attributes; it does NOT inspect `HirType` itself — keeping the
 //! decision in sema means the classification is testable without
-//! standing up an LLVM context.
+//! standing up an LLVM context, and answering with data rather than
+//! attaching keeps this half testable the same way.
 //!
 //! The companion `dereferenceable(N)` attribute — which needs the
 //! pointee's `size_of`, so it also reads the class layout — lives in

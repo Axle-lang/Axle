@@ -38,7 +38,7 @@ struct RuntimeAttrSet {
     cold: bool,                     // throw / panic / abort paths
     allocsize: Option<AllocSizePlan>,
                                     // `AllocSizePlan::bytes(i)`        = `allocsize(i)`
-                                    // `AllocSizePlan::elements(j, i)`  = `allocsize(i, j)`
+                                    // `AllocSizePlan::elements(i, j)`  = `allocsize(i, j)`
                                     // named, because the two indices swap between the shapes
     allockind: Option<&'static str>,// "alloc,uninitialized" / "alloc,zeroed"
     alloc_family: Option<&'static str>,

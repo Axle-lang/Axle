@@ -3,6 +3,7 @@
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::cleanup::unwind_chain;
+use crate::hir_codegen::ctx::TryScope;
 use crate::hir_codegen::exceptions::unwind::{emit_unwind_propagation, emit_unwind_terminator};
 use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
@@ -11,6 +12,7 @@ use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::abi::symbol;
 use axle_hir::HirStmt;
+use inkwell::values::{IntValue, PointerValue};
 
 /// Emit the post-call exception-polling check. Inserted by
 /// `lower_llvm_call` after every user-function call — checks
@@ -110,9 +112,9 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
 /// a direct in-scope `throw` takes through `TryScope::store_and_branch`.
 fn route_into_try_scope<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-    scope: crate::hir_codegen::ctx::TryScope<'ctx>,
-    ptr_val: inkwell::values::PointerValue<'ctx>,
-    class_val: inkwell::values::IntValue<'ctx>,
+    scope: TryScope<'ctx>,
+    ptr_val: PointerValue<'ctx>,
+    class_val: IntValue<'ctx>,
 ) -> Result<(), CodegenError> {
     // The `finally` of any construct abandoned between this call and the
     // target scope — a call in a catch body whose own try-scope was already
@@ -136,8 +138,8 @@ fn route_into_try_scope<'ctx>(
 fn propagate_out_of_frame<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     unwind_cleanups: &[HirStmt],
-    ptr_val: inkwell::values::PointerValue<'ctx>,
-    class_val: inkwell::values::IntValue<'ctx>,
+    ptr_val: PointerValue<'ctx>,
+    class_val: IntValue<'ctx>,
 ) -> Result<(), CodegenError> {
     cg.emit_finallies_above_depth(0)?;
 
@@ -195,13 +197,7 @@ fn is_bare_unwind_edge(cg: &ProgramCodegen, unwind_cleanups: &[HirStmt]) -> bool
 /// chain or a re-stash before frame-by-frame propagation.
 fn take_exception_into_ssa<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-) -> Result<
-    (
-        inkwell::values::PointerValue<'ctx>,
-        inkwell::values::IntValue<'ctx>,
-    ),
-    CodegenError,
-> {
+) -> Result<(PointerValue<'ctx>, IntValue<'ctx>), CodegenError> {
     let i32_ty = cg.context.i32_type();
     let ptr_ty = cg.opaque_ptr_type();
     let class_val = expect_int(

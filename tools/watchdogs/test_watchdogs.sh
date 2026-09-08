@@ -46,7 +46,7 @@ export AXLE_GATE_STRICT=1
 # reject fixtures were each measured to reject on their own textual grounds,
 # with strictness on.
 expect_gate() {
-    local expect="$1" gate="$2" root="$3" what="$4" strict="${5:-${AXLE_GATE_STRICT}}"
+    local expect="$1" gate="$2" root="$3" what="$4" strict="${5:-${AXLE_GATE_STRICT:-0}}"
     local script="${SCRIPT_DIR}/${gate}"
 
     if [[ ! -x "$script" && ! -f "$script" ]]; then

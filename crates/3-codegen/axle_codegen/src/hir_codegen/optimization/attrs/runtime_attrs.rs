@@ -4,11 +4,10 @@
 //! Centralises every per-symbol attribute decision into a single
 //! keyed table — new attributes land by adding a column to
 //! [`RuntimeAttrSet`] + a row to [`CATALOG`]. The catalog covers
-//! `nounwind`, `noreturn`, return-position `noalias`, `nofree`,
-//! `nosync`, `willreturn`, `cold`, `speculatable`, `noinline`,
-//! `allocsize`, `allockind`,
-//! `alloc_family`, and the typed `memory(...)` summary (the `memory`
-//! column, mapped onto the kernel spec by `attr::api::memory_effect_spec`).
+//! `nounwind`, `noreturn`, return-position `noalias`, `nofree`, `nosync`,
+//! `willreturn`, `cold`, `speculatable`, `noinline`, `allocsize`,
+//! `allockind`, `alloc_family`, and the typed `memory(...)` summary — that
+//! last column mapped onto the kernel spec by `attr::api::memory_effect_spec`.
 //!
 //! A row is a set of *facts*; [`RuntimeAttrSet::plan`] projects it onto the
 //! kernel's [`FnAttrPlan`], and `apply_fn_plan` is the single site that
@@ -392,7 +391,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `calloc(nmemb, size)` — total = nmemb * size, so
             // ElemSize = arg 1 (size), NumElts = arg 0 (nmemb).
-            allocsize: Some(AllocSizePlan::elements(0, 1)),
+            allocsize: Some(AllocSizePlan::elements(1, 0)),
             allockind: Some(attr::names::ALLOCKIND_ZEROED),
             alloc_family: Some(attr::names::ALLOC_FAMILY_MALLOC),
             memory: MemoryEffect::InaccessibleMem,
@@ -455,7 +454,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             willreturn: true,
             // `__axle_runtime_huge_calloc(nmemb, size)` — calloc shape.
-            allocsize: Some(AllocSizePlan::elements(0, 1)),
+            allocsize: Some(AllocSizePlan::elements(1, 0)),
             allockind: Some(attr::names::ALLOCKIND_ZEROED),
             alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_HUGE),
             memory: MemoryEffect::InaccessibleMem,
@@ -1178,7 +1177,7 @@ mod tests {
         // pointer offset past its allocation base, so it carries NO
         // `allocsize` (see `shared_alloc_carries_only_returns_noalias`).
         let malloc_shape = AllocSizePlan::bytes(0);
-        let calloc_shape = AllocSizePlan::elements(0, 1);
+        let calloc_shape = AllocSizePlan::elements(1, 0);
         let allocators = [
             (sym::MALLOC, malloc_shape),
             (sym::CALLOC, calloc_shape),
@@ -1799,7 +1798,7 @@ mod tests {
                     returns_noalias: true,
                     nofree: true,
                     willreturn: true,
-                    allocsize: Some(AllocSizePlan::elements(0, 1)),
+                    allocsize: Some(AllocSizePlan::elements(1, 0)),
                     allockind: Some(zeroed),
                     alloc_family: Some(fam_malloc),
                     memory: alloc,
@@ -1849,7 +1848,7 @@ mod tests {
                     returns_noalias: true,
                     nofree: true,
                     willreturn: true,
-                    allocsize: Some(AllocSizePlan::elements(0, 1)),
+                    allocsize: Some(AllocSizePlan::elements(1, 0)),
                     allockind: Some(zeroed),
                     alloc_family: Some(fam_huge),
                     memory: alloc,
@@ -2292,7 +2291,7 @@ mod tests {
             let e = entry(s);
             assert_eq!(
                 e.allocsize,
-                Some(AllocSizePlan::elements(0, 1)),
+                Some(AllocSizePlan::elements(1, 0)),
                 "{s}: (elt=1, num=0)"
             );
             assert_eq!(

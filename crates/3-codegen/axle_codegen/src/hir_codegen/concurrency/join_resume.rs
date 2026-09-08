@@ -35,7 +35,9 @@ use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr, nth_param};
 use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
 use axle_hir::{ArraySize, HirAllocStrategy, HirType};
+use inkwell::basic_block::BasicBlock;
 use inkwell::module::Linkage;
+use inkwell::types::StructType;
 use inkwell::values::{FunctionValue, PointerValue};
 use inkwell::AddressSpace;
 use inkwell::IntPredicate;
@@ -51,7 +53,7 @@ struct ResumeFrame<'ctx> {
     /// The `internal i64 (*mut u8)` function being built.
     f: FunctionValue<'ctx>,
     /// The coroutine frame's LLVM struct type.
-    ty: inkwell::types::StructType<'ctx>,
+    ty: StructType<'ctx>,
     /// This resume's frame pointer — the function's only parameter.
     ptr: PointerValue<'ctx>,
 }
@@ -108,13 +110,7 @@ pub(super) fn build_join_resume<'ctx, 'hir>(
 /// restored to it.
 fn open_resume_fn<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-) -> Result<
-    (
-        ResumeFrame<'ctx>,
-        Option<inkwell::basic_block::BasicBlock<'ctx>>,
-    ),
-    CodegenError,
-> {
+) -> Result<(ResumeFrame<'ctx>, Option<BasicBlock<'ctx>>), CodegenError> {
     cg.mcg.thunk_counter += 1;
     let name = symbol::join_resume_name(cg.mcg.thunk_counter);
     let i64_ty = cg.context.i64_type();
@@ -141,7 +137,7 @@ fn begin_collector_on_first_entry<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame: &ResumeFrame<'ctx>,
     js_gep: PointerValue<'ctx>,
-) -> Result<inkwell::basic_block::BasicBlock<'ctx>, CodegenError> {
+) -> Result<BasicBlock<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
 
@@ -192,13 +188,7 @@ fn step_and_park_if_pending<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame: &ResumeFrame<'ctx>,
     js: PointerValue<'ctx>,
-) -> Result<
-    (
-        inkwell::basic_block::BasicBlock<'ctx>,
-        inkwell::basic_block::BasicBlock<'ctx>,
-    ),
-    CodegenError,
-> {
+) -> Result<(BasicBlock<'ctx>, BasicBlock<'ctx>), CodegenError> {
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
 
@@ -249,7 +239,7 @@ fn step_and_park_if_pending<'ctx>(
 fn emit_threw_path<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame: &ResumeFrame<'ctx>,
-    threw_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    threw_bb: BasicBlock<'ctx>,
     js: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
     cg.ir().position(threw_bb);
@@ -267,7 +257,7 @@ fn emit_threw_path<'ctx>(
 fn emit_done_path<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame: &ResumeFrame<'ctx>,
-    done_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    done_bb: BasicBlock<'ctx>,
     js: PointerValue<'ctx>,
     elem_result: &HirType,
 ) -> Result<(), CodegenError> {

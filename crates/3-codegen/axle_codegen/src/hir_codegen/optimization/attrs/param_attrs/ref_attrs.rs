@@ -8,14 +8,14 @@
 //! writes through the pointer but never reads its pointee and never
 //! captures it; `nocapture` when the pointer's escapable-ref value never
 //! escapes the call. This file reads the stamped
-//! `HirParameter.abi_attrs.{readonly, writeonly, nocapture}` and applies
+//! `HirParameter.abi_attrs.{readonly, writeonly, nocapture}` and answers
 //! the matching LLVM attribute — it never inspects `HirType` or the body
 //! (CONV-001). `readonly` and `writeonly` are mutually exclusive by
-//! construction in sema, so at most one attaches.
+//! construction in sema, so at most one is ever answered.
 //!
 //! All three are meaningful only on a pointer-shaped LLVM slot, so a
 //! stamp landing on a non-pointer slot (an `i64`-lowered handle, a
-//! scalar) is silently skipped. A wrong `readonly` would let `-O2`
+//! scalar) yields nothing. A wrong `readonly` would let `-O2`
 //! delete a store, a wrong `writeonly` would let it drop a load, and a
 //! wrong `nocapture` would let it reuse a live allocation — all silent
 //! miscompiles — so the soundness lives wholly in the sema proof this

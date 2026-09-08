@@ -99,13 +99,9 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     body_result
 }
 
-/// Anchor the per-function state every lowering below reads off `EmitState`.
-///
-/// Each field is a fact that already exists on the `HirFunction` or its kind;
-/// mirroring it here is what keeps the per-expression read a field access
-/// instead of a walk back through `cg.hir.functions[i]` (CONV-004 is about not
-/// mirroring what the HIR *node* carries — these are per-function anchors, not
-/// per-node facts).
+/// Anchor, on `EmitState`, the per-function facts every lowering below reads:
+/// which parameter is `self`, which class owns the body, the FP mode, the
+/// local index, and the arena / entry-point flags.
 fn seed_per_function_state(
     emit: &mut EmitFnCtx<'_, '_, '_>,
     f: &HirFunction,

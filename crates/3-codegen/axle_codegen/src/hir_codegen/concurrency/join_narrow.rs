@@ -20,7 +20,8 @@ use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::{expect_int, ElemGep};
 use axle_hir::HirType;
-use inkwell::values::{FunctionValue, PointerValue};
+use inkwell::types::BasicTypeEnum;
+use inkwell::values::{FunctionValue, IntValue, PointerValue};
 use inkwell::IntPredicate;
 
 /// The narrowing walk's two buffers and the element type it converts through.
@@ -30,11 +31,11 @@ pub(super) struct NarrowWalk<'ctx, 'a> {
     /// The freshly allocated `T[count]` the walk fills.
     pub(super) dst: PointerValue<'ctx>,
     /// How many children settled.
-    pub(super) count: inkwell::values::IntValue<'ctx>,
+    pub(super) count: IntValue<'ctx>,
     /// `T` — only codegen knows it (CONV-001).
     pub(super) elem: &'a HirType,
     /// `T`'s storage-shaped LLVM type, which the destination GEP strides by.
-    pub(super) elem_storage: inkwell::types::BasicTypeEnum<'ctx>,
+    pub(super) elem_storage: BasicTypeEnum<'ctx>,
 }
 
 /// Walk the raw `i64[count]` buffer, narrowing each element to `T` and storing

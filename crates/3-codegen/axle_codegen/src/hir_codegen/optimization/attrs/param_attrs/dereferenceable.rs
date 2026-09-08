@@ -1,15 +1,16 @@
 //! Pointee-layout parameter attributes (`dereferenceable(N)` + `align`)
 //! — lowering only.
 //!
-//! Complements [`super::nullness`] (which stamps `nonnull` / `noundef`):
+//! Complements [`super::nullness`] (which answers `nonnull` / `noundef`):
 //! where a pointer param is both `nonnull` and addresses a *sized, live*
-//! value, this applier reads the pointee's layout off the kernel
-//! [`crate::hir_codegen::ProgramCodegen::abi_layout`] oracle and stamps
-//! `dereferenceable(size_of(pointee))` (the whole pointee is readable, so
-//! LLVM may hoist / CSE / speculate loads through it — LICM) plus
-//! `align(align_of(pointee))` (aligned loads/stores + vectorisation,
-//! since opaque pointers erased the pointee alignment). Both are pure
-//! projections of the same sized-live-pointee fact — no extra sema.
+//! value, this answers the pointee's layout — `dereferenceable(size_of)`,
+//! so the whole pointee is readable and LLVM may hoist / CSE / speculate
+//! loads through it, plus `align(align_of)` for aligned accesses and
+//! vectorisation, opaque pointers having erased the pointee alignment.
+//! Both are projections of one sized-live-pointee fact, read off the
+//! kernel's [`crate::hir_codegen::ProgramCodegen::abi_layout`] oracle
+//! through [`super::super::pointee::layout_of`] — the copy the return
+//! slot shares — with no extra sema.
 //!
 //! ## Soundness — why only own / shared / borrow / arenaref of a class
 //!

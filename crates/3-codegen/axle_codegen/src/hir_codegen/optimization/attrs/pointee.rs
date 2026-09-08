@@ -24,6 +24,10 @@ pub(in crate::hir_codegen) struct PointeeLayout {
     /// the pointee type, so unstated it assumes the worst and scalarises;
     /// the allocators return storage aligned to at least the type's ABI
     /// alignment, so this is a sound lower bound.
+    ///
+    /// Reported as measured, including the trivial `0` / `1` that LLVM
+    /// already assumes — whether a value is worth *stating* is the filing
+    /// site's call, not the layout's.
     pub(in crate::hir_codegen) align: u64,
 }
 

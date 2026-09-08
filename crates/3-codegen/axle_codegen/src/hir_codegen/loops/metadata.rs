@@ -92,7 +92,7 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
 fn tag_property<'ctx, 'hir>(cg: &ProgramCodegen<'ctx, 'hir>, name: &str) -> MdNode<'ctx> {
     let ctx = cg.context;
     let name_md = md_string(ctx, name);
-    let operands: [inkwell::values::BasicMetadataValueEnum<'ctx>; 1] = [name_md.into()];
+    let operands: [BasicMetadataValueEnum<'ctx>; 1] = [name_md.into()];
     md_node(ctx, &operands)
 }
 
