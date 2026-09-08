@@ -72,12 +72,16 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     inner: &HirExpr,
     node_id: HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let (kind, fut_ty, args_plan) = resolve_target(cg, inner)?;
+    let SpawnTarget {
+        kind,
+        future_ty,
+        args: args_plan,
+    } = resolve_target(cg, inner)?;
 
     // Peel Task<T> / Future<T> → T once here so widen_value_to_i64
     // receives the unwrapped result type directly (CONV-001: codegen
     // reads a stored type, does not re-derive semantic decisions).
-    let result_ty = match fut_ty {
+    let result_ty = match future_ty {
         HirType::Task(t) | HirType::Future(t) => *t,
         t => t,
     };
@@ -128,115 +132,134 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     Ok(handle)
 }
 
-/// Validate `inner` as a spawnable call and collect the target,
-/// the outer (future-wrapped) HIR type, and the args plan.
+/// What a `spawn` site resolved to: what the worker runs, what it hands back,
+/// and the arguments it is handed.
 ///
-/// Accepts three shapes:
+/// The three travel together from the resolver to the thunk builder, so they
+/// travel as one rather than as a positional triple whose middle element is a
+/// type and whose others are not (CONV-014).
+struct SpawnTarget<'a, 'ctx> {
+    /// The callable the spawned thread enters.
+    kind: SpawnKind<'ctx>,
+    /// The spawn expression's own type — a `Task<T>` or `Future<T>` the
+    /// caller peels to `T`.
+    future_ty: HirType,
+    /// The arguments, and the LLVM types the heap args struct lays out.
+    args: SpawnArgsPlan<'a, 'ctx>,
+}
+
+/// Resolve what a `spawn <expr>` runs on the worker thread.
 ///
-///   1. `HirExprKind::Call` targeting a top-level function.
-///   2. `HirExprKind::Call` targeting a method — the
-///      receiver is `args[0]` per the method-call HIR contract,
-///      so it's packed into the thunk's args struct alongside
-///      the user-supplied parameters with no special handling.
-///      Stdlib handle classes' methods fall back to `Unsupported`
-///      because the receiver is an i32 registry handle and its
-///      methods take that as first arg in a different ABI shape.
-///   3. `HirExprKind::HeapAlloc` for `spawn new Class(args)`.
+/// Four shapes reach codegen:
+///
+///   1. a call to a top-level function;
+///   2. a call to a method — the receiver is `args[0]` per the method-call
+///      HIR contract, so it is packed into the thunk's args struct beside the
+///      user parameters with no special handling;
+///   3. `new Class(args)`;
+///   4. the `CoroCreate` async lowering rewrote an async call to.
+///
+/// Every other shape is a sema leak: E0710 through E0713 refuse them with a
+/// span, so reaching the last arm means a check was bypassed — a typed
+/// internal error is the honest report, not a guess at what the user meant.
 fn resolve_target<'a, 'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     inner: &'a HirExpr,
-) -> Result<(SpawnKind<'ctx>, HirType, SpawnArgsPlan<'a, 'ctx>), CodegenError> {
+) -> Result<SpawnTarget<'a, 'ctx>, CodegenError> {
     match &inner.kind {
-        HirExprKind::Call(call) => {
-            let target_fn = match call.target {
-                HirCallTarget::Function(fid) => {
-                    // Sema's E0710 rejects spawn of an extern "C" fn — if it
-                    // reaches us, that's an internal invariant break.
-                    // Guard the table read like every other resolver
-                    // here: a frozen table makes the index valid in
-                    // practice, but a broken upstream invariant must
-                    // surface as a propagated internal error, not a bare
-                    // index panic (whose unwind can cross the FFI edge).
-                    let is_native = read::function::definition(cg, fid)
-                        .map(|f| f.is_native)
-                        .ok_or_else(|| internal_err(msg::SPAWN_FN_ID_OUT_OF_RANGE))?;
-                    if is_native {
-                        return Err(internal_err(msg::SPAWN_NATIVE_FN_LEAKED_PAST_SEMA));
-                    }
-                    cg.resolve_function(fid)?
-                }
-                HirCallTarget::Method { class, method } => {
-                    // Sema's E0711 rejects spawn of a stdlib handle
-                    // class method.
-                    if cg.is_stdlib_handle(class) {
-                        return Err(internal_err(
-                            msg::SPAWN_HANDLE_CLASS_METHOD_LEAKED_PAST_SEMA,
-                        ));
-                    }
-                    cg.resolve_method(class, method)?
-                }
-                HirCallTarget::Constructor(_)
-                | HirCallTarget::TraitMethod { .. }
-                | HirCallTarget::Builtin(_)
-                | HirCallTarget::VectorBuiltin { .. }
-                | HirCallTarget::Indirect(_)
-                | HirCallTarget::Import(_) => {
-                    // Sema's E0713 rejects these call-target shapes
-                    // before they reach codegen.
-                    return Err(internal_err(msg::SPAWN_TARGET_NOT_DIRECT_LEAKED_PAST_SEMA));
-                }
-            };
-            let arg_llvm_tys = lower_arg_types(cg, &call.args)?;
-            Ok((
-                SpawnKind::Function(target_fn),
-                inner.ty.clone(),
-                SpawnArgsPlan {
-                    arg_exprs: &call.args,
-                    arg_llvm_tys,
-                },
-            ))
-        }
+        HirExprKind::Call(call) => Ok(SpawnTarget {
+            kind: SpawnKind::Function(resolve_callee(cg, call)?),
+            future_ty: inner.ty.clone(),
+            args: SpawnArgsPlan {
+                arg_exprs: &call.args,
+                arg_llvm_tys: lower_arg_types(cg, &call.args)?,
+            },
+        }),
+
         HirExprKind::HeapAlloc(alloc) => {
+            // E0712 refuses `spawn new T(...)` for a stdlib handle class.
             if cg.is_stdlib_handle(alloc.ty) {
-                // Sema's E0712 rejects spawn new T(...) when T is a
-                // stdlib handle class — should never reach here.
                 return Err(internal_err(msg::SPAWN_HANDLE_CLASS_CTOR_LEAKED_PAST_SEMA));
             }
-            let struct_ty = cg.resolve_struct_type(alloc.ty)?;
             let ctor_fid = read::class::constructor(cg, alloc.ty)
                 .ok_or_else(|| unsupported(msg::SPAWN_CLASS_NO_CTOR))?;
-            let ctor = cg.resolve_function(ctor_fid)?;
-            let arg_llvm_tys = lower_arg_types(cg, &alloc.args)?;
-            Ok((
-                SpawnKind::Constructor {
-                    ctor,
-                    struct_ty,
+            Ok(SpawnTarget {
+                kind: SpawnKind::Constructor {
+                    ctor: cg.resolve_function(ctor_fid)?,
+                    struct_ty: cg.resolve_struct_type(alloc.ty)?,
                     class_id: alloc.ty,
                 },
-                inner.ty.clone(),
-                SpawnArgsPlan {
+                future_ty: inner.ty.clone(),
+                args: SpawnArgsPlan {
                     arg_exprs: &alloc.args,
-                    arg_llvm_tys,
+                    arg_llvm_tys: lower_arg_types(cg, &alloc.args)?,
                 },
-            ))
+            })
         }
-        HirExprKind::CoroCreate(cc) => {
-            // `spawn asyncFn(args)`: async-lowering rewrote the inner async
-            // call to `CoroCreate`. The thunk drives it on the worker thread.
-            let arg_llvm_tys = lower_arg_types(cg, &cc.args)?;
-            Ok((
-                SpawnKind::AsyncCoroutine {
-                    resume: cc.resume,
-                    frame_type: cc.frame_type,
-                },
-                inner.ty.clone(),
-                SpawnArgsPlan {
-                    arg_exprs: &cc.args,
-                    arg_llvm_tys,
-                },
-            ))
-        }
+
+        // `spawn asyncFn(args)`: async lowering rewrote the inner call to a
+        // `CoroCreate`, and the thunk drives it on the worker thread.
+        HirExprKind::CoroCreate(cc) => Ok(SpawnTarget {
+            kind: SpawnKind::AsyncCoroutine {
+                resume: cc.resume,
+                frame_type: cc.frame_type,
+            },
+            future_ty: inner.ty.clone(),
+            args: SpawnArgsPlan {
+                arg_exprs: &cc.args,
+                arg_llvm_tys: lower_arg_types(cg, &cc.args)?,
+            },
+        }),
+
         _ => Err(internal_err(msg::SPAWN_NOT_DIRECT_CALL_LEAKED_PAST_SEMA)),
+    }
+}
+
+/// The function a spawned direct call enters.
+///
+/// Each refusal names the sema check that should already have produced a
+/// diagnostic with a span, so reaching one here reports a bypassed gate
+/// rather than a shape the user can fix.
+fn resolve_callee<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    call: &axle_hir::HirCallExpr,
+) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
+    match call.target {
+        HirCallTarget::Function(fid) => {
+            // E0710 refuses spawning an `extern "C" fn`. The table read is
+            // guarded like every other resolver here: the freeze makes the
+            // index valid in practice, but a broken upstream invariant must
+            // surface as a propagated error rather than an index panic, whose
+            // unwind can cross the FFI edge.
+            let is_native = read::function::definition(cg, fid)
+                .map(|f| f.is_native)
+                .ok_or_else(|| internal_err(msg::SPAWN_FN_ID_OUT_OF_RANGE))?;
+            if is_native {
+                return Err(internal_err(msg::SPAWN_NATIVE_FN_LEAKED_PAST_SEMA));
+            }
+            cg.resolve_function(fid)
+        }
+
+        // E0711 refuses spawning a stdlib handle class's method.
+        HirCallTarget::Method { class, method } => {
+            if cg.is_stdlib_handle(class) {
+                return Err(internal_err(
+                    msg::SPAWN_HANDLE_CLASS_METHOD_LEAKED_PAST_SEMA,
+                ));
+            }
+            cg.resolve_method(class, method)
+        }
+
+        // E0713 refuses every other call-target shape. Enumerated rather than
+        // wildcarded so a new target must be classified here.
+        HirCallTarget::Constructor(_)
+        | HirCallTarget::TraitMethod { .. }
+        | HirCallTarget::Builtin(_)
+        | HirCallTarget::VectorBuiltin { .. }
+        | HirCallTarget::Indirect(_)
+        | HirCallTarget::Import(_) => {
+            Err(internal_err(msg::SPAWN_TARGET_NOT_DIRECT_LEAKED_PAST_SEMA))
+        }
     }
 }
 
