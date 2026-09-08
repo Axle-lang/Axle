@@ -133,20 +133,6 @@ type PrintArg<'ctx> = (
 /// format.
 const NULL_TEXT: &str = "null";
 
-/// A zero of `v`'s own type — the placeholder an absent nullable's payload is
-/// replaced by, so no undef crosses the call boundary.
-fn zero_like<'ctx>(cg: &ProgramCodegen<'ctx, '_>, v: BasicValueEnum<'ctx>) -> BasicValueEnum<'ctx> {
-    match v {
-        BasicValueEnum::IntValue(i) => i.get_type().const_zero().into(),
-        BasicValueEnum::FloatValue(f) => f.get_type().const_zero().into(),
-        BasicValueEnum::PointerValue(p) => p.get_type().const_null().into(),
-        other => {
-            let _ = cg;
-            other
-        }
-    }
-}
-
 /// Emit a single typed `axle_printf_*` call for one argument.
 /// Shared between `print` and `println` so variadic calls produce
 /// one call per arg.
@@ -322,7 +308,7 @@ fn coerce_nullable<'ctx, 'hir>(
     // An absent value's payload was never written, so it is passed as a zero
     // rather than as whatever the slot held. The `null` format ignores it
     // either way; what this avoids is undef crossing a call boundary.
-    let zero = zero_like(cg, coerced);
+    let zero = cg.ir().zero_of(coerced.get_type());
     let arg = cg
         .ir()
         .select(absent, zero, coerced, labels::LL_PRINT_NULL_VALUE)?;

@@ -66,11 +66,16 @@ pub(in crate::hir_codegen) fn apply_to_float(value: FloatValue<'_>, mode: FpMode
     }
     if let Some(inst) = value.as_instruction() {
         if inst.can_use_fast_math_flags() {
-            // inkwell 0.9 wraps the LLVM `unsigned` bitset in a typed
-            // `FastMathFlags` newtype. The underlying bit values are
-            // identical (the type is `#[repr(transparent)] u32`), so
-            // `from_bits_truncate` is a no-op cast that keeps the
-            // existing `FMF_*` constants reusable.
+            // `FastMathFlags` is a `#[repr(transparent)] u32` over the LLVM
+            // bitset, so `from_bits_truncate` is a no-op cast that keeps the
+            // `FMF_*` constants reusable.
+            //
+            // The refusal is discarded because the guard above is what it
+            // reports: inkwell rejects the flags exactly when the opcode does
+            // not accept them, which `can_use_fast_math_flags` has already
+            // ruled out. Were that to change, the direction is safe — an
+            // unstamped flag bundle costs the optimisation and cannot make
+            // the program compute anything else.
             let _ = inst.set_fast_math_flags(FastMathFlags::from_bits_truncate(flags));
         }
     }
@@ -85,6 +90,8 @@ pub(in crate::hir_codegen) fn apply_to_instruction(inst: InstructionValue<'_>, m
         return;
     }
     if inst.can_use_fast_math_flags() {
+        // See `apply_to_float` for the cast and for why the refusal is
+        // discarded: the guard above is the condition it reports.
         let _ = inst.set_fast_math_flags(FastMathFlags::from_bits_truncate(flags));
     }
 }

@@ -20,9 +20,30 @@ use crate::hir_codegen::runtime::call_builder;
 use crate::labels;
 use axle_codegen_kernel::{expect_int, Addr};
 use axle_hir::{HirExpr, HirPattern, HirType};
+use inkwell::basic_block::BasicBlock;
 use inkwell::types::IntType;
-use inkwell::values::{BasicValueEnum, IntValue};
+use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
 use inkwell::IntPredicate;
+
+/// The blocks and the slot every arm of one `match` site writes through.
+///
+/// They travel together from the site's opening to its last arm, so they are
+/// one named group rather than four positionals of which two are blocks
+/// (CONV-014).
+struct MatchLayout<'ctx, 'a> {
+    /// The function the arms append their blocks to.
+    function: FunctionValue<'ctx>,
+    /// Reached by every arm that completes, and where the result is read.
+    merge_bb: BasicBlock<'ctx>,
+    /// Entry-block slot holding the result. No initial `zero_of` store: a
+    /// non-exhaustive fall-through is routed to `unreachable`, so the slot is
+    /// only ever observed through an arm's store. A pre-store would silently
+    /// materialise `""` / `0` / `false` for an unmatched scrutinee, making the
+    /// match look like it had succeeded.
+    merge_alloca: PointerValue<'ctx>,
+    /// The type every arm's value is coerced to before the store.
+    result_ty: &'a HirType,
+}
 
 pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -32,106 +53,133 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let scrutinee_val = cg.lower_expr(scrutinee)?;
     let llvm_result_ty = cg.mcg.type_mapper.map(result_ty)?;
+    let function = cg.current_function()?;
 
-    let current_fn = cg.current_function()?;
+    let layout = MatchLayout {
+        function,
+        merge_bb: cg.ir().append_in(function, labels::LL_MATCH_MERGE),
+        merge_alloca: cg.build_entry_alloca(llvm_result_ty, labels::LL_MATCH_SLOT)?,
+        result_ty,
+    };
 
-    let merge_bb = cg.ir().append_in(current_fn, labels::LL_MATCH_MERGE);
-    // No initial `zero_of` store: a non-exhaustive fall-through is
-    // routed to `unreachable` below, so the alloca is only ever
-    // observed via an arm body's store. A pre-store would silently
-    // materialise `""` / `0` / `false` for unmatched scrutinees,
-    // making the match look like it had succeeded.
-    let merge_alloca = cg.build_entry_alloca(llvm_result_ty, labels::LL_MATCH_SLOT)?;
+    for (index, arm) in arms.iter().enumerate() {
+        lower_arm(cg, arm, index, scrutinee_val, &layout)?;
+    }
+    emit_nonexhaustive_abort(cg)?;
 
-    for (i, arm) in arms.iter().enumerate() {
-        let arm_body_bb = cg.ir().append_in(current_fn, &labels::ll_match_arm(i));
-        let next_bb = cg.ir().append_in(current_fn, &labels::ll_match_next(i));
+    cg.ir().position(layout.merge_bb);
+    cg.ir()
+        .load(llvm_result_ty, layout.merge_alloca, labels::LL_MATCH_VAL)
+        .map_err(Into::into)
+}
 
-        // Pattern-matching emission also discovers the arm's
-        // bindings (top-level `Binding` plus any nested inside a
-        // struct pattern). Each entry records the LocalId and
-        // whatever slot was previously bound to that id so we can
-        // restore on arm exit, keeping every binding scoped to its
-        // arm.
-        let mut bindings: Vec<(u32, Option<slot::LocalSlot<'ctx>>)> = Vec::new();
-        let matches = pattern_matches(cg, &arm.pattern, scrutinee_val, &mut bindings)?;
+/// One arm: test the pattern, run its guard if it has one, lower its body into
+/// the merge slot, and leave the builder on the block the next arm tests in.
+fn lower_arm<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    arm: &axle_hir::HirMatchArm,
+    index: usize,
+    scrutinee_val: BasicValueEnum<'ctx>,
+    layout: &MatchLayout<'ctx, '_>,
+) -> Result<(), CodegenError> {
+    let arm_body_bb = cg
+        .ir()
+        .append_in(layout.function, &labels::ll_match_arm(index));
+    let next_bb = cg
+        .ir()
+        .append_in(layout.function, &labels::ll_match_next(index));
 
-        // Routing depends on whether the arm has a guard: a guarded
-        // arm needs to evaluate the guard *after* the bindings are
-        // in scope but before the body runs, so we route the
-        // matched case through a dedicated guard-check BB.
-        let guard_bb = arm
-            .guard
-            .as_ref()
-            .map(|_| cg.ir().append_in(current_fn, &labels::ll_match_guard(i)));
-        let on_match_bb = guard_bb.unwrap_or(arm_body_bb);
-        cg.ir().cond_br(matches, on_match_bb, next_bb)?;
+    // Pattern-matching emission also discovers the arm's bindings — a
+    // top-level `Binding` plus any nested inside a struct pattern. Each entry
+    // records the `LocalId` and whatever slot was bound to it before, so the
+    // arm's exit can put those back and keep every binding scoped to this arm.
+    let mut bindings: Vec<(u32, Option<slot::LocalSlot<'ctx>>)> = Vec::new();
+    let matches = pattern_matches(cg, &arm.pattern, scrutinee_val, &mut bindings)?;
 
-        // If the arm has a guard, lower it inside `guard_bb` and
-        // route true → arm_body, false → next_arm. The bindings (if
-        // any) are already in `cg.state.bindings.locals` so the guard
-        // expression resolves them correctly.
-        if let Some(guard) = &arm.guard {
-            cg.ir().position(on_match_bb);
-            let guard_val = cg.lower_int(guard)?;
-            cg.ir().cond_br(guard_val, arm_body_bb, next_bb)?;
-        }
+    // A guarded arm evaluates its guard *after* the bindings are in scope and
+    // before the body runs, so the matched case routes through a block of its
+    // own. The bindings are already in `cg.state.bindings.locals`, which is how
+    // the guard expression resolves them.
+    let guard_bb = arm.guard.as_ref().map(|_| {
+        cg.ir()
+            .append_in(layout.function, &labels::ll_match_guard(index))
+    });
+    let on_match_bb = guard_bb.unwrap_or(arm_body_bb);
+    cg.ir().cond_br(matches, on_match_bb, next_bb)?;
 
-        cg.ir().position(arm_body_bb);
-        let body_val = cg.lower_expr(&arm.body)?;
-        // The body may itself terminate the block (an inner `return` /
-        // `throw` / `break` reached through a `Block` expr). Storing
-        // and branching into an already-terminated block would emit a
-        // second terminator, which the LLVM verifier rejects.
-        if !cg.current_block_is_terminated() {
-            // Sema accepts arms narrower than the match's result type (a
-            // `let x : i64 = match n { 0 => 1, _ => 2 }` whose literals
-            // are i32) and unifies them to `result_ty`; the store into
-            // `merge_alloca` (typed `result_ty`) needs the value at that
-            // exact width. Coerce here for the same reason `null_coalesce`
-            // coerces its fallback (`control.rs`). A no-op when the arm
-            // already matches (pointer-shaped or same-width results). Done
-            // inside the live-block guard so no cast lands in a terminated
-            // arm body.
-            let body_val = super::numeric::coerce_numeric(cg, body_val, result_ty)?;
-            cg.ir().store(merge_alloca, body_val)?;
-            cg.ir().br(merge_bb)?;
-        }
-        // Restore each binding's prior slot (or remove if absent)
-        // in reverse order so nested bindings unwind correctly.
-        for (id, prev) in bindings.into_iter().rev() {
-            match prev {
-                Some(slot) => {
-                    cg.state.bindings.locals.insert(id, slot);
-                }
-                None => {
-                    cg.state.bindings.locals.remove(&id);
-                }
-            }
-        }
-
-        cg.ir().position(next_bb);
+    if let Some(guard) = &arm.guard {
+        cg.ir().position(on_match_bb);
+        let guard_val = cg.lower_int(guard)?;
+        cg.ir().cond_br(guard_val, arm_body_bb, next_bb)?;
     }
 
-    // After every arm has been tested, no pattern matched. Sema's
-    // exhaustiveness check is queued, so route through the canonical
-    // `axle_panic_msg` runtime helper (which prints the diagnostic
-    // to stderr and aborts via the shared `unreachable` marker).
-    // Without it, falling through to `merge_bb` would silently load
-    // whatever the alloca's uninitialised slot held; a bare
-    // `unreachable` lowers to `ud2` at -O0 and `undef` at -O1+,
-    // neither of which give the user any clue what went wrong. A
-    // future sema exhaustiveness check would make this branch dead.
+    cg.ir().position(arm_body_bb);
+    let body_val = cg.lower_expr(&arm.body)?;
+    store_arm_result(cg, body_val, layout)?;
+    restore_bindings(cg, bindings);
+
+    cg.ir().position(next_bb);
+    Ok(())
+}
+
+/// Coerce the arm's value to the match's result type and store it, unless the
+/// body already terminated its block.
+///
+/// The body may terminate itself through an inner `return` / `throw` /
+/// `break` reached from a `Block` expression; storing and branching there
+/// would emit a second terminator, which the verifier rejects. The coercion
+/// sits inside that guard so no cast lands in a terminated block either.
+///
+/// Sema accepts arms narrower than the match's result type — a
+/// `let x : i64 = match n { 0 => 1, _ => 2 }` whose literals are `i32` — and
+/// unifies them to `result_ty`; the store needs the value at that exact width.
+fn store_arm_result<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    body_val: BasicValueEnum<'ctx>,
+    layout: &MatchLayout<'ctx, '_>,
+) -> Result<(), CodegenError> {
+    if cg.current_block_is_terminated() {
+        return Ok(());
+    }
+    let coerced = super::numeric::coerce_numeric(cg, body_val, layout.result_ty)?;
+    cg.ir().store(layout.merge_alloca, coerced)?;
+    cg.ir().br(layout.merge_bb)?;
+    Ok(())
+}
+
+/// Put each binding's prior slot back, in reverse order so nested bindings
+/// unwind in the order they were shadowed.
+fn restore_bindings<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    bindings: Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
+) {
+    for (id, prev) in bindings.into_iter().rev() {
+        match prev {
+            Some(slot) => {
+                cg.state.bindings.locals.insert(id, slot);
+            }
+            None => {
+                cg.state.bindings.locals.remove(&id);
+            }
+        }
+    }
+}
+
+/// The tail reached when no arm matched.
+///
+/// Routed through `axle_panic_msg`, which prints the diagnostic and aborts.
+/// Falling through to the merge instead would load whatever the uninitialised
+/// slot held, and a bare `unreachable` lowers to `ud2` at `-O0` and `undef`
+/// above it — neither tells the user what went wrong. Sema's exhaustiveness
+/// check is queued; landing it would make this tail dead.
+fn emit_nonexhaustive_abort<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+) -> Result<(), CodegenError> {
     call_builder::emit_panic_msg(
         cg,
         msg::NONEXHAUSTIVE_MATCH_PANIC,
         labels::LL_MATCH_NONEXHAUSTIVE_ABORT,
-    )?;
-
-    cg.ir().position(merge_bb);
-    cg.ir()
-        .load(llvm_result_ty, merge_alloca, labels::LL_MATCH_VAL)
-        .map_err(Into::into)
+    )
 }
 
 /// Lower a `HirPattern` into the `i1` comparison value that drives
