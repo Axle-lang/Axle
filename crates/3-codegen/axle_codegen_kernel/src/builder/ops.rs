@@ -269,9 +269,9 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// stale; naming the entry block instead is a φ whose incoming is not a
     /// predecessor, which `verify()` reports far from the arm.
     ///
-    /// [`crate::CondBranch`] and its siblings ride this. A site whose shape
-    /// they do not model — several tests falling to one shared block — takes it
-    /// directly rather than tracking the exit by hand.
+    /// [`crate::CondBranch`], [`crate::FastPath`] and their siblings ride
+    /// this; a caller reaching for it directly is holding a shape none of them
+    /// model, and tracking the exit block by hand is the part it must not do.
     ///
     /// # Errors
     /// Propagates an inkwell builder error from the branch.

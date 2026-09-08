@@ -249,6 +249,40 @@ refcount increment's valueless region and the decrement's value-producing one
 are the same code with the same φ rules — which is what stopped the decrement
 from tracking its own φ predecessor by hand.
 
+## `fast_path` — a hot path whose preconditions share one fallback
+
+`FastPath::open(labels)` appends the fallback and the join and leaves the
+builder where it is; `require(cond, next)` appends `next`, emits the `cond_br`
+that reaches it when `cond` holds and the fallback otherwise, and positions the
+builder in `next`. `otherwise(value)` seals the hot path and moves to the
+fallback; `seal(ty, fallback_value, label)` closes with the φ, `close()`
+without one.
+
+At one precondition that is exactly `CondBranch`. Past one it is not, and the
+difference is why the sites that need it were written by hand: the second test
+lives *inside* the first's then-arm, after work the first made safe, and its
+false edge has to reach the region's `else` block. A two-way region hands that
+block out only through `otherwise` — deliberately, because an arm branching
+into its sibling is how a join ends up with a predecessor nobody planned for.
+So the fallback is named once, at the open, and every test routes to it by
+construction rather than through a block each step carries down.
+
+`__string_clone` is the shape: three preconditions — a non-null source, a
+payload under the allocation ceiling, an allocator that answered — and one slow
+block that is the runtime shim, which owns the out-of-memory contract.
+
+The blocks are re-ordered at the close. The fallback has to exist before the
+first test can branch to it, so it is appended first and every later step lands
+behind it; left that way the dump opens on the cold block and reads backwards.
+`otherwise` sinks the fallback and the join behind the hot path, so the listing
+is the order control takes. That is invisible to `verify()` and to every
+assertion about the CFG, which is why it is held by a test on the block order
+itself.
+
+Each `require` answers the branch it emitted, the way `CondBranch::branch`
+does: which edge is cold is a fact about the program — an exhausted arena
+chunk, a null string argument — and the kernel has none.
+
 ## `tag_switch` — the `n`-way branch on a tag
 
 `TagSwitch::open` remembers the block the builder sits in and appends the

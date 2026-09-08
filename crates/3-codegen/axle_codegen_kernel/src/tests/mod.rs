@@ -64,6 +64,7 @@ mod consts_and_types;
 mod diamond;
 mod distinct_md;
 mod downcasts;
+mod fast_path;
 mod fat_ptr;
 mod gep;
 mod globals;
