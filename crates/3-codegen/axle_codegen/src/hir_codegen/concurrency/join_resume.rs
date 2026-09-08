@@ -33,12 +33,11 @@ use crate::hir_codegen::mem::{dynamic_array_alloc_base, malloc_array_core};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::{
-    expect_int, expect_ptr, nth_param, CondGuard, CondGuardLabels, GuardedEdge, SplitLabels,
+    expect_int, expect_ptr, nth_param, Block, CondGuard, CondGuardLabels, GuardedEdge, SplitLabels,
     SynthFn, SynthFnPlan,
 };
 use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
 use axle_hir::{ArraySize, HirAllocStrategy, HirType};
-use inkwell::basic_block::BasicBlock;
 use inkwell::types::StructType;
 use inkwell::values::{FunctionValue, PointerValue};
 
@@ -189,7 +188,7 @@ fn step_and_park_if_pending<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame: &ResumeFrame<'ctx>,
     js: PointerValue<'ctx>,
-) -> Result<(BasicBlock<'ctx>, BasicBlock<'ctx>), CodegenError> {
+) -> Result<(Block<'ctx>, Block<'ctx>), CodegenError> {
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.opaque_ptr_type();
 
@@ -246,7 +245,7 @@ fn step_and_park_if_pending<'ctx>(
 fn emit_threw_path<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame: &ResumeFrame<'ctx>,
-    threw_bb: BasicBlock<'ctx>,
+    threw_bb: Block<'ctx>,
     js: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
     cg.ir().position(threw_bb);
@@ -264,7 +263,7 @@ fn emit_threw_path<'ctx>(
 fn emit_done_path<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame: &ResumeFrame<'ctx>,
-    done_bb: BasicBlock<'ctx>,
+    done_bb: Block<'ctx>,
     js: PointerValue<'ctx>,
     elem_result: &HirType,
 ) -> Result<(), CodegenError> {

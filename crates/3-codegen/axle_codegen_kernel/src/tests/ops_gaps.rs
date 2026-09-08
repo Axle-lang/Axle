@@ -250,9 +250,9 @@ fn test_call_at_top_of_places_the_call_first_and_leaves_the_caller_positioned() 
     fb.br(body).expect("br builds");
     fb.position(body);
 
-    let entry = f
-        .get_first_basic_block()
-        .expect("the fixture appends an entry block");
+    let entry = fb
+        .insert_block()
+        .expect("the fixture positions in the entry block");
     let site = fb
         .call_at_top_of(entry, callee, &[], "")
         .expect("hoisted call builds");
@@ -262,7 +262,7 @@ fn test_call_at_top_of_places_the_call_first_and_leaves_the_caller_positioned() 
         ValueKind::Basic(_) => panic!("a void call names no SSA value"),
     };
     assert_eq!(
-        entry.get_first_instruction(),
+        entry.first_instruction(),
         Some(placed),
         "the call must be the entry block's first instruction: one emitted \
          where the caller stood would run once per iteration"
@@ -298,7 +298,7 @@ fn test_call_at_top_of_an_empty_block_still_lands_in_that_block() {
     };
     assert_eq!(
         placed.get_parent(),
-        Some(empty),
+        Some(empty.raw()),
         "the call must land in the named block even when it was empty"
     );
 

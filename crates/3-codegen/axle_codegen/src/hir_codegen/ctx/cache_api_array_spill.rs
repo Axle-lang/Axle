@@ -62,7 +62,7 @@ mod tests {
             .mcg
             .module
             .add_function("probe", void_ty.fn_type(&[], false), None);
-        let entry = context.append_basic_block(f, "entry");
+        let entry = cg.ir().append_in(f, "entry");
         cg.ir().position(entry);
         cg
     }
@@ -113,8 +113,10 @@ mod tests {
         cg.record_array_arg_spill(node, alloca);
         assert_eq!(cg.cached_array_arg_spill(node), Some(alloca));
 
-        let f = cg.ir().insert_block().and_then(|bb| bb.get_parent());
-        let next = context.append_basic_block(f.expect("probe function must exist"), "next");
+        let f = cg.ir().insert_block().and_then(|bb| bb.parent());
+        let next = cg
+            .ir()
+            .append_in(f.expect("probe function must exist"), "next");
         cg.ir().position(next);
 
         assert!(

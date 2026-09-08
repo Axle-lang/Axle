@@ -34,6 +34,7 @@
 //! belongs to the **first** record that claims it: the innermost node that
 //! produced it. Consumers read the log in order and keep the first match.
 
+use axle_codegen_kernel::Block;
 use axle_common::journal::{Guard, Journal, JournalSlot};
 use axle_hir::HirExpr;
 use inkwell::values::InstructionValue;
@@ -75,15 +76,15 @@ pub fn recording() -> bool {
 /// `None` outside a function body (a constant fold at module scope), which is
 /// also the shape that makes the observation a no-op there.
 pub struct Mark<'ctx> {
-    block: Option<inkwell::basic_block::BasicBlock<'ctx>>,
+    block: Option<Block<'ctx>>,
     last: Option<InstructionValue<'ctx>>,
 }
 
 /// Note where the builder is, before a lowerer runs.
-pub fn mark<'ctx>(block: Option<inkwell::basic_block::BasicBlock<'ctx>>) -> Mark<'ctx> {
+pub fn mark<'ctx>(block: Option<Block<'ctx>>) -> Mark<'ctx> {
     Mark {
         block,
-        last: block.and_then(|b| b.get_last_instruction()),
+        last: block.and_then(|b| b.last_instruction()),
     }
 }
 
@@ -93,7 +94,7 @@ pub fn mark<'ctx>(block: Option<inkwell::basic_block::BasicBlock<'ctx>>) -> Mark
 /// blocks (a branch, a loop) leaves earlier ones unattributed here — its
 /// children claimed those, and a parent range that swept them up would file the
 /// same value twice under two nodes.
-pub fn note(expr: &HirExpr, before: Mark<'_>, after: Option<inkwell::basic_block::BasicBlock<'_>>) {
+pub fn note(expr: &HirExpr, before: Mark<'_>, after: Option<Block<'_>>) {
     if !recording() {
         return;
     }
@@ -106,10 +107,10 @@ pub fn note(expr: &HirExpr, before: Mark<'_>, after: Option<inkwell::basic_block
     let first = if same {
         match before.last {
             Some(i) => i.get_next_instruction(),
-            None => block.get_first_instruction(),
+            None => block.first_instruction(),
         }
     } else {
-        block.get_first_instruction()
+        block.first_instruction()
     };
     let mut values = Vec::new();
     let mut cur = first;
@@ -127,7 +128,7 @@ pub fn note(expr: &HirExpr, before: Mark<'_>, after: Option<inkwell::basic_block
     LOG.push(Lowering {
         node: expr.id.0,
         span_start: expr.span.start(),
-        block: block.get_name().to_string_lossy().into_owned(),
+        block: block.name(),
         values,
     });
 }

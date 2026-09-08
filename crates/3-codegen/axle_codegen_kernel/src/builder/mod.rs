@@ -101,6 +101,10 @@ pub type IrResult<T> = Result<T, IrError>;
 /// carries a static message, so the op name cannot be composed at the site;
 /// spelling them here keeps the wording identical across the family instead
 /// of drifting one literal at a time.
+/// A function declared with no body has no entry block to anchor an
+/// allocation or a hoisted call at.
+const NO_ENTRY_BLOCK: &str = "the function has no entry block";
+
 pub(crate) const TERMINATED_BR: &str = "br on an already-terminated block";
 /// See [`TERMINATED_BR`].
 pub(crate) const TERMINATED_COND_BR: &str = "cond_br on an already-terminated block";
@@ -141,6 +145,7 @@ pub struct FnBuilder<'ctx, 'a> {
 
 mod abi64;
 mod arith;
+mod block;
 mod bounds;
 mod callable;
 mod consts;
@@ -161,6 +166,7 @@ mod vector;
 mod window;
 
 pub use abi64::Abi64Encoding;
+pub use block::Block;
 pub use bounds::{GuardAbort, GuardLabels, GuardSplit, InBounds, IndexProof, SplitLabels};
 pub use callable::{code_fn_type, CallShape};
 pub use consts::opaque_ptr_type;
@@ -197,8 +203,8 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     }
 
     /// The block the builder is currently positioned at, if any.
-    pub fn insert_block(&self) -> Option<BasicBlock<'ctx>> {
-        self.builder.get_insert_block()
+    pub fn insert_block(&self) -> Option<Block<'ctx>> {
+        self.builder.get_insert_block().map(Block::wrap)
     }
 
     /// `true` when the current block already has a terminator (so a
@@ -231,21 +237,46 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// [`IrError::Shape`] when no function is positioned.
-    pub fn append(&self, label: &str) -> IrResult<BasicBlock<'ctx>> {
+    pub fn append(&self, label: &str) -> IrResult<Block<'ctx>> {
         let f = self.current_function()?;
-        Ok(self.ctx.append_basic_block(f, label))
+        Ok(Block::wrap(self.ctx.append_basic_block(f, label)))
     }
 
     /// Append a fresh basic block named `label` to `function`. Infallible
     /// — the function is explicit, so it needs no positioned insert block
     /// (the direct analogue of inkwell's `context.append_basic_block`).
-    pub fn append_in(&self, function: FunctionValue<'ctx>, label: &str) -> BasicBlock<'ctx> {
-        self.ctx.append_basic_block(function, label)
+    pub fn append_in(&self, function: FunctionValue<'ctx>, label: &str) -> Block<'ctx> {
+        Block::wrap(self.ctx.append_basic_block(function, label))
+    }
+
+    /// `function`'s entry block — where every alloca belongs, and the anchor a
+    /// hoisted call is placed at.
+    ///
+    /// One of the four places a [`Block`] comes into existence, the others
+    /// being [`Self::append_in`], [`Self::insert_block`] and
+    /// [`Self::block_of`]. A caller reaching past them for LLVM's own
+    /// accessor is the hole this closes.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] when the function has no body to have an entry to.
+    pub fn entry_block(&self, function: FunctionValue<'ctx>) -> IrResult<Block<'ctx>> {
+        function
+            .get_first_basic_block()
+            .map(Block::wrap)
+            .ok_or_else(|| IrError::shape(NO_ENTRY_BLOCK))
+    }
+
+    /// The block an instruction sits in.
+    ///
+    /// The one source that starts from a value rather than from a function or
+    /// the builder's own position.
+    pub fn block_of(&self, inst: InstructionValue<'ctx>) -> Option<Block<'ctx>> {
+        inst.get_parent().map(Block::wrap)
     }
 
     /// Position the builder at the end of `bb`.
-    pub fn position(&self, bb: BasicBlock<'ctx>) {
-        self.builder.position_at_end(bb);
+    pub fn position(&self, bb: Block<'ctx>) {
+        self.builder.position_at_end(bb.raw());
     }
 
     /// Emit an unconditional branch to `dst`. Returns the branch
@@ -256,9 +287,9 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// [`IrError::Shape`] when the current block is already terminated
     /// (a second terminator is invalid IR); otherwise propagates an
     /// inkwell [`BuilderError`].
-    pub fn br(&self, dst: BasicBlock<'ctx>) -> IrResult<InstructionValue<'ctx>> {
+    pub fn br(&self, dst: Block<'ctx>) -> IrResult<InstructionValue<'ctx>> {
         self.require_open_block(TERMINATED_BR)?;
-        Ok(self.builder.build_unconditional_branch(dst)?)
+        Ok(self.builder.build_unconditional_branch(dst.raw())?)
     }
 
     /// Emit a conditional branch on `cond` to `then_bb` / `else_bb`.
@@ -270,13 +301,13 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     pub fn cond_br(
         &self,
         cond: IntValue<'ctx>,
-        then_bb: BasicBlock<'ctx>,
-        else_bb: BasicBlock<'ctx>,
+        then_bb: Block<'ctx>,
+        else_bb: Block<'ctx>,
     ) -> IrResult<InstructionValue<'ctx>> {
         self.require_open_block(TERMINATED_COND_BR)?;
         Ok(self
             .builder
-            .build_conditional_branch(cond, then_bb, else_bb)?)
+            .build_conditional_branch(cond, then_bb.raw(), else_bb.raw())?)
     }
 
     /// Cap the current (unreachable) block with `unreachable`.
@@ -309,7 +340,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     pub fn phi(
         &self,
         ty: BasicTypeEnum<'ctx>,
-        incomings: &[(BasicValueEnum<'ctx>, BasicBlock<'ctx>)],
+        incomings: &[(BasicValueEnum<'ctx>, Block<'ctx>)],
         label: &str,
     ) -> IrResult<BasicValueEnum<'ctx>> {
         if incomings.is_empty() {
@@ -338,13 +369,13 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         }) {
             return Err(IrError::shape_detail(
                 PHI_DUPLICATE_PRED,
-                format!("predecessor `{}`", bb.get_name().to_string_lossy()),
+                format!("predecessor `{}`", bb.name()),
             ));
         }
         let phi = self.builder.build_phi(ty, label)?;
         let refs: Vec<(&dyn BasicValue<'ctx>, BasicBlock<'ctx>)> = incomings
             .iter()
-            .map(|(v, bb)| (v as &dyn BasicValue<'ctx>, *bb))
+            .map(|(v, bb)| (v as &dyn BasicValue<'ctx>, bb.raw()))
             .collect();
         phi.add_incoming(&refs);
         Ok(phi.as_basic_value())

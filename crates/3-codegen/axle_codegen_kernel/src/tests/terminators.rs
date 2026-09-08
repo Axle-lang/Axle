@@ -12,13 +12,12 @@
 //! codegen-side diagnostic at the wrong instruction.
 
 use super::i64_fn_fixture;
-use crate::{FnBuilder, IrError};
-use inkwell::basic_block::BasicBlock;
+use crate::{Block, FnBuilder, IrError};
 use inkwell::context::Context;
 
 /// Cap the entry block with `ret` and hand back a spare block a second
 /// terminator can target.
-fn terminate_and_spare<'ctx>(ctx: &'ctx Context, fb: &FnBuilder<'ctx, '_>) -> BasicBlock<'ctx> {
+fn terminate_and_spare<'ctx>(ctx: &'ctx Context, fb: &FnBuilder<'ctx, '_>) -> Block<'ctx> {
     let spare = fb.append("spare").unwrap();
     fb.ret(Some(&ctx.i64_type().const_zero())).unwrap();
     assert!(

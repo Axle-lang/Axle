@@ -6,7 +6,7 @@
 //! to keep each file focused. Being a descendant module of the struct's,
 //! it reaches the private `ctx` / `builder` fields directly.
 
-use inkwell::basic_block::BasicBlock;
+use super::Block;
 use inkwell::types::{BasicType, FloatType, FunctionType, IntType};
 use inkwell::values::{
     AggregateValue, AggregateValueEnum, BasicMetadataValueEnum, BasicValue, BasicValueEnum,
@@ -90,7 +90,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Propagates an inkwell [`BuilderError`] from the call.
     pub fn call_at_top_of(
         &self,
-        block: BasicBlock<'ctx>,
+        block: Block<'ctx>,
         function: FunctionValue<'ctx>,
         args: &[BasicMetadataValueEnum<'ctx>],
         name: &str,
@@ -253,11 +253,15 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     pub fn switch(
         &self,
         value: IntValue<'ctx>,
-        else_block: BasicBlock<'ctx>,
-        cases: &[(IntValue<'ctx>, BasicBlock<'ctx>)],
+        else_block: Block<'ctx>,
+        cases: &[(IntValue<'ctx>, Block<'ctx>)],
     ) -> IrResult<InstructionValue<'ctx>> {
         self.require_open_block(TERMINATED_SWITCH)?;
-        Ok(self.builder.build_switch(value, else_block, cases)?)
+        let raw: Vec<(IntValue<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> = cases
+            .iter()
+            .map(|(tag, block)| (*tag, block.raw()))
+            .collect();
+        Ok(self.builder.build_switch(value, else_block.raw(), &raw)?)
     }
 
     /// Branch the current block to `dst` and report which block that was, or
@@ -275,7 +279,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell builder error from the branch.
-    pub fn branch_to(&self, dst: BasicBlock<'ctx>) -> IrResult<Option<BasicBlock<'ctx>>> {
+    pub fn branch_to(&self, dst: Block<'ctx>) -> IrResult<Option<Block<'ctx>>> {
         if self.is_terminated() {
             return Ok(None);
         }
@@ -294,7 +298,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Propagates an inkwell builder error from the branch.
     pub fn branch_to_with(
         &self,
-        dst: BasicBlock<'ctx>,
+        dst: Block<'ctx>,
         value: Option<BasicValueEnum<'ctx>>,
     ) -> IrResult<crate::diamond::BranchOutcome<'ctx>> {
         let exit = self.branch_to(dst)?;

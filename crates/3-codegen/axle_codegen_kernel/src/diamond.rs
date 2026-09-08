@@ -12,14 +12,14 @@
 //! ends here.
 
 use crate::builder::{FnBuilder, IrError, IrResult};
-use inkwell::basic_block::BasicBlock;
+use crate::Block;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::BasicValueEnum;
 
 /// A lowered branch: its value and the block it exits from, or `(None,
 /// None)` when the branch terminated early (`return` / `throw` / `break`)
 /// and never reached the merge.
-pub type BranchOutcome<'ctx> = (Option<BasicValueEnum<'ctx>>, Option<BasicBlock<'ctx>>);
+pub type BranchOutcome<'ctx> = (Option<BasicValueEnum<'ctx>>, Option<Block<'ctx>>);
 
 /// The 2-way diamond φ-seal.
 pub struct Diamond;
@@ -94,7 +94,7 @@ enum Arm<'ctx> {
     /// Reached it from `block`, carrying `value`.
     Live {
         value: BasicValueEnum<'ctx>,
-        block: BasicBlock<'ctx>,
+        block: Block<'ctx>,
     },
 }
 

@@ -15,7 +15,7 @@
 
 use crate::builder::{FnBuilder, IrError, IrResult};
 use crate::diamond::{BranchOutcome, Diamond};
-use inkwell::basic_block::BasicBlock;
+use crate::Block;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, InstructionValue, IntValue};
 
@@ -45,14 +45,14 @@ pub struct FastPathLabels<'a> {
 #[must_use = "an open fast path leaves the builder on the hot side; call \
               `otherwise` to reach the fallback"]
 pub struct FastPath<'ctx> {
-    fallback: BasicBlock<'ctx>,
-    join: BasicBlock<'ctx>,
+    fallback: Block<'ctx>,
+    join: Block<'ctx>,
 }
 
 /// The same path past its hot side, builder in the fallback.
 #[must_use = "the fallback has no terminator until the path is sealed"]
 pub struct FastPathFallback<'ctx> {
-    join: BasicBlock<'ctx>,
+    join: Block<'ctx>,
     fast: BranchOutcome<'ctx>,
 }
 

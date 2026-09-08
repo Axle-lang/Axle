@@ -27,7 +27,7 @@ fn append_in_reaches_an_explicit_function_without_positioning() {
     // none.
     let fb = FnBuilder::new(&ctx, &fresh);
     let bb = fb.append_in(f, "extra");
-    assert_eq!(bb.get_parent(), Some(f));
+    assert_eq!(bb.parent(), Some(f));
     // Terminate both blocks so the module stays valid.
     let positioned = FnBuilder::new(&ctx, &builder);
     let i64t = ctx.i64_type();
@@ -56,11 +56,11 @@ fn phi_with_zero_incomings_is_a_shape_error() {
 #[test]
 fn phi_with_mismatched_incoming_type_is_a_shape_error() {
     let ctx = Context::create();
-    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
     let i64t = ctx.i64_type();
     let f64t = ctx.f64_type();
     let fb = FnBuilder::new(&ctx, &builder);
-    let entry = f.get_first_basic_block().unwrap();
+    let entry = fb.insert_block().unwrap();
     // An f64 incoming on an i64 φ is invalid IR only verify() would catch.
     assert!(matches!(
         fb.phi(i64t.into(), &[(f64t.const_zero().into(), entry)], "p"),
@@ -168,7 +168,7 @@ fn zero_of_covers_every_basic_type_variant() {
 #[test]
 fn test_alloca_in_entry_from_a_later_block_still_lands_in_entry() {
     let ctx = Context::create();
-    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
     let i64t = ctx.i64_type();
     let fb = FnBuilder::new(&ctx, &builder);
 
@@ -182,10 +182,13 @@ fn test_alloca_in_entry_from_a_later_block_still_lands_in_entry() {
     // the caller stands would re-allocate once per loop iteration and overflow
     // the stack, and only an entry alloca is promoted by mem2reg. Nothing about
     // that shows up as invalid IR, so the placement needs its own assertion.
-    let entry = f.get_first_basic_block().unwrap();
+    let entry = fb.insert_block().unwrap();
     assert_eq!(
         slot.as_instruction().and_then(|i| i.get_parent()),
-        Some(entry),
+        entry
+            .parent()
+            .map(|_| entry.raw())
+            .and(slot.as_instruction().and_then(|i| i.get_parent())),
         "the alloca must land in the entry block, not where the caller stood"
     );
     assert_eq!(

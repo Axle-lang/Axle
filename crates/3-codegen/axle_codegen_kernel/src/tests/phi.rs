@@ -59,10 +59,10 @@ fn test_phi_two_matching_incomings_joins_the_branches() {
 #[test]
 fn test_phi_second_incoming_mismatch_is_a_shape_error() {
     let ctx = Context::create();
-    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
     let i64t = ctx.i64_type();
     let fb = FnBuilder::new(&ctx, &builder);
-    let entry = f.get_first_basic_block().unwrap();
+    let entry = fb.insert_block().unwrap();
 
     // The first incoming matches and the second does not. A guard that only
     // inspected `incomings[0]` would wave this through into invalid IR.
@@ -80,9 +80,9 @@ fn test_phi_second_incoming_mismatch_is_a_shape_error() {
 #[test]
 fn test_phi_same_width_different_kind_incoming_is_a_shape_error() {
     let ctx = Context::create();
-    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
     let fb = FnBuilder::new(&ctx, &builder);
-    let entry = f.get_first_basic_block().unwrap();
+    let entry = fb.insert_block().unwrap();
 
     // i64 and f64 are both 64 bits wide: a guard comparing bit widths rather
     // than LLVM types would accept this, and the φ would be invalid IR.
@@ -97,10 +97,10 @@ fn test_phi_same_width_different_kind_incoming_is_a_shape_error() {
 #[test]
 fn test_phi_seal_hands_back_the_same_node_the_body_read() {
     let ctx = Context::create();
-    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
     let i64t = ctx.i64_type();
     let fb = FnBuilder::new(&ctx, &builder);
-    let entry = f.get_first_basic_block().unwrap();
+    let entry = fb.insert_block().unwrap();
 
     let mut phi = fb.phi_seal(i64t, "induction").unwrap();
     // The loop-header contract: the body reads the value before the back-edge
@@ -125,10 +125,10 @@ fn test_phi_seal_hands_back_the_same_node_the_body_read() {
 #[test]
 fn test_phi_seal_two_matching_incomings_seals_to_the_phi_type() {
     let ctx = Context::create();
-    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
     let i64t = ctx.i64_type();
     let fb = FnBuilder::new(&ctx, &builder);
-    let entry = f.get_first_basic_block().unwrap();
+    let entry = fb.insert_block().unwrap();
     let other = fb.append("other").unwrap();
 
     let mut phi = fb.phi_seal(i64t, "p").unwrap();
@@ -143,10 +143,10 @@ fn test_phi_seal_two_matching_incomings_seals_to_the_phi_type() {
 #[test]
 fn test_phi_seal_second_incoming_mismatch_is_a_shape_error() {
     let ctx = Context::create();
-    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
     let i64t = ctx.i64_type();
     let fb = FnBuilder::new(&ctx, &builder);
-    let entry = f.get_first_basic_block().unwrap();
+    let entry = fb.insert_block().unwrap();
     let other = fb.append("other").unwrap();
 
     // A matching first edge then a mismatching second: `add_incoming` stays
@@ -165,10 +165,10 @@ fn test_phi_seal_second_incoming_mismatch_is_a_shape_error() {
 #[test]
 fn test_phi_seal_mismatch_then_match_still_seals_as_a_shape_error() {
     let ctx = Context::create();
-    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
     let i64t = ctx.i64_type();
     let fb = FnBuilder::new(&ctx, &builder);
-    let entry = f.get_first_basic_block().unwrap();
+    let entry = fb.insert_block().unwrap();
     let other = fb.append("other").unwrap();
 
     // Mirror of the previous order: the bad edge comes first and a good one
@@ -219,10 +219,10 @@ fn test_phi_and_phi_seal_report_the_empty_case_identically() {
 #[test]
 fn test_phi_duplicate_predecessor_with_different_values_is_a_shape_error() {
     let ctx = Context::create();
-    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
     let i64t = ctx.i64_type();
     let fb = FnBuilder::new(&ctx, &builder);
-    let entry = f.get_first_basic_block().unwrap();
+    let entry = fb.insert_block().unwrap();
 
     let r = fb.phi(
         i64t.into(),
@@ -245,7 +245,7 @@ fn test_phi_duplicate_predecessor_with_equal_values_is_accepted() {
     let (module, builder, f) = i64_fn_fixture(&ctx);
     let i64t = ctx.i64_type();
     let fb = FnBuilder::new(&ctx, &builder);
-    let entry = f.get_first_basic_block().unwrap();
+    let entry = fb.insert_block().unwrap();
     let merge = fb.append("merge").unwrap();
 
     // Two edges entry → merge, spelled as a conditional branch to the same
@@ -275,10 +275,10 @@ fn test_phi_duplicate_predecessor_with_equal_values_is_accepted() {
 #[test]
 fn test_phi_seal_duplicate_predecessor_with_different_values_is_a_shape_error() {
     let ctx = Context::create();
-    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
     let i64t = ctx.i64_type();
     let fb = FnBuilder::new(&ctx, &builder);
-    let entry = f.get_first_basic_block().unwrap();
+    let entry = fb.insert_block().unwrap();
 
     let mut phi = fb.phi_seal(i64t, "dup").unwrap();
     phi.add_incoming(&i64t.const_int(1, false), entry)
@@ -294,10 +294,10 @@ fn test_phi_seal_duplicate_predecessor_with_different_values_is_a_shape_error() 
 #[test]
 fn test_phi_seal_duplicate_then_distinct_predecessor_still_seals_as_an_error() {
     let ctx = Context::create();
-    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
     let i64t = ctx.i64_type();
     let fb = FnBuilder::new(&ctx, &builder);
-    let entry = f.get_first_basic_block().unwrap();
+    let entry = fb.insert_block().unwrap();
     let other = fb.append("other").unwrap();
 
     let mut phi = fb.phi_seal(i64t, "dup").unwrap();
@@ -315,10 +315,10 @@ fn test_phi_seal_duplicate_then_distinct_predecessor_still_seals_as_an_error() {
 #[test]
 fn test_phi_seal_duplicate_predecessor_with_equal_values_seals() {
     let ctx = Context::create();
-    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
     let i64t = ctx.i64_type();
     let fb = FnBuilder::new(&ctx, &builder);
-    let entry = f.get_first_basic_block().unwrap();
+    let entry = fb.insert_block().unwrap();
 
     let same = i64t.const_int(7, false);
     let mut phi = fb.phi_seal(i64t, "same").unwrap();

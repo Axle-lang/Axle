@@ -29,7 +29,7 @@
 //! computes is exactly the part the kernel cannot know.
 
 use crate::builder::{FnBuilder, IrError, IrResult};
-use inkwell::basic_block::BasicBlock;
+use crate::Block;
 use inkwell::module::{Linkage, Module};
 use inkwell::types::FunctionType;
 use inkwell::values::FunctionValue;
@@ -60,7 +60,7 @@ const NO_CALLER_BLOCK: &str = "SynthFn::open: the builder is in no block to retu
 pub struct SynthFn<'ctx> {
     function: FunctionValue<'ctx>,
     /// Where the caller was, captured before the helper existed.
-    caller_block: BasicBlock<'ctx>,
+    caller_block: Block<'ctx>,
 }
 
 impl<'ctx> SynthFn<'ctx> {

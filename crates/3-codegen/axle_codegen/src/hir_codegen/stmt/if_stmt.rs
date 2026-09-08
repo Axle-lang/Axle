@@ -115,7 +115,7 @@ fn seal_merge(cg: &mut ProgramCodegen<'_, '_>) -> Result<(), CodegenError> {
     let merge = fb
         .insert_block()
         .ok_or_else(|| internal_err(msg::IF_MERGE_NOT_POSITIONED))?;
-    if merge.get_first_use().is_none() {
+    if merge.is_unreferenced() {
         fb.unreachable()?;
     }
     Ok(())

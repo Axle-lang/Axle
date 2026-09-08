@@ -60,7 +60,7 @@ fn memory_ops_build_valid_ir() {
     // resume at the block end.
     fb.position_before(&store_inst);
     fb.alloca(i64t, "early").unwrap();
-    let entry = f.get_first_basic_block().unwrap();
+    let entry = fb.insert_block().unwrap();
     fb.position(entry);
 
     fb.memset(dst, 8, i8t.const_zero(), i64t.const_int(8, false))
@@ -121,9 +121,9 @@ fn float_ops_build_valid_ir() {
 #[test]
 fn phi_seal_with_zero_incomings_is_a_shape_error() {
     let ctx = Context::create();
-    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
     let fb = FnBuilder::new(&ctx, &builder);
-    fb.position(f.get_first_basic_block().unwrap());
+    fb.position(fb.insert_block().unwrap());
     let phi = fb.phi_seal(ctx.i64_type(), "empty").unwrap();
     assert!(
         matches!(phi.seal(), Err(super::super::IrError::Shape { .. })),
@@ -134,9 +134,9 @@ fn phi_seal_with_zero_incomings_is_a_shape_error() {
 #[test]
 fn phi_seal_with_mismatched_incoming_type_is_a_shape_error() {
     let ctx = Context::create();
-    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
     let fb = FnBuilder::new(&ctx, &builder);
-    let entry = f.get_first_basic_block().unwrap();
+    let entry = fb.insert_block().unwrap();
     fb.position(entry);
     // An i64 φ fed an i32 incoming — a type-inconsistent φ that only
     // `verify()` would otherwise catch. `add_incoming` stays chainable; the

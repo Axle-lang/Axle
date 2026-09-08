@@ -131,6 +131,7 @@ pub use attributes::{
 };
 pub use builder::code_fn_type;
 pub use builder::tag_first_constant;
+pub use builder::Block;
 pub use builder::{array_type_of, nth_param, opaque_ptr_type};
 pub use builder::{
     expect_aggregate_struct, expect_array_type, expect_float, expect_float_type, expect_int,

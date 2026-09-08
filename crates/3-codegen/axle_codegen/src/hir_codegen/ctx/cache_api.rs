@@ -226,7 +226,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             // elsewhere means a missed rotation — erasing it would drop a
             // still-live store. Debug-caught, no release behaviour.
             debug_assert_eq!(
-                prior.get_parent(),
+                self.ir().block_of(prior),
                 self.ir().insert_block(),
                 "pending store to slot {id} erased from a stale block — missed rotation"
             );

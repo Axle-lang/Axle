@@ -22,10 +22,9 @@
 
 use std::collections::HashMap;
 
-use inkwell::basic_block::BasicBlock;
 use inkwell::values::{BasicValueEnum, PointerValue};
 
-use axle_codegen_kernel::{BlockScoped, FnScoped, ScopedCacheSet, SsaId};
+use axle_codegen_kernel::{Block, BlockScoped, FnScoped, ScopedCacheSet, SsaId};
 
 use super::cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
 use super::emit_state::HeapPtrSlot;
@@ -42,9 +41,9 @@ pub(crate) struct BlockCaches<'ctx> {
     /// Per-basic-block heap-pointer cache for indexed reads of
     /// `HeapOwned<T>` / `HeapShared<T>` / `Borrow<T>` / `ArenaRef<T>`.
     pub(crate) heap_ptr_cache: BlockScoped<HashMap<HeapPtrSlot, PointerValue<'ctx>>>,
-    /// `BasicBlock` the block-scoped caches are valid for; a builder move to
+    /// The block the block-scoped caches are valid for; a builder move to
     /// another block invalidates them.
-    pub(crate) load_cache_block: Option<BasicBlock<'ctx>>,
+    pub(crate) load_cache_block: Option<Block<'ctx>>,
     /// Function-scoped heap-pointer cache for entries defined in
     /// the function's entry BB (so they dominate every use site).
     pub(crate) heap_ptr_cache_fn: FnScoped<HashMap<HeapPtrSlot, PointerValue<'ctx>>>,

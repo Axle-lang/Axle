@@ -3,7 +3,7 @@
 
 use crate::builder::{FnBuilder, IrError, IrResult};
 use crate::diamond::Diamond;
-use inkwell::basic_block::BasicBlock;
+use crate::Block;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, InstructionValue, IntValue, PointerValue};
 
@@ -43,8 +43,8 @@ pub enum GuardedEdge {
 pub struct CondGuard<'ctx> {
     /// The block holding the `cond_br`, and so the join's predecessor on the
     /// skip edge. Captured at open: that edge has no block of its own.
-    entry: BasicBlock<'ctx>,
-    join: BasicBlock<'ctx>,
+    entry: Block<'ctx>,
+    join: Block<'ctx>,
     branch: InstructionValue<'ctx>,
 }
 

@@ -13,8 +13,8 @@ use super::ProgramCodegen;
 use crate::hir_codegen::alloc::arena_inline::ChunkSlots;
 use crate::hir_codegen::optimization::lifetime::LifetimeSlot;
 use crate::hir_codegen::slot;
+use axle_codegen_kernel::Block;
 use axle_codegen_kernel::DenseMap;
-use inkwell::basic_block::BasicBlock;
 use inkwell::values::{IntValue, PointerValue};
 
 /// Sentinel stored in [`BindingState::local_index`] for a `LocalId.0`
@@ -33,8 +33,8 @@ pub(crate) const LOCAL_INDEX_NONE: u32 = u32::MAX;
 /// before the unconditional branch out of the loop.
 #[derive(Clone, Copy)]
 pub(crate) struct LoopContext<'ctx> {
-    pub(crate) continue_block: BasicBlock<'ctx>,
-    pub(crate) break_block: BasicBlock<'ctx>,
+    pub(crate) continue_block: Block<'ctx>,
+    pub(crate) break_block: Block<'ctx>,
     pub(crate) cleanup_depth: usize,
     /// Snapshot of `owned_ffi_strings` length at loop entry. Break
     /// and continue free every owned `AxleString` registered inside
@@ -101,7 +101,7 @@ pub(crate) struct TryScope<'ctx> {
     pub(crate) class_slot: PointerValue<'ctx>,
     /// First BB of the dispatch chain. `throw` statements inside
     /// the try body branch here after writing to the slots.
-    pub(crate) dispatch_bb: BasicBlock<'ctx>,
+    pub(crate) dispatch_bb: Block<'ctx>,
     /// Snapshot of `EmitState::cleanup_stack` total depth (sum of
     /// all frame lengths) at the moment this try-scope was pushed.
     /// Unwind paths targeting this scope must emit cleanups
@@ -235,7 +235,7 @@ pub(crate) struct BindingState<'ctx> {
     pub(crate) current_fn_is_program_entry: bool,
     /// The function's entry basic block — dominance reference for
     /// the function-wide heap-pointer cache.
-    pub(crate) entry_block: Option<BasicBlock<'ctx>>,
+    pub(crate) entry_block: Option<Block<'ctx>>,
     /// The entry-block slot holding the shadow-stack depth the profiler's
     /// exit hook unwinds to. `None` in every build but a profiling one, and
     /// `None` for a function whose entry hook was not emitted.

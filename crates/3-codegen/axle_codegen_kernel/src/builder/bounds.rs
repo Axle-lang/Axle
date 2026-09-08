@@ -6,8 +6,8 @@
 //! claim. Keeping it here also keeps the `unsafe` exemption where it was — in
 //! one audited module — rather than spreading it to a second.
 
+use super::Block;
 use super::{FnBuilder, IrResult};
-use inkwell::basic_block::BasicBlock;
 use inkwell::values::{BasicMetadataValueEnum, FunctionValue, InstructionValue, IntValue};
 use inkwell::IntPredicate;
 
@@ -294,5 +294,5 @@ impl<'ctx> FnBuilder<'ctx, '_> {
 #[must_use = "the guard leaves the builder in the abort block until it is resumed"]
 pub struct GuardSplit<'ctx> {
     branch: InstructionValue<'ctx>,
-    ok: BasicBlock<'ctx>,
+    ok: Block<'ctx>,
 }

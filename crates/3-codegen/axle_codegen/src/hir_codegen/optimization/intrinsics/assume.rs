@@ -95,7 +95,7 @@ mod tests {
             .mcg
             .module
             .add_function("probe", void_ty.fn_type(&[], false), None);
-        let entry = context.append_basic_block(f, "entry");
+        let entry = cg.ir().append_in(f, "entry");
         cg.ir().position(entry);
         cg
     }

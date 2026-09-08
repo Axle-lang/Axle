@@ -13,7 +13,7 @@
 //! discriminant, a class id or an exception tag — and so does the default arm.
 
 use crate::builder::{FnBuilder, IrError, IrResult};
-use inkwell::basic_block::BasicBlock;
+use crate::Block;
 use inkwell::values::IntValue;
 
 /// The builder sits in no block, so there is nowhere to emit the `switch`.
@@ -38,13 +38,13 @@ pub struct TagSwitchLabels<'a> {
 pub struct TagSwitch<'ctx> {
     /// The block the `switch` is emitted into — the one the builder sat in at
     /// [`Self::open`].
-    entry: BasicBlock<'ctx>,
+    entry: Block<'ctx>,
     /// Where every case branches, and where the builder ends up.
-    cont: BasicBlock<'ctx>,
+    cont: Block<'ctx>,
     /// The scrutinee the `switch` reads.
     tag: IntValue<'ctx>,
     /// `(tag constant, block)` in the order the arms were opened.
-    cases: Vec<(IntValue<'ctx>, BasicBlock<'ctx>)>,
+    cases: Vec<(IntValue<'ctx>, Block<'ctx>)>,
     /// Base name for a case block; the arm index is appended.
     case_label: String,
 }
@@ -98,7 +98,7 @@ impl<'ctx> TagSwitch<'ctx> {
 
     /// The continuation block — for a case that wants to reach it early, or a
     /// caller that needs to name it as a `phi` predecessor.
-    pub fn cont(&self) -> BasicBlock<'ctx> {
+    pub fn cont(&self) -> Block<'ctx> {
         self.cont
     }
 
@@ -115,7 +115,7 @@ impl<'ctx> TagSwitch<'ctx> {
     /// the caller ended its entry block after [`Self::open`], and the cases
     /// have no reachable predecessor. Otherwise propagates an inkwell builder
     /// error from the branch or the switch.
-    pub fn close(self, fb: &FnBuilder<'ctx, '_>, default: BasicBlock<'ctx>) -> IrResult<()> {
+    pub fn close(self, fb: &FnBuilder<'ctx, '_>, default: Block<'ctx>) -> IrResult<()> {
         self.seal_open_case(fb)?;
         fb.position(self.entry);
         fb.switch(self.tag, default, &self.cases)?;

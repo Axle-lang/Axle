@@ -6,7 +6,7 @@
 
 use crate::builder::{FnBuilder, IrResult};
 use crate::diamond::{BranchOutcome, Diamond};
-use inkwell::basic_block::BasicBlock;
+use crate::Block;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, InstructionValue, IntValue};
 
@@ -30,8 +30,8 @@ pub struct CondBranchLabels<'a> {
 #[must_use = "an open branch leaves the builder inside the `then` arm; call \
               `otherwise` to reach the other one"]
 pub struct CondBranch<'ctx> {
-    els: BasicBlock<'ctx>,
-    join: BasicBlock<'ctx>,
+    els: Block<'ctx>,
+    join: Block<'ctx>,
     branch: InstructionValue<'ctx>,
 }
 
@@ -41,7 +41,7 @@ pub struct CondBranch<'ctx> {
 /// on, and it stops being observable the moment the builder leaves.
 #[must_use = "the `else` arm has no terminator until the region is closed"]
 pub struct CondBranchElse<'ctx> {
-    join: BasicBlock<'ctx>,
+    join: Block<'ctx>,
     then: BranchOutcome<'ctx>,
 }
 

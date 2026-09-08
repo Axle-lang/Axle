@@ -19,7 +19,7 @@
 //! is what closes it, and `unused_must_use` is denied workspace-wide so the
 //! hole is a build failure rather than a warning in a wall of output.
 
-use inkwell::basic_block::BasicBlock;
+use super::Block;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValue, BasicValueEnum, PhiValue};
 
@@ -40,7 +40,7 @@ pub struct PhiSeal<'ctx> {
     /// edge from an already-seen predecessor can be compared against the
     /// first: same value is legal, a different one is not. A handful of
     /// entries per φ, so the linear scan costs less than a set would.
-    edges: Vec<(BasicBlock<'ctx>, BasicValueEnum<'ctx>)>,
+    edges: Vec<(Block<'ctx>, BasicValueEnum<'ctx>)>,
     /// The type of the first `add_incoming` value that differed from the φ
     /// type. Surfaced at [`seal`](Self::seal) rather than at `add_incoming`
     /// so the call stays chainable (`add_incoming` returns `&mut Self`, not a
@@ -51,7 +51,7 @@ pub struct PhiSeal<'ctx> {
     /// The first predecessor block that carried two different values.
     /// Latched and surfaced at [`seal`](Self::seal) for the same
     /// chainability reason as `type_mismatch`.
-    duplicate_pred: Option<BasicBlock<'ctx>>,
+    duplicate_pred: Option<Block<'ctx>>,
 }
 
 impl<'ctx> PhiSeal<'ctx> {
@@ -76,11 +76,7 @@ impl<'ctx> PhiSeal<'ctx> {
     /// carrying a *different* value (that edge would have no defined value).
     /// Re-adding the same block with the same value is legal — LLVM wants one
     /// entry per predecessor edge — and is left alone.
-    pub fn add_incoming(
-        &mut self,
-        value: &dyn BasicValue<'ctx>,
-        block: BasicBlock<'ctx>,
-    ) -> &mut Self {
+    pub fn add_incoming(&mut self, value: &dyn BasicValue<'ctx>, block: Block<'ctx>) -> &mut Self {
         let v = value.as_basic_value_enum();
         if v.get_type() != self.ty && self.type_mismatch.is_none() {
             self.type_mismatch = Some(v.get_type());
@@ -93,7 +89,7 @@ impl<'ctx> PhiSeal<'ctx> {
         {
             self.duplicate_pred = Some(block);
         }
-        self.phi.add_incoming(&[(value, block)]);
+        self.phi.add_incoming(&[(value, block.raw())]);
         self.edges.push((block, v));
         self
     }
@@ -125,7 +121,7 @@ impl<'ctx> PhiSeal<'ctx> {
         if let Some(bb) = self.duplicate_pred {
             return Err(IrError::shape_detail(
                 PHI_DUPLICATE_PRED,
-                format!("predecessor `{}`", bb.get_name().to_string_lossy()),
+                format!("predecessor `{}`", bb.name()),
             ));
         }
         Ok(self.phi.as_basic_value())

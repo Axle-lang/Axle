@@ -9,16 +9,16 @@
 //! catches both.
 
 use super::i64_fn_fixture;
+use crate::Block;
 use crate::FnBuilder;
-use inkwell::basic_block::BasicBlock;
 use inkwell::context::Context;
 
 /// The names of `bb`'s instructions, in order. Unnamed instructions (a
 /// terminator, a store) contribute their opcode instead, so the sequence
 /// reads as the block does.
-fn instruction_order(bb: BasicBlock<'_>) -> Vec<String> {
+fn instruction_order(bb: Block<'_>) -> Vec<String> {
     let mut out = Vec::new();
-    let mut cur = bb.get_first_instruction();
+    let mut cur = bb.first_instruction();
     while let Some(inst) = cur {
         let name = inst
             .get_name()
@@ -65,7 +65,9 @@ fn test_alloca_in_entry_from_a_mid_block_position_keeps_the_emission_order() {
     // Emitted after the excursion — this is what must not move.
     let mid = fb.int_add(a, a, "mid").expect("add");
 
-    let entry = f.get_first_basic_block().expect("entry block");
+    let entry = fb
+        .insert_block()
+        .expect("the fixture sits in the entry block");
     assert_eq!(
         instruction_order(entry),
         vec!["slot", "a", "mid", "last"],
@@ -103,7 +105,9 @@ fn test_with_position_before_leaves_the_callers_insertion_point_untouched() {
 
     let mid = fb.int_add(a, a, "mid").expect("add");
 
-    let entry = f.get_first_basic_block().expect("entry block");
+    let entry = fb
+        .insert_block()
+        .expect("the fixture sits in the entry block");
     assert_eq!(
         instruction_order(entry),
         vec!["hoisted", "a", "mid", "last"],
@@ -135,7 +139,9 @@ fn test_with_position_after_inserts_between_the_instruction_and_its_successor() 
     fb.with_position_after(&a_inst, |scoped| scoped.int_add(a, a, "after.a"))
         .expect("the scope runs");
 
-    let entry = f.get_first_basic_block().expect("entry block");
+    let entry = fb
+        .insert_block()
+        .expect("the fixture sits in the entry block");
     assert_eq!(
         instruction_order(entry),
         vec!["a", "after.a", "b"],
@@ -165,7 +171,9 @@ fn test_with_position_after_on_a_last_instruction_appends_to_the_block() {
         .with_position_after(&a_inst, |scoped| scoped.int_add(a, a, "tail"))
         .expect("the scope runs");
 
-    let entry = f.get_first_basic_block().expect("entry block");
+    let entry = fb
+        .insert_block()
+        .expect("the fixture sits in the entry block");
     assert_eq!(
         instruction_order(entry),
         vec!["a", "tail"],

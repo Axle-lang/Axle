@@ -15,8 +15,8 @@ use crate::error::{msg, CodegenError};
 use crate::hir_codegen::runtime::call_builder;
 use crate::labels;
 use axle_codegen_kernel::Addr;
+use axle_codegen_kernel::Block;
 use axle_hir::{HirExpr, HirType};
-use inkwell::basic_block::BasicBlock;
 use inkwell::values::BasicValueEnum;
 
 /// The blocks and the slot every arm of one `match` site writes through.
@@ -26,7 +26,7 @@ use inkwell::values::BasicValueEnum;
 /// (CONV-014).
 struct MatchLayout<'ctx, 'a> {
     /// Reached by every arm that completes, and where the result is read.
-    merge_bb: BasicBlock<'ctx>,
+    merge_bb: Block<'ctx>,
     /// Entry-block slot holding the result, carrying the type it is read at.
     ///
     /// No initial `zero_of` store: a non-exhaustive fall-through is routed to

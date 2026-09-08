@@ -21,7 +21,7 @@
 //! and hand-rolled by the other half.
 
 use crate::builder::{expect_int, Addr, FnBuilder, IrError, IrResult};
-use inkwell::basic_block::BasicBlock;
+use crate::Block;
 use inkwell::values::IntValue;
 use inkwell::IntPredicate;
 
@@ -82,9 +82,9 @@ const SLOT_TYPE_MISMATCH: &str =
               emit the latch and reach the exit"]
 pub struct CountedLoop<'ctx, 'a> {
     slot: Addr<'ctx>,
-    header: BasicBlock<'ctx>,
-    cont: BasicBlock<'ctx>,
-    exit: BasicBlock<'ctx>,
+    header: Block<'ctx>,
+    cont: Block<'ctx>,
+    exit: Block<'ctx>,
     iv: IntValue<'ctx>,
     next_label: &'a str,
 }
@@ -145,7 +145,7 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
     /// The latch block. A body that branches away on its own — an inner
     /// guard skipping the rest of an iteration — targets this to rejoin
     /// the loop rather than leaving it.
-    pub fn cont(&self) -> BasicBlock<'ctx> {
+    pub fn cont(&self) -> Block<'ctx> {
         self.cont
     }
 

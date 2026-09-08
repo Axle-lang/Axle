@@ -11,7 +11,7 @@ use crate::error::CodegenError;
 use crate::hir_codegen::dispatch_stmt;
 use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::runtime_call::RuntimeReturn;
-use inkwell::basic_block::BasicBlock;
+use axle_codegen_kernel::Block;
 use inkwell::values::IntValue;
 use inkwell::values::PointerValue;
 
@@ -156,8 +156,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// back-edge.
     pub(in crate::hir_codegen) fn push_loop_context(
         &mut self,
-        continue_block: BasicBlock<'ctx>,
-        break_block: BasicBlock<'ctx>,
+        continue_block: Block<'ctx>,
+        break_block: Block<'ctx>,
         arena_mark: Option<IntValue<'ctx>>,
         arena_finalizer_mark: Option<IntValue<'ctx>>,
     ) -> usize {

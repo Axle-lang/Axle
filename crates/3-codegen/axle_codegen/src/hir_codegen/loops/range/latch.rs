@@ -10,8 +10,8 @@ use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::expect_int;
+use axle_codegen_kernel::Block;
 use axle_codegen_kernel::IntWrapFlags;
-use inkwell::basic_block::BasicBlock;
 use inkwell::values::{BasicValueEnum, IntValue};
 
 /// Whether the induction step may carry the `nuw` (no-unsigned-wrap)
@@ -84,9 +84,9 @@ fn build_induction_inc<'ctx, 'hir>(
 /// Propagates any IR-emission failure.
 pub(super) fn emit_range_update<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    update_bb: BasicBlock<'ctx>,
+    update_bb: Block<'ctx>,
     i_value: BasicValueEnum<'ctx>,
-    header_bb: BasicBlock<'ctx>,
+    header_bb: Block<'ctx>,
     vectorize_hint: Option<axle_common::VectorizeHint>,
     nuw: InductionNuw,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -104,7 +104,7 @@ pub(super) fn emit_range_update<'ctx, 'hir>(
 fn emit_latch<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     i_value: BasicValueEnum<'ctx>,
-    header_bb: BasicBlock<'ctx>,
+    header_bb: Block<'ctx>,
     vectorize_hint: Option<axle_common::VectorizeHint>,
     nuw: InductionNuw,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -145,12 +145,12 @@ fn emit_latch<'ctx, 'hir>(
 /// CFG predecessors in phi nodes.
 pub(super) fn emit_range_increment_in_body_tail<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    body_bb: BasicBlock<'ctx>,
+    body_bb: Block<'ctx>,
     i_value: BasicValueEnum<'ctx>,
-    header_bb: BasicBlock<'ctx>,
+    header_bb: Block<'ctx>,
     vectorize_hint: Option<axle_common::VectorizeHint>,
     nuw: InductionNuw,
-) -> Result<(BasicValueEnum<'ctx>, BasicBlock<'ctx>), CodegenError> {
+) -> Result<(BasicValueEnum<'ctx>, Block<'ctx>), CodegenError> {
     // Body lowering may have moved the builder to a downstream BB
     // (e.g. through an `if` merge). The increment must land on the
     // CURRENT insert block — that's the one whose terminator

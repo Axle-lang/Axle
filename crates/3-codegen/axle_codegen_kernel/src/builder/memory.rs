@@ -146,13 +146,13 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
                 "the builder is not positioned inside a function",
             )
         })?;
-        let function = block.get_parent().ok_or_else(|| {
+        let function = block.parent().ok_or_else(|| {
             IrError::illegal_argument(
                 ALLOCA_NO_PARENT_FN,
                 "the builder is not positioned inside a function",
             )
         })?;
-        let entry = function.get_first_basic_block().ok_or_else(|| {
+        let entry = self.entry_block(function).map_err(|_| {
             IrError::illegal_argument(
                 ALLOCA_NO_ENTRY,
                 "the builder is not positioned inside a function",

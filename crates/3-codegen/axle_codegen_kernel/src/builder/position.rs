@@ -29,7 +29,7 @@
 //! back-end holding it can re-create by hand exactly the trap the scopes
 //! exist to remove.
 
-use inkwell::basic_block::BasicBlock;
+use super::Block;
 use inkwell::builder::Builder;
 use inkwell::values::InstructionValue;
 
@@ -113,13 +113,13 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// # Errors
     /// Whatever `f` returns.
-    pub(crate) fn with_position_at_top_of<T, F>(&self, block: BasicBlock<'ctx>, f: F) -> IrResult<T>
+    pub(crate) fn with_position_at_top_of<T, F>(&self, block: Block<'ctx>, f: F) -> IrResult<T>
     where
         F: for<'s> FnOnce(FnBuilder<'ctx, 's>) -> IrResult<T>,
     {
-        match block.get_first_instruction() {
+        match block.first_instruction() {
             Some(first) => self.detached(|b| b.position_before(&first), f),
-            None => self.detached(|b| b.position_at_end(block), f),
+            None => self.detached(|b| b.position_at_end(block.raw()), f),
         }
     }
 

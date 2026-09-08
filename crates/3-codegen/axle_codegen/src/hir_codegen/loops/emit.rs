@@ -16,19 +16,19 @@ use crate::hir_codegen::dispatch_stmt::lower_block;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::Block;
 use axle_hir::{HirBlock, HirExpr, HirTripCount};
-use inkwell::basic_block::BasicBlock;
 use inkwell::values::InstructionValue;
 
 /// The blocks a loop runs through.
 pub(super) struct LoopBlocks<'ctx> {
     /// Holds the condition — which for a `do-while` is the *post*-body test,
     /// emitted there so the body can `continue` to it.
-    pub(super) header: BasicBlock<'ctx>,
-    pub(super) body: BasicBlock<'ctx>,
+    pub(super) header: Block<'ctx>,
+    pub(super) body: Block<'ctx>,
     /// A `for`'s dedicated update block, when it has an update expression.
-    pub(super) update: Option<BasicBlock<'ctx>>,
-    pub(super) exit: BasicBlock<'ctx>,
+    pub(super) update: Option<Block<'ctx>>,
+    pub(super) exit: Block<'ctx>,
 }
 
 impl<'ctx> LoopBlocks<'ctx> {
@@ -50,7 +50,7 @@ impl<'ctx> LoopBlocks<'ctx> {
 
     /// Where a `continue` lands: a `for`'s update block when it has one, and
     /// otherwise the header — which for a `do-while` is its post-body test.
-    fn continue_target(&self, shape: LoopShape) -> BasicBlock<'ctx> {
+    fn continue_target(&self, shape: LoopShape) -> Block<'ctx> {
         match shape {
             LoopShape::While | LoopShape::DoWhile => self.header,
             LoopShape::For => self.update.unwrap_or(self.header),

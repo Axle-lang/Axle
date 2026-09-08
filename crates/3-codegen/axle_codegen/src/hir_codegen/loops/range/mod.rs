@@ -15,13 +15,13 @@ use crate::hir_codegen::dispatch_stmt::lower_block;
 use crate::hir_codegen::slot::LocalSlot;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::Block;
 use axle_hir::{HirBlock, HirExpr};
 use inkwell::values::BasicValueEnum;
 
 mod compare;
 mod latch;
 use compare::{emit_range_compare, unpack_range_pattern, RangeCompare};
-use inkwell::basic_block::BasicBlock;
 use latch::{emit_range_increment_in_body_tail, emit_range_update, InductionNuw};
 
 /// Everything [`for_of_range`] needs, every field read off the
@@ -226,11 +226,11 @@ impl RangeOrder {
 
 /// The blocks a range loop runs through.
 struct RangeBlocks<'ctx> {
-    header: BasicBlock<'ctx>,
-    body: BasicBlock<'ctx>,
+    header: Block<'ctx>,
+    body: Block<'ctx>,
     /// Present only when the body can `continue` to it — see [`Self::open`].
-    update: Option<BasicBlock<'ctx>>,
-    exit: BasicBlock<'ctx>,
+    update: Option<Block<'ctx>>,
+    exit: Block<'ctx>,
 }
 
 impl<'ctx> RangeBlocks<'ctx> {
@@ -258,7 +258,7 @@ impl<'ctx> RangeBlocks<'ctx> {
 
     /// Where a `continue` lands: the update block when there is one, else the
     /// body's own tail.
-    fn continue_target(&self) -> BasicBlock<'ctx> {
+    fn continue_target(&self) -> Block<'ctx> {
         self.update.unwrap_or(self.body)
     }
 }
@@ -276,7 +276,7 @@ fn seed_preheader<'ctx, 'hir>(
     range: &axle_hir::HirRangeBinary,
     elem_ty: &axle_hir::HirType,
     bounds_prechecks: &[axle_hir::HirBoundsPrecheck],
-) -> Result<(BasicValueEnum<'ctx>, BasicBlock<'ctx>), CodegenError> {
+) -> Result<(BasicValueEnum<'ctx>, Block<'ctx>), CodegenError> {
     // Sema marks the for-of induction variable `Const` — bound once per
     // iteration, never written — which is what lets `i` be carried as a
     // φ-driven SSA value rather than an alloca, the shape `mem2reg` would
@@ -302,7 +302,7 @@ fn emit_increment<'ctx, 'hir>(
     i_value: BasicValueEnum<'ctx>,
     vectorize_hint: Option<axle_common::VectorizeHint>,
     induction_nuw: InductionNuw,
-) -> Result<(BasicValueEnum<'ctx>, BasicBlock<'ctx>), CodegenError> {
+) -> Result<(BasicValueEnum<'ctx>, Block<'ctx>), CodegenError> {
     match blocks.update {
         Some(update) => Ok((
             emit_range_update(
@@ -355,9 +355,9 @@ fn close_induction(
 /// iteration, so a `continue` statement inside `body` jumps there.
 /// The three basic blocks [`emit_range_body`] wires the body between.
 struct RangeBodySites<'ctx> {
-    body_bb: BasicBlock<'ctx>,
-    continue_target: BasicBlock<'ctx>,
-    exit_bb: BasicBlock<'ctx>,
+    body_bb: Block<'ctx>,
+    continue_target: Block<'ctx>,
+    exit_bb: Block<'ctx>,
 }
 
 fn emit_range_body<'ctx, 'hir>(

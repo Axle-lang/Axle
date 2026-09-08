@@ -8,8 +8,8 @@ use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchPro
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::expect_int;
+use axle_codegen_kernel::Block;
 use axle_hir::HirExpr;
-use inkwell::basic_block::BasicBlock;
 use inkwell::values::BasicValueEnum;
 use inkwell::IntPredicate;
 
@@ -48,8 +48,8 @@ pub(super) struct RangeCompare<'ctx, 'a> {
     pub(super) elem_ty: &'a axle_hir::HirType,
     pub(super) hi_expr: &'a HirExpr,
     pub(super) inclusive: bool,
-    pub(super) body_bb: BasicBlock<'ctx>,
-    pub(super) exit_bb: BasicBlock<'ctx>,
+    pub(super) body_bb: Block<'ctx>,
+    pub(super) exit_bb: Block<'ctx>,
     pub(super) both_bounds_nonneg: bool,
     /// The sema-stamped bound on this loop's iteration count — the
     /// back-edge `!prof` weight reads it rather than deriving a count

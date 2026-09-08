@@ -20,7 +20,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn current_block_is_terminated(&self) -> bool {
         self.ir()
             .insert_block()
-            .and_then(|b| b.get_terminator())
+            .and_then(|b| b.terminator())
             .is_some()
     }
 
@@ -33,7 +33,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ) -> Result<FunctionValue<'ctx>, CodegenError> {
         self.ir()
             .insert_block()
-            .and_then(|b| b.get_parent())
+            .and_then(|b| b.parent())
             .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))
     }
 }

@@ -16,8 +16,8 @@
 use super::cache_keys;
 use super::emit_state::HeapPtrSlot;
 use super::ProgramCodegen;
+use axle_codegen_kernel::Block;
 use axle_codegen_kernel::SsaIdentity;
-use inkwell::basic_block::BasicBlock;
 use inkwell::values::BasicValueEnum;
 use inkwell::values::PointerValue;
 
@@ -231,14 +231,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 /// profiles but only evaluated in debug builds.
 fn dominator_stable_def_in_current_fn<'a>(
     value: PointerValue<'a>,
-    entry_block: Option<BasicBlock<'a>>,
+    entry_block: Option<Block<'a>>,
 ) -> bool {
     let (Some(inst), Some(entry)) = (value.as_instruction(), entry_block) else {
         return true;
     };
     match (
         inst.get_parent().and_then(|bb| bb.get_parent()),
-        entry.get_parent(),
+        entry.parent(),
     ) {
         (Some(def_fn), Some(entry_fn)) => def_fn == entry_fn,
         _ => true,

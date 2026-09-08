@@ -157,10 +157,7 @@ fn host_cache_size<'ctx, 'hir>(
     // Declared through the funnel so the purity attributes the catalogue holds
     // for this symbol are stamped on the first declaration.
     let func = cg.declare_runtime_fn(host_symbol::LLC_BYTES, i64_ty.fn_type(&[], false))?;
-    let entry = cg
-        .current_function()?
-        .get_first_basic_block()
-        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
+    let entry = cg.ir().entry_block(cg.current_function()?)?;
     let site = cg
         .ir()
         .call_at_top_of(entry, func, &[], labels::LL_PREFETCH_LLC)?;
