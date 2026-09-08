@@ -38,8 +38,15 @@ fail=0
 # green over a check that never ran. Gates that have no such mode ignore it.
 export AXLE_GATE_STRICT=1
 
+# A fifth argument overrides `AXLE_GATE_STRICT` for one case. Strictness says
+# "being unable to run the check is itself a failure", which is right for the
+# real tree and wrong for a fixture: a fixture's toolchain names are inventions
+# and will never be installed, so an accept-fixture asserting a rustc lookup
+# can never pass on any machine. Only the accept side needs the override — the
+# reject fixtures were each measured to reject on their own textual grounds,
+# with strictness on.
 expect_gate() {
-    local expect="$1" gate="$2" root="$3" what="$4"
+    local expect="$1" gate="$2" root="$3" what="$4" strict="${5:-${AXLE_GATE_STRICT}}"
     local script="${SCRIPT_DIR}/${gate}"
 
     if [[ ! -x "$script" && ! -f "$script" ]]; then
@@ -53,7 +60,7 @@ expect_gate() {
         return
     fi
 
-    bash "$script" "$root" >/dev/null 2>&1
+    AXLE_GATE_STRICT="$strict" bash "$script" "$root" >/dev/null 2>&1
     local rc=$?
 
     if [[ "$expect" == "fail" && $rc -eq 0 ]]; then
@@ -329,7 +336,7 @@ expect_gate pass check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_s
 expect_gate fail check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_set_is_complete/bad_manifest_comment"     "a profile comment documenting a subset recipe is rejected — rule 1 skipped the manifest, rule 2 strips comments"
 expect_gate fail check_staticlib_toolchain_is_pinned.sh       "${FIXTURES}/staticlib_toolchain_is_pinned/bad"    "archives left behind by a toolchain bump are reported, though they still link"
 expect_gate pass check_staticlib_toolchain_is_pinned.sh       "${FIXTURES}/staticlib_toolchain_is_pinned/good"   "a set built entirely by the pinned toolchain is accepted"
-expect_gate fail check_staticlib_toolchain_is_pinned.sh       "${FIXTURES}/staticlib_toolchain_is_pinned/bad_nested"       "a --target build nests one level deeper, and that is the set that ships"
+expect_gate fail check_staticlib_toolchain_is_pinned.sh       "${FIXTURES}/staticlib_toolchain_is_pinned/bad_nested"       "a --target build nests one level deeper, and the walk reaches it"
 expect_gate fail check_staticlib_toolchain_is_pinned.sh       "${FIXTURES}/staticlib_toolchain_is_pinned/bad_deps_orphan"  "an un-hashed orphan under deps/ is searched first and shadows the fresh archive"
 
 # check_toolchain_llvm_matches — the gate for a break nothing else reports. A
@@ -341,7 +348,11 @@ expect_gate fail check_staticlib_toolchain_is_pinned.sh       "${FIXTURES}/stati
 expect_gate fail check_toolchain_llvm_matches.sh     "${FIXTURES}/toolchain_llvm_matches/bad_undated_nightly"     "an undated nightly for the staticlibs is rejected"
 expect_gate fail check_toolchain_llvm_matches.sh     "${FIXTURES}/toolchain_llvm_matches/bad_llvm_mismatch"     "a toolchain whose LLVM differs from the linked one is rejected"
 expect_gate fail check_toolchain_llvm_matches.sh     "${FIXTURES}/toolchain_llvm_matches/bad_nightly_disagrees"     "an image ARG naming a different nightly than the build recipe is rejected"
-expect_gate pass check_toolchain_llvm_matches.sh     "${FIXTURES}/toolchain_llvm_matches/good_matched"     "a dated nightly carrying the linked LLVM major is accepted"
+# Strictness off for this one only: the fixture's `tools/build-libs.sh` names a
+# dated nightly, which is a rustup name no fixture can make present. Under
+# strict, "not installed" is a failure — so this case would report red on every
+# machine and say nothing about the gate.
+expect_gate pass check_toolchain_llvm_matches.sh     "${FIXTURES}/toolchain_llvm_matches/good_matched"     "a dated nightly carrying the linked LLVM major is accepted" 0
 
 # check_no_std_in_runtime_leaf — the ratchet on the binary floor. Both ways a
 # `std` entry point comes back: the qualified call, and the grouped
