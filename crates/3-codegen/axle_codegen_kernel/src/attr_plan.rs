@@ -38,6 +38,13 @@ use crate::{IrError, IrResult};
 /// caught here instead of at `verify()`.
 const SLOT_PAST_ARITY: &str = "apply_fn_plan: a parameter slot is past the function's arity";
 
+/// An `allocsize` operand names an argument the function does not have.
+/// LLVM reads the allocation size *out of that argument*, so an index past
+/// the arity is malformed IR — rejected by the verifier at the end of the
+/// compilation, with nothing naming the row that produced it.
+const ALLOCSIZE_SLOT_PAST_ARITY: &str =
+    "apply_fn_plan: an allocsize operand names an argument past the function's arity";
+
 /// `allocsize(elt_size_arg[, num_elts_arg])` — the argument *indices* LLVM
 /// reads the allocation size from, not the size itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +54,28 @@ pub struct AllocSizePlan {
     /// Index of the argument holding the element count, for a `calloc`-
     /// shaped allocator. `None` is the single-argument `malloc` shape.
     pub num_elts_arg: Option<u32>,
+}
+
+impl AllocSizePlan {
+    /// The `malloc` shape: argument `arg` holds the byte count.
+    pub const fn bytes(arg: u32) -> Self {
+        Self {
+            elt_size_arg: arg,
+            num_elts_arg: None,
+        }
+    }
+
+    /// The `calloc` shape: `count_arg` elements of `size_arg` bytes each.
+    ///
+    /// Named because the two indices are what an allocator's declaration
+    /// swaps — `calloc(count, size)` sizes from argument 1 and counts from
+    /// argument 0 — and a positional pair reads the same either way round.
+    pub const fn elements(count_arg: u32, size_arg: u32) -> Self {
+        Self {
+            elt_size_arg: size_arg,
+            num_elts_arg: Some(count_arg),
+        }
+    }
 }
 
 /// Everything one parameter position deserves.
@@ -153,10 +182,7 @@ pub const ERR_ALLOCATOR_SIZE_PARAM_NOT_INT: &str =
 pub fn allocator_plan() -> FnAttrPlan {
     FnAttrPlan {
         fn_attrs: vec![AttrKind::Nounwind, AttrKind::Nofree, AttrKind::Willreturn],
-        allocsize: Some(AllocSizePlan {
-            elt_size_arg: 0,
-            num_elts_arg: None,
-        }),
+        allocsize: Some(AllocSizePlan::bytes(0)),
         ret: ReturnAttrPlan {
             attrs: vec![AttrKind::Noalias],
             dereferenceable: None,
@@ -218,9 +244,10 @@ pub fn apply_allocator_attrs<'ctx>(
 /// slot rather than appending a competing one.
 ///
 /// # Errors
-/// [`IrError::Shape`] when a parameter slot is past the function's arity, or
-/// when an `align` operand is not a non-zero power of two within LLVM's
-/// range. In both cases the function is left exactly as it was found.
+/// [`IrError::Shape`] when a parameter slot or an `allocsize` operand is past
+/// the function's arity, or when an `align` operand is not a non-zero power of
+/// two within LLVM's range. In every case the function is left exactly as it
+/// was found.
 pub fn apply_fn_plan<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
@@ -277,6 +304,18 @@ fn validate(llvm_fn: FunctionValue<'_>, plan: &FnAttrPlan) -> IrResult<()> {
         return Err(IrError::shape_detail(
             SLOT_PAST_ARITY,
             format!("slot {} of a function taking {arity} parameters", bad.slot),
+        ));
+    }
+    if let Some(bad) = plan
+        .allocsize
+        .iter()
+        .flat_map(|a| [Some(a.elt_size_arg), a.num_elts_arg])
+        .flatten()
+        .find(|slot| *slot >= arity)
+    {
+        return Err(IrError::shape_detail(
+            ALLOCSIZE_SLOT_PAST_ARITY,
+            format!("argument {bad} of a function taking {arity} parameters"),
         ));
     }
     if let Some((slot, n)) = plan

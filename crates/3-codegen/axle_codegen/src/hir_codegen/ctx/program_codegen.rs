@@ -1,21 +1,16 @@
 //! `ProgramCodegen` — the program-wide carrier struct.
 //!
-//! Codegen state is split into three subtypes so the borrow checker
-//! can enforce phase separation:
+//! Codegen state is split into three subtypes so the borrow checker can
+//! enforce phase separation:
 //!
-//! * [`ModuleCg`]   — the LLVM resources mutated during emission
-//!                    (module / builder / type_mapper / function
-//!                    table / string globals / thunk counter).
+//! * [`ModuleCg`] — the LLVM resources mutated during emission (module,
+//!   builder, type mapper, function table, string globals, thunk counter).
+//!   Grouping them states the write-once intent of [`ModuleCg::functions`]
+//!   at the type level rather than in a comment.
 //! * Program-wide read-mostly state — `context`, `hir`, `indices`,
-//!   `stdlib_meta` — kept as direct fields on `ProgramCodegen`.
-//! * [`EmitState`]   — per-function ephemeral state already lives
-//!                    in its own module ([`super::emit_state`]).
-//!
-//! `ProgramCodegen` holds a `mcg: ModuleCg` field plus the
-//! program-wide state; call sites read `cg.mcg.builder` /
-//! `cg.mcg.module` / etc. Grouping the LLVM resources under a
-//! sub-struct documents the write-once intent (`functions`,
-//! `indices`) at the type level.
+//!   `stdlib_meta` — direct fields on `ProgramCodegen`.
+//! * [`EmitState`] — per-function ephemeral state, in
+//!   [`super::emit_state`].
 
 use super::emit_state::EmitState;
 use crate::error::{internal_err, msg, CodegenError};
@@ -85,10 +80,8 @@ pub(crate) struct ModuleCg<'ctx> {
     ///   captured directly as `FunctionValue`, never stored in
     ///   this index.
     ///
-    /// Both go through `module.add_function` directly without
-    /// touching this Vec. The freeze flag therefore protects the
-    /// *index stability* of `FunctionId`, not the absence of LLVM
-    /// `add_function` calls during pass 3 (which is by design).
+    /// The freeze flag therefore protects the *index stability* of
+    /// `FunctionId`, not the absence of `add_function` calls in pass 3.
     pub(crate) functions: Vec<inkwell::values::FunctionValue<'ctx>>,
     /// Set to `true` between pass 2 and pass 3 by
     /// [`Self::freeze`]. Mirrors the `IdTable::frozen`
@@ -123,13 +116,11 @@ pub(crate) struct ModuleCg<'ctx> {
     /// (`__axle_spawn_thunk_<n>`). Bumped by `concurrency::spawn_expr`
     /// every time it emits a thunk.
     pub(crate) thunk_counter: u32,
-    /// Module-scoped C-string interning: every distinct text body
-    /// reuses the same `i8*` global. Without dedup, every
-    /// `println(int)` site emitted its own `private unnamed_addr
-    /// constant [4 x i8] c"%d\0A\00"` global — many identical
-    /// `@cstr.N` symbols. The dedup runs at
-    /// codegen-time so even private globals collapse before the
-    /// LLVM `mergefunc` / global-merging pass would catch them.
+    /// Module-scoped C-string interning: every distinct text body reuses one
+    /// `i8*` global, so the format string of a repeated `println(int)` is a
+    /// single `@cstr.N` rather than one per call site. Interning at codegen
+    /// time collapses private globals LLVM's own global-merging would only
+    /// reach later, if at all.
     pub(crate) cstring_cache: HashMap<String, inkwell::values::PointerValue<'ctx>>,
     /// TBAA metadata cache. Lazily memoises root /
     /// leaf / access-tag nodes so identical HIR types share the
@@ -344,7 +335,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // later lookup, so the catalogue is consulted once per symbol per
         // module. A symbol absent from it declares nothing, which LLVM reads as
         // "may unwind and may read and write every location".
-        runtime_attrs::apply(self.context, symbol, fn_val);
+        runtime_attrs::apply(self.context, symbol, fn_val)?;
         Ok(fn_val)
     }
 

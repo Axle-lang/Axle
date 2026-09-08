@@ -162,6 +162,16 @@ assert on, applying is one step. An attribute landing on the wrong parameter slo
 reads identically to one landing on the right slot in a substring search — which is
 why the plan is a value.
 
+`apply_fn_plan` screens the whole plan before attaching anything, so a refused
+plan leaves the function exactly as it was found rather than half-attributed.
+What it can refuse is every operand LLVM would reject and only report at a
+module-wide `verify()`: a parameter slot past the arity, a malformed `align`,
+and an `allocsize` operand naming an argument the function does not have —
+the last being the one a caller derives from a table rather than from the
+signature in front of it, which is where an index and a declaration drift
+apart. `AllocSizePlan::bytes` / `::elements` name the two allocator shapes,
+because the two argument indices swap between them.
+
 ## `builder::abi64` — uniform i64 ABI boundary
 
 One value decides both directions of a uniform `i64` ABI boundary. A runtime that

@@ -21,42 +21,28 @@
 //! miscompiles — so the soundness lives wholly in the sema proof this
 //! module transcribes.
 
-use crate::error::CodegenError;
-use axle_codegen_kernel::{apply_param_attr, nth_param, AttrKind};
+use axle_codegen_kernel::AttrKind;
 use axle_hir::HirParameter;
-use inkwell::context::Context;
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::FunctionValue;
 
-/// Apply `readonly` / `writeonly` / `nocapture` to every parameter sema
-/// stamped, on its pointer-shaped LLVM slot. No-op for a parameter
-/// carrying none of the bits or lowered to a non-pointer slot.
-pub(in crate::hir_codegen) fn apply<'ctx>(
-    context: &'ctx Context,
-    llvm_fn: FunctionValue<'ctx>,
-    params: &[HirParameter],
-) -> Result<(), CodegenError> {
-    for (i, p) in params.iter().enumerate() {
-        if !p.abi_attrs.readonly && !p.abi_attrs.writeonly && !p.abi_attrs.nocapture {
-            continue;
-        }
-        let param_value = nth_param(llvm_fn, i)?;
-        if !matches!(param_value.get_type(), BasicTypeEnum::PointerType(_)) {
-            continue;
-        }
-        if p.abi_attrs.readonly {
-            apply_param_attr(context, llvm_fn, AttrKind::ReadonlyParam, i as u32);
-        }
-        // `writeonly` is mutually exclusive with `readonly` in sema, so
-        // the two `if`s never both fire.
-        if p.abi_attrs.writeonly {
-            apply_param_attr(context, llvm_fn, AttrKind::WriteonlyParam, i as u32);
-        }
-        if p.abi_attrs.nocapture {
-            apply_param_attr(context, llvm_fn, AttrKind::CapturesNone, i as u32);
-        }
+use super::SlotShape;
+
+/// The reference-discipline attributes one parameter earns: `readonly` /
+/// `writeonly` / `nocapture`, all pointer-only.
+pub(in crate::hir_codegen) fn attrs(p: &HirParameter, shape: SlotShape) -> Vec<AttrKind> {
+    if shape != SlotShape::Pointer {
+        return Vec::new();
     }
-    Ok(())
+    // `readonly` and `writeonly` are mutually exclusive in sema, so at most
+    // one of the first two rows holds.
+    [
+        (p.abi_attrs.readonly, AttrKind::ReadonlyParam),
+        (p.abi_attrs.writeonly, AttrKind::WriteonlyParam),
+        (p.abi_attrs.nocapture, AttrKind::CapturesNone),
+    ]
+    .into_iter()
+    .filter(|(holds, _)| *holds)
+    .map(|(_, kind)| kind)
+    .collect()
 }
 
 #[cfg(test)]
@@ -64,12 +50,12 @@ mod tests {
     use super::*;
     use axle_hir::ParamAbiAttrs;
     use inkwell::context::Context;
-    use inkwell::AddressSpace;
 
-    fn param(readonly: bool, nocapture: bool) -> HirParameter {
+    fn param(readonly: bool, writeonly: bool, nocapture: bool) -> HirParameter {
         HirParameter {
             abi_attrs: ParamAbiAttrs {
                 readonly,
+                writeonly,
                 nocapture,
                 ..Default::default()
             },
@@ -77,75 +63,32 @@ mod tests {
         }
     }
 
-    /// A pointer param stamped both bits carries both LLVM attributes on
-    /// its slot; the module verifies.
+    /// All three are pointer-only, and `readonly` / `writeonly` are
+    /// mutually exclusive upstream — so a slot never answers both.
     #[test]
-    fn readonly_and_nocapture_land_on_pointer_slot() {
-        let context = Context::create();
-        let module = context.create_module("ref_attrs_ptr");
-        let ptr_ty = context.ptr_type(AddressSpace::default());
-        let fn_ty = context.void_type().fn_type(&[ptr_ty.into()], false);
-        let f = module.add_function("one_ptr", fn_ty, None);
-
-        apply(&context, f, &[param(true, true)])
-            .expect("the fixture's LLVM signature matches its parameter list");
-
-        let ir = module.print_to_string().to_string();
-        assert!(ir.contains("readonly"), "expected readonly; got:\n{ir}");
-        assert!(
-            ir.contains("captures(none)"),
-            "expected captures(none) (LLVM 21 spelling of nocapture); got:\n{ir}"
-        );
-        module.verify().expect("module must verify");
-    }
-
-    /// A pointer param stamped `writeonly` carries the LLVM attribute on
-    /// its slot (and not `readonly`); the module verifies.
-    #[test]
-    fn writeonly_lands_on_pointer_slot() {
-        let context = Context::create();
-        let module = context.create_module("ref_attrs_wo");
-        let ptr_ty = context.ptr_type(AddressSpace::default());
-        let fn_ty = context.void_type().fn_type(&[ptr_ty.into()], false);
-        let f = module.add_function("wo_ptr", fn_ty, None);
-
-        let p = HirParameter {
-            abi_attrs: ParamAbiAttrs {
-                writeonly: true,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        apply(&context, f, &[p]).expect("the fixture's LLVM signature matches its parameter list");
-
-        let ir = module.print_to_string().to_string();
-        assert!(ir.contains("writeonly"), "expected writeonly; got:\n{ir}");
-        assert!(
-            !ir.contains("readonly"),
-            "writeonly slot must not also carry readonly; got:\n{ir}"
-        );
-        module.verify().expect("module must verify");
-    }
-
-    /// The attributes are pointer-only: a stamp on a non-pointer slot is
-    /// silently skipped (they are invalid on a scalar slot).
-    #[test]
-    fn ref_attrs_skipped_on_non_pointer_slot() {
-        let context = Context::create();
-        let module = context.create_module("ref_attrs_int");
-        let i64_ty = context.i64_type();
-        let fn_ty = context.void_type().fn_type(&[i64_ty.into()], false);
-        let f = module.add_function("int_param", fn_ty, None);
-
-        apply(&context, f, &[param(true, true)])
-            .expect("the fixture's LLVM signature matches its parameter list");
-
-        let ir = module.print_to_string().to_string();
-        assert!(
-            !ir.contains("readonly") && !ir.contains("captures(none)"),
-            "neither attribute may attach to a non-pointer slot; got:\n{ir}"
-        );
-        module.verify().expect("module must verify");
+    fn test_attrs_are_pointer_only_and_never_both_access_kinds() {
+        use AttrKind::{CapturesNone, ReadonlyParam, WriteonlyParam};
+        for (stamps, shape, expected) in [
+            (
+                (true, false, true),
+                SlotShape::Pointer,
+                vec![ReadonlyParam, CapturesNone],
+            ),
+            (
+                (false, true, false),
+                SlotShape::Pointer,
+                vec![WriteonlyParam],
+            ),
+            ((true, false, true), SlotShape::Other, vec![]),
+            ((false, false, false), SlotShape::Pointer, vec![]),
+        ] {
+            let (readonly, writeonly, nocapture) = stamps;
+            assert_eq!(
+                attrs(&param(readonly, writeonly, nocapture), shape),
+                expected,
+                "readonly={readonly} writeonly={writeonly} nocapture={nocapture} on {shape:?}"
+            );
+        }
     }
 
     /// End-to-end through `compile_hir_to_module`: a function whose first
@@ -204,25 +147,6 @@ mod tests {
             ir.matches("readonly").count(),
             1,
             "only the stamped slot may carry readonly; IR:\n{ir}"
-        );
-    }
-
-    /// No stamp → no attribute.
-    #[test]
-    fn no_stamp_emits_no_attribute() {
-        let context = Context::create();
-        let module = context.create_module("ref_attrs_none");
-        let ptr_ty = context.ptr_type(AddressSpace::default());
-        let fn_ty = context.void_type().fn_type(&[ptr_ty.into()], false);
-        let f = module.add_function("one_ptr", fn_ty, None);
-
-        apply(&context, f, &[param(false, false)])
-            .expect("the fixture's LLVM signature matches its parameter list");
-
-        let ir = module.print_to_string().to_string();
-        assert!(
-            !ir.contains("readonly") && !ir.contains("captures(none)"),
-            "no stamps means no attributes; got:\n{ir}"
         );
     }
 }

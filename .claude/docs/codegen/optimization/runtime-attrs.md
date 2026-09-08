@@ -5,8 +5,20 @@
 **Three entry points:**
 
 - `apply(ctx, symbol, fn_val)` — invoked at declaration time by `ProgramCodegen::declare_runtime_fn`; stamps the full catalog set.
+
 - `apply_if_readonly_query(ctx, symbol, fn_val)` — stamps onto a native `@link_name` FFI declaration **only** when its row has `memory: Some(MemoryEffect::ReadOnly)`. Lifts read-purity without touching allocator/mutating rows (whose `allocsize`/`alloc_family`/return-`noalias` are only meaningful where codegen controls the ABI).
 - `apply_if_native_producer(ctx, symbol, fn_val)` — the allocating-side counterpart; stamps return-`noalias` / `nofree` / `willreturn` on native `native_producer` rows (e.g. `__stringRepeat` / `__txtFormatDecimal`).
+
+Each of the three projects the row onto the kernel's `FnAttrPlan` through
+`RuntimeAttrSet::plan(symbol)` and hands it to `apply_fn_plan`, the single
+site that touches inkwell. Two things follow. A row is testable as a
+**value** — `set.plan(sym) == FnAttrPlan { … }` needs no LLVM context and no
+printed IR to search, and it says which *position* each attribute lands on,
+which a substring search cannot. And the plan is screened whole before the
+first attribute is attached, so a row whose `allocsize` names an argument the
+declaration does not have is refused at the stamping site rather than at a
+module-wide `verify()` a hundred functions later. The three are therefore
+fallible; their callers propagate.
 
 ## Why a separate catalog
 
@@ -24,9 +36,10 @@ struct RuntimeAttrSet {
     nosync: bool,
     willreturn: bool,
     cold: bool,                     // throw / panic / abort paths
-    allocsize_args: Option<(u32, Option<u32>)>,
-                                    // `Some((i, None))`     = `allocsize(i)` (malloc-shape)
-                                    // `Some((i, Some(j)))`  = `allocsize(i, j)` (calloc-shape)
+    allocsize: Option<AllocSizePlan>,
+                                    // `AllocSizePlan::bytes(i)`        = `allocsize(i)`
+                                    // `AllocSizePlan::elements(j, i)`  = `allocsize(i, j)`
+                                    // named, because the two indices swap between the shapes
     allockind: Option<&'static str>,// "alloc,uninitialized" / "alloc,zeroed"
     alloc_family: Option<&'static str>,
                                     // "malloc" / "axle_shared" / "axle_huge" / "axle_arena"

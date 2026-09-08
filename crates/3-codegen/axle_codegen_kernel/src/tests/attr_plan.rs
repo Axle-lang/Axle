@@ -159,6 +159,48 @@ fn test_apply_fn_plan_with_a_slot_past_arity_is_a_shape_error() {
     );
 }
 
+/// `allocsize` names *arguments*, not a size, so an index past the arity is
+/// as malformed as a parameter slot past it — and it is the one operand a
+/// caller derives from a table rather than from the signature in front of
+/// it, which is where an index and a declaration drift apart.
+#[test]
+fn test_apply_fn_plan_with_an_allocsize_operand_past_arity_is_a_shape_error() {
+    let ctx = Context::create();
+
+    // Both operands are checked: `elt_size_arg` alone, then the `calloc`
+    // shape's `num_elts_arg`, whose second index is the easier one to
+    // over-count.
+    for alloc in [
+        AllocSizePlan {
+            elt_size_arg: 2,
+            num_elts_arg: None,
+        },
+        AllocSizePlan {
+            elt_size_arg: 0,
+            num_elts_arg: Some(2),
+        },
+    ] {
+        let (_module, f) = size_and_ptr_params_fn(&ctx);
+        let plan = FnAttrPlan {
+            fn_attrs: vec![AttrKind::Nounwind],
+            allocsize: Some(alloc),
+            ..Default::default()
+        };
+        match apply_fn_plan(&ctx, f, &plan) {
+            Err(IrError::Shape { invariant: msg, .. }) => assert!(
+                msg.contains("allocsize"),
+                "the refusal must name the operand; got: {msg}"
+            ),
+            other => panic!("{alloc:?} on a 2-parameter function must be refused, got {other:?}"),
+        }
+        assert_eq!(
+            f.count_attributes(AttributeLoc::Function),
+            0,
+            "the allocsize check must run before any attachment"
+        );
+    }
+}
+
 /// Degenerate operand: an `align` that is not a power of two. LLVM would
 /// reject it at `verify()`, module-wide and far from here; the plan is
 /// refused at the stamping site instead.

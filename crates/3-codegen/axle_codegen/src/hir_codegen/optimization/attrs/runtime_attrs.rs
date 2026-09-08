@@ -8,14 +8,20 @@
 //! `nosync`, `willreturn`, `cold`, `speculatable`, `noinline`,
 //! `allocsize`, `allockind`,
 //! `alloc_family`, and the typed `memory(...)` summary (the `memory`
-//! column, mapped onto the kernel spec by `attr::api::memory_effect_spec`
-//! and stamped via the kernel `apply_fn_memory_effect`).
+//! column, mapped onto the kernel spec by `attr::api::memory_effect_spec`).
+//!
+//! A row is a set of *facts*; [`RuntimeAttrSet::plan`] projects it onto the
+//! kernel's [`FnAttrPlan`], and `apply_fn_plan` is the single site that
+//! attaches anything. The projection is what makes a row testable: a plan is
+//! a value with `PartialEq`, so "what does `malloc`'s row come to" is an
+//! equality assertion needing no LLVM context and no printed IR to search —
+//! and the plan is screened whole before the first attribute lands, so a row
+//! naming an `allocsize` argument the declaration does not have is refused
+//! here instead of at a module-wide `verify()`.
 
+use crate::error::CodegenError;
 use crate::hir_codegen::ctx::attr;
-use axle_codegen_kernel::{
-    apply_fn_allocsize, apply_fn_attr, apply_fn_memory_effect, apply_fn_string, apply_return_attr,
-    AttrKind,
-};
+use axle_codegen_kernel::{apply_fn_plan, AllocSizePlan, AttrKind, FnAttrPlan, ReturnAttrPlan};
 use axle_common::abi::host_symbol as host_sym;
 use axle_common::abi::runtime_fn::never_returns;
 use axle_common::abi::stdlib_text;
@@ -26,7 +32,7 @@ use inkwell::values::FunctionValue;
 
 /// Bool-flagged attribute set for a single runtime symbol. Adding
 /// a new attribute is one line in this struct + one column in
-/// [`CATALOG`] + one stamp in [`apply_set`].
+/// [`CATALOG`] + one line in [`RuntimeAttrSet::plan`].
 #[derive(Debug, Clone, Copy, Default)]
 struct RuntimeAttrSet {
     /// Function never unwinds. Lets LLVM elide unwind-table entries
@@ -67,12 +73,17 @@ struct RuntimeAttrSet {
     noinline: bool,
     /// `allocsize(elt_size_arg [, num_elts_arg])` — tells LLVM the
     /// allocation size at the call site is computed from the given
-    /// argument indices. `Some((i, None))` is the `malloc`-shape
-    /// (single size arg) ; `Some((i, Some(j)))` is the `calloc`-shape
-    /// (total = arg[j] * arg[i]). Critical for malloc-like CSE/DCE/
-    /// hoist : LLVM can reason about the returned buffer's size
-    /// without re-deriving it from the allocator's body.
-    allocsize_args: Option<(u32, Option<u32>)>,
+    /// argument indices. `num_elts_arg: None` is the `malloc`-shape
+    /// (a single size argument); naming it is the `calloc`-shape
+    /// (total = arg[num_elts_arg] * arg[elt_size_arg]). Critical for
+    /// malloc-like CSE/DCE/hoist : LLVM can reason about the returned
+    /// buffer's size without re-deriving it from the allocator's body.
+    ///
+    /// Named rather than a pair of positional `u32`s because the two
+    /// indices are *swapped* between the two shapes — `malloc` sizes from
+    /// argument 0, `calloc` from argument 1 — so a positional pair reads
+    /// the same either way round (CONV-014).
+    allocsize: Option<AllocSizePlan>,
     /// `allockind` value (`"alloc,uninitialized"` for malloc /
     /// arena / shared / huge_alloc ; `"alloc,zeroed"` for calloc /
     /// huge_calloc). Tells LLVM the function is a fresh allocation
@@ -365,7 +376,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             willreturn: true,
             // `malloc(size)` — single size argument at index 0.
-            allocsize_args: Some((0, None)),
+            allocsize: Some(AllocSizePlan::bytes(0)),
             allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
             alloc_family: Some(attr::names::ALLOC_FAMILY_MALLOC),
             memory: MemoryEffect::InaccessibleMem,
@@ -381,7 +392,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `calloc(nmemb, size)` — total = nmemb * size, so
             // ElemSize = arg 1 (size), NumElts = arg 0 (nmemb).
-            allocsize_args: Some((1, Some(0))),
+            allocsize: Some(AllocSizePlan::elements(0, 1)),
             allockind: Some(attr::names::ALLOCKIND_ZEROED),
             alloc_family: Some(attr::names::ALLOC_FAMILY_MALLOC),
             memory: MemoryEffect::InaccessibleMem,
@@ -429,7 +440,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             willreturn: true,
             // `__axle_runtime_huge_alloc(size)` — single size arg.
-            allocsize_args: Some((0, None)),
+            allocsize: Some(AllocSizePlan::bytes(0)),
             allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
             alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_HUGE),
             memory: MemoryEffect::InaccessibleMem,
@@ -444,7 +455,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             willreturn: true,
             // `__axle_runtime_huge_calloc(nmemb, size)` — calloc shape.
-            allocsize_args: Some((1, Some(0))),
+            allocsize: Some(AllocSizePlan::elements(0, 1)),
             allockind: Some(attr::names::ALLOCKIND_ZEROED),
             alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_HUGE),
             memory: MemoryEffect::InaccessibleMem,
@@ -487,7 +498,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             returns_noalias: true,
             nofree: true,
             willreturn: true,
-            allocsize_args: Some((0, None)),
+            allocsize: Some(AllocSizePlan::bytes(0)),
             allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
             alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_ARENA),
             // `argmem` because the out-parameters are real: the signature writes the
@@ -714,7 +725,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             returns_noalias: true,
             nofree: true,
             willreturn: true,
-            allocsize_args: Some((0, None)),
+            allocsize: Some(AllocSizePlan::bytes(0)),
             allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
             alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_FRAME),
             memory: MemoryEffect::InaccessibleMem,
@@ -949,7 +960,7 @@ const STUB: RuntimeAttrSet = RuntimeAttrSet {
     cold: false,
     speculatable: false,
     noinline: false,
-    allocsize_args: None,
+    allocsize: None,
     allockind: None,
     alloc_family: None,
     // The conservative floor a row inherits until it states otherwise. It is
@@ -965,11 +976,11 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
     context: &'ctx Context,
     symbol: &str,
     fn_val: FunctionValue<'ctx>,
-) {
+) -> Result<(), CodegenError> {
     let Some(set) = CATALOG.iter().find(|(s, _)| *s == symbol).map(|(_, a)| *a) else {
-        return;
+        return Ok(());
     };
-    apply_set(context, symbol, fn_val, set);
+    apply_set(context, symbol, fn_val, set)
 }
 
 /// Apply the catalogued attribute set for `symbol` to a *native*
@@ -997,14 +1008,14 @@ pub(in crate::hir_codegen) fn apply_if_readonly_query<'ctx>(
     context: &'ctx Context,
     symbol: &str,
     fn_val: FunctionValue<'ctx>,
-) {
+) -> Result<(), CodegenError> {
     let Some(set) = CATALOG.iter().find(|(s, _)| *s == symbol).map(|(_, a)| *a) else {
-        return;
+        return Ok(());
     };
     if set.memory != MemoryEffect::ReadOnly {
-        return;
+        return Ok(());
     }
-    apply_set(context, symbol, fn_val, set);
+    apply_set(context, symbol, fn_val, set)
 }
 
 /// Stamp the producer attributes (`noalias` return / `nofree` /
@@ -1024,14 +1035,14 @@ pub(in crate::hir_codegen) fn apply_if_native_producer<'ctx>(
     context: &'ctx Context,
     symbol: &str,
     fn_val: FunctionValue<'ctx>,
-) {
+) -> Result<(), CodegenError> {
     let Some(set) = CATALOG.iter().find(|(s, _)| *s == symbol).map(|(_, a)| *a) else {
-        return;
+        return Ok(());
     };
     if !set.native_producer {
-        return;
+        return Ok(());
     }
-    apply_set(context, symbol, fn_val, set);
+    apply_set(context, symbol, fn_val, set)
 }
 
 fn apply_set<'ctx>(
@@ -1039,53 +1050,80 @@ fn apply_set<'ctx>(
     symbol: &str,
     fn_val: FunctionValue<'ctx>,
     set: RuntimeAttrSet,
-) {
-    if set.nounwind {
-        apply_fn_attr(context, fn_val, AttrKind::Nounwind);
+) -> Result<(), CodegenError> {
+    Ok(apply_fn_plan(context, fn_val, &set.plan(symbol))?)
+}
+
+impl RuntimeAttrSet {
+    /// The row projected onto the kernel's attribute plan — the whole of
+    /// what this symbol deserves, as one value.
+    ///
+    /// `symbol` is read for the one fact that is not a column:
+    /// `noreturn` comes from `abi::never_returns`, not from a row of this
+    /// table. Sema reads the same list — a `catch` handler whose only
+    /// statement is `exit` ends the path it is written on, and nothing else
+    /// can tell that handler from one that forgets to yield a value. Two
+    /// lists of one fact drift, and this one would drift between a
+    /// diagnostic and an optimisation.
+    fn plan(self, symbol: &str) -> FnAttrPlan {
+        FnAttrPlan {
+            fn_attrs: self.fn_attrs(symbol),
+            // The map onto the kernel spec owns the skip-the-default policy:
+            // an effect that equals LLVM's implicit full read-write answers
+            // `None`, so no redundant `memory(...)` is planned.
+            memory: attr::api::memory_effect_spec(self.memory),
+            allocsize: self.allocsize,
+            strings: self.strings(),
+            ret: self.return_plan(),
+            ..Default::default()
+        }
     }
-    // Read from `abi::never_returns`, not from a row of this table. Sema reads
-    // the same list — a `catch` handler whose only statement is `exit` ends the
-    // path it is written on, and nothing else can tell that handler from one
-    // that forgets to yield a value. Two lists of one fact drift, and this one
-    // would drift between a diagnostic and an optimisation.
-    if never_returns(symbol) {
-        apply_fn_attr(context, fn_val, AttrKind::Noreturn);
+
+    /// The zero-payload function attributes the row states.
+    ///
+    /// Written as a table of `(condition, attribute)` pairs rather than a
+    /// chain of `if`s: a column added to the struct is a row added here, so
+    /// the two lists stay the same length by construction.
+    fn fn_attrs(self, symbol: &str) -> Vec<AttrKind> {
+        [
+            (self.nounwind, AttrKind::Nounwind),
+            (never_returns(symbol), AttrKind::Noreturn),
+            (self.nofree, AttrKind::Nofree),
+            (self.nosync, AttrKind::Nosync),
+            (self.willreturn, AttrKind::Willreturn),
+            (self.cold, AttrKind::Cold),
+            (self.speculatable, AttrKind::Speculatable),
+            (self.noinline, AttrKind::Noinline),
+        ]
+        .into_iter()
+        .filter(|(holds, _)| *holds)
+        .map(|(_, kind)| kind)
+        .collect()
     }
-    if set.nofree {
-        apply_fn_attr(context, fn_val, AttrKind::Nofree);
+
+    /// The two allocator-shaping string attributes, when the row carries them.
+    fn strings(self) -> Vec<(String, String)> {
+        [
+            (attr::names::FN_ALLOCKIND, self.allockind),
+            (attr::names::FN_ALLOC_FAMILY, self.alloc_family),
+        ]
+        .into_iter()
+        .filter_map(|(key, value)| value.map(|v| (key.to_string(), v.to_string())))
+        .collect()
     }
-    if set.nosync {
-        apply_fn_attr(context, fn_val, AttrKind::Nosync);
-    }
-    if set.willreturn {
-        apply_fn_attr(context, fn_val, AttrKind::Willreturn);
-    }
-    if set.returns_noalias {
-        apply_return_attr(context, fn_val, AttrKind::Noalias);
-    }
-    if set.cold {
-        apply_fn_attr(context, fn_val, AttrKind::Cold);
-    }
-    if set.speculatable {
-        apply_fn_attr(context, fn_val, AttrKind::Speculatable);
-    }
-    if set.noinline {
-        apply_fn_attr(context, fn_val, AttrKind::Noinline);
-    }
-    if let Some((elt, num)) = set.allocsize_args {
-        apply_fn_allocsize(context, fn_val, elt, num);
-    }
-    if let Some(kind) = set.allockind {
-        apply_fn_string(context, fn_val, attr::names::FN_ALLOCKIND, kind);
-    }
-    if let Some(family) = set.alloc_family {
-        apply_fn_string(context, fn_val, attr::names::FN_ALLOC_FAMILY, family);
-    }
-    // The map onto the kernel spec owns the skip-the-default policy: an
-    // effect that equals LLVM's implicit full read-write returns `None`,
-    // so no redundant `memory(…)` is stamped.
-    if let Some(spec) = attr::api::memory_effect_spec(set.memory) {
-        apply_fn_memory_effect(context, fn_val, spec);
+
+    /// The return position: `noalias` or nothing. A runtime helper promises
+    /// no byte count — `dereferenceable` is the user-function path's, where a
+    /// class layout backs the claim.
+    fn return_plan(self) -> ReturnAttrPlan {
+        ReturnAttrPlan {
+            attrs: if self.returns_noalias {
+                vec![AttrKind::Noalias]
+            } else {
+                Vec::new()
+            },
+            dereferenceable: None,
+        }
     }
 }
 
@@ -1139,12 +1177,14 @@ mod tests {
         // `SHARED_ALLOC` is deliberately absent: it returns a payload
         // pointer offset past its allocation base, so it carries NO
         // `allocsize` (see `shared_alloc_carries_only_returns_noalias`).
+        let malloc_shape = AllocSizePlan::bytes(0);
+        let calloc_shape = AllocSizePlan::elements(0, 1);
         let allocators = [
-            (sym::MALLOC, (0, None)),
-            (sym::CALLOC, (1, Some(0))),
-            (sym::HUGE_ALLOC, (0, None)),
-            (sym::HUGE_CALLOC, (1, Some(0))),
-            (sym::ARENA_ALLOC_SLOW, (0, None)),
+            (sym::MALLOC, malloc_shape),
+            (sym::CALLOC, calloc_shape),
+            (sym::HUGE_ALLOC, malloc_shape),
+            (sym::HUGE_CALLOC, calloc_shape),
+            (sym::ARENA_ALLOC_SLOW, malloc_shape),
         ];
         for (name, expected) in allocators {
             let entry = CATALOG
@@ -1153,7 +1193,7 @@ mod tests {
                 .map(|(_, a)| *a)
                 .unwrap_or_else(|| panic!("catalog missing entry for {}", name));
             assert_eq!(
-                entry.allocsize_args,
+                entry.allocsize,
                 Some(expected),
                 "{} must carry allocsize({:?})",
                 name,
@@ -1249,7 +1289,7 @@ mod tests {
         assert!(e.nofree, "byte_len frees nothing");
         assert!(e.nounwind, "byte_len never unwinds");
         assert!(!e.returns_noalias, "byte_len returns an i64, not a pointer");
-        assert!(e.allocsize_args.is_none(), "byte_len is not an allocator");
+        assert!(e.allocsize.is_none(), "byte_len is not an allocator");
         assert!(e.alloc_family.is_none(), "byte_len is not an allocator");
     }
 
@@ -1268,7 +1308,7 @@ mod tests {
             assert!(e.nofree, "{s} frees nothing");
             assert!(e.nounwind, "{s} never unwinds");
             assert!(!e.returns_noalias, "{s} returns an i32, not a pointer");
-            assert!(e.allocsize_args.is_none(), "{s} is not an allocator");
+            assert!(e.allocsize.is_none(), "{s} is not an allocator");
             assert!(e.alloc_family.is_none(), "{s} is not an allocator");
         }
     }
@@ -1286,7 +1326,7 @@ mod tests {
         assert_eq!(e.memory, MemoryEffect::InaccessibleMemRead);
         assert!(e.nofree, "the mark only reads counters");
         assert!(e.willreturn, "the mark is straight-line");
-        assert!(e.allocsize_args.is_none(), "the mark is not an allocator");
+        assert!(e.allocsize.is_none(), "the mark is not an allocator");
     }
 
     /// The rewinding / bump-allocating arena helpers write allocator state
@@ -1406,7 +1446,7 @@ mod tests {
     fn spawn_alloc_is_malloc_shaped_and_peeks_read_inaccessible() {
         let a = entry(sym::SPAWN_ARGS_ALLOC);
         assert!(a.returns_noalias, "a fresh frame is noalias");
-        assert_eq!(a.allocsize_args, Some((0, None)), "size arg 0");
+        assert_eq!(a.allocsize, Some(AllocSizePlan::bytes(0)), "size arg 0");
         assert_eq!(a.alloc_family, Some(attr::names::ALLOC_FAMILY_AXLE_FRAME));
         assert!(!entry(sym::SPAWN_ARGS_FREE).nofree, "free frees the frame");
         for s in &[sym::FUTURE_IS_DONE, sym::TASK_IS_ALIVE] {
@@ -1484,13 +1524,10 @@ mod tests {
         assert_eq!(n.nofree, binary.nofree, "nofree parity");
         assert_eq!(n.willreturn, binary.willreturn, "willreturn parity");
         assert!(
-            n.allocsize_args.is_none(),
+            n.allocsize.is_none(),
             "concat_n size is a sum, no allocsize"
         );
-        assert!(
-            binary.allocsize_args.is_none(),
-            "binary concat has no allocsize"
-        );
+        assert!(binary.allocsize.is_none(), "binary concat has no allocsize");
     }
 
     /// A blocking lock is not `willreturn`; `__axle_exit` is `noreturn`.
@@ -1544,10 +1581,7 @@ mod tests {
         // into the caller's hot one. Both are silent, so both are compared.
         assert_eq!(got.speculatable, exp.speculatable, "{name}: speculatable");
         assert_eq!(got.noinline, exp.noinline, "{name}: noinline");
-        assert_eq!(
-            got.allocsize_args, exp.allocsize_args,
-            "{name}: allocsize_args"
-        );
+        assert_eq!(got.allocsize, exp.allocsize, "{name}: allocsize");
         assert_eq!(got.allockind, exp.allockind, "{name}: allockind");
         assert_eq!(got.alloc_family, exp.alloc_family, "{name}: alloc_family");
         assert_eq!(got.memory, exp.memory, "{name}: memory");
@@ -1751,7 +1785,7 @@ mod tests {
                     returns_noalias: true,
                     nofree: true,
                     willreturn: true,
-                    allocsize_args: Some((0, None)),
+                    allocsize: Some(AllocSizePlan::bytes(0)),
                     allockind: Some(uninit),
                     alloc_family: Some(fam_malloc),
                     memory: alloc,
@@ -1765,7 +1799,7 @@ mod tests {
                     returns_noalias: true,
                     nofree: true,
                     willreturn: true,
-                    allocsize_args: Some((1, Some(0))),
+                    allocsize: Some(AllocSizePlan::elements(0, 1)),
                     allockind: Some(zeroed),
                     alloc_family: Some(fam_malloc),
                     memory: alloc,
@@ -1801,7 +1835,7 @@ mod tests {
                     returns_noalias: true,
                     nofree: true,
                     willreturn: true,
-                    allocsize_args: Some((0, None)),
+                    allocsize: Some(AllocSizePlan::bytes(0)),
                     allockind: Some(uninit),
                     alloc_family: Some(fam_huge),
                     memory: alloc,
@@ -1815,7 +1849,7 @@ mod tests {
                     returns_noalias: true,
                     nofree: true,
                     willreturn: true,
-                    allocsize_args: Some((1, Some(0))),
+                    allocsize: Some(AllocSizePlan::elements(0, 1)),
                     allockind: Some(zeroed),
                     alloc_family: Some(fam_huge),
                     memory: alloc,
@@ -1841,7 +1875,7 @@ mod tests {
                     returns_noalias: true,
                     nofree: true,
                     willreturn: true,
-                    allocsize_args: Some((0, None)),
+                    allocsize: Some(AllocSizePlan::bytes(0)),
                     allockind: Some(uninit),
                     alloc_family: Some(fam_arena),
                     memory: argpriv,
@@ -1984,7 +2018,7 @@ mod tests {
                     returns_noalias: true,
                     nofree: true,
                     willreturn: true,
-                    allocsize_args: Some((0, None)),
+                    allocsize: Some(AllocSizePlan::bytes(0)),
                     allockind: Some(uninit),
                     alloc_family: Some(fam_frame),
                     memory: alloc,
@@ -2175,7 +2209,7 @@ mod tests {
     #[test]
     fn allocator_model_is_carried_by_exactly_the_base_pointer_allocators() {
         for (name, set) in CATALOG {
-            let has_model = set.allocsize_args.is_some();
+            let has_model = set.allocsize.is_some();
             let expected = ALLOCATOR_MODEL_SYMBOLS.contains(name);
             assert_eq!(
                 has_model, expected,
@@ -2191,7 +2225,7 @@ mod tests {
     #[test]
     fn allocator_model_columns_are_all_present_or_all_absent() {
         for (name, set) in CATALOG {
-            let a = set.allocsize_args.is_some();
+            let a = set.allocsize.is_some();
             let k = set.allockind.is_some();
             let f = set.alloc_family.is_some();
             assert_eq!(a, k, "{name}: allocsize vs allockind must agree");
@@ -2208,7 +2242,7 @@ mod tests {
         assert!(e.returns_noalias, "a fresh shared pointer is noalias");
         assert!(e.nounwind && e.nofree && e.willreturn, "purity hints stay");
         assert!(
-            e.allocsize_args.is_none(),
+            e.allocsize.is_none(),
             "NO allocsize — the returned pointer is not the allocation base"
         );
         assert!(
@@ -2232,7 +2266,11 @@ mod tests {
     fn malloc_shape_allocators_are_uninitialized_single_arg() {
         for s in &[sym::MALLOC, sym::HUGE_ALLOC, sym::ARENA_ALLOC_SLOW] {
             let e = entry(s);
-            assert_eq!(e.allocsize_args, Some((0, None)), "{s}: single size arg");
+            assert_eq!(
+                e.allocsize,
+                Some(AllocSizePlan::bytes(0)),
+                "{s}: single size arg"
+            );
             assert_eq!(
                 e.allockind,
                 Some(attr::names::ALLOCKIND_UNINITIALIZED),
@@ -2241,7 +2279,7 @@ mod tests {
         }
         // The frame allocator is malloc-shaped too.
         let frame = entry(sym::SPAWN_ARGS_ALLOC);
-        assert_eq!(frame.allocsize_args, Some((0, None)));
+        assert_eq!(frame.allocsize, Some(AllocSizePlan::bytes(0)));
         assert_eq!(frame.allockind, Some(attr::names::ALLOCKIND_UNINITIALIZED));
     }
 
@@ -2252,14 +2290,22 @@ mod tests {
     fn calloc_shape_allocators_are_zeroed_two_arg() {
         for s in &[sym::CALLOC, sym::HUGE_CALLOC] {
             let e = entry(s);
-            assert_eq!(e.allocsize_args, Some((1, Some(0))), "{s}: (elt=1, num=0)");
+            assert_eq!(
+                e.allocsize,
+                Some(AllocSizePlan::elements(0, 1)),
+                "{s}: (elt=1, num=0)"
+            );
             assert_eq!(
                 e.allockind,
                 Some(attr::names::ALLOCKIND_ZEROED),
                 "{s}: zeroed"
             );
-            let (elt, num) = e.allocsize_args.expect("calloc-shape has allocsize");
-            assert_ne!(Some(elt), num, "{s}: elt and num indices must differ");
+            let alloc = e.allocsize.expect("calloc-shape has allocsize");
+            assert_ne!(
+                Some(alloc.elt_size_arg),
+                alloc.num_elts_arg,
+                "{s}: elt and num indices must differ"
+            );
         }
     }
 
@@ -2652,22 +2698,105 @@ mod tests {
         // `SHARED_ALLOC` keeps its `(i64) -> ptr` runtime signature even though
         // it now carries no `allocsize` (the payload-offset return is why).
         assert!(
-            entry(sym::SHARED_ALLOC).allocsize_args.is_none(),
+            entry(sym::SHARED_ALLOC).allocsize.is_none(),
             "shared alloc carries no allocsize despite its (i64)->ptr shape"
         );
-        // Every catalogued allocsize index must be within a plausible arg
-        // count (elt and num both < the largest catalogued signature width).
+        // Every catalogued `allocsize` index is a real parameter slot of the
+        // signature the symbol is declared with. `apply_fn_plan` refuses an
+        // out-of-range operand when the row is stamped, which is the guard
+        // that holds in a build; this reads the same question off the two
+        // tables, so a row and a signature that disagree fail here — naming
+        // the row — rather than on whichever compilation first declares it.
+        // Only the symbols `RUNTIME_FUNCTIONS` describes can be asked: the
+        // libc bindings are declared from their own shapes.
         for (name, set) in CATALOG {
-            if let Some((elt, num)) = set.allocsize_args {
+            let (Some(alloc), Some(d)) = (
+                set.allocsize,
+                RUNTIME_FUNCTIONS.iter().find(|d| d.llvm_symbol == *name),
+            ) else {
+                continue;
+            };
+            let arity = d.params.len() as u32;
+            for slot in [Some(alloc.elt_size_arg), alloc.num_elts_arg]
+                .into_iter()
+                .flatten()
+            {
                 assert!(
-                    elt < 4,
-                    "{name}: allocsize elt index {elt} implausibly large"
+                    slot < arity,
+                    "{name}: allocsize names argument {slot} of a {arity}-parameter signature"
                 );
-                if let Some(n) = num {
-                    assert!(n < 4, "{name}: allocsize num index {n} implausibly large");
-                }
             }
         }
+    }
+
+    // ─────────────────────── the row projected onto a plan ───────────────────────
+
+    /// `malloc`'s row comes to exactly the attribute set LLVM reads off a
+    /// libc allocator — asserted as an **equality of values**, with no LLVM
+    /// context and no printed IR.
+    ///
+    /// This is what the projection buys. The previous shape stamped each
+    /// column at the moment it read it, so the only way to ask what a row
+    /// came to was to build a module, apply it, print the IR and search the
+    /// text — a search that cannot tell `noalias` on the return from
+    /// `noalias` on a parameter. A plan says which position each attribute
+    /// lands on, and says it as data.
+    #[test]
+    fn malloc_row_projects_onto_the_libc_allocator_plan() {
+        let set = entry(sym::MALLOC);
+        assert_eq!(
+            set.plan(sym::MALLOC),
+            FnAttrPlan {
+                // No `nosync`: libc's allocator takes a lock, so it
+                // synchronises. That the row says so is checkable here and
+                // was not before.
+                fn_attrs: vec![AttrKind::Nounwind, AttrKind::Nofree, AttrKind::Willreturn],
+                memory: attr::api::memory_effect_spec(MemoryEffect::InaccessibleMem),
+                allocsize: Some(AllocSizePlan::bytes(0)),
+                strings: vec![
+                    (
+                        attr::names::FN_ALLOCKIND.to_string(),
+                        attr::names::ALLOCKIND_UNINITIALIZED.to_string()
+                    ),
+                    (
+                        attr::names::FN_ALLOC_FAMILY.to_string(),
+                        attr::names::ALLOC_FAMILY_MALLOC.to_string()
+                    ),
+                ],
+                ret: ReturnAttrPlan {
+                    attrs: vec![AttrKind::Noalias],
+                    dereferenceable: None,
+                },
+                ..Default::default()
+            }
+        );
+    }
+
+    /// `noreturn` is the one attribute that is not a column: it comes from
+    /// `abi::never_returns`, which sema reads too. The projection takes the
+    /// symbol for exactly that, so the plan of a never-returning helper
+    /// carries it and the plan of a row without one does not — and the pair
+    /// is what would go silent if the projection stopped consulting the list.
+    #[test]
+    fn a_never_returning_symbol_earns_noreturn_from_the_shared_list() {
+        assert!(
+            never_returns(sym::EXIT),
+            "the shared list names __axle_exit"
+        );
+        assert!(
+            entry(sym::EXIT)
+                .plan(sym::EXIT)
+                .fn_attrs
+                .contains(&AttrKind::Noreturn),
+            "a never-returning helper's plan must carry noreturn"
+        );
+        assert!(
+            !entry(sym::MALLOC)
+                .plan(sym::MALLOC)
+                .fn_attrs
+                .contains(&AttrKind::Noreturn),
+            "a returning allocator's plan must not"
+        );
     }
 
     // ─────────────────── end-to-end round-trip through `apply` ───────────────────
@@ -2688,7 +2817,8 @@ mod tests {
             ptr.fn_type(&[i64_ty.into()], false),
             None,
         );
-        apply(&ctx, sym::SHARED_ALLOC, f);
+        apply(&ctx, sym::SHARED_ALLOC, f)
+            .expect("the catalogued row must apply to the signature it is declared with");
         let ir = module.print_to_string().to_string();
         assert!(
             ir.contains("noalias"),
@@ -2718,7 +2848,8 @@ mod tests {
         let ptr = ctx.ptr_type(inkwell::AddressSpace::default());
         let i64_ty = ctx.i64_type();
         let f = module.add_function(sym::MALLOC, ptr.fn_type(&[i64_ty.into()], false), None);
-        apply(&ctx, sym::MALLOC, f);
+        apply(&ctx, sym::MALLOC, f)
+            .expect("the catalogued row must apply to the signature it is declared with");
         let ir = module.print_to_string().to_string();
         assert!(ir.contains("noalias"), "malloc is noalias; got:\n{ir}");
         assert!(ir.contains("allocsize(0)"), "malloc size arg 0; got:\n{ir}");
@@ -2740,7 +2871,8 @@ mod tests {
         let module = ctx.create_module("t");
         let void = ctx.void_type();
         let f = module.add_function("not_a_runtime_symbol", void.fn_type(&[], false), None);
-        apply(&ctx, "not_a_runtime_symbol", f);
+        apply(&ctx, "not_a_runtime_symbol", f)
+            .expect("the catalogued row must apply to the signature it is declared with");
         let ir = module.print_to_string().to_string();
         assert!(
             !ir.contains("nounwind") && !ir.contains("noalias"),
@@ -2763,7 +2895,8 @@ mod tests {
             ptr.fn_type(&[ptr.into()], false),
             None,
         );
-        apply_if_native_producer(&ctx, stdlib_text::STRING_REPEAT_MANGLED, rep);
+        apply_if_native_producer(&ctx, stdlib_text::STRING_REPEAT_MANGLED, rep)
+            .expect("the catalogued row must apply to the signature it is declared with");
         assert!(
             rep.print_to_string().to_string().contains("noalias"),
             "native producer earns its noalias return"
@@ -2774,7 +2907,8 @@ mod tests {
             ptr.fn_type(&[ptr.into()], false),
             None,
         );
-        apply_if_native_producer(&ctx, stdlib_text::STRING_CONCAT_MANGLED, cat);
+        apply_if_native_producer(&ctx, stdlib_text::STRING_CONCAT_MANGLED, cat)
+            .expect("the catalogued row must apply to the signature it is declared with");
         assert!(
             !cat.print_to_string().to_string().contains("noalias"),
             "concat is codegen-emitted — the native gate must skip it"
