@@ -17,6 +17,7 @@ pub mod leaves;
 pub mod logic;
 mod match_enum;
 pub mod match_expr;
+mod match_pattern;
 pub mod numeric;
 pub mod range_value;
 pub mod rtti;
