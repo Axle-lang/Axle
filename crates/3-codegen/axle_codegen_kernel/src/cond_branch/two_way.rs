@@ -4,15 +4,11 @@
 //! through the first: a caller cannot close a region whose `then` arm it never
 //! sealed, because there is no value of the right type to call `close` on.
 
-use crate::builder::{FnBuilder, IrError, IrResult};
+use crate::builder::{FnBuilder, IrResult};
 use crate::diamond::{BranchOutcome, Diamond};
 use inkwell::basic_block::BasicBlock;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, InstructionValue, IntValue};
-
-/// One arm produced a value and the other did not, so the φ would have one
-/// incoming and the join two predecessors.
-const ARMS_DISAGREE: &str = "CondBranchElse::seal: the `then` arm produced no value";
 
 /// The three blocks a [`CondBranch`] appends, named.
 ///
@@ -133,9 +129,6 @@ impl<'ctx> CondBranchElse<'ctx> {
         else_value: Option<BasicValueEnum<'ctx>>,
         phi_label: &str,
     ) -> IrResult<BasicValueEnum<'ctx>> {
-        if let (None, Some(_)) = self.then {
-            return Err(IrError::shape(ARMS_DISAGREE));
-        }
         let els = fb.branch_to_with(self.join, else_value)?;
         fb.position(self.join);
         Diamond::seal(fb, ty, self.then, els, phi_label)

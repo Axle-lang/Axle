@@ -19,9 +19,11 @@ use inkwell::basic_block::BasicBlock;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, InstructionValue, IntValue};
 
-/// The fast path reached the join with no value while the fallback produced
-/// one, so the φ would have one incoming against two predecessors.
-const PATHS_DISAGREE: &str = "FastPathFallback::seal: the fast path produced no value";
+/// The hot path ended in no block, so there is nothing to sink the fallback
+/// behind. Unreachable through the region — `open` needs a positioned builder
+/// and `require` leaves one — and refused rather than silently skipped, so a
+/// future path to it names itself.
+const NO_HOT_BLOCK: &str = "FastPath::otherwise: the hot path ended in no block";
 
 /// LLVM refused to sink the fallback behind the hot path, which it does only
 /// for blocks belonging to different functions.
@@ -102,22 +104,22 @@ impl<'ctx> FastPath<'ctx> {
     /// [`crate::CondBranch::otherwise`] applies.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when the re-ordering is refused, which means the
-    /// blocks no longer share a function. Otherwise propagates an inkwell
-    /// builder error from the branch.
+    /// [`IrError::Shape`] when the hot path ended in no block, or when LLVM
+    /// refuses the re-ordering because the blocks no longer share a function.
+    /// Otherwise propagates an inkwell builder error from the branch.
     pub fn otherwise(
         self,
         fb: &FnBuilder<'ctx, '_>,
         value: Option<BasicValueEnum<'ctx>>,
     ) -> IrResult<FastPathFallback<'ctx>> {
-        let last_hot = fb.insert_block();
+        let last_hot = fb
+            .insert_block()
+            .ok_or_else(|| IrError::shape(NO_HOT_BLOCK))?;
         let fast = fb.branch_to_with(self.join, value)?;
-        if let Some(hot) = last_hot {
-            self.fallback
-                .move_after(hot)
-                .and_then(|()| self.join.move_after(self.fallback))
-                .map_err(|()| IrError::shape(REORDER_REFUSED))?;
-        }
+        self.fallback
+            .move_after(last_hot)
+            .and_then(|()| self.join.move_after(self.fallback))
+            .map_err(|()| IrError::shape(REORDER_REFUSED))?;
         fb.position(self.fallback);
         Ok(FastPathFallback {
             join: self.join,
@@ -141,10 +143,9 @@ impl<'ctx> FastPathFallback<'ctx> {
     /// join, return the φ of type `ty`.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when the fast path reached the join with no value —
-    /// the φ would have one incoming against two predecessors, which
-    /// `verify()` rejects far from the path that skipped it. Otherwise
-    /// propagates the branch's error and [`Diamond::seal`]'s.
+    /// Propagates the branch's error and [`Diamond::seal`]'s — which is what
+    /// refuses paths that disagree about producing a value, in either
+    /// direction.
     pub fn seal(
         self,
         fb: &FnBuilder<'ctx, '_>,
@@ -152,9 +153,6 @@ impl<'ctx> FastPathFallback<'ctx> {
         fallback_value: Option<BasicValueEnum<'ctx>>,
         phi_label: &str,
     ) -> IrResult<BasicValueEnum<'ctx>> {
-        if let (None, Some(_)) = self.fast {
-            return Err(IrError::shape(PATHS_DISAGREE));
-        }
         let slow = fb.branch_to_with(self.join, fallback_value)?;
         fb.position(self.join);
         Diamond::seal(fb, ty, self.fast, slow, phi_label)

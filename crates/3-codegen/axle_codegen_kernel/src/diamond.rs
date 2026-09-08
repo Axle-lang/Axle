@@ -26,22 +26,30 @@ pub struct Diamond;
 
 impl Diamond {
     /// Land at the merge block (the builder is already positioned there)
-    /// and synthesise the φ joining a `then` / `else` diamond of type
-    /// `ty`, labelling the φ `phi_label`.
+    /// and synthesise the φ joining a `then` / `else` diamond of type `ty`,
+    /// labelling the φ `phi_label`.
     ///
-    /// Live-shape handling:
-    /// - both branches live → 2-incoming φ (or the bare value when both
-    ///   arms are the identical SSA value, sparing a redundant φ).
-    /// - exactly one live → 1-incoming φ mirroring the live arm.
-    /// - both dead → merge is unreachable; cap with `unreachable` and
-    ///   return a zero of `ty` so the caller's slot stays type-correct.
+    /// The decision is taken on **which arms reached the merge**, never on
+    /// which carried a value. Those are different questions and reading the
+    /// second for the first is how a φ ends up with one incoming against two
+    /// predecessors — valid to construct, rejected by `verify()` far from the
+    /// arm that skipped its value.
+    ///
+    /// - both arms dead → the merge is unreachable; cap it with `unreachable`
+    ///   and answer a zero of `ty` so the caller's slot stays type-correct.
+    /// - one arm live → a one-incoming φ, matching the merge's one predecessor.
+    /// - both live → a two-incoming φ, or the bare value when both arms yield
+    ///   the identical SSA value (which then dominates the split, and so the
+    ///   merge, sparing a redundant φ).
     ///
     /// The caller is responsible for checking then/else type agreement
     /// beforehand (it owns the richer type-mismatch diagnostic).
     ///
     /// # Errors
-    /// [`IrError::Shape`] when a branch claims a value but has no live
-    /// exit block; propagates an inkwell builder error from the φ.
+    /// [`IrError::Shape`] when an arm is malformed — a value with no edge to
+    /// the merge, or an edge with no value. A `seal` is the close of a region
+    /// that *answers* something, so every arm reaching the merge owes an
+    /// incoming. Propagates an inkwell builder error from the φ.
     pub fn seal<'ctx>(
         fb: &FnBuilder<'ctx, '_>,
         ty: BasicTypeEnum<'ctx>,
@@ -49,39 +57,67 @@ impl Diamond {
         els: BranchOutcome<'ctx>,
         phi_label: &str,
     ) -> IrResult<BasicValueEnum<'ctx>> {
-        match (then.0, els.0) {
-            (Some(tv), Some(ev)) => {
-                let t_exit = require_exit(then.1)?;
-                let e_exit = require_exit(els.1)?;
-                // `cond ? v : v`: the value dominates the merge, so the
-                // bare value is already valid there — skip the φ.
+        match (Arm::read(then)?, Arm::read(els)?) {
+            (Arm::Dead, Arm::Dead) => {
+                fb.unreachable()?;
+                Ok(fb.zero_of(ty))
+            }
+            (Arm::Live { value, block }, Arm::Dead) | (Arm::Dead, Arm::Live { value, block }) => {
+                fb.phi(ty, &[(value, block)], phi_label)
+            }
+            (
+                Arm::Live {
+                    value: tv,
+                    block: tb,
+                },
+                Arm::Live {
+                    value: ev,
+                    block: eb,
+                },
+            ) => {
                 if tv == ev {
                     return Ok(tv);
                 }
-                fb.phi(ty, &[(tv, t_exit), (ev, e_exit)], phi_label)
-            }
-            (Some(v), None) => {
-                let exit = require_exit(then.1)?;
-                fb.phi(ty, &[(v, exit)], phi_label)
-            }
-            (None, Some(v)) => {
-                let exit = require_exit(els.1)?;
-                fb.phi(ty, &[(v, exit)], phi_label)
-            }
-            (None, None) => {
-                fb.unreachable()?;
-                Ok(fb.zero_of(ty))
+                fb.phi(ty, &[(tv, tb), (ev, eb)], phi_label)
             }
         }
     }
 }
 
-/// A live branch with no exit block is a caller bug (it yielded a value
-/// but the block holding it disappeared). Surface it as a typed error.
-fn require_exit(exit: Option<BasicBlock<'_>>) -> IrResult<BasicBlock<'_>> {
-    exit.ok_or_else(|| IrError::shape(NO_LIVE_EXIT))
+/// One side of the merge, as the seal reads it.
+///
+/// The [`BranchOutcome`] pair has four shapes and only two are meaningful, so
+/// it is narrowed once here rather than matched on at each arm of the seal.
+enum Arm<'ctx> {
+    /// Never reached the merge: the arm returned, threw or broke.
+    Dead,
+    /// Reached it from `block`, carrying `value`.
+    Live {
+        value: BasicValueEnum<'ctx>,
+        block: BasicBlock<'ctx>,
+    },
 }
 
-/// See [`require_exit`]. Worded once so the refusal reads the same wherever
-/// a branch's exit block turns out to be gone.
-const NO_LIVE_EXIT: &str = "diamond branch produced a value without a live exit block";
+impl<'ctx> Arm<'ctx> {
+    /// Narrow an outcome, refusing the two shapes that describe no arm.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] naming which half is missing.
+    fn read(outcome: BranchOutcome<'ctx>) -> IrResult<Self> {
+        match outcome {
+            (None, None) => Ok(Self::Dead),
+            (Some(value), Some(block)) => Ok(Self::Live { value, block }),
+            (Some(_), None) => Err(IrError::shape(VALUE_WITHOUT_EDGE)),
+            (None, Some(_)) => Err(IrError::shape(EDGE_WITHOUT_VALUE)),
+        }
+    }
+}
+
+/// The arm yielded a value but the block holding it is gone, so the φ would
+/// name an incoming block that is not a predecessor.
+const VALUE_WITHOUT_EDGE: &str = "diamond arm produced a value without a live exit block";
+
+/// The arm branched to the merge but supplied nothing for the φ. The merge
+/// then has a predecessor with no incoming — invalid IR that `verify()`
+/// reports far from the arm, which is why it is refused here.
+const EDGE_WITHOUT_VALUE: &str = "diamond arm reached the merge with no value for the phi";

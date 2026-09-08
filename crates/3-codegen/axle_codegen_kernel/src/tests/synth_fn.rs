@@ -105,3 +105,23 @@ fn test_synth_fn_opens_only_the_entry_block() {
     );
     assert_valid!(module);
 }
+
+/// Opened on an unpositioned builder, the region cannot keep the promise its
+/// `close` makes — there is no caller block to return to. It refuses rather
+/// than opening a helper the caller would then be left inside.
+#[test]
+fn test_synth_fn_refuses_a_builder_in_no_block() {
+    let ctx = Context::create();
+    let module = ctx.create_module("m");
+    let builder = ctx.create_builder();
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    assert!(
+        SynthFn::open(&fb, &module, plan(&ctx, "helper")).is_err(),
+        "a region that restores a position needs one to restore"
+    );
+    assert!(
+        module.get_function("helper").is_none(),
+        "and it declares nothing on the way out"
+    );
+}

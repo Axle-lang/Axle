@@ -234,7 +234,7 @@ fn diamond_else_only_value_without_exit_block_is_a_shape_error() {
     assert!(matches!(
         r,
         Err(IrError::Shape {
-            invariant: "diamond branch produced a value without a live exit block",
+            invariant: "diamond arm produced a value without a live exit block",
             ..
         })
     ));
@@ -318,4 +318,99 @@ fn diamond_both_dead_returns_a_zero_of_the_requested_type() {
     );
     assert!(fb.is_terminated(), "the dead merge must be capped");
     assert_valid!(module);
+}
+
+/// A live arm that supplies no value while the other does is refused.
+///
+/// Read on the values, this shape looks like a dead arm and produces a
+/// one-incoming φ against a two-predecessor join: valid to construct, rejected
+/// by `verify()` far from the arm that skipped its value. The seal reads the
+/// **edges** instead, so both directions are refused — this is the one the
+/// arms-disagree pre-check never covered.
+#[test]
+fn test_diamond_seal_refuses_a_live_else_arm_with_no_value() {
+    let ctx = Context::create();
+    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.i64_type();
+    let x = f.get_nth_param(0).expect("one i64 param").into_int_value();
+    let join = fb.append_in(f, "join");
+    fb.position(join);
+
+    Diamond::seal(
+        &fb,
+        i64t.into(),
+        (Some(x.into()), Some(join)),
+        (None, Some(join)),
+        "answer",
+    )
+    .expect_err("an arm that reached the merge owes the phi an incoming");
+}
+
+/// The mirror, which the pre-check did cover — kept because the refusal now
+/// comes from one place and both directions must stay refused.
+#[test]
+fn test_diamond_seal_refuses_a_live_then_arm_with_no_value() {
+    let ctx = Context::create();
+    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.i64_type();
+    let x = f.get_nth_param(0).expect("one i64 param").into_int_value();
+    let join = fb.append_in(f, "join");
+    fb.position(join);
+
+    Diamond::seal(
+        &fb,
+        i64t.into(),
+        (None, Some(join)),
+        (Some(x.into()), Some(join)),
+        "answer",
+    )
+    .expect_err("an arm that reached the merge owes the phi an incoming");
+}
+
+/// Both arms live and neither carrying a value: read on the values this was
+/// "both dead", which caps a **reachable** join with `unreachable`. The join
+/// has two predecessors, so the answer is a refusal, not a cap.
+#[test]
+fn test_diamond_seal_refuses_two_live_arms_with_no_values() {
+    let ctx = Context::create();
+    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.i64_type();
+    let join = fb.append_in(f, "join");
+    fb.position(join);
+
+    Diamond::seal(
+        &fb,
+        i64t.into(),
+        (None, Some(join)),
+        (None, Some(join)),
+        "answer",
+    )
+    .expect_err("a reachable join is not capped with `unreachable`");
+}
+
+/// A value with no edge to the merge names an incoming block that is not a
+/// predecessor. Unconstructible through `branch_to_with`, which pairs the two
+/// — and refused here because `BranchOutcome` is a public tuple anyone can
+/// build.
+#[test]
+fn test_diamond_seal_refuses_a_value_with_no_edge() {
+    let ctx = Context::create();
+    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.i64_type();
+    let x = f.get_nth_param(0).expect("one i64 param").into_int_value();
+    let join = fb.append_in(f, "join");
+    fb.position(join);
+
+    Diamond::seal(
+        &fb,
+        i64t.into(),
+        (Some(x.into()), None),
+        (Some(x.into()), Some(join)),
+        "answer",
+    )
+    .expect_err("a value whose block is gone cannot be a phi incoming");
 }

@@ -28,7 +28,7 @@
 //! opens the entry block and nothing else, because what a synthesised function
 //! computes is exactly the part the kernel cannot know.
 
-use crate::builder::{FnBuilder, IrResult};
+use crate::builder::{FnBuilder, IrError, IrResult};
 use inkwell::basic_block::BasicBlock;
 use inkwell::module::{Linkage, Module};
 use inkwell::types::FunctionType;
@@ -49,15 +49,18 @@ pub struct SynthFnPlan<'a, 'ctx> {
     pub entry: &'a str,
 }
 
+/// The builder sat in no block, so there is no caller position to restore and
+/// the region cannot keep the promise its `close` makes.
+const NO_CALLER_BLOCK: &str = "SynthFn::open: the builder is in no block to return to";
+
 /// An open synthesised function: it exists, its entry block exists, and the
 /// builder is inside it.
 #[must_use = "an open synthesised function leaves the builder inside it; \
               `close` puts the caller's insertion point back"]
 pub struct SynthFn<'ctx> {
     function: FunctionValue<'ctx>,
-    /// Where the caller was. `None` when the builder sat in no block, which is
-    /// a caller emitting at module scope and has nothing to return to.
-    caller_block: Option<BasicBlock<'ctx>>,
+    /// Where the caller was, captured before the helper existed.
+    caller_block: BasicBlock<'ctx>,
 }
 
 impl<'ctx> SynthFn<'ctx> {
@@ -65,13 +68,18 @@ impl<'ctx> SynthFn<'ctx> {
     /// position the builder there — remembering where the caller was.
     ///
     /// # Errors
-    /// Propagates an inkwell builder error.
+    /// [`IrError::Shape`] when the builder is in no block: the region's whole
+    /// contract is to put the caller's insertion point back, and there is
+    /// none to put back. Refusing is what keeps the omission impossible
+    /// rather than silent.
     pub fn open(
         fb: &FnBuilder<'ctx, '_>,
         module: &Module<'ctx>,
         plan: SynthFnPlan<'_, 'ctx>,
     ) -> IrResult<Self> {
-        let caller_block = fb.insert_block();
+        let caller_block = fb
+            .insert_block()
+            .ok_or_else(|| IrError::shape(NO_CALLER_BLOCK))?;
         let function = module.add_function(plan.name, plan.signature, Some(Linkage::Internal));
         let entry = fb.append_in(function, plan.entry);
         fb.position(entry);
@@ -93,9 +101,7 @@ impl<'ctx> SynthFn<'ctx> {
     /// `verify()` is for, and this region has no view on what the helper was
     /// supposed to compute.
     pub fn close(self, fb: &FnBuilder<'ctx, '_>) -> FunctionValue<'ctx> {
-        if let Some(block) = self.caller_block {
-            fb.position(block);
-        }
+        fb.position(self.caller_block);
         self.function
     }
 }
