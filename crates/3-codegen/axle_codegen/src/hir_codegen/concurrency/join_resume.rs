@@ -290,7 +290,6 @@ fn emit_done_path<'ctx>(
 
     narrow_children_into(
         cg,
-        frame.f,
         NarrowWalk {
             raw,
             dst,

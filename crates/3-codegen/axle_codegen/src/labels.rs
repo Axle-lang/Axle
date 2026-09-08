@@ -542,6 +542,7 @@ pub const LL_RANGE_LOAD: &str = "range.load";
 pub const LL_ARR_FILL_COND: &str = "arr.fill.cond";
 pub const LL_ARR_FILL_BODY: &str = "arr.fill.body";
 pub const LL_ARR_FILL_EXIT: &str = "arr.fill.exit";
+pub const LL_ARR_FILL_CONT: &str = "arr.fill.cont";
 pub const LL_ARR_FILL_I: &str = "arr.fill.i";
 pub const LL_ARR_FILL_CUR: &str = "arr.fill.cur";
 pub const LL_ARR_FILL_CMP: &str = "arr.fill.cmp";
@@ -595,11 +596,12 @@ pub const LL_CONCAT_IN_RANGE: &str = "concat.in_range";
 pub const LL_CONCAT_DST_IDX: &str = "concat.dst.idx";
 pub const LL_CONCAT_SRC_GEP: &str = "concat.src.gep";
 pub const LL_CONCAT_DST_GEP: &str = "concat.dst.gep";
-pub const LL_CONCAT_ELEM: &str = "concat.elem";
 pub const LL_CONCAT_J_NEXT: &str = "concat.j.next";
+pub const LL_CONCAT_ELEM: &str = "concat.elem";
 pub const LL_CONCAT_COND_BB: &str = "concat.cond";
 pub const LL_CONCAT_BODY_BB: &str = "concat.body";
 pub const LL_CONCAT_EXIT_BB: &str = "concat.exit";
+pub const LL_CONCAT_CONT_BB: &str = "concat.cont";
 // Single-slot reclaim (`mem/reclaim_slot.rs`): drop the displaced element
 // of an owned collection slot before a mutator overwrites it. One
 // iteration of the `arr.free` walk (null-skip + per-slot cleanup), so the
@@ -1096,6 +1098,7 @@ pub const LL_JOIN_RESUME_DST_GEP: &str = "join_resume.dst.gep";
 pub const LL_JOIN_RESUME_J_NEXT: &str = "join_resume.j.next";
 pub const LL_JOIN_RESUME_COND_BB: &str = "join_resume.cond";
 pub const LL_JOIN_RESUME_BODY_BB: &str = "join_resume.body";
+pub const LL_JOIN_RESUME_CONT_BB: &str = "join.resume.cont";
 pub const LL_JOIN_RESUME_EXIT_BB: &str = "join_resume.exit";
 pub const LL_SPAWN_ARGS_ALLOC: &str = "spawn_args_alloc";
 pub const LL_SPAWN_ARGS_FREE: &str = "spawn_args_free";

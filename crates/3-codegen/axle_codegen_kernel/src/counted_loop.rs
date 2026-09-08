@@ -11,6 +11,14 @@
 //! allocated is a rule the codegen owns: a walk may itself run inside a
 //! user loop, and only an entry-block alloca survives that without
 //! growing the frame once per iteration.
+//!
+//! The bound's *signedness* is the caller's too, and for the same kind of
+//! reason: a count read from a length header is non-negative and compares
+//! unsigned, while a bound the back-end derived from a signed HIR value
+//! compares signed. Both are correct for their source and neither is
+//! correct for the other's, so the engine takes the answer rather than
+//! picking one — an engine that picked would be adopted by half its sites
+//! and hand-rolled by the other half.
 
 use crate::builder::{expect_int, FnBuilder, IrResult};
 use inkwell::basic_block::BasicBlock;
@@ -39,6 +47,29 @@ pub struct CountedLoopLabels<'a> {
     pub next: &'a str,
 }
 
+/// How the header compares the counter against the bound.
+///
+/// A named pair rather than a `bool`: at a call site `true` would say
+/// nothing about which of the two orders it selects (CONV-015).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CountOrder {
+    /// `icmp slt` — the bound came from a signed value.
+    Signed,
+    /// `icmp ult` — the bound is a count that cannot be negative, typically
+    /// read from a length header.
+    Unsigned,
+}
+
+impl CountOrder {
+    /// The LLVM predicate this order names.
+    fn predicate(self) -> IntPredicate {
+        match self {
+            Self::Signed => IntPredicate::SLT,
+            Self::Unsigned => IntPredicate::ULT,
+        }
+    }
+}
+
 /// An open counted loop: the blocks exist, the header tests the bound,
 /// and the builder sits in the body with [`Self::iv`] available.
 #[must_use = "an open loop leaves the builder in the body; close it to \
@@ -57,8 +88,8 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
     /// allocated in the entry block and which this call re-initialises to
     /// zero, so a second entry into the same walk starts over.
     ///
-    /// The counter's width is `bound`'s: the test is a signed compare, so
-    /// a bound read from a length header is used as the source typed it.
+    /// The counter's width is `bound`'s, and `order` decides how the header
+    /// compares against it — see [`CountOrder`].
     ///
     /// # Errors
     /// [`IrError::Shape`](crate::builder::IrError) when the builder sits
@@ -68,6 +99,7 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
         fb: &FnBuilder<'ctx, '_>,
         slot: PointerValue<'ctx>,
         bound: IntValue<'ctx>,
+        order: CountOrder,
         labels: CountedLoopLabels<'a>,
     ) -> IrResult<Self> {
         let function = fb.current_function()?;
@@ -82,7 +114,7 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
 
         fb.position(header);
         let iv = expect_int(fb.load(counter_ty, slot, labels.iv)?, COUNTER_IS_INT)?;
-        let in_range = fb.int_compare(IntPredicate::SLT, iv, bound, labels.test)?;
+        let in_range = fb.int_compare(order.predicate(), iv, bound, labels.test)?;
         fb.cond_br(in_range, body, exit)?;
 
         fb.position(body);

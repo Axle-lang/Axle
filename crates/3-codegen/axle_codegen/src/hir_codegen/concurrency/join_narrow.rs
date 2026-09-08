@@ -10,19 +10,19 @@
 //! the machine is in.
 //!
 //! Entry: the builder positioned wherever the caller left it, with both
-//! buffers live. Exit: the builder sits in the walk's exit block, the
-//! destination buffer filled.
+//! buffers live — the loop's blocks are appended to whatever function that
+//! position names, so the caller does not have to say which. Exit: the
+//! builder sits in the walk's exit block, the destination buffer filled.
 
 use crate::error::CodegenError;
 use crate::hir_codegen::array_storage::widen_to_storage;
 use crate::hir_codegen::concurrency::await_op::narrow_i64_to_hir_type;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, ElemGep};
+use axle_codegen_kernel::{expect_int, CountOrder, CountedLoop, CountedLoopLabels, ElemGep};
 use axle_hir::HirType;
 use inkwell::types::BasicTypeEnum;
-use inkwell::values::{FunctionValue, IntValue, PointerValue};
-use inkwell::IntPredicate;
+use inkwell::values::{IntValue, PointerValue};
 
 /// The narrowing walk's two buffers and the element type it converts through.
 pub(super) struct NarrowWalk<'ctx, 'a> {
@@ -42,7 +42,6 @@ pub(super) struct NarrowWalk<'ctx, 'a> {
 /// it into the fresh `T[count]`. Leaves the builder in the loop's exit block.
 pub(super) fn narrow_children_into<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-    resume: FunctionValue<'ctx>,
     walk: NarrowWalk<'ctx, '_>,
 ) -> Result<(), CodegenError> {
     let i64_ty = cg.context.i64_type();
@@ -55,30 +54,28 @@ pub(super) fn narrow_children_into<'ctx>(
     let j_slot = cg
         .ir()
         .alloca_in_entry(i64_ty, labels::LL_JOIN_RESUME_J_SLOT)?;
-    cg.ir().store(j_slot, i64_ty.const_zero())?;
 
-    let cond_bb = cg.ir().append_in(resume, labels::LL_JOIN_RESUME_COND_BB);
-    let body_bb = cg.ir().append_in(resume, labels::LL_JOIN_RESUME_BODY_BB);
-    let exit_bb = cg.ir().append_in(resume, labels::LL_JOIN_RESUME_EXIT_BB);
-    cg.ir().br(cond_bb)?;
-
-    cg.ir().position(cond_bb);
-    let jv = expect_int(
-        cg.ir().load(i64_ty, j_slot, labels::LL_JOIN_RESUME_JV)?,
-        "join narrow counter is i64",
-    )?;
-    let in_range = cg.ir().int_compare(
-        IntPredicate::ULT,
-        jv,
+    let loop_ = CountedLoop::open(
+        &cg.ir(),
+        j_slot,
         walk.count,
-        labels::LL_JOIN_RESUME_IN_RANGE,
+        // The count is how many children settled — never negative.
+        CountOrder::Unsigned,
+        CountedLoopLabels {
+            header: labels::LL_JOIN_RESUME_COND_BB,
+            body: labels::LL_JOIN_RESUME_BODY_BB,
+            cont: labels::LL_JOIN_RESUME_CONT_BB,
+            exit: labels::LL_JOIN_RESUME_EXIT_BB,
+            iv: labels::LL_JOIN_RESUME_JV,
+            test: labels::LL_JOIN_RESUME_IN_RANGE,
+            next: labels::LL_JOIN_RESUME_J_NEXT,
+        },
     )?;
-    cg.ir().cond_br(in_range, body_bb, exit_bb)?;
+    let jv = loop_.iv();
 
-    cg.ir().position(body_bb);
-    // SAFETY: `jv` is bounded by the `ULT jv, count` guard above; `walk.raw`
-    // is the element-0 pointer of a fresh `i64[count]` buffer built by
-    // `axle_join_take_raw`.
+    // SAFETY: the induction variable is kept in `0..count` by the header's own
+    // test, and `walk.raw` is the element-0 pointer of a fresh `i64[count]`
+    // buffer built by `axle_join_take_raw`.
     let raw_gep = unsafe {
         cg.ir().element_gep(
             ElemGep::Flat(i64_ty.into()),
@@ -95,8 +92,8 @@ pub(super) fn narrow_children_into<'ctx>(
     let narrowed = narrow_i64_to_hir_type(cg, raw_elem, walk.elem)?;
     let storage_v = widen_to_storage(cg, narrowed, walk.elem)?;
 
-    // SAFETY: `jv` is bounded by the same guard; `walk.dst` is the element-0
-    // pointer of the freshly allocated `T[count]` buffer.
+    // SAFETY: the same bound; `walk.dst` is the element-0 pointer of the
+    // freshly allocated `T[count]` buffer.
     let dst_gep = unsafe {
         cg.ir().element_gep(
             ElemGep::Flat(walk.elem_storage),
@@ -107,14 +104,5 @@ pub(super) fn narrow_children_into<'ctx>(
     };
     cg.ir().store(dst_gep, storage_v)?;
 
-    let next = cg.ir().int_add(
-        jv,
-        i64_ty.const_int(1, false),
-        labels::LL_JOIN_RESUME_J_NEXT,
-    )?;
-    cg.ir().store(j_slot, next)?;
-    cg.ir().br(cond_bb)?;
-
-    cg.ir().position(exit_bb);
-    Ok(())
+    Ok(loop_.close(&cg.ir())?)
 }

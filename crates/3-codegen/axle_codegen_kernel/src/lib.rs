@@ -142,7 +142,7 @@ pub use cond_branch::{
     CondBranch, CondBranchElse, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge,
     NullGuard, NullGuardLabels,
 };
-pub use counted_loop::{CountedLoop, CountedLoopLabels};
+pub use counted_loop::{CountOrder, CountedLoop, CountedLoopLabels};
 pub use dense_map::DenseMap;
 pub use diamond::Diamond;
 pub use emit::{verify_and_write, BackendError, EmitTimings};

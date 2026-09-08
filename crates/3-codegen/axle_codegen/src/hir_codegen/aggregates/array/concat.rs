@@ -20,12 +20,13 @@
 //! 4. Copy each segment in order, threading a write cursor; a `Shared<U>`
 //!    slot is `RefcountInc`-ed as it is copied.
 
-use axle_codegen_kernel::{expect_int, expect_ptr, ElemGep};
+use axle_codegen_kernel::{
+    expect_int, expect_ptr, CountOrder, CountedLoop, CountedLoopLabels, ElemGep,
+};
 use axle_common::limits::ARRAY_LEN_OFFSET;
 use axle_hir::{HirAllocStrategy, HirArraySegment, HirExpr, HirType, RefcountAtomicity, TypeId};
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
-use inkwell::IntPredicate;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::refcount::PointerNullability;
@@ -178,13 +179,15 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
                 let slot = j_slot.ok_or_else(|| internal_err(msg::CONCAT_NO_INSERT_BLOCK))?;
                 copy_spread(
                     cg,
-                    buffer_ptr,
-                    src_ptr,
-                    elem_storage_ty,
-                    cursor,
-                    len,
-                    inc,
-                    slot,
+                    SpreadCopy {
+                        buffer: buffer_ptr,
+                        src: src_ptr,
+                        elem_storage: elem_storage_ty,
+                        cursor,
+                        len,
+                        inc,
+                        j_slot: slot,
+                    },
                 )?;
                 cursor = cg.ir().int_add(cursor, len, labels::LL_CONCAT_CURSOR_ADD)?;
             }
@@ -261,72 +264,80 @@ fn store_slot<'ctx, 'hir>(
 /// A `Shared<U>` slot (`inc.class = Some(_)`) is `RefcountInc`-ed on the way
 /// in — co-ownership balanced by the scope-exit `FreeArray` `RefcountDec`.
 #[allow(clippy::too_many_arguments)]
+/// One spread segment's copy: source buffer, destination cursor, and the
+/// element shape both sides address through.
+///
+/// A named group rather than six positionals — four of them are pointers or
+/// `i64`s, and at the call site nothing would catch a transposed pair
+/// (CONV-014).
+struct SpreadCopy<'ctx> {
+    /// The destination buffer being assembled.
+    buffer: PointerValue<'ctx>,
+    /// Element 0 of the spread source.
+    src: PointerValue<'ctx>,
+    /// The storage-shaped element type both GEPs stride by.
+    elem_storage: BasicTypeEnum<'ctx>,
+    /// Where in the destination this segment starts.
+    cursor: IntValue<'ctx>,
+    /// How many elements the source holds.
+    len: IntValue<'ctx>,
+    /// The refcount increment each copied slot owes, if any.
+    inc: CopyInc,
+    /// The entry-block counter slot the walk counts in.
+    j_slot: PointerValue<'ctx>,
+}
+
+/// Copy `spread.len` elements from the source into the destination at the
+/// running cursor, incrementing each copied `Shared<U>` as it lands.
 fn copy_spread<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    buffer_ptr: PointerValue<'ctx>,
-    src_ptr: PointerValue<'ctx>,
-    elem_storage_ty: BasicTypeEnum<'ctx>,
-    cursor: IntValue<'ctx>,
-    len: IntValue<'ctx>,
-    inc: CopyInc,
-    j_slot: PointerValue<'ctx>,
+    spread: SpreadCopy<'ctx>,
 ) -> Result<(), CodegenError> {
-    let i64_ty = cg.context.i64_type();
-    let parent_fn = cg
-        .ir()
-        .insert_block()
-        .and_then(|bb| bb.get_parent())
-        .ok_or_else(|| internal_err(msg::CONCAT_NO_INSERT_BLOCK))?;
-    let cond_bb = cg.ir().append_in(parent_fn, labels::LL_CONCAT_COND_BB);
-    let body_bb = cg.ir().append_in(parent_fn, labels::LL_CONCAT_BODY_BB);
-    let exit_bb = cg.ir().append_in(parent_fn, labels::LL_CONCAT_EXIT_BB);
-
-    cg.ir().store(j_slot, i64_ty.const_zero())?;
-    cg.ir().br(cond_bb)?;
-
-    cg.ir().position(cond_bb);
-    let jv = expect_int(
-        cg.ir().load(i64_ty, j_slot, labels::LL_CONCAT_JV)?,
-        "concat copy counter is i64",
+    let walk = CountedLoop::open(
+        &cg.ir(),
+        spread.j_slot,
+        spread.len,
+        // A segment length is an element count, never negative.
+        CountOrder::Unsigned,
+        CountedLoopLabels {
+            header: labels::LL_CONCAT_COND_BB,
+            body: labels::LL_CONCAT_BODY_BB,
+            cont: labels::LL_CONCAT_CONT_BB,
+            exit: labels::LL_CONCAT_EXIT_BB,
+            iv: labels::LL_CONCAT_JV,
+            test: labels::LL_CONCAT_IN_RANGE,
+            next: labels::LL_CONCAT_J_NEXT,
+        },
     )?;
-    let in_range = cg
-        .ir()
-        .int_compare(IntPredicate::ULT, jv, len, labels::LL_CONCAT_IN_RANGE)?;
-    cg.ir().cond_br(in_range, body_bb, exit_bb)?;
+    let jv = walk.iv();
 
-    cg.ir().position(body_bb);
-    // SAFETY: `jv` is bounded by the `ULT jv, len` guard above and `src_ptr`
-    // is the element-0 pointer of the spread source, so the load is
-    // in-bounds.
+    // SAFETY: the induction variable is kept in `0..len` by the header's own
+    // test, and `spread.src` is the element-0 pointer of the spread source,
+    // so the load is in bounds.
     let src_gep = unsafe {
         cg.ir().element_gep(
-            ElemGep::Flat(elem_storage_ty),
-            src_ptr,
+            ElemGep::Flat(spread.elem_storage),
+            spread.src,
             jv,
             labels::LL_CONCAT_SRC_GEP,
         )?
     };
     let elem = cg
         .ir()
-        .load(elem_storage_ty, src_gep, labels::LL_CONCAT_ELEM)?;
-    emit_copy_inc(cg, inc, elem)?;
-    let dst_idx = cg.ir().int_add(cursor, jv, labels::LL_CONCAT_DST_IDX)?;
+        .load(spread.elem_storage, src_gep, labels::LL_CONCAT_ELEM)?;
+    emit_copy_inc(cg, spread.inc, elem)?;
+
+    let dst_idx = cg
+        .ir()
+        .int_add(spread.cursor, jv, labels::LL_CONCAT_DST_IDX)?;
     store_slot(
         cg,
-        buffer_ptr,
-        elem_storage_ty,
+        spread.buffer,
+        spread.elem_storage,
         dst_idx,
         elem,
         labels::LL_CONCAT_DST_GEP,
     )?;
-    let next = cg.ir().int_add(
-        jv,
-        cg.ir().const_exact(i64_ty, 1)?,
-        labels::LL_CONCAT_J_NEXT,
-    )?;
-    cg.ir().store(j_slot, next)?;
-    cg.ir().br(cond_bb)?;
 
-    cg.ir().position(exit_bb);
-    Ok(())
+    Ok(walk.close(&cg.ir())?)
 }

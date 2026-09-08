@@ -38,7 +38,8 @@ use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::mem::{array_total_bytes, dynamic_array_alloc_base, ArraySize, CountBound};
 use crate::labels;
 use axle_codegen_kernel::{
-    expect_int, expect_ptr, CountedLoop, CountedLoopLabels, ElemGep, NullGuard, NullGuardLabels,
+    expect_int, expect_ptr, CountOrder, CountedLoop, CountedLoopLabels, ElemGep, NullGuard,
+    NullGuardLabels,
 };
 use axle_common::abi::fn_name;
 use axle_common::limits::{ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
@@ -292,6 +293,7 @@ where
         &cg.ir(),
         i_slot,
         len_val,
+        CountOrder::Signed,
         CountedLoopLabels {
             header: labels::LL_ARR_FREE_HEADER_BB,
             body: labels::LL_ARR_FREE_BODY_BB,

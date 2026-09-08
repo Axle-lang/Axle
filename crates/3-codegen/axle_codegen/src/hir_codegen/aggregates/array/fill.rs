@@ -14,12 +14,11 @@
 
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
-use inkwell::IntPredicate;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, ElemGep};
+use axle_codegen_kernel::{CountOrder, CountedLoop, CountedLoopLabels, ElemGep};
 use axle_hir::HirType;
 
 /// Walk a freshly-malloc'd `count`-element heap buffer and store
@@ -142,49 +141,42 @@ fn emit_loop_fill<'ctx, 'hir>(
     v: BasicValueEnum<'ctx>,
 ) -> Result<(), CodegenError> {
     let elem_ty = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
-    let counter_ty = count.get_type();
-    let zero = cg.ir().const_exact(counter_ty, 0)?;
-    let one = cg.ir().const_exact(counter_ty, 1)?;
 
-    let function = cg
-        .ir()
-        .insert_block()
-        .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_NO_INSERT_BLOCK))?
-        .get_parent()
-        .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_DETACHED_BLOCK))?;
-    let cond_bb = cg.ir().append_in(function, labels::LL_ARR_FILL_COND);
-    let body_bb = cg.ir().append_in(function, labels::LL_ARR_FILL_BODY);
-    let exit_bb = cg.ir().append_in(function, labels::LL_ARR_FILL_EXIT);
-
-    let counter = cg.build_entry_alloca(counter_ty.into(), labels::LL_ARR_FILL_I)?;
-    cg.ir().store(counter, zero)?;
-    cg.ir().br(cond_bb)?;
-
-    cg.ir().position(cond_bb);
-    let cur = expect_int(
-        cg.ir().load(counter_ty, counter, labels::LL_ARR_FILL_CUR)?,
-        "array-fill loop counter loads as an integer",
+    // Where a slot lives is codegen's rule, so it is allocated here and the
+    // kernel loop is handed it; the loop zeroes it on entry.
+    let counter = cg.build_entry_alloca(count.get_type().into(), labels::LL_ARR_FILL_I)?;
+    let walk = CountedLoop::open(
+        &cg.ir(),
+        counter,
+        count,
+        // The count is an element count, never negative — the same reading
+        // every other buffer walk applies to a length.
+        CountOrder::Unsigned,
+        CountedLoopLabels {
+            header: labels::LL_ARR_FILL_COND,
+            body: labels::LL_ARR_FILL_BODY,
+            cont: labels::LL_ARR_FILL_CONT,
+            exit: labels::LL_ARR_FILL_EXIT,
+            iv: labels::LL_ARR_FILL_CUR,
+            test: labels::LL_ARR_FILL_CMP,
+            next: labels::LL_ARR_FILL_NEXT,
+        },
     )?;
-    let cmp = cg
-        .ir()
-        .int_compare(IntPredicate::ULT, cur, count, labels::LL_ARR_FILL_CMP)?;
-    cg.ir().cond_br(cmp, body_bb, exit_bb)?;
 
-    cg.ir().position(body_bb);
-    // SAFETY: `cur` is the loop counter, kept in `0..count` by the
-    // `ULT cur, count` guard above, and `buffer` is the `count`-element
-    // allocation being filled — so the in-bounds GEP never steps past
-    // the backing storage.
+    // SAFETY: the induction variable is kept in `0..count` by the header's
+    // own test, and `buffer` is the `count`-element allocation being filled,
+    // so the in-bounds GEP never steps past the backing storage.
     let gep = unsafe {
-        cg.ir()
-            .element_gep(ElemGep::Flat(elem_ty), buffer, cur, labels::LL_ARR_FILL_GEP)?
+        cg.ir().element_gep(
+            ElemGep::Flat(elem_ty),
+            buffer,
+            walk.iv(),
+            labels::LL_ARR_FILL_GEP,
+        )?
     };
     cg.ir().store(gep, v)?;
-    let next = cg.ir().int_add(cur, one, labels::LL_ARR_FILL_NEXT)?;
-    cg.ir().store(counter, next)?;
-    cg.ir().br(cond_bb)?;
 
-    cg.ir().position(exit_bb);
+    walk.close(&cg.ir())?;
     Ok(())
 }
 
