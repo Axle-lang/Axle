@@ -22,6 +22,7 @@ pub mod no_panic_family;
 pub mod no_typeid_zero;
 pub mod no_unwrap;
 pub mod raw_cond_br_outside_region;
+pub mod raw_llvm_handle_in_codegen;
 pub mod scope;
 pub mod static_fn_self_arg;
 pub mod structure;
@@ -52,6 +53,7 @@ pub fn all() -> Vec<Box<dyn Pass>> {
         Box::new(structure::TestModuleIsLast),
         Box::new(raw_cond_br_outside_region::RawCondBrOutsideRegion),
         Box::new(address_space_outside_kernel::AddressSpaceOutsideKernel),
+        Box::new(raw_llvm_handle_in_codegen::RawLlvmHandleInCodegen),
     ]
 }
 

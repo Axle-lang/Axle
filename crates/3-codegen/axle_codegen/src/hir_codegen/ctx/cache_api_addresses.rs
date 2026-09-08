@@ -16,8 +16,8 @@
 use super::cache_keys;
 use super::emit_state::HeapPtrSlot;
 use super::ProgramCodegen;
+use axle_codegen_kernel::ssa_key;
 use inkwell::basic_block::BasicBlock;
-use inkwell::values::AsValueRef;
 use inkwell::values::BasicValueEnum;
 use inkwell::values::PointerValue;
 
@@ -49,7 +49,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         value: BasicValueEnum<'ctx>,
     ) {
         self.rotate_caches_for_current_block();
-        let key = gep.as_value_ref() as u64;
+        let key = ssa_key(gep);
         // Invalidate every entry that isn't `gep` — see the field's
         // doc on `gep_value_cache` for why a store to a different
         // SSA GEP must clear unrelated entries.
@@ -71,7 +71,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         value: BasicValueEnum<'ctx>,
     ) {
         self.rotate_caches_for_current_block();
-        let key = gep.as_value_ref() as u64;
+        let key = ssa_key(gep);
         self.state.caches.gep_value_cache.insert(key, value);
     }
 

@@ -54,9 +54,9 @@ pub(crate) struct BlockCaches<'ctx> {
     pub(crate) gep_cache: BlockScoped<HashMap<GepCacheKey, PointerValue<'ctx>>>,
     /// Per-basic-block GEP store-forwarding cache.
     ///
-    /// The key is the SSA identity of the GEP pointer
-    /// (`gep.as_value_ref() as u64`). This is sound because no cached
-    /// instruction is erased before the cache is invalidated: the only
+    /// The key is the SSA identity of the GEP pointer (`ssa_key(gep)`).
+    /// This is sound because no cached instruction is erased before the
+    /// cache is invalidated: the only
     /// `erase_from_basic_block` on this path concerns pending `store`s
     /// (`record_pending_local_store`), never the GEP pointers keyed
     /// here, so a key's backing address is never freed-then-recycled

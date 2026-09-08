@@ -7,7 +7,6 @@
 pub mod align_md;
 pub mod branch_weights;
 pub mod dereferenceable_md;
-pub mod distinct_md;
 pub mod invariant_md;
 pub mod nonnull_md;
 pub mod noundef_md;

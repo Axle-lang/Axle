@@ -769,6 +769,7 @@ this list exists so nothing is reachable only by `ls`.
 | `check_no_burst_builder.sh` | every IR op goes through the kernel’s guarded `FnBuilder` |
 | `axle_internal_lint` `raw-cond-br-outside-region` | every two-way branch in `axle_codegen` is opened by a kernel region, never written by hand |
 | `axle_internal_lint` `address-space-outside-kernel` | codegen asks the kernel for a pointer type rather than naming the address space — it is a target fact, and a device default that is not zero would have to be found again at every site that spelled it |
+| `axle_internal_lint` `raw-llvm-handle-in-codegen` | codegen names no `AsValueRef` / `AsTypeRef` / `llvm_sys` — the raw handle is where an `unsafe` block, its safety argument and its bounds guard get re-derived beside the kernel copy that already holds them |
 | `axle_internal_lint` `panicking-downcast` | no panicking inkwell downcast in codegen production |
 | `check_object_emit_is_confined.sh` | one place calls `TargetMachine::write_to_file`, and it verifies first |
 | `check_lld_invocation_is_confined.sh` | one place calls LLD, and it is the kernel's door — reaching the shim directly skips the poison flag that stops a link running on state LLD declared spent, and spawning a linker again puts `lld-link` back on the user's `PATH` |

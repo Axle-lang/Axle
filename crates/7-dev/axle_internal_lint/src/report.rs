@@ -53,6 +53,8 @@ pub enum Rule {
     RawCondBrOutsideRegion,
     /// An address space named in codegen instead of asked of the kernel.
     AddressSpaceOutsideKernel,
+    /// A raw LLVM handle or `llvm_sys` call reached from codegen.
+    RawLlvmHandleInCodegen,
 }
 
 impl Rule {
@@ -76,6 +78,7 @@ impl Rule {
             Rule::TestModuleIsLast => "test-module-is-last",
             Rule::RawCondBrOutsideRegion => "raw-cond-br-outside-region",
             Rule::AddressSpaceOutsideKernel => "address-space-outside-kernel",
+            Rule::RawLlvmHandleInCodegen => "raw-llvm-handle-in-codegen",
         }
     }
 
@@ -104,6 +107,7 @@ impl Rule {
             Rule::TestModuleIsLast => "CONV-017",
             Rule::RawCondBrOutsideRegion => "kernel regions",
             Rule::AddressSpaceOutsideKernel => "kernel doors",
+            Rule::RawLlvmHandleInCodegen => "kernel doors",
         }
     }
 
@@ -127,6 +131,7 @@ impl Rule {
         Rule::TestModuleIsLast,
         Rule::RawCondBrOutsideRegion,
         Rule::AddressSpaceOutsideKernel,
+        Rule::RawLlvmHandleInCodegen,
     ];
 }
 

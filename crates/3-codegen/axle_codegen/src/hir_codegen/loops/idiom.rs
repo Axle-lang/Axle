@@ -25,6 +25,7 @@ use crate::hir_codegen::aggregates::array;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::expect_int;
+use axle_codegen_kernel::same_ssa;
 use axle_hir::{
     ArrayBulkMode, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirExpr,
     HirRangeBinary, HirType,
@@ -280,8 +281,7 @@ fn offset_buffer<'ctx, 'hir>(
 }
 
 fn is_same_buffer<'ctx>(a: PointerValue<'ctx>, b: PointerValue<'ctx>) -> bool {
-    use inkwell::values::AsValueRef;
-    a.as_value_ref() == b.as_value_ref()
+    same_ssa(a, b)
 }
 
 fn resolve_array_buffer_ptr<'ctx, 'hir>(

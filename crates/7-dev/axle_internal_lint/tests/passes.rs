@@ -1344,3 +1344,52 @@ mod tests {
     )]);
     assert!(findings(&t, Rule::AddressSpaceOutsideKernel).is_empty());
 }
+
+/// The three spellings that actually occurred: a file-scope trait import, a
+/// `use` inside a function body — which no item walk reaches — and a fully
+/// qualified `llvm_sys` path that no import would have reported.
+#[test]
+fn test_a_raw_llvm_handle_in_codegen_is_rejected() {
+    let t = tree_at(&[(
+        &cg("loops/range/latch.rs"),
+        r#"
+use inkwell::types::AsTypeRef;
+
+pub fn key(ty: BasicTypeEnum) -> u64 {
+    ty.as_type_ref() as u64
+}
+
+pub fn patch(next: IntValue) {
+    unsafe {
+        use inkwell::values::AsValueRef;
+        inkwell::llvm_sys::core::LLVMSetNUW(next.as_value_ref(), 1);
+    }
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::RawLlvmHandleInCodegen).len(), 3);
+}
+
+/// The kernel doors that answer those three, which is what a lowerer writes.
+#[test]
+fn test_asking_the_kernel_for_an_identity_or_a_flag_is_accepted() {
+    let t = tree_at(&[(
+        &cg("loops/range/latch.rs"),
+        r#"
+use axle_codegen_kernel::{ssa_key, type_key, IntWrapFlags};
+
+pub fn key(ty: BasicTypeEnum) -> u64 {
+    type_key(ty)
+}
+
+pub fn inc(cg: &Cg, i: IntValue, one: IntValue) -> Result<IntValue, E> {
+    Ok(cg.ir().int_add_flags(i, one, IntWrapFlags::NSW_NUW, "inc")?)
+}
+
+pub fn cache(p: PointerValue) -> u64 {
+    ssa_key(p)
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::RawLlvmHandleInCodegen).is_empty());
+}

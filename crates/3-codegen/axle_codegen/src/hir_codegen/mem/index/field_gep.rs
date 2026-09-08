@@ -6,6 +6,7 @@
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use axle_codegen_kernel::Addr;
+use axle_codegen_kernel::{ssa_key, type_key};
 use inkwell::types::StructType;
 use inkwell::values::PointerValue;
 
@@ -26,8 +27,6 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
     index: u32,
     label: &str,
 ) -> Result<Addr<'ctx>, CodegenError> {
-    use inkwell::types::AsTypeRef;
-    use inkwell::values::AsValueRef;
     // What the field holds, asked of the struct once. The identity shortcut
     // below returns the receiver's own pointer, and *that* is where the answer
     // earns its keep: the address then reports the field's type rather than the
@@ -36,9 +35,9 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
         .get_field_type_at_index(index)
         .ok_or_else(|| internal_err(msg::safe_field_unknown_field(struct_ty.get_name(), index)))?;
     let key = crate::hir_codegen::ctx::GepCacheKey {
-        base: recv_ptr.as_value_ref() as u64,
+        base: ssa_key(recv_ptr),
         index: index as u64,
-        elem_ty: struct_ty.as_type_ref() as u64,
+        elem_ty: type_key(struct_ty),
         two_index: false,
         struct_field: true,
         // A field GEP is never a prefetch address.

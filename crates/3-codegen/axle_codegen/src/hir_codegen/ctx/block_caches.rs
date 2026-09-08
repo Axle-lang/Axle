@@ -72,10 +72,11 @@ mod tests {
     use super::super::emit_state::HeapPtrSlot;
     use super::*;
     use crate::labels;
+    use axle_codegen_kernel::ssa_key;
     use axle_hir::{ArithOp, HirNodeId};
     use inkwell::context::Context;
     use inkwell::module::Module;
-    use inkwell::values::{AsValueRef, BasicValueEnum, InstructionValue, PointerValue};
+    use inkwell::values::{BasicValueEnum, InstructionValue, PointerValue};
 
     /// How many caches [`seed_every_cache`] fills — every one `BlockCaches`
     /// holds. Compared against `ScopedCacheSet::registered`, so the seeding
@@ -130,7 +131,7 @@ mod tests {
     /// emptying exactly what it claims and leaving the rest alone. The count
     /// this produces is what `SEEDED_CACHE_COUNT` pins.
     fn seed_every_cache<'ctx>(state: &mut EmitState<'ctx>, seed: &SeedValues<'ctx>) {
-        let id = seed.ptr.as_value_ref() as u64;
+        let id = ssa_key(seed.ptr);
         state.caches.local_load_cache.insert(0, seed.value);
         state
             .caches

@@ -15,6 +15,7 @@ use crate::hir_codegen::ops::magic_div;
 use crate::hir_codegen::optimization::fast_math;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::ssa_key;
 use axle_codegen_kernel::{expect_float, expect_int, expect_vector, FnBuilder};
 use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
 use inkwell::values::{BasicValueEnum, FloatMathValue, FloatValue, IntMathValue, IntValue};
@@ -198,12 +199,7 @@ fn arith_cache_key<'ctx>(
     lhs: IntValue<'ctx>,
     rhs: IntValue<'ctx>,
 ) -> crate::hir_codegen::ArithCacheKey {
-    use inkwell::values::AsValueRef;
-    crate::hir_codegen::ArithCacheKey::for_op(
-        op,
-        lhs.as_value_ref() as u64,
-        rhs.as_value_ref() as u64,
-    )
+    crate::hir_codegen::ArithCacheKey::for_op(op, ssa_key(lhs), ssa_key(rhs))
 }
 
 /// Lower an integer arithmetic op with the shared div / rem UB guard.

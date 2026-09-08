@@ -25,6 +25,7 @@ use std::hash::Hash;
 
 use super::ProgramCodegen;
 use super::{block_caches, cache_keys};
+use axle_codegen_kernel::ssa_key as kernel_ssa_key;
 use inkwell::values::BasicValueEnum;
 use inkwell::values::InstructionValue;
 use inkwell::values::PointerValue;
@@ -104,8 +105,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// The key a pointer-addressed cache uses: the SSA identity of the GEP.
     pub(super) fn ssa_key(gep: PointerValue<'ctx>) -> u64 {
-        use inkwell::values::AsValueRef;
-        gep.as_value_ref() as u64
+        kernel_ssa_key(gep)
     }
 
     pub(in crate::hir_codegen) fn cached_local_load(

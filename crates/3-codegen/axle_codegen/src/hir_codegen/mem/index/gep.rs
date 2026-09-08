@@ -19,9 +19,8 @@ use crate::labels;
 use axle_codegen_kernel::{
     array_type_of, expect_array_type, expect_int, Addr, ElemGep, InBounds, IndexProof,
 };
+use axle_codegen_kernel::{ssa_key, type_key};
 use axle_hir::HirExpr;
-use inkwell::types::AsTypeRef;
-use inkwell::values::AsValueRef;
 use inkwell::values::IntValue;
 use inkwell::values::PointerValue;
 
@@ -194,7 +193,7 @@ fn widen_index<'ctx, 'hir>(
         } else {
             CastCacheKey::SEXT
         },
-        src_id: idx_raw.as_value_ref() as u64,
+        src_id: ssa_key(idx_raw),
         dst_width: 64,
     };
     if let Some(cached) = cg.cached_cast(cast_key) {
@@ -342,9 +341,9 @@ fn emit_or_reuse_gep<'ctx, 'hir>(
     plan: GepPlan<'_>,
 ) -> Result<Addr<'ctx>, CodegenError> {
     let key = crate::hir_codegen::ctx::GepCacheKey {
-        base: ptr.as_value_ref() as u64,
-        index: idx_val.as_value_ref() as u64,
-        elem_ty: shape.pointee().as_type_ref() as u64,
+        base: ssa_key(ptr),
+        index: ssa_key(idx_val),
+        elem_ty: type_key(shape.pointee()),
         two_index: shape.is_inline(),
         struct_field: false,
         // A hint's GEP carries no `inbounds`, so the two are different values

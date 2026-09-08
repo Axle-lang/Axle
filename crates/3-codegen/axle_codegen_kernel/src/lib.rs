@@ -101,6 +101,7 @@ pub mod diamond;
 pub mod emit;
 pub mod fast_path;
 pub mod globals;
+pub mod identity;
 pub mod intrinsics;
 pub mod layout;
 pub mod link;
@@ -149,6 +150,7 @@ pub use diamond::Diamond;
 pub use emit::{verify_and_write, BackendError, EmitTimings};
 pub use fast_path::{FastPath, FastPathFallback, FastPathLabels};
 pub use globals::{get_or_define_tls_global, GlobalScope};
+pub use identity::{same_ssa, ssa_key, type_key};
 pub use intrinsics::{get_or_create_global, get_or_declare_fn};
 pub use layout::AbiLayout;
 pub use link::{

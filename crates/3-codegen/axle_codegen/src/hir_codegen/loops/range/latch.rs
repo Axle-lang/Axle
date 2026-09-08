@@ -10,6 +10,7 @@ use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::expect_int;
+use axle_codegen_kernel::IntWrapFlags;
 use inkwell::basic_block::BasicBlock;
 use inkwell::values::{BasicValueEnum, IntValue};
 
@@ -46,29 +47,22 @@ pub(super) enum InductionNuw {
 /// (`emit_range_compare`) already drops to signed `SLT`/`SLE` for a
 /// range that can start negative, so the increment must match — a
 /// `nuw` on `-1 + 1` poisons the phi and the header branch reads
-/// poison. inkwell exposes `nsw_add` and `nuw_add` separately; we run
-/// `nsw_add` first then patch on `nuw` via `LLVMSetNUW`. When `nuw` is
-/// allowed the instruction carries both flags (as clang/rust emit
-/// here), which lets IndVarSimplify pick the canonical i64 widening.
+/// poison. When `nuw` is allowed the instruction carries both flags (as
+/// clang and rustc emit here), which is the canonical shape
+/// IndVarSimplify matches to widen the induction to `i64`.
 fn build_induction_inc<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     i_int: IntValue<'ctx>,
     one: IntValue<'ctx>,
     nuw: InductionNuw,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let next = cg.ir().int_nsw_add(i_int, one, labels::LL_LOOP_IND_INC)?;
-    if let InductionNuw::Allowed = nuw {
-        // SAFETY: `next` is a fresh add instruction we own — inkwell's
-        // `build_int_nsw_add` always returns an add — and setting an
-        // additional flag is a pure annotation that doesn't change the
-        // result type or ABI.
-        unsafe {
-            use inkwell::llvm_sys::core::LLVMSetNUW;
-            use inkwell::values::AsValueRef;
-            LLVMSetNUW(next.as_value_ref(), 1);
-        }
-    }
-    Ok(next)
+    let flags = match nuw {
+        InductionNuw::Allowed => IntWrapFlags::NSW_NUW,
+        InductionNuw::Forbidden => IntWrapFlags::NSW,
+    };
+    Ok(cg
+        .ir()
+        .int_add_flags(i_int, one, flags, labels::LL_LOOP_IND_INC)?)
 }
 
 /// Update step — emit `next = i + 1` in a dedicated `update_bb` and
