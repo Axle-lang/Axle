@@ -19,12 +19,11 @@
 //!
 //! Neither entry point enumerates anything. A cache declares its own scope by
 //! the wrapper it is stored in, `BlockCaches::scoped` registers the lot once
-//! beside those declarations, and both methods here ask that set. The list
-//! that used to sit at each invalidation point — one per cache, per point,
-//! kept from memory — is gone, and the one that remains is countable:
-//! `ScopedCacheSet::live_entries` is what the tests below assert on, so a
-//! cache missing from the registration fails as a number rather than as a
-//! name nobody noticed was absent.
+//! beside those declarations, and both methods here ask that set — so no
+//! invalidation point keeps its own list of caches from memory. The single
+//! registration is countable: `ScopedCacheSet::live_entries` is what the
+//! tests below assert on, so a cache missing from it fails as a number
+//! rather than as a name nobody noticed was absent.
 //!
 //! Ownership of the underlying HashMaps stays on `EmitState`; the
 //! registry only takes a `&mut EmitState` borrow.

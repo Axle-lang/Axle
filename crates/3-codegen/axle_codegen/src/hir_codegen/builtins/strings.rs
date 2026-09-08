@@ -110,8 +110,8 @@ pub(super) fn lower_string_word_at<'ctx, 'hir>(
 /// same `load` + `and` at its own call sites.
 ///
 /// The header is authoritative over a NUL scan: it counts the bytes
-/// the string actually holds, so an interior NUL no longer truncates
-/// the hashed span.
+/// the string actually holds, so an interior NUL does not truncate the
+/// hashed span.
 pub(super) fn lower_string_byte_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],

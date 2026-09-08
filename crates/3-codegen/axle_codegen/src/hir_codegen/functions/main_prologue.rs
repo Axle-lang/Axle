@@ -14,8 +14,8 @@
 //! `ProcessBuilder`, …) carry no `throw`-able payload, so their entries
 //! in the registry would never be queried. Sema separates them by
 //! carrier — an exception declaration lowers to `HirTypeDef::Exception` —
-//! which skips ~30 dead registrations per program (the prelude pulls in
-//! the full exception hierarchy plus the system facades).
+//! so the prologue registers only what a `throw` can name, and the prelude's
+//! system facades cost nothing.
 //!
 //! The prologue belongs to the program entry point, identified by
 //! `HirFunction::is_program_entry`. Every other function stays untouched,
@@ -35,9 +35,7 @@ use inkwell::values::BasicMetadataValueEnum;
 /// CPU before any user statement (and therefore any
 /// `__axle_simd_fma_*` / `__axle_simd_reduce_*` call) executes. The
 /// runtime symbol is `extern "C" fn() -> void`; declared lazily.
-pub(in crate::hir_codegen) fn emit_simd_init<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-) -> Result<(), CodegenError> {
+pub(in crate::hir_codegen) fn emit_simd_init(cg: &mut ProgramCodegen) -> Result<(), CodegenError> {
     RuntimeCall::new(cg, symbol::SIMD_INIT, RuntimeReturn::Void).build(labels::LL_CALL)?;
     Ok(())
 }
@@ -45,8 +43,8 @@ pub(in crate::hir_codegen) fn emit_simd_init<'ctx, 'hir>(
 /// Emit `axle_register_exception_class(name_ptr, class_id)` once per
 /// class in the program. Called from `emit_body` at the top of
 /// `main`, before any user statement runs.
-pub(in crate::hir_codegen) fn emit_class_registry<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
+pub(in crate::hir_codegen) fn emit_class_registry(
+    cg: &mut ProgramCodegen,
 ) -> Result<(), CodegenError> {
     // Snapshot (id, name) pairs to drop the immutable borrow on `cg`
     // before any of the per-class emission re-borrows it mutably.

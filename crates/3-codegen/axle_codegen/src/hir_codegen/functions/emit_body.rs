@@ -52,12 +52,9 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // the fn-scope cache when its def site is `entry`.
     emit.state.bindings.entry_block = Some(entry);
 
-    // The implicit `self` parameter is recorded directly on
-    // `HirFunctionKind::{Method, Constructor, Destructor}` — read it
-    // there rather than guessing via `params.first()` — that would be
-    // fragile (any future change to param layout would silently
-    // misroute `self`) and unnecessary (the data already lives on
-    // `f.kind`).
+    // `self` is recorded on `HirFunctionKind::{Method, Constructor,
+    // Destructor}`; reading it there rather than assuming `params.first()`
+    // means a change to parameter layout cannot silently misroute it.
     emit.state.bindings.current_self = f.kind.self_param().map(|p| p.0);
     emit.state.bindings.current_class = f.kind.class().map(|tid| tid.0);
     // Snapshot the function's FP mode so every `build_float_*`
@@ -104,13 +101,12 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // function — the registration cost is paid once per binary.
     // See `main_prologue` for the full rationale.
     if f.is_program_entry() {
-        // Resolve the CPU's SIMD level once before user code runs so
-        // every `__axle_simd_fma_*` / `_reduce_*` trampoline reads the
-        // best multi-versioned kernel pointer (see
-        // `axle_runtime::simd_dispatch`). Gated on `uses_simd` so
-        // binaries that never invoke a `VectorBuiltin` call don't
-        // pay the ~80-cycle `cpuid` probe + 16 atomic stores. Flag
-        // is set by sema's `vector_builtins::make_vec_call`.
+        // Resolve the CPU's SIMD level once before user code runs so every
+        // `__axle_simd_fma_*` / `_reduce_*` trampoline reads the best
+        // multi-versioned kernel pointer (`axle_runtime::simd_dispatch`).
+        // Gated on `uses_simd` — stamped by sema's
+        // `vector_builtins::make_vec_call` — so a binary that calls no
+        // `VectorBuiltin` pays neither the `cpuid` probe nor its stores.
         if read::program::needs_simd_init(emit.cg) {
             main_prologue::emit_simd_init(emit.cg)?;
         }

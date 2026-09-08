@@ -83,9 +83,9 @@ pub fn host_simd_capabilities() -> axle_common::SimdCapabilities {
 }
 
 /// Initialise the host LLVM backend (idempotent). `initialize_native`
-/// instead of `initialize_all` so the common host-only build pays for
-/// one backend setup, not ~15 — measurable per-process startup time
-/// for short-lived `axle build` invocations.
+/// rather than `initialize_all`: a host-only build pays for one backend
+/// setup instead of every target LLVM was configured with, which is startup
+/// time a short-lived `axle build` cannot amortise.
 pub fn ensure_llvm_targets_initialized() {
     static INIT: std::sync::Once = std::sync::Once::new();
     INIT.call_once(|| {

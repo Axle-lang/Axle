@@ -3,8 +3,8 @@
 //! Every `alloca` in an Axle function MUST live in the function's
 //! entry basic block. LLVM's `mem2reg` pass only promotes allocas
 //! placed there to SSA registers; an alloca dropped inside a loop
-//! body would re-allocate a fresh stack slot per iteration —
-//! after ~60 000 iterations the process overflows.
+//! body would re-allocate a fresh stack slot per iteration, so a
+//! long-running loop overflows the stack.
 //!
 //! These three helpers are the load-bearing API:
 //!
@@ -32,7 +32,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// LLVM's canonical idiom: every `alloca` lives in the
     /// function's entry BB so `mem2reg` can promote it to SSA.
     /// Dropping an alloca inside a loop body would re-allocate a
-    /// new stack slot per iteration — after ~60k iterations the
+    /// new stack slot per iteration — a long-running loop then
     /// process overflows its stack. Every site must use this
     /// helper rather than `self.mcg.builder.build_alloca` directly.
     pub(in crate::hir_codegen) fn build_entry_alloca(

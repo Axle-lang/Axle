@@ -5,33 +5,27 @@
 //! drives `lld` to link object files into an executable. This module
 //! operates entirely on in-memory `inkwell::module::Module` blobs.
 //!
-//! Two flows :
+//! Two flows:
 //!
-//! * [`Compiler::link_with_stdlib`] — a test-only helper: it compiles a
-//!   user `HirProgram` to a fresh LLVM module and links the embedded
-//!   stdlib bitcode into it, but deliberately skips the layout pin, the
-//!   dead-external prune, and `internalize_post_link`. The production
-//!   path is `Compiler::with_extra_bitcode` folded inside
-//!   `prepare_user_module`, not this helper.
-//! * [`Compiler::merge_bitcodes`] — N already-built bitcode blobs
-//!   are linked into one accumulator. Used by the stdlib build
-//!   pipeline to merge per-module `.bc` artefacts into
-//!   `stdlib.bc`.
+//! * [`Compiler::link_with_stdlib`] — a test-only helper compiling a user
+//!   `HirProgram` to a fresh module and folding the embedded stdlib bitcode
+//!   into it. The production path is `Compiler::with_extra_bitcode` inside
+//!   `prepare_user_module`, not this.
+//! * [`Compiler::merge_bitcodes`] — N built blobs linked into one
+//!   accumulator, used by the stdlib build to merge per-module `.bc`
+//!   artefacts into `stdlib.bc`.
 //!
-//! Both paths run [`Compiler::run_passes`] on the linked module
-//! so cross-module inlining / IPO fire on the unified output (a
-//! no-op below `-O2`, where there is no pass pipeline to run).
+//! Both run [`Compiler::run_passes`] on the linked module so cross-module
+//! inlining and IPO fire on the unified output (a no-op below `-O2`).
 //!
-//! Both paths deliberately diverge from
-//! [`Compiler::prepare_user_module`] (the user-facing emit pipeline):
-//! they do **not** pin the data layout, prune dead externals, or
-//! `internalize_post_link`. That asymmetry is intentional, not an
-//! oversight — these are stdlib-build helpers, not a final user
-//! binary. The stdlib build must keep every body `External` (the
-//! whole point of shipping the blob is that user compiles later
-//! resolve those symbols) and must not pin a layout onto a relocatable
-//! intermediate. Each blob is verified by `compile_hir_to_bitcode`
-//! before it is folded, so the linked output starts from valid IR.
+//! Neither pins the data layout, prunes dead externals, nor
+//! `internalize_post_link`s, which is where they diverge from
+//! [`Compiler::prepare_user_module`]: a stdlib build must keep every body
+//! `External` — user compiles resolve those symbols later, which is the
+//! point of shipping the blob — and must not pin a layout onto a
+//! relocatable intermediate. Each blob is verified by
+//! `compile_hir_to_bitcode` before folding, so the output starts from valid
+//! IR.
 
 use crate::units::UnitPlan;
 use inkwell::context::Context;

@@ -15,9 +15,8 @@
 //! | `inc_dec.rs` | the increment / decrement single-step special case |
 //! | `after_store.rs` | what the write then owes the caches and the metadata |
 //!
-//! `addr_of` and `deref` stay here in `mod.rs` — they're sibling memory ops
-//! that don't really belong in their own files (`addr_of` is ~40 L, `deref` is
-//! ~10 L).
+//! `addr_of` and `deref` stay in `mod.rs`: two sibling memory ops too small
+//! to carry a file each.
 
 mod after_store;
 mod assign;

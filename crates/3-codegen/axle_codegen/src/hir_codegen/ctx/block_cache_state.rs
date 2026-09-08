@@ -9,8 +9,8 @@
 //! enumeration is a stale entry served into a dominator-disjoint block, which
 //! is a miscompile with no diagnostic.
 //!
-//! Keeping the struct in a third file made that pairing a thing to remember.
-//! Here the field and the line that clears it are one `Read` apart.
+//! The struct sits beside those lists so a field and the line that clears it
+//! are one `Read` apart, rather than a pairing kept from memory.
 //!
 //! # Entry / exit invariants
 //!
@@ -69,7 +69,7 @@ pub(crate) struct BlockCaches<'ctx> {
     /// type** (the field path loads at `map(result_ty)` with no
     /// storage/narrow round-trip), so sharing that storage-typed cache
     /// would read a field back at the wrong width. Read-only (seeded from
-    /// a load, never a store); invalidation régime documented on the
+    /// a load, never a store); invalidation regime documented on the
     /// `cached_field_load` / `seed_field_load` / `invalidate_all_gep_values`
     /// methods (block rotation, aliasing call, `Field`/`Deref` store).
     pub(crate) field_load_cache: BlockScoped<HashMap<u64, BasicValueEnum<'ctx>>>,

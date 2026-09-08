@@ -46,9 +46,6 @@ pub(super) struct Written<'ctx> {
 
 /// Discharge everything a store owes, in the one order that is correct.
 ///
-/// The single door every write path goes through, so no future one can
-/// discharge three of the four and leave a stale read behind with nothing red.
-///
 /// # Errors
 /// [`CodegenError`] when attaching the field TBAA tag fails.
 pub(super) fn after_store<'ctx, 'hir>(

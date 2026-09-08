@@ -1,9 +1,8 @@
-//! Keys for the per-block CSE caches held on [`super::emit_state::BlockCaches`]
-//! — identity-based lookup structs for cast / arithmetic / GEP
-//! common-subexpression elimination. Kept here (rather than alongside
-//! the per-function state structs in `emit_state`) so each file owns
-//! one responsibility; the lowering sites reach them through the `ctx`
-//! re-exports (`cache_api`, `ops::arith`, `mem::index::*`).
+//! Keys for the per-block CSE caches held on
+//! [`super::block_cache_state::BlockCaches`] — identity-based lookup structs
+//! for cast / arithmetic / GEP common-subexpression elimination. The
+//! lowering sites reach them through the `ctx` re-exports (`cache_api`,
+//! `ops::arith`, `mem::index::*`).
 
 /// Key for the per-block cast CSE cache. `op_tag` distinguishes the
 /// cast opcode — `sext` vs `zext` at the GEP-index widening site, so a

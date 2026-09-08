@@ -1,18 +1,12 @@
 //! Per-function ephemeral codegen state and the side-table types
 //! it carries.
 //!
-//! These fields are kept on a dedicated struct (rather than directly on
-//! [`super::program_codegen::ProgramCodegen`]) so:
-//!
-//! 1. `emit_function` resets them through a single `Default::default()`
-//!    swap rather than reaching into half a dozen scattered fields.
-//! 2. The state shape is named, documented, and constructible in
-//!    isolation — useful for unit-testing helpers that depend on it.
-//!
-//! `EmitState` is held as a sub-field of `ProgramCodegen` (`cg.state`)
-//! and split into three thematic sub-structs: downstream call sites
-//! read `cg.state.bindings.locals`, `cg.state.scopes.loop_stack`,
-//! `cg.state.caches.local_load_cache`, etc.
+//! Held on a dedicated struct rather than spread over
+//! [`super::program_codegen::ProgramCodegen`] so that `emit_function` resets
+//! the whole of it through one `Default::default()` swap — a field left
+//! behind on a scattered reset is a value from the previous function read as
+//! this one's. Split into three thematic sub-structs (`bindings`, `scopes`,
+//! `caches`).
 
 use super::block_cache_state::BlockCaches;
 use super::ProgramCodegen;
@@ -95,16 +89,8 @@ pub(crate) enum HeapPtrSlot {
 /// the try body is being lowered. The `throw` lowerer reads the
 /// stack to decide whether to short-circuit into a dispatch BB or
 /// fall back to the abort-via-runtime path. Cleared when the
-/// `lower_try_catch` lowering pops its scope.
-///
-/// Implementation note: dispatch is a chained `i32` class-id compare
-/// with no RTTI / runtime type-info globals. The id-set a catch
-/// matches against is the expected class id plus its transitive
-/// subclass closure (stamped by sema), so `catch e : Exception`
-/// catches every subclass. Throws that escape via a function call
-/// are caught too — the polling model checks `axle_has_exception`
-/// after each user call and routes a pending throw to the enclosing
-/// dispatch. LLVM-native `invoke` / `landingpad` remains unused.
+/// `lower_try_catch` lowering pops its scope. The dispatch mechanism
+/// itself is documented in `exceptions/`.
 #[derive(Clone, Copy)]
 pub(crate) struct TryScope<'ctx> {
     /// `i8*` slot holding the thrown exception's pointer payload —

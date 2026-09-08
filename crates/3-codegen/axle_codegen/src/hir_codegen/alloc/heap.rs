@@ -138,8 +138,8 @@ fn lower_alloc<'ctx, 'hir>(
 /// The one caller is a write to a field sema folded into its parent
 /// (`inline_fields`): the sub-object's storage is a GEP into the parent, and
 /// running the very same sequence over it is what makes an inlined child
-/// indistinguishable from the separately allocated one it replaces. The
-/// allocation that used to precede it is the saving.
+/// indistinguishable from a separately allocated one. No allocation precedes
+/// it — that is the saving.
 pub(in crate::hir_codegen) fn construct_in_place<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     dest: PointerValue<'ctx>,

@@ -1,7 +1,6 @@
 //! Binary emission: LLVM IR → object file → executable.
 //!
-//! Split into three sub-modules so each concern stays under ~250
-//! lines and can be reasoned about independently:
+//! Split into three sub-modules, one concern each:
 //!
 //! - [`object`] — LLVM Module → native `.o` / `.obj` (inkwell
 //!   `TargetMachine`) + the orchestration entrypoints

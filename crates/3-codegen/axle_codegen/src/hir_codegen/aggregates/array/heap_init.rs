@@ -44,11 +44,9 @@ pub(in crate::hir_codegen) fn heap_array_init<'ctx, 'hir>(
         let v = crate::hir_codegen::array_storage::widen_to_storage(cg, v_raw, &elem_hir)?;
         let idx = cg.ir().const_exact(i64_ty, i as i128)?;
         // The buffer holds exactly `slots` elements and `i` runs below it, so
-        // the in-bounds claim is one the kernel can *check* rather than one
-        // this site asserts: `from_const_bound` reads the constant index and
-        // the constant length and refuses the pair it cannot discharge. That
-        // is what replaces the `unsafe` block a paragraph used to justify —
-        // a paragraph goes stale in silence, and this does not.
+        // the in-bounds claim is one the kernel *checks* rather than one this
+        // site asserts: `from_const_bound` reads the constant index and the
+        // constant length and refuses the pair it cannot discharge.
         let inside = InBounds::from_const_bound(idx, slots).ok_or_else(|| {
             internal_err(msg::literal_slot_not_in_its_own_buffer(i, elements.len()))
         })?;

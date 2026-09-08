@@ -5,9 +5,9 @@
 //! (`alloc/array_free.rs`), the last strong drop of a `Shared<T>`
 //! (`alloc/refcount/`), and the runtime's cancel descriptor for an async
 //! result (`concurrency/coro_create.rs`). Each emits `<class>::__dtor(ptr)`
-//! with the same operand and the same label, and each used to carry its own
-//! two-step: read the registry, resolve the id, decide what an absent entry
-//! means.
+//! with the same operand and the same label, and the two-step behind it —
+//! read the registry, resolve the id, decide what an absent entry means — is
+//! written once here rather than at each of the four.
 //!
 //! What differs between them is only that last part, and it is the part that
 //! must not be improvised: for three of them a class without a destructor is
