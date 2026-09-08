@@ -114,6 +114,13 @@ impl<'ctx> CondBranchElse<'ctx> {
     /// Close a region that produces a value: seal the `else` arm, land at the
     /// join, return the φ of type `ty`.
     ///
+    /// `else_value` is an `Option` for the same reason
+    /// [`CondBranch::otherwise`]'s is: an arm whose body ended in a `return`,
+    /// a `throw` or a `break` reaches no join and contributes no incoming, and
+    /// a caller holding no value for it must be able to say so rather than
+    /// invent one. A value passed for an arm that did terminate is discarded,
+    /// not stored.
+    ///
     /// # Errors
     /// [`IrError::Shape`] when the `then` arm reached the join with no value —
     /// the φ would have one incoming against two predecessors, which `verify()`
@@ -123,13 +130,13 @@ impl<'ctx> CondBranchElse<'ctx> {
         self,
         fb: &FnBuilder<'ctx, '_>,
         ty: BasicTypeEnum<'ctx>,
-        else_value: BasicValueEnum<'ctx>,
+        else_value: Option<BasicValueEnum<'ctx>>,
         phi_label: &str,
     ) -> IrResult<BasicValueEnum<'ctx>> {
         if let (None, Some(_)) = self.then {
             return Err(IrError::shape(ARMS_DISAGREE));
         }
-        let els = fb.branch_to_with(self.join, Some(else_value))?;
+        let els = fb.branch_to_with(self.join, else_value)?;
         fb.position(self.join);
         Diamond::seal(fb, ty, self.then, els, phi_label)
     }

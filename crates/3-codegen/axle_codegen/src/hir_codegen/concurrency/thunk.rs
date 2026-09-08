@@ -35,7 +35,7 @@ use crate::hir_codegen::concurrency::spawn_args_layout::SpawnArgsLayout;
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr, nth_param, Diamond};
+use axle_codegen_kernel::{expect_int, expect_ptr, nth_param, CondBranch, CondBranchLabels};
 use axle_common::abi::symbol;
 use axle_hir::HirType;
 use inkwell::module::Linkage;
@@ -111,7 +111,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
                 .ir()
                 .call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
             let result = llvm_helpers::call_site_basic(site);
-            widen_call_result(cg, thunk, result, &result_ty)?
+            widen_call_result(cg, result, &result_ty)?
         }
         SpawnKind::Constructor {
             ctor,
@@ -120,7 +120,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         } => {
             let result =
                 Some(emit_ctor_alloc_call(cg, ctor, struct_ty, &unpacked, class_id)?.into());
-            widen_call_result(cg, thunk, result, &result_ty)?
+            widen_call_result(cg, result, &result_ty)?
         }
     };
 
@@ -158,7 +158,6 @@ pub(super) fn build_thunk<'ctx, 'hir>(
 /// skips this entirely — `axle_coro_await` already returns the widened i64.)
 fn widen_call_result<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    thunk: FunctionValue<'ctx>,
     result: Option<BasicValueEnum<'ctx>>,
     result_ty: &HirType,
 ) -> Result<IntValue<'ctx>, CodegenError> {
@@ -178,45 +177,31 @@ fn widen_call_result<'ctx, 'hir>(
         "axle_has_exception returns an i1",
     )?;
 
-    let box_bb = cg.ir().append_in(thunk, labels::LL_THUNK_COMPOSITE_BOX_BB);
-    let throw_bb = cg
-        .ir()
-        .append_in(thunk, labels::LL_THUNK_COMPOSITE_THROW_BB);
-    let merge_bb = cg
-        .ir()
-        .append_in(thunk, labels::LL_THUNK_COMPOSITE_MERGE_BB);
+    // An exception already set means the composite result was never produced,
+    // so the true edge skips the boxing entirely.
+    let region = CondBranch::open(
+        &cg.ir(),
+        has_exc,
+        CondBranchLabels {
+            then: labels::LL_THUNK_COMPOSITE_THROW_BB,
+            els: labels::LL_THUNK_COMPOSITE_BOX_BB,
+            join: labels::LL_THUNK_COMPOSITE_MERGE_BB,
+        },
+    )?;
 
-    // exception set → skip boxing, go to throw path
-    cg.ir().cond_br(has_exc, throw_bb, box_bb)?;
+    // Throw path: hand back `0` without allocating a box.
+    let zero = i64_ty.const_zero();
+    let region = region.otherwise(&cg.ir(), Some(zero.into()))?;
 
-    // box path: box the composite value, branch to merge
-    cg.ir().position(box_bb);
+    // Box path: the boxing may append blocks of its own, so the edge reaching
+    // the φ is wherever the builder ends up rather than this arm's entry.
     let composite_val = result.ok_or_else(|| internal_err(msg::SPAWN_COMPOSITE_RESULT_NONE))?;
     let boxed = box_composite_result(cg, composite_val, result_ty)?;
-    let box_end = cg
-        .ir()
-        .insert_block()
-        .ok_or_else(|| internal_err(msg::THUNK_COMPOSITE_NO_INSERT_BLOCK))?;
-    cg.ir().br(merge_bb)?;
 
-    // throw path: return i64 0 without allocating the box.
-    cg.ir().position(throw_bb);
-    let zero = i64_ty.const_zero();
-    let throw_end = cg
-        .ir()
-        .insert_block()
-        .ok_or_else(|| internal_err(msg::THUNK_COMPOSITE_NO_INSERT_BLOCK))?;
-    cg.ir().br(merge_bb)?;
-
-    // merge: pick boxed pointer or 0 via phi
-    cg.ir().position(merge_bb);
-    // Both arms end in an unconditional `br merge_bb`, so the diamond is the
-    // two-live shape: the boxed pointer against the throw path's `0`.
-    let joined = Diamond::seal(
+    let joined = region.seal(
         &cg.ir(),
         i64_ty.into(),
-        (Some(boxed.into()), Some(box_end)),
-        (Some(zero.into()), Some(throw_end)),
+        Some(boxed.into()),
         labels::LL_THUNK_COMPOSITE_PHI,
     )?;
     Ok(expect_int(

@@ -3,14 +3,13 @@
 //! All three produce a value and are lowered as basic-block
 //! diamonds with a phi at the merge.
 
-use super::diamond::{lower_branch_expr, seal_branches_with_phi};
 use super::dispatch_stmt;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::nullable::{self, NullTest};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::labels;
-use axle_codegen_kernel::{CondGuard, CondGuardLabels, GuardedEdge};
+use axle_codegen_kernel::{CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge};
 use axle_hir::{HirBlock, HirExpr, HirNullCoalesce, HirType};
 use inkwell::values::BasicValueEnum;
 
@@ -95,6 +94,13 @@ fn null_coalesce_branch<'ctx, 'hir>(
     Ok(guard.seal(&cg.ir(), ty, rhs_val, live_lhs, labels::LL_IFX_PHI)?)
 }
 
+/// `cond ? then : else` and the `if`-expression — a two-way region joined by
+/// a φ.
+///
+/// The blocks and the branch are [`CondBranch`]'s; what stays here is the
+/// pair of facts the kernel has no view on: each arm's value has to reach the
+/// φ at the diamond's own result type, and two live arms disagreeing on that
+/// type is a sema bug worth a diagnostic naming both.
 pub(in crate::hir_codegen) fn lower_diamond<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     cond: &HirExpr,
@@ -102,28 +108,73 @@ pub(in crate::hir_codegen) fn lower_diamond<'ctx, 'hir>(
     else_expr: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let function = cg
-        .ir()
-        .insert_block()
-        .and_then(|b| b.get_parent())
-        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     let c = cg.lower_int(cond)?;
-    let then_bb = cg.ir().append_in(function, labels::LL_IFX_THEN);
-    let else_bb = cg.ir().append_in(function, labels::LL_IFX_ELSE);
-    let merge_bb = cg.ir().append_in(function, labels::LL_IFX_MERGE);
+    let region = CondBranch::open(
+        &cg.ir(),
+        c,
+        CondBranchLabels {
+            then: labels::LL_IFX_THEN,
+            els: labels::LL_IFX_ELSE,
+            join: labels::LL_IFX_MERGE,
+        },
+    )?;
 
-    cg.ir().cond_br(c, then_bb, else_bb)?;
+    let then_val = lower_arm(cg, then_expr, result_ty)?;
+    let region = region.otherwise(&cg.ir(), then_val)?;
+    let else_val = lower_arm(cg, else_expr, result_ty)?;
 
-    // Guard the fall-through branch into merge against a body that
-    // already terminated (inner `return`, `throw`, `break`). LLVM
-    // rejects a second terminator on the same block.
-    let (t_val, t_exit) = lower_branch_expr(cg, then_bb, then_expr, merge_bb, result_ty)?;
-    let (e_val, e_exit) = lower_branch_expr(cg, else_bb, else_expr, merge_bb, result_ty)?;
-
-    cg.ir().position(merge_bb);
+    refuse_arm_type_mismatch(then_val, else_val)?;
     let ty = cg.mcg.type_mapper.map(result_ty)?;
+    Ok(region.seal(&cg.ir(), ty, else_val, labels::LL_IFX_PHI)?)
+}
 
-    seal_branches_with_phi(cg, ty, t_val, t_exit, e_val, e_exit)
+/// Lower one arm at the builder's current position and bring its value to the
+/// diamond's result type. `None` when the arm terminated on its own — an
+/// inner `return`, `throw` or `break` reaches no join and contributes no
+/// incoming.
+///
+/// Two coercions, both emitted inside the arm's own block. Sema's
+/// `TernaryBranch` assignability accepts an arm narrower than the result
+/// (`c ? aI64 : bI32` stamps the ternary `i64` off the then-arm and leaves the
+/// else-arm `i32`) without wrapping it in a `Cast`, so the width is matched
+/// here — the same reason `match_expr` and `null_coalesce` coerce their arms.
+/// And when the result is a tagged `Nullable<value-primitive>`, a bare scalar
+/// arm or a `null` literal has to be lifted into the `{ i1, T }` struct, or it
+/// would disagree with the φ's own type.
+fn lower_arm<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    expr: &HirExpr,
+    result_ty: &HirType,
+) -> Result<Option<BasicValueEnum<'ctx>>, CodegenError> {
+    let val = cg.lower_expr(expr)?;
+    if cg.current_block_is_terminated() {
+        return Ok(None);
+    }
+
+    let val = super::numeric::coerce_numeric(cg, val, result_ty)?;
+    let val = crate::hir_codegen::nullable::coerce_nullable_boundary(cg, result_ty, val)?;
+    Ok(Some(val))
+}
+
+/// Two live arms must reach the φ at one type.
+///
+/// The kernel refuses the mismatch too, but from a position that can only
+/// name the φ; this one renders both LLVM types, which is what says *which*
+/// arm drifted. An arm that terminated contributes no incoming and so cannot
+/// disagree with anything.
+fn refuse_arm_type_mismatch(
+    then_val: Option<BasicValueEnum<'_>>,
+    else_val: Option<BasicValueEnum<'_>>,
+) -> Result<(), CodegenError> {
+    if let (Some(t), Some(e)) = (then_val, else_val) {
+        if t.get_type() != e.get_type() {
+            return Err(internal_err(msg::diamond_type_mismatch(
+                t.get_type(),
+                e.get_type(),
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// `Block(HirBlock)` as an expression — walks the stmts and returns

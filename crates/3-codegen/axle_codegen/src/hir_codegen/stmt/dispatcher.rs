@@ -64,14 +64,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             // The cold-arm hint is stamped by sema (`hir_analyses::cold_fn`),
             // keyed by the condition node; an absent key is `Neither`.
             let cold_arm = read::program::cold_if_arm(cg, i.condition.id);
-            if_stmt::lower_if(
-                cg,
-                &i.condition,
-                &i.then_block,
-                i.else_block(),
-                i.else_if(),
-                cold_arm,
-            )
+            if_stmt::lower_if(cg, &i.condition, &i.then_block, i.else_branch(), cold_arm)
         }
 
         HirStmtKind::While(w) => loops::lower_while(cg, w),

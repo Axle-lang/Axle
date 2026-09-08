@@ -10,7 +10,6 @@ pub mod args;
 pub mod calls;
 pub mod casts;
 pub mod control;
-pub mod diamond;
 pub mod dispatcher;
 pub mod fn_value;
 pub mod layout_query;

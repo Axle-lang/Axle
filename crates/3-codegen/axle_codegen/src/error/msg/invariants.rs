@@ -290,6 +290,12 @@ pub const FILL_HEAP_BUFFER_DETACHED_BLOCK: &str = "fill_heap_buffer: detached bl
 /// function to append its loop blocks; a detached builder is an invariant
 /// break upstream.
 pub const CONCAT_NO_INSERT_BLOCK: &str = "array_concat: no insert block";
+
+/// Both `if` engines leave the builder at the merge block, so reaching the
+/// seal with the builder in no block means one of them returned without
+/// closing — a kernel contract breach, not a shape a program can produce.
+pub const IF_MERGE_NOT_POSITIONED: &str =
+    "internal: lower_if reached its merge with the builder in no block";
 /// `join_create`'s `{ state, children, count }` frame struct must have a
 /// compile-time size (all three fields are fixed-width scalars) — an
 /// unsized `size_of` here is a struct-layout invariant break upstream.

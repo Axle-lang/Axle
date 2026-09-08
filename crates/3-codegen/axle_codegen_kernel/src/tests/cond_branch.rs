@@ -46,7 +46,12 @@ fn test_cond_branch_seals_a_verifiable_two_way_phi() {
     let br = br.otherwise(&fb, Some(doubled.into())).expect("otherwise");
     let negated = fb.int_sub(i64t.const_zero(), x, "neg").expect("else work");
     let joined = br
-        .seal(&fb, i64t.as_basic_type_enum(), negated.into(), "answer")
+        .seal(
+            &fb,
+            i64t.as_basic_type_enum(),
+            Some(negated.into()),
+            "answer",
+        )
         .expect("seal");
 
     fb.ret(Some(&joined)).expect("the join returns the phi");
@@ -95,7 +100,7 @@ fn test_cond_branch_keys_the_phi_on_the_block_an_arm_ends_in() {
 
     let br = br.otherwise(&fb, Some(inner.into())).expect("otherwise");
     let joined = br
-        .seal(&fb, i64t.as_basic_type_enum(), x.into(), "answer")
+        .seal(&fb, i64t.as_basic_type_enum(), Some(x.into()), "answer")
         .expect("seal");
     fb.ret(Some(&joined)).expect("the join returns");
 
@@ -134,7 +139,7 @@ fn test_cond_branch_gives_a_self_terminated_arm_no_phi_incoming() {
         .otherwise(&fb, Some(x.into()))
         .expect("otherwise, over a terminated arm");
     let joined = br
-        .seal(&fb, i64t.as_basic_type_enum(), x.into(), "answer")
+        .seal(&fb, i64t.as_basic_type_enum(), Some(x.into()), "answer")
         .expect("seal");
     fb.ret(Some(&joined)).expect("the join returns");
 
@@ -167,7 +172,7 @@ fn test_cond_branch_with_both_arms_terminated_caps_the_join() {
         .expect("the then arm returns");
     let br = br.otherwise(&fb, None).expect("otherwise");
     fb.ret(Some(&x)).expect("the else arm returns");
-    br.seal(&fb, i64t.as_basic_type_enum(), x.into(), "answer")
+    br.seal(&fb, i64t.as_basic_type_enum(), Some(x.into()), "answer")
         .expect("seal caps the unreachable join");
 
     assert_valid!(module);
@@ -642,6 +647,6 @@ fn test_cond_branch_seal_refuses_arms_that_disagree_about_a_value() {
         .expect("open")
         .otherwise(&fb, None)
         .expect("otherwise, with no value")
-        .seal(&fb, i64t.as_basic_type_enum(), x.into(), "answer")
+        .seal(&fb, i64t.as_basic_type_enum(), Some(x.into()), "answer")
         .expect_err("an else value with no then value is not a phi");
 }

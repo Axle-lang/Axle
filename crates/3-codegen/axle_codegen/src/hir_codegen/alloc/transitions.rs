@@ -190,7 +190,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     Ok(shared_arm.seal(
         &cg.ir(),
         ptr_ty.into(),
-        ptr_ty.const_null().into(),
+        Some(ptr_ty.const_null().into()),
         labels::LL_TRY_UNWRAP_RESULT,
     )?)
 }

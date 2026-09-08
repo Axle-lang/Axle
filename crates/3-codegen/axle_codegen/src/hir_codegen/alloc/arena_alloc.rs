@@ -248,7 +248,7 @@ fn seal_paths<'ctx, 'hir>(
     let joined = paths.seal(
         &cg.ir(),
         ptr_ty.into(),
-        slow_ptr.into(),
+        Some(slow_ptr.into()),
         labels::LL_ARENA_PHI,
     )?;
     Ok(expect_ptr(

@@ -14,8 +14,7 @@ use crate::hir_codegen::exceptions::emit_post_call_unwind_check;
 use crate::hir_codegen::read;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::Abi64Encoding;
-use axle_codegen_kernel::{expect_int, Diamond};
+use axle_codegen_kernel::{expect_int, Abi64Encoding, CondBranch, CondBranchLabels};
 use axle_common::abi::symbol;
 use axle_hir::{AwaitRuntime, HirExpr, HirType};
 use inkwell::types::BasicType;
@@ -152,17 +151,17 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
         "axle_future_wait_for returns an i1",
     )?;
 
-    let function = cg.current_function()?;
-    let consume_bb = cg
-        .ir()
-        .append_in(function, labels::LL_AWAIT_TIMEOUT_CONSUME);
-    let timeout_bb = cg
-        .ir()
-        .append_in(function, labels::LL_AWAIT_TIMEOUT_EXPIRED);
-    let merge_bb = cg.ir().append_in(function, labels::LL_AWAIT_TIMEOUT_MERGE);
-    cg.ir().cond_br(done, consume_bb, timeout_bb)?;
+    let region = CondBranch::open(
+        &cg.ir(),
+        done,
+        CondBranchLabels {
+            then: labels::LL_AWAIT_TIMEOUT_CONSUME,
+            els: labels::LL_AWAIT_TIMEOUT_EXPIRED,
+            join: labels::LL_AWAIT_TIMEOUT_MERGE,
+        },
+    )?;
 
-    cg.ir().position(consume_bb);
+    // ── the future settled in time: consume it ───────────────────────────────
     let await_ty = i64_ty.fn_type(&[i64_ty.into()], false);
     let await_fn = cg.declare_runtime_fn(symbol::CORO_AWAIT, await_ty)?;
     let v_site = cg
@@ -180,45 +179,33 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     let cleanups = read::program::unwind_cleanups(cg, node_id);
     emit_post_call_unwind_check(cg, cleanups)?;
     let resolved = narrow_i64_to_hir_type(cg, raw, result_ty)?;
-    let consume_end = cg
-        .ir()
-        .insert_block()
-        .ok_or_else(|| internal_err(msg::AWAIT_TIMEOUT_NO_INSERT_BLOCK))?;
-    cg.ir().br(merge_bb)?;
+    let region = region.otherwise(&cg.ir(), Some(resolved))?;
 
-    cg.ir().position(timeout_bb);
+    // ── the wait expired: cancel, then raise ─────────────────────────────────
     let cancel_ty = cg.context.void_type().fn_type(&[i64_ty.into()], false);
     let cancel_fn = cg.declare_runtime_fn(symbol::FUTURE_CANCEL, cancel_ty)?;
     cg.ir()
         .call(cancel_fn, &[handle.into()], labels::LL_FUTURE_CANCEL)?;
-    // The expiry edge raises `TimeoutException` into the thread slot;
-    // the single post-merge poll below routes it to an enclosing catch
-    // or propagates it. The phi value on this edge is `undef` — never
-    // read, since the poll always diverts (the slot is non-empty).
+    // The expiry edge raises `TimeoutException` into the thread slot; the
+    // single post-merge poll below routes it to an enclosing catch or
+    // propagates it. This edge's φ value is an `undef` the poll guarantees is
+    // never read, the slot being non-empty by then.
     let raise_ty = cg.context.void_type().fn_type(&[], false);
     let raise_fn = cg.declare_runtime_fn(symbol::RAISE_TIMEOUT, raise_ty)?;
     cg.ir().call(raise_fn, &[], labels::LL_RAISE_TIMEOUT)?;
-    let fb = cg.undef_of(resolved.get_type())?;
-    let timeout_end = cg
-        .ir()
-        .insert_block()
-        .ok_or_else(|| internal_err(msg::AWAIT_TIMEOUT_NO_INSERT_BLOCK))?;
-    cg.ir().br(merge_bb)?;
+    let expired = cg.undef_of(resolved.get_type())?;
 
-    cg.ir().position(merge_bb);
-    // Both edges reach the merge unconditionally — the expiry arm carries an
-    // `undef` the post-merge poll guarantees is never read.
-    let joined = Diamond::seal(
+    let joined = region.seal(
         &cg.ir(),
         resolved.get_type(),
-        (Some(resolved), Some(consume_end)),
-        (Some(fb), Some(timeout_end)),
+        Some(expired),
         labels::LL_AWAIT_TIMEOUT_PHI,
     )?;
-    // Routes the expiry edge's raised `TimeoutException` to an enclosing
-    // catch or propagates it. The consume edge was already polled before
-    // its narrow, so it only reaches here exception-free. Emitted after the
-    // join so the φ stays the merge block's first instruction.
+
+    // Routes the expiry edge's raised `TimeoutException` to an enclosing catch
+    // or propagates it. The consume edge was already polled before its narrow,
+    // so it only reaches here exception-free. Emitted after the join so the φ
+    // stays the merge block's first instruction.
     let cleanups = read::program::unwind_cleanups(cg, node_id);
     emit_post_call_unwind_check(cg, cleanups)?;
     Ok(joined)
