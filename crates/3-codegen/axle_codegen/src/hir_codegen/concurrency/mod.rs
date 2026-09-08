@@ -87,6 +87,7 @@ mod abi64_map;
 mod await_op;
 mod coro_create;
 mod join_create;
+mod join_narrow;
 mod join_resume;
 mod raw_alloc;
 mod spawn;

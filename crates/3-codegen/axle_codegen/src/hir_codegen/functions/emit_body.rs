@@ -52,33 +52,7 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // the fn-scope cache when its def site is `entry`.
     emit.state.bindings.entry_block = Some(entry);
 
-    // `self` is recorded on `HirFunctionKind::{Method, Constructor,
-    // Destructor}`; reading it there rather than assuming `params.first()`
-    // means a change to parameter layout cannot silently misroute it.
-    emit.state.bindings.current_self = f.kind.self_param().map(|p| p.0);
-    emit.state.bindings.current_class = f.kind.class().map(|tid| tid.0);
-    // Snapshot the function's FP mode so every `build_float_*`
-    // lowering can stamp the matching fast-math flag bundle on
-    // the resulting instruction.
-    emit.state.bindings.current_fp_mode = f.fp_mode;
-    // Set the current-fn anchor so `cg.current_local(id)` resolves to
-    // the matching `HirLocal` in `f.locals`. Reading `slot_class`,
-    // `owns_ffi_string`, and `static_buf_count` off that record avoids
-    // any per-function HashMap mirror of those fields.
-    emit.state.bindings.current_fn_id = Some(f.id);
-    // Build the O(1) `LocalId.0 → f.locals position` index once for
-    // this body so `cg.current_local(id)` is a Vec index, not an O(L)
-    // linear scan repeated on every per-expression local read.
-    emit.build_local_index(f)?;
-    // The "function uses arena" decision is precomputed by sema's
-    // `analysis::arena_usage::compute` and stored on
-    // `HirFunction::uses_arena`. Mirror the flag onto the per-fn
-    // `EmitState` slot so the arena-scope helpers read a single
-    // `bool` instead of dereferencing through `cg.hir.functions[i]`
-    // at every exit path.
-    emit.state.bindings.current_fn_uses_arena = f.uses_arena;
-    emit.state.bindings.current_fn_uses_arena_finalizers = f.uses_arena_finalizers;
-    emit.state.bindings.current_fn_is_program_entry = f.is_program_entry();
+    seed_per_function_state(&mut emit, f)?;
 
     bind_parameters(&mut emit, llvm_fn, f)?;
 
@@ -94,45 +68,7 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // and leaves the caller's untouched.
     emit.cg.emit_arena_mark_if_used()?;
 
-    // `main` prologue: register every user-visible class with the
-    // runtime exception-class table so native FFI throws (via
-    // `axle_native_throw`) can resolve `(class_name → class_id)` for
-    // the user-program's TypeId allocation. Skipped for every other
-    // function — the registration cost is paid once per binary.
-    // See `main_prologue` for the full rationale.
-    if f.is_program_entry() {
-        // Resolve the CPU's SIMD level once before user code runs so every
-        // `__axle_simd_fma_*` / `_reduce_*` trampoline reads the best
-        // multi-versioned kernel pointer (`axle_runtime::simd_dispatch`).
-        // Gated on `uses_simd` — stamped by sema's
-        // `vector_builtins::make_vec_call` — so a binary that calls no
-        // `VectorBuiltin` pays neither the `cpuid` probe nor its stores.
-        if read::program::needs_simd_init(emit.cg) {
-            main_prologue::emit_simd_init(emit.cg)?;
-        }
-        // Class registry is queried by `axle_native_throw` when a
-        // catch site needs the class id. Without any `try` / `catch`
-        // / `throw` in the program (sema's `uses_exceptions` flag),
-        // a native throw walks straight to `axle_unhandled_exception`
-        // and the registry would never be consulted — skip the
-        // per-class `axle_register_exception_class` prologue.
-        if read::program::needs_class_registry(emit.cg) {
-            main_prologue::emit_class_registry(&mut emit)?;
-        }
-        // `@axle_hash_seed_lo` / `_hi` are loaded by every `hash_key`
-        // site — the inline integer mix and the seeded string backend
-        // alike. Gated on sema's `uses_hash_key`, which
-        // `hir_analyses::hash_key_usage` derives from the very property
-        // this prologue must match: does a `hash_key` builtin call
-        // survive in the final HIR? When none does, the seed is dead
-        // state — skip the `__axle_stdlib_random_nextI64` runtime call
-        // AND the global store entirely. When one does, the store must
-        // be emitted here or the loads read zero
-        // (`tools/watchdogs/check_hash_seed_before_use.sh`).
-        if read::program::needs_hash_seed(emit.cg) {
-            crate::hir_codegen::builtins::emit_hash_seed_init(emit.cg)?;
-        }
-    }
+    emit_program_entry_prologue(&mut emit, f)?;
 
     // Lower the body. When the source used an implicit tail
     // expression for a non-Unit return (`fn f() : i32 { 1 + 1 }` —
@@ -161,6 +97,90 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // `emit` drops here → Drop impl runs reset_per_function_state
     // (no asserts; safe to drop while unwinding).
     body_result
+}
+
+/// Anchor the per-function state every lowering below reads off `EmitState`.
+///
+/// Each field is a fact that already exists on the `HirFunction` or its kind;
+/// mirroring it here is what keeps the per-expression read a field access
+/// instead of a walk back through `cg.hir.functions[i]` (CONV-004 is about not
+/// mirroring what the HIR *node* carries — these are per-function anchors, not
+/// per-node facts).
+fn seed_per_function_state(
+    emit: &mut EmitFnCtx<'_, '_, '_>,
+    f: &HirFunction,
+) -> Result<(), CodegenError> {
+    // `self` is recorded on `HirFunctionKind::{Method, Constructor,
+    // Destructor}`; reading it there rather than assuming `params.first()`
+    // means a change to parameter layout cannot silently misroute it.
+    emit.state.bindings.current_self = f.kind.self_param().map(|p| p.0);
+    emit.state.bindings.current_class = f.kind.class().map(|tid| tid.0);
+    // Snapshot the function's FP mode so every `build_float_*`
+    // lowering can stamp the matching fast-math flag bundle on
+    // the resulting instruction.
+    emit.state.bindings.current_fp_mode = f.fp_mode;
+    // Set the current-fn anchor so `cg.current_local(id)` resolves to
+    // the matching `HirLocal` in `f.locals`. Reading `slot_class`,
+    // `owns_ffi_string`, and `static_buf_count` off that record avoids
+    // any per-function HashMap mirror of those fields.
+    emit.state.bindings.current_fn_id = Some(f.id);
+    // Build the O(1) `LocalId.0 → f.locals position` index once for
+    // this body so `cg.current_local(id)` is a Vec index, not an O(L)
+    // linear scan repeated on every per-expression local read.
+    emit.build_local_index(f)?;
+    // The "function uses arena" decision is precomputed by sema's
+    // `analysis::arena_usage::compute` and stored on
+    // `HirFunction::uses_arena`. Mirror the flag onto the per-fn
+    // `EmitState` slot so the arena-scope helpers read a single
+    // `bool` instead of dereferencing through `cg.hir.functions[i]`
+    // at every exit path.
+    emit.state.bindings.current_fn_uses_arena = f.uses_arena;
+    emit.state.bindings.current_fn_uses_arena_finalizers = f.uses_arena_finalizers;
+    emit.state.bindings.current_fn_is_program_entry = f.is_program_entry();
+    Ok(())
+}
+
+/// The prologue only the program entry point runs, each half gated on the sema
+/// flag that says the program can observe it.
+fn emit_program_entry_prologue(
+    emit: &mut EmitFnCtx<'_, '_, '_>,
+    f: &HirFunction,
+) -> Result<(), CodegenError> {
+    if !f.is_program_entry() {
+        return Ok(());
+    }
+    // Resolve the CPU's SIMD level once before user code runs so every
+    // `__axle_simd_fma_*` / `_reduce_*` trampoline reads the best
+    // multi-versioned kernel pointer (`axle_runtime::simd_dispatch`).
+    // Gated on `uses_simd` — stamped by sema's
+    // `vector_builtins::make_vec_call` — so a binary that calls no
+    // `VectorBuiltin` pays neither the `cpuid` probe nor its stores.
+    if read::program::needs_simd_init(emit.cg) {
+        main_prologue::emit_simd_init(emit.cg)?;
+    }
+    // Class registry is queried by `axle_native_throw` when a
+    // catch site needs the class id. Without any `try` / `catch`
+    // / `throw` in the program (sema's `uses_exceptions` flag),
+    // a native throw walks straight to `axle_unhandled_exception`
+    // and the registry would never be consulted — skip the
+    // per-class `axle_register_exception_class` prologue.
+    if read::program::needs_class_registry(emit.cg) {
+        main_prologue::emit_class_registry(emit)?;
+    }
+    // `@axle_hash_seed_lo` / `_hi` are loaded by every `hash_key`
+    // site — the inline integer mix and the seeded string backend
+    // alike. Gated on sema's `uses_hash_key`, which
+    // `hir_analyses::hash_key_usage` derives from the very property
+    // this prologue must match: does a `hash_key` builtin call
+    // survive in the final HIR? When none does, the seed is dead
+    // state — skip the `__axle_stdlib_random_nextI64` runtime call
+    // AND the global store entirely. When one does, the store must
+    // be emitted here or the loads read zero
+    // (`tools/watchdogs/check_hash_seed_before_use.sh`).
+    if read::program::needs_hash_seed(emit.cg) {
+        crate::hir_codegen::builtins::emit_hash_seed_init(emit.cg)?;
+    }
+    Ok(())
 }
 
 /// Lower a function body, turning an implicit tail expression into

@@ -124,24 +124,19 @@ impl<'ctx> HirTypeMapper<'ctx> {
     }
 
     /// Opaque LLVM pointer in the default address space — mirrors
-    /// `ProgramCodegen::opaque_ptr_type` so both sides of the codegen
-    /// spell it the same way.
-    /// LLVM element type for an array slot whose HIR element is `elem`.
-    ///
-    /// `Bool` elements widen to `i8` so the resulting `[N x i8]`
-    /// memory layout lets LLVM's loop vectoriser emit a single
-    /// `<N x i8>` store / `memcpy` / `memset` instead of scalarising
-    /// the bool fill loop into one byte-wide store per lane (the
-    /// `<N x i1>` shape is technically valid but the vectorizer
-    /// bails on it). Read / write sites convert i1 ↔ i8 at the
-    /// boundary.
-    /// Opaque LLVM pointer in the default address space — mirrors
-    /// `ProgramCodegen::opaque_ptr_type` so both sides of the codegen
-    /// spell it the same way.
+    /// `ProgramCodegen::opaque_ptr_type` so both sides of the codegen spell
+    /// it the same way.
     pub(super) fn opaque_ptr_type(&self) -> inkwell::types::PointerType<'ctx> {
         self.context.ptr_type(inkwell::AddressSpace::default())
     }
 
+    /// LLVM element type for an array slot whose HIR element is `elem`.
+    ///
+    /// `Bool` elements widen to `i8` so the `[N x i8]` layout lets LLVM's
+    /// loop vectoriser emit one `<N x i8>` store / `memcpy` / `memset`
+    /// instead of scalarising the fill into a byte-wide store per lane — the
+    /// `<N x i1>` shape is valid IR the vectoriser bails on. Read and write
+    /// sites convert i1 ↔ i8 at the boundary.
     pub(in crate::hir_codegen) fn array_elem_storage_type(
         &self,
         elem: &HirType,
@@ -152,9 +147,12 @@ impl<'ctx> HirTypeMapper<'ctx> {
         self.map(elem)
     }
 
-    /// Map a HIR type to its LLVM representation. `Unit` is
-    /// represented by `i8` so it has a unique size-1 footprint that
-    /// won't clash with LLVM's `void` sentinel.
+    /// Map a HIR type to its LLVM representation.
+    ///
+    /// Exhaustive by construction: a new `HirType` variant breaks this match
+    /// rather than falling into a default (CONV-003). An arm whose mapping is
+    /// a *decision* rather than a name delegates to a helper below, so what
+    /// stays here reads as the table it is.
     pub(in crate::hir_codegen) fn map(
         &self,
         ty: &HirType,
@@ -173,174 +171,182 @@ impl<'ctx> HirTypeMapper<'ctx> {
             F64 => self.context.f64_type().as_basic_type_enum(),
             Char => self.context.i32_type().as_basic_type_enum(),
             String => self.opaque_ptr_type().as_basic_type_enum(),
-            // All pointer-shaped HIR variants lower to an opaque LLVM
-            // pointer — codegen keeps the distinction inside runtime
-            // wrappers (refcount metadata etc.) rather than the LLVM
-            // type system.
-            //
-            // Exception: stdlib handle classes carry an `i64` raw
-            // pointer (the address of the heap-`Box`ed Rust value —
-            // see `axle_stdlib/native/handles.rs`), not a heap struct
-            // pointer codegen tracks. The stdlib's own HIR lowers
-            // `class Path { ... }` with `Path` in `class_type_ids`, so
-            // every `Path`-typed return / param ends up wrapped as
-            // `HeapOwned(User(Path))` in `stdlib_meta.bin`. User code,
-            // by contrast, sees the same class through
-            // `stdlib_class::synthesize` which intentionally skips
-            // `class_type_ids` — so `let x : Path` resolves to bare
-            // `User(Path)`. Both must lower to the *same* width
-            // (`i64`): without unwrapping the wrapper here, the
-            // metadata-side `HeapOwned(User(Path))` would lower to an
-            // opaque `ptr` while the user-side bare `User(Path)`
-            // lowers to `i64` — a return/alloca width mismatch that
-            // corrupts the stack. Mirror the `User(id)` arm below so
-            // the wrapper is invariant under the stdlib metadata
-            // round-trip.
-            HeapOwned(inner) | HeapShared(inner) | Borrow(inner) | Nullable(inner) if matches!(inner.as_ref(), User(id) if self.stdlib_handle_classes.contains(&id.0)) => {
+            // `i8`, so `Unit` has a unique size-1 footprint that cannot clash
+            // with LLVM's `void` sentinel.
+            Unit => self.context.i8_type().as_basic_type_enum(),
+
+            // A handle class is `i64` however it is wrapped — see
+            // [`Self::wraps_handle_class`].
+            HeapOwned(inner) | HeapShared(inner) | Borrow(inner) | Nullable(inner)
+                if self.wraps_handle_class(inner) =>
+            {
                 self.context.i64_type().as_basic_type_enum()
             }
-            ArenaRef(inner, _) if matches!(inner.as_ref(), User(id) if self.stdlib_handle_classes.contains(&id.0)) => {
+            ArenaRef(inner, _) if self.wraps_handle_class(inner) => {
                 self.context.i64_type().as_basic_type_enum()
             }
-            // `T | null` over a **non-pointer** inner carries no spare
-            // null sentinel in its value space (`0` is a valid `i32`, and
-            // a `struct` is laid out inline with nothing to reserve), so
-            // it lowers to a tagged `{ i1 present, T value }` struct
-            // rather than a pointer. That covers the value primitives and
-            // the value types — a `struct` or an `enum`. Pointer-shaped
-            // inners (a class, an exception, a trait, `string`, the heap
-            // wrappers) fall through to the opaque-pointer arm below,
-            // where the null pointer is the sentinel; a stdlib handle
-            // class was already taken by the `i64` arm above. The
-            // present-flag / payload split is materialised at flow
-            // boundaries by `nullable::*`.
             Nullable(inner) if self.nullable_is_tagged(inner) => {
-                let payload = self.map(inner)?;
-                self.context
-                    .struct_type(&[self.context.bool_type().into(), payload], false)
-                    .as_basic_type_enum()
+                self.tagged_nullable_type(inner)?
             }
+            // Every other pointer-shaped variant lowers to an opaque LLVM
+            // pointer: codegen keeps the distinction in runtime wrappers
+            // (refcount metadata and the rest), not in the LLVM type system.
+            // For a `T | null` over a pointer inner, the null pointer is the
+            // sentinel.
             HeapOwned(_)
             | HeapShared(_)
             | HeapWeak(_)
             | ArenaRef(_, _)
             | Borrow(_)
             | Nullable(_) => self.opaque_ptr_type().as_basic_type_enum(),
-            // Raw libc / libm pointer — both `ptr` and `ptr<T>`
-            // collapse to LLVM opaque `ptr`. The Axle-side element
-            // type is a typing constraint only; codegen treats it
-            // as opaque memory until an `unsafe { }` deref / cast.
+            // Raw libc / libm pointer — `ptr` and `ptr<T>` both collapse to an
+            // opaque `ptr`. The Axle-side element type is a typing constraint
+            // only; the memory is opaque until an `unsafe` deref or cast.
             Ptr(_) => self.opaque_ptr_type().as_basic_type_enum(),
-            Unit => self.context.i8_type().as_basic_type_enum(),
-            User(id) => {
-                // Stdlib handle classes short-circuit the struct cache:
-                // every instance is a `i64` raw pointer to the boxed
-                // Rust value, not a heap struct. Keeps method calls +
-                // `new Foo(args)` running on the same primitive ABI the
-                // native FFI expects (`handles::register` → `i64`).
-                if self.stdlib_handle_classes.contains(&id.0) {
-                    return Ok(self.context.i64_type().as_basic_type_enum());
-                }
-                // A trait has no layout of its own — a value typed
-                // as the trait is a pointer to the concrete object.
-                // Its named struct stays opaque, so map it straight to an
-                // opaque pointer rather than the bodyless struct.
-                if self.trait_type_ids.contains(&id.0) {
-                    return Ok(self.opaque_ptr_type().as_basic_type_enum());
-                }
-                match self.user_types.get(&id.0) {
-                    Some(st) => st.as_basic_type_enum(),
-                    None => return Err(internal_err(msg::unresolved_user_type(*id))),
-                }
-            }
-            Array { elem, size } => match size {
-                ArraySize::Static(n) => {
-                    let elem_ty = self.array_elem_storage_type(elem)?;
-                    array_type_of(elem_ty, *n)?.as_basic_type_enum()
-                }
-                // Dynamic-sized arrays (`T[]`) lower to an opaque
-                // pointer: the underlying storage is always heap-
-                // allocated through `malloc<T>(n)`, and the value
-                // carried at the field / local site is the heap
-                // buffer's address. Mapping to `[0 x T]` (a zero-
-                // sized array) corrupts class layout — the next
-                // field's offset collides with where the actual
-                // pointer ends up stored. Indexing through the
-                // pointer uses the element type at the GEP site,
-                // not on the struct slot, so the type-erased ptr
-                // is sufficient.
-                ArraySize::Dynamic => self.opaque_ptr_type().as_basic_type_enum(),
-            },
-            Tuple(fields) => {
-                let mut lowered: std::vec::Vec<BasicTypeEnum<'ctx>> =
-                    std::vec::Vec::with_capacity(fields.len());
-                for f in fields {
-                    lowered.push(self.map(f)?);
-                }
-                self.context
-                    .struct_type(&lowered, false)
-                    .as_basic_type_enum()
-            }
-            // SIMD vector lane type. Falls through to the integer /
-            // float vector mapping; a non-scalar element type is
-            // rejected loudly rather than silently emitting an i8. The
-            // `signed` flag is irrelevant here — LLVM integer vector
-            // types are sign-agnostic; signedness selects the op, not
-            // the type (`umax`/`smax`, `udiv`/`sdiv`).
-            HirType::Vec { elem, lanes, .. } => {
-                let elem_ll = self.map(elem)?;
-                match elem_ll {
-                    BasicTypeEnum::IntType(t) => t.vec_type(*lanes).as_basic_type_enum(),
-                    BasicTypeEnum::FloatType(t) => t.vec_type(*lanes).as_basic_type_enum(),
-                    _ => {
-                        return Err(internal_err(msg::vec_non_scalar_elem(elem)));
-                    }
-                }
-            }
-            // `Task<T>` / `Future<T>` are represented at the
-            // LLVM level as a 64-bit task handle produced by
-            // `axle_thread_spawn` and consumed by `axle_thread_await`
-            // (Task) / `axle_coro_await` (Future).
+
+            User(id) => self.user_value_type(*id)?,
+            Array { elem, size } => self.array_type(elem, *size)?,
+            Tuple(fields) => self.tuple_type(fields)?,
+            Vec { elem, lanes, .. } => self.vector_type(elem, *lanes)?,
+            Range(elem) => self.range_type(elem)?,
+
+            // `Task<T>` / `Future<T>` are a 64-bit handle, produced by
+            // `axle_thread_spawn` and consumed by `axle_thread_await` (Task) /
+            // `axle_coro_await` (Future).
             Task(_) | Future(_) => self.context.i64_type().as_basic_type_enum(),
-            // `Range<T>` is a value-carrying struct
-            // `{ T start, T end, i1 inclusive }`. Lets bare
-            // `let r = 0..10;` materialise — see `pending::range_binary`.
-            Range(elem) => {
-                let elem_ll = self.map(elem)?;
-                let bool_ll = self.context.bool_type().as_basic_type_enum();
-                self.context
-                    .struct_type(&[elem_ll, elem_ll, bool_ll], false)
-                    .as_basic_type_enum()
-            }
-            // A first-class function value is a fat pointer
-            // `{ ptr code, ptr env }` — carried by value at every slot
-            // (local, param, field, return). The code pointer is
-            // env-leading; the env is null for a bare / non-capturing
-            // value. See [`Self::closure_fat_type`].
-            // A thin function value is one word — the function's own
-            // address — and a fat one is the `{ code, env }` pair. The two
-            // are different types, not one type called two ways, so the
-            // mapping is where they part.
+            // A thin function value is one word — the function's own address —
+            // and a fat one is the `{ code, env }` pair. The two are different
+            // types, not one type spelled two ways, so the mapping is where
+            // they part.
             Function(sig) if sig.abi.is_thin() => self.opaque_ptr_type().as_basic_type_enum(),
             Function(_) => self.closure_fat_type().as_basic_type_enum(),
-            // Sema should have bailed out before reaching codegen with
-            // an `Error` placeholder. Surface as an internal error so
-            // the test suite catches any leak.
-            Error => {
-                return Err(internal_err(msg::HIR_TYPE_ERROR_REACHED_CODEGEN));
-            }
-            // TypeParam in a method/field type means we're lowering
-            // a generic TEMPLATE body — the bodies live in the
-            // bitcode but are never called directly (only
-            // instantiated copies are). Generics monomorphise per
-            // call site, so a `TypeParam` reaching codegen is a
-            // template emitted without a concrete substitution. Map
-            // to a zero-sized i8 placeholder so the template bitcode
-            // emits without crashing; specialised copies are
-            // generated at call sites with the concrete substitution.
+
+            // A `TypeParam` here is a generic *template* body: it is emitted
+            // into the bitcode and never called, since only monomorphised
+            // copies are and each carries its concrete substitution. A size-1
+            // placeholder is what lets the template emit.
             TypeParam(_) => self.context.i8_type().as_basic_type_enum(),
+            // Sema bails before handing codegen an `Error` placeholder;
+            // surfacing it is what catches a leak.
+            Error => return Err(internal_err(msg::HIR_TYPE_ERROR_REACHED_CODEGEN)),
         };
         Ok(out)
+    }
+
+    /// Whether `inner` names a stdlib handle class.
+    ///
+    /// A handle carries an `i64` raw pointer — the address of the heap-`Box`ed
+    /// Rust value (`axle_stdlib/native/handles.rs`) — not a heap struct
+    /// pointer codegen tracks, and it must lower to that width through every
+    /// wrapper. The stdlib's own HIR wraps `class Path` as
+    /// `HeapOwned(User(Path))` in `stdlib_meta.bin`, while user code sees it
+    /// through `stdlib_class::synthesize`, which skips `class_type_ids` and so
+    /// resolves `let x : Path` to a bare `User(Path)`. Unwrapping here is what
+    /// makes the two spellings one width: otherwise the metadata side lowers
+    /// to an opaque `ptr` and the user side to `i64`, a return/alloca mismatch
+    /// that corrupts the stack.
+    fn wraps_handle_class(&self, inner: &HirType) -> bool {
+        matches!(inner, HirType::User(id) if self.stdlib_handle_classes.contains(&id.0))
+    }
+
+    /// `T | null` over a **non-pointer** inner: a tagged `{ i1 present, T }`.
+    ///
+    /// Such an inner has no spare null sentinel in its value space — `0` is a
+    /// valid `i32`, and a struct is laid out inline with nothing to reserve —
+    /// so the flag carries the presence. Pointer-shaped inners never reach
+    /// here; `nullable::*` materialises the flag/payload split at flow
+    /// boundaries.
+    fn tagged_nullable_type(&self, inner: &HirType) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
+        let payload = self.map(inner)?;
+        Ok(self
+            .context
+            .struct_type(&[self.context.bool_type().into(), payload], false)
+            .as_basic_type_enum())
+    }
+
+    /// What a *value* of a user type lowers to: the registered struct, or the
+    /// pointer a handle class and a trait each take instead.
+    ///
+    /// [`Self::user_type`] is the narrower question — the struct registered
+    /// for an id — and answers `None` where this one answers a pointer.
+    ///
+    /// A handle class short-circuits the struct cache — every instance is the
+    /// `i64` the native FFI expects, so `new Foo(args)` and its method calls
+    /// run on one primitive ABI. A trait has no layout of its own: a value
+    /// typed as the trait is a pointer to the concrete object, and its named
+    /// struct stays opaque, so it maps straight to a pointer rather than to
+    /// the bodyless struct.
+    fn user_value_type(&self, id: axle_hir::TypeId) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
+        if self.stdlib_handle_classes.contains(&id.0) {
+            return Ok(self.context.i64_type().as_basic_type_enum());
+        }
+        if self.trait_type_ids.contains(&id.0) {
+            return Ok(self.opaque_ptr_type().as_basic_type_enum());
+        }
+        match self.user_types.get(&id.0) {
+            Some(st) => Ok(st.as_basic_type_enum()),
+            None => Err(internal_err(msg::unresolved_user_type(id))),
+        }
+    }
+
+    /// `T[N]` as an inline `[N x T]`, `T[]` as an opaque pointer.
+    ///
+    /// A dynamic array's storage is always heap-allocated through
+    /// `malloc<T>(n)` and the value at the field or local slot is the buffer's
+    /// address. Mapping it to `[0 x T]` corrupts class layout — the next
+    /// field's offset collides with where the pointer is actually stored — and
+    /// nothing is lost, because indexing takes the element type at the GEP
+    /// site rather than off the struct slot.
+    fn array_type(
+        &self,
+        elem: &HirType,
+        size: ArraySize,
+    ) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
+        match size {
+            ArraySize::Static(n) => {
+                let elem_ty = self.array_elem_storage_type(elem)?;
+                Ok(array_type_of(elem_ty, n)?.as_basic_type_enum())
+            }
+            ArraySize::Dynamic => Ok(self.opaque_ptr_type().as_basic_type_enum()),
+        }
+    }
+
+    /// A tuple as an unpacked struct of its lowered fields.
+    fn tuple_type(&self, fields: &[HirType]) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
+        let lowered = fields
+            .iter()
+            .map(|f| self.map(f))
+            .collect::<Result<std::vec::Vec<_>, _>>()?;
+        Ok(self
+            .context
+            .struct_type(&lowered, false)
+            .as_basic_type_enum())
+    }
+
+    /// A SIMD vector of `lanes` lanes.
+    ///
+    /// The element's own mapping picks the lane type, and a non-scalar element
+    /// is refused rather than silently lowered to `i8`. Signedness plays no
+    /// part: LLVM integer vector types are sign-agnostic, and signedness
+    /// selects the operation (`umax`/`smax`, `udiv`/`sdiv`), not the type.
+    fn vector_type(&self, elem: &HirType, lanes: u32) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
+        match self.map(elem)? {
+            BasicTypeEnum::IntType(t) => Ok(t.vec_type(lanes).as_basic_type_enum()),
+            BasicTypeEnum::FloatType(t) => Ok(t.vec_type(lanes).as_basic_type_enum()),
+            _ => Err(internal_err(msg::vec_non_scalar_elem(elem))),
+        }
+    }
+
+    /// `Range<T>` as the value-carrying `{ T start, T end, i1 inclusive }`,
+    /// which is what lets a bare `let r = 0..10;` materialise (see
+    /// `pending::range_binary`).
+    fn range_type(&self, elem: &HirType) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
+        let elem_ll = self.map(elem)?;
+        let bool_ll = self.context.bool_type().as_basic_type_enum();
+        Ok(self
+            .context
+            .struct_type(&[elem_ll, elem_ll, bool_ll], false)
+            .as_basic_type_enum())
     }
 
     /// LLVM type used for a function parameter at the ABI boundary.

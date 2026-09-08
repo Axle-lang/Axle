@@ -232,6 +232,10 @@ fn coerce_print_arg<'ctx, 'hir>(
             Ok((&PRINTF_D_SPEC, sext_to_i32(cg, value)?, None))
         }
         HirType::I64 => Ok((&PRINTF_LD_SPEC, value, None)),
+        // Same 64 bits as `i64`, a different runtime entry point: the spec
+        // decides which `Display` renders them, and `%ld` would print every
+        // value above `i64::MAX` as a negative number.
+        HirType::U64 => Ok((&PRINTF_LU_SPEC, value, None)),
         // The narrow unsigned widths **zero**-extend, and to `i64` rather than
         // `i32`: `u32(4000000000)` is not an `i32` at all, and sign-extending
         // it would print a negative number. Every value of `u8`/`u16`/`u32`
@@ -251,61 +255,11 @@ fn coerce_print_arg<'ctx, 'hir>(
         | HirType::HeapShared(_)
         | HirType::HeapWeak(_)
         | HirType::Borrow(_) => Ok((&PRINTF_LD_SPEC, ptr_to_i64(cg, value)?, None)),
-        // `T | null` prints its value, or `null`.
-        //
-        // Both halves reduce to the same two questions — *is it absent*, and
-        // *how does the inner type print* — so both recurse on `inner` for the
-        // second. What differs is only how the value is reached:
-        //
-        // - a nullable over a **value** primitive is a tagged `{ i1, T }`
-        //   pair, so the payload is extracted and the tag answers the first
-        //   question;
-        // - a nullable over a **pointer** is the pointer itself, with `null`
-        //   as its own sentinel, so the value is already the inner's
-        //   representation and the question is a null compare.
-        //
-        // Treating both as a pointer is what made `println(xs.get(0))` on an
-        // `ArrayList<i32>` an internal error, and printed a `string | null` as
-        // its address. `nullable::is_tagged_nullable_inner` is the single
-        // decider of which shape a nullable has.
-        HirType::Nullable(inner) => {
-            let (absent, payload) = if nullable::is_tagged_nullable_inner(cg, inner) {
-                let present = nullable::present_flag(cg, value)?
-                    .ok_or_else(|| internal_err(msg::NULLABLE_TAGGED_NOT_STRUCT))?;
-                let payload = nullable::extract_value(cg, value)?;
-                (cg.ir().not(present, labels::LL_PRINT_IS_NULL)?, payload)
-            } else {
-                // Compared as an integer rather than against a null pointer:
-                // the guarded builder's compare takes integers, and the
-                // address is the whole of the question either way.
-                let as_int = ptr_to_i64(cg, value)?;
-                let int_v = expect_int(as_int, "a pointer-shaped nullable ptrtoints to an i64")?;
-                let zero = int_v.get_type().const_zero();
-                let is_null =
-                    cg.ir()
-                        .int_compare(IntPredicate::EQ, int_v, zero, labels::LL_PRINT_IS_NULL)?;
-                (is_null, value)
-            };
-            let (spec, coerced, _) = coerce_print_arg(cg, payload, inner)?;
-            // An absent value's payload was never written, so it is passed as
-            // a zero rather than as whatever the slot held. The `null` format
-            // ignores it either way; what this avoids is undef crossing a call
-            // boundary.
-            let zero = zero_like(cg, coerced);
-            let arg = cg
-                .ir()
-                .select(absent, zero, coerced, labels::LL_PRINT_NULL_VALUE)?;
-            Ok((spec, arg, Some(absent)))
-        }
-        // Every remaining variant is enumerated so a new `HirType`
-        // breaks this match (CONV-003) and forces a deliberate
-        // print-spec decision instead of silently falling into
-        // "unsupported". These all reach `print` only via a sema /
-        // codegen drift; the typed `internal_err` flags the bug.
-        // Same 64 bits as the `i64` arm, a different runtime entry point: the
-        // spec decides which `Display` renders them, and `%ld` would print
-        // every value above `i64::MAX` as a negative number.
-        HirType::U64 => Ok((&PRINTF_LU_SPEC, value, None)),
+        HirType::Nullable(inner) => coerce_nullable(cg, value, inner),
+        // Every remaining variant is enumerated so a new `HirType` breaks this
+        // match (CONV-003) and forces a deliberate print-spec decision instead
+        // of falling silently into "unsupported". Each reaches `print` only
+        // through a sema / codegen drift, and the typed error flags the bug.
         HirType::Unit
         | HirType::ArenaRef(..)
         | HirType::Ptr(_)
@@ -320,6 +274,58 @@ fn coerce_print_arg<'ctx, 'hir>(
         | HirType::TypeParam(_)
         | HirType::Error => Err(internal_err(msg::print_unsupported_hir_type(ty))),
     }
+}
+
+/// `T | null`: the inner's own coercion, plus the flag that says to print
+/// `null` instead.
+///
+/// Both nullable shapes reduce to the same two questions — *is it absent*, and
+/// *how does the inner type print* — so both recurse for the second. Only how
+/// the value is reached differs:
+///
+/// - over a **value** primitive a nullable is a tagged `{ i1, T }` pair, so
+///   the payload is extracted and the tag answers the first question;
+/// - over a **pointer** it is the pointer itself, with `null` as its own
+///   sentinel, so the value already is the inner's representation and the
+///   question is a null compare.
+///
+/// Treating both as a pointer is what made `println(xs.get(0))` on an
+/// `ArrayList<i32>` an internal error, and printed a `string | null` as its
+/// address. `nullable::is_tagged_nullable_inner` is the single decider of
+/// which shape a nullable has.
+fn coerce_nullable<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    value: BasicValueEnum<'ctx>,
+    inner: &HirType,
+) -> Result<PrintArg<'ctx>, CodegenError> {
+    let (absent, payload) = if nullable::is_tagged_nullable_inner(cg, inner) {
+        let present = nullable::present_flag(cg, value)?
+            .ok_or_else(|| internal_err(msg::NULLABLE_TAGGED_NOT_STRUCT))?;
+        let payload = nullable::extract_value(cg, value)?;
+        (cg.ir().not(present, labels::LL_PRINT_IS_NULL)?, payload)
+    } else {
+        // Compared as an integer rather than against a null pointer: the
+        // guarded builder's compare takes integers, and the address is the
+        // whole of the question either way.
+        let as_int = ptr_to_i64(cg, value)?;
+        let int_v = expect_int(as_int, "a pointer-shaped nullable ptrtoints to an i64")?;
+        let zero = int_v.get_type().const_zero();
+        let is_null =
+            cg.ir()
+                .int_compare(IntPredicate::EQ, int_v, zero, labels::LL_PRINT_IS_NULL)?;
+        (is_null, value)
+    };
+
+    let (spec, coerced, _) = coerce_print_arg(cg, payload, inner)?;
+
+    // An absent value's payload was never written, so it is passed as a zero
+    // rather than as whatever the slot held. The `null` format ignores it
+    // either way; what this avoids is undef crossing a call boundary.
+    let zero = zero_like(cg, coerced);
+    let arg = cg
+        .ir()
+        .select(absent, zero, coerced, labels::LL_PRINT_NULL_VALUE)?;
+    Ok((spec, arg, Some(absent)))
 }
 
 /// Zero-extend an integer to `i64` — the widening an unsigned source needs,

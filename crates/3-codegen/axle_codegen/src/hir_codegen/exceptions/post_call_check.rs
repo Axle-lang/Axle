@@ -96,50 +96,69 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     // poll and spuriously unwind (skipping the enclosing finallies and
     // re-arming an already-in-flight exception).
     let (ptr_val, class_val) = take_exception_into_ssa(cg)?;
-    if let Some(scope) = cg.state.scopes.try_catch_stack.last().copied() {
-        // Run the `finally` of any construct abandoned between this
-        // call and the target try-scope (a call in a catch body whose
-        // own try-scope was already popped). No-op for a call in the
-        // try body — that finally runs via the dispatch/rethrow blocks.
-        cg.emit_finallies_above_depth(scope.finally_depth)?;
-        if !cg.current_block_is_terminated() {
-            // Emit cleanups registered *inside* the try body (above
-            // the try's snapshot depth) so a polled exception bubbling
-            // up doesn't leak a `synchronized` lock pushed inside it,
-            // then route into the dispatch chain — same shape as a
-            // direct in-scope throw via `TryScope::store_and_branch`.
-            cg.emit_cleanups_above_depth(scope.cleanup_depth)?;
-            scope.store_and_branch(cg, ptr_val, class_val)?;
-        }
-    } else {
-        // No enclosing try-scope: run every active `finally` (now with
-        // the thread-local cleared), release the owned locals live at
-        // this call site, re-arm the exception, then propagate
-        // frame-by-frame (or abort in `main`).
-        cg.emit_finallies_above_depth(0)?;
-        if !cg.current_block_is_terminated() {
-            // Re-run the owned-local scope-exit cleanups sema stamped for
-            // this call. The normal-exit edge runs them as HIR statements,
-            // but this synthesized unwind edge bypasses the statement
-            // list — without re-running them every owned local in the
-            // frame leaks. Sound against double-free:
-            // this edge propagates OUT of the frame, so the normal-path
-            // decs for these locals are never reached, and the cleanups
-            // below (synchronized / ffi-strings / arena) cover a
-            // disjoint set.
-            emit_call_site_unwind_cleanups(cg, unwind_cleanups)?;
-        }
-        if !cg.current_block_is_terminated() {
-            // Re-stash the exception into the runtime thread-local
-            // (cleared above so the finallies ran clean) right before
-            // the propagation terminator hands control back to the
-            // caller's poll.
-            emit_unwind_propagation(cg, ptr_val, class_val)?;
-        }
+    match cg.state.scopes.try_catch_stack.last().copied() {
+        Some(scope) => route_into_try_scope(cg, scope, ptr_val, class_val)?,
+        None => propagate_out_of_frame(cg, unwind_cleanups, ptr_val, class_val)?,
     }
 
     // Continue normal control flow.
     cg.ir().position(normal_bb);
+    Ok(())
+}
+
+/// Hand the exception to the enclosing `try`'s dispatch chain — the same shape
+/// a direct in-scope `throw` takes through `TryScope::store_and_branch`.
+fn route_into_try_scope<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    scope: crate::hir_codegen::ctx::TryScope<'ctx>,
+    ptr_val: inkwell::values::PointerValue<'ctx>,
+    class_val: inkwell::values::IntValue<'ctx>,
+) -> Result<(), CodegenError> {
+    // The `finally` of any construct abandoned between this call and the
+    // target scope — a call in a catch body whose own try-scope was already
+    // popped. A call in the try body is a no-op here: that finally runs
+    // through the dispatch / rethrow blocks instead.
+    cg.emit_finallies_above_depth(scope.finally_depth)?;
+    if cg.current_block_is_terminated() {
+        return Ok(());
+    }
+
+    // Cleanups registered *inside* the try body — above the try's snapshot
+    // depth — so a polled exception bubbling up does not leak a
+    // `synchronized` lock pushed within it.
+    cg.emit_cleanups_above_depth(scope.cleanup_depth)?;
+    scope.store_and_branch(cg, ptr_val, class_val)
+}
+
+/// No enclosing try-scope: run every active `finally` with the thread-local
+/// already cleared, release the owned locals live at this call site, re-arm
+/// the exception and hand it to the caller's own poll — or abort, in `main`.
+fn propagate_out_of_frame<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    unwind_cleanups: &[HirStmt],
+    ptr_val: inkwell::values::PointerValue<'ctx>,
+    class_val: inkwell::values::IntValue<'ctx>,
+) -> Result<(), CodegenError> {
+    cg.emit_finallies_above_depth(0)?;
+
+    if !cg.current_block_is_terminated() {
+        // Re-run the owned-local scope-exit cleanups sema stamped for this
+        // call. The normal-exit edge runs them as HIR statements, and this
+        // synthesised unwind edge bypasses the statement list — without
+        // re-running them every owned local in the frame leaks. Sound against
+        // a double free: this edge propagates OUT of the frame, so the
+        // normal-path decrements for these locals are never reached, and the
+        // unwind chain's own cleanups (synchronized / ffi-strings / arena)
+        // cover a disjoint set.
+        emit_call_site_unwind_cleanups(cg, unwind_cleanups)?;
+    }
+
+    if !cg.current_block_is_terminated() {
+        // Re-stash into the runtime thread-local — cleared above so the
+        // finallies ran clean — right before the propagation terminator hands
+        // control back to the caller's poll.
+        emit_unwind_propagation(cg, ptr_val, class_val)?;
+    }
     Ok(())
 }
 
