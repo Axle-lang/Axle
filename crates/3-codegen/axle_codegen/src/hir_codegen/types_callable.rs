@@ -14,6 +14,8 @@ use super::types::HirTypeMapper;
 use crate::error::CodegenError;
 use axle_hir::HirType;
 use inkwell::types::BasicMetadataTypeEnum;
+use inkwell::types::FunctionType;
+use inkwell::types::StructType;
 
 impl<'ctx> HirTypeMapper<'ctx> {
     /// The uniform fat-pointer representation of a first-class function
@@ -24,7 +26,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// this is the `HirType::Function` projection onto it, so every
     /// function slot, the `FnValue` builder, and the indirect-call
     /// tear-down agree on the shape.
-    pub(in crate::hir_codegen) fn closure_fat_type(&self) -> inkwell::types::StructType<'ctx> {
+    pub(in crate::hir_codegen) fn closure_fat_type(&self) -> StructType<'ctx> {
         axle_codegen_kernel::fat_pointer_type(self.context)
     }
 
@@ -42,7 +44,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
         &self,
         return_type: &HirType,
         params: &[&HirType],
-    ) -> Result<inkwell::types::FunctionType<'ctx>, CodegenError> {
+    ) -> Result<FunctionType<'ctx>, CodegenError> {
         self.callable_fn_type(return_type, params, axle_codegen_kernel::CallShape::Fat)
     }
 
@@ -59,7 +61,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
         return_type: &HirType,
         params: &[&HirType],
         shape: axle_codegen_kernel::CallShape,
-    ) -> Result<inkwell::types::FunctionType<'ctx>, CodegenError> {
+    ) -> Result<FunctionType<'ctx>, CodegenError> {
         let mut param_tys: Vec<BasicMetadataTypeEnum<'ctx>> = Vec::with_capacity(params.len() + 1);
         for p in params {
             param_tys.push(self.param_abi_type(p)?.into());

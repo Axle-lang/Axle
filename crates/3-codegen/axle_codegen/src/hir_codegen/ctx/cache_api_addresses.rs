@@ -16,6 +16,9 @@
 use super::cache_keys;
 use super::emit_state::HeapPtrSlot;
 use super::ProgramCodegen;
+use inkwell::basic_block::BasicBlock;
+use inkwell::values::AsValueRef;
+use inkwell::values::BasicValueEnum;
 use inkwell::values::PointerValue;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
@@ -28,8 +31,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// through [`crate::hir_codegen::array_storage::narrow_to_hir`].
     pub(in crate::hir_codegen) fn cached_gep_value(
         &mut self,
-        gep: inkwell::values::PointerValue<'ctx>,
-    ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
+        gep: PointerValue<'ctx>,
+    ) -> Option<BasicValueEnum<'ctx>> {
         self.cached_in(&Self::ssa_key(gep), |c| &c.gep_value_cache)
     }
 
@@ -42,10 +45,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// be wrong.
     pub(in crate::hir_codegen) fn record_gep_value(
         &mut self,
-        gep: inkwell::values::PointerValue<'ctx>,
-        value: inkwell::values::BasicValueEnum<'ctx>,
+        gep: PointerValue<'ctx>,
+        value: BasicValueEnum<'ctx>,
     ) {
-        use inkwell::values::AsValueRef;
         self.rotate_caches_for_current_block();
         let key = gep.as_value_ref() as u64;
         // Invalidate every entry that isn't `gep` — see the field's
@@ -65,10 +67,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// for other GEPs remain valid.
     pub(in crate::hir_codegen) fn seed_gep_value_from_load(
         &mut self,
-        gep: inkwell::values::PointerValue<'ctx>,
-        value: inkwell::values::BasicValueEnum<'ctx>,
+        gep: PointerValue<'ctx>,
+        value: BasicValueEnum<'ctx>,
     ) {
-        use inkwell::values::AsValueRef;
         self.rotate_caches_for_current_block();
         let key = gep.as_value_ref() as u64;
         self.state.caches.gep_value_cache.insert(key, value);
@@ -96,8 +97,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// block through the same GEP and no store/call has invalidated it.
     pub(in crate::hir_codegen) fn cached_field_load(
         &mut self,
-        gep: inkwell::values::PointerValue<'ctx>,
-    ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
+        gep: PointerValue<'ctx>,
+    ) -> Option<BasicValueEnum<'ctx>> {
         self.cached_in(&Self::ssa_key(gep), |c| &c.field_load_cache)
     }
 
@@ -108,8 +109,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// the store path would have to widen.
     pub(in crate::hir_codegen) fn seed_field_load(
         &mut self,
-        gep: inkwell::values::PointerValue<'ctx>,
-        value: inkwell::values::BasicValueEnum<'ctx>,
+        gep: PointerValue<'ctx>,
+        value: BasicValueEnum<'ctx>,
     ) {
         self.record_in(Self::ssa_key(gep), value, |c| &mut c.field_load_cache);
     }
@@ -230,7 +231,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 /// profiles but only evaluated in debug builds.
 fn dominator_stable_def_in_current_fn<'a>(
     value: PointerValue<'a>,
-    entry_block: Option<inkwell::basic_block::BasicBlock<'a>>,
+    entry_block: Option<BasicBlock<'a>>,
 ) -> bool {
     let (Some(inst), Some(entry)) = (value.as_instruction(), entry_block) else {
         return true;

@@ -28,6 +28,7 @@ use crate::hir_codegen::runtime::call_builder::{RuntimeCall, RuntimeReturn};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::symbol;
+use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::BasicMetadataValueEnum;
 
 /// Emit `__axle_simd_init()` at the very top of `main` so the SIMD
@@ -58,7 +59,7 @@ pub(in crate::hir_codegen) fn emit_class_registry(
             .arg_ptr(name_ptr)
             .arg(
                 BasicMetadataValueEnum::IntValue(id_const),
-                inkwell::types::BasicMetadataTypeEnum::IntType(i32_ty),
+                BasicMetadataTypeEnum::IntType(i32_ty),
             )
             .build(labels::LL_CALL)?;
     }

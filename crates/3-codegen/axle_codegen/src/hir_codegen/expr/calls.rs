@@ -16,6 +16,7 @@ use crate::labels::{LL_CALL, LL_FNVAL_CODE, LL_FNVAL_ENV};
 use axle_codegen_kernel::{expect_ptr, expect_struct, CallShape};
 use axle_hir::{CallEffect, HirCallTarget, HirExpr, HirNodeId, HirType};
 use inkwell::values::BasicValueEnum;
+use inkwell::values::FunctionValue;
 
 pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -157,7 +158,7 @@ fn lower_indirect_call<'ctx, 'hir>(
 
 fn lower_llvm_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    fn_val: inkwell::values::FunctionValue<'ctx>,
+    fn_val: FunctionValue<'ctx>,
     args: &[HirExpr],
     result_ty: &HirType,
     callee_id: Option<axle_hir::FunctionId>,

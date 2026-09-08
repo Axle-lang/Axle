@@ -35,6 +35,7 @@ use axle_codegen_kernel::{kind_id, md_node, set_metadata};
 use axle_common::abi::llvm_md;
 use axle_hir::HirType;
 use inkwell::context::Context;
+use inkwell::values::InstructionOpcode;
 use inkwell::values::{BasicValueEnum, InstructionValue};
 
 /// Storage width of `Bool` in memory (Axle stores bool as `i8`).
@@ -178,7 +179,7 @@ fn attach_fixed_range<'ctx>(
     let Some(inst) = iv.as_instruction() else {
         return Ok(());
     };
-    if inst.get_opcode() != inkwell::values::InstructionOpcode::Load {
+    if inst.get_opcode() != InstructionOpcode::Load {
         return Ok(());
     }
     attach_int_range(context, inst, expected_bits, lo, hi_exclusive)

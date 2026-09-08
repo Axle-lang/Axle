@@ -39,7 +39,9 @@ use axle_codegen_kernel::{expect_int, expect_ptr, nth_param, Diamond};
 use axle_common::abi::symbol;
 use axle_hir::HirType;
 use inkwell::module::Linkage;
+use inkwell::types::BasicTypeEnum;
 use inkwell::types::{BasicType, StructType};
+use inkwell::values::BasicMetadataValueEnum;
 use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
 use inkwell::AddressSpace;
 
@@ -103,7 +105,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
             )?
         }
         SpawnKind::Function(target) => {
-            let call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
+            let call_args: Vec<BasicMetadataValueEnum<'ctx>> =
                 unpacked.iter().copied().map(|v| v.into()).collect();
             let site = cg
                 .ir()
@@ -228,7 +230,7 @@ fn widen_call_result<'ctx, 'hir>(
 fn unpack_args<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     args_ptr: PointerValue<'ctx>,
-    arg_llvm_tys: &[inkwell::types::BasicTypeEnum<'ctx>],
+    arg_llvm_tys: &[BasicTypeEnum<'ctx>],
 ) -> Result<Vec<BasicValueEnum<'ctx>>, CodegenError> {
     let layout = SpawnArgsLayout::from_arg_types(cg.context, arg_llvm_tys);
     if layout.is_empty() {
@@ -263,7 +265,7 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
     // inkwell's divergent (32-bit) `build_malloc` form.
     let self_ptr = cg.emit_struct_malloc(struct_ty)?;
     cg.ir().store(self_ptr, struct_ty.const_zero())?;
-    let mut call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
+    let mut call_args: Vec<BasicMetadataValueEnum<'ctx>> =
         Vec::with_capacity(unpacked_args.len() + 1);
     call_args.push(self_ptr.into());
     for v in unpacked_args {

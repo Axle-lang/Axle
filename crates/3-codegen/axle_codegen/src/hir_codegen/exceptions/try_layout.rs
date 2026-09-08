@@ -6,7 +6,9 @@
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use inkwell::basic_block::BasicBlock;
 use inkwell::types::BasicType;
+use inkwell::values::FunctionValue;
 use inkwell::values::PointerValue;
 
 pub(super) struct TryCatchLayout<'ctx> {
@@ -18,19 +20,19 @@ pub(super) struct TryCatchLayout<'ctx> {
     pub(super) class_slot: PointerValue<'ctx>,
     /// First BB of the dispatch chain. `throw` statements inside
     /// the try body branch here after writing to the slots.
-    pub(super) dispatch_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    pub(super) dispatch_bb: BasicBlock<'ctx>,
     /// Common merge point — fall-through path of the try body and
     /// the tail of every handler land here.
-    pub(super) exit_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    pub(super) exit_bb: BasicBlock<'ctx>,
     /// One entry per catch clause.
-    pub(super) handler_bbs: Vec<inkwell::basic_block::BasicBlock<'ctx>>,
+    pub(super) handler_bbs: Vec<BasicBlock<'ctx>>,
     /// Tail block reached when no catch clause matched. Allocated
     /// here (not inside `emit_dispatch_chain`) so the label is
     /// minted once per try-site — sharing the `LL_TRY_RETHROW`
     /// literal across nested try-catches would let LLVM auto-rename
     /// the collisions and break the per-block CSE identity assumed
     /// by the cache subsystems.
-    pub(super) rethrow_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    pub(super) rethrow_bb: BasicBlock<'ctx>,
     /// `Some` block that emits the `finally` body for the two normal
     /// completion paths — the try-body fall-through and each catch
     /// handler's fall-through — then branches to `exit_bb`. `None`
@@ -38,7 +40,7 @@ pub(super) struct TryCatchLayout<'ctx> {
     /// exits (`return` / `break` / `continue` / `throw`) emit the
     /// `finally` body inline instead, because their continuation
     /// differs from `exit_bb` (propagate / return / loop target).
-    pub(super) finally_bb: Option<inkwell::basic_block::BasicBlock<'ctx>>,
+    pub(super) finally_bb: Option<BasicBlock<'ctx>>,
 }
 
 impl<'ctx> TryCatchLayout<'ctx> {
@@ -48,7 +50,7 @@ impl<'ctx> TryCatchLayout<'ctx> {
     /// function's tail.
     pub(super) fn allocate<'hir>(
         cg: &mut ProgramCodegen<'ctx, 'hir>,
-        function: inkwell::values::FunctionValue<'ctx>,
+        function: FunctionValue<'ctx>,
         n_catches: usize,
         has_finally: bool,
     ) -> Result<Self, CodegenError> {

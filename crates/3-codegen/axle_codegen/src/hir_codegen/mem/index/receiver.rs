@@ -15,6 +15,7 @@ use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::{slot, HeapPtrSlot, ProgramCodegen};
 use crate::labels;
 use axle_codegen_kernel::expect_ptr;
+use axle_hir::HirExprKind;
 use axle_hir::{HirExpr, HirType};
 use inkwell::values::{BasicValueEnum, PointerValue};
 
@@ -33,7 +34,6 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
     receiver: &HirExpr,
     tmp_label: &str,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    use axle_hir::HirExprKind;
     match &receiver.kind {
         // Local of a heap-pointer type stores **the pointer** in its
         // alloca, not the buffer. GEPing into the alloca directly would
@@ -116,7 +116,6 @@ pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
     receiver: &HirExpr,
     tmp_label: &str,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    use axle_hir::HirExprKind;
     // A `Local` / `Param` keeps its own resolution even when its type is
     // pointer-like: `receiver_base_ptr` loads the pointer *and* caches the load
     // per block, which the generic lowering below would forgo.

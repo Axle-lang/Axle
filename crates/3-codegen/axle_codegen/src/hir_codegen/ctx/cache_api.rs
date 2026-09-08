@@ -25,6 +25,9 @@ use std::hash::Hash;
 
 use super::ProgramCodegen;
 use super::{block_caches, cache_keys};
+use inkwell::values::BasicValueEnum;
+use inkwell::values::InstructionValue;
+use inkwell::values::PointerValue;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Both per-block caches (`local_load_cache` + `heap_ptr_cache`)
@@ -100,7 +103,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 
     /// The key a pointer-addressed cache uses: the SSA identity of the GEP.
-    pub(super) fn ssa_key(gep: inkwell::values::PointerValue<'ctx>) -> u64 {
+    pub(super) fn ssa_key(gep: PointerValue<'ctx>) -> u64 {
         use inkwell::values::AsValueRef;
         gep.as_value_ref() as u64
     }
@@ -108,7 +111,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn cached_local_load(
         &mut self,
         id: u32,
-    ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
+    ) -> Option<BasicValueEnum<'ctx>> {
         self.cached_in(&id, |c| &c.local_load_cache)
     }
 
@@ -118,7 +121,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn record_local_load(
         &mut self,
         id: u32,
-        value: inkwell::values::BasicValueEnum<'ctx>,
+        value: BasicValueEnum<'ctx>,
     ) {
         self.record_in(id, value, |c| &mut c.local_load_cache);
     }
@@ -173,7 +176,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn cached_arith(
         &mut self,
         key: cache_keys::ArithCacheKey,
-    ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
+    ) -> Option<BasicValueEnum<'ctx>> {
         self.cached_in(&key, |c| &c.arith_cache)
     }
 
@@ -183,7 +186,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn record_arith(
         &mut self,
         key: cache_keys::ArithCacheKey,
-        value: inkwell::values::BasicValueEnum<'ctx>,
+        value: BasicValueEnum<'ctx>,
     ) {
         self.rotate_caches_for_current_block();
         self.state.caches.arith_cache.insert(key, value);
@@ -196,7 +199,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn cached_cast(
         &mut self,
         key: cache_keys::CastCacheKey,
-    ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
+    ) -> Option<BasicValueEnum<'ctx>> {
         self.cached_in(&key, |c| &c.cast_cache)
     }
 
@@ -205,7 +208,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn record_cast(
         &mut self,
         key: cache_keys::CastCacheKey,
-        value: inkwell::values::BasicValueEnum<'ctx>,
+        value: BasicValueEnum<'ctx>,
     ) {
         self.record_in(key, value, |c| &mut c.cast_cache);
     }
@@ -221,7 +224,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn record_pending_local_store(
         &mut self,
         id: u32,
-        new: inkwell::values::InstructionValue<'ctx>,
+        new: InstructionValue<'ctx>,
     ) {
         self.rotate_caches_for_current_block();
         if let Some(prior) = self.state.caches.pending_local_stores.insert(id, new) {

@@ -19,6 +19,7 @@ use std::collections::HashMap;
 
 use crate::error::{internal_err, msg, CodegenError};
 use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
+use inkwell::types::ArrayType;
 use inkwell::types::{BasicType, BasicTypeEnum};
 use std::collections::HashSet;
 
@@ -335,7 +336,7 @@ fn union_storage<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     size: u64,
     align: u32,
-) -> Result<inkwell::types::ArrayType<'ctx>, CodegenError> {
+) -> Result<ArrayType<'ctx>, CodegenError> {
     let (elem, elem_bytes) = match align {
         1 => (cg.context.i8_type(), 1u64),
         2 => (cg.context.i16_type(), 2),

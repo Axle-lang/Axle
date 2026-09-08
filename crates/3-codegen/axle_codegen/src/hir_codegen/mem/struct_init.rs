@@ -32,9 +32,9 @@ pub(in crate::hir_codegen) fn struct_init<'ctx, 'hir>(
         // field holds and refuses a value of another shape. Only the width is
         // adapted above: a value widening into a `T | null` field arrives
         // already wrapped, because `coerce::into_slot` stamps that cast in
-        // sema. This is the guard that says so — a bare `T` reaching a tagged
-        // `{ i1, T }` field used to be stored raw, landing on the present flag
-        // and leaving the value at 0, with nothing red.
+        // sema. This is the guard that says so: a bare `T` reaching a tagged
+        // `{ i1, T }` field would land on the present flag and leave the value
+        // at 0 — a wrong read with nothing red.
         cg.ir()
             .store_field(st, alloca, idx, v, &labels::ll_struct_init_gep(idx))?;
     }

@@ -11,7 +11,13 @@ use crate::hir_codegen::optimization::metadata::noundef_md;
 use crate::hir_codegen::optimization::metadata::range_md;
 use axle_codegen_kernel::{expect_int, expect_ptr, Addr};
 use inkwell::types::BasicTypeEnum;
+use inkwell::types::PointerType;
+use inkwell::values::CallSiteValue;
+use inkwell::values::InstructionValue;
+use inkwell::values::IntValue;
+use inkwell::values::Operand;
 use inkwell::values::{BasicValue, BasicValueEnum, PointerValue};
+use inkwell::AddressSpace;
 
 /// Pointer-shape downcast for `BasicValueEnum`. Replaces the
 /// open-coded `match v { PointerValue(p) => p, _ => Err(...) }`
@@ -54,7 +60,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn lower_int(
         &mut self,
         expr: &axle_hir::HirExpr,
-    ) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+    ) -> Result<IntValue<'ctx>, CodegenError> {
         Ok(expect_int(
             self.lower_expr(expr)?,
             "lower_int: operand is statically an integer",
@@ -67,7 +73,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn lower_ptr(
         &mut self,
         expr: &axle_hir::HirExpr,
-    ) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
+    ) -> Result<PointerValue<'ctx>, CodegenError> {
         Ok(expect_ptr(
             self.lower_expr(expr)?,
             "lower_ptr: operand is statically a pointer",
@@ -77,8 +83,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// The default opaque LLVM pointer type (`ptr` in textual IR).
     /// Centralises the `self.context.ptr_type(AddressSpace::default())`
     /// chain so every site that just wants "a pointer" reads the same.
-    pub(in crate::hir_codegen) fn opaque_ptr_type(&self) -> inkwell::types::PointerType<'ctx> {
-        self.context.ptr_type(inkwell::AddressSpace::default())
+    pub(in crate::hir_codegen) fn opaque_ptr_type(&self) -> PointerType<'ctx> {
+        self.context.ptr_type(AddressSpace::default())
     }
 
     /// `undef` of an LLVM return type, for the unwind path's
@@ -114,7 +120,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 
     /// LLVM `i1` constant for a bool literal. Delegates to the kernel.
-    pub(in crate::hir_codegen) fn const_bool(&self, b: bool) -> inkwell::values::IntValue<'ctx> {
+    pub(in crate::hir_codegen) fn const_bool(&self, b: bool) -> IntValue<'ctx> {
         self.ir().const_bool(b)
     }
 
@@ -123,9 +129,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// actually returned `void`.
     pub(in crate::hir_codegen) fn call_basic_value(
         &self,
-        site: inkwell::values::CallSiteValue<'ctx>,
+        site: CallSiteValue<'ctx>,
         msg: impl Into<String>,
-    ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         call_site_basic(site).ok_or_else(|| internal_err(msg))
     }
 
@@ -148,8 +154,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         ptr: PointerValue<'ctx>,
         align: u32,
-        byte: inkwell::values::IntValue<'ctx>,
-        len: inkwell::values::IntValue<'ctx>,
+        byte: IntValue<'ctx>,
+        len: IntValue<'ctx>,
     ) -> Result<(), CodegenError> {
         self.ir().memset(ptr, align, byte, len)?;
         self.invalidate_loads_through_buffer();
@@ -167,7 +173,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         dst_align: u32,
         src: PointerValue<'ctx>,
         src_align: u32,
-        len: inkwell::values::IntValue<'ctx>,
+        len: IntValue<'ctx>,
     ) -> Result<(), CodegenError> {
         self.ir().memmove(dst, dst_align, src, src_align, len)?;
         self.invalidate_loads_through_buffer();
@@ -185,7 +191,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         dst_align: u32,
         src: PointerValue<'ctx>,
         src_align: u32,
-        len: inkwell::values::IntValue<'ctx>,
+        len: IntValue<'ctx>,
     ) -> Result<(), CodegenError> {
         self.ir().memcpy(dst, dst_align, src, src_align, len)?;
         self.invalidate_loads_through_buffer();
@@ -256,7 +262,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         addr: Addr<'ctx>,
         value: BasicValueEnum<'ctx>,
         hir_ty: &axle_hir::HirType,
-    ) -> Result<inkwell::values::InstructionValue<'ctx>, CodegenError> {
+    ) -> Result<InstructionValue<'ctx>, CodegenError> {
         let inst = self.ir().store_at(addr, value)?;
         self.mcg.tbaa.attach_store(self.context, inst, hir_ty)?;
         Ok(inst)
@@ -314,9 +320,7 @@ fn loaded_pointer_alignment(ty: &axle_hir::HirType) -> Option<u32> {
 /// returns a [`ValueKind`] enum; centralising the match keeps every
 /// codegen site reading "did this call produce a value?" the same
 /// way.
-pub(in crate::hir_codegen) fn call_site_basic(
-    site: inkwell::values::CallSiteValue,
-) -> Option<BasicValueEnum> {
+pub(in crate::hir_codegen) fn call_site_basic(site: CallSiteValue) -> Option<BasicValueEnum> {
     use inkwell::values::ValueKind;
     match site.try_as_basic_value() {
         ValueKind::Basic(v) => Some(v),
@@ -329,11 +333,9 @@ pub(in crate::hir_codegen) fn call_site_basic(
 /// `None` when it's a basic block (used by branch / phi instructions
 /// that we never inspect this way). inkwell 0.9 swapped the
 /// `Either<BasicValueEnum, BasicBlock>` shape for an `Operand` enum.
-pub(in crate::hir_codegen) fn operand_value(
-    op: inkwell::values::Operand,
-) -> Option<BasicValueEnum> {
+pub(in crate::hir_codegen) fn operand_value(op: Operand) -> Option<BasicValueEnum> {
     match op {
-        inkwell::values::Operand::Value(v) => Some(v),
-        inkwell::values::Operand::Block(_) => None,
+        Operand::Value(v) => Some(v),
+        Operand::Block(_) => None,
     }
 }

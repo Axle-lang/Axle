@@ -20,10 +20,15 @@ use crate::hir_codegen::{decl_types, functions, shared_state, types};
 use axle_codegen_kernel::GlobalScope;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
+use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::targets::{InitializationConfig, Target};
+use inkwell::types::FunctionType;
+use inkwell::values::BasicValueEnum;
+use inkwell::values::FunctionValue;
 use inkwell::values::GlobalValue;
+use inkwell::values::PointerValue;
 use std::collections::HashMap;
 
 /// Lazy holder for the three thread-local globals backing the
@@ -55,7 +60,7 @@ pub(crate) struct ArenaGlobals<'ctx> {
 /// mutable [`Self::module`] / [`Self::builder`] pair.
 pub(crate) struct ModuleCg<'ctx> {
     pub(crate) module: Module<'ctx>,
-    pub(crate) builder: inkwell::builder::Builder<'ctx>,
+    pub(crate) builder: Builder<'ctx>,
     pub(crate) type_mapper: types::HirTypeMapper<'ctx>,
     /// LLVM-side **user-function** table indexed by `FunctionId.0`.
     /// Written once during pass 2 (`functions::declare`) and read
@@ -82,7 +87,7 @@ pub(crate) struct ModuleCg<'ctx> {
     ///
     /// The freeze flag therefore protects the *index stability* of
     /// `FunctionId`, not the absence of `add_function` calls in pass 3.
-    pub(crate) functions: Vec<inkwell::values::FunctionValue<'ctx>>,
+    pub(crate) functions: Vec<FunctionValue<'ctx>>,
     /// Set to `true` between pass 2 and pass 3 by
     /// [`Self::freeze`]. Mirrors the `IdTable::frozen`
     /// invariant in sema: a pass-3 push to
@@ -121,7 +126,7 @@ pub(crate) struct ModuleCg<'ctx> {
     /// single `@cstr.N` rather than one per call site. Interning at codegen
     /// time collapses private globals LLVM's own global-merging would only
     /// reach later, if at all.
-    pub(crate) cstring_cache: HashMap<String, inkwell::values::PointerValue<'ctx>>,
+    pub(crate) cstring_cache: HashMap<String, PointerValue<'ctx>>,
     /// TBAA metadata cache. Lazily memoises root /
     /// leaf / access-tag nodes so identical HIR types share the
     /// same metadata identity across the module — LLVM's TBAA
@@ -132,10 +137,7 @@ pub(crate) struct ModuleCg<'ctx> {
 impl<'ctx> ModuleCg<'ctx> {
     /// Append a freshly-declared LLVM function. Asserts the function
     /// table has not been frozen yet — pass 3 must not call this.
-    pub(in crate::hir_codegen) fn declare_function(
-        &mut self,
-        f: inkwell::values::FunctionValue<'ctx>,
-    ) {
+    pub(in crate::hir_codegen) fn declare_function(&mut self, f: FunctionValue<'ctx>) {
         assert!(
             !self.frozen,
             "ModuleCg::declare_function called after freeze \
@@ -291,7 +293,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn lower_expr(
         &mut self,
         expr: &axle_hir::HirExpr,
-    ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         crate::hir_codegen::dispatch_expr::lower(self, expr)
     }
 
@@ -318,8 +320,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn declare_runtime_fn(
         &mut self,
         symbol: &str,
-        fn_ty: inkwell::types::FunctionType<'ctx>,
-    ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
+        fn_ty: FunctionType<'ctx>,
+    ) -> Result<FunctionValue<'ctx>, CodegenError> {
         if let Some(f) = self.mcg.module.get_function(symbol) {
             let existing = f.get_type();
             if existing != fn_ty {

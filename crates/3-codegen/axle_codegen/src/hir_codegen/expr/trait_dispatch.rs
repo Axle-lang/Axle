@@ -30,6 +30,7 @@ use crate::labels;
 use axle_codegen_kernel::Addr;
 use axle_codegen_kernel::{expect_int, TagSwitch, TagSwitchLabels};
 use axle_hir::{CallEffect, HirExpr, HirType, TypeId};
+use inkwell::values::BasicMetadataValueEnum;
 use inkwell::values::BasicValueEnum;
 
 /// Lower a trait method call. `args[0]` is the receiver (the object
@@ -62,7 +63,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         .first()
         .ok_or_else(|| internal_err(msg::TRAIT_DISPATCH_NO_RECEIVER))?
     {
-        inkwell::values::BasicMetadataValueEnum::PointerValue(p) => *p,
+        BasicMetadataValueEnum::PointerValue(p) => *p,
         _ => return Err(internal_err(msg::TRAIT_DISPATCH_RECEIVER_NOT_PTR)),
     };
 

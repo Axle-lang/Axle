@@ -24,6 +24,8 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::arena_inline;
 use crate::hir_codegen::ctx::llvm_helpers;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
+use inkwell::values::IntValue;
+use inkwell::values::PointerValue;
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue};
 use inkwell::AddressSpace;
 
@@ -76,7 +78,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
     }
 
     /// Shortcut for a single pointer argument — the common case.
-    pub(in crate::hir_codegen) fn arg_ptr(self, ptr: inkwell::values::PointerValue<'ctx>) -> Self {
+    pub(in crate::hir_codegen) fn arg_ptr(self, ptr: PointerValue<'ctx>) -> Self {
         let ptr_ty = self.cg.context.ptr_type(AddressSpace::default());
         self.arg(
             BasicMetadataValueEnum::PointerValue(ptr),
@@ -98,7 +100,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
     /// below pins the canonical width so a narrow value (a missing
     /// `sext`/`zext`) fails loudly in debug instead of declaring the
     /// symbol at the wrong width and corrupting an allocation size.
-    pub(in crate::hir_codegen) fn arg_int(self, v: inkwell::values::IntValue<'ctx>) -> Self {
+    pub(in crate::hir_codegen) fn arg_int(self, v: IntValue<'ctx>) -> Self {
         // A future runtime symbol that genuinely takes a narrower integer
         // should extend this helper (add a widthed shortcut) rather than
         // route a non-i64 value through the size_t path.
@@ -202,7 +204,7 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
     pub(in crate::hir_codegen) fn panic_message_ptr(
         &mut self,
         msg: &str,
-    ) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
+    ) -> Result<PointerValue<'ctx>, CodegenError> {
         if let Some(cached) = self.mcg.cstring_cache.get(msg).copied() {
             return Ok(cached);
         }
@@ -249,7 +251,7 @@ pub(in crate::hir_codegen) fn emit_panic_msg<'ctx, 'hir>(
 /// owns everything else.
 pub(in crate::hir_codegen) fn emit_runtime_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    bad: inkwell::values::IntValue<'ctx>,
+    bad: IntValue<'ctx>,
     panic_bb_label: &str,
     ok_bb_label: &str,
     abort_label: &str,
@@ -265,9 +267,9 @@ pub(in crate::hir_codegen) fn emit_runtime_guard<'ctx, 'hir>(
 /// offending values. Used by the `arr[i]` guard.
 pub(in crate::hir_codegen) fn emit_oob_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    bad: inkwell::values::IntValue<'ctx>,
-    index: inkwell::values::IntValue<'ctx>,
-    len: inkwell::values::IntValue<'ctx>,
+    bad: IntValue<'ctx>,
+    index: IntValue<'ctx>,
+    len: IntValue<'ctx>,
     panic_bb_label: &str,
     ok_bb_label: &str,
     call_label: &str,
@@ -298,7 +300,7 @@ pub(in crate::hir_codegen) fn emit_oob_guard<'ctx, 'hir>(
 /// check was taken.
 fn emit_guard_with<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    bad: inkwell::values::IntValue<'ctx>,
+    bad: IntValue<'ctx>,
     panic_bb_label: &str,
     ok_bb_label: &str,
     fill_panic: impl FnOnce(&mut ProgramCodegen<'ctx, 'hir>) -> Result<(), CodegenError>,

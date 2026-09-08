@@ -14,6 +14,8 @@ use axle_codegen_kernel::{
     apply_fn_attr, apply_fn_memory_effect, apply_fn_plan, apply_fn_string, AttrKind, FnAttrPlan,
 };
 use axle_hir::{HirFunction, HirType};
+use inkwell::module::Linkage;
+use inkwell::values::FunctionValue;
 
 /// Register the LLVM function for a `HirFunction`. Stores the
 /// resulting `FunctionValue` in `ProgramCodegen.functions`, indexed by
@@ -61,7 +63,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
             && !f.c_export
             && !f.is_program_entry())
     {
-        Some(inkwell::module::Linkage::Internal)
+        Some(Linkage::Internal)
     } else {
         None
     };
@@ -110,10 +112,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
 
 /// Stamp `"target-cpu"` / `"target-features"` from `cg.opts`. No-op
 /// at `-O0` (both fields `None`).
-fn apply_target_attrs<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
-    llvm_fn: inkwell::values::FunctionValue<'ctx>,
-) {
+fn apply_target_attrs<'ctx, 'hir>(cg: &ProgramCodegen<'ctx, 'hir>, llvm_fn: FunctionValue<'ctx>) {
     if let Some(cpu) = &cg.opts.target_cpu {
         apply_fn_string(
             cg.context,
@@ -147,7 +146,7 @@ fn apply_target_attrs<'ctx, 'hir>(
 /// `nounwind` stamped upstream.
 fn apply_purity_attrs<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    llvm_fn: inkwell::values::FunctionValue<'ctx>,
+    llvm_fn: FunctionValue<'ctx>,
     f: &HirFunction,
 ) {
     let Some(info) = read::function::purity(cg, f.id) else {
@@ -202,7 +201,7 @@ fn apply_purity_attrs<'ctx, 'hir>(
 /// bindings (also native fns) are left untouched.
 fn apply_native_readonly_query<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    llvm_fn: inkwell::values::FunctionValue<'ctx>,
+    llvm_fn: FunctionValue<'ctx>,
     f: &HirFunction,
     llvm_name: &str,
 ) -> Result<(), CodegenError> {
@@ -225,7 +224,7 @@ fn apply_native_readonly_query<'ctx, 'hir>(
 /// unlikely. Native fns never carry it — they have no analysed body.
 fn apply_cold_attr<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    llvm_fn: inkwell::values::FunctionValue<'ctx>,
+    llvm_fn: FunctionValue<'ctx>,
     f: &HirFunction,
 ) {
     if f.is_native {
@@ -258,7 +257,7 @@ fn apply_cold_attr<'ctx, 'hir>(
 ///   off, conservatively.
 fn apply_nounwind_if_pure<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    llvm_fn: inkwell::values::FunctionValue<'ctx>,
+    llvm_fn: FunctionValue<'ctx>,
     f: &HirFunction,
 ) {
     if f.is_native {

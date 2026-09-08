@@ -96,6 +96,7 @@ use axle_common::hashing::{
 use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::{BasicValueEnum, GlobalValue};
+use inkwell::AddressSpace;
 
 pub(super) fn lower_hash_key<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -292,7 +293,7 @@ fn call_hash_string<'ctx, 'hir>(
     // `tools/watchdogs/check_hash_seed_before_use.sh` freezes it.
     let symbol = stdlib_symbol::mangle(mod_path::HASHING, fn_name::HASH_STRING_SEEDED);
     let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
+    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let fn_ty = i64_ty.fn_type(
         &[
             BasicMetadataTypeEnum::PointerType(ptr_ty),

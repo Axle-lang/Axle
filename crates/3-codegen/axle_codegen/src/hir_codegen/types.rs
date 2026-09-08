@@ -9,7 +9,11 @@ use crate::error::{internal_err, msg, CodegenError};
 use axle_codegen_kernel::array_type_of;
 use axle_hir::{ArraySize, HirType, TypeId};
 use inkwell::context::Context;
+use inkwell::types::FunctionType;
+use inkwell::types::PointerType;
+use inkwell::types::StructType;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
+use inkwell::AddressSpace;
 use std::collections::{HashMap, HashSet};
 
 /// Mapper from [`HirType`] to LLVM [`BasicTypeEnum`]. Caches named
@@ -17,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 pub(crate) struct HirTypeMapper<'ctx> {
     pub(super) context: &'ctx Context,
     /// Cache of declared user types — keyed by the `TypeId.0` value.
-    user_types: HashMap<u32, inkwell::types::StructType<'ctx>>,
+    user_types: HashMap<u32, StructType<'ctx>>,
     /// TypeIds synthesised by sema as stdlib handle classes. Their
     /// LLVM representation is `i32` (a registry handle owned by the
     /// native FFI side) rather than a struct pointer.
@@ -126,8 +130,8 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// Opaque LLVM pointer in the default address space — mirrors
     /// `ProgramCodegen::opaque_ptr_type` so both sides of the codegen spell
     /// it the same way.
-    pub(super) fn opaque_ptr_type(&self) -> inkwell::types::PointerType<'ctx> {
-        self.context.ptr_type(inkwell::AddressSpace::default())
+    pub(super) fn opaque_ptr_type(&self) -> PointerType<'ctx> {
+        self.context.ptr_type(AddressSpace::default())
     }
 
     /// LLVM element type for an array slot whose HIR element is `elem`.
@@ -393,7 +397,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
         &self,
         return_type: &HirType,
         params: &[&HirType],
-    ) -> Result<inkwell::types::FunctionType<'ctx>, CodegenError> {
+    ) -> Result<FunctionType<'ctx>, CodegenError> {
         let mut param_tys: Vec<BasicMetadataTypeEnum<'ctx>> = Vec::with_capacity(params.len());
         for p in params {
             param_tys.push(self.param_abi_type(p)?.into());
@@ -404,18 +408,11 @@ impl<'ctx> HirTypeMapper<'ctx> {
         })
     }
 
-    pub(in crate::hir_codegen) fn register_user_type(
-        &mut self,
-        id: u32,
-        st: inkwell::types::StructType<'ctx>,
-    ) {
+    pub(in crate::hir_codegen) fn register_user_type(&mut self, id: u32, st: StructType<'ctx>) {
         self.user_types.insert(id, st);
     }
 
-    pub(in crate::hir_codegen) fn user_type(
-        &self,
-        id: u32,
-    ) -> Option<inkwell::types::StructType<'ctx>> {
+    pub(in crate::hir_codegen) fn user_type(&self, id: u32) -> Option<StructType<'ctx>> {
         self.user_types.get(&id).copied()
     }
 }

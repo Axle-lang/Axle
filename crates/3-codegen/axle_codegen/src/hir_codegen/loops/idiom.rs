@@ -31,6 +31,7 @@ use axle_hir::{
 };
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
+use inkwell::IntPredicate;
 
 /// Entry point for `HirStmtKind::ArrayFill`. Sema's `array_idioms`
 /// settled the memset byte at synthesis time and stamped it on
@@ -378,7 +379,7 @@ fn clamp_count_nonneg<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let zero = i64_ty.const_zero();
     let is_nonneg = cg.ir().int_compare(
-        inkwell::IntPredicate::SGE,
+        IntPredicate::SGE,
         count,
         zero,
         labels::LL_ARR_FILL_COUNT_I64,

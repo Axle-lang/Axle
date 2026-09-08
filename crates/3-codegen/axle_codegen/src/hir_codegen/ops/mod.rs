@@ -36,6 +36,7 @@ use axle_codegen_kernel::FnBuilder;
 use axle_codegen_kernel::{expect_float, expect_int};
 use axle_hir::{BitOp, HirExpr, HirType, ScalarSignedness, UnaryOp};
 use inkwell::values::BasicValueEnum;
+use inkwell::values::IntValue;
 use inkwell::IntPredicate;
 
 /// Lower a bitwise op. `>>` is arithmetic (sign-replicating, `ashr`);
@@ -119,16 +120,10 @@ pub(in crate::hir_codegen) fn bit<'ctx, 'hir>(
 /// high bits of the `i64` and `& ` would keep them).
 fn reconcile_bitop_widths<'ctx>(
     fb: FnBuilder<'ctx, '_>,
-    l: inkwell::values::IntValue<'ctx>,
-    r: inkwell::values::IntValue<'ctx>,
+    l: IntValue<'ctx>,
+    r: IntValue<'ctx>,
     signed: bool,
-) -> Result<
-    (
-        inkwell::values::IntValue<'ctx>,
-        inkwell::values::IntValue<'ctx>,
-    ),
-    CodegenError,
-> {
+) -> Result<(IntValue<'ctx>, IntValue<'ctx>), CodegenError> {
     let lhs_bits = l.get_type().get_bit_width();
     let rhs_bits = r.get_type().get_bit_width();
     if lhs_bits == rhs_bits {
@@ -159,9 +154,9 @@ fn reconcile_bitop_widths<'ctx>(
 /// bits matches the language semantics.
 fn match_shift_width<'ctx>(
     fb: FnBuilder<'ctx, '_>,
-    l: inkwell::values::IntValue<'ctx>,
-    r: inkwell::values::IntValue<'ctx>,
-) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+    l: IntValue<'ctx>,
+    r: IntValue<'ctx>,
+) -> Result<IntValue<'ctx>, CodegenError> {
     let lhs_bits = l.get_type().get_bit_width();
     let rhs_bits = r.get_type().get_bit_width();
     if lhs_bits == rhs_bits {
@@ -255,7 +250,7 @@ fn lower_logical_not<'ctx, 'hir>(
 /// The `i8` source of a `trunc i8 → i1` value, when `int_v` is exactly
 /// that shape — the operand the `!bool[i]` peephole rewrites. `None`
 /// for any other value (the general `not` path applies).
-fn bool_trunc_source(int_v: inkwell::values::IntValue) -> Option<inkwell::values::IntValue> {
+fn bool_trunc_source(int_v: IntValue) -> Option<IntValue> {
     use inkwell::values::InstructionOpcode;
     if int_v.get_type().get_bit_width() != 1 {
         return None;

@@ -33,6 +33,8 @@ use crate::labels;
 use axle_codegen_kernel::expect_ptr;
 use axle_hir::{HirExpr, HirNodeId, HirTypeDef, TypeId};
 use inkwell::types::{BasicType, StructType};
+use inkwell::values::BasicMetadataValueEnum;
+use inkwell::values::IntValue;
 use inkwell::values::{BasicValueEnum, PointerValue};
 
 // ─────────────────────────────────────────────────────────────────
@@ -115,7 +117,7 @@ fn lower_alloc<'ctx, 'hir>(
     let ptr = allocate_storage(cg, kind, st)?;
     // No post-alloc OOM poll on any tier: `axle_shared_alloc` aborts on
     // out-of-memory (`handle_alloc_error`, like `Box`/`Rc` and the arena
-    // big-alloc path), so the allocation can no longer throw — which also
+    // big-alloc path), so the allocation cannot throw — which also
     // lets it fold in and inline as a native-IR leaf. A throwing *ctor* is
     // still polled, inside `construct_into`.
     let finalizer = site.finalizer;
@@ -285,7 +287,7 @@ fn resolve_ctor(cg: &ProgramCodegen<'_, '_>, ty: TypeId) -> Option<axle_hir::Fun
 fn call_ctor<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ctor_fid: axle_hir::FunctionId,
-    lowered: &[inkwell::values::BasicMetadataValueEnum<'ctx>],
+    lowered: &[BasicMetadataValueEnum<'ctx>],
     unwind_id: HirNodeId,
 ) -> Result<(), CodegenError> {
     let ctor = cg.resolve_function(ctor_fid)?;
@@ -369,7 +371,7 @@ fn stdlib_handle_new<'ctx, 'hir>(
 fn struct_size_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     st: StructType<'ctx>,
-) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+) -> Result<IntValue<'ctx>, CodegenError> {
     cg.struct_alloc_size_i64(st)
 }
 

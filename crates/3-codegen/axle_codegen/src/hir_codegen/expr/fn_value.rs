@@ -30,6 +30,8 @@ use axle_common::abi::symbol;
 use axle_hir::{FunctionId, HirType};
 use inkwell::module::Linkage;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType};
+use inkwell::values::FunctionValue;
+use inkwell::values::PointerValue;
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
 
 /// Lower a `FnValue` into the shape its type asks for.
@@ -71,7 +73,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 fn code_pointer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fid: FunctionId,
-) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
+) -> Result<PointerValue<'ctx>, CodegenError> {
     let carries_env = read::function::definition(cg, fid)
         .map(|f| f.closure_env.is_some())
         .ok_or_else(|| internal_err(msg::function_not_registered(fid)))?;
@@ -91,7 +93,7 @@ fn code_pointer<'ctx, 'hir>(
 fn adapter_for<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fid: FunctionId,
-) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
+) -> Result<FunctionValue<'ctx>, CodegenError> {
     let name = symbol::fnval_adapter_name(fid.0);
     if let Some(existing) = cg.mcg.module.get_function(&name) {
         return Ok(existing);

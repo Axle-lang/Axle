@@ -13,6 +13,8 @@ use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr, Addr};
 use axle_common::abi::symbol;
 use axle_hir::{HirBlock, HirCatchClause, TypeId};
+use inkwell::values::BasicValueEnum;
+use inkwell::values::FunctionValue;
 use inkwell::values::{IntValue, PointerValue};
 use inkwell::IntPredicate;
 
@@ -50,7 +52,7 @@ pub(super) fn emit_try_body_with_scope<'ctx, 'hir>(
 /// block (which the rethrow tail consumes).
 pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    function: inkwell::values::FunctionValue<'ctx>,
+    function: FunctionValue<'ctx>,
     layout: &TryCatchLayout<'ctx>,
     catches: &[HirCatchClause],
 ) -> Result<(), CodegenError> {
@@ -255,7 +257,7 @@ fn emit_caught_exception_free<'ctx, 'hir>(
 fn bind_caught_exception<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     catch: &HirCatchClause,
-    bound: inkwell::values::BasicValueEnum<'ctx>,
+    bound: BasicValueEnum<'ctx>,
 ) -> Result<(), CodegenError> {
     match catch.frame_field {
         Some(field_idx) => {

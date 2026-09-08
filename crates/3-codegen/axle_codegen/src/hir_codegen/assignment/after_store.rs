@@ -202,7 +202,7 @@ fn refresh_local_cache_after_store<'ctx, 'hir>(
 fn track_pending_store_for_dse<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
-    store_inst: inkwell::values::InstructionValue<'ctx>,
+    store_inst: InstructionValue<'ctx>,
 ) {
     if let Some(id) = target.as_local() {
         cg.record_pending_local_store(id.0, store_inst);

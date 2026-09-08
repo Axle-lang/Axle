@@ -28,6 +28,7 @@ use axle_codegen_kernel::expect_int;
 use axle_hir::HirExpr;
 use inkwell::context::Context;
 use inkwell::types::{BasicType, IntType};
+use inkwell::values::BasicMetadataValueEnum;
 use inkwell::values::{BasicValueEnum, IntValue};
 
 /// `abs(x)` → `@llvm.abs.iN` with `is_int_min_poison = false`. The
@@ -260,7 +261,7 @@ fn lower_unary_intrinsic<'ctx, 'hir>(
         int_ty.fn_type(&[int_ty.as_basic_type_enum().into()], false)
     };
     let func = cg.declare_runtime_fn(intrinsic, fn_ty)?;
-    let call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> = if needs_is_zero_poison {
+    let call_args: Vec<BasicMetadataValueEnum<'ctx>> = if needs_is_zero_poison {
         vec![arg.into(), cg.context.bool_type().const_zero().into()]
     } else {
         vec![arg.into()]

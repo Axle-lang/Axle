@@ -18,6 +18,7 @@ use crate::labels;
 use axle_codegen_kernel::expect_int;
 use axle_hir::{HirLValue, HirType};
 use inkwell::values::BasicValueEnum;
+use inkwell::values::InstructionOpcode;
 
 /// `true` when the lvalue points at an array slot — the only case
 /// where storage may be wider than the HIR element type. Other lvalue
@@ -95,7 +96,7 @@ fn trunc_from_i8_source(v: BasicValueEnum) -> Option<BasicValueEnum> {
         return None;
     }
     let instr = int_v.as_instruction()?;
-    if instr.get_opcode() != inkwell::values::InstructionOpcode::Trunc {
+    if instr.get_opcode() != InstructionOpcode::Trunc {
         return None;
     }
     let operand = llvm_helpers::operand_value(instr.get_operand(0)?)?;

@@ -19,10 +19,11 @@ use crate::error::CodegenError;
 use crate::hir_codegen::{read, slot, ProgramCodegen};
 use axle_codegen_kernel::{nth_param, Addr};
 use axle_hir::{HirFunction, SlotClass};
+use inkwell::values::FunctionValue;
 
 pub(super) fn bind_parameters<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    llvm_fn: inkwell::values::FunctionValue<'ctx>,
+    llvm_fn: FunctionValue<'ctx>,
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
     // A function-value target carries a synthetic **trailing** `ptr env`

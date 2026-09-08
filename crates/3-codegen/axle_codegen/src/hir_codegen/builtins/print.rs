@@ -16,6 +16,7 @@ use axle_common::abi::fn_name;
 use axle_common::abi::printf_spec::PrintfSpec;
 use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
+use inkwell::values::IntValue;
 use inkwell::values::{BasicValueEnum, FunctionValue};
 use inkwell::{AddressSpace, IntPredicate};
 
@@ -124,7 +125,7 @@ fn stream_spec(
 type PrintArg<'ctx> = (
     &'static axle_common::abi::printf_spec::PrintfSpec,
     BasicValueEnum<'ctx>,
-    Option<inkwell::values::IntValue<'ctx>>,
+    Option<IntValue<'ctx>>,
 );
 
 /// What a null prints as. A format string with no directive renders its

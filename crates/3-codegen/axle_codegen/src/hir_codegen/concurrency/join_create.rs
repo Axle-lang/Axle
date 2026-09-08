@@ -29,6 +29,7 @@ use inkwell::values::BasicValueEnum;
 use inkwell::AddressSpace;
 
 use super::join_resume::build_join_resume;
+use inkwell::types::StructType;
 
 /// Lower `HirExprKind::JoinCreate` — evaluate the futures buffer, read its
 /// runtime length, synthesise (one per call site) the join-resume function,
@@ -131,9 +132,7 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
 /// real `async fn`'s synthesised `__AsyncFrame$f`), mirroring how
 /// `SpawnArgsLayout` builds its packed struct type on the fly. Shared with
 /// [`super::join_resume`], which reads the same four fields.
-pub(super) fn join_frame_type<'ctx>(
-    cg: &ProgramCodegen<'ctx, '_>,
-) -> inkwell::types::StructType<'ctx> {
+pub(super) fn join_frame_type<'ctx>(cg: &ProgramCodegen<'ctx, '_>) -> StructType<'ctx> {
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     cg.context.struct_type(

@@ -20,6 +20,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_hir::{ArithOp, HirLValue, HirType, IncDecOp};
+use inkwell::types::BasicTypeEnum;
 use inkwell::values::BasicValueEnum;
 
 pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
@@ -52,8 +53,8 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
         cg.drop_pending_local_store(id.0);
     }
     let one: BasicValueEnum<'ctx> = match llvm_ty {
-        inkwell::types::BasicTypeEnum::IntType(it) => it.const_int(1, true).into(),
-        inkwell::types::BasicTypeEnum::FloatType(ft) => ft.const_float(1.0).into(),
+        BasicTypeEnum::IntType(it) => it.const_int(1, true).into(),
+        BasicTypeEnum::FloatType(ft) => ft.const_float(1.0).into(),
         _ => return Err(internal_err(msg::INC_DEC_NON_NUMERIC)),
     };
     let arith_op = match op {

@@ -51,7 +51,7 @@ pub(crate) struct LoopContext<'ctx> {
     /// emitted at body entry ; every exit edge (break / continue /
     /// fall-through) calls `axle_arena_reset_to_mark(mark, …)` to
     /// rewind the bump allocator to its pre-iteration state.
-    pub(crate) arena_mark: Option<inkwell::values::IntValue<'ctx>>,
+    pub(crate) arena_mark: Option<IntValue<'ctx>>,
     /// The finalizer-registration count captured beside [`Self::arena_mark`],
     /// when the body was also stamped
     /// `HirLoopMeta::arena_finalizers_per_iteration`.
@@ -60,7 +60,7 @@ pub(crate) struct LoopContext<'ctx> {
     /// the objects live in the chunks the rewind is about to hand back, so a
     /// registration that outlived one iteration would be walked at the
     /// function's own rewind against storage already reused.
-    pub(crate) arena_finalizer_mark: Option<inkwell::values::IntValue<'ctx>>,
+    pub(crate) arena_finalizer_mark: Option<IntValue<'ctx>>,
 }
 
 /// LLVM-side cleanup action emitted before any function-exit
@@ -131,7 +131,7 @@ impl<'ctx> TryScope<'ctx> {
         &self,
         cg: &ProgramCodegen<'ctx, 'hir>,
         value: PointerValue<'ctx>,
-        class_id: inkwell::values::IntValue<'ctx>,
+        class_id: IntValue<'ctx>,
     ) -> Result<(), crate::error::CodegenError> {
         cg.ir().store(self.value_slot, value)?;
         cg.ir().store(self.class_slot, class_id)?;
@@ -273,7 +273,7 @@ pub(crate) struct ScopeStacks<'ctx> {
     /// Kept outside `cleanup_stack` so the scope-nesting depth math
     /// used by try-scope dispatch (`emit_cleanups_above_depth`) isn't
     /// perturbed — these are function-scoped, not block-scoped.
-    pub(crate) owned_ffi_strings: Vec<inkwell::values::PointerValue<'ctx>>,
+    pub(crate) owned_ffi_strings: Vec<PointerValue<'ctx>>,
     /// Stack-alloca slots registered for `@llvm.lifetime.{start,end}`
     /// emission. Pushed by every entry alloca; drained on clean
     /// function exit. Lives here (rather than alongside `locals` in

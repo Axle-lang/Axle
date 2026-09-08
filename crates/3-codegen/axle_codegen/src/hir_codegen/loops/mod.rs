@@ -14,6 +14,7 @@ use super::{alloc, dispatch_stmt};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{HirBlock, HirExpr, HirStmt, HirTripCount};
+use inkwell::values::InstructionValue;
 
 /// Which kind of loop is being lowered. Determines where the
 /// condition lives and where `continue` branches.
@@ -235,7 +236,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         // LLVM looks at for `!llvm.loop` metadata. Capture whichever
         // branch ends up being the latch and stamp the metadata onto
         // it once the loop has finished closing.
-        let mut latch_br: Option<inkwell::values::InstructionValue<'ctx>> = None;
+        let mut latch_br: Option<InstructionValue<'ctx>> = None;
         if !cg.current_block_is_terminated() {
             let br = cg.ir().br(continue_target)?;
             if update_bb.is_none() {

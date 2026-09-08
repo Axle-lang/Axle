@@ -13,6 +13,7 @@ use crate::labels;
 use axle_codegen_kernel::expect_ptr;
 use axle_hir::{LocalId, ParamId};
 use inkwell::types::{BasicType, BasicTypeEnum, StructType};
+use inkwell::values::FunctionValue;
 use inkwell::values::{IntValue, PointerValue};
 
 /// The coroutine frame is `async_lowering`'s sole parameter, minted as
@@ -151,7 +152,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn resolve_struct_type(
         &self,
         id: axle_hir::TypeId,
-    ) -> Result<inkwell::types::StructType<'ctx>, CodegenError> {
+    ) -> Result<StructType<'ctx>, CodegenError> {
         self.mcg
             .type_mapper
             .user_type(id.0)
@@ -185,7 +186,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn resolve_function(
         &self,
         id: axle_hir::FunctionId,
-    ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
+    ) -> Result<FunctionValue<'ctx>, CodegenError> {
         self.mcg
             .functions
             .get(id.0 as usize)
@@ -200,7 +201,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &self,
         class: axle_hir::TypeId,
         method: axle_hir::MethodId,
-    ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
+    ) -> Result<FunctionValue<'ctx>, CodegenError> {
         self.resolve_method_with_id(class, method).map(|(v, _)| v)
     }
 
@@ -212,7 +213,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &self,
         class: axle_hir::TypeId,
         method: axle_hir::MethodId,
-    ) -> Result<(inkwell::values::FunctionValue<'ctx>, axle_hir::FunctionId), CodegenError> {
+    ) -> Result<(FunctionValue<'ctx>, axle_hir::FunctionId), CodegenError> {
         let def = self
             .indices
             .class_defs

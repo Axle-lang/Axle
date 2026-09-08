@@ -20,7 +20,9 @@ use crate::hir_codegen::runtime::call_builder;
 use crate::labels;
 use axle_codegen_kernel::{expect_int, Addr};
 use axle_hir::{HirExpr, HirPattern, HirType};
+use inkwell::types::IntType;
 use inkwell::values::{BasicValueEnum, IntValue};
+use inkwell::IntPredicate;
 
 pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -322,7 +324,7 @@ fn match_int_eq<'ctx, 'hir>(
     )?;
     let lit = cg.ir().const_int_of(sv.get_type(), value, signed);
     cg.ir()
-        .int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
+        .int_compare(IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
         .map_err(Into::into)
 }
 
@@ -370,13 +372,13 @@ fn match_int_range<'ctx, 'hir>(
     let lo_val = coerce_to_int_type(cg, lo, int_ty)?;
     let hi_val = coerce_to_int_type(cg, hi, int_ty)?;
     let upper_pred = if inclusive {
-        inkwell::IntPredicate::SLE
+        IntPredicate::SLE
     } else {
-        inkwell::IntPredicate::SLT
+        IntPredicate::SLT
     };
     let ge_lo = cg
         .ir()
-        .int_compare(inkwell::IntPredicate::SGE, sv, lo_val, labels::LL_MATCH_EQ)?;
+        .int_compare(IntPredicate::SGE, sv, lo_val, labels::LL_MATCH_EQ)?;
     let lt_hi = cg
         .ir()
         .int_compare(upper_pred, sv, hi_val, labels::LL_MATCH_EQ)?;
@@ -423,7 +425,7 @@ fn match_const_eq<'ctx, 'hir>(
     )?;
     let val = coerce_to_int_type(cg, value, sv.get_type())?;
     cg.ir()
-        .int_compare(inkwell::IntPredicate::EQ, sv, val, labels::LL_MATCH_EQ)
+        .int_compare(IntPredicate::EQ, sv, val, labels::LL_MATCH_EQ)
         .map_err(Into::into)
 }
 
@@ -435,7 +437,7 @@ fn match_const_eq<'ctx, 'hir>(
 fn coerce_to_int_type<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &axle_hir::HirExpr,
-    target_ty: inkwell::types::IntType<'ctx>,
+    target_ty: IntType<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let v = cg.lower_int(expr)?;
     if v.get_type() == target_ty {

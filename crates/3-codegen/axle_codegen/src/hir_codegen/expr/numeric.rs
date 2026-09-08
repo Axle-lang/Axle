@@ -8,6 +8,8 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_codegen_kernel::{expect_float_type, expect_int_type};
 use axle_hir::{HirType, ScalarSignedness};
+use inkwell::types::FloatType;
+use inkwell::types::IntType;
 use inkwell::values::BasicValueEnum;
 
 /// Widen / narrow a numeric operand so its LLVM type matches the
@@ -66,7 +68,7 @@ pub(in crate::hir_codegen) fn coerce_numeric<'ctx, 'hir>(
 fn coerce_to_float<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
-    f_target: inkwell::types::FloatType<'ctx>,
+    f_target: FloatType<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     match v {
         BasicValueEnum::IntValue(i) => Ok(cg
@@ -102,7 +104,7 @@ fn coerce_to_float<'ctx, 'hir>(
 fn coerce_to_int<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
-    i_target: inkwell::types::IntType<'ctx>,
+    i_target: IntType<'ctx>,
     signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let BasicValueEnum::IntValue(i) = v else {
@@ -119,9 +121,7 @@ fn coerce_to_int<'ctx, 'hir>(
 /// means a sema invariant broke; it surfaces as a propagated internal
 /// error rather than a panic, so a stray fpext / fptrunc never
 /// silently misroutes and the regression carries a diagnostic.
-pub(in crate::hir_codegen) fn float_bits(
-    ty: inkwell::types::FloatType<'_>,
-) -> Result<u32, CodegenError> {
+pub(in crate::hir_codegen) fn float_bits(ty: FloatType<'_>) -> Result<u32, CodegenError> {
     let ctx = ty.get_context();
     if ty == ctx.f64_type() {
         Ok(64)

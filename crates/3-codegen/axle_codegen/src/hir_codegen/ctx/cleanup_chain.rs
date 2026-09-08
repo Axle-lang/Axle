@@ -11,6 +11,9 @@ use crate::error::CodegenError;
 use crate::hir_codegen::dispatch_stmt;
 use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::runtime_call::RuntimeReturn;
+use inkwell::basic_block::BasicBlock;
+use inkwell::values::IntValue;
+use inkwell::values::PointerValue;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Emit every pending [`Cleanup`] before a function-exit
@@ -80,10 +83,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// double-free guarantee holds without relying on the runtime free
     /// being idempotent. A loop re-entry re-initialises the slot via the
     /// decl's zero-init before the next assignment.
-    fn free_owned_ffi_slot(
-        &mut self,
-        alloca: inkwell::values::PointerValue<'ctx>,
-    ) -> Result<(), CodegenError> {
+    fn free_owned_ffi_slot(&mut self, alloca: PointerValue<'ctx>) -> Result<(), CodegenError> {
         use super::llvm_helpers::BasicValueExt;
         let opaque_ptr_ty = self.opaque_ptr_type();
         let buf = self
@@ -156,10 +156,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// back-edge.
     pub(in crate::hir_codegen) fn push_loop_context(
         &mut self,
-        continue_block: inkwell::basic_block::BasicBlock<'ctx>,
-        break_block: inkwell::basic_block::BasicBlock<'ctx>,
-        arena_mark: Option<inkwell::values::IntValue<'ctx>>,
-        arena_finalizer_mark: Option<inkwell::values::IntValue<'ctx>>,
+        continue_block: BasicBlock<'ctx>,
+        break_block: BasicBlock<'ctx>,
+        arena_mark: Option<IntValue<'ctx>>,
+        arena_finalizer_mark: Option<IntValue<'ctx>>,
     ) -> usize {
         let cleanup_depth = self.current_cleanup_depth();
         let ffi_string_depth = self.state.scopes.owned_ffi_strings.len();

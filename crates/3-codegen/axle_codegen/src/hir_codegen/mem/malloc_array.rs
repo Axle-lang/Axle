@@ -70,8 +70,8 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
     supersedes: Option<&HirExpr>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // Lowered before the count so the superseded pointer is read from the
-    // binding that still names it — the free that used to bound its life is
-    // gone, and `realloc` may move the block.
+    // binding that still names it: nothing bounds that pointer's life here,
+    // and `realloc` may move the block.
     let old = match supersedes {
         Some(e) => Some(expect_ptr(
             cg.lower_expr(e)?,
@@ -160,10 +160,10 @@ pub(in crate::hir_codegen) fn malloc_array_core<'ctx, 'hir>(
 
 /// [`malloc_array_core`], plus the buffer this allocation **supersedes** when
 /// sema stamped one ([`axle_hir::HirReallocSource`]). With a superseded buffer
-/// the block is grown through `realloc`, which carries the old contents itself —
-/// the copy and the free that used to do so were deleted by the recogniser, so
-/// honouring the field is not optional. Ignore it and the new buffer holds
-/// whatever the allocator last left there.
+/// the block is grown through `realloc`, which carries the old contents itself.
+/// The recogniser deletes the explicit copy and free that would otherwise do
+/// so, which is why honouring the field is not optional: ignore it and the new
+/// buffer holds whatever the allocator last left there.
 fn malloc_array_core_with<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     alloc: ArrayAlloc<'ctx, '_>,
@@ -329,7 +329,7 @@ fn emit_buffer_alloc<'ctx, 'hir>(
 fn write_array_header<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     base: PointerValue<'ctx>,
-    count: inkwell::values::IntValue<'ctx>,
+    count: IntValue<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     // The forward half of the same coordinate system the header slots below
     // step back through: one width, named once, and the kernel carries the

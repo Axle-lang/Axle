@@ -9,7 +9,9 @@ use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::expect_int;
 use axle_hir::HirExpr;
+use inkwell::basic_block::BasicBlock;
 use inkwell::values::BasicValueEnum;
+use inkwell::IntPredicate;
 
 /// Step 1 — destructure for-of pattern + RangeBinary iterable.
 /// Sema must only route a RangeBinary to this lowering, so a
@@ -46,8 +48,8 @@ pub(super) struct RangeCompare<'ctx, 'a> {
     pub(super) elem_ty: &'a axle_hir::HirType,
     pub(super) hi_expr: &'a HirExpr,
     pub(super) inclusive: bool,
-    pub(super) body_bb: inkwell::basic_block::BasicBlock<'ctx>,
-    pub(super) exit_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    pub(super) body_bb: BasicBlock<'ctx>,
+    pub(super) exit_bb: BasicBlock<'ctx>,
     pub(super) both_bounds_nonneg: bool,
     /// The sema-stamped bound on this loop's iteration count — the
     /// back-edge `!prof` weight reads it rather than deriving a count
@@ -62,10 +64,10 @@ pub(super) fn emit_range_compare<'ctx, 'hir, 'a>(
     let hi_val = cg.lower_expr(cmp.hi_expr)?;
     let hi_val = crate::hir_codegen::numeric::coerce_numeric(cg, hi_val, cmp.elem_ty)?;
     let pred = match (cmp.inclusive, cmp.both_bounds_nonneg) {
-        (true, true) => inkwell::IntPredicate::ULE,
-        (true, false) => inkwell::IntPredicate::SLE,
-        (false, true) => inkwell::IntPredicate::ULT,
-        (false, false) => inkwell::IntPredicate::SLT,
+        (true, true) => IntPredicate::ULE,
+        (true, false) => IntPredicate::SLE,
+        (false, true) => IntPredicate::ULT,
+        (false, false) => IntPredicate::SLT,
     };
     let cond = cg.ir().int_compare(
         pred,

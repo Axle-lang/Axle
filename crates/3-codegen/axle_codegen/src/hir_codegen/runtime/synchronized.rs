@@ -15,6 +15,7 @@ use crate::hir_codegen::ctx::cleanup::emit_cleanup;
 use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::HirExpr;
+use inkwell::values::PointerValue;
 
 pub(in crate::hir_codegen) fn lower_synchronized<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -63,7 +64,7 @@ pub(in crate::hir_codegen) fn lower_synchronized<'ctx, 'hir>(
 fn mutex_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     sym: &str,
-    lock_ptr: inkwell::values::PointerValue<'ctx>,
+    lock_ptr: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
     RuntimeCall::new(cg, sym, RuntimeReturn::Void)
         .arg_ptr(lock_ptr)

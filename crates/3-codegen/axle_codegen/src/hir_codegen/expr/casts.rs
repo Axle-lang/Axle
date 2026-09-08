@@ -15,6 +15,10 @@ use axle_codegen_kernel::{
 };
 use axle_common::abi::narrow_trap;
 use axle_hir::{CastKind, ScalarSignedness};
+use inkwell::types::BasicTypeEnum;
+use inkwell::types::IntType;
+use inkwell::values::FunctionValue;
+use inkwell::values::IntValue;
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
 
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
@@ -91,7 +95,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 fn int_widen<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
-    target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    target_ty: BasicTypeEnum<'ctx>,
     signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     width_match(cg, v, target_ty, signedness)
@@ -112,7 +116,7 @@ fn int_widen<'ctx, 'hir>(
 fn narrow<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
-    target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    target_ty: BasicTypeEnum<'ctx>,
     fit: axle_hir::NarrowingFit,
     signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -160,7 +164,7 @@ fn checked_narrow<'ctx, 'hir>(
     v: BasicValueEnum<'ctx>,
     from: &axle_hir::HirType,
     to: &axle_hir::HirType,
-    target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    target_ty: BasicTypeEnum<'ctx>,
     signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let iv = expect_int(v, "CheckedIntNarrowing operand lowers to an integer")?;
@@ -216,7 +220,7 @@ fn checked_narrow<'ctx, 'hir>(
 /// call arguments.
 fn narrow_trap_args<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    iv: inkwell::values::IntValue<'ctx>,
+    iv: IntValue<'ctx>,
     signedness: ScalarSignedness,
     dst: axle_common::IntKind,
 ) -> Result<NarrowTrap<'ctx>, CodegenError> {
@@ -248,7 +252,7 @@ fn narrow_trap_args<'ctx, 'hir>(
 /// (CONV-014).
 struct NarrowTrap<'ctx> {
     /// `axle_panic_narrow`, declared in this module.
-    panic_fn: inkwell::values::FunctionValue<'ctx>,
+    panic_fn: FunctionValue<'ctx>,
     /// The refused value, the window it missed, and how to read them.
     words: [BasicMetadataValueEnum<'ctx>; 4],
 }
@@ -263,7 +267,7 @@ struct NarrowTrap<'ctx> {
 fn width_match<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
-    target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    target_ty: BasicTypeEnum<'ctx>,
     signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     cg.match_int_width(
@@ -294,10 +298,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// as signed, and a `sext` would land `true` as `-1`.
     pub(in crate::hir_codegen) fn match_int_width(
         &self,
-        iv: inkwell::values::IntValue<'ctx>,
-        target: inkwell::types::IntType<'ctx>,
+        iv: IntValue<'ctx>,
+        target: IntType<'ctx>,
         signedness: ScalarSignedness,
-    ) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+    ) -> Result<IntValue<'ctx>, CodegenError> {
         let got = iv.get_type().get_bit_width();
         let want = target.get_bit_width();
         if got == want {
@@ -321,7 +325,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 fn int_to_float<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
-    target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    target_ty: BasicTypeEnum<'ctx>,
     signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let iv = expect_int(v, "IntToFloat cast source lowers to an integer")?;
@@ -344,7 +348,7 @@ fn int_to_float<'ctx, 'hir>(
 fn float_to_int<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
-    target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    target_ty: BasicTypeEnum<'ctx>,
     signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let fv = expect_float(v, "FloatToInt cast source lowers to a float")?;
@@ -376,7 +380,7 @@ fn float_to_int<'ctx, 'hir>(
 fn fpext<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
-    target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    target_ty: BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Ok(cg
         .ir()
@@ -392,7 +396,7 @@ fn fpext<'ctx, 'hir>(
 fn fptrunc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
-    target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    target_ty: BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Ok(cg
         .ir()
@@ -411,10 +415,10 @@ fn fptrunc<'ctx, 'hir>(
 fn reinterpret<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
-    target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    target_ty: BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     match (v, target_ty) {
-        (BasicValueEnum::IntValue(iv), inkwell::types::BasicTypeEnum::IntType(it)) => {
+        (BasicValueEnum::IntValue(iv), BasicTypeEnum::IntType(it)) => {
             // LLVM `bitcast` requires equal bit widths — sema's
             // CastKind classifier guarantees that for `Reinterpret`,
             // but a regression there would surface here as a
@@ -426,18 +430,18 @@ fn reinterpret<'ctx, 'hir>(
             );
             Ok(cg.ir().bit_cast(v, target_ty, labels::LL_BITCAST)?)
         }
-        (BasicValueEnum::FloatValue(_), inkwell::types::BasicTypeEnum::FloatType(_)) => {
+        (BasicValueEnum::FloatValue(_), BasicTypeEnum::FloatType(_)) => {
             Ok(cg.ir().bit_cast(v, target_ty, labels::LL_BITCAST)?)
         }
-        (BasicValueEnum::PointerValue(_), inkwell::types::BasicTypeEnum::PointerType(_)) => Ok(v),
+        (BasicValueEnum::PointerValue(_), BasicTypeEnum::PointerType(_)) => Ok(v),
         // `ptr → i64` — LLVM `ptrtoint`. Used by user-side `unsafe`
         // code doing explicit pointer arith (`(p as i64 + i*4) as ptr<T>`).
-        (BasicValueEnum::PointerValue(p), inkwell::types::BasicTypeEnum::IntType(it)) => {
+        (BasicValueEnum::PointerValue(p), BasicTypeEnum::IntType(it)) => {
             Ok(cg.ir().ptr_to_int(p, it, labels::LL_PTR_TO_INT)?.into())
         }
         // `i64 → ptr` — LLVM `inttoptr`. Other half of the same
         // pointer-arith roundtrip.
-        (BasicValueEnum::IntValue(iv), inkwell::types::BasicTypeEnum::PointerType(pt)) => {
+        (BasicValueEnum::IntValue(iv), BasicTypeEnum::PointerType(pt)) => {
             Ok(cg.ir().int_to_ptr(iv, pt, labels::LL_INT_TO_PTR)?.into())
         }
         (got, expected) => Err(internal_err(msg::reinterpret_type_mismatch(got, expected))),

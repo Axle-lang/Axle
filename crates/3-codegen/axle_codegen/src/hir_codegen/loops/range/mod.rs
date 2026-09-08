@@ -21,6 +21,7 @@ use inkwell::values::BasicValueEnum;
 mod compare;
 mod latch;
 use compare::{emit_range_compare, unpack_range_pattern, RangeCompare};
+use inkwell::basic_block::BasicBlock;
 use latch::{emit_range_increment_in_body_tail, emit_range_update, InductionNuw};
 
 /// Everything [`for_of_range`] needs, every field read off the
@@ -277,9 +278,9 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
 /// iteration, so a `continue` statement inside `body` jumps there.
 /// The three basic blocks [`emit_range_body`] wires the body between.
 struct RangeBodySites<'ctx> {
-    body_bb: inkwell::basic_block::BasicBlock<'ctx>,
-    continue_target: inkwell::basic_block::BasicBlock<'ctx>,
-    exit_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    body_bb: BasicBlock<'ctx>,
+    continue_target: BasicBlock<'ctx>,
+    exit_bb: BasicBlock<'ctx>,
 }
 
 fn emit_range_body<'ctx, 'hir>(

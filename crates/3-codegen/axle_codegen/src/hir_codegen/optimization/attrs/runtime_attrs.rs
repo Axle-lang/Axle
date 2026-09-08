@@ -535,11 +535,10 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // Legacy non-inlined arena bump allocator — the unwind / free /
-    // return hints mirror `ARENA_ALLOC_SLOW`, but the allocsize /
-    // alloc-family / noalias tags are left off: the inlined fast path is
-    // the malloc-like one LLVM reasons about, and the legacy entry is
-    // conservative.
+    // The out-of-line arena bump allocator — the unwind / free / return
+    // hints mirror `ARENA_ALLOC_SLOW`, while the allocsize / alloc-family /
+    // noalias tags are left off: the inlined fast path is the malloc-like
+    // one LLVM reasons about, and this entry stays conservative.
     (
         sym::ARENA_ALLOCATE,
         RuntimeAttrSet {

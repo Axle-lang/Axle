@@ -10,6 +10,7 @@ use super::ProgramCodegen;
 use super::{numeric, slot, HeapPtrSlot};
 use crate::error::{internal_err, msg, CodegenError};
 use axle_codegen_kernel::Addr;
+use inkwell::values::BasicValueEnum;
 
 pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -74,7 +75,7 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
         // path's `cached_heap_pointer_payload` reads, so a type that
         // needs the load here is never one that skips it there.
         if ty.slot_holds_buffer_pointer() {
-            if let inkwell::values::BasicValueEnum::PointerValue(p) = v {
+            if let BasicValueEnum::PointerValue(p) = v {
                 cg.record_heap_ptr_dominator_stable(HeapPtrSlot::Local(local_id), p);
             }
         }

@@ -15,6 +15,7 @@ use crate::labels;
 use axle_codegen_kernel::{expect_int, Addr};
 use axle_hir::{LocalId, TypeId};
 use inkwell::values::{BasicValueEnum, IntValue};
+use inkwell::IntPredicate;
 
 /// Match an enum-variant pattern: normalise the scrutinee to its tag
 /// (a variant literal is already the tag; a loaded enum value is the
@@ -40,7 +41,7 @@ pub(super) fn match_enum_variant<'ctx, 'hir>(
         .const_int_of(tag.get_type(), discriminant as u64, false);
     let matched = cg
         .ir()
-        .int_compare(inkwell::IntPredicate::EQ, tag, disc, labels::LL_MATCH_EQ)?;
+        .int_compare(IntPredicate::EQ, tag, disc, labels::LL_MATCH_EQ)?;
     if !binds.is_empty() {
         bind_enum_payload(cg, scrutinee, enum_ty, variant_index, binds, bindings)?;
     }

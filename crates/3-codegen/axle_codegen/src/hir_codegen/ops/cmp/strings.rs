@@ -14,6 +14,7 @@ use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
 use axle_hir::{CmpOp, HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::BasicValueEnum;
+use inkwell::values::IntValue;
 use inkwell::AddressSpace;
 
 /// Content equality for `string == string` / `string != string`.
@@ -58,7 +59,7 @@ pub(in crate::hir_codegen) fn string_equals<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     a: BasicValueEnum<'ctx>,
     b: BasicValueEnum<'ctx>,
-) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+) -> Result<IntValue<'ctx>, CodegenError> {
     let symbol = stdlib_symbol::mangle(mod_path::TEXT, stdlib_text::STRING_EQUALS);
     let bool_ty = cg.context.bool_type();
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
@@ -119,7 +120,7 @@ pub(in crate::hir_codegen) fn string_equals_maybe_null<'ctx, 'hir>(
     value: BasicValueEnum<'ctx>,
     other: BasicValueEnum<'ctx>,
     nullability: StringNullability,
-) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+) -> Result<IntValue<'ctx>, CodegenError> {
     if nullability == StringNullability::NonNull {
         return string_equals(cg, value, other);
     }

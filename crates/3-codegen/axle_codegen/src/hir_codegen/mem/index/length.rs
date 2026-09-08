@@ -20,6 +20,8 @@ use crate::labels;
 use axle_codegen_kernel::{expect_int, GuardAbort, GuardLabels, InBounds};
 use axle_common::limits::ARRAY_LEN_OFFSET;
 use axle_hir::HirExpr;
+use inkwell::values::BasicValueEnum;
+use inkwell::values::IntValue;
 use inkwell::values::PointerValue;
 
 /// Load the runtime `length` of a dynamic array `T[]` from its
@@ -30,7 +32,7 @@ use inkwell::values::PointerValue;
 pub(in crate::hir_codegen) fn load_dynamic_array_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     base_ptr: PointerValue<'ctx>,
-) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+) -> Result<IntValue<'ctx>, CodegenError> {
     let len_gep = crate::hir_codegen::mem::header_slot(
         cg,
         base_ptr,
@@ -59,7 +61,7 @@ pub(in crate::hir_codegen) fn load_dynamic_array_len<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn array_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     len: &axle_hir::HirArrayLen,
-) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if let axle_hir::HirLenSource::Const(n) = len.len_source {
         return Ok(cg
             .ir()
@@ -84,7 +86,7 @@ pub(in crate::hir_codegen) fn stamped_array_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     len_source: axle_hir::HirLenSource,
-) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+) -> Result<IntValue<'ctx>, CodegenError> {
     match len_source {
         axle_hir::HirLenSource::Const(n) => {
             Ok(cg.ir().const_exact(cg.context.i64_type(), i128::from(n))?)
@@ -109,8 +111,8 @@ pub(in crate::hir_codegen) fn stamped_array_len<'ctx, 'hir>(
 /// runtime-length dynamic one.
 pub(in crate::hir_codegen) fn emit_bounds_trap<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    idx_i64: inkwell::values::IntValue<'ctx>,
-    len_v: inkwell::values::IntValue<'ctx>,
+    idx_i64: IntValue<'ctx>,
+    len_v: IntValue<'ctx>,
 ) -> Result<InBounds<'ctx>, CodegenError> {
     let panic_ty = cg.context.void_type().fn_type(
         &[cg.context.i64_type().into(), cg.context.i64_type().into()],

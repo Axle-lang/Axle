@@ -29,7 +29,7 @@
 //! Sema's async return-type gate (E0729) refuses a result type the round trip
 //! cannot carry, so a `None` reaching a caller is a sema ↔ codegen drift
 //! rather than a feature a user is missing. Both callers surface it as a typed
-//! internal error, which is what they did before this existed.
+//! internal error.
 //!
 //! The match is exhaustive over `HirType` on purpose: a new variant must be
 //! classified by hand rather than fall into a wildcard that answers "cannot

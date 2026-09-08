@@ -17,7 +17,9 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicType;
+use inkwell::types::StructType;
 use inkwell::values::BasicValueEnum;
+use inkwell::values::IntValue;
 
 /// `a..b` / `a..=b` — emit a `{ T start, T end, i1 inclusive }`
 /// struct value. The element type is peeled from `range_ty`'s
@@ -88,10 +90,10 @@ pub(in crate::hir_codegen) fn range_binary<'ctx, 'hir>(
 /// field is a non-const SSA value; the caller then runs the
 /// alloca/store/load fallback.
 fn try_const_range<'ctx>(
-    struct_ty: inkwell::types::StructType<'ctx>,
+    struct_ty: StructType<'ctx>,
     lo: BasicValueEnum<'ctx>,
     hi: BasicValueEnum<'ctx>,
-    inc: inkwell::values::IntValue<'ctx>,
+    inc: IntValue<'ctx>,
 ) -> Option<BasicValueEnum<'ctx>> {
     let lo_const = is_basic_const(lo)?;
     let hi_const = is_basic_const(hi)?;

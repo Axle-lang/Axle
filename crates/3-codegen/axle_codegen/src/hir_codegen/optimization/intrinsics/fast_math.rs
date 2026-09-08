@@ -17,6 +17,8 @@
 //! [`FpMode`]: axle_hir::FpMode
 
 use axle_hir::FpMode;
+use inkwell::values::BasicValueEnum;
+use inkwell::values::FastMathFlags;
 use inkwell::values::{FloatValue, InstructionValue};
 
 // LLVM `FastMathFlags` bit positions (`include/llvm/IR/FMF.h`):
@@ -68,8 +70,7 @@ pub(in crate::hir_codegen) fn apply_to_float(value: FloatValue<'_>, mode: FpMode
             // identical (the type is `#[repr(transparent)] u32`), so
             // `from_bits_truncate` is a no-op cast that keeps the
             // existing `FMF_*` constants reusable.
-            let _ =
-                inst.set_fast_math_flags(inkwell::values::FastMathFlags::from_bits_truncate(flags));
+            let _ = inst.set_fast_math_flags(FastMathFlags::from_bits_truncate(flags));
         }
     }
 }
@@ -83,7 +84,7 @@ pub(in crate::hir_codegen) fn apply_to_instruction(inst: InstructionValue<'_>, m
         return;
     }
     if inst.can_use_fast_math_flags() {
-        let _ = inst.set_fast_math_flags(inkwell::values::FastMathFlags::from_bits_truncate(flags));
+        let _ = inst.set_fast_math_flags(FastMathFlags::from_bits_truncate(flags));
     }
 }
 
@@ -95,11 +96,7 @@ pub(in crate::hir_codegen) fn apply_to_instruction(inst: InstructionValue<'_>, m
 /// `can_use_fast_math_flags` to no-op on any instruction (e.g. an
 /// integer op) that doesn't accept FMF. The uniform entry point for the
 /// vector-builtin call sites whose result type varies.
-pub(in crate::hir_codegen) fn apply_to_value(
-    value: inkwell::values::BasicValueEnum<'_>,
-    mode: FpMode,
-) {
-    use inkwell::values::BasicValueEnum;
+pub(in crate::hir_codegen) fn apply_to_value(value: BasicValueEnum<'_>, mode: FpMode) {
     let inst = match value {
         BasicValueEnum::FloatValue(fv) => fv.as_instruction(),
         BasicValueEnum::VectorValue(vv) => vv.as_instruction(),

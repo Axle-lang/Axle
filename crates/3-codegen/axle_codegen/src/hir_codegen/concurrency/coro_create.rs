@@ -18,6 +18,10 @@ use axle_common::abi::{
     ASYNC_RESULT_DROP_STRING, ASYNC_STATE_START,
 };
 use axle_hir::{HirCoroCreate, HirType};
+use inkwell::module::Linkage;
+use inkwell::types::PointerType;
+use inkwell::types::StructType;
+use inkwell::values::IntValue;
 use inkwell::values::{BasicValueEnum, PointerValue};
 use inkwell::AddressSpace;
 
@@ -182,7 +186,7 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
 fn result_drop_descriptor<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     return_ty: &HirType,
-    ptr_ty: inkwell::types::PointerType<'ctx>,
+    ptr_ty: PointerType<'ctx>,
 ) -> Result<(i64, PointerValue<'ctx>), CodegenError> {
     let peeled = return_ty.peel_nullable();
     let (kind, class_id) = match peeled {
@@ -200,16 +204,10 @@ fn result_drop_descriptor<'ctx, 'hir>(
 /// `(null, 0)`. One global per frame type, keyed by the resume function id.
 fn owned_string_offsets_global<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    frame_st: inkwell::types::StructType<'ctx>,
+    frame_st: StructType<'ctx>,
     resume: axle_hir::FunctionId,
     field_indices: &[u32],
-) -> Result<
-    (
-        inkwell::values::PointerValue<'ctx>,
-        inkwell::values::IntValue<'ctx>,
-    ),
-    CodegenError,
-> {
+) -> Result<(PointerValue<'ctx>, IntValue<'ctx>), CodegenError> {
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     if field_indices.is_empty() {
@@ -220,7 +218,7 @@ fn owned_string_offsets_global<'ctx, 'hir>(
         Some(g) => g,
         None => {
             let layout = cg.abi_layout();
-            let offsets: Vec<inkwell::values::IntValue<'ctx>> = field_indices
+            let offsets: Vec<IntValue<'ctx>> = field_indices
                 .iter()
                 .map(|&idx| {
                     // A `None` offset means `idx` is out of range for the frame
@@ -236,7 +234,7 @@ fn owned_string_offsets_global<'ctx, 'hir>(
             let g = cg.mcg.module.add_global(init.get_type(), None, &name);
             g.set_initializer(&init);
             g.set_constant(true);
-            g.set_linkage(inkwell::module::Linkage::Internal);
+            g.set_linkage(Linkage::Internal);
             g
         }
     };

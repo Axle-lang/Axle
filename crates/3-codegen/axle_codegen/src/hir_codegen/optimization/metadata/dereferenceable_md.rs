@@ -21,6 +21,7 @@ use axle_codegen_kernel::{kind_id, md_node, set_metadata};
 use axle_common::abi::llvm_md;
 use inkwell::context::Context;
 use inkwell::values::BasicValueEnum;
+use inkwell::values::InstructionOpcode;
 
 /// Stamp `!dereferenceable !{ i64 n }` onto the load that produced
 /// `value`. No-op when `value` is not a pointer-typed `Load`
@@ -44,7 +45,7 @@ pub(in crate::hir_codegen) fn attach<'ctx>(
     let Some(inst) = pv.as_instruction() else {
         return Ok(());
     };
-    if inst.get_opcode() != inkwell::values::InstructionOpcode::Load {
+    if inst.get_opcode() != InstructionOpcode::Load {
         return Ok(());
     }
     let node = md_node(context, &[context.i64_type().const_int(n, false).into()]);

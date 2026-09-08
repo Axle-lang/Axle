@@ -12,6 +12,7 @@
 
 use crate::hir_codegen::ProgramCodegen;
 use axle_hir::HirType;
+use inkwell::types::BasicTypeEnum;
 
 /// Alignment claimed for an allocation whose element type carries no
 /// static size (a record / fixed-array / vector element). LLVM widens
@@ -44,7 +45,7 @@ pub(in crate::hir_codegen) fn elem_size_bytes(
         return Some(size);
     }
     match cg.mcg.type_mapper.array_elem_storage_type(elem).ok()? {
-        inkwell::types::BasicTypeEnum::PointerType(p) => Some(cg.abi_layout().abi_size(&p)),
+        BasicTypeEnum::PointerType(p) => Some(cg.abi_layout().abi_size(&p)),
         _ => None,
     }
 }

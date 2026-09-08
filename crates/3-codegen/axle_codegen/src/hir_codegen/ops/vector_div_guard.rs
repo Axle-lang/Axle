@@ -11,7 +11,9 @@ use crate::error::{msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_int_type, get_or_declare_fn};
+use inkwell::types::VectorType;
 use inkwell::values::IntValue;
+use inkwell::values::VectorValue;
 
 /// Emit the divisor guard for a vector `Div` / `Mod`. The float and
 /// signed-int paths trap a zero divisor (and, for signed ints, the
@@ -21,8 +23,8 @@ use inkwell::values::IntValue;
 /// operands like `255 / 255`.
 pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    lv: inkwell::values::VectorValue<'ctx>,
-    rv: inkwell::values::VectorValue<'ctx>,
+    lv: VectorValue<'ctx>,
+    rv: VectorValue<'ctx>,
     signed: bool,
 ) -> Result<(), CodegenError> {
     use crate::hir_codegen::runtime_call::emit_runtime_guard;
@@ -110,7 +112,7 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
 
 /// Build a `<lanes x iN>` constant vector with every lane set to
 /// `lane` — the splat shape the guard's compare operands need.
-fn splat_int(lane: IntValue<'_>, lanes: u32) -> inkwell::values::VectorValue<'_> {
+fn splat_int(lane: IntValue<'_>, lanes: u32) -> VectorValue<'_> {
     let lanes_vec: Vec<IntValue<'_>> = std::iter::repeat_n(lane, lanes as usize).collect();
-    inkwell::types::VectorType::const_vector(&lanes_vec)
+    VectorType::const_vector(&lanes_vec)
 }

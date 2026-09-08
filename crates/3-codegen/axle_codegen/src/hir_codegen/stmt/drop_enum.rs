@@ -235,14 +235,13 @@ fn emit_dyn_array_free<'ctx>(
 /// Every variant holding at least one owning field. A variant whose fields all
 /// classify as [`EnumPayloadDrop::None`] is skipped.
 ///
-/// The classification is `HirType::enum_payload_drop`'s, not this module's.
-/// That is the whole point: the declaration gate, the `drop_insertion`
-/// collector and this collector previously agreed by convention — codegen
-/// re-derived the partition with its own `if matches!` chain and a
-/// `debug_assert!` asking a future reader to keep the two in step. A release
-/// build asserts nothing, so a field classified as owning upstream but
-/// unmatched here freed nothing: a silent leak. Reading one shape makes the
-/// disagreement unrepresentable.
+/// The classification is `HirType::enum_payload_drop`'s, not this module's,
+/// and that is the whole point. The declaration gate, the `drop_insertion`
+/// collector and this one must partition the same way; each deriving its own
+/// answer makes them agree only by convention, and a field classified as
+/// owning upstream but unmatched here frees nothing — a silent leak no
+/// release build asserts against. Reading one shape makes the disagreement
+/// unrepresentable.
 fn collect_owning_variants<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     enum_ty: TypeId,

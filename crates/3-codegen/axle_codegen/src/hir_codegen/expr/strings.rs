@@ -25,6 +25,7 @@ use axle_common::abi::symbol;
 use axle_common::limits::STRING_CONCAT_VARIADIC_MIN_PARTS;
 use axle_hir::stdlib_metadata::InternalRole;
 use axle_hir::HirExpr;
+use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
 
@@ -110,14 +111,8 @@ fn lower_pair<'ctx, 'hir>(
     let ptr_ty = cg.opaque_ptr_type();
     let ret_ty = ptr_ty.as_basic_type_enum();
     RuntimeCall::new(cg, &ffi_name, RuntimeReturn::Basic(ret_ty))
-        .arg(
-            a.into(),
-            inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty),
-        )
-        .arg(
-            b.into(),
-            inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty),
-        )
+        .arg(a.into(), BasicMetadataTypeEnum::PointerType(ptr_ty))
+        .arg(b.into(), BasicMetadataTypeEnum::PointerType(ptr_ty))
         .build_basic(labels::LL_STR_CONCAT)
 }
 

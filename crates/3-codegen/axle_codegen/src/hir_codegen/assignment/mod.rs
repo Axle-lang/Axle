@@ -32,6 +32,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::labels;
 use axle_codegen_kernel::expect_ptr;
+use axle_hir::HirExprKind;
 use axle_hir::{HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
 
@@ -62,7 +63,6 @@ pub(super) fn assign_into_inlined_field<'ctx, 'hir>(
     origin: axle_hir::TypeId,
     value: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    use axle_hir::HirExprKind;
     let dest_addr = lvalue::field_place_ptr(cg, receiver, index, origin.0)?;
     let site = match &value.kind {
         HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) => {
@@ -95,7 +95,6 @@ pub(super) fn addr_of<'ctx, 'hir>(
     // `as_alloca` fails loudly on `Direct` slots — taking the address of
     // a binding sema marked immutable is a bug that should surface here
     // rather than silently materialise an alloca.
-    use axle_hir::HirExprKind;
     match &operand.kind {
         HirExprKind::Local(id) => cg
             .resolve_local(*id, ctx_hint::ADDR_OF)?

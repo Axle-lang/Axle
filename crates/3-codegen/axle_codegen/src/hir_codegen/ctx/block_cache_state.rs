@@ -29,6 +29,8 @@ use axle_codegen_kernel::{BlockScoped, FnScoped, ScopedCacheSet};
 
 use super::cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
 use super::emit_state::HeapPtrSlot;
+use inkwell::values::InstructionValue;
+use inkwell::values::IntValue;
 
 /// Per-block + per-function caches that speed up -O0 IR by mirroring
 /// what mem2reg / GVN do at -O1+. Reset between functions via
@@ -47,7 +49,7 @@ pub(crate) struct BlockCaches<'ctx> {
     /// the function's entry BB (so they dominate every use site).
     pub(crate) heap_ptr_cache_fn: FnScoped<HashMap<HeapPtrSlot, PointerValue<'ctx>>>,
     /// Host cache size, emitted once in the entry block — `mem::prefetch`.
-    pub(crate) llc_bytes: FnScoped<Option<inkwell::values::IntValue<'ctx>>>,
+    pub(crate) llc_bytes: FnScoped<Option<IntValue<'ctx>>>,
     /// Per-basic-block GEP CSE cache.
     pub(crate) gep_cache: BlockScoped<HashMap<GepCacheKey, PointerValue<'ctx>>>,
     /// Per-basic-block GEP store-forwarding cache.
@@ -87,8 +89,7 @@ pub(crate) struct BlockCaches<'ctx> {
     /// real load / alias-leaking call / block transition has
     /// invalidated the entry — the prior store was consumed only by
     /// the `local_load_cache` store-forward, not by any LLVM load.
-    pub(crate) pending_local_stores:
-        BlockScoped<HashMap<u32, inkwell::values::InstructionValue<'ctx>>>,
+    pub(crate) pending_local_stores: BlockScoped<HashMap<u32, InstructionValue<'ctx>>>,
     /// Per-basic-block cache for `expr::args::array_arg_pointer`'s
     /// non-lvalue spill: the entry alloca backing a computed (not
     /// `Local` / `Param`) static-array argument, keyed by the

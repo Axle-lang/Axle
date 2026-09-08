@@ -11,6 +11,8 @@ use crate::labels;
 use axle_codegen_kernel::expect_ptr;
 use axle_common::abi::{symbol, EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID};
 use axle_hir::{HirThrowStmt, HirType};
+use inkwell::types::BasicMetadataTypeEnum;
+use inkwell::values::BasicMetadataValueEnum;
 use inkwell::values::{BasicValueEnum, PointerValue};
 
 // The native-throw message load reads from the exception pointer's base
@@ -165,8 +167,8 @@ pub(super) fn emit_runtime_stash<'ctx, 'hir>(
     RuntimeCall::new(cg, symbol::THROW, RuntimeReturn::Void)
         .arg_ptr(ptr)
         .arg(
-            inkwell::values::BasicMetadataValueEnum::IntValue(class_const),
-            inkwell::types::BasicMetadataTypeEnum::IntType(i32_ty),
+            BasicMetadataValueEnum::IntValue(class_const),
+            BasicMetadataTypeEnum::IntType(i32_ty),
         )
         .build(labels::LL_THROW_CALL)?;
     Ok(())

@@ -20,6 +20,10 @@ use axle_codegen_kernel::{
     array_type_of, expect_array_type, expect_int, Addr, ElemGep, InBounds, IndexProof,
 };
 use axle_hir::HirExpr;
+use inkwell::types::AsTypeRef;
+use inkwell::values::AsValueRef;
+use inkwell::values::IntValue;
+use inkwell::values::PointerValue;
 
 /// One indexed access and every fact sema stamped on it.
 ///
@@ -167,9 +171,7 @@ fn widen_index<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     idx: &HirExpr,
     idx_signedness: axle_hir::IndexSignedness,
-) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
-    use inkwell::values::AsValueRef;
-
+) -> Result<IntValue<'ctx>, CodegenError> {
     let idx_raw = cg.lower_int(idx)?;
     let i64_ty = cg.context.i64_type();
     if idx_raw.get_type() == i64_ty {
@@ -218,8 +220,8 @@ fn widen_index<'ctx, 'hir>(
 /// one.
 fn discharge_bounds<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    idx_val: inkwell::values::IntValue<'ctx>,
-    ptr: inkwell::values::PointerValue<'ctx>,
+    idx_val: IntValue<'ctx>,
+    ptr: PointerValue<'ctx>,
     check: axle_hir::BoundsCheckPolicy,
     len_source: axle_hir::HirLenSource,
 ) -> Result<IndexProof<'ctx>, CodegenError> {
@@ -333,15 +335,12 @@ fn gep_shape<'ctx, 'hir>(
 /// `getelementptr inbounds i32, ptr %buf, i32 %col`.
 fn emit_or_reuse_gep<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ptr: inkwell::values::PointerValue<'ctx>,
-    idx_val: inkwell::values::IntValue<'ctx>,
+    ptr: PointerValue<'ctx>,
+    idx_val: IntValue<'ctx>,
     shape: ElemGep<'ctx>,
     proof: IndexProof<'ctx>,
     plan: GepPlan<'_>,
 ) -> Result<Addr<'ctx>, CodegenError> {
-    use inkwell::types::AsTypeRef;
-    use inkwell::values::AsValueRef;
-
     let key = crate::hir_codegen::ctx::GepCacheKey {
         base: ptr.as_value_ref() as u64,
         index: idx_val.as_value_ref() as u64,

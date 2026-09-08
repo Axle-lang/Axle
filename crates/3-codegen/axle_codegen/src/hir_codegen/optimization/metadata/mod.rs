@@ -14,6 +14,7 @@ pub mod noundef_md;
 pub mod range_md;
 pub mod tbaa;
 
+use inkwell::values::InstructionOpcode;
 use inkwell::values::{BasicValueEnum, InstructionValue};
 
 /// `Some(inst)` when `value` is the direct result of an LLVM `load`,
@@ -35,5 +36,5 @@ pub(super) fn underlying_load(value: BasicValueEnum<'_>) -> Option<InstructionVa
         BasicValueEnum::VectorValue(v) => v.as_instruction(),
         BasicValueEnum::ScalableVectorValue(v) => v.as_instruction(),
     }?;
-    (inst.get_opcode() == inkwell::values::InstructionOpcode::Load).then_some(inst)
+    (inst.get_opcode() == InstructionOpcode::Load).then_some(inst)
 }

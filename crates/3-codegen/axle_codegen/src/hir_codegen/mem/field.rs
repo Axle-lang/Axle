@@ -80,7 +80,7 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     //
     // No `!nonnull` / `!dereferenceable` stamp goes with it, and none is
     // needed: an interior pointer into a live parent is trivially both, and
-    // `load_attrs` describes a *load* that no longer happens. No load cache
+    // `load_attrs` describes a *load* this path does not emit. No load cache
     // entry either, for the same reason — the GEP itself is already CSE'd by
     // `cached_struct_field_gep`.
     if read::class::inlined_child(cg, origin, index).is_some() {

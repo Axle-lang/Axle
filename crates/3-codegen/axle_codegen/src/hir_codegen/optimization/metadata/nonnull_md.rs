@@ -19,6 +19,7 @@ use axle_common::abi::llvm_md;
 use axle_hir::LoadAbiAttrs;
 use inkwell::context::Context;
 use inkwell::values::BasicValueEnum;
+use inkwell::values::InstructionOpcode;
 
 /// Stamp `!nonnull` on a freshly-loaded pointer from its sema-stamped
 /// [`LoadAbiAttrs`]. No-op when the summary says nullable, when `value`
@@ -40,7 +41,7 @@ pub(in crate::hir_codegen) fn attach_from_stamp<'ctx>(
     let Some(inst) = pv.as_instruction() else {
         return Ok(());
     };
-    if inst.get_opcode() != inkwell::values::InstructionOpcode::Load {
+    if inst.get_opcode() != InstructionOpcode::Load {
         return Ok(());
     }
     let node = md_node(context, &[]);

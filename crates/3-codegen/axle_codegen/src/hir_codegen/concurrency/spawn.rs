@@ -18,9 +18,11 @@ use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirType};
+use inkwell::types::BasicTypeEnum;
 use inkwell::types::StructType;
 use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
 use inkwell::AddressSpace;
+use inkwell::AtomicOrdering;
 
 /// What the thunk actually invokes. Plain function calls and
 /// methods both route through `SpawnKind::Function` because the
@@ -62,7 +64,7 @@ pub(super) enum SpawnKind<'ctx> {
 /// unpacking inside the thunk.
 pub(super) struct SpawnArgsPlan<'a, 'ctx> {
     pub(super) arg_exprs: &'a [HirExpr],
-    pub(super) arg_llvm_tys: Vec<inkwell::types::BasicTypeEnum<'ctx>>,
+    pub(super) arg_llvm_tys: Vec<BasicTypeEnum<'ctx>>,
 }
 
 pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
@@ -107,7 +109,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     // has a name, but provides a void value!"). inkwell's
     // `build_fence` doesn't gate on this, so the empty label is
     // load-bearing.
-    cg.ir().fence(inkwell::AtomicOrdering::Release, false, "")?;
+    cg.ir().fence(AtomicOrdering::Release, false, "")?;
     let thunk_ptr = thunk.as_global_value().as_pointer_value();
     let site = cg.ir().call(
         spawn_fn,
@@ -241,7 +243,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
 fn lower_arg_types<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
-) -> Result<Vec<inkwell::types::BasicTypeEnum<'ctx>>, CodegenError> {
+) -> Result<Vec<BasicTypeEnum<'ctx>>, CodegenError> {
     let mut out = Vec::with_capacity(args.len());
     for a in args {
         out.push(cg.mcg.type_mapper.map(&a.ty)?);
@@ -268,7 +270,7 @@ fn lower_spawn_args<'ctx, 'hir>(
 /// args → `(null, 0)`.
 fn pack_args<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    arg_llvm_tys: &[inkwell::types::BasicTypeEnum<'ctx>],
+    arg_llvm_tys: &[BasicTypeEnum<'ctx>],
     evaluated: &[BasicValueEnum<'ctx>],
 ) -> Result<(PointerValue<'ctx>, IntValue<'ctx>), CodegenError> {
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());

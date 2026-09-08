@@ -63,6 +63,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::elem_size_bytes;
 use crate::hir_codegen::{mem, ProgramCodegen};
 use crate::labels;
+use inkwell::values::IntValue;
 
 /// Emit the guarded prefetch and answer the unit placeholder.
 ///
@@ -113,7 +114,7 @@ fn table_exceeds_llc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ix: &HirIndexExpr,
     elem: &axle_hir::HirType,
-) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+) -> Result<IntValue<'ctx>, CodegenError> {
     if ix.len_source == HirLenSource::Unknown {
         return Err(internal_err(msg::PREFETCH_TABLE_LENGTH_UNSTAMPED));
     }
@@ -148,7 +149,7 @@ fn table_exceeds_llc<'ctx, 'hir>(
 /// level below it that could not.
 fn host_cache_size<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+) -> Result<IntValue<'ctx>, CodegenError> {
     if let Some(cached) = *cg.state.caches.llc_bytes {
         return Ok(cached);
     }
