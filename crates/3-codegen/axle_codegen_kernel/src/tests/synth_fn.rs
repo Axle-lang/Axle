@@ -1,0 +1,107 @@
+use super::i64_fn_fixture;
+use crate::{FnBuilder, SynthFn, SynthFnPlan};
+use inkwell::context::Context;
+
+fn plan<'ctx>(ctx: &'ctx Context, name: &'static str) -> SynthFnPlan<'static, 'ctx> {
+    SynthFnPlan {
+        name,
+        signature: ctx.i64_type().fn_type(&[], false),
+        entry: "synth.entry",
+    }
+}
+
+/// The property a hand-rolled copy loses: the caller's insertion point comes
+/// back, so the instruction it emits next lands in *its* body.
+///
+/// Losing it produces a module that verifies and computes something else, so
+/// it is asserted on where the caller's later work ended up rather than on
+/// `verify()`.
+#[test]
+fn test_synth_fn_close_returns_the_builder_to_the_caller() {
+    let ctx = Context::create();
+    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.i64_type();
+    let x = f
+        .get_nth_param(0)
+        .expect("the fixture takes one i64")
+        .into_int_value();
+
+    let before = fb.int_add(x, x, "caller.before").expect("caller work");
+
+    let synth = SynthFn::open(&fb, &module, plan(&ctx, "helper")).expect("open");
+    fb.ret(Some(&i64t.const_int(7, false)))
+        .expect("the helper returns");
+    synth.close(&fb);
+
+    let after = fb
+        .int_add(before, x, "caller.after")
+        .expect("the caller resumes");
+    fb.ret(Some(&after)).expect("the caller returns");
+
+    assert_valid!(module);
+    let ir = module.print_to_string().to_string();
+    let helper_body = ir
+        .split("define internal i64 @helper")
+        .nth(1)
+        .expect("the helper is emitted");
+    assert!(
+        !helper_body.contains("caller.after"),
+        "the caller's later work must not land in the helper:\n{ir}"
+    );
+    assert!(
+        ir.contains("caller.after"),
+        "and it must still be emitted somewhere:\n{ir}"
+    );
+}
+
+/// The helper is never externally visible: an `External` one survives
+/// `globaldce`, is interposable, and collides with the same-named helper of
+/// another module.
+#[test]
+fn test_synth_fn_carries_internal_linkage() {
+    let ctx = Context::create();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    let synth = SynthFn::open(&fb, &module, plan(&ctx, "helper")).expect("open");
+    fb.ret(Some(&ctx.i64_type().const_zero()))
+        .expect("the helper returns");
+    let function = synth.close(&fb);
+    fb.ret(Some(&ctx.i64_type().const_zero()))
+        .expect("the caller returns");
+
+    assert_eq!(function.get_linkage(), inkwell::module::Linkage::Internal);
+    assert_valid!(module);
+    assert!(module
+        .print_to_string()
+        .to_string()
+        .contains("define internal i64 @helper"));
+}
+
+/// The region opens the entry block and stops: everything past it is the
+/// caller's, including any further block the helper's body needs.
+#[test]
+fn test_synth_fn_opens_only_the_entry_block() {
+    let ctx = Context::create();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    let synth = SynthFn::open(&fb, &module, plan(&ctx, "helper")).expect("open");
+    let helper = synth.function();
+    let more = fb.append_in(helper, "synth.more");
+    fb.br(more).expect("the body branches on");
+    fb.position(more);
+    fb.ret(Some(&ctx.i64_type().const_zero()))
+        .expect("the helper returns");
+    synth.close(&fb);
+    fb.ret(Some(&ctx.i64_type().const_zero()))
+        .expect("the caller returns");
+
+    assert_eq!(
+        helper.count_basic_blocks(),
+        2,
+        "the entry the region opened, and the one the body added"
+    );
+    assert_valid!(module);
+}

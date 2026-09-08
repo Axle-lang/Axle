@@ -26,6 +26,7 @@ pub mod raw_llvm_handle_in_codegen;
 pub mod scope;
 pub mod static_fn_self_arg;
 pub mod structure;
+pub mod synth_fn_outside_region;
 
 /// One invariant, checked over the parsed corpus.
 pub trait Pass {
@@ -54,6 +55,7 @@ pub fn all() -> Vec<Box<dyn Pass>> {
         Box::new(raw_cond_br_outside_region::RawCondBrOutsideRegion),
         Box::new(address_space_outside_kernel::AddressSpaceOutsideKernel),
         Box::new(raw_llvm_handle_in_codegen::RawLlvmHandleInCodegen),
+        Box::new(synth_fn_outside_region::SynthFnOutsideRegion),
     ]
 }
 

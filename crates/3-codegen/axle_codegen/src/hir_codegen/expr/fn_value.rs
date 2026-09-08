@@ -26,9 +26,9 @@ use crate::hir_codegen::ctx::llvm_helpers::call_site_basic;
 use crate::hir_codegen::read;
 use crate::labels::{LL_CALL, LL_ENTRY_BB};
 use axle_codegen_kernel::nth_param;
+use axle_codegen_kernel::{SynthFn, SynthFnPlan};
 use axle_common::abi::symbol;
 use axle_hir::{FunctionId, HirType};
-use inkwell::module::Linkage;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType};
 use inkwell::values::FunctionValue;
 use inkwell::values::PointerValue;
@@ -116,20 +116,20 @@ fn adapter_for<'ctx, 'hir>(
         None => cg.context.void_type().fn_type(&adapter_params, false),
     };
 
-    // Bypass `ModuleCg::declare_function`: the adapter is addressed only
-    // by its `FunctionValue`, never a HIR `FunctionId`, so it must stay
-    // out of the frozen `mcg.functions` index (a push there would shift
-    // every `FunctionId.0` pass 3 relies on — mirrors the spawn thunk).
-    let adapter = cg
-        .mcg
-        .module
-        .add_function(&name, adapter_ty, Some(Linkage::Internal));
-
-    // Emitting a fresh body must not disturb the caller's insertion
-    // point: snapshot it, emit, restore (mirrors `concurrency::thunk`).
-    let saved = cg.ir().insert_block();
-    let entry = cg.ir().append_in(adapter, LL_ENTRY_BB);
-    cg.ir().position(entry);
+    // Deliberately not `ModuleCg::declare_function`: the adapter is addressed
+    // only by its `FunctionValue`, never a HIR `FunctionId`, so it must stay
+    // out of the frozen `mcg.functions` index — a push there would shift every
+    // `FunctionId.0` pass 3 relies on.
+    let synth = SynthFn::open(
+        &cg.ir(),
+        &cg.mcg.module,
+        SynthFnPlan {
+            name: &name,
+            signature: adapter_ty,
+            entry: LL_ENTRY_BB,
+        },
+    )?;
+    let adapter = synth.function();
 
     // Forward every real parameter (adapter slots 0..n), skipping the
     // ignored trailing env at slot n.
@@ -144,8 +144,5 @@ fn adapter_for<'ctx, 'hir>(
         None => cg.ir().ret(None)?,
     };
 
-    if let Some(block) = saved {
-        cg.ir().position(block);
-    }
-    Ok(adapter)
+    Ok(synth.close(&cg.ir()))
 }

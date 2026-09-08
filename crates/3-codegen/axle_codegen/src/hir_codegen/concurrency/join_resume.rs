@@ -34,11 +34,11 @@ use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::{
     expect_int, expect_ptr, nth_param, CondGuard, CondGuardLabels, GuardedEdge, SplitLabels,
+    SynthFn, SynthFnPlan,
 };
 use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
 use axle_hir::{ArraySize, HirAllocStrategy, HirType};
 use inkwell::basic_block::BasicBlock;
-use inkwell::module::Linkage;
 use inkwell::types::StructType;
 use inkwell::values::{FunctionValue, PointerValue};
 
@@ -71,14 +71,13 @@ enum Settled {
 }
 
 /// Synthesise the `internal i64 (*mut u8)` join-resume state machine for this
-/// call site. Mirrors `thunk::build_thunk`'s add-function / append / position
-/// dance: builds a wholly separate function, then restores the caller's
-/// builder position so the outer lowering resumes undisturbed.
+/// call site — a wholly separate function, built in the middle of the caller's
+/// body and handed back once that body's insertion point is restored.
 pub(super) fn build_join_resume<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem_result: &HirType,
 ) -> Result<FunctionValue<'ctx>, CodegenError> {
-    let (frame, saved) = open_resume_fn(cg)?;
+    let (frame, synth) = open_resume_fn(cg)?;
 
     let js_gep = cg
         .ir()
@@ -97,10 +96,7 @@ pub(super) fn build_join_resume<'ctx, 'hir>(
     emit_threw_path(cg, &frame, threw_bb, js)?;
     emit_done_path(cg, &frame, done_bb, js, elem_result)?;
 
-    if let Some(block) = saved {
-        cg.ir().position(block);
-    }
-    Ok(frame.f)
+    Ok(synth.close(&cg.ir()))
 }
 
 /// Declare the resume function, open its entry block and read its frame
@@ -108,24 +104,26 @@ pub(super) fn build_join_resume<'ctx, 'hir>(
 /// restored to it.
 fn open_resume_fn<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-) -> Result<(ResumeFrame<'ctx>, Option<BasicBlock<'ctx>>), CodegenError> {
+) -> Result<(ResumeFrame<'ctx>, SynthFn<'ctx>), CodegenError> {
     cg.mcg.thunk_counter += 1;
     let name = symbol::join_resume_name(cg.mcg.thunk_counter);
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.opaque_ptr_type();
     let ty = join_frame_type(cg);
-    let f = cg.mcg.module.add_function(
-        &name,
-        i64_ty.fn_type(&[ptr_ty.into()], false),
-        Some(Linkage::Internal),
-    );
 
-    let saved = cg.ir().insert_block();
-    let entry = cg.ir().append_in(f, labels::LL_JOIN_RESUME_ENTRY);
-    cg.ir().position(entry);
+    let synth = SynthFn::open(
+        &cg.ir(),
+        &cg.mcg.module,
+        SynthFnPlan {
+            name: &name,
+            signature: i64_ty.fn_type(&[ptr_ty.into()], false),
+            entry: labels::LL_JOIN_RESUME_ENTRY,
+        },
+    )?;
+    let f = synth.function();
 
     let ptr = expect_ptr(nth_param(f, 0)?, "join-resume frame param is a pointer")?;
-    Ok((ResumeFrame { f, ty, ptr }, saved))
+    Ok((ResumeFrame { f, ty, ptr }, synth))
 }
 
 /// Branch on whether the collector already exists — a null join-state field is

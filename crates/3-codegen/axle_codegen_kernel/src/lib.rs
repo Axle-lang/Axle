@@ -111,6 +111,7 @@ pub mod native_ir;
 pub mod redirect;
 pub mod scoped_cache;
 pub mod strength_reduce;
+pub mod synth_fn;
 pub mod tag_switch;
 pub mod target;
 pub mod units;
@@ -162,6 +163,7 @@ pub use metadata::{branch_weights_node, kind_id, md_node, md_string, set_metadat
 pub use native_ir::{NativeIrFoldError, NativeIrLeaf, NativeIrRegistry};
 pub use scoped_cache::{BlockScoped, CacheScope, Clearable, FnScoped, ScopedCache, ScopedCacheSet};
 pub use strength_reduce::signed_magic_64;
+pub use synth_fn::{SynthFn, SynthFnPlan};
 pub use tag_switch::{TagSwitch, TagSwitchLabels};
 pub use target::{
     build_machine, build_machine_for_key, MachineCache, MachineKey, TargetMachineError,

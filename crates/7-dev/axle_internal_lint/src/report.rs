@@ -55,6 +55,8 @@ pub enum Rule {
     AddressSpaceOutsideKernel,
     /// A raw LLVM handle or `llvm_sys` call reached from codegen.
     RawLlvmHandleInCodegen,
+    /// A synthesised helper function declared outside the kernel region.
+    SynthFnOutsideRegion,
 }
 
 impl Rule {
@@ -79,6 +81,7 @@ impl Rule {
             Rule::RawCondBrOutsideRegion => "raw-cond-br-outside-region",
             Rule::AddressSpaceOutsideKernel => "address-space-outside-kernel",
             Rule::RawLlvmHandleInCodegen => "raw-llvm-handle-in-codegen",
+            Rule::SynthFnOutsideRegion => "synth-fn-outside-region",
         }
     }
 
@@ -108,6 +111,7 @@ impl Rule {
             Rule::RawCondBrOutsideRegion => "kernel regions",
             Rule::AddressSpaceOutsideKernel => "kernel doors",
             Rule::RawLlvmHandleInCodegen => "kernel doors",
+            Rule::SynthFnOutsideRegion => "kernel regions",
         }
     }
 
@@ -132,6 +136,7 @@ impl Rule {
         Rule::RawCondBrOutsideRegion,
         Rule::AddressSpaceOutsideKernel,
         Rule::RawLlvmHandleInCodegen,
+        Rule::SynthFnOutsideRegion,
     ];
 }
 

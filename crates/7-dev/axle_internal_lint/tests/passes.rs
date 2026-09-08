@@ -1393,3 +1393,69 @@ pub fn cache(p: PointerValue) -> SsaId {
     )]);
     assert!(findings(&t, Rule::RawLlvmHandleInCodegen).is_empty());
 }
+
+/// A helper declared by hand is rejected — the shape whose last step, putting
+/// the caller's insertion point back, nothing reports the omission of.
+#[test]
+fn test_a_hand_declared_helper_function_is_rejected() {
+    let t = tree_at(&[(
+        &cg("concurrency/thunk.rs"),
+        r#"
+use inkwell::module::Linkage;
+
+pub fn build(cg: &mut Cg) -> Result<FunctionValue, E> {
+    let thunk = cg
+        .mcg
+        .module
+        .add_function(&name, thunk_ty, Some(Linkage::Internal));
+    let entry = cg.ir().append_in(thunk, "entry");
+    let saved = cg.ir().insert_block();
+    cg.ir().position(entry);
+    Ok(thunk)
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::SynthFnOutsideRegion).len(), 1);
+}
+
+/// The region, which is what a synthesis site writes instead.
+#[test]
+fn test_opening_a_synth_fn_is_accepted() {
+    let t = tree_at(&[(
+        &cg("concurrency/thunk.rs"),
+        r#"
+use axle_codegen_kernel::{SynthFn, SynthFnPlan};
+
+pub fn build(cg: &mut Cg) -> Result<FunctionValue, E> {
+    let synth = SynthFn::open(
+        &cg.ir(),
+        &cg.mcg.module,
+        SynthFnPlan {
+            name: &name,
+            signature: thunk_ty,
+            entry: "entry",
+        },
+    )?;
+    cg.ir().ret(None)?;
+    Ok(synth.close(&cg.ir()))
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::SynthFnOutsideRegion).is_empty());
+}
+
+/// The user-function door declares what the HIR holds and picks its linkage
+/// from whether the function is exported — a decision the region does not
+/// offer, which is why it is whitelisted rather than converted.
+#[test]
+fn test_the_user_function_door_keeps_its_own_declaration() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen/src/hir_codegen/functions/declare.rs",
+        r#"
+pub fn declare(cg: &mut Cg) -> FunctionValue {
+    cg.mcg.module.add_function(llvm_name, fn_ty, linkage)
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::SynthFnOutsideRegion).is_empty());
+}

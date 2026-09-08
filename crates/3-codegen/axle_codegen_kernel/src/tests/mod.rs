@@ -80,6 +80,7 @@ mod phi;
 mod position;
 mod scoped_cache;
 mod sizes;
+mod synth_fn;
 mod tag_switch;
 mod target;
 mod terminators;

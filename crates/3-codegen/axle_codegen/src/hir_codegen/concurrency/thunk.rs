@@ -36,9 +36,9 @@ use crate::hir_codegen::ctx::llvm_helpers;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr, nth_param, CondBranch, CondBranchLabels};
+use axle_codegen_kernel::{SynthFn, SynthFnPlan};
 use axle_common::abi::symbol;
 use axle_hir::HirType;
-use inkwell::module::Linkage;
 use inkwell::types::BasicTypeEnum;
 use inkwell::types::{BasicType, StructType};
 use inkwell::values::BasicMetadataValueEnum;
@@ -61,14 +61,16 @@ pub(super) fn build_thunk<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.opaque_ptr_type();
     let thunk_ty = i64_ty.fn_type(&[ptr_ty.into()], false);
-    let thunk = cg
-        .mcg
-        .module
-        .add_function(&name, thunk_ty, Some(Linkage::Internal));
-    let entry = cg.ir().append_in(thunk, labels::LL_ENTRY_BB);
-
-    let saved = cg.ir().insert_block();
-    cg.ir().position(entry);
+    let synth = SynthFn::open(
+        &cg.ir(),
+        &cg.mcg.module,
+        SynthFnPlan {
+            name: &name,
+            signature: thunk_ty,
+            entry: labels::LL_ENTRY_BB,
+        },
+    )?;
+    let thunk = synth.function();
 
     let args_ptr = expect_ptr(
         nth_param(thunk, 0)?,
@@ -139,10 +141,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
 
     cg.ir().ret(Some(&widened))?;
 
-    if let Some(block) = saved {
-        cg.ir().position(block);
-    }
-    Ok(thunk)
+    Ok(synth.close(&cg.ir()))
 }
 
 /// Coerce a plain-call / ctor thunk `result` into the `i64` handle value. A
