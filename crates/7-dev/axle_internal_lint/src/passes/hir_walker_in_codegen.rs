@@ -65,6 +65,10 @@ const ALLOWLIST: &[(&str, &str)] = &[
         "inlined_field",
         "read::class::inline_fields — CONV-002's declared addressing unpacker",
     ),
+    (
+        "promised_layout",
+        "abi_attrs.nonnull, plus `ty` — the type a slot's LLVM layout comes from,          which CONV-001 draws outside the ban",
+    ),
 ];
 
 pub struct HirWalkerInCodegen;

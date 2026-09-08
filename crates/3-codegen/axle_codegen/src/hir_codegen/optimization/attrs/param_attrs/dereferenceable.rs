@@ -40,17 +40,13 @@ use crate::hir_codegen::ProgramCodegen;
 
 use super::SlotShape;
 
-/// Stamp `dereferenceable(size_of(pointee))` on each parameter that is a
-/// non-null owning/borrowing pointer to a sized, live user class.
-/// No-op for every other parameter (and when the LLVM build lacks the
-/// attribute kind id).
-/// The pointee layout one parameter's slot may advertise, or `None` when it
-/// advertises nothing.
+/// The pointee layout one parameter's slot promises, or `None` when it
+/// promises nothing.
 ///
 /// The gate is sema's non-null stamp: `dereferenceable(n)` promises `n` live
 /// bytes, and a pointer that may be null has none. The layout itself comes
 /// from [`pointee::layout_of`], the one copy shared with the return slot.
-pub(in crate::hir_codegen) fn layout(
+pub(in crate::hir_codegen) fn promised_layout(
     cg: &ProgramCodegen<'_, '_>,
     p: &HirParameter,
     shape: SlotShape,
@@ -118,7 +114,7 @@ mod tests {
         let cg = cg_with_class(&context, &hir);
         let p = param(HirType::HeapOwned(Box::new(HirType::User(CLASS_ID))));
         assert_eq!(
-            layout(&cg, &p, SlotShape::Pointer),
+            promised_layout(&cg, &p, SlotShape::Pointer),
             Some(PointeeLayout {
                 size: CLASS_SIZE_BYTES,
                 align: CLASS_ALIGN_BYTES,
@@ -163,7 +159,7 @@ mod tests {
                 SlotShape::Other,
             ),
         ] {
-            assert_eq!(layout(&cg, &p, shape), None, "{what}");
+            assert_eq!(promised_layout(&cg, &p, shape), None, "{what}");
         }
     }
 }

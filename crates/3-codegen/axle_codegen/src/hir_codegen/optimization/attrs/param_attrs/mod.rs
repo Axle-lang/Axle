@@ -67,7 +67,7 @@ pub(in crate::hir_codegen) fn contribute<'ctx>(
             plan,
             i as u32,
             attrs_for(p, shape),
-            dereferenceable::layout(cg, p, shape),
+            dereferenceable::promised_layout(cg, p, shape),
         );
     }
     Ok(())
