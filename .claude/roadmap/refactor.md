@@ -476,28 +476,3 @@ largeur jusqu'au site.
 sites — `cg.context.i64_type()` ne nomme pas `inkwell`. Une réduction ici ne se
 verra donc pas dans son plafond, et c'est la bonne raison de ne pas la mesurer
 avec.
----
-
-## §90. `resolve_runtime` est une seconde table nom → symbole 🟡
-
-`abi::runtime_fn` porte `axle_name → llvm_symbol` sur chaque ligne, et
-`AbiResolver::resolve_runtime` porte le même couple une seconde fois, en `match`
-de vingt-et-une branches — `fn_name::FREE => symbol::FREE`, et ainsi de suite.
-Les deux répondent à la même question et rien ne les compare : une ligne dont
-l'`axle_name` change laisse le `match` répondre l'ancien symbole, et le site
-appelle alors un symbole que la table ne décrit plus.
-
-Ce n'est pas un pur doublon, et c'est ce qui l'a laissé vivre : `resolve_runtime`
-répond aussi pour `EXIT` / `SLEEP` / `NOW`, dont le symbole est *mangle* depuis
-un chemin de module (`stdlib_symbol::mangle(mod_path::SYSTEM, …)`) et n'est donc
-pas une constante qu'une ligne peut porter.
-
-**Repro** : renommer `fn_name::HUGE_FREE` en gardant la ligne du catalogue à
-jour ; `cargo test --workspace` reste vert, et `resolve_runtime` continue de
-répondre par son `match`.
-
-**Ce qui le bloque** : rien de conceptuel. Le geste est de faire lire la table à
-`resolve_runtime` pour les noms qu'elle porte, et de ne garder le `match` que
-pour la famille *mangled*. Le garde qui scelle la classe est un test qui balaie
-les lignes du catalogue et exige que `resolve_runtime` réponde le `llvm_symbol`
-de chacune — il faut l'écrire d'abord, et le voir rouge sur un `match` désaccordé.

@@ -49,6 +49,7 @@ use inkwell::{AtomicOrdering, AtomicRMWBinOp};
 
 use super::runtime_call::{emit_runtime_guard, RuntimeCall};
 use super::ProgramCodegen;
+use crate::abi_resolver::runtime_symbol;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
@@ -391,7 +392,7 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     } else {
         fn_name::SHARED_FREE
     };
-    let free_sym = cg.abi().resolve_runtime(free_role)?;
+    let free_sym = runtime_symbol(free_role)?;
 
     let guard = CondGuard::open(
         &cg.ir(),
@@ -428,7 +429,7 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     if let Some(class_id) = class_id {
         super::dtor::emit_if_any(cg, class_id, ptr)?;
     }
-    RuntimeCall::new(cg, &free_sym)
+    RuntimeCall::new(cg, free_sym)
         .arg_ptr(ptr)
         .build(labels::LL_REFCOUNT_FREE_CALL)?;
     guard.close(&cg.ir())?;

@@ -7,9 +7,10 @@
 //! `AbiResolver::resolve_internal` performs a pure lookup with no
 //! hardcoded fallback — an unregistered role is an error.
 //!
-//! `resolve_runtime` maps `axle_common::abi::fn_name` keys to the
-//! corresponding `axle_common::abi::symbol` constants; it also has
-//! no implicit defaults.
+//! [`runtime_symbol`] maps an `axle_common::abi::fn_name` key to its
+//! `axle_common::abi::symbol` constant by reading the row `abi::runtime_fn`
+//! holds for it. It is a free function and not a resolver method because the
+//! answer depends on nothing a build carries.
 //!
 //! ## Which path is canonical
 //!
@@ -20,30 +21,29 @@
 //!   (`InternalRole`), where the binding may be overridden per build
 //!   (stdlib FFI vs bare runtime). This is the only path that consults
 //!   `StdlibMetadata`.
-//! * **`resolve_runtime`** — for a caller that holds a *`fn_name`
-//!   string* at runtime (a key it can't turn into a compile-time
-//!   `symbol::*` constant), e.g. `alloc/tier_resolver.rs`,
-//!   `alloc/refcount.rs`, `alloc/array_free.rs`, which pick an
-//!   allocator/deallocator key by tier. It is **live** — not dead
-//!   code — precisely because those sites resolve dynamically.
+//! * **[`runtime_symbol`]** — for a caller holding a *key* rather than a
+//!   symbol, because which symbol it wants is decided at emission: the
+//!   allocation tier picks `free` against `__axle_runtime_huge_free`, and a
+//!   program with no `Weak<T>` picks `axle_shared_dealloc` against
+//!   `axle_shared_free`. `alloc/{tier_resolver,refcount,array_free,
+//!   transitions,heap}.rs` are the sites that decide that way.
 //! * **Direct `symbol::*` into `RuntimeCall::new`** — the canonical path
 //!   for a call site that names one *fixed* primitive at compile time
 //!   (`arena_scope.rs` → `symbol::ARENA_RESET_TO_MARK`, `main_prologue.rs` →
 //!   `symbol::SIMD_INIT`, …). Prefer this whenever the symbol is a
 //!   compile-time constant: it skips the resolver entirely.
 //!
-//! Symbols with *double membership* (`Throw` / `Free` / `ArenaAllocate`
-//! / `ArenaReset` exist both as an `InternalRole` and as a `fn_name`
-//! key) all bottom out in the same `axle_common::abi` constant, so the
-//! two tables cannot spell the symbol differently — but a call site
-//! should pick the path by *what it holds* (a role → `resolve_internal`;
-//! a `fn_name` string → `resolve_runtime`; a compile-time symbol →
-//! direct), not resolve the same fact twice.
+//! Symbols with *double membership* (`Throw` / `Free` / `ArenaAllocate` /
+//! `ArenaReset` exist both as an `InternalRole` and as a `fn_name` key) all
+//! bottom out in the same `axle_common::abi` constant, so the paths cannot
+//! spell the symbol differently — but a call site picks by *what it holds* (a
+//! role → `resolve_internal`; a key → [`runtime_symbol`]; a compile-time
+//! symbol → direct), rather than resolving the same fact twice.
 
-use axle_common::abi::{fn_name, mod_path, stdlib_symbol, symbol};
+use axle_common::abi::{runtime_fn, stdlib_symbol};
 use axle_hir::stdlib_metadata::{InternalRole, StdlibMetadata};
 
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 
 /// Thin resolver that wraps a `StdlibMetadata` reference and maps
 /// `InternalRole` / runtime-key strings to LLVM symbol names.
@@ -67,63 +67,68 @@ impl<'a> AbiResolver<'a> {
     /// `ProgramCodegen` with `StdlibMetadata::with_defaults()` or a fully
     /// populated custom metadata.
     pub fn resolve_internal(&self, role: InternalRole) -> Result<String, CodegenError> {
-        let qn =
-            self.meta.internal_functions.get(&role).ok_or_else(|| {
-                crate::error::internal_err(crate::error::msg::no_abi_binding(role))
-            })?;
+        let qn = self
+            .meta
+            .internal_functions
+            .get(&role)
+            .ok_or_else(|| internal_err(msg::no_abi_binding(role)))?;
         if qn.module.is_empty() {
             Ok(qn.name.clone())
         } else {
             Ok(stdlib_symbol::mangle(&qn.module, &qn.name))
         }
     }
+}
 
-    /// Map a runtime function key (one of the `axle_common::abi::fn_name`
-    /// constants) to its LLVM symbol name. Stdlib system functions go
-    /// through `stdlib_symbol::mangle`; core runtime primitives use the
-    /// `axle_common::abi::symbol` constants directly.
-    ///
-    /// Unknown keys return `Err(internal_err)` rather than passing
-    /// through silently: a typo in `axle_common::abi::fn_name::*` would otherwise
-    /// produce an unresolved LLVM symbol at link time instead of a
-    /// clean compile error.
-    pub fn resolve_runtime(&self, key: &str) -> Result<String, CodegenError> {
-        let resolved = match key {
-            fn_name::THROW | fn_name::AXLE_THROW => symbol::THROW.to_string(),
-            fn_name::FREE => symbol::FREE.to_string(),
-            fn_name::MALLOC => symbol::MALLOC.to_string(),
-            fn_name::ARENA_ALLOCATE => symbol::ARENA_ALLOCATE.to_string(),
-            fn_name::ARENA_RESET => symbol::ARENA_RESET.to_string(),
-            fn_name::ARENA_MARK => symbol::ARENA_MARK.to_string(),
-            fn_name::ARENA_RESET_TO_MARK => symbol::ARENA_RESET_TO_MARK.to_string(),
-            fn_name::REFCOUNT_INCREMENT => symbol::REFCOUNT_INCREMENT.to_string(),
-            fn_name::REFCOUNT_DECREMENT => symbol::REFCOUNT_DECREMENT.to_string(),
-            fn_name::SHARED_ALLOC => symbol::SHARED_ALLOC.to_string(),
-            fn_name::SDIV_MAGIC => symbol::SDIV_MAGIC.to_string(),
-            fn_name::SHARED_DOWNGRADE => symbol::SHARED_DOWNGRADE.to_string(),
-            fn_name::WEAK_DECREMENT => symbol::WEAK_DECREMENT.to_string(),
-            fn_name::WEAK_UPGRADE => symbol::WEAK_UPGRADE.to_string(),
-            fn_name::HUGE_FREE => symbol::HUGE_FREE.to_string(),
-            fn_name::SHARED_FREE => symbol::SHARED_FREE.to_string(),
-            fn_name::SHARED_DEALLOC => symbol::SHARED_DEALLOC.to_string(),
-            fn_name::STRING_FREE => symbol::STRING_FREE.to_string(),
-            fn_name::EXIT => stdlib_symbol::mangle(mod_path::SYSTEM, fn_name::EXIT),
-            fn_name::SLEEP => stdlib_symbol::mangle(mod_path::SYSTEM, fn_name::SLEEP),
-            fn_name::NOW => stdlib_symbol::mangle(mod_path::SYSTEM, fn_name::NOW),
-            other => {
-                return Err(crate::error::internal_err(
-                    crate::error::msg::unknown_runtime_key(other),
-                ));
-            }
-        };
-        Ok(resolved)
-    }
+/// The LLVM symbol a runtime key names, read off the row `abi::runtime_fn`
+/// holds for it.
+///
+/// Not a method: the answer depends on nothing a build carries. What a build
+/// *can* override is a role, and goes through [`AbiResolver::resolve_internal`].
+///
+/// # Errors
+/// `msg::unknown_runtime_key` for a key with no row — a typo in `fn_name::*`
+/// would otherwise reach the linker as an unresolved symbol.
+pub fn runtime_symbol(key: &str) -> Result<&'static str, CodegenError> {
+    runtime_fn::resolve_symbol(key).ok_or_else(|| internal_err(msg::unknown_runtime_key(key)))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use axle_common::abi::fn_name;
     use axle_hir::stdlib_metadata::{QualifiedName, StdlibMetadata};
+
+    use super::*;
+
+    /// Every keyed row answers with the symbol it names. A second copy of the
+    /// pairing is what this replaces, and a copy is only ever as true as the
+    /// last edit that remembered it: the sweep caught `exit` answering
+    /// `__axle_stdlib_sys_exit` while its row said `__axle_exit`.
+    #[test]
+    fn test_runtime_symbol_answers_every_keyed_row_with_its_own_symbol() {
+        let mut keyed = 0;
+        for def in runtime_fn::RUNTIME_FUNCTIONS {
+            let Some(key) = def.axle_name else { continue };
+            keyed += 1;
+            let resolved = runtime_symbol(key).expect("a keyed row's key resolves");
+            assert_eq!(
+                resolved, def.llvm_symbol,
+                "key `{key}` does not answer its own row's symbol"
+            );
+        }
+        assert!(
+            keyed > 20,
+            "the sweep compared almost nothing: {keyed} rows"
+        );
+    }
+
+    /// A key no row declares is refused rather than passed through: a typo
+    /// would otherwise reach the linker as an unresolved symbol.
+    #[test]
+    fn test_runtime_symbol_refuses_a_key_no_row_declares() {
+        assert!(runtime_symbol("not_a_runtime_key").is_err());
+        assert!(runtime_symbol("").is_err());
+    }
 
     #[test]
     fn string_concat_resolves_from_defaults() {
@@ -176,35 +181,17 @@ mod tests {
         );
     }
 
+    /// The two paths that reach one symbol agree on it. `Throw` is both an
+    /// overridable role and a key, and a build that spelled them differently
+    /// would throw through one symbol and catch through another.
     #[test]
-    fn resolve_runtime_throw_returns_axle_symbol() {
-        let meta = StdlibMetadata::empty();
+    fn test_the_role_and_the_key_reach_one_throw_symbol() {
+        let meta = StdlibMetadata::with_defaults();
         let resolver = AbiResolver::new(&meta);
         assert_eq!(
-            resolver.resolve_runtime(fn_name::THROW).unwrap(),
-            "__axle_throw"
+            resolver.resolve_internal(InternalRole::Throw).unwrap(),
+            runtime_symbol(fn_name::THROW).unwrap()
         );
-        assert_eq!(
-            resolver.resolve_runtime(fn_name::AXLE_THROW).unwrap(),
-            "__axle_throw"
-        );
-    }
-
-    #[test]
-    fn resolve_runtime_exit_mangles_stdlib_system() {
-        let meta = StdlibMetadata::empty();
-        let resolver = AbiResolver::new(&meta);
-        assert_eq!(
-            resolver.resolve_runtime(fn_name::EXIT).unwrap(),
-            "__axle_stdlib_sys_exit"
-        );
-    }
-
-    #[test]
-    fn resolve_runtime_unknown_key_errors() {
-        let meta = StdlibMetadata::empty();
-        let resolver = AbiResolver::new(&meta);
-        assert!(resolver.resolve_runtime("not_a_real_key").is_err());
     }
 
     #[test]

@@ -41,6 +41,7 @@ use inkwell::values::PointerValue;
 use super::runtime_call::RuntimeCall;
 use super::tier_resolver::emit_buffer_free;
 use super::ProgramCodegen;
+use crate::abi_resolver::runtime_symbol;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::mem::{array_total_bytes, dynamic_array_alloc_base, ArraySize, CountBound};
@@ -203,8 +204,8 @@ pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(
             bound: CountBound::HeaderRoundTrip,
         },
     )?;
-    let sym = cg.abi().resolve_runtime(fn_name::HUGE_FREE)?;
-    RuntimeCall::new(cg, &sym)
+    let sym = runtime_symbol(fn_name::HUGE_FREE)?;
+    RuntimeCall::new(cg, sym)
         .arg_ptr(base)
         .arg_int(n)
         .build(labels::LL_HUGE_FREE_CALL)?;
@@ -221,8 +222,8 @@ pub(in crate::hir_codegen) fn emit_free_string_slot<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     slot_ptr: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    let free_sym = cg.abi().resolve_runtime(fn_name::STRING_FREE)?;
-    RuntimeCall::new(cg, &free_sym)
+    let free_sym = runtime_symbol(fn_name::STRING_FREE)?;
+    RuntimeCall::new(cg, free_sym)
         .arg_ptr(slot_ptr)
         .build(labels::LL_ARR_FREE_STRING_CALL)?;
     Ok(())
@@ -246,8 +247,8 @@ pub(in crate::hir_codegen) fn emit_dtor_then_free<'ctx, 'hir>(
     if let Some(class) = class {
         super::dtor::emit_if_any(cg, class, ptr)?;
     }
-    let free_sym = cg.abi().resolve_runtime(fn_name::FREE)?;
-    RuntimeCall::new(cg, &free_sym)
+    let free_sym = runtime_symbol(fn_name::FREE)?;
+    RuntimeCall::new(cg, free_sym)
         .arg_ptr(ptr)
         .build(labels::LL_FREE_CALL)?;
     Ok(())
@@ -274,7 +275,7 @@ where
     let len_ptr = crate::hir_codegen::mem::header_slot(
         cg,
         arr_ptr,
-        axle_common::limits::ARRAY_HEADER_SIZE,
+        ARRAY_HEADER_SIZE,
         ARRAY_LEN_OFFSET,
         labels::LL_ARR_FREE_LEN_GEP,
     )?;

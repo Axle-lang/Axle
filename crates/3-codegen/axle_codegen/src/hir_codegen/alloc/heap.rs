@@ -25,6 +25,7 @@
 
 pub(in crate::hir_codegen) use super::site::AllocSite;
 use super::{arena_alloc, exceptions, ProgramCodegen};
+use crate::abi_resolver::runtime_symbol;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::args;
 use crate::hir_codegen::read;
@@ -251,12 +252,12 @@ fn emit_shared_alloc<'ctx, 'hir>(
     let size_i64 = struct_size_i64(cg, st)?;
     // Resolve through the one role→symbol table (CONV-005) so the shared
     // allocator matches the `axle_shared_free` the scope-exit drop emits.
-    let alloc_sym = cg.abi().resolve_runtime(fn_name::SHARED_ALLOC)?;
-    let ret = RuntimeCall::new(cg, &alloc_sym)
+    let alloc_sym = runtime_symbol(fn_name::SHARED_ALLOC)?;
+    let ret = RuntimeCall::new(cg, alloc_sym)
         .arg_int(size_i64)
         .build(labels::LL_SHARED_ALLOC)?;
     let ptr = expect_ptr(
-        ret.ok_or_else(|| internal_err(msg::runtime_alloc_void(&alloc_sym)))?,
+        ret.ok_or_else(|| internal_err(msg::runtime_alloc_void(alloc_sym)))?,
         "shared_alloc: runtime returns the payload pointer",
     )?;
     Ok(ptr)

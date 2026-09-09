@@ -18,6 +18,7 @@
 
 use super::runtime_call::RuntimeCall;
 use super::ProgramCodegen;
+use crate::abi_resolver::runtime_symbol;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_common::abi::{fn_name, symbol};
@@ -114,16 +115,16 @@ pub(in crate::hir_codegen) fn emit_buffer_free<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     match free_size {
         Some(n) => {
-            let sym = cg.abi().resolve_runtime(fn_name::HUGE_FREE)?;
+            let sym = runtime_symbol(fn_name::HUGE_FREE)?;
             let size = cg.ir().const_exact(cg.context.i64_type(), i128::from(n))?;
-            RuntimeCall::new(cg, &sym)
+            RuntimeCall::new(cg, sym)
                 .arg_ptr(base)
                 .arg_int(size)
                 .build(labels::LL_HUGE_FREE_CALL)?;
         }
         None => {
-            let sym = cg.abi().resolve_runtime(fn_name::FREE)?;
-            RuntimeCall::new(cg, &sym)
+            let sym = runtime_symbol(fn_name::FREE)?;
+            RuntimeCall::new(cg, sym)
                 .arg_ptr(base)
                 .build(labels::LL_FREE_CALL)?;
         }

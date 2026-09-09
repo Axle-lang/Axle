@@ -45,13 +45,19 @@ pub enum ReturnTy {
 /// modifying one requires only updating the table.
 #[derive(Debug)]
 pub struct RuntimeFnDef {
-    /// The Axle spelling a source program can call, when there is one.
+    /// The `abi::fn_name` key this function is asked for by — the spelling a
+    /// source program calls when there is one, and otherwise the key a codegen
+    /// site holds when the symbol it wants depends on an allocation tier or a
+    /// refcount strength.
     ///
-    /// `None` for a runtime primitive with no source-level name — the arena's
-    /// slow path, a coroutine handle, the join protocol. They are reached only
-    /// by their symbol, from codegen, and a row exists for them because the
-    /// *signature* is the table's other job and they need it as much as a
-    /// named function does.
+    /// It is what `AbiResolver::resolve_runtime` resolves and what
+    /// [`never_returns_axle`] is asked with, so a key here is a key both
+    /// answer for.
+    ///
+    /// `None` for a primitive reached only by its symbol — a coroutine handle,
+    /// the join protocol, the spawn plumbing. A row exists for them because
+    /// the *signature* is the table's other job and they need it as much as a
+    /// keyed function does.
     pub axle_name: Option<&'static str>,
     /// LLVM symbol name (what the linker resolves).
     pub llvm_symbol: &'static str,

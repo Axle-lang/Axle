@@ -18,19 +18,33 @@ let symbol = cg.abi().resolve_internal(InternalRole::StringConcat)?;
 
 `ProgramCodegen::abi()` returns a fresh `AbiResolver<'_>` borrowing
 `cg.stdlib_meta` — single source of truth for the resolution table.
-`AbiResolver` exposes two resolution entry points:
 
-- `resolve_internal(role: InternalRole) -> Result<String, CodegenError>`
-  — maps a language-construct role to its mangled stdlib symbol via the
-  `QualifiedName` stored in `StdlibMetadata::internal_functions[role]`
-  (non-empty module → `stdlib_symbol::mangle(module, name)`; empty
-  module → `name` verbatim as a direct runtime symbol). Returns `Err` if
-  the role is unregistered.
-- `resolve_runtime(key: &str) -> Result<String, CodegenError>` — maps an
-  `axle_common::abi::fn_name` constant (`THROW`, `EXIT`, `SLEEP`, `NOW`,
-  …) to its LLVM symbol; an unknown key returns an `internal_err`,
-  catching typos before they become link-time failures. See
-  [`runtime-calls.md`](runtime-calls.md).
+`resolve_internal(role: InternalRole) -> Result<String, CodegenError>` maps a
+language-construct role to its mangled stdlib symbol via the `QualifiedName`
+stored in `StdlibMetadata::internal_functions[role]` (non-empty module →
+`stdlib_symbol::mangle(module, name)`; empty module → `name` verbatim as a
+direct runtime symbol). It returns `Err` if the role is unregistered. This is
+the resolver's whole job: a role is what a *build* may rebind.
+
+Beside it in the same module, and deliberately not a method:
+
+```rust
+pub fn runtime_symbol(key: &str) -> Result<&'static str, CodegenError>
+```
+
+It maps an `axle_common::abi::fn_name` key to its LLVM symbol by reading the
+row `abi::runtime_fn` holds for it, so the pairing is stated once and the
+signature that same row carries cannot belong to a different symbol. It answers
+nothing a build can override, which is why it takes no resolver.
+
+Its callers are the sites that hold a *key* rather than a symbol because which
+symbol they want is decided at emission — `alloc/{tier_resolver,refcount,
+array_free,transitions,heap}.rs`, where the allocation tier picks `free`
+against `__axle_runtime_huge_free` and a program with no `Weak<T>` picks
+`axle_shared_dealloc` against `axle_shared_free`. A site naming one fixed
+primitive uses its `symbol::*` constant directly. An unknown key is an
+`internal_err`, catching a typo before it becomes a link-time failure. See
+[`runtime-calls.md`](runtime-calls.md).
 
 ## Internal roles
 
