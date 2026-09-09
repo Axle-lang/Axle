@@ -10,7 +10,7 @@ use super::try_layout::TryCatchLayout;
 use super::unwind::rethrow_exception;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::TryScope;
-use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
+use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::slot::LocalSlot;
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
@@ -223,7 +223,7 @@ fn emit_caught_exception_free<'ctx, 'hir>(
         None => cg.ir().load_at(value_slot, labels::LL_TRY_VALUE_LOAD)?,
     };
     let obj = expect_ptr(raw, "caught exception value loads as a pointer")?;
-    RuntimeCall::new(cg, symbol::EXCEPTION_FREE, RuntimeReturn::Void)
+    RuntimeCall::new(cg, symbol::EXCEPTION_FREE)
         .arg_ptr(obj)
         .build(labels::LL_EXCEPTION_FREE_CALL)?;
     Ok(())

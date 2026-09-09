@@ -66,7 +66,7 @@ fn mutex_call<'ctx, 'hir>(
     sym: &str,
     lock_ptr: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    RuntimeCall::new(cg, sym, RuntimeReturn::Void)
+    RuntimeCall::shaped(cg, sym, RuntimeReturn::Void)
         .arg_ptr(lock_ptr)
         .build(labels::LL_SYNC_CALL)?;
     Ok(())

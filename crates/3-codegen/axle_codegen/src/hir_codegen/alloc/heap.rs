@@ -253,7 +253,7 @@ fn emit_shared_alloc<'ctx, 'hir>(
     // Resolve through the one role→symbol table (CONV-005) so the shared
     // allocator matches the `axle_shared_free` the scope-exit drop emits.
     let alloc_sym = cg.abi().resolve_runtime(fn_name::SHARED_ALLOC)?;
-    let ret = RuntimeCall::new(cg, &alloc_sym, RuntimeReturn::Basic(ptr_ret))
+    let ret = RuntimeCall::shaped(cg, &alloc_sym, RuntimeReturn::Basic(ptr_ret))
         .arg_int(size_i64)
         .build(labels::LL_SHARED_ALLOC)?;
     let ptr = expect_ptr(

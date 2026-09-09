@@ -89,14 +89,10 @@ fn concat_variadic<'ctx, 'hir>(
     let count = cg
         .ir()
         .const_exact(cg.context.i64_type(), parts.len() as i128)?;
-    RuntimeCall::new(
-        cg,
-        symbol::STRING_CONCAT_N,
-        RuntimeReturn::Basic(ptr_ty.as_basic_type_enum()),
-    )
-    .arg_ptr(arr_alloca.ptr())
-    .arg_int(count)
-    .build_basic(labels::LL_STR_CONCAT_N_CALL)
+    RuntimeCall::new(cg, symbol::STRING_CONCAT_N)
+        .arg_ptr(arr_alloca.ptr())
+        .arg_int(count)
+        .build_basic(labels::LL_STR_CONCAT_N_CALL)
 }
 
 /// Declare (idempotent) + call the runtime's
@@ -109,7 +105,7 @@ fn lower_pair<'ctx, 'hir>(
     let ffi_name = cg.abi().resolve_internal(InternalRole::StringConcat)?;
     let ptr_ty = cg.opaque_ptr_type();
     let ret_ty = ptr_ty.as_basic_type_enum();
-    RuntimeCall::new(cg, &ffi_name, RuntimeReturn::Basic(ret_ty))
+    RuntimeCall::shaped(cg, &ffi_name, RuntimeReturn::Basic(ret_ty))
         .arg(a.into(), BasicMetadataTypeEnum::PointerType(ptr_ty))
         .arg(b.into(), BasicMetadataTypeEnum::PointerType(ptr_ty))
         .build_basic(labels::LL_STR_CONCAT)

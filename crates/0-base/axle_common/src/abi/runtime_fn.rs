@@ -496,6 +496,83 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::Ptr, ParamTy::I64],
         ret: ReturnTy::Ptr,
     },
+    // --- Arena reset, and the exception block's own free ---
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::ARENA_RESET_TO_MARK,
+        params: &[
+            ParamTy::I64,
+            ParamTy::Ptr,
+            ParamTy::Ptr,
+            ParamTy::Ptr,
+            ParamTy::Ptr,
+            ParamTy::Ptr,
+        ],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::EXCEPTION_FREE,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
+    // --- Mutex teardown ---
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::MUTEX_UNLOCK,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::MUTEX_DESTROY,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
+    // --- Profiling hooks and the SIMD dispatch table ---
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::PROF_ENTER,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::I64,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::PROF_EXIT,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::SIMD_INIT,
+        params: &[],
+        ret: ReturnTy::Void,
+    },
+    // --- Weak references and the string concat ---
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::WEAK_UPGRADE,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::WEAK_DECREMENT,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::SHARED_DOWNGRADE,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::STRING_CONCAT_N,
+        params: &[ParamTy::Ptr, ParamTy::I64],
+        ret: ReturnTy::Ptr,
+    },
 ];
 
 /// Resolve an Axle function name to its LLVM symbol name.

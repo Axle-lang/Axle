@@ -45,7 +45,7 @@ use inkwell::values::IntValue;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
-use crate::hir_codegen::runtime::call_builder::{RuntimeCall, RuntimeReturn};
+use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::{ArenaGlobals, ProgramCodegen};
 use crate::labels;
 
@@ -364,7 +364,7 @@ pub(in crate::hir_codegen) fn emit_arena_reset_to_mark<'ctx, 'hir>(
 
     // Slow: hand the whole reset to the runtime, which frees the excess
     // chunks/bigs and writes every global back — including the two counts.
-    RuntimeCall::new(cg, symbol::ARENA_RESET_TO_MARK, RuntimeReturn::Void)
+    RuntimeCall::new(cg, symbol::ARENA_RESET_TO_MARK)
         .arg_int(mark)
         .arg_ptr(g.cursor.ptr())
         .arg_ptr(g.chunk_base.ptr())

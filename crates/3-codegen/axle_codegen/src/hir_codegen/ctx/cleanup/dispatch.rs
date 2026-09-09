@@ -10,7 +10,7 @@
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::emit_state::Cleanup;
 use crate::hir_codegen::ctx::ProgramCodegen;
-use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
+use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::labels;
 use axle_common::abi::symbol;
 
@@ -26,7 +26,7 @@ pub(in crate::hir_codegen) fn emit_cleanup<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     match cleanup {
         Cleanup::MutexUnlock(lock_ptr) => {
-            RuntimeCall::new(cg, symbol::MUTEX_UNLOCK, RuntimeReturn::Void)
+            RuntimeCall::new(cg, symbol::MUTEX_UNLOCK)
                 .arg_ptr(lock_ptr)
                 .build(labels::LL_SYNC_CALL)?;
             Ok(())

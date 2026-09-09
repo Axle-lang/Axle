@@ -11,7 +11,7 @@ use crate::hir_codegen::ctx::cleanup::unwind_chain;
 use crate::hir_codegen::ctx::TryScope;
 use crate::hir_codegen::exceptions::unwind::{emit_unwind_propagation, emit_unwind_terminator};
 use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
-use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
+use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
@@ -37,8 +37,6 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     cg: &mut ProgramCodegen,
     unwind_cleanups: &[HirStmt],
 ) -> Result<(), CodegenError> {
-    let bool_ty = cg.ir().bool_type();
-
     // Skip the check when the current block is already terminated —
     // the call we just emitted may have been a tail-call wrapped in
     // its own terminator, in which case appending more IR here
@@ -56,12 +54,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     // this declaration in lock-step, or the i1 read would silently pick
     // the wrong bit.
     let has_exc = Cond::assume(expect_int(
-        RuntimeCall::new(
-            cg,
-            symbol::HAS_EXCEPTION,
-            RuntimeReturn::Basic(bool_ty.into()),
-        )
-        .build_basic(labels::LL_HAS_EXCEPTION_CALL)?,
+        RuntimeCall::new(cg, symbol::HAS_EXCEPTION).build_basic(labels::LL_HAS_EXCEPTION_CALL)?,
         "axle_has_exception returns a bool (i1)",
     )?);
 
@@ -211,24 +204,13 @@ fn is_bare_unwind_edge(cg: &ProgramCodegen, unwind_cleanups: &[HirStmt]) -> bool
 fn take_exception_into_ssa<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
 ) -> Result<(PointerValue<'ctx>, IntValue<'ctx>), CodegenError> {
-    let i32_ty = cg.context.i32_type();
-    let ptr_ty = cg.opaque_ptr_type();
     let class_val = expect_int(
-        RuntimeCall::new(
-            cg,
-            symbol::CURRENT_EXCEPTION_CLASS_ID,
-            RuntimeReturn::Basic(i32_ty.into()),
-        )
-        .build_basic(labels::LL_CLASS_ID_LOAD_CALL)?,
+        RuntimeCall::new(cg, symbol::CURRENT_EXCEPTION_CLASS_ID)
+            .build_basic(labels::LL_CLASS_ID_LOAD_CALL)?,
         "current exception class id is an i32",
     )?;
     let ptr_val = expect_ptr(
-        RuntimeCall::new(
-            cg,
-            symbol::TAKE_EXCEPTION,
-            RuntimeReturn::Basic(ptr_ty.into()),
-        )
-        .build_basic(labels::LL_TAKE_EXCEPTION_CALL)?,
+        RuntimeCall::new(cg, symbol::TAKE_EXCEPTION).build_basic(labels::LL_TAKE_EXCEPTION_CALL)?,
         "take_exception returns the exception pointer",
     )?;
     Ok((ptr_val, class_val))

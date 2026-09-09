@@ -79,7 +79,7 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     // from the `free` the paired allocation sites emit.
     let alloc_sym = cg.abi().resolve_runtime(fn_name::SHARED_ALLOC)?;
     let shared = expect_ptr(
-        RuntimeCall::new(cg, &alloc_sym, RuntimeReturn::Basic(ptr_ret))
+        RuntimeCall::shaped(cg, &alloc_sym, RuntimeReturn::Basic(ptr_ret))
             .arg_int(size)
             .build_basic(labels::LL_SHARED_ALLOC)?,
         "axle_shared_alloc returns a pointer",
@@ -99,7 +99,7 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     // drop-insertion), so reclaim its old buffer here — through the
     // resolver so this `free` matches the allocator's `free` symbol.
     let free_sym = cg.abi().resolve_runtime(fn_name::FREE)?;
-    RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
+    RuntimeCall::shaped(cg, &free_sym, RuntimeReturn::Void)
         .arg_ptr(src)
         .build(labels::LL_SHARE_WRAP_FREE)?;
     Ok(shared.into())
@@ -173,7 +173,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     let align = cg.abi_layout().abi_alignment(&st);
     cg.memcpy_buffer(own, align, shared, align, size)?;
     let free_sym = cg.abi().resolve_runtime(fn_name::SHARED_FREE)?;
-    RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
+    RuntimeCall::shaped(cg, &free_sym, RuntimeReturn::Void)
         .arg_ptr(shared)
         .build(labels::LL_TRY_UNWRAP_SHARED_FREE)?;
     // This arm does not leave from the block it entered: `emit_struct_malloc`
@@ -203,8 +203,7 @@ pub(in crate::hir_codegen) fn emit_downgrade<'ctx, 'hir>(
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let ptr = cg.lower_expr(inner)?.expect_pointer("downgrade source")?;
-    let ret = cg.opaque_ptr_type().as_basic_type_enum();
-    RuntimeCall::new(cg, symbol::SHARED_DOWNGRADE, RuntimeReturn::Basic(ret))
+    RuntimeCall::new(cg, symbol::SHARED_DOWNGRADE)
         .arg_ptr(ptr)
         .build_basic(labels::LL_DOWNGRADE)
 }
@@ -217,8 +216,7 @@ pub(in crate::hir_codegen) fn emit_upgrade<'ctx, 'hir>(
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let ptr = cg.lower_expr(inner)?.expect_pointer("upgrade source")?;
-    let ret = cg.opaque_ptr_type().as_basic_type_enum();
-    RuntimeCall::new(cg, symbol::WEAK_UPGRADE, RuntimeReturn::Basic(ret))
+    RuntimeCall::new(cg, symbol::WEAK_UPGRADE)
         .arg_ptr(ptr)
         .build_basic(labels::LL_UPGRADE)
 }
@@ -250,7 +248,7 @@ pub(in crate::hir_codegen) fn emit_weak_dec_slot<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ptr: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    RuntimeCall::new(cg, symbol::WEAK_DECREMENT, RuntimeReturn::Void)
+    RuntimeCall::new(cg, symbol::WEAK_DECREMENT)
         .arg_ptr(ptr)
         .build(labels::LL_WEAK_DEC)?;
     Ok(())

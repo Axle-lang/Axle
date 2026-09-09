@@ -5,7 +5,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::cleanup::unwind_chain;
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
 use crate::hir_codegen::read;
-use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
+use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::expect_ptr;
@@ -147,7 +147,7 @@ fn emit_native_throw_and_unwind<'ctx, 'hir>(
         cg.ir().load(ptr_ty, value, labels::LL_THROW_MSG)?,
         "exception message field loads as a pointer",
     )?;
-    RuntimeCall::new(cg, symbol::NATIVE_THROW, RuntimeReturn::Void)
+    RuntimeCall::new(cg, symbol::NATIVE_THROW)
         .arg_ptr(name_ptr)
         .arg_ptr(message)
         .build(labels::LL_THROW_CALL)?;
@@ -164,7 +164,7 @@ pub(super) fn emit_runtime_stash<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let i32_ty = cg.context.i32_type();
     let class_const = i32_ty.const_int(class_id.unwrap_or(NO_CLASS_ID) as u64, false);
-    RuntimeCall::new(cg, symbol::THROW, RuntimeReturn::Void)
+    RuntimeCall::new(cg, symbol::THROW)
         .arg_ptr(ptr)
         .arg(
             BasicMetadataValueEnum::IntValue(class_const),

@@ -32,7 +32,7 @@ use axle_common::abi::symbol;
 use axle_hir::HirFunction;
 
 use crate::error::CodegenError;
-use crate::hir_codegen::runtime::call_builder::{RuntimeCall, RuntimeReturn};
+use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels::{LL_PROF_DEPTH_SLOT, LL_PROF_ENTER, LL_PROF_EXIT};
 
@@ -50,7 +50,7 @@ pub(in crate::hir_codegen) fn emit_enter<'ctx>(
     }
     let i64_ty = cg.context.i64_type();
     let id = cg.ir().const_exact(i64_ty, i128::from(f.id.0))?;
-    let depth = RuntimeCall::new(cg, symbol::PROF_ENTER, RuntimeReturn::Basic(i64_ty.into()))
+    let depth = RuntimeCall::new(cg, symbol::PROF_ENTER)
         .arg_int(id)
         .build(LL_PROF_ENTER)?;
     // The slot is written with the depth the call answered, in the entry
@@ -86,7 +86,7 @@ pub(in crate::hir_codegen) fn emit_exit(
         loaded,
         "the profiler's depth slot holds the i64 the entry hook returned",
     )?;
-    RuntimeCall::new(cg, symbol::PROF_EXIT, RuntimeReturn::Void)
+    RuntimeCall::new(cg, symbol::PROF_EXIT)
         .arg_int(depth)
         .build(LL_PROF_EXIT)?;
     Ok(())

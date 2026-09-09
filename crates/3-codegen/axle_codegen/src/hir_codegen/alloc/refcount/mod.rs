@@ -422,7 +422,7 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     if let Some(class_id) = class_id {
         super::dtor::emit_if_any(cg, class_id, ptr)?;
     }
-    RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
+    RuntimeCall::shaped(cg, &free_sym, RuntimeReturn::Void)
         .arg_ptr(ptr)
         .build(labels::LL_REFCOUNT_FREE_CALL)?;
     guard.close(&cg.ir())?;

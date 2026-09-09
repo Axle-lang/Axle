@@ -204,7 +204,7 @@ pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(
         },
     )?;
     let sym = cg.abi().resolve_runtime(fn_name::HUGE_FREE)?;
-    RuntimeCall::new(cg, &sym, RuntimeReturn::Void)
+    RuntimeCall::shaped(cg, &sym, RuntimeReturn::Void)
         .arg_ptr(base)
         .arg_int(n)
         .build(labels::LL_HUGE_FREE_CALL)?;
@@ -222,7 +222,7 @@ pub(in crate::hir_codegen) fn emit_free_string_slot<'ctx, 'hir>(
     slot_ptr: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
     let free_sym = cg.abi().resolve_runtime(fn_name::STRING_FREE)?;
-    RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
+    RuntimeCall::shaped(cg, &free_sym, RuntimeReturn::Void)
         .arg_ptr(slot_ptr)
         .build(labels::LL_ARR_FREE_STRING_CALL)?;
     Ok(())
@@ -247,7 +247,7 @@ pub(in crate::hir_codegen) fn emit_dtor_then_free<'ctx, 'hir>(
         super::dtor::emit_if_any(cg, class, ptr)?;
     }
     let free_sym = cg.abi().resolve_runtime(fn_name::FREE)?;
-    RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
+    RuntimeCall::shaped(cg, &free_sym, RuntimeReturn::Void)
         .arg_ptr(ptr)
         .build(labels::LL_FREE_CALL)?;
     Ok(())

@@ -71,6 +71,29 @@ pub fn runtime_signature_conflict(
 /// That door exists to take the signature out of the caller's hands, so it
 /// has nowhere to read one from. Either the symbol wants a row, or it is one
 /// of the shapes no table can hold and belongs at `declare_shaped_fn`.
+/// A catalogued runtime call was handed the wrong number of values.
+///
+/// The check the builder could not make while it assembled the signature from
+/// the arguments: any set of them agreed with itself.
+pub fn runtime_arg_count_off_catalogue(
+    symbol: impl std::fmt::Display,
+    declared: usize,
+    passed: usize,
+) -> String {
+    format!("runtime call to `{symbol}` takes {declared} argument(s), but {passed} were passed")
+}
+
+/// A catalogued runtime call was handed a value of the wrong type. See
+/// [`runtime_arg_count_off_catalogue`].
+pub fn runtime_arg_type_off_catalogue(
+    symbol: impl std::fmt::Display,
+    index: usize,
+    declared: impl std::fmt::Debug,
+    passed: impl std::fmt::Debug,
+) -> String {
+    format!("runtime call to `{symbol}` takes {declared:?} at argument {index}, but got {passed:?}")
+}
+
 pub fn runtime_symbol_uncatalogued(symbol: impl std::fmt::Display) -> String {
     format!(
         "runtime symbol `{}` has no row in `abi::runtime_fn`, so its \

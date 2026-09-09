@@ -11,7 +11,7 @@ use inkwell::values::IntValue;
 use super::{cleanup, ProgramCodegen};
 use crate::error::CodegenError;
 use crate::hir_codegen::dispatch_stmt;
-use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
+use crate::hir_codegen::runtime_call::RuntimeCall;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Emit every pending [`Cleanup`] before a function-exit
@@ -86,13 +86,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let opaque_ptr_ty = self.opaque_ptr_type();
         let buf = self.ir().load_at(alloca, crate::labels::LL_FFI_STR_PTR)?;
         let buf_ptr = buf.expect_pointer("ffi_string_free")?;
-        RuntimeCall::new(
-            self,
-            axle_common::abi::symbol::STRING_FREE,
-            RuntimeReturn::Void,
-        )
-        .arg_ptr(buf_ptr)
-        .build(crate::labels::LL_FFI_STR_FREE_CALL)?;
+        RuntimeCall::new(self, axle_common::abi::symbol::STRING_FREE)
+            .arg_ptr(buf_ptr)
+            .build(crate::labels::LL_FFI_STR_FREE_CALL)?;
         self.ir().store_at(alloca, opaque_ptr_ty.const_null())?;
         Ok(())
     }

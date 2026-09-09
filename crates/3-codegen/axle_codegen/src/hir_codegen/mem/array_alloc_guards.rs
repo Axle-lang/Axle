@@ -82,11 +82,7 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
         dereferenceable: Option<u64>,
     ) -> Result<PointerValue<'ctx>, CodegenError> {
         let msg_ptr = self.panic_message_ptr(abi::ARRAY_ALLOC_OUT_OF_MEMORY_MSG)?;
-        let panic_ty = self
-            .context
-            .void_type()
-            .fn_type(&[self.opaque_ptr_type().into()], false);
-        let panic_fn = self.declare_shaped_fn(abi::symbol::PANIC_MSG, panic_ty)?;
+        let panic_fn = self.declare_runtime(abi::symbol::PANIC_MSG)?;
         Ok(emit_checked_alloc(
             &self.ir(),
             self.context,

@@ -123,8 +123,17 @@ kernel, a stdlib name mangled at the site. There the caller builds the type
 because nobody else can, and the door's name says which situation the reader is
 looking at.
 
-Both are idempotent and bypass `ModuleCg::declare_function` (and its freeze
-assert) by design — runtime externs are addressed by symbol name, never by
+`RuntimeCall` carries the same split. `RuntimeCall::new(cg, symbol)` reads the
+row: the caller passes values, and the count and widths are checked against
+what the callee declares — the comparison the builder could not make while it
+assembled the signature *from* those arguments, where any set of them agreed
+with itself. `RuntimeCall::shaped(cg, symbol, ret)` is the door for a symbol
+computed at the site, or one whose return LLVM can express and the table
+cannot: `axle_sdiv_magic` answers a `{ i64, i64 }` pair, and `ReturnTy` has no
+variant for it.
+
+Both declaration doors are idempotent and bypass `ModuleCg::declare_function`
+(and its freeze assert) by design — runtime externs are addressed by symbol name, never by
 `FunctionId`. Both attach `apply_runtime_purity_attrs` from
 [`../optimization/runtime-attrs.md`](../optimization/runtime-attrs.md) at first
 declaration, and both refuse a second declaration of one symbol under a

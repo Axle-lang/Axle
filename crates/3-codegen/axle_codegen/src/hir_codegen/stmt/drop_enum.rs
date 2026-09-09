@@ -31,7 +31,7 @@ use crate::hir_codegen::alloc::refcount::{emit_refcount_dec_with_drop, PointerNu
 use crate::hir_codegen::alloc::transitions::emit_weak_dec_slot;
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::read;
-use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
+use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::labels;
 
 // The teardown *shape* of a payload field is [`axle_hir::EnumPayloadDrop`],
@@ -162,13 +162,9 @@ fn emit_field_teardown<'ctx>(
         // shape is an owning one.
         EnumPayloadDrop::None => {}
         EnumPayloadDrop::StringFree => {
-            RuntimeCall::new(
-                cg,
-                axle_common::abi::symbol::STRING_FREE,
-                RuntimeReturn::Void,
-            )
-            .arg_ptr(sv)
-            .build(labels::LL_FFI_STR_FREE_CALL)?;
+            RuntimeCall::new(cg, axle_common::abi::symbol::STRING_FREE)
+                .arg_ptr(sv)
+                .build(labels::LL_FFI_STR_FREE_CALL)?;
         }
         EnumPayloadDrop::Object(class) => emit_dtor_then_free(cg, Some(class), sv)?,
         EnumPayloadDrop::SharedDec => emit_shared_dec(cg, field.ty, sv)?,

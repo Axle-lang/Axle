@@ -24,7 +24,7 @@
 use crate::error::CodegenError;
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
 use crate::hir_codegen::read;
-use crate::hir_codegen::runtime::call_builder::{RuntimeCall, RuntimeReturn};
+use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::symbol;
@@ -37,7 +37,7 @@ use inkwell::values::BasicMetadataValueEnum;
 /// `__axle_simd_fma_*` / `__axle_simd_reduce_*` call) executes. The
 /// runtime symbol is `extern "C" fn() -> void`; declared lazily.
 pub(in crate::hir_codegen) fn emit_simd_init(cg: &mut ProgramCodegen) -> Result<(), CodegenError> {
-    RuntimeCall::new(cg, symbol::SIMD_INIT, RuntimeReturn::Void).build(labels::LL_CALL)?;
+    RuntimeCall::new(cg, symbol::SIMD_INIT).build(labels::LL_CALL)?;
     Ok(())
 }
 
@@ -55,7 +55,7 @@ pub(in crate::hir_codegen) fn emit_class_registry(
     for (class_id, name) in pairs {
         let name_ptr = intern_cstring(cg, &name, labels::LL_CSTR)?;
         let id_const = cg.ir().const_exact(i32_ty, i128::from(class_id))?;
-        RuntimeCall::new(cg, symbol::REGISTER_EXCEPTION_CLASS, RuntimeReturn::Void)
+        RuntimeCall::new(cg, symbol::REGISTER_EXCEPTION_CLASS)
             .arg_ptr(name_ptr)
             .arg(
                 BasicMetadataValueEnum::IntValue(id_const),

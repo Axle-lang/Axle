@@ -1,23 +1,18 @@
-//! Thin builder around `ProgramCodegen::declare_runtime_fn` +
-//! `build_call` that factors out the "lookup-or-declare runtime fn,
-//! then invoke it" pattern shared by `misc::{refcount_inc,
-//! refcount_dec, lower_free, lower_throw, lower_synchronized}`.
+//! Declaring a runtime primitive and calling it, as one step.
 //!
-//! ## Argument shapes
+//! [`RuntimeCall::new`] names a catalogued symbol and reads its shape from
+//! `abi::runtime_fn`. The call site supplies values and nothing else: the
+//! return type it used to state, and the parameter widths it used to imply
+//! from the values it happened to pass, both come from the row the runtime's
+//! own `extern "C"` is written against.
 //!
-//! The typed shortcuts cover only the runtime ABI shapes that
-//! exist today —
+//! [`RuntimeCall::shaped`] is the door for the rest — a symbol computed at the
+//! site, or one whose return LLVM can express and the table cannot, such as
+//! the `{ i64, i64 }` pair `axle_sdiv_magic` answers. There the caller states
+//! the return type, as every caller used to.
 //!
-//! - [`Self::arg_ptr`] — pointer arg (the common case: refcount,
-//!   free, throw, etc.).
-//! - [`Self::arg_int`] — integer arg (size_t for runtime allocators).
-//!
-//! No `arg_float` or `arg_struct` (by-value) helper because no
-//! runtime primitive currently takes those — adding them would
-//! invite call sites to invent shapes that the runtime doesn't
-//! implement. If a future runtime symbol does, extend this builder
-//! rather than working around it via `declare_runtime_fn` ad-hoc.
-//! [`Self::arg`] is the escape hatch for unusual signatures.
+//! [`Self::arg_ptr`] and [`Self::arg_int`] are the two argument shapes the
+//! runtime ABI has; [`Self::arg`] takes an unusual one.
 
 use axle_codegen_kernel::Cond;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
@@ -45,13 +40,30 @@ pub(crate) enum RuntimeReturn<'ctx> {
 pub(crate) struct RuntimeCall<'cg, 'ctx, 'hir> {
     cg: &'cg mut ProgramCodegen<'ctx, 'hir>,
     symbol: &'cg str,
-    ret: RuntimeReturn<'ctx>,
+    /// `None` when the catalogue supplies the whole signature.
+    ret: Option<RuntimeReturn<'ctx>>,
     arg_vals: Vec<BasicMetadataValueEnum<'ctx>>,
     arg_tys: Vec<BasicMetadataTypeEnum<'ctx>>,
 }
 
 impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
+    /// A call to a catalogued symbol — the row supplies the signature.
     pub(in crate::hir_codegen) fn new(
+        cg: &'cg mut ProgramCodegen<'ctx, 'hir>,
+        symbol: &'cg str,
+    ) -> Self {
+        Self {
+            cg,
+            symbol,
+            ret: None,
+            arg_vals: Vec::new(),
+            arg_tys: Vec::new(),
+        }
+    }
+
+    /// A call whose return type the caller states, for a symbol no row can
+    /// describe — see the module doc.
+    pub(in crate::hir_codegen) fn shaped(
         cg: &'cg mut ProgramCodegen<'ctx, 'hir>,
         symbol: &'cg str,
         ret: RuntimeReturn<'ctx>,
@@ -59,7 +71,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
         Self {
             cg,
             symbol,
-            ret,
+            ret: Some(ret),
             arg_vals: Vec::new(),
             arg_tys: Vec::new(),
         }
@@ -86,31 +98,14 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
         )
     }
 
-    /// Shortcut for a single integer argument. Used by runtime
-    /// allocators (`sizeof(T)` is an `i64`).
+    /// Shortcut for a single integer argument — a `size_t`, an arena mark, an
+    /// index or a length, all `i64` on the 64-bit target ABI.
     ///
-    /// The declared argument width is taken from the *value* passed in,
-    /// not from the runtime symbol's canonical C signature. Every runtime
-    /// primitive that takes an integer takes a `size_t` (allocator byte
-    /// sizes), an arena mark, or an array index / length — all `i64` on
-    /// the 64-bit target ABI. `declare_runtime_fn`'s signature-conflict
-    /// guard only catches a width drift once a *second* site redeclares
-    /// the same symbol with a different width; the first site to declare a
-    /// symbol silently pins whatever width it hands over. The debug guard
-    /// below pins the canonical width so a narrow value (a missing
-    /// `sext`/`zext`) fails loudly in debug instead of declaring the
-    /// symbol at the wrong width and corrupting an allocation size.
+    /// The width the value carries is checked against the catalogued row on
+    /// [`Self::build`], so a narrow one — a missing `sext` / `zext` — is a
+    /// typed refusal, not a symbol declared at the wrong width and an
+    /// allocation size read from half a register.
     pub(in crate::hir_codegen) fn arg_int(self, v: IntValue<'ctx>) -> Self {
-        // A future runtime symbol that genuinely takes a narrower integer
-        // should extend this helper (add a widthed shortcut) rather than
-        // route a non-i64 value through the size_t path.
-        debug_assert!(
-            v.get_type() == self.cg.context.i64_type(),
-            "RuntimeCall::arg_int: runtime integer arguments are i64 (size_t / \
-             index / length) on the target ABI; got a {}-bit value — the call \
-             site must widen it before handing it to a runtime primitive",
-            v.get_type().get_bit_width()
-        );
         let ty = v.get_type();
         self.arg(
             BasicMetadataValueEnum::IntValue(v),
@@ -118,13 +113,20 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
         )
     }
 
-    /// Idempotently declare the function and emit the call.
+    /// Declare the function and emit the call.
     /// Returns `Some(value)` when the callee has a non-void return
     /// and LLVM produced a basic value for it; `None` for void.
     ///
-    /// Callers that declared `RuntimeReturn::Basic(_)` should reach
-    /// for [`Self::build_basic`] instead — it folds the `.ok_or_else`
-    /// boilerplate (and embeds the symbol name in the diagnostic).
+    /// Callers built through [`Self::shaped`] with a `Basic` return should
+    /// reach for [`Self::build_basic`] instead — it folds the `.ok_or_else`
+    /// boilerplate and embeds the symbol name in the diagnostic.
+    ///
+    /// # Errors
+    /// For a catalogued symbol, `msg::runtime_arg_off_catalogue` when the
+    /// values do not match the row — a wrong count, or a width the row does
+    /// not declare. That is the check the old shape could not make: it built
+    /// the signature *from* the arguments, so any set of them agreed with
+    /// itself.
     pub(in crate::hir_codegen) fn build(
         self,
         label: &str,
@@ -136,11 +138,19 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
             arg_vals,
             arg_tys,
         } = self;
-        let fn_ty = match ret {
-            RuntimeReturn::Void => cg.context.void_type().fn_type(&arg_tys, false),
-            RuntimeReturn::Basic(b) => b.fn_type(&arg_tys, false),
+        let fn_val: FunctionValue<'ctx> = match ret {
+            Some(RuntimeReturn::Void) => {
+                cg.declare_shaped_fn(symbol, cg.context.void_type().fn_type(&arg_tys, false))?
+            }
+            Some(RuntimeReturn::Basic(b)) => {
+                cg.declare_shaped_fn(symbol, b.fn_type(&arg_tys, false))?
+            }
+            None => {
+                let f = cg.declare_runtime(symbol)?;
+                check_args_against(symbol, f, &arg_tys)?;
+                f
+            }
         };
-        let fn_val: FunctionValue<'ctx> = cg.declare_shaped_fn(symbol, fn_ty)?;
         // A runtime call may run a user callback (comparator, spawn thunk) that
         // allocates arena and marks `@axle_arena_cursor`; flush the local bump
         // slot to the global first. No-op outside an arena scope.
@@ -179,6 +189,35 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
         self.build(label)?
             .ok_or_else(|| internal_err(msg::runtime_basic_call_returned_void(&symbol)))
     }
+}
+
+/// Refuse arguments that are not what the declared function takes.
+///
+/// The comparison the builder could not make while it assembled the signature
+/// from the arguments: any set of them agreed with itself. Now the declaration
+/// comes from the catalogue, so the values have something to be wrong against
+/// — a count the callee does not take, or a width it does not read.
+fn check_args_against(
+    symbol: &str,
+    f: FunctionValue<'_>,
+    args: &[BasicMetadataTypeEnum<'_>],
+) -> Result<(), CodegenError> {
+    let declared = f.get_type().get_param_types();
+    if declared.len() != args.len() {
+        return Err(internal_err(msg::runtime_arg_count_off_catalogue(
+            symbol,
+            declared.len(),
+            args.len(),
+        )));
+    }
+    for (i, (want, got)) in declared.iter().zip(args.iter()).enumerate() {
+        if want != got {
+            return Err(internal_err(msg::runtime_arg_type_off_catalogue(
+                symbol, i, want, got,
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Emit `axle_panic_msg(msg_ptr); unreachable;` at the current
@@ -226,7 +265,7 @@ pub(in crate::hir_codegen) fn emit_panic_msg<'ctx, 'hir>(
 
     let msg_ptr = cg.panic_message_ptr(msg)?;
 
-    RuntimeCall::new(cg, symbol::PANIC_MSG, RuntimeReturn::Void)
+    RuntimeCall::new(cg, symbol::PANIC_MSG)
         .arg_ptr(msg_ptr)
         .build(label)?;
     cg.ir().unreachable()?;
@@ -275,7 +314,7 @@ pub(in crate::hir_codegen) fn emit_oob_guard<'ctx, 'hir>(
     call_label: &str,
 ) -> Result<(), CodegenError> {
     emit_guard_with(cg, bad, panic_bb_label, ok_bb_label, |cg| {
-        RuntimeCall::new(cg, axle_common::abi::symbol::PANIC_OOB, RuntimeReturn::Void)
+        RuntimeCall::new(cg, axle_common::abi::symbol::PANIC_OOB)
             .arg_int(index)
             .arg_int(len)
             .build(call_label)?;
@@ -379,7 +418,7 @@ mod tests {
         let hir = HirProgram::default();
         let mut cg = fresh_in_function(&context, &hir);
 
-        let result = RuntimeCall::new(&mut cg, "axle_void_probe", RuntimeReturn::Void)
+        let result = RuntimeCall::shaped(&mut cg, "axle_void_probe", RuntimeReturn::Void)
             .build_basic(crate::labels::LL_NOOP);
 
         assert!(

@@ -10,7 +10,7 @@
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
-use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
+use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
 
 /// `HirStmtKind::StringFree(e)` lowering — emit `axle_string_free(ptr)`
@@ -21,13 +21,9 @@ pub(in crate::hir_codegen) fn lower_string_free<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let v = cg.lower_expr(operand)?;
     let ptr = v.expect_pointer("string_free")?;
-    RuntimeCall::new(
-        cg,
-        axle_common::abi::symbol::STRING_FREE,
-        RuntimeReturn::Void,
-    )
-    .arg_ptr(ptr)
-    .build(crate::labels::LL_FFI_STR_FREE_CALL)?;
+    RuntimeCall::new(cg, axle_common::abi::symbol::STRING_FREE)
+        .arg_ptr(ptr)
+        .build(crate::labels::LL_FFI_STR_FREE_CALL)?;
     Ok(())
 }
 
@@ -40,13 +36,9 @@ pub(in crate::hir_codegen) fn lower_mutex_destroy<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let v = cg.lower_expr(operand)?;
     let ptr = v.expect_pointer("mutex_destroy")?;
-    RuntimeCall::new(
-        cg,
-        axle_common::abi::symbol::MUTEX_DESTROY,
-        RuntimeReturn::Void,
-    )
-    .arg_ptr(ptr)
-    .build(crate::labels::LL_SYNC_CALL)?;
+    RuntimeCall::new(cg, axle_common::abi::symbol::MUTEX_DESTROY)
+        .arg_ptr(ptr)
+        .build(crate::labels::LL_SYNC_CALL)?;
     Ok(())
 }
 

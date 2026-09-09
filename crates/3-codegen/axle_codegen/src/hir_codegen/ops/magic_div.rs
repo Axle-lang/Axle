@@ -155,7 +155,7 @@ fn emit_magic<'ctx, 'hir>(
     let ret_ty = cg
         .context
         .struct_type(&[i64_ty.into(), i64_ty.into()], false);
-    let call = RuntimeCall::new(cg, symbol::SDIV_MAGIC, RuntimeReturn::Basic(ret_ty.into()))
+    let call = RuntimeCall::shaped(cg, symbol::SDIV_MAGIC, RuntimeReturn::Basic(ret_ty.into()))
         .arg_int(r)
         .build_basic(labels::LL_MAGIC_CALL)?;
     let agg = expect_struct(call, "axle_sdiv_magic returns { i64 magic, i64 aux }")?;
