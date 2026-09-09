@@ -4,7 +4,7 @@
 
 **Three entry points:**
 
-- `apply(ctx, symbol, fn_val)` — invoked at declaration time by `ProgramCodegen::declare_runtime_fn`; stamps the full catalog set.
+- `apply(ctx, symbol, fn_val)` — invoked at declaration time by `ProgramCodegen::declare_shaped_fn`, which both declaration doors reach; stamps the full catalog set.
 
 - `apply_if_readonly_query(ctx, symbol, fn_val)` — stamps onto a native `@link_name` FFI declaration **only** when its row has `memory: Some(MemoryEffect::ReadOnly)`. Lifts read-purity without touching allocator/mutating rows (whose `allocsize`/`alloc_family`/return-`noalias` are only meaningful where codegen controls the ABI).
 - `apply_if_native_producer(ctx, symbol, fn_val)` — the allocating-side counterpart; stamps return-`noalias` / `nofree` / `willreturn` on native `native_producer` rows (e.g. `__stringRepeat` / `__txtFormatDecimal`).
@@ -169,7 +169,7 @@ Memory effects are emitted as the typed `memory(...)` attribute. The catalog's `
 To add a new runtime fn:
 
 1. Add a row to `CATALOG` keyed by the `axle_common::abi::symbol::*` constant.
-2. Attributes are automatically applied at declaration time by `ProgramCodegen::declare_runtime_fn`.
+2. Attributes are automatically applied at declaration time by `ProgramCodegen::declare_shaped_fn`.
 3. Lock the invariant with a regression test in `runtime_attrs::tests` (one test per family: allocator allocsize, alloc-family, exception-path cold, exception-poller readonly, arena-mark `inaccessiblemem: read` vs mutators, `free` is NOT `nofree`).
 
 ## See also

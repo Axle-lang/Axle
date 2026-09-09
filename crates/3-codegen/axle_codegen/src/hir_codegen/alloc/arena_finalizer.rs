@@ -49,12 +49,7 @@ pub(in crate::hir_codegen) fn emit_push<'ctx, 'hir>(
     obj: PointerValue<'ctx>,
     dtor: FunctionId,
 ) -> Result<(), CodegenError> {
-    let ptr_ty = cg.opaque_ptr_type();
-    let fn_ty = cg
-        .context
-        .void_type()
-        .fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
-    let push = cg.declare_runtime_fn(symbol::ARENA_PUSH_FINALIZER, fn_ty)?;
+    let push = cg.declare_runtime(symbol::ARENA_PUSH_FINALIZER)?;
     let dtor_fn = cg.resolve_function(dtor)?;
     cg.ir().call(
         push,
@@ -80,8 +75,7 @@ pub(in crate::hir_codegen) fn emit_push<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn emit_mark<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
-    let f = cg.declare_runtime_fn(symbol::ARENA_FINALIZERS_LEN, i64_ty.fn_type(&[], false))?;
+    let f = cg.declare_runtime(symbol::ARENA_FINALIZERS_LEN)?;
     let site = cg.ir().call(f, &[], labels::LL_ARENA_FINALIZER_MARK)?;
     let v = cg.call_basic_value(site, msg::ARENA_FINALIZERS_LEN_NO_VALUE.to_string())?;
     expect_int(v, "axle_arena_finalizers_len answers an i64 count").map_err(CodegenError::from)
@@ -104,9 +98,7 @@ pub(in crate::hir_codegen) fn emit_run_to<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     watermark: IntValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    let i64_ty = cg.context.i64_type();
-    let fn_ty = cg.context.void_type().fn_type(&[i64_ty.into()], false);
-    let f = cg.declare_runtime_fn(symbol::ARENA_RUN_FINALIZERS_TO, fn_ty)?;
+    let f = cg.declare_runtime(symbol::ARENA_RUN_FINALIZERS_TO)?;
     cg.ir()
         .call(f, &[watermark.into()], labels::LL_ARENA_RUN_FINALIZERS)?;
     Ok(())

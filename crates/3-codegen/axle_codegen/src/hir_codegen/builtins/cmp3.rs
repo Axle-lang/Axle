@@ -216,7 +216,7 @@ fn call_string_compare<'ctx, 'hir>(
         ],
         false,
     );
-    let func = cg.declare_runtime_fn(&symbol, fn_ty)?;
+    let func = cg.declare_shaped_fn(&symbol, fn_ty)?;
     let site = cg.ir().call(func, &[a.into(), b.into()], labels::LL_NOOP)?;
     cg.call_basic_value(site, msg::COMPARE_STRING_NATIVE_NO_VALUE.to_string())
 }

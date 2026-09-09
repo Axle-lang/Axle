@@ -38,20 +38,7 @@ struct Bump<'ctx> {
 fn slow_path_fn<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<FunctionValue<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.opaque_ptr_type();
-    let fn_ty = ptr_ty.fn_type(
-        &[
-            i64_ty.into(),
-            ptr_ty.into(),
-            ptr_ty.into(),
-            ptr_ty.into(),
-            ptr_ty.into(),
-            ptr_ty.into(),
-        ],
-        false,
-    );
-    cg.declare_runtime_fn(symbol::ARENA_ALLOC_SLOW, fn_ty)
+    cg.declare_runtime(symbol::ARENA_ALLOC_SLOW)
 }
 
 /// Emit the inlined arena fast-path + slow-path branch for one

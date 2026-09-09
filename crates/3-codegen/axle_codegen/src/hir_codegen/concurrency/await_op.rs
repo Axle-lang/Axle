@@ -50,7 +50,7 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     };
     let i64_ty = cg.context.i64_type();
     let await_fn_ty = i64_ty.fn_type(&[i64_ty.into()], false);
-    let await_fn = cg.declare_runtime_fn(sym, await_fn_ty)?;
+    let await_fn = cg.declare_shaped_fn(sym, await_fn_ty)?;
 
     let site = cg.ir().call(await_fn, &[handle_i64.into()], label)?;
     let raw_i64 = expect_int(
@@ -78,10 +78,7 @@ pub(in crate::hir_codegen) fn task_is_alive<'ctx, 'hir>(
     task: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let handle = require_int_handle(cg.lower_expr(task)?)?;
-    let bool_ty = cg.context.bool_type();
-    let i64_ty = cg.context.i64_type();
-    let fn_ty = bool_ty.fn_type(&[i64_ty.into()], false);
-    let alive_fn = cg.declare_runtime_fn(symbol::TASK_IS_ALIVE, fn_ty)?;
+    let alive_fn = cg.declare_runtime(symbol::TASK_IS_ALIVE)?;
     let site = cg
         .ir()
         .call(alive_fn, &[handle.into()], labels::LL_TASK_IS_ALIVE)?;
@@ -99,10 +96,7 @@ pub(in crate::hir_codegen) fn future_is_done<'ctx, 'hir>(
     fut: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let handle = require_int_handle(cg.lower_expr(fut)?)?;
-    let bool_ty = cg.context.bool_type();
-    let i64_ty = cg.context.i64_type();
-    let fn_ty = bool_ty.fn_type(&[i64_ty.into()], false);
-    let is_done_fn = cg.declare_runtime_fn(symbol::FUTURE_IS_DONE, fn_ty)?;
+    let is_done_fn = cg.declare_runtime(symbol::FUTURE_IS_DONE)?;
     let site = cg
         .ir()
         .call(is_done_fn, &[handle.into()], labels::LL_FUTURE_IS_DONE)?;
@@ -131,15 +125,13 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     let handle = require_int_handle(cg.lower_expr(fut)?)?;
     let ms_raw = require_int_handle(cg.lower_expr(millis)?)?;
     let i64_ty = cg.context.i64_type();
-    let bool_ty = cg.context.bool_type();
     let ms = if ms_raw.get_type().get_bit_width() == 64 {
         ms_raw
     } else {
         cg.ir()
             .int_s_extend(ms_raw, i64_ty, labels::LL_TIMER_MS_SEXT)?
     };
-    let wait_ty = bool_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false);
-    let wait_fn = cg.declare_runtime_fn(symbol::FUTURE_WAIT_FOR, wait_ty)?;
+    let wait_fn = cg.declare_runtime(symbol::FUTURE_WAIT_FOR)?;
     let site = cg.ir().call(
         wait_fn,
         &[handle.into(), ms.into()],
@@ -162,8 +154,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     )?;
 
     // ── the future settled in time: consume it ───────────────────────────────
-    let await_ty = i64_ty.fn_type(&[i64_ty.into()], false);
-    let await_fn = cg.declare_runtime_fn(symbol::CORO_AWAIT, await_ty)?;
+    let await_fn = cg.declare_runtime(symbol::CORO_AWAIT)?;
     let v_site = cg
         .ir()
         .call(await_fn, &[handle.into()], labels::LL_CORO_AWAIT_CALL)?;
@@ -182,16 +173,14 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     let region = region.otherwise(&cg.ir(), Some(resolved))?;
 
     // ── the wait expired: cancel, then raise ─────────────────────────────────
-    let cancel_ty = cg.context.void_type().fn_type(&[i64_ty.into()], false);
-    let cancel_fn = cg.declare_runtime_fn(symbol::FUTURE_CANCEL, cancel_ty)?;
+    let cancel_fn = cg.declare_runtime(symbol::FUTURE_CANCEL)?;
     cg.ir()
         .call(cancel_fn, &[handle.into()], labels::LL_FUTURE_CANCEL)?;
     // The expiry edge raises `TimeoutException` into the thread slot; the
     // single post-merge poll below routes it to an enclosing catch or
     // propagates it. This edge's φ value is an `undef` the poll guarantees is
     // never read, the slot being non-empty by then.
-    let raise_ty = cg.context.void_type().fn_type(&[], false);
-    let raise_fn = cg.declare_runtime_fn(symbol::RAISE_TIMEOUT, raise_ty)?;
+    let raise_fn = cg.declare_runtime(symbol::RAISE_TIMEOUT)?;
     cg.ir().call(raise_fn, &[], labels::LL_RAISE_TIMEOUT)?;
     let expired = cg.undef_of(resolved.get_type())?;
 
@@ -252,18 +241,13 @@ fn unbox_composite_result<'ctx, 'hir>(
     target_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let ptr_ty = cg.opaque_ptr_type();
-    let i64_ty = cg.context.i64_type();
     let llvm_ty = cg.mcg.type_mapper.map(target_ty)?;
     let size_const = llvm_ty
         .size_of()
         .ok_or_else(|| internal_err(msg::AWAIT_COMPOSITE_NO_SIZEOF))?;
     let box_ptr = cg.ir().int_to_ptr(raw, ptr_ty, labels::LL_AWAIT_TO_PTR)?;
     let value = cg.ir().load(llvm_ty, box_ptr, labels::LL_AWAIT_BOX_LOAD)?;
-    let free_fn_ty = cg
-        .context
-        .void_type()
-        .fn_type(&[ptr_ty.into(), i64_ty.into()], false);
-    let free_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_FREE, free_fn_ty)?;
+    let free_fn = cg.declare_runtime(symbol::SPAWN_ARGS_FREE)?;
     cg.ir().call(
         free_fn,
         &[box_ptr.into(), size_const.into()],

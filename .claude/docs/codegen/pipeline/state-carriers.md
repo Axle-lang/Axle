@@ -18,7 +18,7 @@ The outermost carrier. Lives for the whole `compile`. Holds:
 
 `ProgramCodegen::abi()` returns an `AbiResolver` borrowing
 `stdlib_meta`. The `is_stdlib_handle`, `callee_may_throw`, and
-`declare_runtime_fn` helpers are the read paths exposed to
+`declare_runtime` / `declare_shaped_fn` helpers are the read paths exposed to
 sub-emitters.
 
 ## `ModuleCg<'ctx>`

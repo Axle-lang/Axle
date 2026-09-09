@@ -130,9 +130,6 @@ fn begin_collector_on_first_entry<'ctx>(
     frame: &ResumeFrame<'ctx>,
     js_gep: Addr<'ctx>,
 ) -> Result<(), CodegenError> {
-    let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.opaque_ptr_type();
-
     let js0 = cg
         .ir()
         .load_ptr_at(js_gep, labels::LL_JOIN_RESUME_JS_LOAD)?;
@@ -154,8 +151,7 @@ fn begin_collector_on_first_entry<'ctx>(
     let count = cg
         .ir()
         .load_int_at(count_gep, labels::LL_JOIN_RESUME_COUNT_LOAD)?;
-    let begin_ty = ptr_ty.fn_type(&[ptr_ty.into(), i64_ty.into()], false);
-    let begin_fn = cg.declare_runtime_fn(symbol::JOIN_BEGIN, begin_ty)?;
+    let begin_fn = cg.declare_runtime(symbol::JOIN_BEGIN)?;
     let begin_site = cg.ir().call(
         begin_fn,
         &[children_ptr.into(), count.into()],
@@ -183,10 +179,8 @@ fn step_and_park_if_pending<'ctx>(
     js: PointerValue<'ctx>,
 ) -> Result<(Block<'ctx>, Block<'ctx>), CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.opaque_ptr_type();
 
-    let step_ty = i64_ty.fn_type(&[ptr_ty.into()], false);
-    let step_fn = cg.declare_runtime_fn(symbol::JOIN_STEP, step_ty)?;
+    let step_fn = cg.declare_runtime(symbol::JOIN_STEP)?;
     let step_site = cg
         .ir()
         .call(step_fn, &[js.into()], labels::LL_JOIN_RESUME_STEP_CALL)?;
@@ -261,10 +255,8 @@ fn emit_done_path<'ctx>(
     elem_result: &HirType,
 ) -> Result<(), CodegenError> {
     cg.ir().position(done_bb);
-    let ptr_ty = cg.opaque_ptr_type();
 
-    let take_ty = ptr_ty.fn_type(&[ptr_ty.into()], false);
-    let take_fn = cg.declare_runtime_fn(symbol::JOIN_TAKE_RAW, take_ty)?;
+    let take_fn = cg.declare_runtime(symbol::JOIN_TAKE_RAW)?;
     let take_site = cg
         .ir()
         .call(take_fn, &[js.into()], labels::LL_JOIN_RESUME_TAKE_RAW)?;
@@ -331,12 +323,7 @@ fn join_finish<'ctx>(
     settled: Settled,
 ) -> Result<(), CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.opaque_ptr_type();
-    let finish_ty = cg
-        .context
-        .void_type()
-        .fn_type(&[ptr_ty.into(), i64_ty.into()], false);
-    let finish_fn = cg.declare_runtime_fn(symbol::JOIN_FINISH, finish_ty)?;
+    let finish_fn = cg.declare_runtime(symbol::JOIN_FINISH)?;
     cg.ir().call(
         finish_fn,
         &[

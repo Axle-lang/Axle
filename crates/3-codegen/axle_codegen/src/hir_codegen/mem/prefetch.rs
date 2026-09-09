@@ -154,7 +154,7 @@ fn host_cache_size<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     // Declared through the funnel so the purity attributes the catalogue holds
     // for this symbol are stamped on the first declaration.
-    let func = cg.declare_runtime_fn(host_symbol::LLC_BYTES, i64_ty.fn_type(&[], false))?;
+    let func = cg.declare_shaped_fn(host_symbol::LLC_BYTES, i64_ty.fn_type(&[], false))?;
     let entry = cg.ir().entry_block(cg.current_function()?)?;
     let site = cg
         .ir()

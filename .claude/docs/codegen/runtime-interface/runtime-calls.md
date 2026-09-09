@@ -104,28 +104,32 @@ so the branch already states that `bad` is false in every block the ok arm
 dominates, and an `assume` would restate it as an instruction the optimiser
 then has to carry.
 
-## Idempotent declaration
+## Declaration: the site names the symbol, not its shape
 
-`ProgramCodegen::declare_runtime_fn(symbol, fn_ty)` is idempotent —
-returns the existing `FunctionValue` if the module already binds the
-symbol, otherwise `module.add_function(symbol, fn_ty, None)` followed
-by `apply_runtime_purity_attrs` from
-[`../optimization/runtime-attrs.md`](../optimization/runtime-attrs.md).
-Bypasses `ModuleCg::declare_function` (and its freeze assert) by
-design — runtime externs are addressed by symbol name, never by
-`FunctionId`.
+`ProgramCodegen::declare_runtime(symbol)` takes **no signature**. It reads the
+row `abi::runtime_fn` holds for the symbol — the same table the runtime's own
+`extern "C"` is written against — and builds the `FunctionType` from it. A
+symbol with no row is refused, because the door has nowhere to read a shape
+from.
 
-The cache-hit path is **type-checked**: it compares the cached
-function's type against the requested `fn_ty` and returns
-`Err(internal_err(msg::runtime_signature_conflict(…)))` when they
-diverge. Dedup is by *name*, so without this guard a second site
-requesting a different C-ABI signature (arg count / arg types /
-return type) would silently receive the first declaration's
-`FunctionValue` and build its call against the wrong signature — a
-codegen↔runtime drift that corrupts the IR with no diagnostic. The
-signature is therefore the SSOT for the runtime symbol's *shape*,
-mirroring `axle_common::abi::*` for its *name*. Every caller
-propagates the `Result` via `?`.
+That shape is the point. A site that states a callee's signature can state one
+the callee does not have: the linker resolves the symbol either way, nothing
+faults at the boundary, and the callee reads a frame the caller never built. It
+is not a guard that catches this, it is the absence of an argument to get wrong.
+
+`declare_shaped_fn(symbol, fn_ty)` is the other door, for what no table can
+hold: an LLVM intrinsic whose signature *is* its instantiation, a per-lane SIMD
+kernel, a stdlib name mangled at the site. There the caller builds the type
+because nobody else can, and the door's name says which situation the reader is
+looking at.
+
+Both are idempotent and bypass `ModuleCg::declare_function` (and its freeze
+assert) by design — runtime externs are addressed by symbol name, never by
+`FunctionId`. Both attach `apply_runtime_purity_attrs` from
+[`../optimization/runtime-attrs.md`](../optimization/runtime-attrs.md) at first
+declaration, and both refuse a second declaration of one symbol under a
+different type (`msg::runtime_signature_conflict`), since dedup is by name and
+the second site would otherwise receive the first's `FunctionValue`.
 
 ## Host queries
 

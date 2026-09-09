@@ -412,5 +412,5 @@ fn declare_axle_printf<'ctx, 'hir>(
     params: &[BasicMetadataTypeEnum<'ctx>],
 ) -> Result<FunctionValue<'ctx>, CodegenError> {
     let fn_ty = cg.context.i32_type().fn_type(params, false);
-    cg.declare_runtime_fn(name, fn_ty)
+    cg.declare_shaped_fn(name, fn_ty)
 }

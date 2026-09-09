@@ -265,10 +265,7 @@ fn emit_buffer_realloc<'ctx, 'hir>(
         )?,
         msg::REALLOC_OLD_BASE_NOT_A_POINTER,
     )?;
-    let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.opaque_ptr_type();
-    let realloc_ty = ptr_ty.fn_type(&[ptr_ty.into(), i64_ty.into()], false);
-    let realloc = cg.declare_runtime_fn(axle_common::abi::symbol::REALLOC, realloc_ty)?;
+    let realloc = cg.declare_runtime(axle_common::abi::symbol::REALLOC)?;
     cg.emit_checked_alloc(realloc, &[old_base.into(), total.into()], align, None)
 }
 
@@ -296,7 +293,7 @@ fn emit_buffer_alloc<'ctx, 'hir>(
         HirAllocStrategy::HugeAlloc => {
             let i64_ty = cg.context.i64_type();
             let huge_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
-            let huge = cg.declare_runtime_fn(ops.allocator, huge_ty)?;
+            let huge = cg.declare_shaped_fn(ops.allocator, huge_ty)?;
             // The huge tier is only stamped for a constant total, so the byte
             // count is knowable and worth stating: loads through the buffer can
             // then be hoisted and vectorised.

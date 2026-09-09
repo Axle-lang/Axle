@@ -114,11 +114,7 @@ pub(in crate::hir_codegen) fn emit_bounds_trap<'ctx, 'hir>(
     idx_i64: IntValue<'ctx>,
     len_v: IntValue<'ctx>,
 ) -> Result<InBounds<'ctx>, CodegenError> {
-    let panic_ty = cg.context.void_type().fn_type(
-        &[cg.context.i64_type().into(), cg.context.i64_type().into()],
-        false,
-    );
-    let panic_fn = cg.declare_runtime_fn(axle_common::abi::symbol::PANIC_OOB, panic_ty)?;
+    let panic_fn = cg.declare_runtime(axle_common::abi::symbol::PANIC_OOB)?;
     let (proof, br) = cg.ir().guard_index(
         idx_i64,
         len_v,

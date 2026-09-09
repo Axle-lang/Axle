@@ -55,7 +55,7 @@ pub(super) fn lower_abs<'ctx, 'hir>(
     let intrinsic_name = labels::ll_abs_intrinsic(bits);
     let bool_ty = cg.context.bool_type();
     let fn_ty = int_ty.fn_type(&[int_ty.into(), bool_ty.into()], false);
-    let func = cg.declare_runtime_fn(&intrinsic_name, fn_ty)?;
+    let func = cg.declare_shaped_fn(&intrinsic_name, fn_ty)?;
     let is_int_min_poison = bool_ty.const_zero();
     let site = cg.ir().call(
         func,
@@ -219,7 +219,7 @@ fn lower_funnel_rotate<'ctx, 'hir>(
         ],
         false,
     );
-    let func = cg.declare_runtime_fn(intrinsic, fn_ty)?;
+    let func = cg.declare_shaped_fn(intrinsic, fn_ty)?;
     let site = cg.ir().call(
         func,
         &[value.into(), value.into(), count.into()],
@@ -259,7 +259,7 @@ fn lower_unary_intrinsic<'ctx, 'hir>(
     } else {
         int_ty.fn_type(&[int_ty.as_basic_type_enum().into()], false)
     };
-    let func = cg.declare_runtime_fn(intrinsic, fn_ty)?;
+    let func = cg.declare_shaped_fn(intrinsic, fn_ty)?;
     let call_args: Vec<BasicMetadataValueEnum<'ctx>> = if needs_is_zero_poison {
         vec![arg.into(), cg.context.bool_type().const_zero().into()]
     } else {

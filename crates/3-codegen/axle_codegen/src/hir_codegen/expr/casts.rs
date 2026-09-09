@@ -237,8 +237,7 @@ fn narrow_trap_args<'ctx, 'hir>(
             .const_exact(i64_ty, i128::from(readings.word()))?
             .into(),
     ];
-    let panic_ty = cg.context.void_type().fn_type(&[i64_ty.into(); 4], false);
-    let panic_fn = cg.declare_runtime_fn(axle_common::abi::symbol::PANIC_NARROW, panic_ty)?;
+    let panic_fn = cg.declare_runtime(axle_common::abi::symbol::PANIC_NARROW)?;
     Ok(NarrowTrap { panic_fn, words })
 }
 

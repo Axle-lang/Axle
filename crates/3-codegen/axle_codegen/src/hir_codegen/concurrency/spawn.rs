@@ -94,10 +94,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
 
     let thunk = thunk::build_thunk(cg, kind, result_ty, &args_plan, args_struct_size)?;
 
-    let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.opaque_ptr_type();
-    let spawn_fn_ty = i64_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
-    let spawn_fn = cg.declare_runtime_fn(symbol::THREAD_SPAWN, spawn_fn_ty)?;
+    let spawn_fn = cg.declare_runtime(symbol::THREAD_SPAWN)?;
 
     // Release fence before the runtime call. The Rust-side
     // `axle_thread_spawn` creates an OS thread, and OS thread creation

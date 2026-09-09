@@ -134,19 +134,7 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
         .get(resume.0 as usize)
         .copied()
         .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
-    let create_ty = i64_ty.fn_type(
-        &[
-            ptr_ty.into(),
-            ptr_ty.into(),
-            i64_ty.into(),
-            ptr_ty.into(),
-            i64_ty.into(),
-            i64_ty.into(),
-            ptr_ty.into(),
-        ],
-        false,
-    );
-    let create_fn = cg.declare_runtime_fn(symbol::CORO_CREATE, create_ty)?;
+    let create_fn = cg.declare_runtime(symbol::CORO_CREATE)?;
     let resume_ptr = resume_fn.as_global_value().as_pointer_value();
     let call = cg.ir().call(
         create_fn,

@@ -160,9 +160,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() == 32 => iv,
                 _ => return Err(internal_err(msg::EXIT_CODE_NOT_I32)),
             };
-            let i32_ty = self.context.i32_type();
-            let exit_fn_ty = self.context.void_type().fn_type(&[i32_ty.into()], false);
-            let exit_fn = self.declare_runtime_fn(symbol::EXIT, exit_fn_ty)?;
+            let exit_fn = self.declare_runtime(symbol::EXIT)?;
             self.ir().call(exit_fn, &[code.into()], "")?;
             self.ir().unreachable()?;
         } else {

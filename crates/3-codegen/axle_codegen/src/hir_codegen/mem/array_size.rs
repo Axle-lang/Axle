@@ -230,7 +230,7 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
     let (product, mul_ovf) = match size_v.get_zero_extended_constant() {
         Some(1) => (count, cg.ir().const_bool(false)),
         _ => {
-            let umul = cg.declare_runtime_fn(labels::LL_UMUL_OVF_I64, fn_ty)?;
+            let umul = cg.declare_shaped_fn(labels::LL_UMUL_OVF_I64, fn_ty)?;
             cg.ir().call_overflow_intrinsic(
                 umul,
                 count,
@@ -248,7 +248,7 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
         None => (product, mul_ovf),
         Some(hdr) => {
             let header_v = cg.ir().const_exact(i64_ty, i128::from(hdr))?;
-            let uadd = cg.declare_runtime_fn(labels::LL_UADD_OVF_I64, fn_ty)?;
+            let uadd = cg.declare_shaped_fn(labels::LL_UADD_OVF_I64, fn_ty)?;
             let (total, add_ovf) = cg.ir().call_overflow_intrinsic(
                 uadd,
                 product,

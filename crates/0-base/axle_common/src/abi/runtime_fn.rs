@@ -1,13 +1,16 @@
 //! Runtime function descriptors — `ParamTy`, `ReturnTy`,
 //! `RuntimeFnDef` and the `RUNTIME_FUNCTIONS` catalogue.
 //!
-//! Single source of truth for the runtime functions codegen resolves
-//! **by Axle name** (builtins like `print`, the exception primitives,
-//! string conversions, …): the extern emission, the call-site
-//! lowering, and `resolve_symbol` all walk this one array. Runtime
-//! symbols codegen reaches directly by `symbol::*` constant (mutex,
-//! coroutine, SIMD kernels, …) are declared at their call sites and
-//! are deliberately not rows here.
+//! Single source of truth for two questions about a runtime function, and one
+//! row answers both: which symbol an Axle name resolves to, and what shape the
+//! symbol has.
+//!
+//! The first applies only to the primitives a source program can call —
+//! `print`, the exception primitives, the string conversions. The second
+//! applies to every symbol codegen declares, including the ones with no Axle
+//! spelling at all: the arena's slow path, the coroutine and join protocols,
+//! the spawn plumbing. Those carry `axle_name: None` and exist here so no call
+//! site has to describe the callee it is calling.
 
 use super::{fn_name, symbol};
 
@@ -42,8 +45,14 @@ pub enum ReturnTy {
 /// modifying one requires only updating the table.
 #[derive(Debug)]
 pub struct RuntimeFnDef {
-    /// Axle-visible name (used as HashMap key in codegen).
-    pub axle_name: &'static str,
+    /// The Axle spelling a source program can call, when there is one.
+    ///
+    /// `None` for a runtime primitive with no source-level name — the arena's
+    /// slow path, a coroutine handle, the join protocol. They are reached only
+    /// by their symbol, from codegen, and a row exists for them because the
+    /// *signature* is the table's other job and they need it as much as a
+    /// named function does.
+    pub axle_name: Option<&'static str>,
     /// LLVM symbol name (what the linker resolves).
     pub llvm_symbol: &'static str,
     /// Parameter types in order.
@@ -65,50 +74,50 @@ pub struct RuntimeFnDef {
 pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     // --- Memory Management ---
     RuntimeFnDef {
-        axle_name: fn_name::MALLOC,
+        axle_name: Some(fn_name::MALLOC),
         llvm_symbol: symbol::MALLOC,
         params: &[ParamTy::I64],
         ret: ReturnTy::Ptr,
     },
     RuntimeFnDef {
-        axle_name: fn_name::FREE,
+        axle_name: Some(fn_name::FREE),
         llvm_symbol: symbol::FREE,
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
     RuntimeFnDef {
-        axle_name: fn_name::MEMCPY,
+        axle_name: Some(fn_name::MEMCPY),
         llvm_symbol: symbol::MEMCPY,
         params: &[ParamTy::Ptr, ParamTy::Ptr, ParamTy::I64],
         ret: ReturnTy::Ptr,
     },
     RuntimeFnDef {
-        axle_name: fn_name::MEMSET,
+        axle_name: Some(fn_name::MEMSET),
         llvm_symbol: symbol::MEMSET,
         params: &[ParamTy::Ptr, ParamTy::I32, ParamTy::I64],
         ret: ReturnTy::Ptr,
     },
     // --- I/O / Printf ---
     RuntimeFnDef {
-        axle_name: fn_name::PRINTF_0,
+        axle_name: Some(fn_name::PRINTF_0),
         llvm_symbol: symbol::PRINTF_0,
         params: &[ParamTy::Ptr],
         ret: ReturnTy::I32,
     },
     RuntimeFnDef {
-        axle_name: fn_name::PRINTF_S,
+        axle_name: Some(fn_name::PRINTF_S),
         llvm_symbol: symbol::PRINTF_S,
         params: &[ParamTy::Ptr, ParamTy::Ptr],
         ret: ReturnTy::I32,
     },
     RuntimeFnDef {
-        axle_name: fn_name::PRINTF_D,
+        axle_name: Some(fn_name::PRINTF_D),
         llvm_symbol: symbol::PRINTF_D,
         params: &[ParamTy::Ptr, ParamTy::I32],
         ret: ReturnTy::I32,
     },
     RuntimeFnDef {
-        axle_name: fn_name::PRINTF_LD,
+        axle_name: Some(fn_name::PRINTF_LD),
         llvm_symbol: symbol::PRINTF_LD,
         params: &[ParamTy::Ptr, ParamTy::I64],
         ret: ReturnTy::I32,
@@ -118,76 +127,76 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     // argument as `u64`, so a value above `i64::MAX` prints as itself instead
     // of as a negative number.
     RuntimeFnDef {
-        axle_name: fn_name::PRINTF_LU,
+        axle_name: Some(fn_name::PRINTF_LU),
         llvm_symbol: symbol::PRINTF_LU,
         params: &[ParamTy::Ptr, ParamTy::I64],
         ret: ReturnTy::I32,
     },
     RuntimeFnDef {
-        axle_name: fn_name::PRINTF_F,
+        axle_name: Some(fn_name::PRINTF_F),
         llvm_symbol: symbol::PRINTF_F,
         params: &[ParamTy::Ptr, ParamTy::F64],
         ret: ReturnTy::I32,
     },
     // stderr twins — back `eprint(...)` / `eprintln(...)`.
     RuntimeFnDef {
-        axle_name: fn_name::EPRINTF_0,
+        axle_name: Some(fn_name::EPRINTF_0),
         llvm_symbol: symbol::EPRINTF_0,
         params: &[ParamTy::Ptr],
         ret: ReturnTy::I32,
     },
     RuntimeFnDef {
-        axle_name: fn_name::EPRINTF_S,
+        axle_name: Some(fn_name::EPRINTF_S),
         llvm_symbol: symbol::EPRINTF_S,
         params: &[ParamTy::Ptr, ParamTy::Ptr],
         ret: ReturnTy::I32,
     },
     RuntimeFnDef {
-        axle_name: fn_name::EPRINTF_D,
+        axle_name: Some(fn_name::EPRINTF_D),
         llvm_symbol: symbol::EPRINTF_D,
         params: &[ParamTy::Ptr, ParamTy::I32],
         ret: ReturnTy::I32,
     },
     RuntimeFnDef {
-        axle_name: fn_name::EPRINTF_LD,
+        axle_name: Some(fn_name::EPRINTF_LD),
         llvm_symbol: symbol::EPRINTF_LD,
         params: &[ParamTy::Ptr, ParamTy::I64],
         ret: ReturnTy::I32,
     },
     RuntimeFnDef {
-        axle_name: fn_name::EPRINTF_LU,
+        axle_name: Some(fn_name::EPRINTF_LU),
         llvm_symbol: symbol::EPRINTF_LU,
         params: &[ParamTy::Ptr, ParamTy::I64],
         ret: ReturnTy::I32,
     },
     RuntimeFnDef {
-        axle_name: fn_name::EPRINTF_F,
+        axle_name: Some(fn_name::EPRINTF_F),
         llvm_symbol: symbol::EPRINTF_F,
         params: &[ParamTy::Ptr, ParamTy::F64],
         ret: ReturnTy::I32,
     },
     // --- System Functions ---
     RuntimeFnDef {
-        axle_name: fn_name::EXIT,
+        axle_name: Some(fn_name::EXIT),
         llvm_symbol: symbol::EXIT,
         params: &[ParamTy::I32],
         ret: ReturnTy::Void,
     },
     RuntimeFnDef {
-        axle_name: fn_name::SLEEP,
+        axle_name: Some(fn_name::SLEEP),
         llvm_symbol: symbol::SLEEP,
         params: &[ParamTy::I64],
         ret: ReturnTy::Void,
     },
     RuntimeFnDef {
-        axle_name: fn_name::NOW,
+        axle_name: Some(fn_name::NOW),
         llvm_symbol: symbol::NOW,
         params: &[],
         ret: ReturnTy::I64,
     },
     // --- Concurrency ---
     RuntimeFnDef {
-        axle_name: fn_name::SPAWN,
+        axle_name: Some(fn_name::SPAWN),
         llvm_symbol: symbol::SPAWN,
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Ptr,
@@ -197,14 +206,14 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     // (ptr, class_id) into thread-locals; the codegen epilogue
     // routes propagation via the polling primitives below.
     RuntimeFnDef {
-        axle_name: fn_name::THROW,
+        axle_name: Some(fn_name::THROW),
         llvm_symbol: symbol::THROW,
         params: &[ParamTy::Ptr, ParamTy::I32],
         ret: ReturnTy::Void,
     },
     // `axle_has_exception() -> bool` — fast post-call check.
     RuntimeFnDef {
-        axle_name: fn_name::HAS_EXCEPTION,
+        axle_name: Some(fn_name::HAS_EXCEPTION),
         llvm_symbol: symbol::HAS_EXCEPTION,
         params: &[],
         ret: ReturnTy::Bool,
@@ -212,7 +221,7 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     // `axle_take_exception() -> ptr` — load + clear. Used by catch
     // dispatchers committing to handle the exception.
     RuntimeFnDef {
-        axle_name: fn_name::TAKE_EXCEPTION,
+        axle_name: Some(fn_name::TAKE_EXCEPTION),
         llvm_symbol: symbol::TAKE_EXCEPTION,
         params: &[],
         ret: ReturnTy::Ptr,
@@ -220,7 +229,7 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     // `axle_current_exception_class_id() -> i32` — non-clearing
     // read used by the dispatch chain before binding.
     RuntimeFnDef {
-        axle_name: fn_name::CURRENT_EXCEPTION_CLASS_ID,
+        axle_name: Some(fn_name::CURRENT_EXCEPTION_CLASS_ID),
         llvm_symbol: symbol::CURRENT_EXCEPTION_CLASS_ID,
         params: &[],
         ret: ReturnTy::I32,
@@ -229,7 +238,7 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     // by the codegen epilogue of `main` when the slot is set on
     // exit.
     RuntimeFnDef {
-        axle_name: fn_name::UNHANDLED_EXCEPTION,
+        axle_name: Some(fn_name::UNHANDLED_EXCEPTION),
         llvm_symbol: symbol::UNHANDLED_EXCEPTION,
         params: &[],
         ret: ReturnTy::Void,
@@ -239,7 +248,7 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     // that aren't user-throwable. Prints the static message and
     // aborts so the diagnostic names the actual cause.
     RuntimeFnDef {
-        axle_name: fn_name::PANIC_MSG,
+        axle_name: Some(fn_name::PANIC_MSG),
         llvm_symbol: symbol::PANIC_MSG,
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Void,
@@ -248,7 +257,7 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     // for the `arr[i]` bounds guard on a statically-sized array.
     // Names the offending index + length, then aborts.
     RuntimeFnDef {
-        axle_name: fn_name::PANIC_OOB,
+        axle_name: Some(fn_name::PANIC_OOB),
         llvm_symbol: symbol::PANIC_OOB,
         params: &[ParamTy::I64, ParamTy::I64],
         ret: ReturnTy::Void,
@@ -259,7 +268,7 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     // from `axle_panic_msg`'s static string; the fourth word says which of
     // the three to read unsigned, because a `u64` bound is not an `i64`.
     RuntimeFnDef {
-        axle_name: fn_name::PANIC_NARROW,
+        axle_name: Some(fn_name::PANIC_NARROW),
         llvm_symbol: symbol::PANIC_NARROW,
         params: &[ParamTy::I64, ParamTy::I64, ParamTy::I64, ParamTy::I64],
         ret: ReturnTy::Void,
@@ -269,7 +278,7 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     // consults. Codegen emits one call per user-visible class in
     // `main`'s prologue.
     RuntimeFnDef {
-        axle_name: fn_name::REGISTER_EXCEPTION_CLASS,
+        axle_name: Some(fn_name::REGISTER_EXCEPTION_CLASS),
         llvm_symbol: symbol::REGISTER_EXCEPTION_CLASS,
         params: &[ParamTy::Ptr, ParamTy::I32],
         ret: ReturnTy::Void,
@@ -279,20 +288,20 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     // `marshal::raise`. Resolves the class id via the registry
     // and hands off to `__axle_throw`.
     RuntimeFnDef {
-        axle_name: fn_name::NATIVE_THROW,
+        axle_name: Some(fn_name::NATIVE_THROW),
         llvm_symbol: symbol::NATIVE_THROW,
         params: &[ParamTy::Ptr, ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
     // --- Memory/Ownership ---
     RuntimeFnDef {
-        axle_name: fn_name::ARENA_ALLOCATE,
+        axle_name: Some(fn_name::ARENA_ALLOCATE),
         llvm_symbol: symbol::ARENA_ALLOCATE,
         params: &[ParamTy::I64],
         ret: ReturnTy::Ptr,
     },
     RuntimeFnDef {
-        axle_name: fn_name::ARENA_RESET,
+        axle_name: Some(fn_name::ARENA_RESET),
         llvm_symbol: symbol::ARENA_RESET,
         // (out_cursor, out_base, out_end) — pointers to the
         // codegen-emitted thread-local globals. Pass null from
@@ -301,26 +310,26 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         ret: ReturnTy::Void,
     },
     RuntimeFnDef {
-        axle_name: fn_name::REFCOUNT_INCREMENT,
+        axle_name: Some(fn_name::REFCOUNT_INCREMENT),
         llvm_symbol: symbol::REFCOUNT_INCREMENT,
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
     RuntimeFnDef {
-        axle_name: fn_name::REFCOUNT_DECREMENT,
+        axle_name: Some(fn_name::REFCOUNT_DECREMENT),
         llvm_symbol: symbol::REFCOUNT_DECREMENT,
         params: &[ParamTy::Ptr],
         ret: ReturnTy::I32,
     },
     // --- Shared (refcounted) allocation ---
     RuntimeFnDef {
-        axle_name: fn_name::SHARED_ALLOC,
+        axle_name: Some(fn_name::SHARED_ALLOC),
         llvm_symbol: symbol::SHARED_ALLOC,
         params: &[ParamTy::I64],
         ret: ReturnTy::Ptr,
     },
     RuntimeFnDef {
-        axle_name: fn_name::SHARED_FREE,
+        axle_name: Some(fn_name::SHARED_FREE),
         llvm_symbol: symbol::SHARED_FREE,
         // size lives in the per-object header — the runtime recovers
         // it instead of trusting a call-site argument.
@@ -330,17 +339,162 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     RuntimeFnDef {
         // Weak-free direct dealloc: same `void(ptr)` ABI as SHARED_FREE
         // (size recovered from the header), minus the weak decrement.
-        axle_name: fn_name::SHARED_DEALLOC,
+        axle_name: Some(fn_name::SHARED_DEALLOC),
         llvm_symbol: symbol::SHARED_DEALLOC,
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
     // --- FFI string ownership ---
     RuntimeFnDef {
-        axle_name: fn_name::STRING_FREE,
+        axle_name: Some(fn_name::STRING_FREE),
         llvm_symbol: symbol::STRING_FREE,
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Void,
+    },
+    // --- Arena: the slow path and the finalizer stack ---
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::ARENA_ALLOC_SLOW,
+        params: &[
+            ParamTy::I64,
+            ParamTy::Ptr,
+            ParamTy::Ptr,
+            ParamTy::Ptr,
+            ParamTy::Ptr,
+            ParamTy::Ptr,
+        ],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::ARENA_PUSH_FINALIZER,
+        params: &[ParamTy::Ptr, ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::ARENA_FINALIZERS_LEN,
+        params: &[],
+        ret: ReturnTy::I64,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::ARENA_RUN_FINALIZERS_TO,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::Void,
+    },
+    // --- Coroutines, futures and the join protocol ---
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::CORO_CREATE,
+        params: &[
+            ParamTy::Ptr,
+            ParamTy::Ptr,
+            ParamTy::I64,
+            ParamTy::Ptr,
+            ParamTy::I64,
+            ParamTy::I64,
+            ParamTy::Ptr,
+        ],
+        ret: ReturnTy::I64,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::CORO_AWAIT,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::I64,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::FUTURE_IS_DONE,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::Bool,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::FUTURE_WAIT_FOR,
+        params: &[ParamTy::I64, ParamTy::I64],
+        ret: ReturnTy::Bool,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::FUTURE_CANCEL,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::TASK_IS_ALIVE,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::Bool,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::RAISE_TIMEOUT,
+        params: &[],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::JOIN_BEGIN,
+        params: &[ParamTy::Ptr, ParamTy::I64],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::JOIN_STEP,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::I64,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::JOIN_FINISH,
+        params: &[ParamTy::Ptr, ParamTy::I64],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::JOIN_TAKE_RAW,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Ptr,
+    },
+    // --- Thread spawn and its argument block ---
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::THREAD_SPAWN,
+        params: &[ParamTy::Ptr, ParamTy::Ptr],
+        ret: ReturnTy::I64,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::SPAWN_ARGS_ALLOC,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::SPAWN_ARGS_FREE,
+        params: &[ParamTy::Ptr, ParamTy::I64],
+        ret: ReturnTy::Void,
+    },
+    // --- Strings and the reallocating allocator ---
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::STRING_CLONE,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::STRING_POOL_ALLOC,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::REALLOC,
+        params: &[ParamTy::Ptr, ParamTy::I64],
+        ret: ReturnTy::Ptr,
     },
 ];
 
@@ -353,7 +507,7 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
 pub fn resolve_symbol(axle_name: &str) -> Option<&'static str> {
     RUNTIME_FUNCTIONS
         .iter()
-        .find(|def| def.axle_name == axle_name)
+        .find(|def| def.axle_name == Some(axle_name))
         .map(|def| def.llvm_symbol)
 }
 
@@ -403,7 +557,7 @@ pub fn never_returns(llvm_symbol: &str) -> bool {
 pub fn never_returns_axle(axle_name: &str) -> bool {
     RUNTIME_FUNCTIONS
         .iter()
-        .find(|d| d.axle_name == axle_name)
+        .find(|d| d.axle_name == Some(axle_name))
         .is_some_and(|d| never_returns(d.llvm_symbol))
 }
 
@@ -434,11 +588,10 @@ mod tests {
     #[test]
     fn test_axle_names_are_unique_across_the_table() {
         let mut seen = HashSet::new();
-        for def in RUNTIME_FUNCTIONS {
+        for name in RUNTIME_FUNCTIONS.iter().filter_map(|d| d.axle_name) {
             assert!(
-                seen.insert(def.axle_name),
-                "duplicate axle_name in RUNTIME_FUNCTIONS: {}",
-                def.axle_name
+                seen.insert(name),
+                "duplicate axle_name in RUNTIME_FUNCTIONS: {name}"
             );
         }
     }

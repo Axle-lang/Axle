@@ -88,19 +88,7 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
         .struct_gep(frame_ty, frame_ptr, 3, labels::LL_JOIN_JS_GEP)?;
     cg.ir().store_at(js_gep, ptr_ty.const_null())?;
 
-    let create_ty = i64_ty.fn_type(
-        &[
-            ptr_ty.into(),
-            ptr_ty.into(),
-            i64_ty.into(),
-            ptr_ty.into(),
-            i64_ty.into(),
-            i64_ty.into(),
-            ptr_ty.into(),
-        ],
-        false,
-    );
-    let create_fn = cg.declare_runtime_fn(symbol::CORO_CREATE, create_ty)?;
+    let create_fn = cg.declare_runtime(symbol::CORO_CREATE)?;
     let resume_ptr = resume_fn.as_global_value().as_pointer_value();
     let call = cg.ir().call(
         create_fn,

@@ -119,7 +119,7 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
         .opaque_ptr_type()
         .fn_type(&[i64_ty.into(), i64_ty.into()], false);
     let total_bytes = count_const.saturating_mul(elem_size);
-    let callee_fn = cg.declare_runtime_fn(ops.allocator, calloc_ty)?;
+    let callee_fn = cg.declare_shaped_fn(ops.allocator, calloc_ty)?;
     // The payload byte count is known statically here, so the pointer carries
     // `dereferenceable_or_null(total_bytes)` and loads through it can be
     // hoisted — parity with the malloc path.
@@ -243,7 +243,7 @@ fn emit_const_sized_alloc<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let size = cg.ir().const_exact(i64_ty, i128::from(total))?;
     let fn_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
-    let allocator = cg.declare_runtime_fn(allocator, fn_ty)?;
+    let allocator = cg.declare_shaped_fn(allocator, fn_ty)?;
     cg.emit_checked_alloc(allocator, &[size.into()], align, Some(total))
 }
 
@@ -294,9 +294,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         size_bytes: IntValue<'ctx>,
         align: u32,
     ) -> Result<PointerValue<'ctx>, CodegenError> {
-        let i64_ty = self.context.i64_type();
-        let malloc_ty = self.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
-        let malloc = self.declare_runtime_fn(axle_common::abi::symbol::MALLOC, malloc_ty)?;
+        let malloc = self.declare_runtime(axle_common::abi::symbol::MALLOC)?;
         // Through the checked allocator: it yields a pointer already branched
         // on, with `align` and — for a constant request — the
         // `dereferenceable_or_null(N)` byte count LLVM needs to hoist and

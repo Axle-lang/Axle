@@ -160,7 +160,7 @@ from. See [`block-cache.md`](block-cache.md).
 
 - All runtime calls go through `runtime/call_builder.rs::RuntimeCall`
   with idempotent declaration via
-  `ProgramCodegen::declare_runtime_fn`.
+  `ProgramCodegen::declare_runtime`.
 - ABI names come from `axle_common::abi::symbol::*` — never
   hand-typed string literals on the codegen side.
 

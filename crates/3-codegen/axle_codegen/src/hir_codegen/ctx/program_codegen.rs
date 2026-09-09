@@ -420,57 +420,54 @@ mod tests {
         .expect("ProgramCodegen::new_with_opts must succeed for an empty HIR program")
     }
 
-    /// A declaration that disagrees with the catalogue is refused — the case
-    /// the cross-site guard cannot see, since every site can agree with every
-    /// other and all of them differ from the runtime.
+    /// The catalogue supplies the shape, so a site cannot ask for a wrong one.
+    ///
+    /// `malloc` is catalogued `ptr (i64)`. The door takes no signature, so the
+    /// only thing that could disagree with the runtime is the table itself —
+    /// which is the state the guard is meant to reach.
     #[test]
-    fn test_declare_runtime_fn_refuses_a_signature_off_the_catalogue() {
+    fn test_declare_runtime_takes_its_shape_from_the_catalogue() {
         let context = Context::create();
         let hir = HirProgram::default();
         let mut cg = fresh(&context, &hir);
 
-        // `malloc` is catalogued as `ptr (i64)`. Ask for `ptr (i32)`.
-        let wrong = cg
-            .opaque_ptr_type()
+        let f = cg
+            .declare_runtime(axle_common::abi::symbol::MALLOC)
+            .expect("a catalogued symbol declares");
+        assert_eq!(
+            f.get_type(),
+            cg.opaque_ptr_type()
+                .fn_type(&[context.i64_type().into()], false)
+        );
+    }
+
+    /// A symbol with no row is refused rather than declared on a guess: the
+    /// door has nowhere to read a signature from, and the site that knows one
+    /// says so through `declare_shaped_fn`.
+    #[test]
+    fn test_declare_runtime_refuses_an_uncatalogued_symbol() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = fresh(&context, &hir);
+
+        assert!(cg.declare_runtime("llvm.a.symbol.no.row.declares").is_err());
+    }
+
+    /// The shaped door still refuses a second, different declaration of one
+    /// symbol — dedup is by name, so without it the second site would receive
+    /// the first's `FunctionValue` and call it through the wrong frame.
+    #[test]
+    fn test_declare_shaped_fn_refuses_a_second_shape_for_one_symbol() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = fresh(&context, &hir);
+
+        let void = context.void_type().fn_type(&[], false);
+        let other = context
+            .void_type()
             .fn_type(&[context.i32_type().into()], false);
-        assert!(
-            cg.declare_runtime_fn(axle_common::abi::symbol::MALLOC, wrong)
-                .is_err(),
-            "a width the catalogue does not declare is refused"
-        );
-    }
-
-    /// And the catalogued shape goes through, so the guard is a comparison
-    /// rather than a blanket refusal.
-    #[test]
-    fn test_declare_runtime_fn_accepts_the_catalogued_signature() {
-        let context = Context::create();
-        let hir = HirProgram::default();
-        let mut cg = fresh(&context, &hir);
-
-        let right = cg
-            .opaque_ptr_type()
-            .fn_type(&[context.i64_type().into()], false);
-        assert!(
-            cg.declare_runtime_fn(axle_common::abi::symbol::MALLOC, right)
-                .is_ok(),
-            "the catalogued shape is what a site is supposed to ask for"
-        );
-    }
-
-    /// A symbol with no row passes: the catalogue is partial by construction.
-    #[test]
-    fn test_declare_runtime_fn_leaves_an_uncatalogued_symbol_alone() {
-        let context = Context::create();
-        let hir = HirProgram::default();
-        let mut cg = fresh(&context, &hir);
-
-        let any = context.void_type().fn_type(&[], false);
-        assert!(
-            cg.declare_runtime_fn("llvm.a.symbol.no.row.declares", any)
-                .is_ok(),
-            "the catalogue speaks only for what it holds"
-        );
+        assert!(cg.declare_shaped_fn("llvm.some.intrinsic", void).is_ok());
+        assert!(cg.declare_shaped_fn("llvm.some.intrinsic", other).is_err());
     }
 
     /// The function table is write-once between pass 2 and pass 3:
@@ -502,7 +499,7 @@ mod tests {
         let fn_ty = context
             .void_type()
             .fn_type(&[context.i64_type().into()], false);
-        let declared = cg.declare_runtime_fn("axle_drift_probe", fn_ty);
+        let declared = cg.declare_shaped_fn("axle_drift_probe", fn_ty);
 
         assert!(declared.is_ok(), "first declaration must succeed");
     }
@@ -517,12 +514,12 @@ mod tests {
             .void_type()
             .fn_type(&[context.i64_type().into()], false);
         let first = cg
-            .declare_runtime_fn("axle_drift_probe", fn_ty)
+            .declare_shaped_fn("axle_drift_probe", fn_ty)
             .expect("first declaration must succeed");
         // Re-declaring with an identical signature is the nominal
         // idempotent path: same `FunctionValue`, no error.
         let second = cg
-            .declare_runtime_fn("axle_drift_probe", fn_ty)
+            .declare_shaped_fn("axle_drift_probe", fn_ty)
             .expect("re-declaration with the same signature must succeed");
 
         assert_eq!(
@@ -633,7 +630,7 @@ mod tests {
         let first_ty = context
             .void_type()
             .fn_type(&[context.i64_type().into()], false);
-        cg.declare_runtime_fn("axle_drift_probe", first_ty)
+        cg.declare_shaped_fn("axle_drift_probe", first_ty)
             .expect("first declaration must succeed");
 
         // Second site: same symbol, divergent return type + arg width.
@@ -642,7 +639,7 @@ mod tests {
         let second_ty = context
             .i32_type()
             .fn_type(&[context.i32_type().into()], false);
-        let conflict = cg.declare_runtime_fn("axle_drift_probe", second_ty);
+        let conflict = cg.declare_shaped_fn("axle_drift_probe", second_ty);
 
         assert!(
             matches!(conflict, Err(CodegenError::Internal { .. })),

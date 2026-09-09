@@ -96,8 +96,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
                 cg, resume, frame_type, &unpacked,
             )?;
             let fut_handle = expect_int(fut, "axle_coro_create returns an i64 Future handle")?;
-            let await_ty = i64_ty.fn_type(&[i64_ty.into()], false);
-            let await_fn = cg.declare_runtime_fn(symbol::CORO_AWAIT, await_ty)?;
+            let await_fn = cg.declare_runtime(symbol::CORO_AWAIT)?;
             let site =
                 cg.ir()
                     .call(await_fn, &[fut_handle.into()], labels::LL_SPAWN_ASYNC_AWAIT)?;
@@ -129,11 +128,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
     // Free the args struct before returning so spawn-with-args
     // doesn't leak. Zero-arg case was passed null — match that with
     // `size == 0`, which `axle_spawn_args_free` treats as a no-op.
-    let free_fn_ty = cg
-        .context
-        .void_type()
-        .fn_type(&[ptr_ty.into(), i64_ty.into()], false);
-    let free_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_FREE, free_fn_ty)?;
+    let free_fn = cg.declare_runtime(symbol::SPAWN_ARGS_FREE)?;
     cg.ir().call(
         free_fn,
         &[args_ptr.into(), args_struct_size.into()],
@@ -167,9 +162,7 @@ fn widen_call_result<'ctx, 'hir>(
     ) {
         return widen_value_to_i64(cg, result, result_ty);
     }
-    let bool_ty = cg.context.bool_type();
-    let has_exc_fn_ty = bool_ty.fn_type(&[], false);
-    let has_exc_fn = cg.declare_runtime_fn(symbol::HAS_EXCEPTION, has_exc_fn_ty)?;
+    let has_exc_fn = cg.declare_runtime(symbol::HAS_EXCEPTION)?;
     let has_exc_site = cg.ir().call(has_exc_fn, &[], labels::LL_THUNK_HAS_EXC)?;
     let has_exc = Cond::assume(expect_int(
         cg.call_basic_value(has_exc_site, "axle_has_exception must return an i1 (bool)")?,

@@ -65,22 +65,17 @@ pub fn runtime_signature_conflict(
     )
 }
 
-/// A declaration's signature disagrees with the row
-/// `abi::runtime_fn::RUNTIME_FUNCTIONS` holds for the symbol.
+/// `declare_runtime` was asked for a symbol `abi::runtime_fn` does not
+/// declare.
 ///
-/// The table is what the runtime's own `extern "C"` is written against, so a
-/// site that agrees with every other site and differs from the table is
-/// building its call through a frame the callee does not have. The linker
-/// resolves it either way and nothing faults at the boundary.
-pub fn runtime_signature_off_catalogue(
-    symbol: impl std::fmt::Display,
-    catalogued: impl std::fmt::Display,
-    requested: impl std::fmt::Display,
-) -> String {
+/// That door exists to take the signature out of the caller's hands, so it
+/// has nowhere to read one from. Either the symbol wants a row, or it is one
+/// of the shapes no table can hold and belongs at `declare_shaped_fn`.
+pub fn runtime_symbol_uncatalogued(symbol: impl std::fmt::Display) -> String {
     format!(
-        "runtime symbol `{}` is catalogued as `{}` but declared as `{}` \
-         — the catalogue is what the runtime is written against",
-        symbol, catalogued, requested
+        "runtime symbol `{}` has no row in `abi::runtime_fn`, so its \
+         signature has nowhere to come from",
+        symbol
     )
 }
 

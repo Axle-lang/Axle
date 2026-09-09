@@ -207,7 +207,6 @@ fn alloc_buffer<'ctx, 'hir>(
     len: IntValue<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.opaque_ptr_type();
 
     // The ceiling check above is what makes this add non-wrapping.
     //
@@ -230,8 +229,7 @@ fn alloc_buffer<'ctx, 'hir>(
     // this path does not call through the opaque shim. `RuntimeCall` is
     // deliberately not used — it flushes the arena cursor before every call,
     // and this callee cannot run a user callback that would allocate arena.
-    let alloc_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
-    let pool_alloc = cg.declare_runtime_fn(symbol::STRING_POOL_ALLOC, alloc_ty)?;
+    let pool_alloc = cg.declare_runtime(symbol::STRING_POOL_ALLOC)?;
     apply_allocator_attrs(cg.context, pool_alloc)?;
 
     let site = cg
@@ -289,9 +287,7 @@ fn call_shim<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     src: PointerValue<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    let ptr_ty = cg.opaque_ptr_type();
-    let clone_ty = ptr_ty.fn_type(&[ptr_ty.into()], false);
-    let clone_fn = cg.declare_runtime_fn(symbol::STRING_CLONE, clone_ty)?;
+    let clone_fn = cg.declare_runtime(symbol::STRING_CLONE)?;
 
     let site = cg
         .ir()

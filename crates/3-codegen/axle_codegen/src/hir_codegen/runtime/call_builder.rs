@@ -140,7 +140,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
             RuntimeReturn::Void => cg.context.void_type().fn_type(&arg_tys, false),
             RuntimeReturn::Basic(b) => b.fn_type(&arg_tys, false),
         };
-        let fn_val: FunctionValue<'ctx> = cg.declare_runtime_fn(symbol, fn_ty)?;
+        let fn_val: FunctionValue<'ctx> = cg.declare_shaped_fn(symbol, fn_ty)?;
         // A runtime call may run a user callback (comparator, spawn thunk) that
         // allocates arena and marks `@axle_arena_cursor`; flush the local bump
         // slot to the global first. No-op outside an arena scope.

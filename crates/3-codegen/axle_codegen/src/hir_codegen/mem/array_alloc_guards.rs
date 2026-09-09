@@ -83,7 +83,7 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
             .context
             .void_type()
             .fn_type(&[self.opaque_ptr_type().into()], false);
-        let panic_fn = self.declare_runtime_fn(abi::symbol::PANIC_MSG, panic_ty)?;
+        let panic_fn = self.declare_shaped_fn(abi::symbol::PANIC_MSG, panic_ty)?;
         Ok(emit_checked_alloc(
             &self.ir(),
             self.context,
