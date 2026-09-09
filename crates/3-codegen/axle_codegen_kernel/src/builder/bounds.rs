@@ -6,10 +6,11 @@
 //! claim. Keeping it here also keeps the `unsafe` exemption where it was — in
 //! one audited module — rather than spreading it to a second.
 
-use super::Block;
-use super::{FnBuilder, IrResult};
 use inkwell::values::{BasicMetadataValueEnum, FunctionValue, InstructionValue, IntValue};
 use inkwell::IntPredicate;
+
+use super::{Block, FnBuilder, IrResult};
+use crate::builder::Cond;
 
 /// Evidence that an index has been constrained to its allocation.
 ///
@@ -201,7 +202,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     pub fn guard_condition(
         &self,
         about: IntValue<'ctx>,
-        bad: IntValue<'ctx>,
+        bad: Cond<'ctx>,
         labels: GuardLabels<'_>,
         on_out_of_range: GuardAbort<'ctx, '_>,
     ) -> IrResult<(InBounds<'ctx>, Option<InstructionValue<'ctx>>)> {
@@ -253,7 +254,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// is not inside a function.
     pub fn guard_split(
         &self,
-        bad: IntValue<'ctx>,
+        bad: Cond<'ctx>,
         labels: &SplitLabels<'_>,
     ) -> IrResult<Option<GuardSplit<'ctx>>> {
         // A compare that cannot be true guards nothing: emitting it costs two
@@ -263,7 +264,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         // Only the constant *false* is folded. A constant true means the
         // caller computed a guard that always trips — a bug in the caller,
         // worth seeing in the IR rather than quietly reshaped.
-        if bad.is_const() && bad.get_zero_extended_constant() == Some(0) {
+        if bad.is_const_false() {
             return Ok(None);
         }
         let function = self.current_function()?;

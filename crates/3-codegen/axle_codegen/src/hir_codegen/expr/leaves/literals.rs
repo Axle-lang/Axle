@@ -5,10 +5,11 @@
 //! router that emits no IR itself — even the one-line bool / char / null
 //! constructions, for symmetry with `lower_int` / `lower_float`.
 
-use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
 use axle_hir::HirType;
 use inkwell::values::BasicValueEnum;
+
+use super::ProgramCodegen;
+use crate::error::{internal_err, msg, CodegenError};
 
 /// Lower an integer literal to a constant of its own type's width.
 ///
@@ -46,7 +47,7 @@ pub(in crate::hir_codegen) fn lower_bool<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     value: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Ok(cg.const_bool(value).into())
+    Ok(cg.const_bool(value).as_int().into())
 }
 
 /// `CharLiteral` → an `i32` constant (Axle `char` is a Unicode scalar).

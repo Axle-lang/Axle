@@ -19,18 +19,16 @@
 //! canonical `axle_panic_msg` helper should the table ever drift from
 //! the live class set, rather than emitting LLVM `unreachable` UB.
 
-use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ctx::llvm_helpers;
-use crate::hir_codegen::exceptions;
-use crate::hir_codegen::expr::args;
-use crate::hir_codegen::read;
-use crate::hir_codegen::runtime::call_builder;
-use crate::labels;
 use axle_codegen_kernel::{expect_int, TagSwitch, TagSwitchLabels};
 use axle_hir::{CallEffect, HirExpr, HirType, TypeId};
-use inkwell::values::BasicMetadataValueEnum;
-use inkwell::values::BasicValueEnum;
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
+
+use super::ProgramCodegen;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::expr::args;
+use crate::hir_codegen::runtime::call_builder;
+use crate::hir_codegen::{exceptions, read};
+use crate::labels;
 
 /// Lower a trait method call. `args[0]` is the receiver (the object
 /// whose `__type_id` selects the body); the remaining args are the
@@ -114,7 +112,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 
         let fn_val = cg.resolve_function(*fid)?;
         let site = cg.ir().call(fn_val, &lowered, labels::LL_CALL)?;
-        if let (Some(slot), Some(v)) = (slot, llvm_helpers::call_site_basic(site)) {
+        if let (Some(slot), Some(v)) = (slot, axle_codegen_kernel::call_site_basic(site)) {
             cg.ir().store_at(slot, v)?;
         }
     }

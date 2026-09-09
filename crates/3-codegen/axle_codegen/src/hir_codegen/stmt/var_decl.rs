@@ -6,11 +6,11 @@
 //! the function-scoped heap-pointer cache so subsequent indexed
 //! accesses skip a redundant `load ptr, ptr %arr`.
 
-use super::ProgramCodegen;
-use super::{numeric, slot, HeapPtrSlot};
-use crate::error::{internal_err, msg, CodegenError};
 use axle_codegen_kernel::Addr;
 use inkwell::values::BasicValueEnum;
+
+use super::{numeric, slot, HeapPtrSlot, ProgramCodegen};
+use crate::error::{internal_err, msg, CodegenError};
 
 pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -96,8 +96,8 @@ fn bind_alloca<'ctx, 'hir>(
     // pointer on *every* path: hence the entry-block zero-init.
     // `axle_string_free(null)` is a no-op.
     if owns_ffi_string {
-        cg.zero_init_alloca_in_entry(slot.ptr())?;
-        cg.state.scopes.owned_ffi_strings.push(slot.ptr());
+        cg.zero_init_alloca_in_entry(slot)?;
+        cg.state.scopes.owned_ffi_strings.push(slot);
     }
     Ok(())
 }

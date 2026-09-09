@@ -32,8 +32,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::labels;
 use axle_codegen_kernel::expect_ptr;
-use axle_hir::HirExprKind;
-use axle_hir::{HirExpr, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirType};
 use inkwell::values::BasicValueEnum;
 
 /// Write to a field whose child sema folded **into** its parent
@@ -141,7 +140,7 @@ pub(super) fn addr_of<'ctx, 'hir>(
             let v = cg.lower_expr(operand)?;
             let ty = cg.mcg.type_mapper.map(&operand.ty)?;
             let tmp = cg.entry_alloca_init(ty, v, labels::LL_ADDROF_TMP)?;
-            Ok(tmp.into())
+            Ok(tmp.ptr().into())
         }
     }
 }

@@ -1,22 +1,20 @@
 //! Try-body lowering, dispatch chain, catch-handler bodies, and the
 //! rethrow tail when no catch matches.
 
+use axle_codegen_kernel::{expect_ptr, Addr, Cond};
+use axle_common::abi::symbol;
+use axle_hir::{HirBlock, HirCatchClause, TypeId};
+use inkwell::values::{BasicValueEnum, FunctionValue, IntValue};
+use inkwell::IntPredicate;
+
 use super::try_layout::TryCatchLayout;
 use super::unwind::rethrow_exception;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::TryScope;
-use crate::hir_codegen::read;
 use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 use crate::hir_codegen::slot::LocalSlot;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr};
-use axle_common::abi::symbol;
-use axle_hir::{HirBlock, HirCatchClause, TypeId};
-use inkwell::values::BasicValueEnum;
-use inkwell::values::FunctionValue;
-use inkwell::values::{IntValue, PointerValue};
-use inkwell::IntPredicate;
 
 /// Phase 2 — push the try-scope, lower the body, pop, and bridge
 /// the no-exception fall-through to `exit_bb`. Throws inside the
@@ -56,7 +54,6 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
     layout: &TryCatchLayout<'ctx>,
     catches: &[HirCatchClause],
 ) -> Result<(), CodegenError> {
-    let i32_ty = cg.context.i32_type();
     cg.ir().position(layout.dispatch_bb);
     // No catches: route the dispatch entry directly to the rethrow
     // tail so the rethrow_bb is reachable in the CFG. The class load
@@ -67,11 +64,9 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
         cg.ir().position(layout.rethrow_bb);
         return Ok(());
     }
-    let class_val = expect_int(
-        cg.ir()
-            .load(i32_ty, layout.class_slot, labels::LL_TRY_CLASS_LOAD)?,
-        "try dispatch class id loads as an i32",
-    )?;
+    let class_val = cg
+        .ir()
+        .load_int_at(layout.class_slot, labels::LL_TRY_CLASS_LOAD)?;
     for (i, catch) in catches.iter().enumerate() {
         // Union the subclass id-set of every type in this clause: a
         // multi-catch `X | Y` matches a thrown class in ANY member's
@@ -115,9 +110,9 @@ fn match_any_id<'ctx, 'hir>(
     class_val: IntValue<'ctx>,
     ids: &[u32],
     dispatch_idx: usize,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Cond<'ctx>, CodegenError> {
     let i32_ty = cg.context.i32_type();
-    let mut acc: Option<IntValue<'ctx>> = None;
+    let mut acc: Option<Cond<'ctx>> = None;
     for (j, id) in ids.iter().enumerate() {
         let cmp = cg.ir().int_compare(
             IntPredicate::EQ,
@@ -127,9 +122,10 @@ fn match_any_id<'ctx, 'hir>(
         )?;
         acc = Some(match acc {
             None => cmp,
-            Some(prev) => cg
-                .ir()
-                .or(prev, cmp, &labels::ll_try_dispatch_or(dispatch_idx, j))?,
+            Some(prev) => {
+                cg.ir()
+                    .cond_or(prev, cmp, &labels::ll_try_dispatch_or(dispatch_idx, j))?
+            }
         });
     }
     acc.ok_or_else(|| internal_err(msg::CATCH_CLOSURE_EMPTY.to_string()))
@@ -153,18 +149,12 @@ pub(super) fn emit_rethrow_tail<'ctx, 'hir>(
             return Ok(());
         }
     }
-    let ptr_ty = cg.opaque_ptr_type();
-    let i32_ty = cg.context.i32_type();
-    let value = expect_ptr(
-        cg.ir()
-            .load(ptr_ty, layout.value_slot, labels::LL_TRY_VALUE_LOAD)?,
-        "rethrow exception value loads as a pointer",
-    )?;
-    let class_id = expect_int(
-        cg.ir()
-            .load(i32_ty, layout.class_slot, labels::LL_TRY_CLASS_LOAD)?,
-        "rethrow exception class id loads as an i32",
-    )?;
+    let value = cg
+        .ir()
+        .load_ptr_at(layout.value_slot, labels::LL_TRY_VALUE_LOAD)?;
+    let class_id = cg
+        .ir()
+        .load_int_at(layout.class_slot, labels::LL_TRY_CLASS_LOAD)?;
     rethrow_exception(cg, value, class_id)
 }
 
@@ -176,12 +166,11 @@ pub(super) fn emit_catch_handlers<'ctx, 'hir>(
     layout: &TryCatchLayout<'ctx>,
     catches: &[HirCatchClause],
 ) -> Result<(), CodegenError> {
-    let ptr_ty = cg.opaque_ptr_type();
     for (i, catch) in catches.iter().enumerate() {
         cg.ir().position(layout.handler_bbs[i]);
         let bound = cg
             .ir()
-            .load(ptr_ty, layout.value_slot, labels::LL_TRY_VALUE_LOAD)?;
+            .load_at(layout.value_slot, labels::LL_TRY_VALUE_LOAD)?;
         bind_caught_exception(cg, catch, bound)?;
         crate::hir_codegen::dispatch_stmt::lower_block(cg, &catch.body)?;
         // Catch-binding drop glue: the handler is the single owner of the
@@ -219,9 +208,8 @@ pub(super) fn emit_catch_handlers<'ctx, 'hir>(
 fn emit_caught_exception_free<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     catch: &HirCatchClause,
-    value_slot: PointerValue<'ctx>,
+    value_slot: Addr<'ctx>,
 ) -> Result<(), CodegenError> {
-    let ptr_ty = cg.opaque_ptr_type();
     let raw = match catch.frame_field {
         Some(field_idx) => {
             let (frame_ty, frame_ptr) = cg.current_async_frame()?;
@@ -231,11 +219,9 @@ fn emit_caught_exception_free<'ctx, 'hir>(
                 field_idx,
                 &labels::ll_field_gep(field_idx),
             )?;
-            cg.ir().load(ptr_ty, slot, labels::LL_TRY_VALUE_LOAD)?
+            cg.ir().load_at(slot, labels::LL_TRY_VALUE_LOAD)?
         }
-        None => cg
-            .ir()
-            .load(ptr_ty, value_slot, labels::LL_TRY_VALUE_LOAD)?,
+        None => cg.ir().load_at(value_slot, labels::LL_TRY_VALUE_LOAD)?,
     };
     let obj = expect_ptr(raw, "caught exception value loads as a pointer")?;
     RuntimeCall::new(cg, symbol::EXCEPTION_FREE, RuntimeReturn::Void)
@@ -268,7 +254,7 @@ fn bind_caught_exception<'ctx, 'hir>(
                 field_idx,
                 &labels::ll_field_gep(field_idx),
             )?;
-            cg.ir().store(slot, bound)?;
+            cg.ir().store_at(slot, bound)?;
         }
         None => {
             // Every exception type lowers to the same opaque pointer, so the

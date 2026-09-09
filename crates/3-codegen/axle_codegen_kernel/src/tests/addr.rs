@@ -32,21 +32,21 @@ fn tagged_pair(ctx: &Context) -> inkwell::types::StructType<'_> {
 }
 
 #[test]
-fn test_field_addr_reports_the_field_type_not_the_struct() {
+fn test_struct_gep_reports_the_field_type_not_the_struct() {
     let ctx = Context::create();
     let (_m, b, _f) = i64_fn_fixture(&ctx);
     let fb = FnBuilder::new(&ctx, &b);
     let st = tagged_pair(&ctx);
     let slot = fb.alloca_in_entry(st.as_basic_type_enum(), "slot").unwrap();
 
-    let flag = fb.field_addr(st, slot, 0, "flag").unwrap();
-    let value = fb.field_addr(st, slot, 1, "value").unwrap();
+    let flag = fb.struct_gep(st, slot, 0, "flag").unwrap();
+    let value = fb.struct_gep(st, slot, 1, "value").unwrap();
     assert_eq!(flag.holds(), ctx.bool_type().as_basic_type_enum());
     assert_eq!(value.holds(), ctx.i8_type().as_basic_type_enum());
 }
 
 #[test]
-fn test_field_addr_refuses_an_index_the_struct_has_no_field_at() {
+fn test_struct_gep_refuses_an_index_the_struct_has_no_field_at() {
     let ctx = Context::create();
     let (_m, b, _f) = i64_fn_fixture(&ctx);
     let fb = FnBuilder::new(&ctx, &b);
@@ -54,7 +54,7 @@ fn test_field_addr_refuses_an_index_the_struct_has_no_field_at() {
     let slot = fb.alloca_in_entry(st.as_basic_type_enum(), "slot").unwrap();
 
     assert!(matches!(
-        fb.field_addr(st, slot, 7, "oob"),
+        fb.struct_gep(st, slot, 7, "oob"),
         Err(IrError::IllegalArgument { .. })
     ));
 }
@@ -85,7 +85,7 @@ fn test_store_at_accepts_the_type_the_address_holds() {
     let st = tagged_pair(&ctx);
     let slot = fb.alloca_in_entry(st.as_basic_type_enum(), "slot").unwrap();
 
-    let payload = fb.field_addr(st, slot, 1, "value").unwrap();
+    let payload = fb.struct_gep(st, slot, 1, "value").unwrap();
     assert!(fb
         .store_at(payload, ctx.i8_type().const_int(7, false))
         .is_ok());
@@ -101,7 +101,7 @@ fn test_load_at_reads_the_type_the_address_holds() {
     let st = tagged_pair(&ctx);
     let slot = fb.alloca_in_entry(st.as_basic_type_enum(), "slot").unwrap();
 
-    let payload = fb.field_addr(st, slot, 1, "value").unwrap();
+    let payload = fb.struct_gep(st, slot, 1, "value").unwrap();
     let v = fb.load_at(payload, "v").unwrap();
     assert_eq!(v.get_type(), ctx.i8_type().as_basic_type_enum());
 }
@@ -389,4 +389,51 @@ fn test_slot_in_entry_lands_in_the_entry_block_from_a_later_one() {
     fb.ret(Some(&i64t.const_zero()))
         .expect("the function returns");
     assert_valid!(module);
+}
+
+/// A typed load answers the shape the address already carried, so the caller
+/// asks once instead of loading and then downcasting.
+#[test]
+fn test_a_typed_load_answers_what_the_address_holds() {
+    let ctx = Context::create();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.i64_type();
+
+    let slot = Addr::assume(
+        fb.alloca_in_entry(i64t, "slot").expect("a slot"),
+        i64t.as_basic_type_enum(),
+    );
+    fb.store_at(slot, i64t.const_int(7, false))
+        .expect("the slot is written");
+
+    let loaded = fb.load_int_at(slot, "v").expect("an integer comes back");
+    fb.ret(Some(&loaded)).expect("the integer returns");
+
+    assert_valid!(module);
+}
+
+/// Asked for the wrong shape, the door refuses **against the address** — which
+/// is the thing that was wrong. Loading first and downcasting after reports the
+/// same mismatch one instruction too late, with the value already emitted.
+#[test]
+fn test_a_typed_load_refuses_an_address_holding_another_shape() {
+    let ctx = Context::create();
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    let ptr_ty = fb.opaque_ptr_type();
+
+    let holds_a_pointer = Addr::assume(
+        fb.alloca_in_entry(ptr_ty, "slot").expect("a slot"),
+        ptr_ty.as_basic_type_enum(),
+    );
+
+    assert!(
+        fb.load_int_at(holds_a_pointer, "v").is_err(),
+        "an address holding a pointer answers no integer"
+    );
+    assert!(
+        fb.load_ptr_at(holds_a_pointer, "v").is_ok(),
+        "and answers a pointer, which is what it holds"
+    );
 }

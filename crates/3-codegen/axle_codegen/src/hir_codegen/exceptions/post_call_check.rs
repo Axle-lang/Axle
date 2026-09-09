@@ -1,6 +1,11 @@
 //! Post-call exception polling — `axle_has_exception()` check
 //! inserted after every user-function call by `lower_llvm_call`.
 
+use axle_codegen_kernel::{expect_int, expect_ptr, Cond, GuardSplit, SplitLabels};
+use axle_common::abi::symbol;
+use axle_hir::HirStmt;
+use inkwell::values::{IntValue, PointerValue};
+
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::cleanup::unwind_chain;
 use crate::hir_codegen::ctx::TryScope;
@@ -9,10 +14,6 @@ use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr, GuardSplit, SplitLabels};
-use axle_common::abi::symbol;
-use axle_hir::HirStmt;
-use inkwell::values::{IntValue, PointerValue};
 
 /// Emit the post-call exception-polling check. Inserted by
 /// `lower_llvm_call` after every user-function call — checks
@@ -54,7 +55,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     // widening of the runtime return (`-> u8` / `-> i32`) MUST update
     // this declaration in lock-step, or the i1 read would silently pick
     // the wrong bit.
-    let has_exc = expect_int(
+    let has_exc = Cond::assume(expect_int(
         RuntimeCall::new(
             cg,
             symbol::HAS_EXCEPTION,
@@ -62,7 +63,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
         )
         .build_basic(labels::LL_HAS_EXCEPTION_CALL)?,
         "axle_has_exception returns a bool (i1)",
-    )?;
+    )?);
 
     // The guard skeleton is the kernel's: two blocks, the branch, and the
     // builder left inside the cold one. What stays here is the body that arm

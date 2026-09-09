@@ -17,9 +17,10 @@
 use inkwell::types::{FloatType, IntType, PointerType};
 use inkwell::values::{
     BasicValue, BasicValueEnum, FloatMathValue, FloatValue, IntMathValue, IntValue, PointerValue,
+    VectorValue,
 };
 
-use super::{FnBuilder, IrError, IrResult};
+use super::{Cond, FnBuilder, IrError, IrResult};
 
 /// Names for the intermediate values of the high-multiply sequence. The
 /// caller names the *result*; these name the steps, so the printed IR reads
@@ -222,14 +223,77 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].
-    pub fn select<V: BasicValue<'ctx>, C: IntMathValue<'ctx>>(
+    pub fn select<V: BasicValue<'ctx>>(
         &self,
-        cond: C,
+        cond: Cond<'ctx>,
         then: V,
         els: V,
         name: &str,
     ) -> IrResult<BasicValueEnum<'ctx>> {
-        Ok(self.builder.build_select(cond, then, els, name)?)
+        Ok(self.builder.build_select(cond.as_int(), then, els, name)?)
+    }
+
+    /// `a || b`, as a predicate.
+    ///
+    /// The combination of two truths is a truth, so it answers a [`Cond`]
+    /// rather than sending the caller back through the integer `or` — the one
+    /// place the type could be laundered without writing anything that reads
+    /// wrong. Both operands are evaluated: this is the branchless combination,
+    /// not the source language's short-circuiting `||`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn cond_or(&self, a: Cond<'ctx>, b: Cond<'ctx>, name: &str) -> IrResult<Cond<'ctx>> {
+        Ok(Cond::wrap(self.builder.build_or(
+            a.as_int(),
+            b.as_int(),
+            name,
+        )?))
+    }
+
+    /// `!a`, as a predicate.
+    ///
+    /// Emitted as `xor a, true` — LLVM's spelling for a one-bit negation, and
+    /// the reason this is not the integer `not`, which would flip every bit of
+    /// a wider value and hand back something no longer a truth.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn cond_not(&self, a: Cond<'ctx>, name: &str) -> IrResult<Cond<'ctx>> {
+        Ok(Cond::wrap(self.builder.build_not(a.as_int(), name)?))
+    }
+
+    /// `a && b`, as a predicate. See [`Self::cond_or`] — same reading, and the
+    /// same "both operands are evaluated".
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn cond_and(&self, a: Cond<'ctx>, b: Cond<'ctx>, name: &str) -> IrResult<Cond<'ctx>> {
+        Ok(Cond::wrap(self.builder.build_and(
+            a.as_int(),
+            b.as_int(),
+            name,
+        )?))
+    }
+
+    /// Lane-wise blend: each lane of `mask` picks that lane from `then` or
+    /// from `els`.
+    ///
+    /// LLVM spells it with the same `select`, which is why it needs a name of
+    /// its own here: a vector mask answers per lane, with no arm taken or
+    /// skipped, so it is not a [`Cond`]. Letting one operation accept both
+    /// would put back the conflation `Cond` exists to remove.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn blend<V: BasicValue<'ctx>>(
+        &self,
+        mask: VectorValue<'ctx>,
+        then: V,
+        els: V,
+        name: &str,
+    ) -> IrResult<BasicValueEnum<'ctx>> {
+        Ok(self.builder.build_select(mask, then, els, name)?)
     }
 
     /// Reinterpret `ptr` as the integer type `int_ty` (`ptrtoint`).

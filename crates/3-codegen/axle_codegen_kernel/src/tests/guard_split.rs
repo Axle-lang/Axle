@@ -1,7 +1,8 @@
-use super::i64_fn_fixture;
-use crate::{FnBuilder, SplitLabels};
 use inkwell::context::Context;
 use inkwell::IntPredicate;
+
+use super::i64_fn_fixture;
+use crate::{Cond, FnBuilder, SplitLabels};
 
 fn labels() -> SplitLabels<'static> {
     SplitLabels {
@@ -56,7 +57,9 @@ fn test_guard_split_folds_a_constant_false_condition() {
     let i64t = ctx.i64_type();
 
     let never = ctx.bool_type().const_zero();
-    let folded = fb.guard_split(never, &labels()).expect("open");
+    let folded = fb
+        .guard_split(Cond::assume(never), &labels())
+        .expect("open");
 
     assert!(folded.is_none(), "a guard that cannot trip guards nothing");
     fb.ret(Some(&i64t.const_zero()))
@@ -81,7 +84,7 @@ fn test_guard_split_keeps_a_constant_true_condition() {
 
     let always = ctx.bool_type().const_int(1, false);
     let split = fb
-        .guard_split(always, &labels())
+        .guard_split(Cond::assume(always), &labels())
         .expect("open")
         .expect("a constant true is emitted, not folded");
     fb.ret(Some(&i64t.const_zero()))

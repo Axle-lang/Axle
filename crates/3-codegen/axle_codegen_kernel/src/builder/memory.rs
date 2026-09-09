@@ -9,12 +9,22 @@
 //! Entry: a positioned builder. Exit: the instruction, or the typed refusal
 //! naming the invariant it would have broken.
 
-use super::{Addr, FnBuilder, IrError, IrResult};
-use inkwell::builder::BuilderError;
-use inkwell::types::{BasicType, StructType};
+use inkwell::types::{BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{
     BasicValue, BasicValueEnum, GlobalValue, InstructionValue, IntValue, PointerValue,
 };
+
+use super::{
+    expect_int, expect_int_type, expect_ptr, expect_ptr_type, Addr, Cond, FnBuilder, IrError,
+    IrResult,
+};
+
+/// A typed load was asked of an address that does not hold an integer. Named
+/// against the *address*: it is the thing that was wrong, and the value would
+/// have been loaded anyway before a downcast could say so.
+const ADDR_HOLDS_NO_INT: &str = "load_int_at: the address does not hold an integer";
+/// The same for a pointer. See [`ADDR_HOLDS_NO_INT`].
+const ADDR_HOLDS_NO_PTR: &str = "load_ptr_at: the address does not hold a pointer";
 
 /// The three ways [`FnBuilder::alloca_in_entry`] cannot find an entry block to
 /// place the slot in. Each is a caller that has not positioned the builder
@@ -28,6 +38,12 @@ const ALLOCA_NO_PARENT_FN: &str = "alloca_in_entry: positioned block has no pare
 const ALLOCA_NO_ENTRY: &str = "alloca_in_entry: function has no entry block";
 /// See [`FnBuilder::store_at`].
 const STORE_AT_TYPE: &str = "store_at: the value is not what the address holds";
+/// A struct GEP whose pointee is not a struct: there is no field to reach and
+/// no type to carry, so the call is refused rather than emitted.
+const STRUCT_GEP_POINTEE: &str = "struct_gep: the pointee is not a struct";
+/// A struct GEP whose index names no field — out of range, or a struct still
+/// opaque, which declares none.
+const STRUCT_GEP_INDEX: &str = "struct_gep: the struct declares no field at that index";
 
 /// The two ways [`FnBuilder::load_unaligned`] cannot state its own alignment.
 /// A constant-folded load has no instruction to annotate, and a refused
@@ -62,6 +78,33 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Propagates an inkwell [`BuilderError`].
     pub fn load_at(&self, addr: Addr<'ctx>, name: &str) -> IrResult<BasicValueEnum<'ctx>> {
         self.load(addr.holds(), addr.ptr(), name)
+    }
+
+    /// Load what `addr` holds, as an integer.
+    ///
+    /// The address already carries its pointee type, so the shape of what
+    /// comes back is settled before the load is emitted. Answering the union
+    /// and letting the caller downcast asks the same question twice, and puts
+    /// the invariant in a string at each of the sites that ask.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] when `addr` does not hold an integer — reported
+    /// against the *address*, which is the thing that was wrong, rather than
+    /// against a value that was loaded anyway. Otherwise propagates an
+    /// inkwell [`BuilderError`].
+    pub fn load_int_at(&self, addr: Addr<'ctx>, name: &str) -> IrResult<IntValue<'ctx>> {
+        expect_int_type(addr.holds(), ADDR_HOLDS_NO_INT)?;
+        expect_int(self.load_at(addr, name)?, ADDR_HOLDS_NO_INT)
+    }
+
+    /// Load what `addr` holds, as a pointer. See [`Self::load_int_at`].
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] when `addr` does not hold a pointer; otherwise
+    /// propagates an inkwell [`BuilderError`].
+    pub fn load_ptr_at(&self, addr: Addr<'ctx>, name: &str) -> IrResult<PointerValue<'ctx>> {
+        expect_ptr_type(addr.holds(), ADDR_HOLDS_NO_PTR)?;
+        expect_ptr(self.load_at(addr, name)?, ADDR_HOLDS_NO_PTR)
     }
 
     /// Store `value` at `addr` — refused when it is not what the address holds.
@@ -117,7 +160,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         value: V,
         name: &str,
     ) -> IrResult<InstructionValue<'ctx>> {
-        self.store_at(self.field_addr(struct_ty, base, index, name)?, value)
+        self.store_at(self.struct_gep(struct_ty, base, index, name)?, value)
     }
 
     /// Stack-allocate a `ty` slot named `name` at the top of the function's
@@ -225,32 +268,39 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// (the safe, in-bounds struct GEP — general pointer arithmetic
     /// stays behind `unsafe` in codegen).
     ///
+    /// Answers an [`Addr`]: reaching a field is the moment its type is known,
+    /// since the index had to be resolved against the struct to compute the
+    /// offset at all. A bare pointer threw that away and left every caller to
+    /// restate the field type at its `load` — a restatement nothing checks,
+    /// and one that reads the wrong width in silence under opaque pointers.
+    ///
     /// # Errors
-    /// [`IrError::Shape`] naming the structural violation (index out of
-    /// range, pointee not a struct); any other cause keeps its original
-    /// [`BuilderError`] rather than being masked by a wrong label.
+    /// [`IrError::IllegalArgument`] when the pointee is not a struct, or names
+    /// no field at `index` (an opaque struct included, having none). Both are
+    /// the *call* being wrong rather than the emitted module, which is what
+    /// points a reader at the caller. Any other cause keeps its original
+    /// [`BuilderError`].
     pub fn struct_gep<T: BasicType<'ctx>>(
         &self,
         pointee_ty: T,
         ptr: PointerValue<'ctx>,
         index: u32,
         name: &str,
-    ) -> IrResult<PointerValue<'ctx>> {
-        self.builder
-            .build_struct_gep(pointee_ty, ptr, index, name)
-            .map_err(|e| match e {
-                BuilderError::GEPIndex => IrError::shape("struct_gep field index out of range"),
-                BuilderError::GEPPointee => IrError::shape("struct_gep pointee is not a struct"),
-                BuilderError::UnsetPosition
-                | BuilderError::AlignmentError(_)
-                | BuilderError::ExtractOutOfRange
-                | BuilderError::BitwidthError
-                | BuilderError::PointeeTypeMismatch
-                | BuilderError::NotSameType
-                | BuilderError::NotPointerOrInteger
-                | BuilderError::CmpxchgOrdering(_)
-                | BuilderError::AtomicOrdering(_) => IrError::Builder(e),
-            })
+    ) -> IrResult<Addr<'ctx>> {
+        let BasicTypeEnum::StructType(st) = pointee_ty.as_basic_type_enum() else {
+            return Err(IrError::illegal_argument(
+                STRUCT_GEP_POINTEE,
+                name.to_string(),
+            ));
+        };
+        // Asked before the GEP rather than translated from inkwell's error
+        // code afterwards: the field type is the answer being carried
+        // forward, so its absence *is* the refusal.
+        let field = st
+            .get_field_type_at_index(index)
+            .ok_or_else(|| IrError::illegal_argument(STRUCT_GEP_INDEX, index.to_string()))?;
+        let addr = self.builder.build_struct_gep(st, ptr, index, name)?;
+        Ok(Addr::assume(addr, field))
     }
 
     /// `memset(dest, val, size)` with `dest` aligned to `align` bytes.
@@ -306,25 +356,33 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
 
     /// Intern `text` as a global string constant, returning its global.
     ///
+    /// Content-addressed by construction
+    /// ([`define_content_addressed`](crate::define_content_addressed) sets the
+    /// same three attributes): a C string is read, never compared by address,
+    /// so every one of them wants the linker to fold equal contents. Leaving
+    /// that to the caller is how one call site got it and the other did not.
+    ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].
     pub fn global_string_ptr(&self, text: &str, name: &str) -> IrResult<GlobalValue<'ctx>> {
-        Ok(self.builder.build_global_string_ptr(text, name)?)
+        let global = self.builder.build_global_string_ptr(text, name)?;
+        crate::globals::mark_content_addressed(global);
+        Ok(global)
     }
 
     /// `true` when `ptr` is null (`ptr == null`).
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].
-    pub fn is_null(&self, ptr: PointerValue<'ctx>, name: &str) -> IrResult<IntValue<'ctx>> {
-        Ok(self.builder.build_is_null(ptr, name)?)
+    pub fn is_null(&self, ptr: PointerValue<'ctx>, name: &str) -> IrResult<Cond<'ctx>> {
+        Ok(Cond::wrap(self.builder.build_is_null(ptr, name)?))
     }
 
     /// `true` when `ptr` is non-null (`ptr != null`).
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].
-    pub fn is_not_null(&self, ptr: PointerValue<'ctx>, name: &str) -> IrResult<IntValue<'ctx>> {
-        Ok(self.builder.build_is_not_null(ptr, name)?)
+    pub fn is_not_null(&self, ptr: PointerValue<'ctx>, name: &str) -> IrResult<Cond<'ctx>> {
+        Ok(Cond::wrap(self.builder.build_is_not_null(ptr, name)?))
     }
 }

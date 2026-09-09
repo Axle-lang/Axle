@@ -7,14 +7,16 @@
 //! the branch-weight profile and the merge's terminator, which are facts
 //! about the *program* the kernel has no view on.
 
-use super::dispatcher;
-use super::ProgramCodegen;
+use axle_codegen_kernel::{
+    Cond, CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge,
+};
+use axle_hir::{ColdArm, HirBlock, HirElseRef, HirExpr};
+use inkwell::values::InstructionValue;
+
+use super::{dispatcher, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::labels;
-use axle_codegen_kernel::{CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge};
-use axle_hir::{ColdArm, HirBlock, HirElseRef, HirExpr};
-use inkwell::values::InstructionValue;
 
 pub(in crate::hir_codegen) fn lower_if<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -23,7 +25,7 @@ pub(in crate::hir_codegen) fn lower_if<'ctx, 'hir>(
     else_arm: Option<HirElseRef<'_>>,
     cold_arm: ColdArm,
 ) -> Result<(), CodegenError> {
-    let cond = cg.lower_int(condition)?;
+    let cond = cg.lower_cond(condition)?;
 
     match else_arm {
         Some(arm) => lower_both_arms(cg, cond, then_block, arm, cold_arm)?,
@@ -37,7 +39,7 @@ pub(in crate::hir_codegen) fn lower_if<'ctx, 'hir>(
 /// merge directly.
 fn lower_then_only<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    cond: inkwell::values::IntValue<'ctx>,
+    cond: Cond<'ctx>,
     then_block: &HirBlock,
     cold_arm: ColdArm,
 ) -> Result<(), CodegenError> {
@@ -59,7 +61,7 @@ fn lower_then_only<'ctx, 'hir>(
 /// `if cond { … } else …` — three blocks, both arms rejoining at the merge.
 fn lower_both_arms<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    cond: inkwell::values::IntValue<'ctx>,
+    cond: Cond<'ctx>,
     then_block: &HirBlock,
     else_arm: HirElseRef<'_>,
     cold_arm: ColdArm,

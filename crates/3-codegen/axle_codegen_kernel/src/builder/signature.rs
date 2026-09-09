@@ -1,37 +1,21 @@
-//! Reading a function's own shape: the parameter at an index, and the array
-//! type for a count.
+//! Building and reading a function's shape: the parameter at an index, the
+//! array type for a count, and the `FunctionType` an ABI row describes.
 //!
-//! Two questions a back-end asks constantly, both of which fail the same way —
-//! by answering with something plausible.
-//!
-//! # The parameter
-//!
-//! `FunctionValue::get_nth_param` takes a `u32` and answers `None` past the
-//! end. A caller working from its own parameter list converts the index and
-//! decides what a `None` means, and across a back-end those decisions diverge:
-//! one site raises a typed error, another skips the parameter and carries on.
-//! The second is the dangerous reading. A `None` means the LLVM signature and
-//! the list being walked disagree about how many parameters there are — and a
-//! pass that *skips* on disagreement drops whatever it was applying, silently.
-//! An attribute not applied is an optimisation lost with no diagnostic; a
-//! parameter not bound is worse.
-//!
-//! So the answer is one: a missing parameter is a refusal that names the
-//! function and the index, and the index conversion happens here rather than
-//! at every call site.
-//!
-//! # The count
-//!
-//! `Type::array_type` takes a `u32` too, and a back-end's element counts are
-//! `u64`. Truncating one gives an `[N x T]` of the wrong length, which is not
-//! an error anywhere downstream: it is a GEP that addresses inside a shorter
-//! array than the program allocated. `array_type_of` refuses the count LLVM
-//! cannot carry instead of narrowing it.
+//! The first two fail the same way — by answering with something plausible.
+//! `get_nth_param` and `array_type` both take a `u32`, and the values a back
+//! end holds are a `usize` index and a `u64` count. A narrowed count builds an
+//! `[N x T]` shorter than the program allocated, and every address computed
+//! through it lands inside that shorter one; a `None` parameter means the LLVM
+//! signature and the list being walked disagree, and a caller that reads it as
+//! "optional" drops what it was applying with no diagnostic. Both refuse here
+//! instead, once, rather than at each call site.
 
-use inkwell::types::{ArrayType, BasicType};
+use axle_common::abi::runtime_fn::{ParamTy, ReturnTy};
+use inkwell::context::Context;
+use inkwell::types::{ArrayType, BasicMetadataTypeEnum, BasicType, FunctionType};
 use inkwell::values::{BasicValueEnum, FunctionValue};
 
-use super::{IrError, IrResult};
+use super::{opaque_ptr_type, IrError, IrResult};
 
 /// The signature being walked has more parameters than the function declares.
 const PARAM_INDEX_PAST_END: &str = "nth_param: the function has no parameter at that index";
@@ -71,4 +55,34 @@ pub fn array_type_of<'ctx, T: BasicType<'ctx>>(elem: T, count: u64) -> IrResult<
     let n = u32::try_from(count)
         .map_err(|_| IrError::shape_detail(ARRAY_COUNT_PAST_U32, format!("count {count}")))?;
     Ok(elem.array_type(n))
+}
+
+/// The LLVM signature an `abi::runtime_fn` row describes.
+///
+/// The catalogue states a runtime symbol's shape in types it can name without
+/// LLVM — `ParamTy` / `ReturnTy` — and this is the one place that turns them
+/// into a `FunctionType`. It lives here because a caller that assembled the
+/// parameter list itself would import inkwell's type enums to do it, which is
+/// the dependency the back end is being taken off.
+pub fn abi_fn_type<'ctx>(
+    ctx: &'ctx Context,
+    params: &[ParamTy],
+    ret: ReturnTy,
+) -> FunctionType<'ctx> {
+    let params: Vec<BasicMetadataTypeEnum<'ctx>> = params
+        .iter()
+        .map(|p| match p {
+            ParamTy::Ptr => opaque_ptr_type(ctx).into(),
+            ParamTy::I32 => ctx.i32_type().into(),
+            ParamTy::I64 => ctx.i64_type().into(),
+            ParamTy::F64 => ctx.f64_type().into(),
+        })
+        .collect();
+    match ret {
+        ReturnTy::Void => ctx.void_type().fn_type(&params, false),
+        ReturnTy::Ptr => opaque_ptr_type(ctx).fn_type(&params, false),
+        ReturnTy::I32 => ctx.i32_type().fn_type(&params, false),
+        ReturnTy::I64 => ctx.i64_type().fn_type(&params, false),
+        ReturnTy::Bool => ctx.bool_type().fn_type(&params, false),
+    }
 }

@@ -13,11 +13,12 @@
 //! Exit: the builder at the join, with the φ of both paths — or at the join
 //! with no φ, for a path that produces nothing.
 
-use crate::builder::{FnBuilder, IrError, IrResult};
+use inkwell::types::BasicTypeEnum;
+use inkwell::values::{BasicValueEnum, InstructionValue};
+
+use crate::builder::{Cond, FnBuilder, IrError, IrResult};
 use crate::diamond::{BranchOutcome, Diamond};
 use crate::Block;
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::{BasicValueEnum, InstructionValue, IntValue};
 
 /// The hot path ended in no block, so there is nothing to sink the fallback
 /// behind. Unreachable through the region — `open` needs a positioned builder
@@ -84,7 +85,7 @@ impl<'ctx> FastPath<'ctx> {
     pub fn require(
         &self,
         fb: &FnBuilder<'ctx, '_>,
-        cond: IntValue<'ctx>,
+        cond: Cond<'ctx>,
         next: &str,
     ) -> IrResult<InstructionValue<'ctx>> {
         let function = fb.current_function()?;

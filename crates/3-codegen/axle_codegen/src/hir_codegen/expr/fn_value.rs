@@ -20,19 +20,16 @@
 //!   once (keyed by `FunctionId`); a second `FnValue` of the same
 //!   function reuses it.
 
-use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ctx::llvm_helpers::call_site_basic;
-use crate::hir_codegen::read;
-use crate::labels::{LL_CALL, LL_ENTRY_BB};
-use axle_codegen_kernel::nth_param;
-use axle_codegen_kernel::{SynthFn, SynthFnPlan};
+use axle_codegen_kernel::{call_site_basic, nth_param, SynthFn, SynthFnPlan};
 use axle_common::abi::symbol;
 use axle_hir::{FunctionId, HirType};
 use inkwell::types::{BasicMetadataTypeEnum, BasicType};
-use inkwell::values::FunctionValue;
-use inkwell::values::PointerValue;
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue, PointerValue};
+
+use super::ProgramCodegen;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::read;
+use crate::labels::{LL_CALL, LL_ENTRY_BB};
 
 /// Lower a `FnValue` into the shape its type asks for.
 ///

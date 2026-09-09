@@ -9,16 +9,16 @@
 //! - Otherwise, emit the inline `llvm.fma.vNfM` intrinsic — LLVM
 //!   legalises per the compile-time `target-features` baseline.
 
-use super::{has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
-use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ctx::llvm_helpers;
-use crate::hir_codegen::optimization::fast_math;
-use crate::labels;
 use axle_codegen_kernel::{expect_vector, get_or_declare_fn};
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorShape};
 use inkwell::types::VectorType;
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, VectorValue};
+
+use super::{has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::fast_math;
+use crate::labels;
 
 /// FMA operand bundle — every per-op `emit_*_fma` consumes the same
 /// `(shape, llvm vector type, three operand SSA values)` quintuple.
@@ -89,7 +89,7 @@ fn emit_llvm_fma<'ctx, 'hir>(
     let metadata: [BasicMetadataValueEnum<'ctx>; 3] =
         [inputs.a.into(), inputs.b.into(), inputs.c.into()];
     let call = cg.ir().call(func, &metadata, labels::LL_VEC_FMA)?;
-    let basic = llvm_helpers::call_site_basic(call)
+    let basic = axle_codegen_kernel::call_site_basic(call)
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
     // Under `@fast`, `reassoc`/`contract` let a chain of `fma`s (an
     // unrolled dot-product) reassociate; a no-op under `Contract`.
@@ -109,17 +109,17 @@ fn emit_runtime_fma<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let vec_ty = inputs.vec_ty;
     // Spill slots MUST live in the entry block — matches the doc
-    // comment above and `alloc/stack.rs::build_entry_alloca`'s rule.
+    // comment above and `alloc/stack.rs::entry_slot`'s rule.
     // Emitting the alloca at the current insert point re-allocates a
     // fresh stack slot per loop iteration, overflowing the stack on
     // any hot SIMD kernel.
-    let a_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA_A)?;
-    let b_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA_B)?;
-    let c_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA_C)?;
-    let out_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA_OUT)?;
-    cg.ir().store(a_ptr, inputs.a)?;
-    cg.ir().store(b_ptr, inputs.b)?;
-    cg.ir().store(c_ptr, inputs.c)?;
+    let a_ptr = cg.entry_slot(vec_ty.into(), labels::LL_VEC_FMA_A)?;
+    let b_ptr = cg.entry_slot(vec_ty.into(), labels::LL_VEC_FMA_B)?;
+    let c_ptr = cg.entry_slot(vec_ty.into(), labels::LL_VEC_FMA_C)?;
+    let out_ptr = cg.entry_slot(vec_ty.into(), labels::LL_VEC_FMA_OUT)?;
+    cg.ir().store_at(a_ptr, inputs.a)?;
+    cg.ir().store_at(b_ptr, inputs.b)?;
+    cg.ir().store_at(c_ptr, inputs.c)?;
 
     let ptr_ty = cg.opaque_ptr_type();
     let void_ty = cg.context.void_type();
@@ -131,10 +131,15 @@ fn emit_runtime_fma<'ctx, 'hir>(
     let f = cg.declare_runtime_fn(&sym, fn_ty)?;
     let _ = cg.ir().call(
         f,
-        &[a_ptr.into(), b_ptr.into(), c_ptr.into(), out_ptr.into()],
+        &[
+            a_ptr.ptr().into(),
+            b_ptr.ptr().into(),
+            c_ptr.ptr().into(),
+            out_ptr.ptr().into(),
+        ],
         labels::LL_VEC_FMA,
     )?;
-    let loaded = cg.ir().load(vec_ty, out_ptr, labels::LL_VEC_FMA_OUT)?;
+    let loaded = cg.ir().load_at(out_ptr, labels::LL_VEC_FMA_OUT)?;
     Ok(loaded)
 }
 

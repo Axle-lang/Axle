@@ -20,14 +20,15 @@
 //! from the ordered capture field types — so LLVM interns one anonymous
 //! struct and the store side and the load side agree by identity.
 
-use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::read;
-use crate::labels;
 use axle_codegen_kernel::{expect_ptr, expect_struct, nth_param};
 use axle_hir::{CaptureSource, EnvTier, HirClosure, HirType, LocalId};
 use inkwell::types::{BasicType, StructType};
 use inkwell::values::BasicValueEnum;
+
+use super::ProgramCodegen;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::read;
+use crate::labels;
 
 /// Lower `HirExprKind::Closure` into the fat `{ code, env }` value.
 pub(in crate::hir_codegen) fn lower_closure<'ctx, 'hir>(
@@ -47,9 +48,9 @@ pub(in crate::hir_codegen) fn lower_closure<'ctx, 'hir>(
     // Allocate the environment in the tier sema stamped.
     let env_ptr = match closure.env_tier {
         EnvTier::Heap => cg.emit_struct_malloc(env_st)?,
-        EnvTier::Stack => {
-            cg.build_entry_alloca(env_st.as_basic_type_enum(), labels::LL_CLOSURE_ENV)?
-        }
+        EnvTier::Stack => cg
+            .entry_slot(env_st.as_basic_type_enum(), labels::LL_CLOSURE_ENV)?
+            .ptr(),
         // Stage 1 never stamps `Shared` — a refcounted environment is a
         // later stage. Fail loudly rather than emit a wrong-tier alloc.
         EnvTier::Shared => return Err(internal_err(msg::UNSUPPORTED_CLOSURE_SHARED_ENV)),
@@ -65,7 +66,7 @@ pub(in crate::hir_codegen) fn lower_closure<'ctx, 'hir>(
             i as u32,
             &labels::ll_closure_env_gep(i as u32),
         )?;
-        cg.ir().store(field_ptr, value)?;
+        cg.ir().store_at(field_ptr, value)?;
         // A `Shared<T>` captured into an escaping environment is co-owned:
         // the environment holds an independent strong reference, so bump the
         // count now. Sema stamps `refcount_on_capture` (only for a heap tier
@@ -103,10 +104,14 @@ pub(in crate::hir_codegen) fn lower_closure<'ctx, 'hir>(
 
 /// Lower `HirExprKind::EnvCapture(i)` — read the `i`-th capture out of the
 /// current hoisted body's environment (the trailing `ptr env` parameter).
+///
+/// The value is read at the type the environment's own layout gives the
+/// field, not at the capture expression's type: the layout is what the
+/// creating frame stored through, and a second derivation of the same fact is
+/// a second chance to disagree with it.
 pub(in crate::hir_codegen) fn lower_env_capture<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     index: u32,
-    result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // The environment struct type is derived from the current function's
     // stamped `closure_env` layout — identical to the one the creating
@@ -137,10 +142,9 @@ pub(in crate::hir_codegen) fn lower_env_capture<'ctx, 'hir>(
     let field_ptr =
         cg.ir()
             .struct_gep(env_st, env_ptr, index, &labels::ll_closure_env_gep(index))?;
-    let field_ty = cg.mcg.type_mapper.map(result_ty)?;
     Ok(cg
         .ir()
-        .load(field_ty, field_ptr, &labels::ll_closure_env_load(index))?)
+        .load_at(field_ptr, &labels::ll_closure_env_load(index))?)
 }
 
 /// Lower `HirStmtKind::DropClosureEnv` — free a heap-tier closure
@@ -179,21 +183,15 @@ pub(in crate::hir_codegen) fn lower_drop_closure_env<'ctx, 'hir>(
                     let field_ty = field_tys
                         .get(field.index as usize)
                         .ok_or_else(|| internal_err(msg::ENV_CAPTURE_OUTSIDE_CLOSURE))?;
-                    let llvm_field_ty = cg.mcg.type_mapper.map(field_ty)?;
                     let field_ptr = cg.ir().struct_gep(
                         env_st,
                         env,
                         field.index,
                         &labels::ll_closure_env_gep(field.index),
                     )?;
-                    let shared = expect_ptr(
-                        cg.ir().load(
-                            llvm_field_ty,
-                            field_ptr,
-                            &labels::ll_closure_env_load(field.index),
-                        )?,
-                        "a co-owned Shared env field holds a pointer",
-                    )?;
+                    let shared = cg
+                        .ir()
+                        .load_ptr_at(field_ptr, &labels::ll_closure_env_load(field.index))?;
                     // No HIR `RefcountDec` node carries this env-teardown
                     // dec either — resolve atomicity from the field's
                     // class at this call site, same as the capture-time inc.

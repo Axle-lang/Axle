@@ -3,20 +3,18 @@
 //! holding a carrier reaches for, so an emit path names what it wants rather
 //! than how LLVM builds it.
 
-use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::optimization::metadata::align_md;
-use crate::hir_codegen::optimization::metadata::noundef_md;
-use crate::hir_codegen::optimization::metadata::range_md;
 use axle_codegen_kernel::opaque_ptr_type as kernel_opaque_ptr_type;
-use axle_codegen_kernel::{expect_int, expect_ptr, Addr};
+use axle_codegen_kernel::{call_site_basic, expect_int, expect_ptr, Addr, Cond};
 use inkwell::types::BasicTypeEnum;
 use inkwell::types::PointerType;
 use inkwell::values::CallSiteValue;
 use inkwell::values::InstructionValue;
 use inkwell::values::IntValue;
-use inkwell::values::Operand;
 use inkwell::values::{BasicValue, BasicValueEnum, PointerValue};
+
+use super::ProgramCodegen;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::metadata::{align_md, noundef_md, range_md};
 
 /// Pointer-shape downcast for `BasicValueEnum`. Replaces the
 /// open-coded `match v { PointerValue(p) => p, _ => Err(...) }`
@@ -51,11 +49,29 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         axle_codegen_kernel::FnBuilder::new(self.context, &self.mcg.builder)
     }
 
-    /// Lower `expr` and read it as an `IntValue`. Names the intent of
-    /// the many arithmetic / comparison / index sites whose operand is
-    /// statically an integer (sema has already type-checked it), and is
-    /// the single place to turn a would-be `into_int_value` panic into a
-    /// typed error should that ever be required.
+    /// Lower a `bool`-typed HIR expression as a predicate.
+    ///
+    /// The one door from the HIR into `Cond`, so the assumption it rests on —
+    /// sema typed the expression `bool`, the mapper made that an `i1` — is
+    /// stated once here instead of at each `if`, loop and guard.
+    ///
+    /// # Errors
+    /// Propagates the lowering's, and the integer downcast's when the operand
+    /// is not an integer at all.
+    pub(in crate::hir_codegen) fn lower_cond(
+        &mut self,
+        expr: &axle_hir::HirExpr,
+    ) -> Result<Cond<'ctx>, CodegenError> {
+        Ok(Cond::assume(self.lower_int(expr)?))
+    }
+
+    /// Lower `expr` and read it as an `IntValue`. Names the intent of the many
+    /// arithmetic / comparison / index sites whose operand is statically an
+    /// integer, sema having type-checked it.
+    ///
+    /// # Errors
+    /// Propagates the lowering's, and the downcast's when the operand is not an
+    /// integer at all.
     pub(in crate::hir_codegen) fn lower_int(
         &mut self,
         expr: &axle_hir::HirExpr,
@@ -118,7 +134,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 
     /// LLVM `i1` constant for a bool literal. Delegates to the kernel.
-    pub(in crate::hir_codegen) fn const_bool(&self, b: bool) -> IntValue<'ctx> {
+    pub(in crate::hir_codegen) fn const_bool(&self, b: bool) -> Cond<'ctx> {
         self.ir().const_bool(b)
     }
 
@@ -307,33 +323,5 @@ fn loaded_pointer_alignment(ty: &axle_hir::HirType) -> Option<u32> {
             Some(axle_common::abi::PTR_ALIGN_BYTES)
         }
         _ => None,
-    }
-}
-
-/// Reduce a [`CallSiteValue::try_as_basic_value`] to
-/// `Option<BasicValueEnum>` — `Some(v)` when the callee returned a
-/// non-void basic value, `None` when it returned `void`.
-///
-/// Replaces the inkwell-0.6 `Either::left()` shorthand. inkwell 0.9
-/// returns a [`ValueKind`] enum; centralising the match keeps every
-/// codegen site reading "did this call produce a value?" the same
-/// way.
-pub(in crate::hir_codegen) fn call_site_basic(site: CallSiteValue) -> Option<BasicValueEnum> {
-    use inkwell::values::ValueKind;
-    match site.try_as_basic_value() {
-        ValueKind::Basic(v) => Some(v),
-        ValueKind::Instruction(_) => None,
-    }
-}
-
-/// Reduce an [`InstructionValue::get_operand`] result to
-/// `Option<BasicValueEnum>` — `Some(v)` when the operand is a value,
-/// `None` when it's a basic block (used by branch / phi instructions
-/// that we never inspect this way). inkwell 0.9 swapped the
-/// `Either<BasicValueEnum, BasicBlock>` shape for an `Operand` enum.
-pub(in crate::hir_codegen) fn operand_value(op: Operand) -> Option<BasicValueEnum> {
-    match op {
-        Operand::Value(v) => Some(v),
-        Operand::Block(_) => None,
     }
 }

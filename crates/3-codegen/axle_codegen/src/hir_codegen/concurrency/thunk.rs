@@ -27,22 +27,23 @@
 //! before the return below) is hand-written here precisely because
 //! it can't piggy-back on the outer EmitState.
 
+use axle_codegen_kernel::{
+    expect_int, expect_ptr, nth_param, Cond, CondBranch, CondBranchLabels, SynthFn, SynthFnPlan,
+};
+use axle_common::abi::symbol;
+use axle_hir::HirType;
+use inkwell::types::{BasicType, BasicTypeEnum, StructType};
+use inkwell::values::{
+    BasicMetadataValueEnum, BasicValueEnum, FunctionValue, IntValue, PointerValue,
+};
+
 use super::abi64_map::abi64_encoding_of;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
 use crate::hir_codegen::concurrency::spawn::{SpawnArgsPlan, SpawnKind};
 use crate::hir_codegen::concurrency::spawn_args_layout::SpawnArgsLayout;
-use crate::hir_codegen::ctx::llvm_helpers;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr, nth_param, CondBranch, CondBranchLabels};
-use axle_codegen_kernel::{SynthFn, SynthFnPlan};
-use axle_common::abi::symbol;
-use axle_hir::HirType;
-use inkwell::types::BasicTypeEnum;
-use inkwell::types::{BasicType, StructType};
-use inkwell::values::BasicMetadataValueEnum;
-use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
 
 /// Emit a fresh `internal i64 (*mut u8)` function that unpacks the
 /// args struct, executes the target (plain call or constructor
@@ -111,7 +112,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
             let site = cg
                 .ir()
                 .call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
-            let result = llvm_helpers::call_site_basic(site);
+            let result = axle_codegen_kernel::call_site_basic(site);
             widen_call_result(cg, result, &result_ty)?
         }
         SpawnKind::Constructor {
@@ -170,10 +171,10 @@ fn widen_call_result<'ctx, 'hir>(
     let has_exc_fn_ty = bool_ty.fn_type(&[], false);
     let has_exc_fn = cg.declare_runtime_fn(symbol::HAS_EXCEPTION, has_exc_fn_ty)?;
     let has_exc_site = cg.ir().call(has_exc_fn, &[], labels::LL_THUNK_HAS_EXC)?;
-    let has_exc = expect_int(
+    let has_exc = Cond::assume(expect_int(
         cg.call_basic_value(has_exc_site, "axle_has_exception must return an i1 (bool)")?,
         "axle_has_exception returns an i1",
-    )?;
+    )?);
 
     // An exception already set means the composite result was never produced,
     // so the true edge skips the boxing entirely.
@@ -221,14 +222,11 @@ fn unpack_args<'ctx, 'hir>(
     }
     let struct_ty = layout.struct_ty;
     let mut out = Vec::with_capacity(layout.field_tys.len());
-    for (i, field_ty) in layout.field_tys.iter().enumerate() {
+    for i in 0..layout.field_tys.len() {
         let field_ptr =
             cg.ir()
                 .struct_gep(struct_ty, args_ptr, i as u32, &labels::ll_thunk_arg_ptr(i))?;
-        let loaded = cg
-            .ir()
-            .load(*field_ty, field_ptr, &labels::ll_thunk_arg(i))?;
-        out.push(loaded);
+        out.push(cg.ir().load_at(field_ptr, &labels::ll_thunk_arg(i))?);
     }
     Ok(out)
 }

@@ -12,13 +12,14 @@
 //! from the byte-iterating FNV-1a hash loop in
 //! `axle/text/hashing.axle`.
 
-use super::ProgramCodegen;
-use crate::error::CodegenError;
-use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::limits::{STRING_HEADER_SIZE, STRING_STATIC_LEN_TAG};
 use axle_hir::HirExpr;
 use inkwell::values::BasicValueEnum;
+
+use super::ProgramCodegen;
+use crate::error::CodegenError;
+use crate::labels;
 
 /// `string_byte_at(s, i) : i32` — load the unsigned byte at
 /// `s.ptr + i`. Caller is responsible for bounds (the builtin is
@@ -136,10 +137,9 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
         header_offset,
         labels::LL_STRLEN_HEADER_PTR,
     )?;
-    let raw = expect_int(
-        cg.ir().load_at(header_ptr, labels::LL_STRLEN_HEADER_LOAD)?,
-        "__string_byte_len loaded length header is an i64",
-    )?;
+    let raw = cg
+        .ir()
+        .load_int_at(header_ptr, labels::LL_STRLEN_HEADER_LOAD)?;
     // Mask off the static-literal tag: a literal's header carries the
     // length OR'd with the high bit, so an unmasked read would report
     // ~2^63 bytes.

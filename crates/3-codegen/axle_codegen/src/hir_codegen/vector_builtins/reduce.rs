@@ -8,16 +8,16 @@
 //! - emit the inline `llvm.vector.reduce.*` intrinsic, which LLVM
 //!   legalises per the compile-time `target-features` baseline.
 
-use super::{has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
-use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ctx::llvm_helpers;
-use crate::hir_codegen::optimization::fast_math;
-use crate::labels;
 use axle_codegen_kernel::{expect_float_type, expect_vector, get_or_declare_fn};
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
 use inkwell::types::{BasicType, VectorType};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, CallSiteValue, VectorValue};
+
+use super::{has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::fast_math;
+use crate::labels;
 
 /// Unwrap a reduction intrinsic/trampoline call to its scalar result and
 /// stamp the function's fast-math flags on it — under `@fast` this is what
@@ -28,7 +28,7 @@ fn finish_reduce<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     site: CallSiteValue<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let basic = llvm_helpers::call_site_basic(site)
+    let basic = axle_codegen_kernel::call_site_basic(site)
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
     fast_math::apply_to_value(basic, cg.state.bindings.current_fp_mode);
     Ok(basic)
@@ -181,10 +181,10 @@ fn emit_runtime_reduce<'ctx, 'hir>(
     // Spill slots MUST live in the entry block: dropping the alloca
     // here would re-allocate per loop iteration and stack-overflow
     // any non-trivial reduction inside a hot loop. See
-    // `alloc/stack.rs::build_entry_alloca` for the canonical idiom.
-    let in_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_REDUCE_IN)?;
-    let out_ptr = cg.build_entry_alloca(elem_ll, labels::LL_VEC_REDUCE_OUT)?;
-    cg.ir().store(in_ptr, inputs.v)?;
+    // `alloc/stack.rs::entry_slot` for the canonical idiom.
+    let in_ptr = cg.entry_slot(vec_ty.into(), labels::LL_VEC_REDUCE_IN)?;
+    let out_ptr = cg.entry_slot(elem_ll, labels::LL_VEC_REDUCE_OUT)?;
+    cg.ir().store_at(in_ptr, inputs.v)?;
     let ptr_ty = cg.opaque_ptr_type();
     let void_ty = cg.context.void_type();
     let fn_ty = void_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
@@ -192,10 +192,10 @@ fn emit_runtime_reduce<'ctx, 'hir>(
     let f = cg.declare_runtime_fn(&sym, fn_ty)?;
     let _ = cg.ir().call(
         f,
-        &[in_ptr.into(), out_ptr.into()],
+        &[in_ptr.ptr().into(), out_ptr.ptr().into()],
         labels::LL_VEC_REDUCE_OUT,
     )?;
-    let loaded = cg.ir().load(elem_ll, out_ptr, labels::LL_VEC_REDUCE_OUT)?;
+    let loaded = cg.ir().load_at(out_ptr, labels::LL_VEC_REDUCE_OUT)?;
     Ok(loaded)
 }
 

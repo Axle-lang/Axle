@@ -3,13 +3,14 @@
 //! the scalar / pointer paths (which assume plain operands) by the
 //! `cmp` dispatcher in the parent module.
 
+use axle_codegen_kernel::expect_int;
+use axle_hir::{CmpOp, HirType, ScalarSignedness};
+use inkwell::values::BasicValueEnum;
+
 use super::{value_cmp, CmpOperand};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::{nullable, ProgramCodegen};
 use crate::labels;
-use axle_codegen_kernel::expect_int;
-use axle_hir::{CmpOp, HirType, ScalarSignedness};
-use inkwell::values::BasicValueEnum;
 
 /// `==` / `!=` where one operand is a tagged `Nullable<value-primitive>`
 /// (`{ i1 present, T value }`). Returns `Some(i1)` when handled, `None`
@@ -68,8 +69,12 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
     // (`== null`); an ordering against `null` is vacuously `false`.
     if matches!(other_raw, BasicValueEnum::PointerValue(_)) {
         let res = match op {
-            CmpOp::NotEq => present.into(),
-            CmpOp::Eq => cg.ir().not(present, labels::LL_NULLABLE_IS_NULL)?.into(),
+            CmpOp::NotEq => present.as_int().into(),
+            CmpOp::Eq => cg
+                .ir()
+                .cond_not(present, labels::LL_NULLABLE_IS_NULL)?
+                .as_int()
+                .into(),
             _ => absent.into(),
         };
         return Ok(Some(res));
@@ -87,12 +92,12 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
             value_cmp(cg, op, lv, rv, inner, signedness)?,
             "nullable payload compare yields i1",
         )?;
-        let both_present = cg
-            .ir()
-            .and(present, other_present, labels::LL_NULLABLE_BOTH_PRESENT)?;
-        let neither = cg.ir().not(
+        let both_present =
             cg.ir()
-                .or(present, other_present, labels::LL_NULLABLE_NEITHER)?,
+                .cond_and(present, other_present, labels::LL_NULLABLE_BOTH_PRESENT)?;
+        let neither = cg.ir().cond_not(
+            cg.ir()
+                .cond_or(present, other_present, labels::LL_NULLABLE_NEITHER)?,
             labels::LL_NULLABLE_NEITHER,
         )?;
         // both absent → `op == Eq`; exactly one present → `op == NotEq`.

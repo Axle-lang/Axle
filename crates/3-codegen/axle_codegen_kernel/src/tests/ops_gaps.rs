@@ -10,11 +10,12 @@
 //! loop. So the assertions read the emitted opcode and the instruction's
 //! parent block, not the verifier's verdict.
 
-use super::i64_fn_fixture;
-use crate::{FnBuilder, IrError};
 use inkwell::context::Context;
 use inkwell::types::BasicType;
 use inkwell::values::ValueKind;
+
+use super::i64_fn_fixture;
+use crate::{FnBuilder, IrError};
 
 /// `load_unaligned`'s whole reason to exist is the `align 1` it states: a
 /// plain load of the same type carries the pointee's natural alignment,
@@ -183,8 +184,8 @@ fn test_struct_gep_covers_every_field_and_stops_at_the_arity() {
     assert!(
         matches!(
             fb.struct_gep(st, ptr, 3, "past"),
-            Err(IrError::Shape {
-                invariant: "struct_gep field index out of range",
+            Err(IrError::IllegalArgument {
+                what: "struct_gep: the struct declares no field at that index",
                 ..
             })
         ),

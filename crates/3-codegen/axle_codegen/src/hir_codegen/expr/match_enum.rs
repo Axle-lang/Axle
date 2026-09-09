@@ -7,15 +7,15 @@
 //! of the union storage into its local — the destructure mirror of
 //! `aggregates::enum_ctor`'s construction.
 
+use axle_codegen_kernel::{expect_int, Cond};
+use axle_hir::{LocalId, TypeId};
+use inkwell::values::BasicValueEnum;
+use inkwell::IntPredicate;
+
 use super::slot;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::aggregates;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{aggregates, ProgramCodegen};
 use crate::labels;
-use axle_codegen_kernel::{expect_int, Addr};
-use axle_hir::{LocalId, TypeId};
-use inkwell::values::{BasicValueEnum, IntValue};
-use inkwell::IntPredicate;
 
 /// Match an enum-variant pattern: normalise the scrutinee to its tag
 /// (a variant literal is already the tag; a loaded enum value is the
@@ -31,7 +31,7 @@ pub(super) fn match_enum_variant<'ctx, 'hir>(
     discriminant: i64,
     binds: &[(u32, LocalId)],
     bindings: &mut Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Cond<'ctx>, CodegenError> {
     let tag = expect_int(
         aggregates::unwrap_enum_tag(cg, scrutinee)?,
         "enum scrutinee tag is an integer",
@@ -69,7 +69,7 @@ fn bind_enum_payload<'ctx, 'hir>(
     let slot = cg.entry_alloca_init(scrutinee.get_type(), scrutinee, labels::LL_ENUM_SPILL)?;
     let storage_ptr = cg
         .ir()
-        .struct_gep(enum_st, slot, 1, labels::LL_ENUM_PAYLOAD_GEP)?;
+        .struct_gep(enum_st, slot.ptr(), 1, labels::LL_ENUM_PAYLOAD_GEP)?;
     let (variant_st, field_tys) = aggregates::variant_payload_struct(cg, enum_ty, variant_index)?;
     for (field_index, local_id) in binds {
         let f_ty = *field_tys.get(*field_index as usize).ok_or_else(|| {
@@ -77,16 +77,17 @@ fn bind_enum_payload<'ctx, 'hir>(
         })?;
         let f_ptr = cg.ir().struct_gep(
             variant_st,
-            storage_ptr,
+            storage_ptr.ptr(),
             *field_index,
             labels::LL_ENUM_FIELD_GEP,
         )?;
-        let val = cg.ir().load(f_ty, f_ptr, labels::LL_ENUM_PAYLOAD_LOAD)?;
+        let val = cg.ir().load_at(f_ptr, labels::LL_ENUM_PAYLOAD_LOAD)?;
         let alloca = cg.entry_alloca_init(f_ty, val, labels::LL_MATCH_BIND)?;
-        let prev = cg.state.bindings.locals.insert(
-            local_id.0,
-            slot::LocalSlot::Alloca(Addr::assume(alloca, f_ty)),
-        );
+        let prev = cg
+            .state
+            .bindings
+            .locals
+            .insert(local_id.0, slot::LocalSlot::Alloca(alloca));
         bindings.push((local_id.0, prev));
     }
     Ok(())

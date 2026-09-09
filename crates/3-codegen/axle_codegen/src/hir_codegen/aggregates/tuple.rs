@@ -1,12 +1,13 @@
 //! `(a, b, c)` tuple literal lowering — alloca, populate, load —
 //! plus `tuple.N` element reads via `extractvalue`.
 
-use crate::error::CodegenError;
-use crate::hir_codegen::ProgramCodegen;
-use crate::labels;
 use axle_codegen_kernel::{expect_struct, expect_struct_type};
 use axle_hir::{HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
+
+use crate::error::CodegenError;
+use crate::hir_codegen::ProgramCodegen;
+use crate::labels;
 
 pub(in crate::hir_codegen) fn tuple_init<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -14,17 +15,20 @@ pub(in crate::hir_codegen) fn tuple_init<'ctx, 'hir>(
     tuple_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let llvm_ty = cg.mcg.type_mapper.map(tuple_ty)?;
-    let alloca = cg.build_entry_alloca(llvm_ty, labels::LL_TUPLE_ALLOCA)?;
+    let alloca = cg.entry_slot(llvm_ty, labels::LL_TUPLE_ALLOCA)?;
     let struct_ty = expect_struct_type(llvm_ty, "a tuple type lowers to a struct")?;
     for (i, e) in elements.iter().enumerate() {
         let v = cg.lower_expr(e)?;
-        let gep = cg
-            .ir()
-            .struct_gep(struct_ty, alloca, i as u32, &labels::ll_tuple_field(i))?;
-        cg.ir().store(gep, v)?;
+        let gep = cg.ir().struct_gep(
+            struct_ty,
+            alloca.ptr(),
+            i as u32,
+            &labels::ll_tuple_field(i),
+        )?;
+        cg.ir().store_at(gep, v)?;
     }
     cg.ir()
-        .load(llvm_ty, alloca, labels::LL_TUPLE_LOAD)
+        .load_at(alloca, labels::LL_TUPLE_LOAD)
         .map_err(Into::into)
 }
 

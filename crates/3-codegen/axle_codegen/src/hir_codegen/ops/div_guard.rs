@@ -10,15 +10,16 @@
 //! The one thing read off the LLVM values is compile-time constness, which is an
 //! LLVM property sema cannot see.
 
+use axle_hir::{ArithOp, HirArithBinary, Interval, ProvenRange, ScalarSignedness};
+use inkwell::values::{FloatValue, IntValue};
+use inkwell::{FloatPredicate, IntPredicate};
+
 use super::guard_msg;
 use crate::error::CodegenError;
 use crate::hir_codegen::ops::const_div;
 use crate::hir_codegen::runtime_call::emit_runtime_guard;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_hir::{ArithOp, HirArithBinary, Interval, ProvenRange, ScalarSignedness};
-use inkwell::values::{FloatValue, IntValue};
-use inkwell::{FloatPredicate, IntPredicate};
 
 /// Whether codegen must emit the div/mod UB guard for a node, or sema proved it
 /// dead.
@@ -160,8 +161,10 @@ fn emit_signed_div_guard<'ctx, 'hir>(
         .int_compare(IntPredicate::EQ, l, int_min, labels::LL_SDIV_GUARD_LMIN)?;
     let overflow = cg
         .ir()
-        .and(r_is_neg_one, l_is_min, labels::LL_SDIV_GUARD_OVF)?;
-    let bad = cg.ir().or(r_is_zero, overflow, labels::LL_SDIV_GUARD_BAD)?;
+        .cond_and(r_is_neg_one, l_is_min, labels::LL_SDIV_GUARD_OVF)?;
+    let bad = cg
+        .ir()
+        .cond_or(r_is_zero, overflow, labels::LL_SDIV_GUARD_BAD)?;
 
     // Shared `emit_runtime_guard` owns panic_bb / ok_bb / cond_branch /
     // position_at_end. This site only builds the diagnostic condition.

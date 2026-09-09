@@ -5,12 +5,13 @@
 //! `rhs` only on the branch that needs it, then phi the two
 //! incoming bools in `merge`.
 
-use super::ProgramCodegen;
-use crate::error::CodegenError;
-use crate::labels;
 use axle_codegen_kernel::{CondGuard, CondGuardLabels, GuardedEdge};
 use axle_hir::{HirExpr, LogicOp};
 use inkwell::values::BasicValueEnum;
+
+use super::ProgramCodegen;
+use crate::error::CodegenError;
+use crate::labels;
 
 pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -18,7 +19,7 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
     lhs: &HirExpr,
     rhs: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let l = cg.lower_int(lhs)?;
+    let l = cg.lower_cond(lhs)?;
 
     // Short-circuit rules:
     //   `&&` — a true lhs needs the rhs; a false one is already the answer.
@@ -46,7 +47,7 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
         &cg.ir(),
         bool_ty,
         r.into(),
-        BasicValueEnum::from(shortcircuit),
+        BasicValueEnum::from(shortcircuit.as_int()),
         labels::LL_LOGIC_PHI,
     )?)
 }

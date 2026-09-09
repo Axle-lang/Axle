@@ -8,14 +8,14 @@
 //! this one's. Split into three thematic sub-structs (`bindings`, `scopes`,
 //! `caches`).
 
+use axle_codegen_kernel::{Addr, Block, DenseMap};
+use inkwell::values::{IntValue, PointerValue};
+
 use super::block_cache_state::BlockCaches;
 use super::ProgramCodegen;
 use crate::hir_codegen::alloc::arena_inline::ChunkSlots;
 use crate::hir_codegen::optimization::lifetime::LifetimeSlot;
 use crate::hir_codegen::slot;
-use axle_codegen_kernel::Block;
-use axle_codegen_kernel::DenseMap;
-use inkwell::values::{IntValue, PointerValue};
 
 /// Sentinel stored in [`BindingState::local_index`] for a `LocalId.0`
 /// that has no matching `HirLocal` in the current function's table —
@@ -95,10 +95,10 @@ pub(crate) enum HeapPtrSlot {
 pub(crate) struct TryScope<'ctx> {
     /// `i8*` slot holding the thrown exception's pointer payload —
     /// loaded by the catch handler to bind the catch variable.
-    pub(crate) value_slot: PointerValue<'ctx>,
+    pub(crate) value_slot: Addr<'ctx>,
     /// `i32` slot holding the thrown exception's static
     /// `TypeId.0` — read by the dispatch chain to pick a handler.
-    pub(crate) class_slot: PointerValue<'ctx>,
+    pub(crate) class_slot: Addr<'ctx>,
     /// First BB of the dispatch chain. `throw` statements inside
     /// the try body branch here after writing to the slots.
     pub(crate) dispatch_bb: Block<'ctx>,
@@ -133,8 +133,8 @@ impl<'ctx> TryScope<'ctx> {
         value: PointerValue<'ctx>,
         class_id: IntValue<'ctx>,
     ) -> Result<(), crate::error::CodegenError> {
-        cg.ir().store(self.value_slot, value)?;
-        cg.ir().store(self.class_slot, class_id)?;
+        cg.ir().store_at(self.value_slot, value)?;
+        cg.ir().store_at(self.class_slot, class_id)?;
         cg.ir().br(self.dispatch_bb)?;
         Ok(())
     }
@@ -217,7 +217,7 @@ pub(crate) struct BindingState<'ctx> {
     /// slot only where another frame observes it — before a call
     /// (`ProgramCodegen::sync_arena_cursor`) and at the scope-exit rewind.
     /// `None` until the mark creates it.
-    pub(crate) arena_cursor_slot: Option<PointerValue<'ctx>>,
+    pub(crate) arena_cursor_slot: Option<Addr<'ctx>>,
     /// Entry-block `alloca`s holding the active chunk's **base pointer** and
     /// **offset cap**, as `(base, end)`.
     ///
@@ -243,7 +243,7 @@ pub(crate) struct BindingState<'ctx> {
     /// One slot per function rather than a value threaded to each exit: a
     /// function has one entry and many exits, and the exits are emitted from
     /// several places that do not share a path.
-    pub(crate) prof_depth_slot: Option<PointerValue<'ctx>>,
+    pub(crate) prof_depth_slot: Option<Addr<'ctx>>,
 }
 
 /// Per-function scope stacks. Reset between functions via
@@ -273,7 +273,7 @@ pub(crate) struct ScopeStacks<'ctx> {
     /// Kept outside `cleanup_stack` so the scope-nesting depth math
     /// used by try-scope dispatch (`emit_cleanups_above_depth`) isn't
     /// perturbed — these are function-scoped, not block-scoped.
-    pub(crate) owned_ffi_strings: Vec<PointerValue<'ctx>>,
+    pub(crate) owned_ffi_strings: Vec<Addr<'ctx>>,
     /// Stack-alloca slots registered for `@llvm.lifetime.{start,end}`
     /// emission. Pushed by every entry alloca; drained on clean
     /// function exit. Lives here (rather than alongside `locals` in

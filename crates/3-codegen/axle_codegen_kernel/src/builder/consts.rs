@@ -62,11 +62,10 @@
 use axle_common::{IntBits, IntKind};
 use inkwell::context::Context;
 use inkwell::types::{BasicTypeEnum, IntType, PointerType};
-use inkwell::values::IntValue;
-use inkwell::values::{BasicValueEnum, PointerValue};
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use inkwell::AddressSpace;
 
-use super::{FnBuilder, IntWindow, IrError, IrResult};
+use super::{Cond, FnBuilder, IntWindow, IrError, IrResult};
 
 /// The value is not one the type's width holds under either reading.
 const VALUE_OUTSIDE_WIDTH: &str = "const_exact: the type's width holds no such value";
@@ -118,14 +117,24 @@ pub fn opaque_ptr_type(ctx: &Context) -> PointerType<'_> {
 }
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
+    /// The `i1` type, which is what a predicate is and what a `bool` local
+    /// holds.
+    ///
+    /// Named here so a site that needs the *type* asks for it rather than
+    /// reaching through the carrier to the context — the same reason
+    /// [`opaque_ptr_type`] exists.
+    pub fn bool_type(&self) -> IntType<'ctx> {
+        self.ctx.bool_type()
+    }
+
     /// See [`opaque_ptr_type`] — the carrier-shaped spelling of it.
     pub fn opaque_ptr_type(&self) -> PointerType<'ctx> {
         opaque_ptr_type(self.ctx)
     }
 
     /// An `i1` constant.
-    pub fn const_bool(&self, value: bool) -> IntValue<'ctx> {
-        self.ctx.bool_type().const_int(u64::from(value), false)
+    pub fn const_bool(&self, value: bool) -> Cond<'ctx> {
+        Cond::wrap(self.ctx.bool_type().const_int(u64::from(value), false))
     }
 
     /// An `i8` constant carrying the low 8 bits of `v` (sign-extended into

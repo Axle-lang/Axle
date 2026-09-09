@@ -23,14 +23,12 @@
 #![allow(unsafe_code)]
 
 use axle_common::limits::{SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET, SHARED_WEAK_OFFSET};
-use inkwell::types::{ArrayType, BasicType, BasicTypeEnum, StructType};
+use inkwell::types::{ArrayType, BasicType, BasicTypeEnum};
 use inkwell::values::{IntValue, PointerValue};
 
 use super::bounds::IndexProof;
 use super::{FnBuilder, IrError, IrResult, TERMINATED_GEP};
 
-/// See [`FnBuilder::field_addr`].
-const FIELD_ADDR_INDEX: &str = "field_addr: the struct declares no field at that index";
 /// The in-bounds evidence handed to `element_addr` was minted for a different
 /// index. A proof is about one value; carrying one across is how a guard on an
 /// unrelated compare would come to justify an `inbounds` nothing established.
@@ -229,35 +227,46 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         unsafe { self.gep_in_bounds(i8_ty, ptr, &[offset], name) }
     }
 
-    /// Pointer to the `u32` **strong** count of the `Shared<T>` object whose
-    /// payload is `user_ptr` (refcount-header offset 0). See
+    /// The `u32` **strong** count of the `Shared<T>` object whose payload is
+    /// `user_ptr` (refcount-header offset 0). See
     /// [`Self::shared_header_field`] for why these are safe.
     pub fn shared_strong_field(
         &self,
         user_ptr: PointerValue<'ctx>,
         name: &str,
-    ) -> IrResult<PointerValue<'ctx>> {
-        self.shared_header_field(user_ptr, SHARED_STRONG_OFFSET, name)
+    ) -> IrResult<Addr<'ctx>> {
+        let ty = self.ctx.i32_type().as_basic_type_enum();
+        self.shared_header_field(user_ptr, SHARED_STRONG_OFFSET, ty, name)
     }
 
-    /// Pointer to the `u32` **weak** count of the `Shared<T>` object whose
-    /// payload is `user_ptr` (refcount-header offset 4).
+    /// The `u32` **weak** count of the `Shared<T>` object whose payload is
+    /// `user_ptr` (refcount-header offset 4).
+    ///
+    /// No emitter reads it — the weak count is the runtime's, which computes
+    /// the offset itself. It is exported anyway, as [`Self::shared_size_field`]
+    /// is, because `shared_header_field` is private and these three *are* the
+    /// door: a family with a hole in it is one the next caller reaches around,
+    /// by hand-writing the offset at a lowering site.
     pub fn shared_weak_field(
         &self,
         user_ptr: PointerValue<'ctx>,
         name: &str,
-    ) -> IrResult<PointerValue<'ctx>> {
-        self.shared_header_field(user_ptr, SHARED_WEAK_OFFSET, name)
+    ) -> IrResult<Addr<'ctx>> {
+        let ty = self.ctx.i32_type().as_basic_type_enum();
+        self.shared_header_field(user_ptr, SHARED_WEAK_OFFSET, ty, name)
     }
 
-    /// Pointer to the `u64` payload-**size** field of the `Shared<T>` object
-    /// whose payload is `user_ptr` (refcount-header offset 8), read on dealloc.
+    /// The `u64` payload-**size** field of the `Shared<T>` object whose
+    /// payload is `user_ptr` (refcount-header offset 8), read on dealloc.
+    ///
+    /// Unread, and exported, for [`Self::shared_weak_field`]'s reasons.
     pub fn shared_size_field(
         &self,
         user_ptr: PointerValue<'ctx>,
         name: &str,
-    ) -> IrResult<PointerValue<'ctx>> {
-        self.shared_header_field(user_ptr, SHARED_SIZE_OFFSET, name)
+    ) -> IrResult<Addr<'ctx>> {
+        let ty = self.ctx.i64_type().as_basic_type_enum();
+        self.shared_header_field(user_ptr, SHARED_SIZE_OFFSET, ty, name)
     }
 
     /// The one place a `Shared<T>` refcount-header offset is materialised into
@@ -273,12 +282,17 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         &self,
         user_ptr: PointerValue<'ctx>,
         offset: i64,
+        holds: BasicTypeEnum<'ctx>,
         name: &str,
-    ) -> IrResult<PointerValue<'ctx>> {
+    ) -> IrResult<Addr<'ctx>> {
         let off = self.const_i64(offset);
         // SAFETY: discharged by the shared-alloc header invariant documented
         // above — the constant offset lands inside `user_ptr`'s allocation.
-        unsafe { self.byte_gep(user_ptr, off, name) }
+        let ptr = unsafe { self.byte_gep(user_ptr, off, name) }?;
+        // The offset and the width are the same fact about the header layout,
+        // so they are stated together: an offset reached at the wrong width
+        // reads across two fields and nothing says so.
+        Ok(Addr::assume(ptr, holds))
     }
 
     /// `getelementptr inbounds` to the `idx`-th element of an indexable
@@ -291,6 +305,12 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// Because `shape` binds the index count to the pointee type, the
     /// wrong-shape/wrong-pointee mismatch — the corruption a hand-paired
     /// `bool` + type invites — cannot be expressed here.
+    ///
+    /// The answer carries [`ElemGep::element_type`], for the reason
+    /// [`Self::struct_gep`] carries a field's: the type was needed to compute
+    /// the offset, so restating it at the access is a second derivation with
+    /// nothing checking the two agree. The in-bounds obligation is a separate
+    /// question and stays with `unsafe`.
     ///
     /// # Safety
     /// `idx` must keep the computed address within `ptr`'s allocation (the
@@ -306,41 +326,17 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         ptr: PointerValue<'ctx>,
         idx: IntValue<'ctx>,
         name: &str,
-    ) -> IrResult<PointerValue<'ctx>> {
+    ) -> IrResult<Addr<'ctx>> {
         // SAFETY: the caller's in-bounds obligation, propagated by this fn
         // being `unsafe`; `gep_in_bounds` performs the position guard.
-        match shape {
+        let ptr = match shape {
             ElemGep::Inline(arr) => {
                 let zero = self.ctx.i32_type().const_zero();
                 unsafe { self.gep_in_bounds(arr, ptr, &[zero, idx], name) }
             }
             ElemGep::Flat(elem) => unsafe { self.gep_in_bounds(elem, ptr, &[idx], name) },
-        }
-    }
-
-    /// The address of field `index` of `struct_ty` at `base`, carrying the type
-    /// that field holds.
-    ///
-    /// The struct type is in hand to compute the offset, so it can also say
-    /// what lands there — which is the whole difference between this and
-    /// [`Self::struct_gep`]: the answer travels with the address instead of
-    /// being restated at the store.
-    ///
-    /// # Errors
-    /// [`IrError::IllegalArgument`] when `index` names no field; otherwise
-    /// propagates the GEP's error.
-    pub fn field_addr(
-        &self,
-        struct_ty: StructType<'ctx>,
-        base: PointerValue<'ctx>,
-        index: u32,
-        name: &str,
-    ) -> IrResult<Addr<'ctx>> {
-        let holds = struct_ty
-            .get_field_type_at_index(index)
-            .ok_or_else(|| IrError::illegal_argument(FIELD_ADDR_INDEX, index.to_string()))?;
-        let ptr = self.struct_gep(struct_ty, base, index, name)?;
-        Ok(Addr::assume(ptr, holds))
+        }?;
+        Ok(Addr::assume(ptr, shape.element_type()))
     }
 
     /// The address of element `idx`, carrying the element type — and taking
@@ -388,7 +384,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             // The reader it is written for is the one holding the call site.
             IndexProof::Unbounded { .. } => self.element_gep_unchecked(shape, ptr, idx, name)?,
         };
-        Ok(Addr::assume(p, shape.element_type()))
+        Ok(p)
     }
 
     /// A slot inside the header a buffer carries immediately before its
@@ -521,18 +517,22 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         ptr: PointerValue<'ctx>,
         idx: IntValue<'ctx>,
         name: &str,
-    ) -> IrResult<PointerValue<'ctx>> {
+    ) -> IrResult<Addr<'ctx>> {
         // SAFETY: forming the address is exactly what the caller is entitled
         // to do here. Without `inbounds`, `getelementptr` is defined for any
         // offset — the constraint is on *dereferencing* the result, and the one
         // consumer of this address hands it to a prefetch, which reads nothing.
-        match shape {
+        let ptr = match shape {
             ElemGep::Inline(arr) => {
                 let zero = self.ctx.i32_type().const_zero();
                 unsafe { self.gep(arr, ptr, &[zero, idx], name) }
             }
             ElemGep::Flat(elem) => unsafe { self.gep(elem, ptr, &[idx], name) },
-        }
+        }?;
+        // The element type travels even here: what the address holds is a
+        // different question from whether it is in bounds, and only the second
+        // is unproven.
+        Ok(Addr::assume(ptr, shape.element_type()))
     }
 }
 
@@ -743,32 +743,35 @@ mod tests {
         });
     }
 
-    /// A field index past the struct's field count is a structural violation,
-    /// surfaced as `IrError::Shape` — not a panic, not silently-wrong IR.
+    /// A field index past the struct's field count names no field, so there is
+    /// no type to carry and nothing is emitted: an `IllegalArgument`, which
+    /// sends a reader to the caller rather than to the module. Not a panic,
+    /// and not silently-wrong IR.
     #[test]
-    fn test_struct_gep_out_of_range_index_is_shape_error() {
+    fn test_struct_gep_out_of_range_index_is_refused() {
         with_fn_builder!(ctx, module, builder, fb, base, {
             let i32_ty = ctx.i32_type();
             let s = ctx.struct_type(&[i32_ty.into(), i32_ty.into()], false);
             let r = fb.struct_gep(s, base, 9, "oob");
             assert!(
-                matches!(r, Err(IrError::Shape { invariant: m, .. })
-                    if m.contains("field index out of range")),
-                "out-of-range struct index must be a Shape error, got {r:?}"
+                matches!(r, Err(IrError::IllegalArgument { what: m, .. })
+                    if m.contains("no field at that index")),
+                "out-of-range struct index must be refused as an illegal argument, got {r:?}"
             );
         });
     }
 
-    /// `struct_gep` on a non-struct pointee is a structural violation, surfaced
-    /// as `IrError::Shape` naming the wrong pointee.
+    /// `struct_gep` on a non-struct pointee reaches no field either, and is
+    /// refused the same way — naming the pointee rather than the index, so the
+    /// two misuses are told apart.
     #[test]
-    fn test_struct_gep_non_struct_pointee_is_shape_error() {
+    fn test_struct_gep_non_struct_pointee_is_refused() {
         with_fn_builder!(ctx, module, builder, fb, base, {
             let r = fb.struct_gep(ctx.i32_type(), base, 0, "bad");
             assert!(
-                matches!(r, Err(IrError::Shape { invariant: m, .. })
+                matches!(r, Err(IrError::IllegalArgument { what: m, .. })
                     if m.contains("pointee is not a struct")),
-                "non-struct pointee must be a Shape error, got {r:?}"
+                "non-struct pointee must be refused as an illegal argument, got {r:?}"
             );
         });
     }

@@ -32,17 +32,18 @@
 //! `Shared.try_unwrap(...)` call sites to these HIR variants lives in
 //! `axle_sema::hir_builder::expr::dispatch::calls::shared_call::shared_transition_call`.
 
-use super::runtime_call::{RuntimeCall, RuntimeReturn};
-use super::ProgramCodegen;
-use crate::error::{internal_err, msg, unsupported, CodegenError};
-use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
-use crate::labels;
-use axle_codegen_kernel::{expect_ptr, CondBranch, CondBranchLabels};
+use axle_codegen_kernel::{expect_ptr, CondBranch, CondBranchLabels, SyncScope};
 use axle_common::abi::{fn_name, symbol};
 use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, PointerValue};
 use inkwell::AtomicOrdering;
+
+use super::runtime_call::{RuntimeCall, RuntimeReturn};
+use super::ProgramCodegen;
+use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+use crate::labels;
 
 /// `Shared::wrap(own x)` — move the single-owner payload at `inner`
 /// into a fresh refcounted slot and reclaim the old buffer.
@@ -166,7 +167,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     // `RefcountAtomicity::Plain` never had a cross-thread writer to
     // synchronise with, so the fence is skipped.
     if atomicity == axle_hir::RefcountAtomicity::Atomic {
-        cg.ir().fence(AtomicOrdering::Acquire, false, "")?;
+        cg.ir().fence(AtomicOrdering::Acquire, SyncScope::System)?;
     }
     let own = cg.emit_struct_malloc(st)?;
     let align = cg.abi_layout().abi_alignment(&st);

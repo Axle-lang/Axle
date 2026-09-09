@@ -14,10 +14,11 @@
 //! a mis-declared intrinsic has — and both would otherwise reach a
 //! panicking `into_struct_value()`.
 
-use super::i64_fn_fixture;
-use crate::{FnBuilder, IrError};
 use inkwell::context::Context;
 use inkwell::types::{BasicMetadataTypeEnum, BasicTypeEnum};
+
+use super::i64_fn_fixture;
+use crate::{FnBuilder, IrError};
 
 #[test]
 fn test_overflow_result_type_is_the_int_paired_with_an_i1() {
@@ -105,12 +106,12 @@ fn test_call_overflow_intrinsic_sadd_unpacks_the_value_and_the_bit() {
 
     assert_eq!(value.get_type(), i64t, "field 0 is the wrapped iN value");
     assert_eq!(
-        overflowed.get_type(),
+        overflowed.as_int().get_type(),
         ctx.bool_type(),
         "field 1 is the i1 overflow bit"
     );
 
-    let widened = fb.int_z_extend(overflowed, i64t, "w").unwrap();
+    let widened = fb.int_z_extend(overflowed.as_int(), i64t, "w").unwrap();
     let out = fb.int_add(value, widened, "out").unwrap();
     fb.ret(Some(&out)).unwrap();
 
@@ -146,7 +147,7 @@ fn test_call_overflow_intrinsic_umul_i32_unpacks_at_a_narrower_width() {
         .unwrap();
 
     assert_eq!(value.get_type(), i32t);
-    assert_eq!(overflowed.get_type(), ctx.bool_type());
+    assert_eq!(overflowed.as_int().get_type(), ctx.bool_type());
 
     let picked = fb
         .select(overflowed, i32t.const_zero(), value, "sel")

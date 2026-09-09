@@ -8,7 +8,7 @@
 //!
 //! These three helpers are the load-bearing API:
 //!
-//! - [`ProgramCodegen::build_entry_alloca`] — the canonical spot for
+//! - [`ProgramCodegen::entry_slot`] — the canonical spot for
 //!   any alloca emission.
 //! - [`ProgramCodegen::emit_memset_zero`] — paired with the alloc
 //!   helpers in `allocation.rs` to zero a fresh struct slot.
@@ -16,49 +16,41 @@
 //!   default-initialisation paths.
 //!
 //! These methods live on `ProgramCodegen` so all other modules can
-//! call `cg.build_entry_alloca(…)` uniformly.
+//! call `cg.entry_slot(…)` uniformly.
 
-use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::optimization::lifetime::{self, LifetimeSlot};
 use axle_codegen_kernel::Addr;
 use inkwell::types::{BasicTypeEnum, StructType};
 use inkwell::values::{BasicValueEnum, PointerValue};
 
+use super::ProgramCodegen;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::lifetime::{self, LifetimeSlot};
+
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
-    /// Allocate a slot in the **entry** basic block of the
-    /// current function, leaving the builder's insertion point
-    /// exactly where the caller left it.
+    /// Allocate a slot in the **entry** basic block of the current function,
+    /// carrying the type it was allocated at, and leaving the builder's
+    /// insertion point exactly where the caller left it.
     ///
-    /// LLVM's canonical idiom: every `alloca` lives in the
-    /// function's entry BB so `mem2reg` can promote it to SSA.
-    /// Dropping an alloca inside a loop body would re-allocate a
-    /// new stack slot per iteration — a long-running loop then
-    /// process overflows its stack. Every site must use this
-    /// helper rather than `self.mcg.builder.build_alloca` directly.
-    /// An entry-block slot carrying the type it was allocated at.
+    /// LLVM's canonical idiom: every `alloca` lives in the function's entry BB
+    /// so `mem2reg` can promote it to SSA. Dropping an alloca inside a loop
+    /// body would re-allocate a new stack slot per iteration — a long-running
+    /// loop then overflows the process stack. Every site allocates through
+    /// here rather than through the builder directly.
     ///
-    /// The `Addr` form of [`Self::build_entry_alloca`], and the one to reach
-    /// for: the pointee travels with the pointer, so a later read cannot pick
-    /// its own width. `Addr::assume` at a call site is a claim about a slot
-    /// somebody else made; here the type in the answer is the type the
-    /// allocation was made at.
+    /// The answer is an [`Addr`] because the type is known exactly here and
+    /// nowhere better: it is the type the allocation was made at, so a later
+    /// read cannot pick its own width. A caller that needs the bare pointer —
+    /// to hand to a call, or to compare — asks for it with `.ptr()`, which
+    /// leaves the reach for a raw pointer visible at the site that wanted one.
     ///
     /// # Errors
-    /// Propagates [`Self::build_entry_alloca`]'s.
+    /// [`CodegenError::Internal`] when there is no enclosing function to find
+    /// an entry block in; otherwise propagates the builder's.
     pub(in crate::hir_codegen) fn entry_slot(
         &mut self,
         ty: BasicTypeEnum<'ctx>,
         name: &str,
     ) -> Result<Addr<'ctx>, CodegenError> {
-        Ok(Addr::assume(self.build_entry_alloca(ty, name)?, ty))
-    }
-
-    pub(in crate::hir_codegen) fn build_entry_alloca(
-        &mut self,
-        ty: BasicTypeEnum<'ctx>,
-        name: &str,
-    ) -> Result<PointerValue<'ctx>, CodegenError> {
         // The kernel owns the entry-block positioning — a wrong-block alloca
         // is unreachable through this path — and emits it on a detached
         // builder, so this builder never moves.
@@ -81,7 +73,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             Ok(())
         })?;
         self.state.scopes.lifetime_slots.push(slot);
-        Ok(alloca)
+        Ok(Addr::assume(alloca, ty))
     }
 
     /// Store a null pointer into `alloca` right after the alloca
@@ -91,9 +83,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// (e.g. an early `return` upstream of the decl).
     pub(in crate::hir_codegen) fn zero_init_alloca_in_entry(
         &mut self,
-        alloca: PointerValue<'ctx>,
+        alloca: Addr<'ctx>,
     ) -> Result<(), CodegenError> {
         let alloca_inst = alloca
+            .ptr()
             .as_instruction()
             .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
         let null = self.opaque_ptr_type().const_null();
@@ -102,7 +95,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // the alloca's own pointer. The scope owns both spellings of "after"
         // and leaves this builder's insertion point untouched.
         self.ir().with_position_after(&alloca_inst, |fb| {
-            fb.store(alloca, null)?;
+            fb.store_at(alloca, null)?;
             Ok(())
         })?;
         Ok(())
@@ -144,9 +137,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         ty: BasicTypeEnum<'ctx>,
         value: BasicValueEnum<'ctx>,
         name: &str,
-    ) -> Result<PointerValue<'ctx>, CodegenError> {
-        let alloca = self.build_entry_alloca(ty, name)?;
-        self.ir().store(alloca, value)?;
-        Ok(alloca)
+    ) -> Result<Addr<'ctx>, CodegenError> {
+        let slot = self.entry_slot(ty, name)?;
+        self.ir().store_at(slot, value)?;
+        Ok(slot)
     }
 }

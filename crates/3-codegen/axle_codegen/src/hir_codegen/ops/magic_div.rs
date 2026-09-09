@@ -31,6 +31,12 @@
 //! slower, never wrong. Gated to `-O1`+ by the caller: at `-O0` LLVM runs no
 //! LICM, so the prep would be a per-iteration division-bearing call.
 
+use axle_codegen_kernel::{expect_struct, CondBranch, CondBranchLabels};
+use axle_common::abi::symbol;
+use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
+use inkwell::values::IntValue;
+use inkwell::IntPredicate;
+
 use super::arith::arith_int;
 use super::const_div::{magic_remainder, shift_and_signbit};
 use super::div_guard::{self, SignedDivGuard};
@@ -38,11 +44,6 @@ use crate::error::CodegenError;
 use crate::hir_codegen::runtime::call_builder::{RuntimeCall, RuntimeReturn};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_struct, CondBranch, CondBranchLabels};
-use axle_common::abi::symbol;
-use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
-use inkwell::values::IntValue;
-use inkwell::IntPredicate;
 
 /// Decide whether the `b.lhs op b.rhs` division should lower to the
 /// loop-invariant magic-multiply (`Some(result)`) or keep the hardware `idiv`
@@ -102,7 +103,7 @@ pub(in crate::hir_codegen) fn runtime_magic_div<'ctx, 'hir>(
     let above = cg
         .ir()
         .int_compare(IntPredicate::SGT, r, one, labels::LL_MAGIC_ELIGIBLE)?;
-    let eligible = cg.ir().or(below, above, labels::LL_MAGIC_ELIGIBLE)?;
+    let eligible = cg.ir().cond_or(below, above, labels::LL_MAGIC_ELIGIBLE)?;
 
     let region = CondBranch::open(
         &cg.ir(),

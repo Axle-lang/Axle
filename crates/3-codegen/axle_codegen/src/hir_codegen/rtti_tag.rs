@@ -51,13 +51,15 @@
 //! would have to be kept in step with the first; there is one, and it is the
 //! registry's.
 
-use super::{read, ProgramCodegen};
-use crate::error::{internal_err, msg, CodegenError};
-use crate::labels;
+use axle_codegen_kernel::Addr;
 use axle_common::abi;
 use axle_hir::{HirTypeDef, TypeId};
 use inkwell::types::StructType;
 use inkwell::values::PointerValue;
+
+use super::{read, ProgramCodegen};
+use crate::error::{internal_err, msg, CodegenError};
+use crate::labels;
 
 /// Number of hidden header slots a normal class carries before its first
 /// user field — the leading `__type_id` tag. Throwable classes (trailing
@@ -146,7 +148,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         st: StructType<'ctx>,
         ptr: PointerValue<'ctx>,
         ty: TypeId,
-    ) -> Result<PointerValue<'ctx>, CodegenError> {
+    ) -> Result<Addr<'ctx>, CodegenError> {
         Ok(self
             .ir()
             .struct_gep(st, ptr, self.tag_slot_index(ty), labels::LL_RTTI_TAG_PTR)?)
@@ -171,7 +173,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let i32_ty = self.context.i32_type();
         let tag = self.rtti_tag_value(ty)?;
         self.ir()
-            .store(tag_ptr, self.ir().const_exact(i32_ty, i128::from(tag))?)?;
+            .store_at(tag_ptr, self.ir().const_exact(i32_ty, i128::from(tag))?)?;
         Ok(())
     }
 

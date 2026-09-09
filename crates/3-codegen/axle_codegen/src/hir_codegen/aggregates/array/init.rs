@@ -5,6 +5,7 @@
 //! constant array and needs no storage at all; anything else is built in
 //! an alloca, slot by slot, and loaded back as the aggregate value.
 
+use axle_codegen_kernel::{expect_array_type, ElemGep};
 use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{ArrayValue, BasicValueEnum};
@@ -12,7 +13,6 @@ use inkwell::values::{ArrayValue, BasicValueEnum};
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_array_type, ElemGep};
 
 /// Lower an `[a, b, c]` array literal to its `[N x T]` aggregate value.
 /// `Bool` elements widen to their `i8` storage shape first.
@@ -59,7 +59,7 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
         return Ok(folded.into());
     }
 
-    let alloca = cg.build_entry_alloca(llvm_ty, labels::LL_ARRAY_ALLOCA)?;
+    let alloca = cg.entry_slot(llvm_ty, labels::LL_ARRAY_ALLOCA)?;
     let i32_ty = cg.context.i32_type();
     for (i, v) in values.into_iter().enumerate() {
         let idx_i = cg.ir().const_exact(i32_ty, i as i128)?;
@@ -70,15 +70,15 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
         let gep = unsafe {
             cg.ir().element_gep(
                 ElemGep::Inline(arr_ty),
-                alloca,
+                alloca.ptr(),
                 idx_i,
                 &labels::ll_array_elem(i),
             )?
         };
-        cg.ir().store(gep, v)?;
+        cg.ir().store_at(gep, v)?;
     }
     cg.ir()
-        .load(llvm_ty, alloca, labels::LL_ARR_LOAD)
+        .load_at(alloca, labels::LL_ARR_LOAD)
         .map_err(Into::into)
 }
 

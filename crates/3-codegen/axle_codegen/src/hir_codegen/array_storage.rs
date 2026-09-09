@@ -11,14 +11,13 @@
 //! runs before a store (`SSA → storage`). Both are no-ops when the
 //! HIR type and its storage type already match.
 
+use axle_codegen_kernel::{expect_int, operand_value};
+use axle_hir::{HirLValue, HirType};
+use inkwell::values::{BasicValueEnum, InstructionOpcode};
+
 use super::ProgramCodegen;
 use crate::error::CodegenError;
-use crate::hir_codegen::ctx::llvm_helpers;
 use crate::labels;
-use axle_codegen_kernel::expect_int;
-use axle_hir::{HirLValue, HirType};
-use inkwell::values::BasicValueEnum;
-use inkwell::values::InstructionOpcode;
 
 /// `true` when the lvalue points at an array slot — the only case
 /// where storage may be wider than the HIR element type. Other lvalue
@@ -99,7 +98,7 @@ fn trunc_from_i8_source(v: BasicValueEnum) -> Option<BasicValueEnum> {
     if instr.get_opcode() != InstructionOpcode::Trunc {
         return None;
     }
-    let operand = llvm_helpers::operand_value(instr.get_operand(0)?)?;
+    let operand = operand_value(instr.get_operand(0)?)?;
     let src_int = match operand {
         BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() == 8 => iv,
         _ => return None,

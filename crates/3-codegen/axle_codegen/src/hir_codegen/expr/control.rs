@@ -3,15 +3,15 @@
 //! All three produce a value and are lowered as basic-block
 //! diamonds with a phi at the merge.
 
-use super::dispatch_stmt;
-use super::ProgramCodegen;
+use axle_codegen_kernel::{CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge};
+use axle_hir::{HirBlock, HirExpr, HirNullCoalesce, HirType};
+use inkwell::values::BasicValueEnum;
+
+use super::{dispatch_stmt, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::nullable::{self, NullTest};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::labels;
-use axle_codegen_kernel::{CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge};
-use axle_hir::{HirBlock, HirExpr, HirNullCoalesce, HirType};
-use inkwell::values::BasicValueEnum;
 
 /// `lhs ?? rhs` — routes to the branchless or the branching lowering by
 /// the sema-stamped `nc.branchless` flag (CONV-001: the shape decision is
@@ -108,7 +108,7 @@ pub(in crate::hir_codegen) fn lower_diamond<'ctx, 'hir>(
     else_expr: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let c = cg.lower_int(cond)?;
+    let c = cg.lower_cond(cond)?;
     let region = CondBranch::open(
         &cg.ir(),
         c,

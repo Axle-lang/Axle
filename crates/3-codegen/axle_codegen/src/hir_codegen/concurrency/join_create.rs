@@ -15,20 +15,19 @@
 //! it registers (a suspending state machine, not a blocking drive) is
 //! synthesised by [`super::join_resume::build_join_resume`].
 
+use axle_common::abi::{symbol, ASYNC_STATE_START};
+use axle_common::limits::ARRAY_LEN_OFFSET;
+use axle_hir::HirJoinCreate;
+use inkwell::types::StructType;
+use inkwell::values::BasicValueEnum;
+
+use super::join_resume::build_join_resume;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::mem::header_slot;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::expect_int;
-use axle_common::abi::{symbol, ASYNC_STATE_START};
-use axle_common::limits::ARRAY_LEN_OFFSET;
-use axle_hir::HirJoinCreate;
-use inkwell::values::BasicValueEnum;
-
-use super::join_resume::build_join_resume;
-use inkwell::types::StructType;
 
 /// Lower `HirExprKind::JoinCreate` — evaluate the futures buffer, read its
 /// runtime length, synthesise (one per call site) the join-resume function,
@@ -52,10 +51,7 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
         ARRAY_LEN_OFFSET,
         labels::LL_JOIN_LEN_GEP,
     )?;
-    let count = expect_int(
-        cg.ir().load_at(len_gep, labels::LL_JOIN_LEN_GEP)?,
-        "dynamic array length loads as an i64",
-    )?;
+    let count = cg.ir().load_int_at(len_gep, labels::LL_JOIN_LEN_GEP)?;
 
     // One join-resume function per call site: it alone knows `T`
     // (`jc.elem_result`), so the narrow-and-rebuild loop lives there rather
@@ -75,22 +71,22 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
     let state_gep = cg
         .ir()
         .struct_gep(frame_ty, frame_ptr, 0, labels::LL_JOIN_STATE_GEP)?;
-    cg.ir().store(
+    cg.ir().store_at(
         state_gep,
         cg.ir().const_exact(i64_ty, i128::from(ASYNC_STATE_START))?,
     )?;
     let children_gep = cg
         .ir()
         .struct_gep(frame_ty, frame_ptr, 1, labels::LL_JOIN_CHILDREN_GEP)?;
-    cg.ir().store(children_gep, futures_ptr)?;
+    cg.ir().store_at(children_gep, futures_ptr)?;
     let count_gep = cg
         .ir()
         .struct_gep(frame_ty, frame_ptr, 2, labels::LL_JOIN_COUNT_GEP)?;
-    cg.ir().store(count_gep, count)?;
+    cg.ir().store_at(count_gep, count)?;
     let js_gep = cg
         .ir()
         .struct_gep(frame_ty, frame_ptr, 3, labels::LL_JOIN_JS_GEP)?;
-    cg.ir().store(js_gep, ptr_ty.const_null())?;
+    cg.ir().store_at(js_gep, ptr_ty.const_null())?;
 
     let create_ty = i64_ty.fn_type(
         &[

@@ -25,6 +25,18 @@
 //!    convention (`thunk::widen_value_to_i64`), store `ASYNC_STATE_DONE` and
 //!    return it.
 
+use axle_codegen_kernel::{
+    expect_int, expect_ptr, nth_param, Addr, Block, CondGuard, CondGuardLabels, GuardedEdge,
+    SplitLabels, SynthFn, SynthFnPlan,
+};
+use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
+use axle_hir::{ArraySize, HirAllocStrategy, HirType};
+use inkwell::types::StructType;
+use inkwell::values::{FunctionValue, PointerValue};
+use inkwell::IntPredicate;
+
+use super::join_create::join_frame_type;
+use super::join_narrow::{narrow_children_into, NarrowWalk};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::tier_resolver::emit_buffer_free;
 use crate::hir_codegen::concurrency::thunk::widen_value_to_i64;
@@ -32,19 +44,6 @@ use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::mem::{dynamic_array_alloc_base, malloc_array_core};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{
-    expect_int, expect_ptr, nth_param, Block, CondGuard, CondGuardLabels, GuardedEdge, SplitLabels,
-    SynthFn, SynthFnPlan,
-};
-use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
-use axle_hir::{ArraySize, HirAllocStrategy, HirType};
-use inkwell::types::StructType;
-use inkwell::values::{FunctionValue, PointerValue};
-
-use inkwell::IntPredicate;
-
-use super::join_create::join_frame_type;
-use super::join_narrow::{narrow_children_into, NarrowWalk};
 
 /// The synthesised function and the frame it reads.
 ///
@@ -85,11 +84,9 @@ pub(super) fn build_join_resume<'ctx, 'hir>(
 
     // Reload the (now non-null) collector at the join of both predecessors —
     // it dominates them without a phi.
-    let js = expect_ptr(
-        cg.ir()
-            .load(cg.opaque_ptr_type(), js_gep, labels::LL_JOIN_RESUME_JS_LOAD)?,
-        "join frame join-state field is a pointer",
-    )?;
+    let js = cg
+        .ir()
+        .load_ptr_at(js_gep, labels::LL_JOIN_RESUME_JS_LOAD)?;
     let (threw_bb, done_bb) = step_and_park_if_pending(cg, &frame, js)?;
 
     emit_threw_path(cg, &frame, threw_bb, js)?;
@@ -131,16 +128,14 @@ fn open_resume_fn<'ctx>(
 fn begin_collector_on_first_entry<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame: &ResumeFrame<'ctx>,
-    js_gep: PointerValue<'ctx>,
+    js_gep: Addr<'ctx>,
 ) -> Result<(), CodegenError> {
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.opaque_ptr_type();
 
-    let js0 = expect_ptr(
-        cg.ir()
-            .load(ptr_ty, js_gep, labels::LL_JOIN_RESUME_JS_LOAD)?,
-        "join frame join-state field is a pointer",
-    )?;
+    let js0 = cg
+        .ir()
+        .load_ptr_at(js_gep, labels::LL_JOIN_RESUME_JS_LOAD)?;
     let is_null = cg.ir().is_null(js0, labels::LL_JOIN_RESUME_JS_IS_NULL)?;
     let guard = CondGuard::open(
         &cg.ir(),
@@ -156,11 +151,9 @@ fn begin_collector_on_first_entry<'ctx>(
     let count_gep =
         cg.ir()
             .struct_gep(frame.ty, frame.ptr, 2, labels::LL_JOIN_RESUME_COUNT_LOAD)?;
-    let count = expect_int(
-        cg.ir()
-            .load(i64_ty, count_gep, labels::LL_JOIN_RESUME_COUNT_LOAD)?,
-        "join frame count field is i64",
-    )?;
+    let count = cg
+        .ir()
+        .load_int_at(count_gep, labels::LL_JOIN_RESUME_COUNT_LOAD)?;
     let begin_ty = ptr_ty.fn_type(&[ptr_ty.into(), i64_ty.into()], false);
     let begin_fn = cg.declare_runtime_fn(symbol::JOIN_BEGIN, begin_ty)?;
     let begin_site = cg.ir().call(
@@ -172,7 +165,7 @@ fn begin_collector_on_first_entry<'ctx>(
         cg.call_basic_value(begin_site, "axle_join_begin must return a pointer")?,
         "axle_join_begin returns a pointer",
     )?;
-    cg.ir().store(js_gep, js_new)?;
+    cg.ir().store_at(js_gep, js_new)?;
     guard.close(&cg.ir())?;
 
     Ok(())
@@ -268,7 +261,6 @@ fn emit_done_path<'ctx>(
     elem_result: &HirType,
 ) -> Result<(), CodegenError> {
     cg.ir().position(done_bb);
-    let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.opaque_ptr_type();
 
     let take_ty = ptr_ty.fn_type(&[ptr_ty.into()], false);
@@ -283,11 +275,9 @@ fn emit_done_path<'ctx>(
     let count_gep =
         cg.ir()
             .struct_gep(frame.ty, frame.ptr, 2, labels::LL_JOIN_RESUME_COUNT_LOAD)?;
-    let count = expect_int(
-        cg.ir()
-            .load(i64_ty, count_gep, labels::LL_JOIN_RESUME_COUNT_LOAD)?,
-        "join frame count field is i64",
-    )?;
+    let count = cg
+        .ir()
+        .load_int_at(count_gep, labels::LL_JOIN_RESUME_COUNT_LOAD)?;
 
     let elem_storage = cg.mcg.type_mapper.array_elem_storage_type(elem_result)?;
     let result_val =
@@ -325,15 +315,12 @@ fn load_children<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame: &ResumeFrame<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    let ptr_ty = cg.opaque_ptr_type();
     let children_gep =
         cg.ir()
             .struct_gep(frame.ty, frame.ptr, 1, labels::LL_JOIN_RESUME_CHILDREN_LOAD)?;
-    Ok(expect_ptr(
-        cg.ir()
-            .load(ptr_ty, children_gep, labels::LL_JOIN_RESUME_CHILDREN_LOAD)?,
-        "join frame children field is a pointer",
-    )?)
+    Ok(cg
+        .ir()
+        .load_ptr_at(children_gep, labels::LL_JOIN_RESUME_CHILDREN_LOAD)?)
 }
 
 /// Reclaim the join collector `js`. [`Settled::Threw`] re-stashes its
@@ -384,7 +371,7 @@ fn store_done<'ctx>(
     let state_gep = cg
         .ir()
         .struct_gep(frame.ty, frame.ptr, 0, labels::LL_JOIN_STATE_GEP)?;
-    cg.ir().store(
+    cg.ir().store_at(
         state_gep,
         cg.ir().const_exact(i64_ty, i128::from(ASYNC_STATE_DONE))?,
     )?;

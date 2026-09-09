@@ -5,18 +5,17 @@
 //! leaves, to `expr::leaves`. The dispatcher itself emits no
 //! IR.
 
-use super::layout_query;
-use super::leaves;
-use super::ProgramCodegen;
+use axle_hir::{HirExpr, HirExprKind};
+use inkwell::values::BasicValueEnum;
+
 use super::{
-    aggregates, allocation, assignment, calls, casts, concurrency, control, fn_value, logic,
-    match_expr, mem, ops, range_value, refcount, rtti, strings, stubs,
+    aggregates, allocation, assignment, calls, casts, concurrency, control, fn_value, layout_query,
+    leaves, logic, match_expr, mem, ops, range_value, refcount, rtti, strings, stubs,
+    ProgramCodegen,
 };
 use crate::attribution::{mark, note, recording};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::transitions;
-use axle_hir::{HirExpr, HirExprKind};
-use inkwell::values::BasicValueEnum;
 
 /// Lower a `HirExpr` into an LLVM value.
 ///
@@ -221,9 +220,7 @@ fn lower_kind<'ctx, 'hir>(
         HirExprKind::Closure(c) => crate::hir_codegen::closures::lower_closure(cg, c),
         // Inside a hoisted body: read the i-th capture out of the trailing
         // env parameter.
-        HirExprKind::EnvCapture(i) => {
-            crate::hir_codegen::closures::lower_env_capture(cg, *i, &expr.ty)
-        }
+        HirExprKind::EnvCapture(i) => crate::hir_codegen::closures::lower_env_capture(cg, *i),
 
         HirExprKind::NullCoalesce(nc) => control::null_coalesce(cg, nc, &expr.ty),
 

@@ -2,11 +2,12 @@
 //! path, in every build profile (none of these guards is a
 //! `debug_assert!`, so each is testable as a returned error).
 
+use inkwell::context::Context;
+use inkwell::AddressSpace;
+
 use super::i64_fn_fixture;
 use crate::builder::{expect_float, expect_int, expect_ptr, expect_struct, expect_vector};
 use crate::{FnBuilder, IrError};
-use inkwell::context::Context;
-use inkwell::AddressSpace;
 
 #[test]
 fn append_without_a_positioned_function_is_a_shape_error() {
@@ -117,7 +118,7 @@ fn is_terminated_is_false_without_a_positioned_block() {
 }
 
 #[test]
-fn struct_gep_out_of_range_is_a_shape_error() {
+fn struct_gep_out_of_range_is_refused() {
     let ctx = Context::create();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
     let i64t = ctx.i64_type();
@@ -125,17 +126,17 @@ fn struct_gep_out_of_range_is_a_shape_error() {
 
     let st = ctx.struct_type(&[i64t.into()], false);
     let ptr = fb.alloca(st, "s").unwrap();
-    // Field 5 on a 1-field struct → out of range → Shape error, not a panic.
+    // Field 5 on a 1-field struct → out of range → refused, not a panic.
     assert!(matches!(
         fb.struct_gep(st, ptr, 5, "oob"),
-        Err(IrError::Shape { .. })
+        Err(IrError::IllegalArgument { .. })
     ));
-    // A non-struct pointee is the other structural misuse, and must not be
-    // mislabelled as an out-of-range index.
+    // A non-struct pointee is the other misuse, and must not be mislabelled
+    // as an out-of-range index.
     assert!(matches!(
         fb.struct_gep(i64t, ptr, 0, "notstruct"),
-        Err(IrError::Shape {
-            invariant: "struct_gep pointee is not a struct",
+        Err(IrError::IllegalArgument {
+            what: "struct_gep: the pointee is not a struct",
             ..
         })
     ));

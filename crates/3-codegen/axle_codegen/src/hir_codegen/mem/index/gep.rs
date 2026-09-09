@@ -18,11 +18,10 @@ use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::{
     array_type_of, expect_array_type, expect_int, Addr, ElemGep, InBounds, IndexProof,
+    LlvmTypeIdentity, SsaIdentity,
 };
-use axle_codegen_kernel::{LlvmTypeIdentity, SsaIdentity};
 use axle_hir::HirExpr;
-use inkwell::values::IntValue;
-use inkwell::values::PointerValue;
+use inkwell::values::{IntValue, PointerValue};
 
 /// One indexed access and every fact sema stamped on it.
 ///
@@ -368,15 +367,9 @@ fn emit_or_reuse_gep<'ctx, 'hir>(
                 IndexProof::Bounded(_) => plan.gep_label,
                 IndexProof::Unbounded { .. } => labels::LL_UNBOUNDED_INDEX_GEP,
             };
-            cg.ir()
-                .element_addr(shape, ptr, idx_val, proof, label)?
-                .ptr()
+            cg.ir().element_addr(shape, ptr, idx_val, proof, label)?
         }
     };
-    cg.record_gep(key, gep);
-
-    // The element type the address holds is `shape`'s own — the same value the
-    // GEP was computed through, so a load or a store at this address cannot ask
-    // for a width the addressing did not use.
-    Ok(Addr::assume(gep, shape.element_type()))
+    cg.record_gep(key, gep.ptr());
+    Ok(gep)
 }

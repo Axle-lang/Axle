@@ -59,6 +59,7 @@ mod arith_ops;
 mod attr_plan;
 mod builder_core;
 mod casts;
+mod cond;
 mod cond_branch;
 mod consts_and_types;
 mod counted_loop;
@@ -67,6 +68,7 @@ mod distinct_md;
 mod downcasts;
 mod fast_path;
 mod fat_ptr;
+mod fp_flags;
 mod gep;
 mod globals;
 mod guard_split;
@@ -91,6 +93,12 @@ mod terminators;
 mod vector;
 mod window;
 
+/// A `fn f(i64) -> i64` with the builder positioned at a fresh `entry` block —
+/// the scaffolding every test in this module would otherwise repeat.
+///
+/// Raw inkwell on purpose: it assembles a module and a builder *before* a
+/// `FnBuilder` exists to wrap them, which is the one place in these tests where
+/// reaching for the kernel's doors would be describing the wrong thing.
 fn i64_fn_fixture(ctx: &Context) -> (Module<'_>, Builder<'_>, FunctionValue<'_>) {
     let module = ctx.create_module("t");
     let builder = ctx.create_builder();

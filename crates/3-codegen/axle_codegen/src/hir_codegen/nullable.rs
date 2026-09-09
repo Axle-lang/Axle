@@ -20,13 +20,14 @@
 //! the opaque-pointer representation (null = null pointer) and never
 //! reach these helpers; every entry point is a no-op / `None` for them.
 
+use axle_codegen_kernel::{expect_aggregate_struct, expect_int, expect_struct_type, Cond};
+use axle_hir::HirType;
+use inkwell::types::BasicType;
+use inkwell::values::BasicValueEnum;
+
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_aggregate_struct, expect_int, expect_struct_type};
-use axle_hir::HirType;
-use inkwell::types::BasicType;
-use inkwell::values::{BasicValueEnum, IntValue};
 
 /// `true` when a `T | null` over `inner` uses the tagged `{ i1, T }`
 /// struct rather than a sentinel. The rule and its reasoning live in
@@ -117,14 +118,14 @@ pub(in crate::hir_codegen) fn coerce_nullable_boundary<'ctx>(
 pub(in crate::hir_codegen) fn present_flag<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     v: BasicValueEnum<'ctx>,
-) -> Result<Option<IntValue<'ctx>>, CodegenError> {
+) -> Result<Option<Cond<'ctx>>, CodegenError> {
     match v {
         BasicValueEnum::StructValue(sv) => {
             let f = cg.ir().extract_value(sv, 0, labels::LL_NULLABLE_PRESENT)?;
-            Ok(Some(expect_int(
+            Ok(Some(Cond::assume(expect_int(
                 f,
                 "nullable present flag is the i1 tag in field 0",
-            )?))
+            )?)))
         }
         _ => Ok(None),
     }
@@ -168,13 +169,13 @@ pub(in crate::hir_codegen) fn test_and_value<'ctx>(
     ty: &HirType,
     value: BasicValueEnum<'ctx>,
     test: NullTest,
-) -> Result<(IntValue<'ctx>, BasicValueEnum<'ctx>), CodegenError> {
+) -> Result<(Cond<'ctx>, BasicValueEnum<'ctx>), CodegenError> {
     if is_tagged_nullable(cg, ty) {
         let present = present_flag(cg, value)?
             .ok_or_else(|| internal_err(msg::NULLABLE_TAGGED_NOT_STRUCT))?;
         let flag = match test {
             NullTest::Present => present,
-            NullTest::Absent => cg.ir().not(present, labels::LL_NULLABLE_IS_NULL)?,
+            NullTest::Absent => cg.ir().cond_not(present, labels::LL_NULLABLE_IS_NULL)?,
         };
         return Ok((flag, extract_value(cg, value)?));
     }

@@ -13,10 +13,11 @@
 //! Wrapping it removes them from reach rather than asking every reader to know
 //! which are safe here.
 //!
-//! The three public accessors below are the ones a real caller needed, and
-//! each is a *read*. The one ordering op is crate-private, for the region that
-//! sinks its cold blocks behind the hot ones so a dump reads in the order
-//! control takes.
+//! Every public accessor below is a *read*, and each exists because a real
+//! caller asked that question — none is offered on the chance someone might.
+//! The one op that *changes* anything is crate-private: re-ordering, for the
+//! region that sinks its cold blocks behind the hot ones so a dump reads in
+//! the order control takes.
 
 use inkwell::basic_block::BasicBlock;
 use inkwell::values::{FunctionValue, InstructionValue};

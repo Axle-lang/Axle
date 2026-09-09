@@ -12,7 +12,7 @@ use inkwell::types::{
 };
 use inkwell::values::{
     AggregateValueEnum, BasicValueEnum, CallSiteValue, FloatValue, InstructionValue, IntValue,
-    PointerValue, StructValue, ValueKind, VectorValue,
+    Operand, PointerValue, StructValue, ValueKind, VectorValue,
 };
 
 use super::{IrError, IrResult};
@@ -27,6 +27,20 @@ pub fn call_site_basic(site: CallSiteValue<'_>) -> Option<BasicValueEnum<'_>> {
     match site.try_as_basic_value() {
         ValueKind::Basic(v) => Some(v),
         ValueKind::Instruction(_) => None,
+    }
+}
+
+/// Reduce an instruction operand to the value it names, or `None` when it
+/// names a basic block instead.
+///
+/// The block arm exists because a branch and a φ carry blocks as operands. A
+/// caller reading an arithmetic operand never meets one, and says so by
+/// treating `None` as "not the operand I was looking for" rather than by a
+/// downcast that would panic on it.
+pub fn operand_value(op: Operand<'_>) -> Option<BasicValueEnum<'_>> {
+    match op {
+        Operand::Value(v) => Some(v),
+        Operand::Block(_) => None,
     }
 }
 

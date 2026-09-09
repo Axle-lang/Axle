@@ -41,15 +41,16 @@
 //! genuinely non-orderable operand (tuple, array, …) — which no `ArrayList<T>`
 //! element instantiation produces — is rejected with a typed internal error.
 
-use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
-use crate::labels;
-use axle_codegen_kernel::{expect_float, expect_int, expect_ptr};
+use axle_codegen_kernel::{expect_float, expect_int, expect_ptr, Cond};
 use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
 use axle_hir::{HirExpr, HirType, ScalarSignedness};
 use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::values::{BasicValueEnum, IntValue};
+use inkwell::values::BasicValueEnum;
 use inkwell::{FloatPredicate, IntPredicate};
+
+use super::ProgramCodegen;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::labels;
 
 /// Lower `compare(a, b) : i32` to a three-way ordering in `{-1, 0, +1}`.
 ///
@@ -164,13 +165,13 @@ fn three_way_float<'ctx, 'hir>(
     let b_nan = cg
         .ir()
         .float_compare(FloatPredicate::UNO, b, b, labels::LL_NOOP)?;
-    let not_a_nan = cg.ir().not(a_nan, labels::LL_NOOP)?;
-    let not_b_nan = cg.ir().not(b_nan, labels::LL_NOOP)?;
+    let not_a_nan = cg.ir().cond_not(a_nan, labels::LL_NOOP)?;
+    let not_b_nan = cg.ir().cond_not(b_nan, labels::LL_NOOP)?;
     // a is NaN, b is not → a sorts after b; symmetric for b.
-    let a_nan_only = cg.ir().and(a_nan, not_b_nan, labels::LL_NOOP)?;
-    let b_nan_only = cg.ir().and(b_nan, not_a_nan, labels::LL_NOOP)?;
-    let a_gt_b = cg.ir().or(ordered_gt, a_nan_only, labels::LL_NOOP)?;
-    let a_lt_b = cg.ir().or(ordered_lt, b_nan_only, labels::LL_NOOP)?;
+    let a_nan_only = cg.ir().cond_and(a_nan, not_b_nan, labels::LL_NOOP)?;
+    let b_nan_only = cg.ir().cond_and(b_nan, not_a_nan, labels::LL_NOOP)?;
+    let a_gt_b = cg.ir().cond_or(ordered_gt, a_nan_only, labels::LL_NOOP)?;
+    let a_lt_b = cg.ir().cond_or(ordered_lt, b_nan_only, labels::LL_NOOP)?;
     three_way_from_flags(cg, a_gt_b, a_lt_b)
 }
 
@@ -178,12 +179,19 @@ fn three_way_float<'ctx, 'hir>(
 /// result: `zext(gt) - zext(lt)` ∈ `{-1, 0, +1}`.
 fn three_way_from_flags<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    a_gt_b: IntValue<'ctx>,
-    a_lt_b: IntValue<'ctx>,
+    a_gt_b: Cond<'ctx>,
+    a_lt_b: Cond<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let i32_ty = cg.context.i32_type();
-    let gt = cg.ir().int_z_extend(a_gt_b, i32_ty, labels::LL_NOOP)?;
-    let lt = cg.ir().int_z_extend(a_lt_b, i32_ty, labels::LL_NOOP)?;
+    // The two truths become numbers here and nowhere else: `(a > b) - (a < b)`
+    // is the three-way result, and widening is what turns a predicate into the
+    // `0` / `1` it contributes.
+    let gt = cg
+        .ir()
+        .int_z_extend(a_gt_b.as_int(), i32_ty, labels::LL_NOOP)?;
+    let lt = cg
+        .ir()
+        .int_z_extend(a_lt_b.as_int(), i32_ty, labels::LL_NOOP)?;
     Ok(cg.ir().int_sub(gt, lt, labels::LL_NOOP)?.into())
 }
 

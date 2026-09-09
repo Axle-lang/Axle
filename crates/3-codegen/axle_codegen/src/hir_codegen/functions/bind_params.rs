@@ -15,11 +15,12 @@
 //! (`SelfAbiKind::SynthesizedNotPassed`) is therefore absent from both sides,
 //! and never shifts a user argument onto the wrong slot.
 
-use crate::error::CodegenError;
-use crate::hir_codegen::{read, slot, ProgramCodegen};
-use axle_codegen_kernel::{nth_param, Addr};
+use axle_codegen_kernel::nth_param;
 use axle_hir::{HirFunction, SlotClass};
 use inkwell::values::FunctionValue;
+
+use crate::error::CodegenError;
+use crate::hir_codegen::{read, slot, ProgramCodegen};
 
 pub(super) fn bind_parameters<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -46,8 +47,7 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
             // it at -O1+.
             SlotClass::Alloca => {
                 let llvm_ty = cg.mcg.type_mapper.param_abi_type(&p.ty)?;
-                let alloca = cg.entry_alloca_init(llvm_ty, incoming, &p.name)?;
-                slot::ParamSlot::Alloca(Addr::assume(alloca, llvm_ty))
+                slot::ParamSlot::Alloca(cg.entry_alloca_init(llvm_ty, incoming, &p.name)?)
             }
             SlotClass::Direct => slot::ParamSlot::Direct(incoming),
         };

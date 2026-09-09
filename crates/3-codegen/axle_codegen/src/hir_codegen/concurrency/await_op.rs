@@ -8,17 +8,17 @@
 //! reserved keyword in Rust 2018+ and can't be used as an
 //! unescaped module path.
 
-use super::abi64_map::abi64_encoding_of;
-use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::exceptions::emit_post_call_unwind_check;
-use crate::hir_codegen::read;
-use crate::hir_codegen::ProgramCodegen;
-use crate::labels;
-use axle_codegen_kernel::{expect_int, Abi64Encoding, CondBranch, CondBranchLabels};
+use axle_codegen_kernel::{expect_int, Abi64Encoding, Cond, CondBranch, CondBranchLabels};
 use axle_common::abi::symbol;
 use axle_hir::{AwaitRuntime, HirExpr, HirType};
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue};
+
+use super::abi64_map::abi64_encoding_of;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::exceptions::emit_post_call_unwind_check;
+use crate::hir_codegen::{read, ProgramCodegen};
+use crate::labels;
 
 /// Extract an `IntValue` from a `BasicValueEnum`, returning
 /// `internal_err` if the value is not integer-typed. Concurrency
@@ -145,10 +145,11 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
         &[handle.into(), ms.into()],
         labels::LL_FUTURE_WAIT_FOR,
     )?;
-    let done = expect_int(
+    // The callee's ABI declares an `i1`, which is what the assumption rests on.
+    let done = Cond::assume(expect_int(
         cg.call_basic_value(site, "axle_future_wait_for must return an i1")?,
         "axle_future_wait_for returns an i1",
-    )?;
+    )?);
 
     let region = CondBranch::open(
         &cg.ir(),

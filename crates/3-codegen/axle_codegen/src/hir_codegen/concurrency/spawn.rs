@@ -8,21 +8,20 @@
 //! [`SpawnKind`] and [`SpawnArgsPlan`] — `resolve_target` builds them
 //! here and `build_thunk` consumes them across the boundary.
 
+use axle_codegen_kernel::SyncScope;
+use axle_common::abi::symbol;
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirType};
+use inkwell::types::{BasicTypeEnum, StructType};
+use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
+use inkwell::AtomicOrdering;
+
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
 use crate::hir_codegen::concurrency::spawn_args_layout::SpawnArgsLayout;
 use crate::hir_codegen::concurrency::thunk;
 use crate::hir_codegen::exceptions::emit_post_call_unwind_check;
-use crate::hir_codegen::read;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
-use axle_common::abi::symbol;
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirType};
-use inkwell::types::BasicTypeEnum;
-use inkwell::types::StructType;
-use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
-
-use inkwell::AtomicOrdering;
 
 /// What the thunk actually invokes. Plain function calls and
 /// methods both route through `SpawnKind::Function` because the
@@ -113,7 +112,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     // has a name, but provides a void value!"). inkwell's
     // `build_fence` doesn't gate on this, so the empty label is
     // load-bearing.
-    cg.ir().fence(AtomicOrdering::Release, false, "")?;
+    cg.ir().fence(AtomicOrdering::Release, SyncScope::System)?;
     let thunk_ptr = thunk.as_global_value().as_pointer_value();
     let site = cg.ir().call(
         spawn_fn,
@@ -323,7 +322,7 @@ fn pack_args<'ctx, 'hir>(
         let field_ptr =
             cg.ir()
                 .struct_gep(struct_ty, ptr, i as u32, &labels::ll_spawn_arg_ptr(i))?;
-        cg.ir().store(field_ptr, *value)?;
+        cg.ir().store_at(field_ptr, *value)?;
     }
 
     Ok((ptr, size_const))

@@ -4,11 +4,12 @@
 //! through the first: a caller cannot close a region whose `then` arm it never
 //! sealed, because there is no value of the right type to call `close` on.
 
-use crate::builder::{FnBuilder, IrResult};
+use inkwell::types::BasicTypeEnum;
+use inkwell::values::{BasicValueEnum, InstructionValue};
+
+use crate::builder::{Cond, FnBuilder, IrResult};
 use crate::diamond::{BranchOutcome, Diamond};
 use crate::Block;
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::{BasicValueEnum, InstructionValue, IntValue};
 
 /// The three blocks a [`CondBranch`] appends, named.
 ///
@@ -54,7 +55,7 @@ impl<'ctx> CondBranch<'ctx> {
     /// current block already has a terminator.
     pub fn open(
         fb: &FnBuilder<'ctx, '_>,
-        cond: IntValue<'ctx>,
+        cond: Cond<'ctx>,
         labels: CondBranchLabels<'_>,
     ) -> IrResult<Self> {
         let function = fb.current_function()?;

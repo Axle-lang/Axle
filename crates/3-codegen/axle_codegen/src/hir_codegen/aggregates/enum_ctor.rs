@@ -13,12 +13,13 @@
 //! payload-bearing enum routes here with an empty payload: the alloca is zeroed
 //! and only the tag is written.
 
-use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ProgramCodegen;
-use crate::labels;
 use axle_hir::{HirExpr, TypeId};
 use inkwell::types::{BasicType, BasicTypeEnum};
 use inkwell::values::BasicValueEnum;
+
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ProgramCodegen;
+use crate::labels;
 
 /// Lower an `EnumCtor`: evaluate the payload operands, then materialise the
 /// `{ tag, storage }` value.
@@ -63,25 +64,25 @@ pub(in crate::hir_codegen) fn build_enum_value<'ctx, 'hir>(
         return Err(internal_err(msg::enum_backing_not_int(enum_ty)));
     };
 
-    let slot = cg.build_entry_alloca(enum_st.as_basic_type_enum(), labels::LL_ENUM_CTOR_ALLOCA)?;
+    let slot = cg.entry_slot(enum_st.as_basic_type_enum(), labels::LL_ENUM_CTOR_ALLOCA)?;
     // A nullary variant of a payload-bearing enum writes only the tag, so the
     // shared `storage` union is left indeterminate without this. Zero it before
     // the tag write so the value's padding/inactive-variant bytes are
     // deterministic (matches `struct_init`'s memset); elides for a zero-sized
     // enum struct (a payload-free enum is a bare tag).
-    cg.emit_memset_zero(slot, enum_st)?;
+    cg.emit_memset_zero(slot.ptr(), enum_st)?;
     let tag_ptr = cg
         .ir()
-        .struct_gep(enum_st, slot, 0, labels::LL_ENUM_TAG_GEP)?;
-    cg.ir().store(
+        .struct_gep(enum_st, slot.ptr(), 0, labels::LL_ENUM_TAG_GEP)?;
+    cg.ir().store_at(
         tag_ptr,
         cg.ir().const_exact(tag_ty, i128::from(discriminant))?,
     )?;
 
     if !payload.is_empty() {
-        let storage_ptr = cg
-            .ir()
-            .struct_gep(enum_st, slot, 1, labels::LL_ENUM_PAYLOAD_GEP)?;
+        let storage_ptr =
+            cg.ir()
+                .struct_gep(enum_st, slot.ptr(), 1, labels::LL_ENUM_PAYLOAD_GEP)?;
         // The union layout comes from `variant_payload_struct` — the single
         // shared derivation the read path (`expr::match_enum`) also GEPs
         // through — so a payload offset cannot drift between construction and
@@ -91,19 +92,18 @@ pub(in crate::hir_codegen) fn build_enum_value<'ctx, 'hir>(
         // coercion.
         let (variant_st, _field_tys) = super::variant_payload_struct(cg, enum_ty, variant_index)?;
         for (i, v) in payload.iter().enumerate() {
-            let f_ptr =
-                cg.ir()
-                    .struct_gep(variant_st, storage_ptr, i as u32, labels::LL_ENUM_FIELD_GEP)?;
-            cg.ir().store(f_ptr, *v)?;
+            let f_ptr = cg.ir().struct_gep(
+                variant_st,
+                storage_ptr.ptr(),
+                i as u32,
+                labels::LL_ENUM_FIELD_GEP,
+            )?;
+            cg.ir().store_at(f_ptr, *v)?;
         }
     }
 
     cg.ir()
-        .load(
-            enum_st.as_basic_type_enum(),
-            slot,
-            labels::LL_ENUM_CTOR_LOAD,
-        )
+        .load_at(slot, labels::LL_ENUM_CTOR_LOAD)
         .map_err(Into::into)
 }
 

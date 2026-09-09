@@ -19,13 +19,13 @@
 //! lets LLVM / lld fold equal-content globals, and `string_globals`
 //! caches by `HirStringId` so a re-lowered id reuses its global.
 
+use axle_codegen_kernel::define_content_addressed;
+use inkwell::values::{BasicValueEnum, GlobalValue, PointerValue};
+
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::read;
 use crate::labels;
-use inkwell::module::Linkage;
-use inkwell::values::UnnamedAddress;
-use inkwell::values::{BasicValueEnum, GlobalValue, PointerValue};
 
 /// Byte size of the length header that precedes every string payload.
 const STRING_HEADER: u64 = axle_common::limits::STRING_HEADER_SIZE;
@@ -69,9 +69,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         false,
     );
     let name = labels::ll_string_global(id);
-    let global = cg.mcg.module.add_global(init.get_type(), None, &name);
-    global.set_initializer(&init);
-    mark_string_global(global);
+    let global = define_content_addressed(&cg.mcg.module, &name, init.into());
     global.set_alignment(STRING_HEADER as u32);
 
     if cg.mcg.string_globals.len() <= idx {
@@ -100,23 +98,6 @@ fn byte_ptr_of<'ctx, 'hir>(
     unsafe { global.as_pointer_value().const_in_bounds_gep(i8_ty, &[off]) }
 }
 
-/// Tighten every interned string global to `private constant
-/// unnamed_addr`, the triple that lets the global be hoisted and
-/// deduplicated:
-///
-/// - `constant` — contents never mutate, so LLVM hoists loads and
-///   skips alias analysis on the global.
-/// - `Private` linkage — tighter than the default `internal`; lld
-///   drops the symbol-table entry entirely.
-/// - `unnamed_addr` — the global has identity only by contents, so
-///   lld folds equal-content globals (a binary-size win in
-///   string-heavy programs).
-fn mark_string_global(global: GlobalValue<'_>) {
-    global.set_constant(true);
-    global.set_linkage(Linkage::Private);
-    global.set_unnamed_address(UnnamedAddress::Global);
-}
-
 /// Intern a borrowed string as a module-scope C-string global,
 /// reusing any prior definition with the same content. Used by
 /// the print path for auto-generated format strings; HIR-bound
@@ -131,7 +112,6 @@ pub(in crate::hir_codegen) fn intern_cstring<'ctx, 'hir>(
         return Ok(cached);
     }
     let global = cg.ir().global_string_ptr(text, label)?;
-    mark_string_global(global);
     let ptr = global.as_pointer_value();
     cg.mcg.cstring_cache.insert(text.to_string(), ptr);
     Ok(ptr)

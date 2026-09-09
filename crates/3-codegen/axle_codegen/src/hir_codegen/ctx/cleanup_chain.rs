@@ -5,15 +5,13 @@
 //! must drain before any function-exit terminator (`return` / `throw`)
 //! so resources are released in source order.
 
-use super::cleanup;
-use super::ProgramCodegen;
+use axle_codegen_kernel::{Addr, Block};
+use inkwell::values::IntValue;
+
+use super::{cleanup, ProgramCodegen};
 use crate::error::CodegenError;
 use crate::hir_codegen::dispatch_stmt;
-use crate::hir_codegen::runtime_call::RuntimeCall;
-use crate::hir_codegen::runtime_call::RuntimeReturn;
-use axle_codegen_kernel::Block;
-use inkwell::values::IntValue;
-use inkwell::values::PointerValue;
+use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Emit every pending [`Cleanup`] before a function-exit
@@ -83,12 +81,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// double-free guarantee holds without relying on the runtime free
     /// being idempotent. A loop re-entry re-initialises the slot via the
     /// decl's zero-init before the next assignment.
-    fn free_owned_ffi_slot(&mut self, alloca: PointerValue<'ctx>) -> Result<(), CodegenError> {
+    fn free_owned_ffi_slot(&mut self, alloca: Addr<'ctx>) -> Result<(), CodegenError> {
         use super::llvm_helpers::BasicValueExt;
         let opaque_ptr_ty = self.opaque_ptr_type();
-        let buf = self
-            .ir()
-            .load(opaque_ptr_ty, alloca, crate::labels::LL_FFI_STR_PTR)?;
+        let buf = self.ir().load_at(alloca, crate::labels::LL_FFI_STR_PTR)?;
         let buf_ptr = buf.expect_pointer("ffi_string_free")?;
         RuntimeCall::new(
             self,
@@ -97,7 +93,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         )
         .arg_ptr(buf_ptr)
         .build(crate::labels::LL_FFI_STR_FREE_CALL)?;
-        self.ir().store(alloca, opaque_ptr_ty.const_null())?;
+        self.ir().store_at(alloca, opaque_ptr_ty.const_null())?;
         Ok(())
     }
 

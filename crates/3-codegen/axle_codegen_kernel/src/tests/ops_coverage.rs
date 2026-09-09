@@ -3,10 +3,11 @@
 //! `module.verify()`, so a broken wrapper (wrong builder call, wrong
 //! operand order) reddens here instead of shipping invalid IR.
 
-use super::i64_fn_fixture;
-use crate::FnBuilder;
 use inkwell::context::Context;
 use inkwell::{AtomicOrdering, AtomicRMWBinOp, FloatPredicate, IntPredicate};
+
+use super::i64_fn_fixture;
+use crate::{FnBuilder, SyncScope};
 
 #[test]
 fn arithmetic_and_pointer_ops_build_valid_ir() {
@@ -34,7 +35,7 @@ fn arithmetic_and_pointer_ops_build_valid_ir() {
     let null_test = fb.is_null(slot, "isn").unwrap();
     let notnull = fb.is_not_null(slot, "isnn").unwrap();
     let addr = fb.ptr_to_int(slot, i64t, "p2i").unwrap();
-    let cond_sum = fb.and(null_test, notnull, "and2").unwrap();
+    let cond_sum = fb.cond_and(null_test, notnull, "and2").unwrap();
     let picked = fb
         .select(cond_sum, masked, addr, "sel")
         .unwrap()
@@ -90,7 +91,7 @@ fn bitwise_and_cast_ops_build_valid_ir() {
     let as_f64 = fb.bit_cast(z, ctx.f64_type(), "bc").unwrap();
     let back = fb.bit_cast(as_f64, i64t, "bc2").unwrap().into_int_value();
     let flag = fb.const_bool(true);
-    let wide_flag = fb.int_z_extend(flag, i64t, "flag").unwrap();
+    let wide_flag = fb.int_z_extend(flag.as_int(), i64t, "flag").unwrap();
     let out = fb.int_add(back, wide_flag, "out").unwrap();
     fb.ret(Some(&out)).unwrap();
 
@@ -112,7 +113,7 @@ fn float_ops_build_valid_ir() {
     let cmp = fb
         .float_compare(FloatPredicate::OLT, widened, f64t.const_float(2.0), "lt")
         .unwrap();
-    let out = fb.int_z_extend(cmp, i64t, "zext").unwrap();
+    let out = fb.int_z_extend(cmp.as_int(), i64t, "zext").unwrap();
     fb.ret(Some(&out)).unwrap();
 
     assert_valid!(module);
@@ -211,7 +212,7 @@ fn call_and_global_string_build_valid_ir() {
     let same = fb
         .ptr_compare(IntPredicate::EQ, text_ptr, text_ptr, "eq")
         .unwrap();
-    let bump = fb.int_z_extend(same, i64t, "z").unwrap();
+    let bump = fb.int_z_extend(same.as_int(), i64t, "z").unwrap();
     let out = fb.int_add(returned, bump, "out").unwrap();
     fb.ret(Some(&out)).unwrap();
 
@@ -248,7 +249,8 @@ fn atomicrmw_add_and_sub_build_valid_ir() {
         )
         .unwrap();
     // A fence is void-typed, so it takes no SSA name.
-    fb.fence(AtomicOrdering::Acquire, false, "").unwrap();
+    fb.fence(AtomicOrdering::Acquire, SyncScope::System)
+        .unwrap();
     let sum = fb.int_add(prev_inc, prev_dec, "sum").unwrap();
     let wide = fb.int_z_extend(sum, ctx.i64_type(), "wide").unwrap();
     fb.ret(Some(&wide)).unwrap();
@@ -285,5 +287,36 @@ fn atomicrmw_unordered_is_a_builder_error() {
     assert!(
         bad.is_err(),
         "an Unordered atomicrmw ordering must be a builder error"
+    );
+}
+
+/// Each scope reaches the instruction it names.
+///
+/// The failure this catches is silent and severe: a cross-thread release fence
+/// emitted as `syncscope("singlethread")` orders nothing against the thread it
+/// was handing off to, and the program races. Both directions are asserted, so
+/// an inverted mapping cannot pass by being wrong twice.
+#[test]
+fn test_a_fence_carries_the_scope_it_was_given() {
+    let ctx = Context::create();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    fb.fence(AtomicOrdering::Release, SyncScope::System)
+        .expect("a system-wide fence");
+    fb.fence(AtomicOrdering::Acquire, SyncScope::SingleThread)
+        .expect("a thread-local fence");
+    fb.ret(Some(&ctx.i64_type().const_zero()))
+        .expect("the fixture returns");
+
+    assert_valid!(module);
+    let ir = module.print_to_string().to_string();
+    assert!(
+        ir.contains("fence release") && !ir.contains(r#"fence syncscope("singlethread") release"#),
+        "the system scope prints no syncscope clause:\n{ir}"
+    );
+    assert!(
+        ir.contains(r#"fence syncscope("singlethread") acquire"#),
+        "the single-thread scope prints its clause:\n{ir}"
     );
 }

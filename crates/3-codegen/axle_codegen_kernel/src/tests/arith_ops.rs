@@ -16,11 +16,12 @@
 
 use std::num::NonZeroU32;
 
-use super::i64_fn_fixture;
-use crate::{FnBuilder, IrError};
 use axle_common::IntKind;
 use inkwell::context::Context;
 use inkwell::types::IntType;
+
+use super::i64_fn_fixture;
+use crate::{FnBuilder, IrError};
 
 /// How many times `needle` occurs in the printed module. Occurrence *counts*
 /// rather than `contains`: an op emitted twice and its sibling not at all
@@ -139,7 +140,7 @@ fn test_int_to_float_conversions_emit_the_opcode_their_signedness_names() {
         .float_compare(inkwell::FloatPredicate::OEQ, sum, sum, "d")
         .expect("fcmp builds");
     let out = fb
-        .int_z_extend(back, ctx.i64_type(), "out")
+        .int_z_extend(back.as_int(), ctx.i64_type(), "out")
         .expect("zext builds");
     fb.ret(Some(&out)).expect("ret builds");
 
@@ -187,7 +188,7 @@ fn test_float_arithmetic_emits_one_instruction_per_operation() {
         .float_compare(inkwell::FloatPredicate::OLT, g, x, "h")
         .expect("fcmp builds");
     let out = fb
-        .int_z_extend(flag, ctx.i64_type(), "out")
+        .int_z_extend(flag.as_int(), ctx.i64_type(), "out")
         .expect("zext builds");
     fb.ret(Some(&out)).expect("ret builds");
 
@@ -385,7 +386,9 @@ fn test_ptr_to_int_and_int_to_ptr_emit_both_directions() {
     let same = fb
         .ptr_compare(inkwell::IntPredicate::EQ, slot, back, "c")
         .expect("icmp builds");
-    let out = fb.int_z_extend(same, i64t, "out").expect("zext builds");
+    let out = fb
+        .int_z_extend(same.as_int(), i64t, "out")
+        .expect("zext builds");
     fb.ret(Some(&out)).expect("ret builds");
 
     let ir = module.print_to_string().to_string();
@@ -428,7 +431,7 @@ fn test_the_arith_wrappers_serve_the_lane_wise_path() {
         .expect("lane-wise sext builds");
     let mask = ctx.bool_type().vec_type(4).const_zero();
     let picked = fb
-        .select(mask, wide, wide, "c")
+        .blend(mask, wide, wide, "c")
         .expect("lane-wise select builds");
 
     assert!(

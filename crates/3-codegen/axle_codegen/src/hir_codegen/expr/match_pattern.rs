@@ -8,17 +8,17 @@
 //! produces is a value, plus the bindings the pattern brought into scope, which
 //! the arm's exit unwinds.
 
-use super::match_enum::match_enum_variant;
-use super::ProgramCodegen;
-use super::{mem, slot};
-use crate::error::{internal_err, msg, unsupported, CodegenError};
-use crate::hir_codegen::ops::cmp::strings::{string_equals_maybe_null, StringNullability};
-use crate::labels;
-use axle_codegen_kernel::{expect_int, Addr};
+use axle_codegen_kernel::{expect_int, Cond};
 use axle_hir::{HirPattern, HirType};
 use inkwell::types::IntType;
 use inkwell::values::{BasicValueEnum, IntValue};
 use inkwell::IntPredicate;
+
+use super::match_enum::match_enum_variant;
+use super::{mem, slot, ProgramCodegen};
+use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::hir_codegen::ops::cmp::strings::{string_equals_maybe_null, StringNullability};
+use crate::labels;
 
 /// Lower a `HirPattern` into the `i1` comparison value that drives
 /// `build_conditional_branch`. The dispatcher stays a one-arm-per-
@@ -41,7 +41,7 @@ pub(super) fn pattern_matches<'ctx, 'hir>(
     pat: &HirPattern,
     scrutinee: BasicValueEnum<'ctx>,
     bindings: &mut Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Cond<'ctx>, CodegenError> {
     match pat {
         HirPattern::Wildcard => Ok(cg.const_bool(true)),
         HirPattern::Binding(local_id) => {
@@ -52,10 +52,11 @@ pub(super) fn pattern_matches<'ctx, 'hir>(
             // `prev` capture preserves them anyway.
             let alloca =
                 cg.entry_alloca_init(scrutinee.get_type(), scrutinee, labels::LL_MATCH_BIND)?;
-            let prev = cg.state.bindings.locals.insert(
-                local_id.0,
-                slot::LocalSlot::Alloca(Addr::assume(alloca, scrutinee.get_type())),
-            );
+            let prev = cg
+                .state
+                .bindings
+                .locals
+                .insert(local_id.0, slot::LocalSlot::Alloca(alloca));
             bindings.push((local_id.0, prev));
             Ok(cg.const_bool(true))
         }
@@ -109,7 +110,7 @@ fn match_struct<'ctx, 'hir>(
     class_id: axle_hir::TypeId,
     fields: &[(u32, HirPattern)],
     bindings: &mut Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Cond<'ctx>, CodegenError> {
     if fields.is_empty() {
         return Ok(cg.const_bool(true));
     }
@@ -121,7 +122,7 @@ fn match_struct<'ctx, 'hir>(
     };
     let struct_ty = cg.resolve_struct_type(class_id)?;
 
-    let mut acc: Option<IntValue<'ctx>> = None;
+    let mut acc: Option<Cond<'ctx>> = None;
     for (field_idx, sub_pat) in fields {
         // Shift past the class `__type_id` header (no-op for structs).
         let phys_idx = cg.phys_field_index(class_id, *field_idx);
@@ -142,7 +143,7 @@ fn match_struct<'ctx, 'hir>(
         let sub_match = pattern_matches(cg, sub_pat, field_val, bindings)?;
         acc = Some(match acc {
             None => sub_match,
-            Some(prev) => cg.ir().and(prev, sub_match, labels::LL_MATCH_AND)?,
+            Some(prev) => cg.ir().cond_and(prev, sub_match, labels::LL_MATCH_AND)?,
         });
     }
     // The `fields.is_empty()` fast-path above guarantees `acc` is `Some` by the
@@ -163,7 +164,7 @@ fn match_or<'ctx, 'hir>(
     branches: &[HirPattern],
     scrutinee: BasicValueEnum<'ctx>,
     bindings: &mut Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Cond<'ctx>, CodegenError> {
     let mut iter = branches.iter();
     let Some(first) = iter.next() else {
         return Err(internal_err(msg::MATCH_OR_EMPTY_BRANCHES));
@@ -171,7 +172,7 @@ fn match_or<'ctx, 'hir>(
     let mut acc = pattern_matches(cg, first, scrutinee, bindings)?;
     for branch in iter {
         let next = pattern_matches(cg, branch, scrutinee, bindings)?;
-        acc = cg.ir().or(acc, next, labels::LL_MATCH_OR)?;
+        acc = cg.ir().cond_or(acc, next, labels::LL_MATCH_OR)?;
     }
     Ok(acc)
 }
@@ -182,7 +183,7 @@ fn match_or<'ctx, 'hir>(
 fn match_null_literal<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     scrutinee: BasicValueEnum<'ctx>,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Cond<'ctx>, CodegenError> {
     let p = match scrutinee {
         BasicValueEnum::PointerValue(p) => p,
         _ => {
@@ -203,7 +204,7 @@ fn match_int_eq<'ctx, 'hir>(
     scrutinee: BasicValueEnum<'ctx>,
     value: u64,
     signed: bool,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Cond<'ctx>, CodegenError> {
     let sv = expect_int(
         scrutinee,
         "match literal-arm scrutinee lowers to an integer",
@@ -230,7 +231,7 @@ fn match_string_literal<'ctx, 'hir>(
     scrutinee: BasicValueEnum<'ctx>,
     value: axle_hir::StringId,
     scrutinee_nullable: bool,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Cond<'ctx>, CodegenError> {
     let literal = super::leaves::string_literal::lower(cg, value.0)?;
     let nullability = StringNullability::from_stamp(scrutinee_nullable);
     string_equals_maybe_null(cg, scrutinee, literal, nullability)
@@ -252,7 +253,7 @@ fn match_int_range<'ctx, 'hir>(
     lo: &axle_hir::HirExpr,
     hi: &axle_hir::HirExpr,
     inclusive: bool,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Cond<'ctx>, CodegenError> {
     let sv = expect_int(scrutinee, "match range scrutinee lowers to an integer")?;
     let int_ty = sv.get_type();
     let lo_val = coerce_to_int_type(cg, lo, int_ty)?;
@@ -269,7 +270,7 @@ fn match_int_range<'ctx, 'hir>(
         .ir()
         .int_compare(upper_pred, sv, hi_val, labels::LL_MATCH_EQ)?;
     cg.ir()
-        .and(ge_lo, lt_hi, labels::LL_MATCH_AND)
+        .cond_and(ge_lo, lt_hi, labels::LL_MATCH_AND)
         .map_err(Into::into)
 }
 
@@ -299,7 +300,7 @@ fn match_const_eq<'ctx, 'hir>(
     scrutinee: BasicValueEnum<'ctx>,
     value: &axle_hir::HirExpr,
     scrutinee_nullable: bool,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Cond<'ctx>, CodegenError> {
     if matches!(value.ty, HirType::String) {
         let val = cg.lower_expr(value)?;
         let nullability = StringNullability::from_stamp(scrutinee_nullable);

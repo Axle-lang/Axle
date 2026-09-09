@@ -9,7 +9,7 @@
 //! ## Coverage
 //!
 //! Function-scope. Every call to
-//! [`crate::hir_codegen::ProgramCodegen::build_entry_alloca`] registers
+//! [`crate::hir_codegen::ProgramCodegen::entry_slot`] registers
 //! the alloca with the per-function tracker; every clean function
 //! exit ([`crate::hir_codegen::exit::ExitReason`]) emits a matching
 //! `lifetime.end` for each registered alloca. Throw / unreachable
@@ -33,13 +33,12 @@
 //! `}`, so the colourer cannot reuse the slot for a sibling scope.
 //! Tightening this requires a HIR-side scope tracker.
 
-use crate::labels;
-use axle_codegen_kernel::{get_or_declare_fn, FnBuilder, IrResult};
+use axle_codegen_kernel::{get_or_declare_fn, opaque_ptr_type, FnBuilder, IrResult};
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::{FunctionValue, PointerValue};
 
-use axle_codegen_kernel::opaque_ptr_type;
+use crate::labels;
 
 // Single source of the intrinsic spellings is `labels::LL_INTR_LIFETIME_*`.
 const INTR_LIFETIME_START: &str = labels::LL_INTR_LIFETIME_START;

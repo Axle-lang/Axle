@@ -16,18 +16,18 @@
 //! variadic call is a sema-side flattening (a flat `StringConcat`), not a
 //! codegen shape decision.
 
-use super::runtime_call::{RuntimeCall, RuntimeReturn};
-use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
-use crate::labels;
 use axle_codegen_kernel::{array_type_of, ElemGep};
 use axle_common::abi::symbol;
 use axle_common::limits::STRING_CONCAT_VARIADIC_MIN_PARTS;
 use axle_hir::stdlib_metadata::InternalRole;
 use axle_hir::HirExpr;
-use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::types::BasicType;
+use inkwell::types::{BasicMetadataTypeEnum, BasicType};
 use inkwell::values::BasicValueEnum;
+
+use super::runtime_call::{RuntimeCall, RuntimeReturn};
+use super::ProgramCodegen;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::labels;
 
 pub(in crate::hir_codegen) fn string_concat<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -66,8 +66,7 @@ fn concat_variadic<'ctx, 'hir>(
     // Parts fit a `u32` array length: a flat `StringConcat`'s part count is the
     // source operand / interpolation-segment count, far under `u32::MAX`.
     let arr_ty = array_type_of(ptr_ty, parts.len() as u64)?;
-    let arr_alloca =
-        cg.build_entry_alloca(arr_ty.as_basic_type_enum(), labels::LL_STR_CONCAT_N_PARTS)?;
+    let arr_alloca = cg.entry_slot(arr_ty.as_basic_type_enum(), labels::LL_STR_CONCAT_N_PARTS)?;
 
     let i32_ty = cg.context.i32_type();
     for (i, part) in parts.iter().enumerate() {
@@ -79,12 +78,12 @@ fn concat_variadic<'ctx, 'hir>(
         let slot = unsafe {
             cg.ir().element_gep(
                 ElemGep::Inline(arr_ty),
-                arr_alloca,
+                arr_alloca.ptr(),
                 idx_i,
                 &labels::ll_str_concat_part(i),
             )?
         };
-        cg.ir().store(slot, value)?;
+        cg.ir().store_at(slot, value)?;
     }
 
     let count = cg
@@ -95,7 +94,7 @@ fn concat_variadic<'ctx, 'hir>(
         symbol::STRING_CONCAT_N,
         RuntimeReturn::Basic(ptr_ty.as_basic_type_enum()),
     )
-    .arg_ptr(arr_alloca)
+    .arg_ptr(arr_alloca.ptr())
     .arg_int(count)
     .build_basic(labels::LL_STR_CONCAT_N_CALL)
 }

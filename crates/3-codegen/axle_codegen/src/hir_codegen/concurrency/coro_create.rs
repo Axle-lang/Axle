@@ -8,21 +8,19 @@
 //! the resume function with `axle_coro_create`, which hands back the
 //! `Future<T>` i64 handle.
 
-use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
-use crate::hir_codegen::read;
-use crate::hir_codegen::ProgramCodegen;
-use crate::labels;
+use axle_codegen_kernel::define_content_addressed;
 use axle_common::abi::{
     symbol, ASYNC_RESULT_DROP_NONE, ASYNC_RESULT_DROP_OWNED, ASYNC_RESULT_DROP_SHARED,
     ASYNC_RESULT_DROP_STRING, ASYNC_STATE_START,
 };
 use axle_hir::{HirCoroCreate, HirType};
-use inkwell::module::Linkage;
-use inkwell::types::PointerType;
-use inkwell::types::StructType;
-use inkwell::values::IntValue;
-use inkwell::values::{BasicValueEnum, PointerValue};
+use inkwell::types::{PointerType, StructType};
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
+
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
+use crate::hir_codegen::{read, ProgramCodegen};
+use crate::labels;
 
 pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -75,7 +73,7 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
     let state_gep = cg
         .ir()
         .struct_gep(frame_st, frame_ptr, 0, labels::LL_CORO_STATE_GEP)?;
-    cg.ir().store(
+    cg.ir().store_at(
         state_gep,
         cg.ir().const_exact(i64_ty, i128::from(ASYNC_STATE_START))?,
     )?;
@@ -107,7 +105,7 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
         let gep = cg
             .ir()
             .struct_gep(frame_st, frame_ptr, idx, &labels::ll_field_gep(idx))?;
-        cg.ir().store(gep, null_ptr)?;
+        cg.ir().store_at(gep, null_ptr)?;
     }
 
     // Move the pre-evaluated args into the parameter fields (1..=N). The
@@ -117,7 +115,7 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
         let gep = cg
             .ir()
             .struct_gep(frame_st, frame_ptr, idx, &labels::ll_field_gep(idx))?;
-        cg.ir().store(gep, *value)?;
+        cg.ir().store_at(gep, *value)?;
     }
 
     // Owned-string field-offset descriptor: a static `[i64 x N]` of byte
@@ -230,11 +228,9 @@ fn owned_string_offsets_global<'ctx, 'hir>(
                 })
                 .collect::<Result<Vec<_>, CodegenError>>()?;
             let init = i64_ty.const_array(&offsets);
-            let g = cg.mcg.module.add_global(init.get_type(), None, &name);
-            g.set_initializer(&init);
-            g.set_constant(true);
-            g.set_linkage(Linkage::Internal);
-            g
+            // Read through, never compared by address, so two coroutines whose
+            // owned-string fields sit at the same offsets share one table.
+            define_content_addressed(&cg.mcg.module, &name, init.into())
         }
     };
     Ok((

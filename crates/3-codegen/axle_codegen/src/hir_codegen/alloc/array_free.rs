@@ -30,6 +30,14 @@
 //! immediately above the user-visible pointer — the array layout
 //! is `[ i64 capacity | i64 length ] [ T x capacity ]`.
 
+use axle_codegen_kernel::{
+    expect_int, CountOrder, CountedLoop, CountedLoopLabels, ElemGep, NullGuard, NullGuardLabels,
+};
+use axle_common::abi::fn_name;
+use axle_common::limits::{ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
+use axle_hir::{ArrayElementCleanup, HirExpr, HirType};
+use inkwell::values::PointerValue;
+
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::tier_resolver::emit_buffer_free;
 use super::ProgramCodegen;
@@ -37,14 +45,6 @@ use crate::error::CodegenError;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::mem::{array_total_bytes, dynamic_array_alloc_base, ArraySize, CountBound};
 use crate::labels;
-use axle_codegen_kernel::{
-    expect_int, expect_ptr, CountOrder, CountedLoop, CountedLoopLabels, ElemGep, NullGuard,
-    NullGuardLabels,
-};
-use axle_common::abi::fn_name;
-use axle_common::limits::{ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
-use axle_hir::{ArrayElementCleanup, HirExpr, HirType};
-use inkwell::values::PointerValue;
 
 /// `FreeArray` lowering from a HIR expression that evaluates to the array
 /// pointer (the `HirStmtKind::FreeArray` scope-exit / field-teardown site).
@@ -278,10 +278,7 @@ where
         ARRAY_LEN_OFFSET,
         labels::LL_ARR_FREE_LEN_GEP,
     )?;
-    let len_val = expect_int(
-        cg.ir().load_at(len_ptr, labels::LL_ARR_FREE_LEN)?,
-        "dynamic-array length header is i64",
-    )?;
+    let len_val = cg.ir().load_int_at(len_ptr, labels::LL_ARR_FREE_LEN)?;
 
     // Entry-block alloca: `emit_element_walk` can run inside a user loop (a
     // dynamic array declared-and-freed each iteration), so a body-positioned
@@ -321,11 +318,7 @@ where
             labels::LL_ARR_FREE_SLOT_GEP,
         )?
     };
-    let elem = expect_ptr(
-        cg.ir()
-            .load(opaque_ptr_ty, slot_gep, labels::LL_ARR_FREE_ELEM)?,
-        "array element slot loads a pointer",
-    )?;
+    let elem = cg.ir().load_ptr_at(slot_gep, labels::LL_ARR_FREE_ELEM)?;
     // An unwritten capacity slot is zeroed, so a slot can hold null whatever
     // its element type says; the release runs only on the ones that hold
     // something.

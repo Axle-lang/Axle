@@ -3,13 +3,13 @@
 //! matched read+write field accesses collapse to a single
 //! `getelementptr`.
 
+use axle_codegen_kernel::{Addr, LlvmTypeIdentity, SsaIdentity};
+use inkwell::types::StructType;
+use inkwell::values::PointerValue;
+
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::GepIndex;
 use crate::hir_codegen::ProgramCodegen;
-use axle_codegen_kernel::Addr;
-use axle_codegen_kernel::{LlvmTypeIdentity, SsaIdentity};
-use inkwell::types::StructType;
-use inkwell::values::PointerValue;
 
 /// Build (or reuse) the struct-field GEP for `(recv_ptr, struct_ty, index)`.
 /// Routes through the per-block GEP CSE cache so repeated
@@ -55,7 +55,7 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
         cg.record_gep(key, recv_ptr);
         return Ok(Addr::assume(recv_ptr, holds));
     }
-    let addr = cg.ir().field_addr(struct_ty, recv_ptr, index, label)?;
+    let addr = cg.ir().struct_gep(struct_ty, recv_ptr, index, label)?;
     cg.record_gep(key, addr.ptr());
     Ok(addr)
 }

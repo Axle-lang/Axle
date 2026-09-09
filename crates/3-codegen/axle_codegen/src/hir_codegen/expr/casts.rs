@@ -4,22 +4,19 @@
 //! instruction to emit — sema already classified the (source,
 //! target) pair.
 
-use super::ProgramCodegen;
-use crate::error::{internal_err, msg, unsupported, CodegenError};
-use crate::hir_codegen::ctx::llvm_helpers;
-use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
-use crate::labels;
 use axle_codegen_kernel::{
     expect_float, expect_float_type, expect_int, expect_int_type, get_or_declare_fn, GuardAbort,
     IntWindow, WindowGuardLabels,
 };
 use axle_common::abi::narrow_trap;
 use axle_hir::{CastKind, ScalarSignedness};
-use inkwell::types::BasicTypeEnum;
-use inkwell::types::IntType;
-use inkwell::values::FunctionValue;
-use inkwell::values::IntValue;
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
+use inkwell::types::{BasicTypeEnum, IntType};
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue, IntValue};
+
+use super::ProgramCodegen;
+use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
+use crate::labels;
 
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -373,7 +370,7 @@ fn float_to_int<'ctx, 'hir>(
     let fty = int_ty.fn_type(&[fv.get_type().into()], false);
     let func = get_or_declare_fn(&cg.mcg.module, &name, fty)?;
     let call = cg.ir().call(func, &[fv.into()], labels::LL_FPTOSI_SAT)?;
-    llvm_helpers::call_site_basic(call).ok_or_else(|| internal_err(msg::FPTOSI_SAT_NO_VALUE))
+    cg.call_basic_value(call, msg::FPTOSI_SAT_NO_VALUE)
 }
 
 /// `f32 → f64` — float widening.

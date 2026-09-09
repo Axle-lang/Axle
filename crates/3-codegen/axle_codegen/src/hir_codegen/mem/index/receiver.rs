@@ -9,15 +9,15 @@
 //! *address* rather than the buffer, which is the only question the
 //! GEP base depends on.
 
+use axle_codegen_kernel::expect_ptr;
+use axle_hir::{HirExpr, HirExprKind, HirType};
+use inkwell::values::{BasicValueEnum, PointerValue};
+
 use super::{cached_struct_field_gep, compute_index_gep, GepPlan};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::{slot, HeapPtrSlot, ProgramCodegen};
 use crate::labels;
-use axle_codegen_kernel::expect_ptr;
-use axle_hir::HirExprKind;
-use axle_hir::{HirExpr, HirType};
-use inkwell::values::{BasicValueEnum, PointerValue};
 
 /// Obtain the LLVM pointer that addresses `receiver`'s backing
 /// storage. For `HirExprKind::Local` / `Param` we read the alloca
@@ -74,9 +74,9 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
             let recv_val = cg.lower_expr(receiver)?;
             match recv_val {
                 BasicValueEnum::PointerValue(p) => Ok(p),
-                BasicValueEnum::ArrayValue(_) => {
-                    cg.entry_alloca_init(recv_val.get_type(), recv_val, tmp_label)
-                }
+                BasicValueEnum::ArrayValue(_) => Ok(cg
+                    .entry_alloca_init(recv_val.get_type(), recv_val, tmp_label)?
+                    .ptr()),
                 _ => Err(internal_err(msg::index_receiver_not_indexable(
                     &receiver.ty,
                 ))),

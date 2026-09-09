@@ -13,7 +13,7 @@
 //! - [`cmp`]: comparisons (numeric + pointer-pair shortcut).
 //! - this file: bitwise + unary ops (small, no auxiliary state).
 
-use super::{ctx, optimization};
+use super::optimization;
 
 mod arith;
 pub(in crate::hir_codegen) mod cmp;
@@ -32,11 +32,9 @@ pub(in crate::hir_codegen) use float_intrinsic::lower as lower_float_intrinsic;
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::labels;
-use axle_codegen_kernel::FnBuilder;
-use axle_codegen_kernel::{expect_float, expect_int};
+use axle_codegen_kernel::{expect_float, expect_int, FnBuilder};
 use axle_hir::{BitOp, HirExpr, HirType, ScalarSignedness, UnaryOp};
-use inkwell::values::BasicValueEnum;
-use inkwell::values::IntValue;
+use inkwell::values::{BasicValueEnum, IntValue};
 use inkwell::IntPredicate;
 
 /// Lower a bitwise op. `>>` is arithmetic (sign-replicating, `ashr`);
@@ -242,7 +240,7 @@ fn lower_logical_not<'ctx, 'hir>(
                 trunc.erase_from_basic_block();
             }
         }
-        return Ok(cmp.into());
+        return Ok(cmp.as_int().into());
     }
     Ok(cg.ir().not(int_v, labels::LL_LNOT)?.into())
 }
@@ -260,7 +258,7 @@ fn bool_trunc_source(int_v: IntValue) -> Option<IntValue> {
         return None;
     }
     let src = expect_int(
-        ctx::llvm_helpers::operand_value(inst.get_operand(0)?)?,
+        axle_codegen_kernel::operand_value(inst.get_operand(0)?)?,
         "trunc-to-i1 source operand is an integer",
     )
     .ok()?;

@@ -12,7 +12,7 @@ use inkwell::basic_block::BasicBlock;
 use inkwell::builder::{Builder, BuilderError};
 use inkwell::context::Context;
 use inkwell::types::BasicTypeEnum;
-use inkwell::values::{BasicValue, BasicValueEnum, FunctionValue, InstructionValue, IntValue};
+use inkwell::values::{BasicValue, BasicValueEnum, FunctionValue, InstructionValue};
 
 /// An IR-assembly failure. Either an inkwell builder error (bad
 /// positioning, malformed instruction) or a structural violation the
@@ -55,7 +55,6 @@ pub enum IrError {
 }
 
 impl IrError {
-    /// A structural refusal whose invariant is the whole story.
     /// An argument the operation is not defined on. `got` is rendered by the
     /// caller because only it knows how to name the value it passed.
     pub fn illegal_argument(what: &'static str, got: impl Into<String>) -> Self {
@@ -65,6 +64,7 @@ impl IrError {
         }
     }
 
+    /// A structural refusal whose invariant is the whole story.
     pub fn shape(invariant: &'static str) -> Self {
         IrError::Shape {
             invariant,
@@ -148,10 +148,12 @@ mod arith;
 mod block;
 mod bounds;
 mod callable;
+mod cond;
 mod consts;
 mod downcast;
 mod fat_ptr;
 mod flags;
+mod fp_flags;
 mod gep;
 mod memory;
 mod ops;
@@ -169,18 +171,21 @@ pub use abi64::Abi64Encoding;
 pub use block::Block;
 pub use bounds::{GuardAbort, GuardLabels, GuardSplit, InBounds, IndexProof, SplitLabels};
 pub use callable::{code_fn_type, CallShape};
+pub use cond::Cond;
 pub use consts::opaque_ptr_type;
 pub use downcast::{
     call_site_basic, expect_aggregate_struct, expect_array_type, expect_float, expect_float_type,
     expect_int, expect_int_type, expect_ptr, expect_ptr_type, expect_struct, expect_struct_type,
-    expect_vector, expect_vector_type, instruction_of,
+    expect_vector, expect_vector_type, instruction_of, operand_value,
 };
 pub use fat_ptr::fat_pointer_type;
 pub use flags::IntWrapFlags;
+pub use fp_flags::{stamp_fast_math, stamp_fast_math_on_value, FastMath};
 pub use gep::{Addr, ElemGep};
+pub use ops::SyncScope;
 pub use phi_seal::PhiSeal;
 pub use prefetch::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec};
-pub use signature::{array_type_of, nth_param};
+pub use signature::{abi_fn_type, array_type_of, nth_param};
 pub use tagged::tag_first_constant;
 pub use window::{IntWindow, WindowGuard, WindowGuardLabels};
 
@@ -300,14 +305,14 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// otherwise propagates an inkwell [`BuilderError`].
     pub fn cond_br(
         &self,
-        cond: IntValue<'ctx>,
+        cond: Cond<'ctx>,
         then_bb: Block<'ctx>,
         else_bb: Block<'ctx>,
     ) -> IrResult<InstructionValue<'ctx>> {
         self.require_open_block(TERMINATED_COND_BR)?;
         Ok(self
             .builder
-            .build_conditional_branch(cond, then_bb.raw(), else_bb.raw())?)
+            .build_conditional_branch(cond.as_int(), then_bb.raw(), else_bb.raw())?)
     }
 
     /// Cap the current (unreachable) block with `unreachable`.

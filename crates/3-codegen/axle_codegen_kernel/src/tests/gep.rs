@@ -23,10 +23,11 @@
 // no production module may repeat it.
 #![allow(unsafe_code)]
 
-use super::i64_fn_fixture;
-use crate::{FnBuilder, IrError};
 use inkwell::builder::BuilderError;
 use inkwell::context::Context;
+
+use super::i64_fn_fixture;
+use crate::{FnBuilder, IrError};
 
 #[test]
 fn test_gep_in_bounds_on_an_array_emits_an_inbounds_gep() {
@@ -178,7 +179,8 @@ fn test_byte_gep_negative_offset_steps_back_by_bytes_not_elements() {
     let data = fb.struct_gep(obj_ty, obj, 1, "data").unwrap();
     // SAFETY (test): `data` points at field 1 of `obj`, so stepping back 8
     // bytes lands on field 0 — inside the same allocation.
-    let hdr = unsafe { fb.byte_gep(data, i64t.const_int((-8i64) as u64, true), "hdr") }.unwrap();
+    let hdr =
+        unsafe { fb.byte_gep(data.ptr(), i64t.const_int((-8i64) as u64, true), "hdr") }.unwrap();
     fb.store(hdr, i64t.const_int(1, false)).unwrap();
     fb.ret(Some(&i64t.const_zero())).unwrap();
 
@@ -297,7 +299,7 @@ fn test_element_gep_inline_emits_two_index_gep_on_the_array_type() {
     let shape = crate::ElemGep::Inline(arr_ty);
     // SAFETY (test): `base` is a 4-element allocation; index 2 is inside it.
     let elem = unsafe { fb.element_gep(shape, base, i64t.const_int(2, false), "e") }.unwrap();
-    fb.store(elem, i64t.const_int(7, false)).unwrap();
+    fb.store_at(elem, i64t.const_int(7, false)).unwrap();
     fb.ret(Some(&i64t.const_zero())).unwrap();
 
     let ir = module.print_to_string().to_string();
@@ -331,7 +333,7 @@ fn test_element_gep_flat_emits_single_index_gep_on_the_element_type() {
     let shape = crate::ElemGep::Flat(i64t.into());
     // SAFETY (test): the address is formed but never dereferenced.
     let elem = unsafe { fb.element_gep(shape, buf, i64t.const_int(3, false), "e") }.unwrap();
-    let _ = fb.store(elem, i64t.const_int(7, false));
+    let _ = fb.store_at(elem, i64t.const_int(7, false));
     fb.ret(Some(&i64t.const_zero())).unwrap();
 
     let ir = module.print_to_string().to_string();

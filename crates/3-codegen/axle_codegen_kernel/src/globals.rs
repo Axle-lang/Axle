@@ -8,7 +8,7 @@
 
 use inkwell::module::{Linkage, Module};
 use inkwell::types::{AnyType, BasicTypeEnum};
-use inkwell::values::GlobalValue;
+use inkwell::values::{BasicValueEnum, GlobalValue, UnnamedAddress};
 use inkwell::{AddressSpace, ThreadLocalMode};
 
 use crate::builder::{IrError, IrResult};
@@ -127,4 +127,42 @@ pub fn get_or_define_tls_global<'ctx>(
         g.set_thread_local_mode(Some(model));
     }
     Ok(g)
+}
+
+/// Define a global whose identity is its **contents**, so the linker may fold
+/// every definition holding the same bytes into one.
+///
+/// Three attributes, and the fold needs all three — which is why they are set
+/// together rather than offered separately:
+///
+/// * `constant` — the contents never change, so a load can be hoisted and the
+///   global carries no aliasing question;
+/// * `Private` linkage — tighter than `internal`: the symbol-table entry goes
+///   away entirely;
+/// * `unnamed_addr` — the *address* carries no meaning, which is the one that
+///   licenses the fold. Without it, two equal globals must keep two addresses
+///   because a program could compare them.
+///
+/// The initializer is taken here rather than left to the caller, for the same
+/// reason the three attributes are set together: a global declared through this
+/// door and initialised elsewhere is one whose `constant` claim nothing has yet
+/// made true. Setting a subset is reported nowhere — the binary is simply
+/// larger, or wrong.
+pub fn define_content_addressed<'ctx>(
+    module: &Module<'ctx>,
+    name: &str,
+    init: BasicValueEnum<'ctx>,
+) -> GlobalValue<'ctx> {
+    let global = module.add_global(init.get_type(), None, name);
+    global.set_initializer(&init);
+    mark_content_addressed(global);
+    global
+}
+
+/// The three attributes, for a global some other door already built —
+/// `FnBuilder::global_string_ptr` builds its own and marks it here.
+pub(crate) fn mark_content_addressed(global: GlobalValue<'_>) {
+    global.set_constant(true);
+    global.set_linkage(Linkage::Private);
+    global.set_unnamed_address(UnnamedAddress::Global);
 }

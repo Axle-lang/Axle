@@ -17,6 +17,8 @@
 //! divergent local decision would risk a deallocator mismatch (CONV-001).
 
 use axle_codegen_kernel::array_type_of;
+use axle_common::limits::STACK_ALLOC_BYTES_MAX;
+use axle_hir::{HirAllocStrategy, HirType};
 use inkwell::types::StructType;
 use inkwell::values::{IntValue, PointerValue};
 
@@ -26,9 +28,6 @@ use crate::hir_codegen::alloc::tier_resolver::{resolve_tier, TierOps};
 use crate::hir_codegen::mem::emit_checked_total_bytes;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-
-use axle_common::limits::STACK_ALLOC_BYTES_MAX;
-use axle_hir::{HirAllocStrategy, HirType};
 
 /// Stack-allocation fast path: when `count` and `sizeof(elem)` are
 /// statically known and their product is ≤ `STACK_ALLOC_BYTES_MAX`,
@@ -71,15 +70,15 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
     // it would let through is an `[N x T]` shorter than the program asked for
     // — every address computed through it landing inside the shorter one.
     let arr_ty = array_type_of(elem_ty, count_const)?;
-    let alloca = cg.build_entry_alloca(arr_ty.into(), labels::LL_ARRAY_ALLOCA)?;
+    let alloca = cg.entry_slot(arr_ty.into(), labels::LL_ARRAY_ALLOCA)?;
 
     // memset the buffer in one shot. A zero fill folds the `0` immediate
     // into the intrinsic; a non-zero byte-replicable value (e.g.
     // `i32[4](-1)` widened to byte 0xFF) takes the same path.
     let i64_ty = cg.context.i64_type();
     let len_const = cg.ir().const_exact(i64_ty, i128::from(total))?;
-    cg.memset_buffer(alloca, align, fill, len_const)?;
-    Ok(Some(alloca))
+    cg.memset_buffer(alloca.ptr(), align, fill, len_const)?;
+    Ok(Some(alloca.ptr()))
 }
 
 /// Try the `calloc` fast path: when `count_v` is constant and `elem`

@@ -6,15 +6,15 @@
 //! module picks this path when an operand is a `String` (or a
 //! `Nullable<String>`).
 
-use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ProgramCodegen;
-use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr, CondGuard, CondGuardLabels, GuardedEdge};
+use axle_codegen_kernel::{expect_int, expect_ptr, Cond, CondGuard, CondGuardLabels, GuardedEdge};
 use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
 use axle_hir::{CmpOp, HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::BasicValueEnum;
-use inkwell::values::IntValue;
+
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ProgramCodegen;
+use crate::labels;
 
 /// Content equality for `string == string` / `string != string`.
 /// Calls the pure-Axle `__stringEquals(a, b) : bool` and negates the
@@ -39,8 +39,8 @@ pub(super) fn cmp_strings<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let eq = string_equals(cg, l_raw, r_raw)?;
     match op {
-        CmpOp::Eq => Ok(eq.into()),
-        CmpOp::NotEq => Ok(cg.ir().not(eq, labels::LL_LNOT)?.into()),
+        CmpOp::Eq => Ok(eq.as_int().into()),
+        CmpOp::NotEq => Ok(cg.ir().cond_not(eq, labels::LL_LNOT)?.as_int().into()),
         // Ordering on strings is rejected by sema (`is_ordered`).
         CmpOp::Less | CmpOp::LessEq | CmpOp::Greater | CmpOp::GreaterEq => {
             Err(internal_err(msg::CMP_STRINGS_ORDERED_UNSUPPORTED))
@@ -58,7 +58,7 @@ pub(in crate::hir_codegen) fn string_equals<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     a: BasicValueEnum<'ctx>,
     b: BasicValueEnum<'ctx>,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Cond<'ctx>, CodegenError> {
     let symbol = stdlib_symbol::mangle(mod_path::TEXT, stdlib_text::STRING_EQUALS);
     let bool_ty = cg.context.bool_type();
     let ptr_ty = cg.opaque_ptr_type();
@@ -71,10 +71,10 @@ pub(in crate::hir_codegen) fn string_equals<'ctx, 'hir>(
     );
     let func = cg.declare_runtime_fn(&symbol, fn_ty)?;
     let site = cg.ir().call(func, &[a.into(), b.into()], labels::LL_NOOP)?;
-    Ok(expect_int(
+    Ok(Cond::assume(expect_int(
         cg.call_basic_value(site, msg::STRING_EQ_NATIVE_NO_VALUE.to_string())?,
         "__stringEquals returns bool",
-    )?)
+    )?))
 }
 
 /// Whether the value handed to [`string_equals_maybe_null`] can be a null
@@ -119,7 +119,7 @@ pub(in crate::hir_codegen) fn string_equals_maybe_null<'ctx, 'hir>(
     value: BasicValueEnum<'ctx>,
     other: BasicValueEnum<'ctx>,
     nullability: StringNullability,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Cond<'ctx>, CodegenError> {
     if nullability == StringNullability::NonNull {
         return string_equals(cg, value, other);
     }
@@ -140,17 +140,11 @@ pub(in crate::hir_codegen) fn string_equals_maybe_null<'ctx, 'hir>(
         },
     )?;
     let eq = string_equals(cg, nptr.into(), other)?;
-    let bool_ty = cg.context.bool_type();
-    let joined = guard.seal(
+    Ok(guard.seal_cond(
         &cg.ir(),
-        bool_ty.into(),
-        eq.into(),
-        bool_ty.const_zero().into(),
+        eq,
+        cg.const_bool(false),
         labels::LL_NULLABLE_STREQ,
-    )?;
-    Ok(expect_int(
-        joined,
-        "guarded string-eq phi joins two i1 values",
     )?)
 }
 
@@ -190,7 +184,7 @@ pub(super) fn cmp_string_nullable<'ctx, 'hir>(
     let equal = string_equals_maybe_null(cg, nptr, other, StringNullability::MaybeNull)?;
     let res = match op {
         CmpOp::Eq => equal,
-        _ => cg.ir().not(equal, labels::LL_LNOT)?,
+        _ => cg.ir().cond_not(equal, labels::LL_LNOT)?,
     };
-    Ok(Some(res.into()))
+    Ok(Some(res.as_int().into()))
 }

@@ -19,6 +19,11 @@
 //!
 //! Variants with no owning field fall through the `switch` default.
 
+use axle_codegen_kernel::{TagSwitch, TagSwitchLabels};
+use axle_hir::{ArrayElementCleanup, ElementOwnership, EnumPayloadDrop, HirType, LocalId, TypeId};
+use inkwell::types::BasicTypeEnum;
+use inkwell::values::PointerValue;
+
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::array_free::{emit_dtor_then_free, lower_free_array_ptr};
@@ -28,10 +33,6 @@ use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::read;
 use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr, TagSwitch, TagSwitchLabels};
-use axle_hir::{ArrayElementCleanup, ElementOwnership, EnumPayloadDrop, HirType, LocalId, TypeId};
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::PointerValue;
 
 // The teardown *shape* of a payload field is [`axle_hir::EnumPayloadDrop`],
 // produced by `HirType::enum_payload_drop`. Codegen reads it; it does not
@@ -92,15 +93,11 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
     let tag_ptr = cg
         .ir()
         .struct_gep(enum_st, slot_ptr, 0, labels::LL_ENUM_TAG_GEP)?;
-    let tag = expect_int(
-        cg.ir().load(tag_ty, tag_ptr, labels::LL_ENUM_TAG)?,
-        "enum discriminant tag loads as an integer",
-    )?;
+    let tag = cg.ir().load_int_at(tag_ptr, labels::LL_ENUM_TAG)?;
     let storage_ptr = cg
         .ir()
         .struct_gep(enum_st, slot_ptr, 1, labels::LL_ENUM_PAYLOAD_GEP)?;
 
-    let ptr_ty = cg.opaque_ptr_type();
     // The blocks, the per-case branch to the continuation and the `switch`
     // itself are the kernel's: what is left here is what each case *does*.
     let mut switch = TagSwitch::open(
@@ -134,14 +131,11 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
             // teardown.
             let f_ptr = cg.ir().struct_gep(
                 variant_st,
-                storage_ptr,
+                storage_ptr.ptr(),
                 field.index,
                 labels::LL_ENUM_FIELD_GEP,
             )?;
-            let sv = expect_ptr(
-                cg.ir().load(ptr_ty, f_ptr, labels::LL_ENUM_PAYLOAD_LOAD)?,
-                "enum owning payload field loads as a pointer",
-            )?;
+            let sv = cg.ir().load_ptr_at(f_ptr, labels::LL_ENUM_PAYLOAD_LOAD)?;
             emit_field_teardown(cg, field, sv)?;
         }
     }

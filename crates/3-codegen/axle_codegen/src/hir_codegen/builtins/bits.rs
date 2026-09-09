@@ -21,15 +21,15 @@
 //! returns the bit width — matching the wrapper contract the
 //! stdlib documents.
 
-use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
-use crate::labels;
 use axle_codegen_kernel::expect_int;
 use axle_hir::HirExpr;
 use inkwell::context::Context;
 use inkwell::types::{BasicType, IntType};
-use inkwell::values::BasicMetadataValueEnum;
-use inkwell::values::{BasicValueEnum, IntValue};
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, IntValue};
+
+use super::ProgramCodegen;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::labels;
 
 /// `abs(x)` → `@llvm.abs.iN` with `is_int_min_poison = false`. The
 /// peephole that synthesises this builtin only fires for `srem` with
@@ -62,8 +62,7 @@ pub(super) fn lower_abs<'ctx, 'hir>(
         &[int_v.into(), is_int_min_poison.into()],
         labels::LL_ABS,
     )?;
-    crate::hir_codegen::ctx::llvm_helpers::call_site_basic(site)
-        .ok_or_else(|| internal_err(msg::LLVM_ABS_NO_VALUE))
+    cg.call_basic_value(site, msg::LLVM_ABS_NO_VALUE)
 }
 
 /// Which bit intrinsic a lowering row asks for.

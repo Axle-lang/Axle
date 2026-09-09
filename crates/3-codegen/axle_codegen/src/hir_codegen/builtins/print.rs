@@ -6,19 +6,18 @@
 //! ptrtoint to i64) keep the variadic boundary well-defined and
 //! sidestep the direct `printf` / ucrt.lib dependency.
 
-use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
-use crate::hir_codegen::nullable;
-use crate::hir_codegen::ProgramCodegen;
-use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr};
+use axle_codegen_kernel::{expect_int, expect_ptr, Cond};
 use axle_common::abi::fn_name;
 use axle_common::abi::printf_spec::PrintfSpec;
 use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::values::IntValue;
 use inkwell::values::{BasicValueEnum, FunctionValue};
 use inkwell::IntPredicate;
+
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
+use crate::hir_codegen::{nullable, ProgramCodegen};
+use crate::labels;
 
 /// Which stream a `print`/`println` family call writes to — `PRINT` /
 /// `PRINTLN` write stdout, `EPRINT` / `EPRINTLN` write stderr
@@ -125,7 +124,7 @@ fn stream_spec(
 type PrintArg<'ctx> = (
     &'static axle_common::abi::printf_spec::PrintfSpec,
     BasicValueEnum<'ctx>,
-    Option<IntValue<'ctx>>,
+    Option<Cond<'ctx>>,
 );
 
 /// What a null prints as. A format string with no directive renders its
@@ -289,7 +288,10 @@ fn coerce_nullable<'ctx, 'hir>(
         let present = nullable::present_flag(cg, value)?
             .ok_or_else(|| internal_err(msg::NULLABLE_TAGGED_NOT_STRUCT))?;
         let payload = nullable::extract_value(cg, value)?;
-        (cg.ir().not(present, labels::LL_PRINT_IS_NULL)?, payload)
+        (
+            cg.ir().cond_not(present, labels::LL_PRINT_IS_NULL)?,
+            payload,
+        )
     } else {
         // Compared as an integer rather than against a null pointer: the
         // guarded builder's compare takes integers, and the address is the

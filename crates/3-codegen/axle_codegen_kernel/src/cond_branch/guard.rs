@@ -1,11 +1,16 @@
 //! [`CondGuard`] — the one-armed region, and [`NullGuard`], that region with
 //! its condition and its edge already chosen.
 
-use crate::builder::{FnBuilder, IrError, IrResult};
+use inkwell::types::BasicTypeEnum;
+use inkwell::values::{BasicValueEnum, InstructionValue, PointerValue};
+
+use crate::builder::{expect_int, Cond, FnBuilder, IrError, IrResult};
 use crate::diamond::Diamond;
 use crate::Block;
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::{BasicValueEnum, InstructionValue, IntValue, PointerValue};
+
+/// A φ joining two `i1` incomings answered something else, which cannot happen
+/// — both operands were predicates and LLVM types a φ from them.
+const JOINED_PREDICATE_IS_I1: &str = "a phi joining two predicates is an i1";
 
 /// The builder sits in no block, so the skip edge has no predecessor to name.
 const GUARD_NO_ENTRY: &str = "CondGuard::open: the builder is in no block";
@@ -56,7 +61,7 @@ impl<'ctx> CondGuard<'ctx> {
     /// or when the current block already has a terminator.
     pub fn open(
         fb: &FnBuilder<'ctx, '_>,
-        cond: IntValue<'ctx>,
+        cond: Cond<'ctx>,
         edge: GuardedEdge,
         labels: CondGuardLabels<'_>,
     ) -> IrResult<Self> {
@@ -116,6 +121,34 @@ impl<'ctx> CondGuard<'ctx> {
             (Some(skip_value), Some(self.entry)),
             phi_label,
         )
+    }
+
+    /// The same close for a region whose two paths are both **predicates**.
+    ///
+    /// No type parameter: a predicate's is `i1` and nothing else. And the
+    /// answer keeps its type rather than coming back as a `BasicValueEnum` the
+    /// caller assumes back into one — that re-assumption was the only place a
+    /// region handed out less than it knew, and it put three sites in codegen
+    /// through a door meant for facts the kernel cannot see.
+    ///
+    /// # Errors
+    /// Propagates the branch's error and [`Diamond::seal`]'s.
+    pub fn seal_cond(
+        self,
+        fb: &FnBuilder<'ctx, '_>,
+        work_value: Cond<'ctx>,
+        skip_value: Cond<'ctx>,
+        phi_label: &str,
+    ) -> IrResult<Cond<'ctx>> {
+        let bool_ty = fb.bool_type();
+        let joined = self.seal(
+            fb,
+            bool_ty.into(),
+            work_value.as_int().into(),
+            skip_value.as_int().into(),
+            phi_label,
+        )?;
+        Ok(Cond::wrap(expect_int(joined, JOINED_PREDICATE_IS_I1)?))
     }
 }
 
@@ -189,5 +222,20 @@ impl<'ctx> NullGuard<'ctx> {
         phi_label: &str,
     ) -> IrResult<BasicValueEnum<'ctx>> {
         self.0.seal(fb, ty, work_value, null_value, phi_label)
+    }
+
+    /// [`CondGuard::seal_cond`] for a null guard: the φ of two predicates,
+    /// answered as one.
+    ///
+    /// # Errors
+    /// Propagates [`CondGuard::seal_cond`]'s.
+    pub fn seal_cond(
+        self,
+        fb: &FnBuilder<'ctx, '_>,
+        work_value: Cond<'ctx>,
+        null_value: Cond<'ctx>,
+        phi_label: &str,
+    ) -> IrResult<Cond<'ctx>> {
+        self.0.seal_cond(fb, work_value, null_value, phi_label)
     }
 }

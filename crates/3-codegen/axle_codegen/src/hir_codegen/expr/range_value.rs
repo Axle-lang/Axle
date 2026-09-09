@@ -11,15 +11,13 @@
 //! fields are LLVM constants, which skips the alloca + 3 stores +
 //! load round-trip a `0..10` literal would otherwise pay at -O0.
 
-use super::numeric;
-use super::ProgramCodegen;
+use axle_hir::{HirExpr, HirType};
+use inkwell::types::{BasicType, StructType};
+use inkwell::values::{BasicValueEnum, IntValue};
+
+use super::{numeric, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_hir::{HirExpr, HirType};
-use inkwell::types::BasicType;
-use inkwell::types::StructType;
-use inkwell::values::BasicValueEnum;
-use inkwell::values::IntValue;
 
 /// `a..b` / `a..=b` — emit a `{ T start, T end, i1 inclusive }`
 /// struct value. The element type is peeled from `range_ty`'s
@@ -52,33 +50,29 @@ pub(in crate::hir_codegen) fn range_binary<'ctx, 'hir>(
     // that's IR we don't have to emit, at -O1 mem2reg would dissolve
     // it anyway. Falls through to the runtime path when either bound
     // depends on a runtime value (function arg, loop var, …).
-    if let Some(folded) = try_const_range(struct_ty, lo_v, hi_v, inc_v) {
+    if let Some(folded) = try_const_range(struct_ty, lo_v, hi_v, inc_v.as_int()) {
         return Ok(folded);
     }
 
     // Spill into an entry-block alloca, GEP each field, store, load
     // the whole struct as the result value. Same shape as
     // `aggregates::tuple_init`.
-    let alloca = cg.build_entry_alloca(struct_ty.as_basic_type_enum(), labels::LL_RANGE_ALLOCA)?;
+    let alloca = cg.entry_slot(struct_ty.as_basic_type_enum(), labels::LL_RANGE_ALLOCA)?;
     let f0 = cg
         .ir()
-        .struct_gep(struct_ty, alloca, 0, labels::LL_RANGE_START)?;
-    cg.ir().store(f0, lo_v)?;
+        .struct_gep(struct_ty, alloca.ptr(), 0, labels::LL_RANGE_START)?;
+    cg.ir().store_at(f0, lo_v)?;
     let f1 = cg
         .ir()
-        .struct_gep(struct_ty, alloca, 1, labels::LL_RANGE_END)?;
-    cg.ir().store(f1, hi_v)?;
+        .struct_gep(struct_ty, alloca.ptr(), 1, labels::LL_RANGE_END)?;
+    cg.ir().store_at(f1, hi_v)?;
     let f2 = cg
         .ir()
-        .struct_gep(struct_ty, alloca, 2, labels::LL_RANGE_INCL)?;
-    cg.ir().store(f2, inc_v)?;
+        .struct_gep(struct_ty, alloca.ptr(), 2, labels::LL_RANGE_INCL)?;
+    cg.ir().store_at(f2, inc_v.as_int())?;
 
     cg.ir()
-        .load(
-            struct_ty.as_basic_type_enum(),
-            alloca,
-            labels::LL_RANGE_LOAD,
-        )
+        .load_at(alloca, labels::LL_RANGE_LOAD)
         .map_err(|_| internal_err(msg::RANGE_STRUCT_LOAD_FAILED))
 }
 

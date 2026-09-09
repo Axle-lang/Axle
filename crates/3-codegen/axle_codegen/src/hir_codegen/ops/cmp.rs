@@ -161,10 +161,10 @@ fn scalar_cmp<'ctx, 'hir>(
         )?;
         // Float compares accept fast-math flags too; stamp via the
         // underlying instruction.
-        if let Some(inst) = cmp_result.as_instruction() {
+        if let Some(inst) = cmp_result.as_int().as_instruction() {
             fast_math::apply_to_instruction(inst, cg.state.bindings.current_fp_mode);
         }
-        Ok(cmp_result.into())
+        Ok(cmp_result.as_int().into())
     } else {
         // Equality is signedness-invariant; the ordering predicates split
         // signed (`S*`) vs unsigned (`U*`) per the sema stamp. Every
@@ -189,6 +189,7 @@ fn scalar_cmp<'ctx, 'hir>(
                 expect_int(r, "cmp rhs coerces to int")?,
                 labels::LL_ICMP,
             )?
+            .as_int()
             .into())
     }
 }
@@ -223,7 +224,10 @@ fn cmp_pointers<'ctx, 'hir>(
     // directly — no need to detour through ptrtoint + int icmp. Saves two
     // instructions per pointer comparison.
     if let (BasicValueEnum::PointerValue(lp), BasicValueEnum::PointerValue(rp)) = (l_raw, r_raw) {
-        return Ok(fb.ptr_compare(pred, lp, rp, labels::LL_ICMP)?.into());
+        return Ok(fb
+            .ptr_compare(pred, lp, rp, labels::LL_ICMP)?
+            .as_int()
+            .into());
     }
     let i64_ty = cg.context.i64_type();
     let li = match l_raw {
@@ -236,5 +240,8 @@ fn cmp_pointers<'ctx, 'hir>(
         BasicValueEnum::IntValue(i) => i,
         other => expect_int(other, "cmp_pointers rhs must be int-like")?,
     };
-    Ok(fb.int_compare(pred, li, ri, labels::LL_ICMP)?.into())
+    Ok(fb
+        .int_compare(pred, li, ri, labels::LL_ICMP)?
+        .as_int()
+        .into())
 }

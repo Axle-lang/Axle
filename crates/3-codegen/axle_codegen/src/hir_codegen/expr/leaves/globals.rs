@@ -8,11 +8,12 @@
 //!
 //! [`HirGlobal`]: axle_hir::HirGlobal
 
+use axle_hir::HirConstValue;
+use inkwell::values::BasicValueEnum;
+
 use super::{literals, string_literal, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::read;
-use axle_hir::HirConstValue;
-use inkwell::values::BasicValueEnum;
 
 /// Materialise the constant value of global `id` at the use site.
 pub(in crate::hir_codegen) fn load_global<'ctx, 'hir>(
@@ -27,7 +28,7 @@ pub(in crate::hir_codegen) fn load_global<'ctx, 'hir>(
     match &global.init {
         HirConstValue::Int(v) => literals::lower_int(cg, *v, &global.ty),
         HirConstValue::Float(v) => literals::lower_float(cg, *v, &global.ty),
-        HirConstValue::Bool(b) => Ok(cg.const_bool(*b).into()),
+        HirConstValue::Bool(b) => Ok(cg.const_bool(*b).as_int().into()),
         HirConstValue::Char(c) => Ok(cg
             .ir()
             .const_int_of(cg.context.i32_type(), *c as u64, false)

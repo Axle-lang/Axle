@@ -6,15 +6,16 @@
 //! loop so the sites stay a single `args::lower_args(...)?` call, and the
 //! per-argument bounds sema proved are announced from one place.
 
+use axle_hir::{CallEffect, HirExpr, HirExprKind, Interval, ProvenRange, POS_INF};
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
+use inkwell::IntPredicate;
+
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::optimization::intrinsics::assume;
 use crate::hir_codegen::slot;
 use crate::labels;
-use axle_hir::{CallEffect, HirExpr, HirExprKind, Interval, ProvenRange, POS_INF};
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
-use inkwell::IntPredicate;
 
 /// What an interval analysis proved about the arguments of one call site.
 ///
@@ -226,7 +227,7 @@ fn array_arg_pointer<'ctx>(
             }
             let v = cg.lower_expr(arg)?;
             let ty = v.get_type();
-            let ptr = cg.entry_alloca_init(ty, v, labels::LL_ADDROF_TMP)?;
+            let ptr = cg.entry_alloca_init(ty, v, labels::LL_ADDROF_TMP)?.ptr();
             cg.record_array_arg_spill(arg.id, ptr);
             Ok(ptr.into())
         }

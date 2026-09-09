@@ -366,7 +366,7 @@ fn test_allocator_plan_states_every_fact_a_malloc_declaration_carries() {
     );
     assert!(
         plan.strings.is_empty(),
-        "`alloc-family` / `allockind` pair an allocator with a deallocator this          plan does not name; claiming them asserts a relationship that does not hold"
+        "`alloc-family` / `allockind` pair an allocator with a deallocator this plan does not name; claiming them asserts a relationship that does not hold"
     );
 }
 

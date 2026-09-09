@@ -35,15 +35,16 @@
 //! routes through `tag_slot_ptr`, which also places a throwable class's
 //! trailing tag correctly.
 
+use axle_codegen_kernel::{expect_int, Addr, Cond};
+use axle_hir::{HirExpr, HirTypeDef, TypeId};
+use inkwell::values::{BasicValueEnum, PointerValue};
+use inkwell::IntPredicate;
+
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::invariant_md;
 use crate::hir_codegen::read;
 use crate::labels;
-use axle_codegen_kernel::expect_int;
-use axle_hir::{HirExpr, HirTypeDef, TypeId};
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
-use inkwell::IntPredicate;
 
 /// `expr is T` — load the receiver's runtime tag and compare against
 /// the accept set of `against` (its class-descendant set, or its
@@ -63,7 +64,7 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
     let tag_ptr = tag_pointer(cg, recv_class, recv_ptr)?;
     let i32_ty = cg.context.i32_type();
-    let tag_loaded = cg.ir().load(i32_ty, tag_ptr, labels::LL_RTTI_TAG_LOAD)?;
+    let tag_loaded = cg.ir().load_at(tag_ptr, labels::LL_RTTI_TAG_LOAD)?;
     // No `!range` on the load. A normal class's tag is derived from its name
     // (`rtti_tag`), so it is a value spread over the whole `i32`, not an index
     // below the program's type count — and a `!range` that claimed otherwise
@@ -72,7 +73,7 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
     let tag = expect_int(tag_loaded, "RTTI receiver __type_id loads as an i32")?;
 
     let accept = accept_set(cg, against);
-    let mut result: Option<IntValue<'ctx>> = None;
+    let mut result: Option<Cond<'ctx>> = None;
     for id in accept {
         // The same value the allocation stamped — `rtti_tag` owns it, so a
         // reader cannot spell the receiver's identity differently from the
@@ -85,10 +86,10 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
             .int_compare(IntPredicate::EQ, tag, case, labels::LL_RTTI_IS_CHECK)?;
         result = Some(match result {
             None => cmp,
-            Some(prev) => cg.ir().or(prev, cmp, labels::LL_RTTI_IS_CHECK)?,
+            Some(prev) => cg.ir().cond_or(prev, cmp, labels::LL_RTTI_IS_CHECK)?,
         });
     }
-    let bool_result = result.unwrap_or_else(|| cg.const_bool(false));
+    let bool_result = result.unwrap_or_else(|| cg.const_bool(false)).as_int();
     Ok(bool_result.into())
 }
 
@@ -101,13 +102,16 @@ fn tag_pointer<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     recv_class: TypeId,
     recv_ptr: PointerValue<'ctx>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Addr<'ctx>, CodegenError> {
     match cg.type_def(recv_class) {
         Some(HirTypeDef::Class { .. } | HirTypeDef::Exception { .. }) => {
             let receiver_st = cg.resolve_struct_type(recv_class)?;
             cg.tag_slot_ptr(receiver_st, recv_ptr, recv_class)
         }
-        Some(HirTypeDef::Trait { .. }) => Ok(recv_ptr),
+        // The trait arm reaches no field, so the claim that an i32 lands at
+        // the object's own address is the caller's — stated here, where the
+        // doc above argues it, rather than left to the load's first argument.
+        Some(HirTypeDef::Trait { .. }) => Ok(Addr::assume(recv_ptr, cg.context.i32_type().into())),
         _ => Err(internal_err(msg::IS_CHECK_NON_CLASS_TYPEDEF)),
     }
 }

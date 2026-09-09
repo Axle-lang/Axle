@@ -9,20 +9,19 @@
 //! `arena_inline` module, which also owns the shared globals + cursor
 //! slot this path reads through `super::`.
 
+use axle_codegen_kernel::{expect_ptr, Addr, CondBranch, CondBranchElse, CondBranchLabels};
 use axle_common::abi::symbol;
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
 use inkwell::IntPredicate;
 
-use crate::error::{internal_err, msg, CodegenError};
+use crate::error::{msg, CodegenError};
 use crate::hir_codegen::alloc::arena_inline::{
     arena_globals, chunk_slots, cursor_slot, refill_chunk_slots,
 };
-use crate::hir_codegen::ctx::llvm_helpers::call_site_basic;
 use crate::hir_codegen::optimization::intrinsics::assume::intr_assume;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::{ArenaGlobals, ProgramCodegen};
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr, CondBranch, CondBranchElse, CondBranchLabels};
 
 /// The two SSA values the bump-pointer prologue produces: the aligned offset
 /// the fast path addresses through, and the cursor it commits. The blocks are
@@ -105,14 +104,11 @@ fn emit_bump_check<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     size_const: IntValue<'ctx>,
     align: u64,
-    slot: PointerValue<'ctx>,
+    slot: Addr<'ctx>,
 ) -> Result<(CondBranch<'ctx>, Bump<'ctx>), CodegenError> {
     let i64_ty = cg.context.i64_type();
     // Cursor from the mem2reg-promoted slot, not the thread-local global.
-    let cur = expect_int(
-        cg.ir().load(i64_ty, slot, labels::LL_ARENA_CUR_LOAD)?,
-        "arena cursor slot is i64",
-    )?;
+    let cur = cg.ir().load_int_at(slot, labels::LL_ARENA_CUR_LOAD)?;
     let align_minus_one = i64_ty.const_int(align - 1, false);
     let neg_align = i64_ty.const_int(!(align - 1), false);
     let cur_plus = cg
@@ -126,10 +122,7 @@ fn emit_bump_check<'ctx, 'hir>(
     // writer, so a call-free loop reads one φ instead of a thread-local load
     // per iteration (`arena_inline::chunk_slots`).
     let end_slot = chunk_slots(cg)?.end;
-    let end = expect_int(
-        cg.ir().load(i64_ty, end_slot, labels::LL_ARENA_END_LOAD)?,
-        "arena chunk_end slot is i64",
-    )?;
+    let end = cg.ir().load_int_at(end_slot, labels::LL_ARENA_END_LOAD)?;
     let fits = cg
         .ir()
         .int_compare(IntPredicate::ULE, new_cur, end, labels::LL_ARENA_FITS)?;
@@ -158,16 +151,11 @@ fn emit_bump_check<'ctx, 'hir>(
 fn emit_fast_path<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     bump: &Bump<'ctx>,
-    slot: PointerValue<'ctx>,
+    slot: Addr<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    let ptr_ty = cg.opaque_ptr_type();
     let assume_fn = intr_assume(cg.context, &cg.mcg.module)?;
     let base_slot = chunk_slots(cg)?.base;
-    let base = expect_ptr(
-        cg.ir()
-            .load(ptr_ty, base_slot, labels::LL_ARENA_BASE_LOAD)?,
-        "arena chunk_base slot is a pointer",
-    )?;
+    let base = cg.ir().load_ptr_at(base_slot, labels::LL_ARENA_BASE_LOAD)?;
     // `@axle_arena_chunk_base` is mutable so `!invariant.load` would
     // be unsound; but the fits ULE check above implies the chunk was
     // initialised, so `base` is non-null for the duration of the fast
@@ -175,10 +163,10 @@ fn emit_fast_path<'ctx, 'hir>(
     // elimination drop any redundant `base != null` guards later.
     let is_nonnull = cg.ir().is_not_null(base, labels::LL_ARENA_BASE_NONNULL)?;
     cg.ir()
-        .call(assume_fn, &[is_nonnull.into()], labels::LL_NOOP)?;
+        .call(assume_fn, &[is_nonnull.as_int().into()], labels::LL_NOOP)?;
     // Commit to the slot, not `@axle_arena_cursor` — mem2reg keeps it in a
     // register across the loop.
-    cg.ir().store(slot, bump.new_cur)?;
+    cg.ir().store_at(slot, bump.new_cur)?;
     // SAFETY: the `arena.fits` ULE check above guarantees
     // `aligned + size_const <= chunk_end == base + CHUNK_SIZE`, so the
     // byte-granular step `base + aligned` stays inside the chunk's
@@ -199,7 +187,7 @@ fn emit_slow_path<'ctx, 'hir>(
     globals: &ArenaGlobals<'ctx>,
     slow_fn: FunctionValue<'ctx>,
     size_const: IntValue<'ctx>,
-    slot: PointerValue<'ctx>,
+    slot: Addr<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
     // Cold scratch for `alloc_slow`'s cursor out-param. Passing the hot slot's
@@ -208,28 +196,25 @@ fn emit_slow_path<'ctx, 'hir>(
     // alloca and we copy it into the slot with a plain store, so the slot's
     // address never escapes and stays a register across the loop. base / end /
     // counts still write their globals (read only on the cold slow path).
-    let scratch = cg.ir().alloca_in_entry(i64_ty, labels::LL_ARENA_SLOW_CUR)?;
+    let scratch = cg.ir().slot_in_entry(i64_ty, labels::LL_ARENA_SLOW_CUR)?;
     let site = cg.ir().call(
         slow_fn,
         &[
             size_const.into(),
-            scratch.into(),
-            globals.chunk_base.as_pointer_value().into(),
-            globals.chunk_end.as_pointer_value().into(),
-            globals.chunks_len.as_pointer_value().into(),
-            globals.bigs_len.as_pointer_value().into(),
+            scratch.ptr().into(),
+            globals.chunk_base.ptr().into(),
+            globals.chunk_end.ptr().into(),
+            globals.chunks_len.ptr().into(),
+            globals.bigs_len.ptr().into(),
         ],
         labels::LL_ARENA_SLOW_PTR,
     )?;
     let ptr = expect_ptr(
-        call_site_basic(site).ok_or_else(|| internal_err(msg::ARENA_INLINE_SLOW_VOID))?,
+        cg.call_basic_value(site, msg::ARENA_INLINE_SLOW_VOID)?,
         "arena slow path returns a pointer",
     )?;
-    let new_cur = expect_int(
-        cg.ir().load(i64_ty, scratch, labels::LL_ARENA_CUR_LOAD)?,
-        "arena slow-path cursor is i64",
-    )?;
-    cg.ir().store(slot, new_cur)?;
+    let new_cur = cg.ir().load_int_at(scratch, labels::LL_ARENA_CUR_LOAD)?;
+    cg.ir().store_at(slot, new_cur)?;
     // `axle_arena_alloc_slow` wrote `chunk_base` / `chunk_end` through the
     // addresses passed above, so the hot slots are stale from here on.
     refill_chunk_slots(cg)?;

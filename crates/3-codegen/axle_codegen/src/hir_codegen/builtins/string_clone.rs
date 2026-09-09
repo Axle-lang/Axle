@@ -72,15 +72,7 @@
 //! alike. Carrying the tag over would make `axle_string_free` a no-op on the
 //! copy — a leak with nothing to report it.
 
-use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ctx::llvm_helpers::call_site_basic;
-use crate::hir_codegen::mem::header_slot;
-use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
-use crate::labels;
-use axle_codegen_kernel::{
-    apply_allocator_attrs, expect_int, expect_ptr, FastPath, FastPathLabels,
-};
+use axle_codegen_kernel::{apply_allocator_attrs, expect_ptr, Cond, FastPath, FastPathLabels};
 use axle_common::abi::symbol;
 use axle_common::limits::{
     STRING_ALLOC_OVERHEAD_BYTES, STRING_HEADER_SIZE, STRING_MAX_PAYLOAD_BYTES,
@@ -89,6 +81,12 @@ use axle_common::limits::{
 use axle_hir::HirExpr;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use inkwell::IntPredicate;
+
+use super::ProgramCodegen;
+use crate::error::{msg, CodegenError};
+use crate::hir_codegen::mem::header_slot;
+use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
+use crate::labels;
 
 /// `__string_clone(s) : string` — copy `s`'s payload into a fresh owned buffer.
 ///
@@ -153,7 +151,7 @@ pub(super) fn lower_string_clone<'ctx, 'hir>(
 fn cold_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     path: &FastPath<'ctx>,
-    cond: IntValue<'ctx>,
+    cond: Cond<'ctx>,
     next: &str,
 ) -> Result<(), CodegenError> {
     let branch = path.require(&cg.ir(), cond, next)?;
@@ -179,10 +177,7 @@ fn read_masked_len<'ctx, 'hir>(
         header_offset,
         labels::LL_STR_CLONE_HDR,
     )?;
-    let raw = expect_int(
-        cg.ir().load_at(header_ptr, labels::LL_STR_CLONE_RAW)?,
-        "__string_clone loaded length header is an i64",
-    )?;
+    let raw = cg.ir().load_int_at(header_ptr, labels::LL_STR_CLONE_RAW)?;
 
     let mask = cg
         .context
@@ -196,7 +191,7 @@ fn read_masked_len<'ctx, 'hir>(
 fn fits_ceiling<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     len: IntValue<'ctx>,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Cond<'ctx>, CodegenError> {
     let ceiling = cg
         .context
         .i64_type()
@@ -243,7 +238,7 @@ fn alloc_buffer<'ctx, 'hir>(
         .ir()
         .call(pool_alloc, &[total.into()], labels::LL_STR_CLONE_BASE)?;
     Ok(expect_ptr(
-        call_site_basic(site).ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
+        cg.call_basic_value(site, msg::MALLOC_RETURNED_NO_VALUE)?,
         "the string pool allocator returns a pointer",
     )?)
 }
@@ -302,7 +297,7 @@ fn call_shim<'ctx, 'hir>(
         .ir()
         .call(clone_fn, &[src.into()], labels::LL_STR_CLONE_CALL)?;
     Ok(expect_ptr(
-        call_site_basic(site).ok_or_else(|| internal_err(msg::STRING_CLONE_NO_VALUE))?,
+        cg.call_basic_value(site, msg::STRING_CLONE_NO_VALUE)?,
         "axle_string_clone returns a pointer",
     )?)
 }

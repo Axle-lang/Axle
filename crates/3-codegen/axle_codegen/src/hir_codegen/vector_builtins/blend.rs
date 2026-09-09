@@ -4,13 +4,14 @@
 //! runtime trampoline — neither benefits from CPU-specific kernels at
 //! the granularity we dispatch.
 
-use super::{vec_llvm_ty, ProgramCodegen};
-use crate::error::{internal_err, msg, CodegenError};
-use crate::labels;
 use axle_codegen_kernel::expect_vector;
 use axle_hir::{HirExpr, VectorShape};
 use inkwell::values::BasicValueEnum;
 use inkwell::IntPredicate;
+
+use super::{vec_llvm_ty, ProgramCodegen};
+use crate::error::{internal_err, msg, CodegenError};
+use crate::labels;
 
 /// `Tx<L>.select(mask, a, b)` — masked blend.
 ///
@@ -36,7 +37,7 @@ pub(super) fn lower_select<'ctx, 'hir>(
     let cmp =
         cg.ir()
             .vector_int_compare(IntPredicate::NE, mask_vec, zero, labels::LL_VEC_SELECT)?;
-    let blended = cg.ir().select(cmp, a_vec, b_vec, labels::LL_VEC_SELECT)?;
+    let blended = cg.ir().blend(cmp, a_vec, b_vec, labels::LL_VEC_SELECT)?;
     let want = vec_llvm_ty(cg, shape)?;
     if blended.get_type() != want.into() {
         return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));

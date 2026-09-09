@@ -6,7 +6,6 @@
 //! to keep each file focused. Being a descendant module of the struct's,
 //! it reaches the private `ctx` / `builder` fields directly.
 
-use super::Block;
 use inkwell::types::{BasicType, FloatType, FunctionType, IntType};
 use inkwell::values::{
     AggregateValue, AggregateValueEnum, BasicMetadataValueEnum, BasicValue, BasicValueEnum,
@@ -15,7 +14,29 @@ use inkwell::values::{
 };
 use inkwell::{AtomicOrdering, AtomicRMWBinOp, FloatPredicate, IntPredicate};
 
-use super::{FnBuilder, IrResult, TERMINATED_RET, TERMINATED_SWITCH};
+use super::{Block, Cond, FnBuilder, IrResult, TERMINATED_RET, TERMINATED_SWITCH};
+
+/// How far a fence synchronises.
+///
+/// A two-variant type rather than the `bool` LLVM's C API takes, because
+/// `false` at a call site says nothing about which of the two it selects — and
+/// the two differ by whether other threads observe the ordering at all, which
+/// is the whole question a fence is emitted to settle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncScope {
+    /// Ordered against every thread in the system — what a handoff between
+    /// threads needs.
+    System,
+    /// Ordered only against this thread, which constrains the compiler and
+    /// costs no barrier instruction.
+    SingleThread,
+}
+
+impl SyncScope {
+    fn is_single_thread(self) -> bool {
+        matches!(self, SyncScope::SingleThread)
+    }
+}
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Emit a `return value` (or `return void` when `value` is `None`).
@@ -39,8 +60,10 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         lhs: IntValue<'ctx>,
         rhs: IntValue<'ctx>,
         name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
-        Ok(self.builder.build_int_compare(op, lhs, rhs, name)?)
+    ) -> IrResult<Cond<'ctx>> {
+        Ok(Cond::wrap(
+            self.builder.build_int_compare(op, lhs, rhs, name)?,
+        ))
     }
 
     /// Pointer comparison `lhs <op> rhs`. LLVM accepts `icmp` directly on
@@ -55,8 +78,10 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         lhs: PointerValue<'ctx>,
         rhs: PointerValue<'ctx>,
         name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
-        Ok(self.builder.build_int_compare(op, lhs, rhs, name)?)
+    ) -> IrResult<Cond<'ctx>> {
+        Ok(Cond::wrap(
+            self.builder.build_int_compare(op, lhs, rhs, name)?,
+        ))
     }
 
     /// Stack-allocate a `ty` slot named `name` **at the current insertion
@@ -108,8 +133,10 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         lhs: FloatValue<'ctx>,
         rhs: FloatValue<'ctx>,
         name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
-        Ok(self.builder.build_float_compare(op, lhs, rhs, name)?)
+    ) -> IrResult<Cond<'ctx>> {
+        Ok(Cond::wrap(
+            self.builder.build_float_compare(op, lhs, rhs, name)?,
+        ))
     }
 
     /// Bitwise `not value`.
@@ -164,19 +191,23 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         Ok(old)
     }
 
-    /// Emit a `fence` with the given atomic ordering. A fence is void-typed,
-    /// so `name` must be empty (`""`) — naming a void instruction is invalid
-    /// IR that `module.verify()` rejects.
+    /// Emit a `fence` with the given ordering and synchronisation scope.
+    ///
+    /// It takes no name, and that is the point: a fence is void-typed, and
+    /// naming a void instruction is invalid IR `module.verify()` rejects. A
+    /// parameter whose only legal value is `""` is a trap the door removes
+    /// rather than documents.
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].
     pub fn fence(
         &self,
         ordering: AtomicOrdering,
-        is_single_thread: bool,
-        name: &str,
+        scope: SyncScope,
     ) -> IrResult<InstructionValue<'ctx>> {
-        Ok(self.builder.build_fence(ordering, is_single_thread, name)?)
+        Ok(self
+            .builder
+            .build_fence(ordering, scope.is_single_thread(), "")?)
     }
 
     /// Emit `call function(args)` named `name`, returning the call site

@@ -22,12 +22,13 @@
 //! guard ([`super::malloc_array`]) runs ahead of it — so reading it
 //! zero-extended is its true value.
 
+use axle_hir::HirType;
+use inkwell::values::IntValue;
+
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::elem_size_bytes;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_hir::HirType;
-use inkwell::values::IntValue;
 
 /// Sign-extend a `malloc<T>(count)` count to the i64 width used for the
 /// byte-size arithmetic and the `i64` header slots; a no-op when it is
@@ -258,7 +259,9 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
             )?;
             // Abort if either step overflowed: an under-sized buffer is a
             // heap-corruption primitive, so it must trap, not wrap.
-            let bad = cg.ir().or(mul_ovf, add_ovf, labels::LL_ARR_SIZE_OVF_OR)?;
+            let bad = cg
+                .ir()
+                .cond_or(mul_ovf, add_ovf, labels::LL_ARR_SIZE_OVF_OR)?;
             (total, bad)
         }
     };

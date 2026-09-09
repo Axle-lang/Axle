@@ -3,12 +3,13 @@
 `axle_codegen_kernel` — the HIR-agnostic mechanism `axle_codegen` builds its lowerers on.
 
 The crate is `#![deny(unsafe_code)]` — `deny` rather than `forbid` so exactly
-three audited modules can carry an `#[allow(unsafe_code)]`, each for an operation
-LLVM offers no safe path to:
+four audited modules can carry an `#[allow(unsafe_code)]`, each for an operation
+no safe path reaches:
 
 - `builder/gep.rs` — inkwell marks `build_gep` / `build_in_bounds_gep` `unsafe`
 - `builder/flags.rs` — no constructor builds an `add` carrying both `nsw` and `nuw`
 - `metadata/distinct.rs` — a self-referential node needs an operand rewritten in place
+- `lld.rs` — LLD's entry point is C++, so the call goes through a shim and reaching it is `unsafe`
 
 The choice each one settles is *where* the `unsafe` lives: in one audited kernel
 module, or re-derived at every back-end call site. Centralising it keeps the
@@ -42,6 +43,43 @@ surfaces as the named `Shape` error, which `?` propagates.
 - `invariant: &'static str` — stable wording the back-end phrases its diagnostic around
 - `detail` — datum only the kernel held: which symbol drifted, which slot exceeded arity
 
+### `Addr` — the pointee type, stated once
+
+An LLVM pointer carries no pointee type, so nothing about `store v, ptr` says
+whether `v` is what that slot holds. Storing an `i8` into a slot laid out
+`{ i1, i8 }` is well-formed IR: it writes one byte at the field's base and
+leaves the rest as it was. Nothing refuses it, nothing faults, and the program
+answers wrongly — only a test that reads the value back can see it. The read
+side is the same shape: `load i64` from a slot holding a pointer is valid IR
+under opaque pointers, and reads whatever the address happens to hold.
+
+`Addr<'ctx>` is a pointer together with the type it addresses, and
+`FnBuilder::store_at` / `load_at` take one instead of a `(type, pointer)` pair.
+The type is then stated **once, where the address is born**, and every access
+takes it from there rather than restating it:
+
+- `slot_in_entry(ty, name)` — an entry `alloca`, back as an `Addr` already.
+- `element_addr` / `struct_gep` and the other address computations — each
+  already knew the type it landed on, since it needed it to compute the offset.
+  Carrying that answer forward in the value is what lets the access check
+  instead of trust.
+- `Addr::assume(ptr, holds)` — for a pointer the builder did not compute: a
+  parameter, a global, a value a call returned. Named `assume` because the
+  claim is the caller's, and named so it is one grep.
+
+`load_int_at` / `load_ptr_at` finish the same thought on the read side. An
+address already carries its pointee type, so the shape of what comes back is
+settled before the load is emitted; answering the union and letting the caller
+downcast asks the same question twice, and puts the invariant in a string at
+each site that asks. They refuse against the **address** rather than against a
+value that would have been loaded anyway — the address is the thing that was
+wrong.
+
+The mismatch that used to be silent is a typed `Shape` refusal, and the
+restatement that used to drift is gone: a group of slots whose types are
+declared together (`ChunkSlots`' base pointer and its `i64` offset cap) cannot
+be swapped at a call site, because they no longer have the same type.
+
 ### Position scoping
 
 **Emitting elsewhere in the function never moves the caller.** `alloca_in_entry`
@@ -52,8 +90,8 @@ loses the position within it, so a save/restore helper silently promotes a
 mid-block caller to the end of its block. `position_before` — the one operation
 that can leave a builder mid-block — is therefore crate-private.
 
-Two watchdogs enforce the funnel:
-- `check_no_burst_builder.sh` — every IR op goes through `cg.ir()`, no raw `cg.mcg.builder`
+Two `axle_internal_lint` rules enforce the funnel:
+- `raw-builder-in-codegen` — every IR op goes through `cg.ir()`, no raw `cg.mcg.builder`
 - `axle_internal_lint` `panicking-downcast` — no panicking `into_*_value()` / `into_*_type()` in codegen
 
 ## `bounds` + `window` — the guard skeleton, and the proof it mints
@@ -149,6 +187,63 @@ like the sibling `get_or_create_internal_global`: a second call for one name
 returns the first global instead of letting LLVM rename it `name.1` — two
 thread-local slots where the caller means one is valid IR nothing else would catch.
 
+`define_content_addressed` is the other door: a global whose identity is its
+**contents**, so the linker may fold equal ones. It sets `constant`, `Private`
+linkage and `unnamed_addr` together, and takes the initializer, because the fold
+needs all four and a subset is reported nowhere — the binary is simply larger, or
+wrong. `FnBuilder::global_string_ptr` marks its own global the same way, which is
+how one interned-string site got the attributes and the other did not.
+
+## `passes` — running the pass manager
+
+`run_pipeline(module, machine, PassPipeline { spec, merge_functions })`.
+`PassBuilderOptions` is a mutable bag filled in before the run, so two sites
+wanting the same pipeline can disagree about it silently; making the option part
+of the request means a caller states the whole pipeline or none of it. `spec` is
+LLVM's grammar (`default<O2>`, `globaldce`, …) and an unparseable one comes back
+as an `IrError`, never a panic. Which spec a level asks for stays in
+`axle_codegen`: that is the Axle-side choice.
+
+## `emit` — verify, then write
+
+`verify_and_write(machine, module, EmitFormat, path)` verifies before it writes,
+so an invalid module leaves nothing on disk. `EmitFormat` is `Object` or
+`Assembly` — named here rather than taken from LLVM, because a caller states the
+artefact it wants and never reaches for the backend's vocabulary to say it.
+
+## `target` — `Reloc`, the two models with a linker half
+
+LLVM names four relocation models; [`Reloc`] names the two that mean something
+to a link. The omitted pair is the reason the type exists: a link line asks only
+*is this static* and treats every other answer as position-independent, so
+`Default` or `DynamicNoPic` would put PIC flags on a link over code that is not,
+and nothing between LLVM and the linker would report it.
+
+[`Reloc`]: ../../codegen/binary/object-emit.md
+
+## `builder::signature` — a function's shape, and the ABI row's
+
+`nth_param` and `array_type_of` refuse what LLVM's `u32` cannot carry rather
+than narrowing it; `abi_fn_type` turns an `abi::runtime_fn` row — `ParamTy` /
+`ReturnTy`, which name no LLVM type — into the `FunctionType` a runtime extern
+is declared with. It lives here because a caller assembling the parameter list
+itself would import inkwell's type enums to do it.
+
+## `builder::fp_flags` — the fast-math bundle
+
+`FastMath` is LLVM's bitset, `stamp_fast_math` puts it on an instruction that
+accepts one. Which bundle a source-level floating-point mode has *earned* is
+policy and stays in `axle_codegen`. Every refusal here resolves to fewer flags:
+a missing flag costs a fold, while a flag the program has not earned lets LLVM
+assume away a NaN and change what the program computes.
+
+## `builder::ops` — `SyncScope`
+
+A fence's scope is a two-variant type, not the `bool` LLVM's C API takes: the
+two differ by whether other threads observe the ordering at all, which is the
+whole question a fence is emitted to settle. The same door takes no `name`,
+because a fence is void-typed and naming a void instruction is invalid IR.
+
 ## `attr_plan` — attribute set as data
 
 An LLVM attribute set as **data**, computed before it is applied. Attributes come
@@ -193,6 +288,54 @@ entry-block alloca survives that without growing the frame once per iteration.
 `open` leaves the builder in the body with `iv()` live; `close` emits the latch
 and reaches the exit. `#[must_use]`, because an open loop that is never closed
 is a body with no way back.
+
+## `cond` — the `i1` a branch is allowed to test
+
+LLVM spells a predicate and an integer the same way — both are `iN`, and `br`
+accepts any `i1` — so nothing in the type system stops a caller branching on the
+low bit of a truncated `i64`. That is not a predicate; it is whatever the bottom
+of some arithmetic left there. The IR verifies, the program runs, and it takes
+the wrong arm exactly on the values where the low bit and the comparison
+disagree.
+
+`Cond` makes it unwritable instead of discouraged. It is minted only by
+operations that *produce* a truth — `int_compare`, `float_compare`,
+`ptr_compare`, `is_null`, `is_not_null`, `const_bool`, the overflow bit of
+`call_overflow_intrinsic` — and consumed by the ones that need one: `cond_br`,
+`select`, `guard_split`, and every region built on them. There is no conversion
+from an integer, because no operation on integers *produces* a truth: the ones
+that look like it (`and`, `trunc`) produce a number the caller then interprets,
+and interpreting is what the type exists to stop being implicit.
+
+Boolean combination stays inside the type — `cond_and`, `cond_or`, `cond_not` —
+for the same reason: the combination of two truths is a truth, and sending the
+caller through the integer `and` would be the one place the type could be
+laundered without writing a word that reads wrong. They are branchless: the
+short-circuiting `&&` of the source language is two blocks and a φ, not these.
+
+`Cond::assume` is the one door in from outside, and it is named for what it is.
+Two callers legitimately hold one: a `bool`-typed HIR expression, where sema
+typed it and the mapper made it `i1`, and a runtime callee whose ABI declares it
+answers `i1`. Codegen reaches it through `ProgramCodegen::lower_cond`, so the
+first of those assumptions is stated once rather than at each `if`, loop and
+guard.
+
+`as_int` is the way back out, for the paths that *store* or *return* a predicate
+rather than branch on it — a `bool` local, a `bool` return, a call argument. It
+answers the same `i1`: an operation wanting a wider integer still has to widen
+it, which is the cast it would have needed anyway.
+
+When both arms of a guard are predicates, `CondGuard::seal_cond` and its
+`NullGuard` twin answer a `Cond` rather than the union. There is no type
+argument either: a predicate's is `i1` and nothing else. That closes the last
+place a region handed out less than it knew — the caller used to put the seal's
+answer through `Cond::assume`, the door meant for facts the kernel *cannot*
+see, for one it had just held.
+
+`select` and `blend` are separate for the same reason the type exists. LLVM
+spells both with `select`, but a vector mask answers per lane and has no arm
+taken or skipped — it is not a predicate, so it cannot be a `Cond`, and letting
+one operation accept both would put the conflation back.
 
 ## `cond_branch` — the two-way branch on a condition
 

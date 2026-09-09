@@ -24,8 +24,7 @@
 //! [`stdlib_handle_new`].
 
 pub(in crate::hir_codegen) use super::site::AllocSite;
-use super::ProgramCodegen;
-use super::{arena_alloc, exceptions};
+use super::{arena_alloc, exceptions, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::args;
 use crate::hir_codegen::read;
@@ -33,9 +32,7 @@ use crate::labels;
 use axle_codegen_kernel::expect_ptr;
 use axle_hir::{HirExpr, HirNodeId, HirTypeDef, TypeId};
 use inkwell::types::{BasicType, StructType};
-use inkwell::values::BasicMetadataValueEnum;
-use inkwell::values::IntValue;
-use inkwell::values::{BasicValueEnum, PointerValue};
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, IntValue, PointerValue};
 
 // ─────────────────────────────────────────────────────────────────
 // Public entry points
@@ -219,7 +216,9 @@ fn allocate_storage<'ctx, 'hir>(
         // `build_malloc` (which auto-declares `malloc` with a divergent
         // 32-bit size type that collides with the array path's i64 call).
         AllocKind::Heap => cg.emit_struct_malloc(st),
-        AllocKind::Stack => cg.build_entry_alloca(st.as_basic_type_enum(), labels::LL_STACK_ALLOC),
+        AllocKind::Stack => Ok(cg
+            .entry_slot(st.as_basic_type_enum(), labels::LL_STACK_ALLOC)?
+            .ptr()),
         AllocKind::Arena => emit_arena_alloc(cg, st),
         AllocKind::Shared => emit_shared_alloc(cg, st),
     }

@@ -209,9 +209,9 @@ fn source_base_ptr<'ctx, 'hir>(
     if let BasicValueEnum::PointerValue(p) = src {
         return Ok(p);
     }
-    let slot = cg.build_entry_alloca(src.get_type(), labels::LL_CONCAT_SRC_SPILL)?;
-    cg.ir().store(slot, src)?;
-    Ok(slot)
+    let slot = cg.entry_slot(src.get_type(), labels::LL_CONCAT_SRC_SPILL)?;
+    cg.ir().store_at(slot, src)?;
+    Ok(slot.ptr())
 }
 
 /// The runtime element count of a spread source. A static `T[N]` source
@@ -256,7 +256,7 @@ fn store_slot<'ctx, 'hir>(
         cg.ir()
             .element_gep(ElemGep::Flat(elem_storage_ty), buffer_ptr, idx, label)?
     };
-    cg.ir().store(gep, v)?;
+    cg.ir().store_at(gep, v)?;
     Ok(())
 }
 
@@ -322,9 +322,7 @@ fn copy_spread<'ctx, 'hir>(
             labels::LL_CONCAT_SRC_GEP,
         )?
     };
-    let elem = cg
-        .ir()
-        .load(spread.elem_storage, src_gep, labels::LL_CONCAT_ELEM)?;
+    let elem = cg.ir().load_at(src_gep, labels::LL_CONCAT_ELEM)?;
     emit_copy_inc(cg, spread.inc, elem)?;
 
     let dst_idx = cg

@@ -38,6 +38,14 @@
 //! The `axle_refcount_*` runtime symbols remain the cold cross-FFI fallback;
 //! the inline path is the only one codegen emits.
 
+use axle_codegen_kernel::{
+    Addr, Cond, CondGuard, CondGuardLabels, GuardedEdge, NullGuard, NullGuardLabels, SyncScope,
+};
+use axle_common::abi::{fn_name, REFCOUNT_DEC_UNDERFLOW_MSG, REFCOUNT_INC_OVERFLOW_MSG};
+use axle_hir::{HirExpr, HirExprKind, RefcountAtomicity, TypeId};
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
+use inkwell::{AtomicOrdering, AtomicRMWBinOp, IntPredicate};
+
 use super::runtime_call::{emit_runtime_guard, RuntimeCall, RuntimeReturn};
 use super::ProgramCodegen;
 use crate::error::CodegenError;
@@ -45,15 +53,6 @@ use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::read;
 use crate::labels;
-use axle_codegen_kernel::{
-    expect_int, CondGuard, CondGuardLabels, GuardedEdge, NullGuard, NullGuardLabels,
-};
-use axle_common::abi::fn_name;
-use axle_common::abi::{REFCOUNT_DEC_UNDERFLOW_MSG, REFCOUNT_INC_OVERFLOW_MSG};
-use axle_hir::{HirExpr, HirExprKind, RefcountAtomicity, TypeId};
-use inkwell::types::BasicType;
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
-use inkwell::{AtomicOrdering, AtomicRMWBinOp, IntPredicate};
 
 pub(in crate::hir_codegen) use axle_hir::PointerNullability;
 
@@ -74,7 +73,7 @@ fn shared_strong_field<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     user_ptr: PointerValue<'ctx>,
     label: &str,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Addr<'ctx>, CodegenError> {
     Ok(cg.ir().shared_strong_field(user_ptr, label)?)
 }
 
@@ -86,12 +85,12 @@ fn shared_strong_field<'ctx, 'hir>(
 /// carried by the decrement's `Release` + the last-drop `Acquire` fence.
 fn emit_inc_atomic<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    strong: PointerValue<'ctx>,
+    strong: Addr<'ctx>,
     one: IntValue<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     Ok(cg.ir().atomicrmw(
         AtomicRMWBinOp::Add,
-        strong,
+        strong.ptr(),
         one,
         AtomicOrdering::Monotonic,
         labels::LL_REFCOUNT_INC,
@@ -102,16 +101,12 @@ fn emit_inc_atomic<'ctx, 'hir>(
 /// [`RefcountAtomicity::Plain`] (a class proven to never cross a `spawn`).
 fn emit_inc_plain<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    strong: PointerValue<'ctx>,
+    strong: Addr<'ctx>,
     one: IntValue<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let i32_ty = cg.context.i32_type();
-    let cur = expect_int(
-        cg.ir().load(i32_ty, strong, labels::LL_REFCOUNT_INC)?,
-        "shared strong count is i32",
-    )?;
+    let cur = cg.ir().load_int_at(strong, labels::LL_REFCOUNT_INC)?;
     let next = cg.ir().int_add(cur, one, labels::LL_REFCOUNT_INC)?;
-    cg.ir().store(strong, next)?;
+    cg.ir().store_at(strong, next)?;
     Ok(cur)
 }
 
@@ -121,12 +116,12 @@ fn emit_inc_plain<'ctx, 'hir>(
 /// `Acquire` fence is emitted by the caller on the last-drop edge.
 fn emit_dec_atomic<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    strong: PointerValue<'ctx>,
+    strong: Addr<'ctx>,
     one: IntValue<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     Ok(cg.ir().atomicrmw(
         AtomicRMWBinOp::Sub,
-        strong,
+        strong.ptr(),
         one,
         AtomicOrdering::Release,
         labels::LL_REFCOUNT_DEC,
@@ -137,16 +132,12 @@ fn emit_dec_atomic<'ctx, 'hir>(
 /// [`RefcountAtomicity::Plain`].
 fn emit_dec_plain<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    strong: PointerValue<'ctx>,
+    strong: Addr<'ctx>,
     one: IntValue<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let i32_ty = cg.context.i32_type();
-    let cur = expect_int(
-        cg.ir().load(i32_ty, strong, labels::LL_REFCOUNT_DEC)?,
-        "shared strong count is i32",
-    )?;
+    let cur = cg.ir().load_int_at(strong, labels::LL_REFCOUNT_DEC)?;
     let next = cg.ir().int_sub(cur, one, labels::LL_REFCOUNT_DEC)?;
-    cg.ir().store(strong, next)?;
+    cg.ir().store_at(strong, next)?;
     Ok(cur)
 }
 
@@ -280,8 +271,7 @@ pub(in crate::hir_codegen) fn emit_dec_is_last<'ctx, 'hir>(
     ptr: PointerValue<'ctx>,
     atomicity: RefcountAtomicity,
     nullability: PointerNullability,
-) -> Result<IntValue<'ctx>, CodegenError> {
-    let bool_ty = cg.context.bool_type();
+) -> Result<Cond<'ctx>, CodegenError> {
     // The same region the increment opens, and it answers a question, so it is
     // closed with `seal` rather than `close`. The underflow guard below splits
     // the do-path, which is exactly why neither block reaches the φ from here:
@@ -306,17 +296,12 @@ pub(in crate::hir_codegen) fn emit_dec_is_last<'ctx, 'hir>(
     match guard {
         // A skipped null decrement dropped nothing, so the null edge answers
         // `false`.
-        Some(guard) => expect_int(
-            guard.seal(
-                &cg.ir(),
-                bool_ty.as_basic_type_enum(),
-                is_last_do.into(),
-                bool_ty.const_zero().into(),
-                labels::LL_REFCOUNT_IS_LAST_PHI,
-            )?,
-            "refcount dec last-drop predicate is i1",
-        )
-        .map_err(Into::into),
+        Some(guard) => Ok(guard.seal_cond(
+            &cg.ir(),
+            is_last_do,
+            cg.const_bool(false),
+            labels::LL_REFCOUNT_IS_LAST_PHI,
+        )?),
         // Proven non-null: there is no null edge to join — the do-path
         // comparison is the whole answer.
         None => Ok(is_last_do),
@@ -334,7 +319,7 @@ fn emit_dec_and_test<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ptr: PointerValue<'ctx>,
     atomicity: RefcountAtomicity,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Cond<'ctx>, CodegenError> {
     let i32_ty = cg.context.i32_type();
     let strong = shared_strong_field(cg, ptr, labels::LL_REFCOUNT_STRONG_GEP)?;
     let one = cg.ir().const_exact(i32_ty, 1)?;
@@ -430,7 +415,7 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     // cross-thread writer to synchronise with, so the fence is skipped
     // entirely on that path. A fence is void-typed, so it carries no SSA name.
     if atomicity == RefcountAtomicity::Atomic {
-        cg.ir().fence(AtomicOrdering::Acquire, false, "")?;
+        cg.ir().fence(AtomicOrdering::Acquire, SyncScope::System)?;
     }
     // Run the class destructor before releasing the storage —
     // `axle_shared_free` frees the block but never invokes the user dtor,

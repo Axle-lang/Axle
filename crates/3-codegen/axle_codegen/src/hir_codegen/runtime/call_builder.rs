@@ -19,14 +19,15 @@
 //! rather than working around it via `declare_runtime_fn` ad-hoc.
 //! [`Self::arg`] is the escape hatch for unusual signatures.
 
+use axle_codegen_kernel::Cond;
+use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
+use inkwell::values::{
+    BasicMetadataValueEnum, BasicValueEnum, FunctionValue, IntValue, PointerValue,
+};
+
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::arena_inline;
-use crate::hir_codegen::ctx::llvm_helpers;
-use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
-use inkwell::values::IntValue;
-use inkwell::values::PointerValue;
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue};
 
 /// Return-type shape of the runtime primitive being declared.
 #[derive(Clone, Copy)]
@@ -160,7 +161,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
         // Invalidating here rather than at each site is the point: this is the
         // one place a runtime call is emitted, so no future one can forget.
         cg.clear_local_load_cache();
-        Ok(llvm_helpers::call_site_basic(site))
+        Ok(axle_codegen_kernel::call_site_basic(site))
     }
 
     /// Emit the call and assert it produced a basic value. Convenience
@@ -250,7 +251,7 @@ pub(in crate::hir_codegen) fn emit_panic_msg<'ctx, 'hir>(
 /// owns everything else.
 pub(in crate::hir_codegen) fn emit_runtime_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    bad: IntValue<'ctx>,
+    bad: Cond<'ctx>,
     panic_bb_label: &str,
     ok_bb_label: &str,
     abort_label: &str,
@@ -266,7 +267,7 @@ pub(in crate::hir_codegen) fn emit_runtime_guard<'ctx, 'hir>(
 /// offending values. Used by the `arr[i]` guard.
 pub(in crate::hir_codegen) fn emit_oob_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    bad: IntValue<'ctx>,
+    bad: Cond<'ctx>,
     index: IntValue<'ctx>,
     len: IntValue<'ctx>,
     panic_bb_label: &str,
@@ -299,7 +300,7 @@ pub(in crate::hir_codegen) fn emit_oob_guard<'ctx, 'hir>(
 /// check was taken.
 fn emit_guard_with<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    bad: IntValue<'ctx>,
+    bad: Cond<'ctx>,
     panic_bb_label: &str,
     ok_bb_label: &str,
     fill_panic: impl FnOnce(&mut ProgramCodegen<'ctx, 'hir>) -> Result<(), CodegenError>,

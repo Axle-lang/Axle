@@ -8,16 +8,15 @@
 //! Deciding *whether* an arm is taken is [`super::match_pattern`]'s; this
 //! module owns only the blocks that decision routes between.
 
+use axle_codegen_kernel::{Addr, Block};
+use axle_hir::{HirExpr, HirType};
+use inkwell::values::BasicValueEnum;
+
 use super::match_pattern::pattern_matches;
-use super::slot;
-use super::ProgramCodegen;
+use super::{slot, ProgramCodegen};
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::runtime::call_builder;
 use crate::labels;
-use axle_codegen_kernel::Addr;
-use axle_codegen_kernel::Block;
-use axle_hir::{HirExpr, HirType};
-use inkwell::values::BasicValueEnum;
 
 /// The blocks and the slot every arm of one `match` site writes through.
 ///
@@ -96,7 +95,7 @@ fn lower_arm<'ctx, 'hir>(
 
     if let Some(guard) = &arm.guard {
         cg.ir().position(on_match_bb);
-        let guard_val = cg.lower_int(guard)?;
+        let guard_val = cg.lower_cond(guard)?;
         cg.ir().cond_br(guard_val, arm_body_bb, next_bb)?;
     }
 

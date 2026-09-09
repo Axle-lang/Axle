@@ -12,14 +12,14 @@
 //! node (`Some(b)` ⇒ memset, `None` ⇒ loop): codegen reads the byte
 //! rather than re-classifying the lowered value (CONV-001).
 
+use axle_codegen_kernel::{CountOrder, CountedLoop, CountedLoopLabels, ElemGep};
+use axle_hir::HirType;
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{CountOrder, CountedLoop, CountedLoopLabels, ElemGep};
-use axle_hir::HirType;
 
 /// Walk a freshly-malloc'd `count`-element heap buffer and store
 /// `value` into every slot. The fast path emits a single
@@ -174,7 +174,7 @@ fn emit_loop_fill<'ctx, 'hir>(
             labels::LL_ARR_FILL_GEP,
         )?
     };
-    cg.ir().store(gep, v)?;
+    cg.ir().store_at(gep, v)?;
 
     walk.close(&cg.ir())?;
     Ok(())

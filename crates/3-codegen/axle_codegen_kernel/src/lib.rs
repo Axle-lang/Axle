@@ -130,17 +130,15 @@ pub use attributes::{
     apply_param_dereferenceable, apply_return_attr, apply_return_dereferenceable, set_call_conv,
     set_call_site_conv, Access, AttrKind, MemoryEffectSpec,
 };
-pub use builder::code_fn_type;
-pub use builder::tag_first_constant;
-pub use builder::Block;
-pub use builder::{array_type_of, nth_param, opaque_ptr_type};
 pub use builder::{
-    expect_aggregate_struct, expect_array_type, expect_float, expect_float_type, expect_int,
-    expect_int_type, expect_ptr, expect_ptr_type, expect_struct, expect_struct_type, expect_vector,
-    expect_vector_type, fat_pointer_type, instruction_of, Abi64Encoding, Addr, CallShape, ElemGep,
-    FnBuilder, GuardAbort, GuardLabels, GuardSplit, InBounds, IndexProof, IntWindow, IntWrapFlags,
-    IrError, IrResult, PhiSeal, PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec,
-    SplitLabels, WindowGuard, WindowGuardLabels,
+    abi_fn_type, array_type_of, call_site_basic, code_fn_type, expect_aggregate_struct,
+    expect_array_type, expect_float, expect_float_type, expect_int, expect_int_type, expect_ptr,
+    expect_ptr_type, expect_struct, expect_struct_type, expect_vector, expect_vector_type,
+    fat_pointer_type, instruction_of, nth_param, opaque_ptr_type, operand_value, stamp_fast_math,
+    stamp_fast_math_on_value, tag_first_constant, Abi64Encoding, Addr, Block, CallShape, Cond,
+    ElemGep, FastMath, FnBuilder, GuardAbort, GuardLabels, GuardSplit, InBounds, IndexProof,
+    IntWindow, IntWrapFlags, IrError, IrResult, PhiSeal, PrefetchCache, PrefetchLocality,
+    PrefetchRw, PrefetchSpec, SplitLabels, SyncScope, WindowGuard, WindowGuardLabels,
 };
 pub use builtins::{Arity, BuiltinDispatcher};
 pub use cond_branch::{
@@ -152,7 +150,7 @@ pub use dense_map::DenseMap;
 pub use diamond::Diamond;
 pub use emit::{verify_and_write, BackendError, EmitFormat, EmitTimings};
 pub use fast_path::{FastPath, FastPathFallback, FastPathLabels};
-pub use globals::{get_or_define_tls_global, GlobalScope};
+pub use globals::{define_content_addressed, get_or_define_tls_global, GlobalScope};
 pub use identity::{LlvmTypeId, LlvmTypeIdentity, SsaId, SsaIdentity};
 pub use intrinsics::{get_or_create_global, get_or_declare_fn};
 pub use layout::AbiLayout;

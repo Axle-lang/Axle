@@ -14,15 +14,16 @@
 //! position names, so the caller does not have to say which. Exit: the
 //! builder sits in the walk's exit block, the destination buffer filled.
 
+use axle_codegen_kernel::{CountOrder, CountedLoop, CountedLoopLabels, ElemGep};
+use axle_hir::HirType;
+use inkwell::types::BasicTypeEnum;
+use inkwell::values::{IntValue, PointerValue};
+
 use crate::error::CodegenError;
 use crate::hir_codegen::array_storage::widen_to_storage;
 use crate::hir_codegen::concurrency::await_op::narrow_i64_to_hir_type;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, CountOrder, CountedLoop, CountedLoopLabels, ElemGep};
-use axle_hir::HirType;
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::{IntValue, PointerValue};
 
 /// The narrowing walk's two buffers and the element type it converts through.
 pub(super) struct NarrowWalk<'ctx, 'a> {
@@ -46,7 +47,7 @@ pub(super) fn narrow_children_into<'ctx>(
 ) -> Result<(), CodegenError> {
     let i64_ty = cg.context.i64_type();
 
-    // A raw kernel entry-alloca (not `cg.build_entry_alloca`): the latter
+    // A raw kernel entry-alloca (not `cg.entry_slot`): the latter
     // registers a matching `llvm.lifetime.end` against the *outer* function's
     // normal exit chain (`EmitState`'s tracking), which this synthesised,
     // separately-terminated join-resume function does not have — that mismatch
@@ -84,11 +85,9 @@ pub(super) fn narrow_children_into<'ctx>(
             labels::LL_JOIN_RESUME_RAW_GEP,
         )?
     };
-    let raw_elem = expect_int(
-        cg.ir()
-            .load(i64_ty, raw_gep, labels::LL_JOIN_RESUME_RAW_ELEM)?,
-        "raw joined child result is i64",
-    )?;
+    let raw_elem = cg
+        .ir()
+        .load_int_at(raw_gep, labels::LL_JOIN_RESUME_RAW_ELEM)?;
     let narrowed = narrow_i64_to_hir_type(cg, raw_elem, walk.elem)?;
     let storage_v = widen_to_storage(cg, narrowed, walk.elem)?;
 
@@ -102,7 +101,7 @@ pub(super) fn narrow_children_into<'ctx>(
             labels::LL_JOIN_RESUME_DST_GEP,
         )?
     };
-    cg.ir().store(dst_gep, storage_v)?;
+    cg.ir().store_at(dst_gep, storage_v)?;
 
     Ok(loop_.close(&cg.ir())?)
 }

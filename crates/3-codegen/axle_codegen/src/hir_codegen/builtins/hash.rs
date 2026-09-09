@@ -85,17 +85,18 @@
 //! the one the SipHash vectors met: known-answer vectors *proven to move*
 //! when a round is dropped or a constant changed.
 
-use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
-use crate::labels::{self, LL_HASH_SEED_HI, LL_HASH_SEED_LO};
-use axle_codegen_kernel::{expect_int, expect_ptr, get_or_create_global};
+use axle_codegen_kernel::{expect_int, expect_ptr, get_or_create_global, Addr};
 use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
 use axle_common::hashing::{
     SPLITMIX64_MUL1, SPLITMIX64_MUL2, SPLITMIX64_SHIFT1, SPLITMIX64_SHIFT2, SPLITMIX64_SHIFT3,
 };
 use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::values::{BasicValueEnum, GlobalValue};
+use inkwell::values::{BasicValueEnum, IntValue};
+
+use super::ProgramCodegen;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::labels::{self, LL_HASH_SEED_HI, LL_HASH_SEED_LO};
 
 pub(super) fn lower_hash_key<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -114,7 +115,10 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
     let lowered = cg.lower_expr(&args[0])?;
     match arg_ty {
         HirType::String => call_hash_string(cg, lowered),
-        HirType::I64 | HirType::U64 => inline_mix_i64(cg, lowered),
+        HirType::I64 | HirType::U64 => {
+            let key = expect_int(lowered, "hash_key i64 operand lowers to an integer")?;
+            inline_mix_i64(cg, key)
+        }
         // Every narrow key widens by `zext`, signed or not: the hash is over
         // the key's bits, and a `sext` would make `i8(-1)` and `u8(255)` —
         // the same byte — hash apart while the map compares them within one
@@ -143,7 +147,7 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
             let ptr_v = expect_ptr(lowered, "hash_key user-class handle lowers to a pointer")?;
             let i64_ty = cg.context.i64_type();
             let int_v = cg.ir().ptr_to_int(ptr_v, i64_ty, labels::LL_NOOP)?;
-            inline_mix_i64(cg, int_v.into())
+            inline_mix_i64(cg, int_v)
         }
         other => Err(internal_err(msg::hash_key_unsupported_ty(other))),
     }
@@ -163,7 +167,7 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
 fn hash_seed_global<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     name: &str,
-) -> Result<GlobalValue<'ctx>, CodegenError> {
+) -> Result<Addr<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
     let scope = cg.opts.unit.shared_state;
     // The kernel refuses to hand back a same-named global of a divergent type
@@ -178,7 +182,7 @@ fn hash_seed_global<'ctx>(
     if scope.defines_storage() && g.get_initializer().is_none() {
         g.set_initializer(&i64_ty.const_zero());
     }
-    Ok(g)
+    Ok(Addr::assume(g.as_pointer_value(), i64_ty.into()))
 }
 
 /// Materialise both seed words in the unit that owns the binary's shared state,
@@ -202,17 +206,12 @@ pub(in crate::hir_codegen) fn define_shared_seed(
 fn load_hash_key<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
 ) -> Result<(BasicValueEnum<'ctx>, BasicValueEnum<'ctx>), CodegenError> {
-    let i64_ty = cg.context.i64_type();
-    let lo = cg.ir().load(
-        i64_ty,
-        hash_seed_global(cg, LL_HASH_SEED_LO)?.as_pointer_value(),
-        labels::LL_NOOP,
-    )?;
-    let hi = cg.ir().load(
-        i64_ty,
-        hash_seed_global(cg, LL_HASH_SEED_HI)?.as_pointer_value(),
-        labels::LL_NOOP,
-    )?;
+    let lo = cg
+        .ir()
+        .load_at(hash_seed_global(cg, LL_HASH_SEED_LO)?, labels::LL_NOOP)?;
+    let hi = cg
+        .ir()
+        .load_at(hash_seed_global(cg, LL_HASH_SEED_HI)?, labels::LL_NOOP)?;
     Ok((lo, hi))
 }
 
@@ -231,7 +230,7 @@ pub(in crate::hir_codegen) fn emit_hash_seed_init(
         let site = cg.ir().call(func, &[], labels::LL_NOOP)?;
         let word = cg.call_basic_value(site, msg::HASH_KEY_NATIVE_NO_VALUE.to_string())?;
         let g = hash_seed_global(cg, name)?;
-        cg.ir().store(g.as_pointer_value(), word)?;
+        cg.ir().store_at(g, word)?;
     }
     Ok(())
 }
@@ -244,12 +243,11 @@ pub(in crate::hir_codegen) fn emit_hash_seed_init(
 /// invertible bijection).
 fn inline_mix_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: BasicValueEnum<'ctx>,
+    x: IntValue<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let (k0, k1) = load_hash_key(cg)?;
     let k0 = expect_int(k0, "hash seed lo (k0) is i64")?;
     let k1 = expect_int(k1, "hash seed hi (k1) is i64")?;
-    let x = expect_int(v, "hash_key integer key is i64")?;
     // SplitMix64: h = x ^ k0; mix two times; finaliser xor-shift.
     let h0 = cg.ir().xor(x, k0, labels::LL_NOOP)?;
     let c1 = cg.ir().const_u64(SPLITMIX64_MUL1);
@@ -312,12 +310,12 @@ fn call_hash_string<'ctx, 'hir>(
 fn widen_int_to_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<IntValue<'ctx>, CodegenError> {
     let int_v = expect_int(v, "hash_key narrow integer key is an integer")?;
     let i64_ty = cg.context.i64_type();
     if int_v.get_type().get_bit_width() == 64 {
-        return Ok(int_v.into());
+        return Ok(int_v);
     }
     let widened = cg.ir().int_z_extend(int_v, i64_ty, labels::LL_NOOP)?;
-    Ok(widened.into())
+    Ok(widened)
 }

@@ -12,8 +12,7 @@ use super::alloc::{malloc_array_buffer, try_calloc_buffer, try_stack_alloc_buffe
 use super::fill::fill_heap_buffer_with;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
-use crate::hir_codegen::read;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{read, ProgramCodegen};
 
 /// `T[count]` / `T[count](value)` lowering. Reads the
 /// sema-finalised `strategy` and routes to the matching emitter.
@@ -173,11 +172,9 @@ fn array_repeat_headered<'ctx, 'hir>(
         axle_common::limits::ARRAY_LEN_OFFSET,
         crate::labels::LL_ARR_HDR_LEN_GEP,
     )?;
-    let count_v = axle_codegen_kernel::expect_int(
-        cg.ir()
-            .load_at(len_slot, crate::labels::LL_ARR_HDR_LEN_LOAD)?,
-        "dynamic-array length header is i64",
-    )?;
+    let count_v = cg
+        .ir()
+        .load_int_at(len_slot, crate::labels::LL_ARR_HDR_LEN_LOAD)?;
     let v_raw = cg.lower_expr(value)?;
     let v = crate::hir_codegen::array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
     let fill_byte_v = fill_byte

@@ -15,7 +15,7 @@
 use inkwell::types::{FunctionType, IntType, StructType};
 use inkwell::values::{FunctionValue, IntValue};
 
-use super::{call_site_basic, expect_int, expect_struct, FnBuilder, IrError, IrResult};
+use super::{call_site_basic, expect_int, expect_struct, Cond, FnBuilder, IrError, IrResult};
 
 impl<'ctx> FnBuilder<'ctx, '_> {
     /// The `{ int_ty, i1 }(int_ty, int_ty)` signature every
@@ -34,17 +34,18 @@ impl<'ctx> FnBuilder<'ctx, '_> {
 
     /// Call an already-declared overflow intrinsic and unpack its result.
     ///
-    /// Returns `(value, overflowed)`: the wrapped result, and the `i1` that is
-    /// `true` exactly when the operation overflowed. Both come back downcast,
-    /// so a caller reads the overflow bit without restating the struct's shape.
+    /// Returns `(value, overflowed)`: the wrapped result, and the [`Cond`] that
+    /// is `true` exactly when the operation overflowed. Both come back
+    /// downcast, so a caller reads the overflow bit without restating the
+    /// struct's shape.
     ///
     /// `intrinsic` must have been declared with
     /// [`Self::overflow_intrinsic_type`] — a signature mismatch surfaces as
     /// [`IrError::Shape`] rather than a wrong-typed value flowing on.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when the call yields no value or the result is not
-    /// the expected `{ iN, i1 }` pair; otherwise propagates the inkwell
+    /// [`IrError::Shape`] when the call yields no value, or when the result is
+    /// not the expected `{ iN, i1 }` pair; otherwise propagates the inkwell
     /// [`BuilderError`](inkwell::builder::BuilderError).
     pub fn call_overflow_intrinsic(
         &self,
@@ -54,7 +55,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         call_name: &str,
         value_name: &str,
         overflow_name: &str,
-    ) -> IrResult<(IntValue<'ctx>, IntValue<'ctx>)> {
+    ) -> IrResult<(IntValue<'ctx>, Cond<'ctx>)> {
         let site = self.call(intrinsic, &[lhs.into(), rhs.into()], call_name)?;
         let returned = call_site_basic(site)
             .ok_or_else(|| IrError::shape("overflow intrinsic returned no value"))?;
@@ -71,6 +72,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             self.builder.build_extract_value(pair, 1, overflow_name)?,
             "field 1 of an overflow intrinsic's result is the i1 overflow bit",
         )?;
-        Ok((value, overflowed))
+        Ok((value, Cond::wrap(overflowed)))
     }
 }

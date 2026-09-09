@@ -49,21 +49,19 @@
 //! clamp the minting pass applies; this reads the place the way an address-of
 //! does, with the guard policy sema stamped.
 
-use inkwell::values::BasicValueEnum;
-use inkwell::IntPredicate;
-
 use axle_codegen_kernel::{
-    expect_int, get_or_declare_fn, CondGuard, CondGuardLabels, GuardedEdge, PrefetchLocality,
+    expect_int, get_or_declare_fn, Cond, CondGuard, CondGuardLabels, GuardedEdge, PrefetchLocality,
     PrefetchSpec,
 };
 use axle_common::abi::host_symbol;
 use axle_hir::{HirExpr, HirExprKind, HirIndexExpr, HirLenSource};
+use inkwell::values::{BasicValueEnum, IntValue};
+use inkwell::IntPredicate;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::elem_size_bytes;
 use crate::hir_codegen::{mem, ProgramCodegen};
 use crate::labels;
-use inkwell::values::IntValue;
 
 /// Emit the guarded prefetch and answer the unit placeholder.
 ///
@@ -114,7 +112,7 @@ fn table_exceeds_llc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ix: &HirIndexExpr,
     elem: &axle_hir::HirType,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Cond<'ctx>, CodegenError> {
     if ix.len_source == HirLenSource::Unknown {
         return Err(internal_err(msg::PREFETCH_TABLE_LENGTH_UNSTAMPED));
     }

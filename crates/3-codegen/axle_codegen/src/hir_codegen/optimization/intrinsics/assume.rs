@@ -16,13 +16,14 @@
 //! The helper declares the intrinsic lazily (one decl per
 //! module) and emits the call at the builder's current position.
 
+use axle_codegen_kernel::{get_or_declare_fn, Cond};
+use inkwell::context::Context;
+use inkwell::module::Module;
+use inkwell::values::FunctionValue;
+
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::get_or_declare_fn;
-use inkwell::context::Context;
-use inkwell::module::Module;
-use inkwell::values::{FunctionValue, IntValue};
 
 /// LLVM symbol for the i1 `@llvm.assume(i1 %cond)` intrinsic — the
 /// single source of the spelling is [`labels::LL_INTR_ASSUME`].
@@ -58,13 +59,14 @@ pub(in crate::hir_codegen) fn intr_assume<'ctx>(
 /// trivially-true.
 pub(in crate::hir_codegen) fn emit_assume<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    cond: IntValue<'ctx>,
+    cond: Cond<'ctx>,
 ) -> Result<(), CodegenError> {
-    if matches!(cond.get_zero_extended_constant(), Some(1)) {
+    if cond.is_const_true() {
         return Ok(());
     }
     let assume_fn = intr_assume(cg.context, &cg.mcg.module)?;
-    cg.ir().call(assume_fn, &[cond.into()], labels::LL_NOOP)?;
+    cg.ir()
+        .call(assume_fn, &[cond.as_int().into()], labels::LL_NOOP)?;
     Ok(())
 }
 
@@ -107,7 +109,7 @@ mod tests {
         let context = Context::create();
         let hir = HirProgram::default();
         let mut cg = cg_with_entry(&context, &hir);
-        let one = context.bool_type().const_int(1, false);
+        let one = Cond::assume(context.bool_type().const_int(1, false));
         emit_assume(&mut cg, one).expect("emit_assume must succeed");
         let ir = cg.mcg.module.print_to_string().to_string();
         assert!(

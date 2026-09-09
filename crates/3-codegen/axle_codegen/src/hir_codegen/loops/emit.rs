@@ -9,16 +9,16 @@
 //! destructured. Exit: the builder at the loop's exit block, every block
 //! terminated.
 
-use super::{labels_for, LoopShape};
-use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::alloc;
-use crate::hir_codegen::dispatch_stmt::lower_block;
-use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
-use crate::hir_codegen::ProgramCodegen;
-use crate::labels;
 use axle_codegen_kernel::Block;
 use axle_hir::{HirBlock, HirExpr, HirTripCount};
 use inkwell::values::InstructionValue;
+
+use super::{labels_for, LoopShape};
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::dispatch_stmt::lower_block;
+use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
+use crate::hir_codegen::{alloc, ProgramCodegen};
+use crate::labels;
 
 /// The blocks a loop runs through.
 pub(super) struct LoopBlocks<'ctx> {
@@ -80,7 +80,7 @@ pub(super) fn emit_condition<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     cg.ir().position(blocks.header);
     let cond = match (shape, condition) {
-        (_, Some(c)) => cg.lower_int(c)?,
+        (_, Some(c)) => cg.lower_cond(c)?,
         (LoopShape::DoWhile, None) => return Err(internal_err(msg::DO_WHILE_NO_CONDITION)),
         (_, None) => cg.const_bool(true),
     };

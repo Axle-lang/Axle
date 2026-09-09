@@ -3,21 +3,26 @@
 //! [`super::try_catch::lower_try_catch`] and threaded through the
 //! body / dispatch / handler emission phases.
 
+use axle_codegen_kernel::{Addr, Block};
+use inkwell::types::BasicType;
+use inkwell::values::FunctionValue;
+
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::Block;
-use inkwell::types::BasicType;
-use inkwell::values::FunctionValue;
-use inkwell::values::PointerValue;
 
 pub(super) struct TryCatchLayout<'ctx> {
-    /// `i8*` slot holding the thrown exception's pointer payload.
+    /// Slot holding the thrown exception's pointer payload.
     /// Read by handlers + the rethrow tail.
-    pub(super) value_slot: PointerValue<'ctx>,
-    /// `i32` slot holding the thrown exception's static `TypeId.0`.
+    ///
+    /// An [`Addr`], with its sibling: the two are written on the throw path
+    /// and read on the dispatch path, several files apart, and a pointer slot
+    /// beside an `i32` one is a pair only position tells apart. The type each
+    /// holds is stated here, at the allocation, and travels to every reader.
+    pub(super) value_slot: Addr<'ctx>,
+    /// Slot holding the thrown exception's static `TypeId.0`.
     /// Read by the dispatch chain to pick a handler.
-    pub(super) class_slot: PointerValue<'ctx>,
+    pub(super) class_slot: Addr<'ctx>,
     /// First BB of the dispatch chain. `throw` statements inside
     /// the try body branch here after writing to the slots.
     pub(super) dispatch_bb: Block<'ctx>,
@@ -56,10 +61,8 @@ impl<'ctx> TryCatchLayout<'ctx> {
     ) -> Result<Self, CodegenError> {
         let ptr_ty = cg.opaque_ptr_type();
         let i32_ty = cg.context.i32_type();
-        let value_slot =
-            cg.build_entry_alloca(ptr_ty.as_basic_type_enum(), labels::LL_TRY_VALUE)?;
-        let class_slot =
-            cg.build_entry_alloca(i32_ty.as_basic_type_enum(), labels::LL_TRY_CLASS)?;
+        let value_slot = cg.entry_slot(ptr_ty.as_basic_type_enum(), labels::LL_TRY_VALUE)?;
+        let class_slot = cg.entry_slot(i32_ty.as_basic_type_enum(), labels::LL_TRY_CLASS)?;
         let dispatch_bb = cg.ir().append_in(function, labels::LL_TRY_DISPATCH);
         let exit_bb = cg.ir().append_in(function, labels::LL_TRY_EXIT);
         let mut handler_bbs = Vec::with_capacity(n_catches);

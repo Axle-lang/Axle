@@ -17,7 +17,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::runtime_attrs;
 use crate::hir_codegen::optimization::tbaa::TbaaTree;
 use crate::hir_codegen::{decl_types, functions, shared_state, types};
-use axle_codegen_kernel::GlobalScope;
+use axle_codegen_kernel::{Addr, GlobalScope};
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
 use inkwell::builder::Builder;
@@ -31,27 +31,32 @@ use inkwell::values::GlobalValue;
 use inkwell::values::PointerValue;
 use std::collections::HashMap;
 
-/// Lazy holder for the three thread-local globals backing the
+/// Lazy holder for the five thread-local globals backing the
 /// inlined arena fast-path. Populated by
 /// [`crate::hir_codegen::alloc::arena_inline::arena_globals`] on
 /// the first `ArenaAlloc` emission; consulted by every subsequent
 /// emission so all sites share the same module-level symbols.
+///
+/// Each field is an [`Addr`]: the type a slot holds is stated once, here, and
+/// every read and write takes it from there rather than restating it. A slot
+/// read at the wrong width is silent under opaque pointers, so a restatement
+/// that drifts from the definition has nothing to catch it.
 #[derive(Clone, Copy)]
 pub(crate) struct ArenaGlobals<'ctx> {
     /// `@axle_arena_cursor : i64` — bytes used in the active chunk.
-    pub cursor: GlobalValue<'ctx>,
+    pub cursor: Addr<'ctx>,
     /// `@axle_arena_chunk_base : ptr` — start of the active chunk.
-    pub chunk_base: GlobalValue<'ctx>,
+    pub chunk_base: Addr<'ctx>,
     /// `@axle_arena_chunk_end : i64` — `chunk_base + CHUNK_SIZE`.
-    pub chunk_end: GlobalValue<'ctx>,
+    pub chunk_end: Addr<'ctx>,
     /// `@axle_arena_chunks_len : i64` — live chunk count, kept in sync with
     /// the runtime's `state.chunks.len()` by `axle_arena_alloc_slow` /
     /// `axle_arena_reset_to_mark`. Read inline by the mark/reset fast paths so
     /// they need no FFI call (the mark packs it; reset compares it).
-    pub chunks_len: GlobalValue<'ctx>,
+    pub chunks_len: Addr<'ctx>,
     /// `@axle_arena_bigs_len : i64` — live big-allocation count, the
     /// `big_allocs.len()` twin of `chunks_len`.
-    pub bigs_len: GlobalValue<'ctx>,
+    pub bigs_len: Addr<'ctx>,
 }
 
 /// LLVM resources mutated during emission. Bundled together so the

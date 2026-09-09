@@ -13,10 +13,11 @@
 //! rejected by LLVM, it is *renamed* (`slot.1`), leaving two thread-local
 //! slots where the caller means one.
 
-use crate::builder::IrError;
-use crate::{get_or_define_tls_global, GlobalScope};
 use inkwell::context::Context;
 use inkwell::module::Linkage;
+
+use crate::builder::IrError;
+use crate::{get_or_define_tls_global, GlobalScope};
 
 #[test]
 fn test_get_or_define_tls_global_stamps_internal_linkage_and_thread_local() {
@@ -238,4 +239,48 @@ fn test_get_or_define_tls_global_binary_import_is_a_declaration() {
 fn test_global_scope_default_is_module_private() {
     assert_eq!(GlobalScope::default(), GlobalScope::Module);
     assert!(GlobalScope::Module.defines_storage());
+}
+
+/// A C string is content-addressed by construction, so no caller has to
+/// remember — the omission this closes was one of the two sites forgetting.
+#[test]
+fn test_an_interned_c_string_is_content_addressed() {
+    let ctx = Context::create();
+    let module = ctx.create_module("cstr");
+    let builder = ctx.create_builder();
+    let f = module.add_function("f", ctx.void_type().fn_type(&[], false), None);
+    builder.position_at_end(ctx.append_basic_block(f, "entry"));
+    let fb = crate::FnBuilder::new(&ctx, &builder);
+
+    fb.global_string_ptr("hello", "msg").expect("a global");
+
+    let ir = module.print_to_string().to_string();
+    for expected in ["private", "unnamed_addr", "constant"] {
+        assert!(
+            ir.contains(expected),
+            "the string must print `{expected}`:\n{ir}"
+        );
+    }
+}
+
+/// The three attributes land together.
+///
+/// Asserted on the printed global rather than on the calls: a subset is the
+/// failure this door exists to prevent, and a subset is silent — the linker
+/// simply folds nothing, or folds something it should not have.
+#[test]
+fn test_a_content_addressed_global_carries_all_three_attributes() {
+    let ctx = Context::create();
+    let module = ctx.create_module("content");
+    let bytes = ctx.const_string(b"hello", true);
+
+    crate::define_content_addressed(&module, "text", bytes.into());
+
+    let ir = module.print_to_string().to_string();
+    for expected in ["private", "unnamed_addr", "constant"] {
+        assert!(
+            ir.contains(expected),
+            "the global must print `{expected}`:\n{ir}"
+        );
+    }
 }
