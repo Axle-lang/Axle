@@ -47,7 +47,7 @@ pub fn runtime_basic_call_returned_void(symbol: impl std::fmt::Display) -> Strin
     )
 }
 
-/// `declare_runtime_fn` found `symbol` already bound on the module
+/// `declare_shaped_fn` found `symbol` already bound on the module
 /// with a function type that differs from the one the current site
 /// requests. The same runtime symbol is being declared with two
 /// incompatible C-ABI signatures (arg count / arg types / return

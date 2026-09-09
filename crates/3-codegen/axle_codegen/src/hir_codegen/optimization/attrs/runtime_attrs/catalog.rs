@@ -114,7 +114,7 @@ pub(super) struct RuntimeAttrSet {
     /// write it), **an over-claim is only a lost optimisation**.
     pub(super) memory: MemoryEffect,
     /// This row is a stdlib **native** (`@link_name`) string producer —
-    /// declared via the bodyless native path, not `declare_runtime_fn`.
+    /// declared via the bodyless native path, not `declare_runtime`.
     /// Its purity is not analysed (no Axle body), so [`apply`] never runs;
     /// [`apply_if_native_producer`] is the gate that stamps its producer
     /// columns (`returns_noalias` / `nofree` / `willreturn`) on the native
@@ -866,7 +866,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
     // from the borrowed parts: a distinct noalias pointer per call, never
     // unwinds (panic = abort), frees nothing observable, always returns — the
     // exact producer shape of its binary sibling `__stringConcat` above.
-    // Declared through the codegen runtime path (`declare_runtime_fn`), so
+    // Declared through the codegen runtime path (`declare_runtime`), so
     // `apply` stamps this row. Without it the *more expensive* variadic path
     // would carry none of those attributes — not even `nounwind` — so a 3-part
     // concat would be pessimised harder than a 2-part one (an unwind barrier

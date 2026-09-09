@@ -26,6 +26,7 @@ THRESHOLD=450
 ORGANIC_ALLOWLIST=(
     'crates/0-base/axle_common/src/abi/symbol.rs'  # one `pub const NAME: &str` per linker symbol — a flat name table whose value is that every symbol reads in one place (sibling of limits.rs / labels.rs)
     'crates/0-base/axle_common/src/limits.rs'      # the shared-threshold table (CONV-007 requires one module); each constant carries its conservativity direction, so the bulk is doc comment over a flat list
+    'crates/0-base/axle_common/src/abi/runtime_fn/catalogue.rs'  # one `RuntimeFnDef` row per runtime symbol — a flat table with no cohesion seam, split from its descriptors and queries in `runtime_fn/mod.rs` (sibling of symbol.rs / limits.rs)
     'crates/3-codegen/axle_codegen/src/labels.rs'       # LL_* string constants
     'crates/3-codegen/axle_codegen_kernel/src/builder/gep.rs'  # the pointer-arithmetic family: a further cut would add a fifth module carrying `#![allow(unsafe_code)]`, and the crate header allows exactly four
     'crates/5-stdlib/axle_stdlib/build.rs'             # build pipeline

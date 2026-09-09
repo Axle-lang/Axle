@@ -36,7 +36,7 @@ pub(crate) fn address_of(ctx: &mut LowerCtx, operand: &AstExpression, span: Span
     // runtime guard — the lowering-time mirror of `range`'s address-of
     // poisoning.
     //
-    // `len_key_of` names a **binding** (`Local` / `Param`) and nothing else,
+    // `place_key_of` names a **binding** (`Local` / `Param`) and nothing else,
     // so `&arr[i]` and `&obj.f` invalidate nothing. That is deliberate, and
     // it needs saying because those two now hand out the element's and the
     // field's real address rather than a copy's: what becomes writable is one
@@ -51,7 +51,7 @@ pub(crate) fn address_of(ctx: &mut LowerCtx, operand: &AstExpression, span: Span
     // So the silence is sound on today's facts, not on principle. A fact
     // keyed on an element or a field value — an interval for `arr[i]`, a
     // length read out of a field — makes this a hole the moment it lands,
-    // and closing it means giving `len_key_of` a key for that shape rather
+    // and closing it means giving `place_key_of` a key for that shape rather
     // than adding a case here.
     if let Some(key) = place_key_of(&inner) {
         ctx.fn_ctx.bounds_scope.invalidate_place(key);

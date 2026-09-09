@@ -120,9 +120,9 @@ pub fn int_literal_non_integer_type(ty: impl std::fmt::Debug) -> String {
 
 /// The arena finalizer-count query answered no value.
 ///
-/// `axle_arena_finalizers_len` is declared `i64()`, and `declare_runtime_fn`
-/// refuses a divergent signature for a symbol already declared — so a void
-/// answer here means the declaration and the call disagree about the ABI.
+/// `axle_arena_finalizers_len` is catalogued `i64()` and declared from that
+/// row, so a void answer here means the module holds a declaration the
+/// catalogue did not produce.
 pub const ARENA_FINALIZERS_LEN_NO_VALUE: &str =
     "internal: the arena finalizer-count query must answer an i64";
 
@@ -156,9 +156,9 @@ pub const PREFETCH_ELEMENT_IS_UNSIZED: &str =
 
 /// The host cache-size query answered no value.
 ///
-/// `__axle_llc_bytes` is declared `i64()`, and `declare_runtime_fn` refuses a
-/// divergent signature for a symbol already declared — so a void answer here
-/// means the declaration and the call disagree about the ABI.
+/// `__axle_llc_bytes` is declared `i64()` at its one site, and
+/// `declare_shaped_fn` refuses a second, divergent declaration — so a void
+/// answer here means the declaration and the call disagree about the ABI.
 pub const PREFETCH_HOST_QUERY_NO_VALUE: &str =
     "internal: the host cache-size query must answer an i64";
 

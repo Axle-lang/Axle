@@ -229,7 +229,7 @@ operation belongs to me". Using one when the carrier is mere plumbing
 mislabels the relationship; *not* using one when the carrier truly owns
 the state scatters its invariants across free functions that cannot
 protect them.
-**✅**: `ProgramCodegen::declare_runtime_fn` (mutates `mcg.module`),
+**✅**: `ProgramCodegen::declare_runtime` (mutates `mcg.module`),
 `ModuleCg::freeze` / `declare_function` (freeze `functions`),
 `cache_api::*`, `abi(&self)` — each is *about* the carrier's own state.
 **❌**: a method `fn lower_some_node(&mut self, n: &HirX)` whose subject
@@ -580,7 +580,7 @@ the thing needs no sentence repeating it (CONV-029); a comment is for what a
 name cannot carry — the why, the invariant, which way conservative runs.
 **✅**: `Signedness::Signed`, `entry_slot`, `with_narrowed_guard`.
 **❌**: a variant named for LLVM's token rather than the operator it lowers, a
-`CountOrder` enum for a thing that is a signedness, `mk_fn` / `TgtSpc`, a `///`
+a per-door enum for a thing that is a signedness, `mk_fn` / `TgtSpc`, a `///`
 above `fn load_config_file` that says it loads the config file.
 **Enforcement**: `reviewer`.
 

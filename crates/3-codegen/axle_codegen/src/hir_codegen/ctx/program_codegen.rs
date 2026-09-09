@@ -77,7 +77,7 @@ pub(crate) struct ModuleCg<'ctx> {
     /// participate:
     ///
     /// * Runtime externs declared lazily via
-    ///   [`Self::declare_runtime_fn`] (e.g. `axle_arena_alloc`,
+    ///   [`Self::declare_runtime`] (e.g. `axle_arena_alloc`,
     ///   `axle_mutex_unlock`). They are looked up by symbol name
     ///   inside the module, never by index, so adding them in
     ///   pass 3 cannot shift any `FunctionId.0`.
@@ -404,7 +404,7 @@ mod tests {
     use super::*;
 
     /// Build a bare `ProgramCodegen` over an empty `HirProgram` —
-    /// enough to exercise the module-level `declare_runtime_fn`
+    /// enough to exercise the module-level `declare_runtime`
     /// idempotency / drift guard without a full compilation unit.
     fn fresh<'ctx, 'hir>(
         context: &'ctx Context,

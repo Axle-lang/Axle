@@ -304,10 +304,9 @@ is the same split over the axis floats have instead: one variant per source
 operator, each carrying the NaN answer that operator means, since `==` answers
 false on a NaN and `!=` answers true.
 
-`Signedness` is one name for a question three doors were each asking their own
-way — a `CountOrder` enum on the counted loop, a positional `bool` on the
-window guard, a hand-built pair of predicates in `builtins/cmp3.rs`. All three
-now pass the same value through.
+`Signedness` is one name for the question the counted loop's bound, the window
+guard and every ordered comparison all ask. They pass the same value through,
+so a reading proven at one door is the reading another reads.
 
 ## `cond` — the `i1` a branch is allowed to test
 

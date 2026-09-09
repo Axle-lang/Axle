@@ -374,8 +374,8 @@ construire une autre, ce qui n'est signalé qu'au `module.verify()`, loin du
 site. `builtins/bits.rs` a livré exactement cette forme.
 
 **Ce qui est désormais tenu** : les 38 symboles que `abi::runtime_fn` catalogue.
-`declare_runtime_fn` compare la signature demandée à la ligne du tableau et
-refuse le désaccord. Le garde entre sites qui existait déjà ne voyait pas ce
+`declare_runtime` construit la signature depuis la ligne du tableau au lieu de
+la recevoir du site. Le garde entre sites qui existait déjà ne voyait pas ce
 cas-là : il compare une déclaration à ce que le *premier* site avait demandé,
 donc tous les sites d'accord entre eux et tous en désaccord avec le runtime
 passaient. Reste ouvert ce que le tableau ne couvre pas — les intrinsèques LLVM

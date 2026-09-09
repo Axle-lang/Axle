@@ -194,7 +194,7 @@ fn apply_purity_attrs<'ctx, 'hir>(
 /// stamps `readonly` (LLVM 18 `memory(read)`) / `willreturn` / `nofree`
 /// so the optimiser can CSE the repeated header loads and hoist the
 /// loop-invariant one. The catalogue is the single source of truth
-/// shared with the `declare_runtime_fn` path (CONV-005/007).
+/// shared with the `declare_runtime` path (CONV-005/007).
 ///
 /// The gate is `readonly`-only: the allocator / mutating rows never
 /// apply to a foreign binding, so the `malloc` / `calloc` / `free` libc

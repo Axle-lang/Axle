@@ -151,7 +151,7 @@ proof for static arrays, that pass carries a **symbolic length bound**
 `length(place)` — propagated from `for (i of 0..arr.length)` or an
 `if/while (i < arr.length)` guard. A **dynamic** `arr[i]` elides when the
 scope proves both `0 <= i` (a numeric lower bound) *and* `i <
-length(arr)` against the **same** array place (`LenKey`). This is the one
+length(arr)` against the **same** array place (`PlaceKey`). This is the one
 path that elides a dynamic `T[]` — the `range` interpreter below never
 does (guarantee 5). Its soundness rests on the same reassignment
 invalidation the numeric range uses, plus two length-specific kills:

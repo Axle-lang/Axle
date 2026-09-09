@@ -50,7 +50,7 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
 /// pass is silent on them and [`crate::hir_codegen::functions::declare`]
 /// otherwise stamps only `nounwind`. The catalogue is the single source
 /// of truth for the runtime queries whose effect IS known — this reads
-/// the same table the `declare_runtime_fn` path uses.
+/// the same table the `declare_runtime` path uses.
 ///
 /// The `MemoryEffect::ReadOnly` gate is deliberate: the allocator /
 /// mutating rows (`malloc`, `calloc`, `free`, the arena / refcount
