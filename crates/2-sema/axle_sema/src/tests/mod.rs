@@ -12,10 +12,11 @@
 //!   (every `Expression.resolved_type` is populated, span collisions
 //!   don't leak, …).
 
-use crate::error::SemanticError;
-use crate::{analyze_with_opts, AnalyzeOptions, HirProgram, SemanticResult};
 use axle_lexer::tokenize;
 use axle_parser::parse;
+
+use crate::error::SemanticError;
+use crate::{analyze_with_opts, AnalyzeOptions, HirProgram, SemanticResult};
 
 /// Deserialise the embedded stdlib metadata once per test run so
 /// `analyze_code` mirrors the real compilation pipeline (Console
@@ -71,6 +72,7 @@ pub(super) fn analyze_stdlib_module(source: &str) -> SemanticResult<HirProgram> 
 }
 
 mod core;
+mod enum_payload_coercion;
 mod enumerated_calls;
 mod error_cases;
 mod escape_stamp;

@@ -2,12 +2,15 @@
 //! scoped call. Split out of `free_function` so the free-call router and
 //! the variant-arity/assignability check each own one file.
 
+use axle_ast::{Expression as AstExpression, ExpressionKind};
+use axle_diagnostics::Span;
+use axle_hir::build::NodeBuilder;
+use axle_hir::{HirExpr, HirExprKind, HirType};
+
+use super::signature::{wrap_implicit_widening, wrap_nullable_param};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
-use axle_ast::{Expression as AstExpression, ExpressionKind};
-use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType};
 
 /// If `namespace::name` names an enum variant, lower it to an `EnumCtor`.
 /// The variant's (name, index, discriminant, field types) are snapshotted
@@ -88,7 +91,7 @@ fn lower_enum_ctor(
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
-    let payload: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
+    let mut payload: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
     if payload.len() != v.field_tys.len() {
         ctx.err(SemanticError::enum_ctor_arity(
             v.enum_name,
@@ -99,7 +102,7 @@ fn lower_enum_ctor(
         ));
         return ctx.make_error(span, HirType::User(v.enum_id));
     }
-    for (arg, fty) in payload.iter().zip(v.field_tys.iter()) {
+    for (arg, fty) in payload.iter_mut().zip(v.field_tys.iter()) {
         if matches!(arg.ty, HirType::Error) {
             continue;
         }
@@ -117,7 +120,16 @@ fn lower_enum_ctor(
                 &got,
                 arg.span,
             ));
+            continue;
         }
+        // A payload field is an assignment slot like any other, so the operand
+        // is materialised into it here rather than left at its own type. An
+        // `i32` accepted into an `i64` field and handed to codegen unwrapped
+        // is a four-byte store into an eight-byte slot: the remaining bytes
+        // keep whatever was there, and only the union's zeroing and a
+        // little-endian layout make the value read back.
+        wrap_implicit_widening(ctx.node_ids(), arg, fty);
+        wrap_nullable_param(ctx.node_ids(), arg, fty);
     }
     ctx.make_expr(
         span,
