@@ -27,7 +27,7 @@ ORGANIC_ALLOWLIST=(
     'crates/0-base/axle_common/src/abi/symbol.rs'  # one `pub const NAME: &str` per linker symbol — a flat name table whose value is that every symbol reads in one place (sibling of limits.rs / labels.rs)
     'crates/0-base/axle_common/src/limits.rs'      # the shared-threshold table (CONV-007 requires one module); each constant carries its conservativity direction, so the bulk is doc comment over a flat list
     'crates/3-codegen/axle_codegen/src/labels.rs'       # LL_* string constants
-    'crates/3-codegen/axle_codegen_kernel/src/builder/gep.rs'  # the pointer-arithmetic family: every further cut would spread the crate's single audited `#![allow(unsafe_code)]` to a second module, which `check_no_burst_builder.sh` documents as confined to one
+    'crates/3-codegen/axle_codegen_kernel/src/builder/gep.rs'  # the pointer-arithmetic family: a further cut would add a fifth module carrying `#![allow(unsafe_code)]`, and the crate header allows exactly four
     'crates/5-stdlib/axle_stdlib/build.rs'             # build pipeline
     'crates/4-runtime/axle_runtime/build.rs'            # runtime HIR→metadata extraction build script — flat per-variant export arms, no natural split
     'crates/5-stdlib/axle_stdlib/build_modules/metadata.rs'  # stdlib metadata table — dense, no natural split

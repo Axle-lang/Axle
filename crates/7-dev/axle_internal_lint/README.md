@@ -10,15 +10,16 @@ the language never runs it.
 
 `tools/watchdogs/check_*.sh` asks the same questions of the file's characters.
 That works until something reformats them, and this repository has paid for it
-twice: `check_no_burst_builder.sh` reported OK over sixty-eight raw builder
-calls because it matched a dotted chain on one line and rustfmt splits a long
-chain across three; `check_hir_read_is_confined.sh` saw four accesses where
-fourteen were live.
+twice. The raw-builder gate reported OK over sixty-eight calls because it
+matched a dotted chain on one line and rustfmt splits a long chain across three
+— that rule is now this crate's `raw-builder-in-codegen`. And
+`check_hir_read_is_confined.sh` saw four accesses where fourteen were live.
 
 The other half is the direction that gets a gate switched off rather than
 merely trusted. A text scanner cannot tell a call from a comment or a string
-that spells one — `check_no_unwrap.sh` reported this repository's own advice
-string, `"replace .unwrap() with ?"`, as a `.unwrap()` violation.
+that spells one — the shell gate this crate's `no-unwrap` replaces reported
+this repository's own advice string, `"replace .unwrap() with ?"`, as a
+`.unwrap()` violation.
 
 A pass here matches a shape in the tree. Reformatting cannot change it, and
 prose cannot imitate it.

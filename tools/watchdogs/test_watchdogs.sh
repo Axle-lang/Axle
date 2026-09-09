@@ -2,13 +2,18 @@
 # Test the watchdogs themselves: each gate is run against a fixture that
 # violates it (must FAIL) and one that is legitimate (must PASS).
 #
-# Why this exists. `check_no_burst_builder.sh` was green for months while 68
-# raw `cg.mcg.builder` calls sat in codegen: it grepped for
+# Why this exists. A gate here was green for months while 68 raw
+# `cg.mcg.builder` calls sat in codegen: it grepped for
 # `cg.mcg.builder.build_` on a single line, and rustfmt splits a long chain
-# into `cg.mcg` / `.builder` / `.build_extract_value(…)` across three. The gate
+# into `cg.mcg` / `.builder` / `.build_extract_value(…)` across three. It
 # reported OK because its pattern matched nothing — not because the tree was
 # clean. A gate that has never been shown to fail is not a gate; it is a
 # comment that costs CI time.
+#
+# That rule is now `axle_internal_lint`'s `raw-builder-in-codegen`, asked of the
+# syntax tree, where a field access is the same access whatever the formatter
+# does to it. The lesson stayed here: it is what draws the line between a rule
+# that is a property of code and one that is a property of the text around it.
 #
 # So: a watchdog earns its place in the suite by catching a planted violation.
 # Adding a gate means adding its bad/ fixture here. Changing a gate's pattern
@@ -76,17 +81,6 @@ expect_gate() {
 }
 
 echo "== watchdog self-test =="
-
-# check_no_burst_builder — the gate this harness was written for.
-expect_gate fail check_no_burst_builder.sh \
-    "${FIXTURES}/no_burst_builder/bad_inline" \
-    "inline cg.mcg.builder.build_int_add is rejected"
-expect_gate fail check_no_burst_builder.sh \
-    "${FIXTURES}/no_burst_builder/bad_split" \
-    "rustfmt-split chain is rejected (the blind spot that hid 68 calls)"
-expect_gate pass check_no_burst_builder.sh \
-    "${FIXTURES}/no_burst_builder/good" \
-    "the unsafe GEP exception and cg.ir() calls are accepted"
 
 # check_object_emit_is_confined — the backend call, in both formatted shapes,
 # and the two places allowed to make it. The gate exists because a split build
@@ -168,7 +162,7 @@ expect_gate pass check_release_filed_through_one_door.sh \
     "the door, the two justified sites, and a test module"
 
 
-# check_hir_read_is_confined — the same lesson as check_no_burst_builder, on a
+# check_hir_read_is_confined — the same lesson as the burst builder's, on a
 # different field: `cg.hir` is written three ways once rustfmt has had it, and
 # a gate that knows only the first is blind to two thirds of the tree. One bad
 # fixture per formatted shape. The good fixture pins what must stay accepted:

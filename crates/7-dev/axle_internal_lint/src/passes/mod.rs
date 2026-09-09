@@ -15,12 +15,14 @@ pub mod diag_message_inline;
 pub mod hir_fact_call_in_codegen;
 pub mod hir_visit_in_codegen;
 pub mod hir_walker_in_codegen;
+pub mod inkwell_does_not_grow;
 pub mod inline_symbol_literal;
 pub mod kind_match_outside_dispatcher;
 pub mod no_dummy_span;
 pub mod no_panic_family;
 pub mod no_typeid_zero;
 pub mod no_unwrap;
+pub mod raw_builder_in_codegen;
 pub mod raw_cond_br_outside_region;
 pub mod raw_llvm_handle_in_codegen;
 pub mod scope;
@@ -56,6 +58,8 @@ pub fn all() -> Vec<Box<dyn Pass>> {
         Box::new(address_space_outside_kernel::AddressSpaceOutsideKernel),
         Box::new(raw_llvm_handle_in_codegen::RawLlvmHandleInCodegen),
         Box::new(synth_fn_outside_region::SynthFnOutsideRegion),
+        Box::new(inkwell_does_not_grow::InkwellDoesNotGrow),
+        Box::new(raw_builder_in_codegen::RawBuilderInCodegen),
     ]
 }
 

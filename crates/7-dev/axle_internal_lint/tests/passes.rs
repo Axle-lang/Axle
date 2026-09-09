@@ -3,8 +3,8 @@
 //! Every pass is run against source it **must reject** and source it **must
 //! accept**. The pair is the only thing that separates "this pass found
 //! nothing" from "this pass looks for nothing" — the failure that let
-//! `check_no_burst_builder.sh` report OK over sixty-eight violations, and that
-//! left `check_layers.sh` accepting a dependency edge climbing three layers.
+//! the raw-builder gate report OK over sixty-eight violations, and that left
+//! `check_layers.sh` accepting a dependency edge climbing three layers.
 //!
 //! The source is a **string literal**, and the tree is built in a temporary
 //! directory. A fixture committed under `crates/` would be read by this
@@ -13,9 +13,10 @@
 //! reason the shell suite needed two hundred committed files to say what these
 //! say in a `&str`.
 
+use std::fs;
+
 use axle_internal_lint::report::Rule;
 use axle_internal_lint::{run, Config};
-use std::fs;
 use tempfile::TempDir;
 
 /// A one-crate repository holding `sources` as `crates/2-sema/axle_sema/src/…`.
@@ -119,8 +120,8 @@ pub fn read(v: Option<u32>) -> u32 {
 
 /// The shape a text scanner loses: rustfmt breaks a long chain across lines,
 /// and `.unwrap()` does not sit beside the receiver on any one of them. This is
-/// the exact failure that kept `check_no_burst_builder.sh` green over sixty-
-/// eight violations, asked of the rule it would hit here.
+/// the exact failure that kept the raw-builder gate green over sixty-eight
+/// violations, asked of the rule it would hit here.
 #[test]
 fn test_no_unwrap_call_split_across_lines_is_still_rejected() {
     let t = tree(&[(
@@ -1173,8 +1174,8 @@ pub fn fill(cg: &mut Cg) -> Result<(), E> {
 }
 
 /// rustfmt splits a long receiver chain across lines, and the call is the same
-/// call. This is the shape `check_no_burst_builder.sh` missed for months — a
-/// text gate written against the one-line spelling of what it forbids.
+/// call. This is the shape the raw-builder gate missed for months — a text gate
+/// written against the one-line spelling of what it forbids.
 #[test]
 fn test_a_cond_br_split_across_lines_is_still_rejected() {
     let t = tree_at(&[(
@@ -1458,4 +1459,218 @@ pub fn declare(cg: &mut Cg) -> FunctionValue {
 "#,
     )]);
     assert!(findings(&t, Rule::SynthFnOutsideRegion).is_empty());
+}
+
+/// A folder over its ceiling is reported, with both numbers, so the reader
+/// sees whether it is one import or a drift.
+#[test]
+fn test_a_folder_over_its_inkwell_ceiling_is_rejected() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen/src/hir_codegen/closures/adapter.rs",
+        r#"
+use inkwell::values::IntValue;
+use inkwell::values::PointerValue;
+
+pub fn f(v: inkwell::values::BasicValueEnum) -> IntValue {
+    let _ = PointerValue::get_type;
+    todo!()
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::InkwellDoesNotGrow).len(), 1);
+}
+
+/// At the ceiling it passes: the rule is a ratchet, not a ban — the target is
+/// zero, and the way there is one reduction at a time.
+#[test]
+fn test_a_folder_at_its_inkwell_ceiling_is_accepted() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen/src/hir_codegen/closures/adapter.rs",
+        r#"
+use inkwell::values::IntValue;
+
+pub fn f() -> IntValue {
+    todo!()
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::InkwellDoesNotGrow).is_empty());
+}
+
+/// Prose naming inkwell is not counted. Explaining why a wrapper exists costs
+/// nothing, and taxing the explanation would buy fewer of them.
+#[test]
+fn test_a_comment_naming_inkwell_is_not_counted() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen/src/hir_codegen/closures/adapter.rs",
+        r#"
+//! inkwell inkwell inkwell — prose about inkwell, and more inkwell.
+
+/// inkwell inkwell inkwell inkwell inkwell.
+pub fn f() -> u32 {
+    // inkwell inkwell inkwell inkwell.
+    0
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::InkwellDoesNotGrow).is_empty());
+}
+
+/// A folder with no row holds none and may hold none: a new folder starts at
+/// zero rather than at whatever it happened to be written with.
+#[test]
+fn test_a_folder_with_no_ceiling_may_name_inkwell_at_all() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen/src/hir_codegen/brand_new/thing.rs",
+        r#"
+use inkwell::values::IntValue;
+
+pub fn f() -> IntValue {
+    todo!()
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::InkwellDoesNotGrow).len(), 1);
+}
+
+// ── raw-builder-in-codegen ───────────────────────────────────────────
+
+const CODEGEN_SRC: &str = "crates/3-codegen/axle_codegen/src/hir_codegen/emit.rs";
+
+#[test]
+fn test_an_inline_builder_call_is_a_finding() {
+    let t = tree_at(&[(
+        CODEGEN_SRC,
+        r#"
+pub fn f(cg: &mut Cg) {
+    cg.mcg.builder.build_int_add(a, b, "sum");
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::RawBuilderInCodegen).len(), 1);
+}
+
+/// The shape the shell gate could not see. rustfmt splits a long chain across
+/// three lines and no line holds the dotted path, which is how sixty-eight
+/// calls survived a grep written against the one-line form.
+#[test]
+fn test_a_chain_split_across_lines_is_the_same_finding() {
+    let t = tree_at(&[(
+        CODEGEN_SRC,
+        r#"
+pub fn f(cg: &mut Cg) {
+    cg.mcg
+        .builder
+        .build_extract_value(aggregate, index, "field")
+        .ok();
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::RawBuilderInCodegen).len(), 1);
+}
+
+/// inkwell marks the general-pointer GEP `unsafe` and the kernel forbids
+/// `unsafe`, so this one op has nowhere else to live.
+#[test]
+fn test_the_unsafe_gep_is_the_one_op_left_at_the_site() {
+    let t = tree_at(&[(
+        CODEGEN_SRC,
+        r#"
+pub fn f(cg: &mut Cg) {
+    // SAFETY: the index is in bounds by the layout above.
+    unsafe { cg.mcg.builder.build_in_bounds_gep(ty, ptr, &[i], "elem") };
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::RawBuilderInCodegen).is_empty());
+}
+
+/// Handing the builder to a helper moves the unguarded op rather than removing
+/// it, so the binding is the finding.
+#[test]
+fn test_the_builder_handed_to_a_helper_is_a_finding() {
+    let t = tree_at(&[(
+        CODEGEN_SRC,
+        r#"
+pub fn f(cg: &mut Cg) {
+    emit_with(&cg.mcg.builder, value);
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::RawBuilderInCodegen).len(), 1);
+}
+
+#[test]
+fn test_a_kernel_builder_call_is_not_a_finding() {
+    let t = tree_at(&[(
+        CODEGEN_SRC,
+        r#"
+pub fn f(cg: &mut Cg) {
+    cg.ir().int_add(a, b, "sum").ok();
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::RawBuilderInCodegen).is_empty());
+}
+
+#[test]
+fn test_a_builder_call_under_cfg_test_is_not_a_finding() {
+    let t = tree_at(&[(
+        CODEGEN_SRC,
+        r#"
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn t() {
+        cg.mcg.builder.build_int_add(a, b, "sum");
+    }
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::RawBuilderInCodegen).is_empty());
+}
+
+// ── the repository itself ────────────────────────────────────────────────
+
+/// Every rule above is asked of a fixture, which proves the rule works; this
+/// asks them of the tree they are for, so the hard `CONV-XXX` are met on a
+/// `cargo test --workspace` and not only after a push.
+///
+/// The file count is asserted for the reason the binary refuses an empty
+/// corpus: a clean report over nothing read is not a clean repository.
+#[test]
+fn test_the_repository_itself_honours_every_rule() {
+    let Some(repo) = repo_root() else {
+        panic!("the crate must sit inside the repository it checks");
+    };
+    let outcome = run(&Config::new(repo));
+    assert!(
+        outcome.files > 1000,
+        "only {} files were read — the assertion below would pass by checking almost nothing",
+        outcome.files
+    );
+    assert!(
+        outcome.unparsed.is_empty(),
+        "a source the parser refuses is a source no rule was asked of:\n{:?}",
+        outcome.unparsed
+    );
+    assert!(
+        outcome.report.is_empty(),
+        "the repository breaks a CONVENTIONS invariant:\n{}",
+        outcome.report.render()
+    );
+}
+
+/// The two markers `axle_doccheck` uses, so the tools cannot disagree about
+/// where the repository starts.
+fn repo_root() -> Option<std::path::PathBuf> {
+    let mut here = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    loop {
+        if here.join("Cargo.toml").is_file() && here.join(".claude").is_dir() {
+            return Some(here);
+        }
+        if !here.pop() {
+            return None;
+        }
+    }
 }

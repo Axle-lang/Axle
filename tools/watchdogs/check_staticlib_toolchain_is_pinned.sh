@@ -45,7 +45,7 @@
 # `lib<stem>.a` on Linux and macOS and `<stem>.lib` on Windows MSVC, so a gate
 # that looks for `<stem>.a` finds nothing on the two platforms most of this
 # work happens on — and answers "no archive built" over a directory holding
-# all four. That is the shape `check_no_burst_builder.sh` was green in for
+# all four. That is the shape the retired raw-builder gate was green in for
 # months: a pattern that matches nothing reads exactly like a tree that is
 # clean. Every spelling is tried, and the fixtures carry the Unix one.
 #

@@ -5,7 +5,7 @@
 # Why this exists: rustfmt breaks a signature past its width across several
 # lines, so a gate whose pattern assumes `fn name(args) -> T` on one line is
 # looking for a shape the formatter is free not to produce. That is not a
-# hypothetical — `check_no_burst_builder.sh` reported OK over a tree full of
+# hypothetical — a gate this suite has since retired reported OK over a tree full of
 # real violations because its pattern assumed one line and rustfmt had split
 # the chain across three. A signature gate must be written against the shape
 # the formatter emits, and the way to be independent of where it chose to

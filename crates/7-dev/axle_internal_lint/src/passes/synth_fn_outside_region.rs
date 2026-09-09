@@ -41,7 +41,7 @@ const WHITELIST: &[&str] = &[
     "crates/3-codegen/axle_codegen/src/hir_codegen/functions/declare.rs",
     // Runtime and stdlib externs: declarations with no body, whose linkage is
     // external by definition because the symbol is resolved at link time.
-    "crates/3-codegen/axle_codegen/src/hir_codegen/ctx/program_codegen.rs",
+    "crates/3-codegen/axle_codegen/src/hir_codegen/ctx/runtime_decl.rs",
 ];
 
 pub struct SynthFnOutsideRegion;

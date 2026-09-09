@@ -50,7 +50,7 @@ fi
 # A pass invocation: a `<module>::<pass>::<entry>(` path rooted at one of the
 # pipeline's pass namespaces. Matched on one line because a path this short is
 # never split by rustfmt — unlike the method chains that made
-# `check_no_burst_builder.sh` blind, there is no receiver to break after.
+# the raw-builder gate blind, there is no receiver to break after.
 # A pass reaches the driver two ways, and both must be seen. Called directly it
 # ends in `(`; handed to the observation wrapper `pass_watch::run_step` it is a
 # function *value*, ending in `,` or `)`. Matching only the call form would let

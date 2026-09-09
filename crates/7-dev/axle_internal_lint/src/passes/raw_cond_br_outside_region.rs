@@ -18,7 +18,8 @@
 //! # Why a lint pass and not a grep gate
 //!
 //! `cond_br` is a method call, and a method call is the same call whatever
-//! rustfmt does with the receiver chain. `check_no_burst_builder.sh` reported
+//! rustfmt does with the receiver chain. The shell gate
+//! [`raw-builder-in-codegen`](super::raw_builder_in_codegen) replaced reported
 //! OK over sixty-eight violations because it matched `cg.mcg.builder.build_*`
 //! on one line and rustfmt splits a long chain across three. Asking the syntax
 //! tree removes the spelling from the question.

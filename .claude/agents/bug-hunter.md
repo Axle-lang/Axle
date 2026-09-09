@@ -93,7 +93,7 @@ Axle. Ils portent, **en un seul exemplaire**, le mécanisme qu'une phase répèt
 - **`axle_codegen_kernel`** — `FnBuilder`, **la porte unique et gardée** de toute
   construction d'IR : les garde-fous terminateur / φ / typage sont là et nulle
   part ailleurs, donc un `cg.mcg.builder` brut les contourne et est rejeté
-  (`check_no_burst_builder.sh`). Plus `Diamond` (jointure φ), `AbiLayout`,
+  (`raw-builder-in-codegen`). Plus `Diamond` (jointure φ), `AbiLayout`,
   `attr_plan`, `abi64`, `scoped_cache`.
 
 Le partage est net : **le kernel possède la terminaison et l'algèbre ; le

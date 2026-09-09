@@ -57,6 +57,10 @@ pub enum Rule {
     RawLlvmHandleInCodegen,
     /// A synthesised helper function declared outside the kernel region.
     SynthFnOutsideRegion,
+    /// A codegen folder names inkwell more times than its ceiling allows.
+    InkwellDoesNotGrow,
+    /// An IR op emitted on inkwell's builder instead of the kernel's.
+    RawBuilderInCodegen,
 }
 
 impl Rule {
@@ -82,6 +86,8 @@ impl Rule {
             Rule::AddressSpaceOutsideKernel => "address-space-outside-kernel",
             Rule::RawLlvmHandleInCodegen => "raw-llvm-handle-in-codegen",
             Rule::SynthFnOutsideRegion => "synth-fn-outside-region",
+            Rule::InkwellDoesNotGrow => "inkwell-does-not-grow",
+            Rule::RawBuilderInCodegen => "raw-builder-in-codegen",
         }
     }
 
@@ -112,6 +118,8 @@ impl Rule {
             Rule::AddressSpaceOutsideKernel => "kernel doors",
             Rule::RawLlvmHandleInCodegen => "kernel doors",
             Rule::SynthFnOutsideRegion => "kernel regions",
+            Rule::InkwellDoesNotGrow => "kernel doors",
+            Rule::RawBuilderInCodegen => "kernel doors",
         }
     }
 
@@ -137,6 +145,8 @@ impl Rule {
         Rule::AddressSpaceOutsideKernel,
         Rule::RawLlvmHandleInCodegen,
         Rule::SynthFnOutsideRegion,
+        Rule::InkwellDoesNotGrow,
+        Rule::RawBuilderInCodegen,
     ];
 }
 
