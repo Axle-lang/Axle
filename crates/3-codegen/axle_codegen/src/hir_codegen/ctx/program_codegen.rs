@@ -12,11 +12,8 @@
 //! * [`EmitState`] — per-function ephemeral state, in
 //!   [`super::emit_state`].
 
-use super::emit_state::EmitState;
-use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::optimization::runtime_attrs;
-use crate::hir_codegen::optimization::tbaa::TbaaTree;
-use crate::hir_codegen::{decl_types, functions, shared_state, types};
+use std::collections::HashMap;
+
 use axle_codegen_kernel::{Addr, GlobalScope};
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
@@ -24,12 +21,12 @@ use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::targets::{InitializationConfig, Target};
-use inkwell::types::FunctionType;
-use inkwell::values::BasicValueEnum;
-use inkwell::values::FunctionValue;
-use inkwell::values::GlobalValue;
-use inkwell::values::PointerValue;
-use std::collections::HashMap;
+use inkwell::values::{BasicValueEnum, FunctionValue, GlobalValue, PointerValue};
+
+use super::emit_state::EmitState;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::tbaa::TbaaTree;
+use crate::hir_codegen::{decl_types, functions, shared_state, types};
 
 /// Lazy holder for the five thread-local globals backing the
 /// inlined arena fast-path. Populated by
@@ -302,50 +299,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         crate::hir_codegen::dispatch_expr::lower(self, expr)
     }
 
-    /// Idempotently declare a runtime function on the current module.
-    /// Returns the existing `FunctionValue` if one is already bound
-    /// to `symbol`, otherwise adds it with the provided type.
-    ///
-    /// **Bypasses [`ModuleCg::declare_function`] by design** —
-    /// runtime externs are addressed by symbol name (deduplicated
-    /// via `module.get_function(symbol)`), never by `FunctionId.0`,
-    /// so they don't go through and don't perturb the
-    /// `mcg.functions` index protected by `mcg.frozen`. See
-    /// [`ModuleCg::functions`] for the freeze-scope contract.
-    ///
-    /// # Errors
-    /// Returns an `internal_err` when `symbol` is already bound with a
-    /// function type that differs from `fn_ty`. Dedup is by *name*, so
-    /// without this guard a second site requesting a different C-ABI
-    /// signature (arg count / arg types / return type) would silently
-    /// receive the first site's `FunctionValue` and build its call
-    /// against the wrong signature — a codegen↔runtime drift that
-    /// corrupts the IR with no diagnostic. The signature is the SSOT
-    /// for the runtime symbol's shape, mirroring CONV-005 for its name.
-    pub(in crate::hir_codegen) fn declare_runtime_fn(
-        &mut self,
-        symbol: &str,
-        fn_ty: FunctionType<'ctx>,
-    ) -> Result<FunctionValue<'ctx>, CodegenError> {
-        if let Some(f) = self.mcg.module.get_function(symbol) {
-            let existing = f.get_type();
-            if existing != fn_ty {
-                return Err(internal_err(msg::runtime_signature_conflict(
-                    symbol, existing, fn_ty,
-                )));
-            }
-            return Ok(f);
-        }
-        let fn_val = self.mcg.module.add_function(symbol, fn_ty, None);
-        // Attributes are attached at first declaration only — the
-        // short-circuit above returns the already-attributed function on every
-        // later lookup, so the catalogue is consulted once per symbol per
-        // module. A symbol absent from it declares nothing, which LLVM reads as
-        // "may unwind and may read and write every location".
-        runtime_attrs::apply(self.context, symbol, fn_val)?;
-        Ok(fn_val)
-    }
-
     /// Three-pass compilation:
     /// 1. declare user types.
     /// 2. declare every function signature.
@@ -465,6 +418,59 @@ mod tests {
             crate::hir_codegen::CodegenOptions::default(),
         )
         .expect("ProgramCodegen::new_with_opts must succeed for an empty HIR program")
+    }
+
+    /// A declaration that disagrees with the catalogue is refused — the case
+    /// the cross-site guard cannot see, since every site can agree with every
+    /// other and all of them differ from the runtime.
+    #[test]
+    fn test_declare_runtime_fn_refuses_a_signature_off_the_catalogue() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = fresh(&context, &hir);
+
+        // `malloc` is catalogued as `ptr (i64)`. Ask for `ptr (i32)`.
+        let wrong = cg
+            .opaque_ptr_type()
+            .fn_type(&[context.i32_type().into()], false);
+        assert!(
+            cg.declare_runtime_fn(axle_common::abi::symbol::MALLOC, wrong)
+                .is_err(),
+            "a width the catalogue does not declare is refused"
+        );
+    }
+
+    /// And the catalogued shape goes through, so the guard is a comparison
+    /// rather than a blanket refusal.
+    #[test]
+    fn test_declare_runtime_fn_accepts_the_catalogued_signature() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = fresh(&context, &hir);
+
+        let right = cg
+            .opaque_ptr_type()
+            .fn_type(&[context.i64_type().into()], false);
+        assert!(
+            cg.declare_runtime_fn(axle_common::abi::symbol::MALLOC, right)
+                .is_ok(),
+            "the catalogued shape is what a site is supposed to ask for"
+        );
+    }
+
+    /// A symbol with no row passes: the catalogue is partial by construction.
+    #[test]
+    fn test_declare_runtime_fn_leaves_an_uncatalogued_symbol_alone() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = fresh(&context, &hir);
+
+        let any = context.void_type().fn_type(&[], false);
+        assert!(
+            cg.declare_runtime_fn("llvm.a.symbol.no.row.declares", any)
+                .is_ok(),
+            "the catalogue speaks only for what it holds"
+        );
     }
 
     /// The function table is write-once between pass 2 and pass 3:

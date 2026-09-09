@@ -54,11 +54,14 @@ pub struct RuntimeFnDef {
 
 /// Catalog of every runtime function exposed to codegen.
 ///
-/// Single source of truth for runtime function declarations. The codegen
-/// path declares each extern lazily via
-/// `ProgramCodegen::declare_runtime_fn(symbol, fn_ty)` at the first call
-/// site; this table is the authoritative reference for the signatures
-/// those sites must agree on.
+/// Single source of truth for the signatures it declares, and read as one:
+/// codegen assembles each `fn_type` at the first call site, and
+/// `declare_runtime_fn` refuses a declaration that is not the shape the row
+/// here describes. Without that comparison the agreement is only between call
+/// sites, which can all match each other and all differ from the runtime.
+///
+/// Partial on purpose: an LLVM intrinsic and a per-shape SIMD symbol want no
+/// row, and a symbol with no row declares freely.
 pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     // --- Memory Management ---
     RuntimeFnDef {
@@ -374,6 +377,15 @@ pub static NEVER_RETURNS: &[&str] = &[
     symbol::PANIC_OOB,
     symbol::UNHANDLED_EXCEPTION,
 ];
+
+/// The catalogued row for `llvm_symbol`, or `None` when the table does not
+/// declare it — the read that makes [`RUNTIME_FUNCTIONS`]'s claim a fact
+/// rather than a statement.
+pub fn def_for_symbol(llvm_symbol: &str) -> Option<&'static RuntimeFnDef> {
+    RUNTIME_FUNCTIONS
+        .iter()
+        .find(|d| d.llvm_symbol == llvm_symbol)
+}
 
 /// Whether `llvm_symbol` names a runtime function that never returns.
 pub fn never_returns(llvm_symbol: &str) -> bool {

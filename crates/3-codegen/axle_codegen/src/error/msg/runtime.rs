@@ -65,6 +65,25 @@ pub fn runtime_signature_conflict(
     )
 }
 
+/// A declaration's signature disagrees with the row
+/// `abi::runtime_fn::RUNTIME_FUNCTIONS` holds for the symbol.
+///
+/// The table is what the runtime's own `extern "C"` is written against, so a
+/// site that agrees with every other site and differs from the table is
+/// building its call through a frame the callee does not have. The linker
+/// resolves it either way and nothing faults at the boundary.
+pub fn runtime_signature_off_catalogue(
+    symbol: impl std::fmt::Display,
+    catalogued: impl std::fmt::Display,
+    requested: impl std::fmt::Display,
+) -> String {
+    format!(
+        "runtime symbol `{}` is catalogued as `{}` but declared as `{}` \
+         — the catalogue is what the runtime is written against",
+        symbol, catalogued, requested
+    )
+}
+
 /// `super(...)` invoked in a class whose base class has no
 /// constructor.
 pub fn super_base_no_ctor(base_type_id: axle_hir::TypeId) -> String {
