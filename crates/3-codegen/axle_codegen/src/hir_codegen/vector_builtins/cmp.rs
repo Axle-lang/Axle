@@ -18,10 +18,9 @@ use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::fast_math;
 use crate::labels;
-use axle_codegen_kernel::expect_vector;
+use axle_codegen_kernel::{expect_vector, FloatCmp, IntCmp};
 use axle_hir::{HirExpr, VectorShape};
 use inkwell::values::BasicValueEnum;
-use inkwell::{FloatPredicate, IntPredicate};
 
 /// `a.eq(b)` — `<lanes x elem>` × `<lanes x elem>` → integer-mask
 /// `<lanes x int_elem>` (-1 in matching lanes, 0 elsewhere). The sext
@@ -43,14 +42,14 @@ pub(super) fn lower_eq<'ctx, 'hir>(
     let cmp = if shape.elem.is_float() {
         let c = cg
             .ir()
-            .vector_float_compare(FloatPredicate::OEQ, a, b, labels::LL_VEC_EQ)?;
+            .vector_float_compare(FloatCmp::Eq, a, b, labels::LL_VEC_EQ)?;
         // Align the vector `fcmp` on the scalar path (`ops/cmp.rs`): under
         // `@fast` its `nnan`/`ninf` flags fold NaN/Inf edge cases.
         fast_math::apply_to_value(c.into(), cg.state.bindings.current_fp_mode);
         c
     } else {
         cg.ir()
-            .vector_int_compare(IntPredicate::EQ, a, b, labels::LL_VEC_EQ)?
+            .vector_int_compare(IntCmp::Eq, a, b, labels::LL_VEC_EQ)?
     };
     let widened = cg.ir().int_s_extend(cmp, result_ty, labels::LL_VEC_EQ)?;
     Ok(widened.into())

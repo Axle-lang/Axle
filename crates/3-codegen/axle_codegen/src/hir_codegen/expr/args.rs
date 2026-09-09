@@ -6,9 +6,9 @@
 //! loop so the sites stay a single `args::lower_args(...)?` call, and the
 //! per-argument bounds sema proved are announced from one place.
 
+use axle_codegen_kernel::{IntCmp, OrderRel};
 use axle_hir::{CallEffect, HirExpr, HirExprKind, Interval, ProvenRange, POS_INF};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
-use inkwell::IntPredicate;
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;
@@ -157,15 +157,21 @@ fn announce_arg_range<'ctx>(
         return Ok(());
     }
     let lo_const = cg.ir().const_int_of(int_ty, lo as u64, false);
-    let ge = cg
-        .ir()
-        .int_compare(IntPredicate::SGE, iv, lo_const, labels::LL_IDX_NONNEG)?;
+    let ge = cg.ir().int_compare(
+        IntCmp::signed(OrderRel::Ge),
+        iv,
+        lo_const,
+        labels::LL_IDX_NONNEG,
+    )?;
     assume::emit_assume(cg, ge)?;
     if hi != POS_INF {
         let hi_const = cg.ir().const_int_of(int_ty, hi as u64, false);
-        let le =
-            cg.ir()
-                .int_compare(IntPredicate::SLE, iv, hi_const, labels::LL_IDX_UPPER_BOUND)?;
+        let le = cg.ir().int_compare(
+            IntCmp::signed(OrderRel::Le),
+            iv,
+            hi_const,
+            labels::LL_IDX_UPPER_BOUND,
+        )?;
         assume::emit_assume(cg, le)?;
     }
     Ok(())

@@ -27,13 +27,12 @@
 
 use axle_codegen_kernel::{
     expect_int, expect_ptr, nth_param, Addr, Block, CondGuard, CondGuardLabels, GuardedEdge,
-    SplitLabels, SynthFn, SynthFnPlan,
+    IntCmp, SplitLabels, SynthFn, SynthFnPlan,
 };
 use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
 use axle_hir::{ArraySize, HirAllocStrategy, HirType};
 use inkwell::types::StructType;
 use inkwell::values::{FunctionValue, PointerValue};
-use inkwell::IntPredicate;
 
 use super::join_create::join_frame_type;
 use super::join_narrow::{narrow_children_into, NarrowWalk};
@@ -193,7 +192,7 @@ fn step_and_park_if_pending<'ctx>(
     // guard skeleton, with the arm's body left here because it is a `ret`
     // rather than the one abort call the sibling door emits.
     let is_pending = cg.ir().int_compare(
-        IntPredicate::EQ,
+        IntCmp::Eq,
         status,
         cg.ir().const_exact(i64_ty, i128::from(JOIN_STEP_PENDING))?,
         labels::LL_JOIN_RESUME_IS_PENDING,
@@ -216,7 +215,7 @@ fn step_and_park_if_pending<'ctx>(
     let threw_bb = cg.ir().append_in(frame.f, labels::LL_JOIN_RESUME_THREW_BB);
     let done_bb = cg.ir().append_in(frame.f, labels::LL_JOIN_RESUME_DONE_BB);
     let is_threw = cg.ir().int_compare(
-        IntPredicate::EQ,
+        IntCmp::Eq,
         status,
         cg.ir().const_exact(i64_ty, i128::from(JOIN_STEP_THREW))?,
         labels::LL_JOIN_RESUME_IS_THREW,

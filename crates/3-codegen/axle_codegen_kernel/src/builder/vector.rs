@@ -8,9 +8,8 @@
 //! descendant module of the struct's, it reaches the private `builder` field.
 
 use inkwell::values::{BasicValue, BasicValueEnum, IntValue, VectorValue};
-use inkwell::{FloatPredicate, IntPredicate};
 
-use super::{FnBuilder, IrResult};
+use super::{FloatCmp, FnBuilder, IntCmp, IrResult};
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Lane-wise integer compare `lhs <op> rhs` → `<N x i1>`.
@@ -19,12 +18,14 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Propagates an inkwell [`BuilderError`].
     pub fn vector_int_compare(
         &self,
-        op: IntPredicate,
+        cmp: IntCmp,
         lhs: VectorValue<'ctx>,
         rhs: VectorValue<'ctx>,
         name: &str,
     ) -> IrResult<VectorValue<'ctx>> {
-        Ok(self.builder.build_int_compare(op, lhs, rhs, name)?)
+        Ok(self
+            .builder
+            .build_int_compare(cmp.to_llvm(), lhs, rhs, name)?)
     }
 
     /// Lane-wise float compare `lhs <op> rhs` → `<N x i1>`.
@@ -33,12 +34,14 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Propagates an inkwell [`BuilderError`].
     pub fn vector_float_compare(
         &self,
-        op: FloatPredicate,
+        cmp: FloatCmp,
         lhs: VectorValue<'ctx>,
         rhs: VectorValue<'ctx>,
         name: &str,
     ) -> IrResult<VectorValue<'ctx>> {
-        Ok(self.builder.build_float_compare(op, lhs, rhs, name)?)
+        Ok(self
+            .builder
+            .build_float_compare(cmp.to_llvm(), lhs, rhs, name)?)
     }
 
     /// Insert `element` at lane `index` of `vector` (`insertelement`).

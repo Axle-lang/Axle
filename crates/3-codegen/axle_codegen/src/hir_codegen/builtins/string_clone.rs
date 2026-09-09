@@ -72,7 +72,9 @@
 //! alike. Carrying the tag over would make `axle_string_free` a no-op on the
 //! copy — a leak with nothing to report it.
 
-use axle_codegen_kernel::{apply_allocator_attrs, expect_ptr, Cond, FastPath, FastPathLabels};
+use axle_codegen_kernel::{
+    apply_allocator_attrs, expect_ptr, Cond, FastPath, FastPathLabels, IntCmp, OrderRel,
+};
 use axle_common::abi::symbol;
 use axle_common::limits::{
     STRING_ALLOC_OVERHEAD_BYTES, STRING_HEADER_SIZE, STRING_MAX_PAYLOAD_BYTES,
@@ -80,7 +82,6 @@ use axle_common::limits::{
 };
 use axle_hir::HirExpr;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
-use inkwell::IntPredicate;
 
 use super::ProgramCodegen;
 use crate::error::{msg, CodegenError};
@@ -196,9 +197,12 @@ fn fits_ceiling<'ctx, 'hir>(
         .context
         .i64_type()
         .const_int(STRING_MAX_PAYLOAD_BYTES, false);
-    Ok(cg
-        .ir()
-        .int_compare(IntPredicate::ULE, len, ceiling, labels::LL_STR_CLONE_FITS)?)
+    Ok(cg.ir().int_compare(
+        IntCmp::unsigned(OrderRel::Le),
+        len,
+        ceiling,
+        labels::LL_STR_CLONE_FITS,
+    )?)
 }
 
 /// `fast`: take `HEADER + len + 1` bytes from the string-buffer recycler.

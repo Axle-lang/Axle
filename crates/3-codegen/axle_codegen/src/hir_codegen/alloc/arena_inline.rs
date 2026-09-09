@@ -35,14 +35,13 @@
 //!   `@axle_arena_cursor`. Only a count mismatch drops to the runtime
 //!   `axle_arena_reset_to_mark`, which pops + frees the excess.
 
-use axle_codegen_kernel::{get_or_define_tls_global, Addr, CondBranch, CondBranchLabels};
+use axle_codegen_kernel::{get_or_define_tls_global, Addr, CondBranch, CondBranchLabels, IntCmp};
 use axle_common::abi::symbol;
 use axle_common::limits::{
     ARENA_MARK_BIGS_SHIFT, ARENA_MARK_CHUNKS_SHIFT, ARENA_MARK_COUNT_MASK, ARENA_MARK_CURSOR_MASK,
 };
 use inkwell::types::BasicType;
 use inkwell::values::IntValue;
-use inkwell::IntPredicate;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
@@ -326,12 +325,12 @@ pub(in crate::hir_codegen) fn emit_arena_reset_to_mark<'ctx, 'hir>(
 
     let cur_chunks = cg.ir().load_int_at(g.chunks_len, labels::LL_NOOP)?;
     let cur_bigs = cg.ir().load_int_at(g.bigs_len, labels::LL_NOOP)?;
-    let chunks_eq =
-        cg.ir()
-            .int_compare(IntPredicate::EQ, cur_chunks, marked_chunks, labels::LL_NOOP)?;
+    let chunks_eq = cg
+        .ir()
+        .int_compare(IntCmp::Eq, cur_chunks, marked_chunks, labels::LL_NOOP)?;
     let bigs_eq = cg
         .ir()
-        .int_compare(IntPredicate::EQ, cur_bigs, marked_bigs, labels::LL_NOOP)?;
+        .int_compare(IntCmp::Eq, cur_bigs, marked_bigs, labels::LL_NOOP)?;
     let unchanged = cg
         .ir()
         .cond_and(chunks_eq, bigs_eq, labels::LL_ARENA_RESET_UNCHANGED)?;

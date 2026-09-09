@@ -1,5 +1,5 @@
+use crate::builder::{IntCmp, OrderRel};
 use inkwell::context::Context;
-use inkwell::IntPredicate;
 
 use super::i64_fn_fixture;
 use crate::{Cond, FnBuilder, SplitLabels};
@@ -25,7 +25,12 @@ fn test_guard_split_emits_a_verifiable_abort_and_ok_path() {
         .into_int_value();
 
     let bad = fb
-        .int_compare(IntPredicate::SLT, x, i64t.const_zero(), "negative")
+        .int_compare(
+            IntCmp::signed(OrderRel::Lt),
+            x,
+            i64t.const_zero(),
+            "negative",
+        )
         .expect("the guard condition");
     let split = fb
         .guard_split(bad, &labels())
@@ -115,7 +120,12 @@ fn test_resume_after_guard_hands_back_the_branch() {
         .into_int_value();
 
     let bad = fb
-        .int_compare(IntPredicate::SLT, x, i64t.const_zero(), "negative")
+        .int_compare(
+            IntCmp::signed(OrderRel::Lt),
+            x,
+            i64t.const_zero(),
+            "negative",
+        )
         .expect("the guard condition");
     let split = fb
         .guard_split(bad, &labels())
@@ -148,7 +158,12 @@ fn test_guard_split_refuses_a_terminated_block() {
         .into_int_value();
 
     let bad = fb
-        .int_compare(IntPredicate::SLT, x, i64t.const_zero(), "negative")
+        .int_compare(
+            IntCmp::signed(OrderRel::Lt),
+            x,
+            i64t.const_zero(),
+            "negative",
+        )
         .expect("the guard condition");
     fb.ret(Some(&i64t.const_zero()))
         .expect("the caller terminates first");

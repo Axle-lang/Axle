@@ -13,7 +13,7 @@
 //! loop.
 
 use super::i64_fn_fixture;
-use crate::builder::{PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH};
+use crate::builder::{IntCmp, PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH};
 use crate::{FnBuilder, IrError};
 use inkwell::context::Context;
 use inkwell::types::BasicTypeEnum;
@@ -30,7 +30,7 @@ fn test_phi_two_matching_incomings_joins_the_branches() {
     let merge = fb.append("merge").unwrap();
     let p = f.get_nth_param(0).unwrap().into_int_value();
     let cond = fb
-        .int_compare(inkwell::IntPredicate::NE, p, i64t.const_zero(), "c")
+        .int_compare(IntCmp::Ne, p, i64t.const_zero(), "c")
         .unwrap();
     fb.cond_br(cond, then_bb, else_bb).unwrap();
     for bb in [then_bb, else_bb] {
@@ -252,7 +252,7 @@ fn test_phi_duplicate_predecessor_with_equal_values_is_accepted() {
     // destination: the shape LLVM prints as one φ entry per edge.
     let p = f.get_nth_param(0).unwrap().into_int_value();
     let cond = fb
-        .int_compare(inkwell::IntPredicate::NE, p, i64t.const_zero(), "c")
+        .int_compare(IntCmp::Ne, p, i64t.const_zero(), "c")
         .unwrap();
     fb.cond_br(cond, merge, merge).unwrap();
     fb.position(merge);

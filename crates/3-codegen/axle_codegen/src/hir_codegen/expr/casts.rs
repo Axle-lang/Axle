@@ -6,7 +6,7 @@
 
 use axle_codegen_kernel::{
     expect_float, expect_float_type, expect_int, expect_int_type, get_or_declare_fn, GuardAbort,
-    IntWindow, WindowGuardLabels,
+    IntWindow, Signedness, WindowGuardLabels,
 };
 use axle_common::abi::narrow_trap;
 use axle_hir::{CastKind, ScalarSignedness};
@@ -187,7 +187,7 @@ fn checked_narrow<'ctx, 'hir>(
         iv,
         source,
         window,
-        signedness.is_signed(),
+        Signedness::from_signed(signedness.is_signed()),
         WindowGuardLabels {
             low_compare: labels::LL_NARROW_LO_CMP,
             high_compare: labels::LL_NARROW_HI_CMP,

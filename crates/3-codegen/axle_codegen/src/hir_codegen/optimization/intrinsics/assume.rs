@@ -74,6 +74,7 @@ pub(in crate::hir_codegen) fn emit_assume<'ctx, 'hir>(
 mod tests {
     use super::*;
     use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
+    use axle_codegen_kernel::IntCmp;
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::HirProgram;
     use inkwell::context::Context;
@@ -135,7 +136,7 @@ mod tests {
             .into_int_value();
         let cond = cg
             .ir()
-            .int_compare(inkwell::IntPredicate::NE, loaded, i64_ty.const_zero(), "ne")
+            .int_compare(IntCmp::Ne, loaded, i64_ty.const_zero(), "ne")
             .expect("icmp");
         emit_assume(&mut cg, cond).expect("emit_assume must succeed");
         let ir = cg.mcg.module.print_to_string().to_string();

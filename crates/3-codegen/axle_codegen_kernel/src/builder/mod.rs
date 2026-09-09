@@ -148,6 +148,7 @@ mod arith;
 mod block;
 mod bounds;
 mod callable;
+mod compare;
 mod cond;
 mod consts;
 mod downcast;
@@ -171,6 +172,7 @@ pub use abi64::Abi64Encoding;
 pub use block::Block;
 pub use bounds::{GuardAbort, GuardLabels, GuardSplit, InBounds, IndexProof, SplitLabels};
 pub use callable::{code_fn_type, CallShape};
+pub use compare::{FloatCmp, IntCmp, OrderRel, Signedness};
 pub use cond::Cond;
 pub use consts::opaque_ptr_type;
 pub use downcast::{

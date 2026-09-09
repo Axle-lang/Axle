@@ -3,8 +3,9 @@
 //! `module.verify()`, so a broken wrapper (wrong builder call, wrong
 //! operand order) reddens here instead of shipping invalid IR.
 
+use crate::builder::{FloatCmp, IntCmp};
 use inkwell::context::Context;
-use inkwell::{AtomicOrdering, AtomicRMWBinOp, FloatPredicate, IntPredicate};
+use inkwell::{AtomicOrdering, AtomicRMWBinOp};
 
 use super::i64_fn_fixture;
 use crate::{FnBuilder, SyncScope};
@@ -111,7 +112,7 @@ fn float_ops_build_valid_ir() {
     let narrowed = fb.float_trunc(a, f32t, "trunc").unwrap();
     let widened = fb.float_ext(narrowed, f64t, "ext").unwrap();
     let cmp = fb
-        .float_compare(FloatPredicate::OLT, widened, f64t.const_float(2.0), "lt")
+        .float_compare(FloatCmp::Lt, widened, f64t.const_float(2.0), "lt")
         .unwrap();
     let out = fb.int_z_extend(cmp.as_int(), i64t, "zext").unwrap();
     fb.ret(Some(&out)).unwrap();
@@ -210,7 +211,7 @@ fn call_and_global_string_build_valid_ir() {
     let text = fb.global_string_ptr("hello", "str").unwrap();
     let text_ptr = text.as_pointer_value();
     let same = fb
-        .ptr_compare(IntPredicate::EQ, text_ptr, text_ptr, "eq")
+        .ptr_compare(IntCmp::Eq, text_ptr, text_ptr, "eq")
         .unwrap();
     let bump = fb.int_z_extend(same.as_int(), i64t, "z").unwrap();
     let out = fb.int_add(returned, bump, "out").unwrap();

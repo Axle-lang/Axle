@@ -31,11 +31,10 @@
 //! slower, never wrong. Gated to `-O1`+ by the caller: at `-O0` LLVM runs no
 //! LICM, so the prep would be a per-iteration division-bearing call.
 
-use axle_codegen_kernel::{expect_struct, CondBranch, CondBranchLabels};
+use axle_codegen_kernel::{expect_struct, CondBranch, CondBranchLabels, IntCmp, OrderRel};
 use axle_common::abi::symbol;
 use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
 use inkwell::values::IntValue;
-use inkwell::IntPredicate;
 
 use super::arith::arith_int;
 use super::const_div::{magic_remainder, shift_and_signbit};
@@ -97,12 +96,18 @@ pub(in crate::hir_codegen) fn runtime_magic_div<'ctx, 'hir>(
     // 0 / ±1 cases the runtime helper returns no magic for).
     let neg_one = i64_ty.const_all_ones();
     let one = cg.ir().const_exact(i64_ty, 1)?;
-    let below = cg
-        .ir()
-        .int_compare(IntPredicate::SLT, r, neg_one, labels::LL_MAGIC_ELIGIBLE)?;
-    let above = cg
-        .ir()
-        .int_compare(IntPredicate::SGT, r, one, labels::LL_MAGIC_ELIGIBLE)?;
+    let below = cg.ir().int_compare(
+        IntCmp::signed(OrderRel::Lt),
+        r,
+        neg_one,
+        labels::LL_MAGIC_ELIGIBLE,
+    )?;
+    let above = cg.ir().int_compare(
+        IntCmp::signed(OrderRel::Gt),
+        r,
+        one,
+        labels::LL_MAGIC_ELIGIBLE,
+    )?;
     let eligible = cg.ir().cond_or(below, above, labels::LL_MAGIC_ELIGIBLE)?;
 
     let region = CondBranch::open(

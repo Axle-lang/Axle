@@ -47,10 +47,9 @@
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::labels;
-use axle_codegen_kernel::{expect_float, expect_int};
+use axle_codegen_kernel::{expect_float, expect_int, FloatCmp};
 use axle_hir::{HirExpr, HirType, ScalarSignedness};
 use inkwell::values::{BasicValueEnum, IntValue};
-use inkwell::FloatPredicate;
 
 /// Lower `sortKey(x) : i64` to an order-preserving unsigned key.
 ///
@@ -129,7 +128,7 @@ fn float64_key<'ctx, 'hir>(
     // is NaN.
     let is_nan = cg
         .ir()
-        .float_compare(FloatPredicate::UNO, f, f, labels::LL_NOOP)?;
+        .float_compare(FloatCmp::IsNan, f, f, labels::LL_NOOP)?;
     let all_ones = cg.ir().const_all_ones(i64_ty);
     let key = cg
         .ir()
@@ -151,7 +150,7 @@ fn float32_key<'ctx, 'hir>(
     let wide = cg.ir().int_z_extend(transformed, i64_ty, labels::LL_NOOP)?;
     let is_nan = cg
         .ir()
-        .float_compare(FloatPredicate::UNO, f, f, labels::LL_NOOP)?;
+        .float_compare(FloatCmp::IsNan, f, f, labels::LL_NOOP)?;
     // f32 keys live in the low 32 bits, so a NaN maps to `0xFFFF_FFFF` to
     // stay the largest among them.
     let nan_key = cg.ir().const_u64(0xFFFF_FFFF);

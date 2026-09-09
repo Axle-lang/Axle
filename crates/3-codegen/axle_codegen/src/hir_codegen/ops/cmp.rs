@@ -11,10 +11,9 @@ use crate::hir_codegen::numeric::coerce_numeric;
 use crate::hir_codegen::optimization::fast_math;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_float, expect_int};
+use axle_codegen_kernel::{expect_float, expect_int, FloatCmp, IntCmp, OrderRel};
 use axle_hir::{CmpOp, HirExpr, HirType, ScalarSignedness};
 use inkwell::values::BasicValueEnum;
-use inkwell::{FloatPredicate, IntPredicate};
 
 /// One side of a comparison: the sema-stamped type of the operand, and
 /// the value it lowered to.
@@ -144,14 +143,14 @@ fn scalar_cmp<'ctx, 'hir>(
     let r = coerce_numeric(cg, r_raw, common_ty)?;
     if common_ty.is_float() {
         let pred = match op {
-            CmpOp::Eq => FloatPredicate::OEQ,
+            CmpOp::Eq => FloatCmp::Eq,
             // Unordered: `NaN != x` is true (IEEE / Rust semantics).
             // `ONE` (ordered) would wrongly make `NaN != NaN` false.
-            CmpOp::NotEq => FloatPredicate::UNE,
-            CmpOp::Less => FloatPredicate::OLT,
-            CmpOp::LessEq => FloatPredicate::OLE,
-            CmpOp::Greater => FloatPredicate::OGT,
-            CmpOp::GreaterEq => FloatPredicate::OGE,
+            CmpOp::NotEq => FloatCmp::Ne,
+            CmpOp::Less => FloatCmp::Lt,
+            CmpOp::LessEq => FloatCmp::Le,
+            CmpOp::Greater => FloatCmp::Gt,
+            CmpOp::GreaterEq => FloatCmp::Ge,
         };
         let cmp_result = cg.ir().float_compare(
             pred,
@@ -170,16 +169,16 @@ fn scalar_cmp<'ctx, 'hir>(
         // signed (`S*`) vs unsigned (`U*`) per the sema stamp. Every
         // current scalar is signed, so the `S*` arm is taken today.
         let pred = match (op, signedness.is_signed()) {
-            (CmpOp::Eq, _) => IntPredicate::EQ,
-            (CmpOp::NotEq, _) => IntPredicate::NE,
-            (CmpOp::Less, true) => IntPredicate::SLT,
-            (CmpOp::Less, false) => IntPredicate::ULT,
-            (CmpOp::LessEq, true) => IntPredicate::SLE,
-            (CmpOp::LessEq, false) => IntPredicate::ULE,
-            (CmpOp::Greater, true) => IntPredicate::SGT,
-            (CmpOp::Greater, false) => IntPredicate::UGT,
-            (CmpOp::GreaterEq, true) => IntPredicate::SGE,
-            (CmpOp::GreaterEq, false) => IntPredicate::UGE,
+            (CmpOp::Eq, _) => IntCmp::Eq,
+            (CmpOp::NotEq, _) => IntCmp::Ne,
+            (CmpOp::Less, true) => IntCmp::signed(OrderRel::Lt),
+            (CmpOp::Less, false) => IntCmp::unsigned(OrderRel::Lt),
+            (CmpOp::LessEq, true) => IntCmp::signed(OrderRel::Le),
+            (CmpOp::LessEq, false) => IntCmp::unsigned(OrderRel::Le),
+            (CmpOp::Greater, true) => IntCmp::signed(OrderRel::Gt),
+            (CmpOp::Greater, false) => IntCmp::unsigned(OrderRel::Gt),
+            (CmpOp::GreaterEq, true) => IntCmp::signed(OrderRel::Ge),
+            (CmpOp::GreaterEq, false) => IntCmp::unsigned(OrderRel::Ge),
         };
         Ok(cg
             .ir()
@@ -207,8 +206,8 @@ fn cmp_pointers<'ctx, 'hir>(
     r_raw: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let pred = match op {
-        CmpOp::Eq => IntPredicate::EQ,
-        CmpOp::NotEq => IntPredicate::NE,
+        CmpOp::Eq => IntCmp::Eq,
+        CmpOp::NotEq => IntCmp::Ne,
         // Ordering on pointers is rejected by sema (`is_ordered`
         // only accepts numeric / char / unit). Reaching this arm
         // therefore signals a sema/codegen drift, and we fail loud

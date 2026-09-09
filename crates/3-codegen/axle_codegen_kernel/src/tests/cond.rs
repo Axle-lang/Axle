@@ -1,5 +1,5 @@
+use crate::builder::{IntCmp, OrderRel};
 use inkwell::context::Context;
-use inkwell::IntPredicate;
 
 use super::i64_fn_fixture;
 use crate::{Cond, FnBuilder};
@@ -23,10 +23,20 @@ fn test_cond_combinations_emit_one_bit_operations() {
         .into_int_value();
 
     let positive = fb
-        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .int_compare(
+            IntCmp::signed(OrderRel::Gt),
+            x,
+            i64t.const_zero(),
+            "positive",
+        )
         .expect("a comparison");
     let small = fb
-        .int_compare(IntPredicate::SLT, x, i64t.const_int(64, false), "small")
+        .int_compare(
+            IntCmp::signed(OrderRel::Lt),
+            x,
+            i64t.const_int(64, false),
+            "small",
+        )
         .expect("another");
 
     let both = fb.cond_and(positive, small, "both").expect("and");
@@ -66,7 +76,12 @@ fn test_a_cond_branches_directly_and_stores_through_as_int() {
         .into_int_value();
 
     let positive = fb
-        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .int_compare(
+            IntCmp::signed(OrderRel::Gt),
+            x,
+            i64t.const_zero(),
+            "positive",
+        )
         .expect("a comparison");
     let slot = fb
         .alloca_in_entry(ctx.bool_type(), "flag")
@@ -113,7 +128,12 @@ fn test_the_constant_questions_answer_for_their_own_situation() {
         .expect("the fixture takes one i64")
         .into_int_value();
     let runtime = fb
-        .int_compare(IntPredicate::SGT, x, ctx.i64_type().const_zero(), "p")
+        .int_compare(
+            IntCmp::signed(OrderRel::Gt),
+            x,
+            ctx.i64_type().const_zero(),
+            "p",
+        )
         .expect("a runtime comparison");
     assert!(
         !runtime.is_const_false() && !runtime.is_const_true(),

@@ -12,14 +12,13 @@
 //! of two constant vectors, and a folded test proves nothing about the
 //! instruction the wrapper emits.
 
-use crate::builder::IrError;
+use crate::builder::{FloatCmp, IntCmp, IrError, OrderRel};
 use crate::FnBuilder;
 use inkwell::builder::{Builder, BuilderError};
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::types::VectorType;
 use inkwell::values::{FunctionValue, VectorValue};
-use inkwell::{FloatPredicate, IntPredicate};
 
 /// `fn f(<4 x i32>, <4 x i32>, <4 x float>, <4 x float>)`, positioned at its
 /// entry block — non-constant operands of both element kinds.
@@ -64,7 +63,7 @@ fn test_vector_int_compare_yields_one_i1_per_lane() {
     let (a, b) = int_params(f);
 
     let mask = fb
-        .vector_int_compare(IntPredicate::SGT, a, b, "m")
+        .vector_int_compare(IntCmp::signed(OrderRel::Gt), a, b, "m")
         .expect("both operands are <4 x i32>");
     fb.ret(None).expect("terminate");
 
@@ -93,7 +92,7 @@ fn test_vector_float_compare_yields_one_i1_per_lane() {
     let (a, b) = float_params(f);
 
     let mask = fb
-        .vector_float_compare(FloatPredicate::OLT, a, b, "m")
+        .vector_float_compare(FloatCmp::Lt, a, b, "m")
         .expect("both operands are <4 x float>");
     fb.ret(None).expect("terminate");
 
@@ -200,9 +199,8 @@ fn test_vector_ops_on_an_unpositioned_builder_are_builder_errors() {
     let fb = FnBuilder::new(&ctx, &builder);
 
     let results = [
-        fb.vector_int_compare(IntPredicate::EQ, iv, iv, "a").err(),
-        fb.vector_float_compare(FloatPredicate::OEQ, fv, fv, "b")
-            .err(),
+        fb.vector_int_compare(IntCmp::Eq, iv, iv, "a").err(),
+        fb.vector_float_compare(FloatCmp::Eq, fv, fv, "b").err(),
         fb.insert_element(iv, i32t.const_zero(), idx, "c").err(),
         fb.extract_element(iv, idx, "d").err(),
         fb.shuffle_vector(iv, iv, iv, "e").err(),

@@ -14,7 +14,7 @@
 //! position names, so the caller does not have to say which. Exit: the
 //! builder sits in the walk's exit block, the destination buffer filled.
 
-use axle_codegen_kernel::{CountOrder, CountedLoop, CountedLoopLabels, ElemGep};
+use axle_codegen_kernel::{CountedLoop, CountedLoopLabels, ElemGep, Signedness};
 use axle_hir::HirType;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{IntValue, PointerValue};
@@ -61,7 +61,7 @@ pub(super) fn narrow_children_into<'ctx>(
         j_slot,
         walk.count,
         // The count is how many children settled — never negative.
-        CountOrder::Unsigned,
+        Signedness::Unsigned,
         CountedLoopLabels {
             header: labels::LL_JOIN_RESUME_COND_BB,
             body: labels::LL_JOIN_RESUME_BODY_BB,

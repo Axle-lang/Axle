@@ -41,12 +41,13 @@
 //! genuinely non-orderable operand (tuple, array, …) — which no `ArrayList<T>`
 //! element instantiation produces — is rejected with a typed internal error.
 
-use axle_codegen_kernel::{expect_float, expect_int, expect_ptr, Cond};
+use axle_codegen_kernel::{
+    expect_float, expect_int, expect_ptr, Cond, FloatCmp, IntCmp, OrderRel, Signedness,
+};
 use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
 use axle_hir::{HirExpr, HirType, ScalarSignedness};
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::BasicValueEnum;
-use inkwell::{FloatPredicate, IntPredicate};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -117,10 +118,10 @@ fn three_way_ptr<'ctx, 'hir>(
     let bi = cg.ir().ptr_to_int(b, i64_ty, labels::LL_NOOP)?;
     let a_gt_b = cg
         .ir()
-        .int_compare(IntPredicate::UGT, ai, bi, labels::LL_NOOP)?;
+        .int_compare(IntCmp::unsigned(OrderRel::Gt), ai, bi, labels::LL_NOOP)?;
     let a_lt_b = cg
         .ir()
-        .int_compare(IntPredicate::ULT, ai, bi, labels::LL_NOOP)?;
+        .int_compare(IntCmp::unsigned(OrderRel::Lt), ai, bi, labels::LL_NOOP)?;
     three_way_from_flags(cg, a_gt_b, a_lt_b)
 }
 
@@ -133,11 +134,9 @@ fn three_way_int<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let a = expect_int(a, "compare integer operand lowers to an int")?;
     let b = expect_int(b, "compare integer operand lowers to an int")?;
-    let (gt, lt) = if signedness.is_signed() {
-        (IntPredicate::SGT, IntPredicate::SLT)
-    } else {
-        (IntPredicate::UGT, IntPredicate::ULT)
-    };
+    let of = Signedness::from_signed(signedness.is_signed());
+    let gt = IntCmp::ordered(OrderRel::Gt, of);
+    let lt = IntCmp::ordered(OrderRel::Lt, of);
     let a_gt_b = cg.ir().int_compare(gt, a, b, labels::LL_NOOP)?;
     let a_lt_b = cg.ir().int_compare(lt, a, b, labels::LL_NOOP)?;
     three_way_from_flags(cg, a_gt_b, a_lt_b)
@@ -152,19 +151,15 @@ fn three_way_float<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let a = expect_float(a, "compare float operand lowers to a float")?;
     let b = expect_float(b, "compare float operand lowers to a float")?;
-    let ordered_gt = cg
-        .ir()
-        .float_compare(FloatPredicate::OGT, a, b, labels::LL_NOOP)?;
-    let ordered_lt = cg
-        .ir()
-        .float_compare(FloatPredicate::OLT, a, b, labels::LL_NOOP)?;
+    let ordered_gt = cg.ir().float_compare(FloatCmp::Gt, a, b, labels::LL_NOOP)?;
+    let ordered_lt = cg.ir().float_compare(FloatCmp::Lt, a, b, labels::LL_NOOP)?;
     // `fcmp uno x, x` is true iff x is NaN.
     let a_nan = cg
         .ir()
-        .float_compare(FloatPredicate::UNO, a, a, labels::LL_NOOP)?;
+        .float_compare(FloatCmp::IsNan, a, a, labels::LL_NOOP)?;
     let b_nan = cg
         .ir()
-        .float_compare(FloatPredicate::UNO, b, b, labels::LL_NOOP)?;
+        .float_compare(FloatCmp::IsNan, b, b, labels::LL_NOOP)?;
     let not_a_nan = cg.ir().cond_not(a_nan, labels::LL_NOOP)?;
     let not_b_nan = cg.ir().cond_not(b_nan, labels::LL_NOOP)?;
     // a is NaN, b is not → a sorts after b; symmetric for b.

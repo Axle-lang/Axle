@@ -39,12 +39,13 @@
 //! the inline path is the only one codegen emits.
 
 use axle_codegen_kernel::{
-    Addr, Cond, CondGuard, CondGuardLabels, GuardedEdge, NullGuard, NullGuardLabels, SyncScope,
+    Addr, Cond, CondGuard, CondGuardLabels, GuardedEdge, IntCmp, NullGuard, NullGuardLabels,
+    SyncScope,
 };
 use axle_common::abi::{fn_name, REFCOUNT_DEC_UNDERFLOW_MSG, REFCOUNT_INC_OVERFLOW_MSG};
 use axle_hir::{HirExpr, HirExprKind, RefcountAtomicity, TypeId};
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
-use inkwell::{AtomicOrdering, AtomicRMWBinOp, IntPredicate};
+use inkwell::{AtomicOrdering, AtomicRMWBinOp};
 
 use super::runtime_call::{emit_runtime_guard, RuntimeCall, RuntimeReturn};
 use super::ProgramCodegen;
@@ -213,7 +214,7 @@ pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
     let max = cg.ir().const_exact(i32_ty, i128::from(u32::MAX))?;
     let ovf = cg
         .ir()
-        .int_compare(IntPredicate::EQ, prev, max, labels::LL_REFCOUNT_INC_OVF_CMP)?;
+        .int_compare(IntCmp::Eq, prev, max, labels::LL_REFCOUNT_INC_OVF_CMP)?;
     emit_runtime_guard(
         cg,
         ovf,
@@ -335,7 +336,7 @@ fn emit_dec_and_test<'ctx, 'hir>(
     let zero = i32_ty.const_zero();
     let uf = cg
         .ir()
-        .int_compare(IntPredicate::EQ, prev, zero, labels::LL_REFCOUNT_DEC_UF_CMP)?;
+        .int_compare(IntCmp::Eq, prev, zero, labels::LL_REFCOUNT_DEC_UF_CMP)?;
     emit_runtime_guard(
         cg,
         uf,
@@ -347,12 +348,9 @@ fn emit_dec_and_test<'ctx, 'hir>(
     let sentinel = cg
         .ir()
         .const_exact(i32_ty, i128::from(REFCOUNT_LAST_DROP))?;
-    Ok(cg.ir().int_compare(
-        IntPredicate::EQ,
-        prev,
-        sentinel,
-        labels::LL_REFCOUNT_IS_ZERO,
-    )?)
+    Ok(cg
+        .ir()
+        .int_compare(IntCmp::Eq, prev, sentinel, labels::LL_REFCOUNT_IS_ZERO)?)
 }
 
 /// The dec-then-conditional-drop diamond documented in the module header:

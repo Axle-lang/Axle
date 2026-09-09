@@ -9,6 +9,7 @@
 //! not reported at all, which is the argument for the engine.
 
 use super::i64_fn_fixture;
+use crate::builder::{IntCmp, OrderRel};
 use crate::{
     Addr, CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, FnBuilder, GuardedEdge,
     NullGuard, NullGuardLabels,
@@ -16,7 +17,6 @@ use crate::{
 use inkwell::context::Context;
 use inkwell::types::BasicType;
 use inkwell::AddressSpace;
-use inkwell::IntPredicate;
 
 fn labels() -> CondBranchLabels<'static> {
     CondBranchLabels {
@@ -39,7 +39,12 @@ fn test_cond_branch_seals_a_verifiable_two_way_phi() {
         .into_int_value();
 
     let cond = fb
-        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .int_compare(
+            IntCmp::signed(OrderRel::Gt),
+            x,
+            i64t.const_zero(),
+            "positive",
+        )
         .expect("the condition");
     let br = CondBranch::open(&fb, cond, labels()).expect("open in the entry block");
     let doubled = fb.int_add(x, x, "doubled").expect("the then arm's work");
@@ -84,7 +89,12 @@ fn test_cond_branch_keys_the_phi_on_the_block_an_arm_ends_in() {
         .into_int_value();
 
     let cond = fb
-        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .int_compare(
+            IntCmp::signed(OrderRel::Gt),
+            x,
+            i64t.const_zero(),
+            "positive",
+        )
         .expect("the condition");
     let br = CondBranch::open(&fb, cond, labels()).expect("open");
 
@@ -130,7 +140,12 @@ fn test_cond_branch_gives_a_self_terminated_arm_no_phi_incoming() {
         .into_int_value();
 
     let cond = fb
-        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .int_compare(
+            IntCmp::signed(OrderRel::Gt),
+            x,
+            i64t.const_zero(),
+            "positive",
+        )
         .expect("the condition");
     let br = CondBranch::open(&fb, cond, labels()).expect("open");
     fb.ret(Some(&i64t.const_zero()))
@@ -165,7 +180,12 @@ fn test_cond_branch_with_both_arms_terminated_caps_the_join() {
         .into_int_value();
 
     let cond = fb
-        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .int_compare(
+            IntCmp::signed(OrderRel::Gt),
+            x,
+            i64t.const_zero(),
+            "positive",
+        )
         .expect("the condition");
     let br = CondBranch::open(&fb, cond, labels()).expect("open");
     fb.ret(Some(&i64t.const_zero()))
@@ -192,7 +212,12 @@ fn test_cond_branch_hands_back_the_branch_it_emitted() {
         .into_int_value();
 
     let cond = fb
-        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .int_compare(
+            IntCmp::signed(OrderRel::Gt),
+            x,
+            i64t.const_zero(),
+            "positive",
+        )
         .expect("the condition");
     let br = CondBranch::open(&fb, cond, labels()).expect("open");
     let emitted = br.branch();
@@ -227,7 +252,12 @@ fn test_cond_guard_emits_no_else_block() {
         .expect("a slot");
     fb.store(slot, i64t.const_zero()).expect("init");
     let cond = fb
-        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .int_compare(
+            IntCmp::signed(OrderRel::Gt),
+            x,
+            i64t.const_zero(),
+            "positive",
+        )
         .expect("the condition");
     let guard = CondGuard::open(
         &fb,
@@ -274,7 +304,12 @@ fn test_cond_guard_closes_from_the_block_the_body_ends_in() {
         .into_int_value();
 
     let cond = fb
-        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .int_compare(
+            IntCmp::signed(OrderRel::Gt),
+            x,
+            i64t.const_zero(),
+            "positive",
+        )
         .expect("the condition");
     let guard = CondGuard::open(
         &fb,
@@ -315,7 +350,12 @@ fn test_cond_guard_leaves_a_self_terminated_body_alone() {
         .into_int_value();
 
     let cond = fb
-        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .int_compare(
+            IntCmp::signed(OrderRel::Gt),
+            x,
+            i64t.const_zero(),
+            "positive",
+        )
         .expect("the condition");
     let guard = CondGuard::open(
         &fb,
@@ -601,7 +641,12 @@ fn test_guarded_edge_decides_which_side_of_the_branch_holds_the_work() {
             .into_int_value();
 
         let cond = fb
-            .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+            .int_compare(
+                IntCmp::signed(OrderRel::Gt),
+                x,
+                i64t.const_zero(),
+                "positive",
+            )
             .expect("the condition");
         let guard = CondGuard::open(
             &fb,
@@ -641,7 +686,12 @@ fn test_cond_branch_seal_refuses_arms_that_disagree_about_a_value() {
         .into_int_value();
 
     let cond = fb
-        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .int_compare(
+            IntCmp::signed(OrderRel::Gt),
+            x,
+            i64t.const_zero(),
+            "positive",
+        )
         .expect("the condition");
     CondBranch::open(&fb, cond, labels())
         .expect("open")

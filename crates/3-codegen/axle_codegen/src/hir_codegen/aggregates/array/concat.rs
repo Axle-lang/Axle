@@ -21,7 +21,7 @@
 //!    slot is `RefcountInc`-ed as it is copied.
 
 use axle_codegen_kernel::{
-    expect_int, expect_ptr, Addr, CountOrder, CountedLoop, CountedLoopLabels, ElemGep,
+    expect_int, expect_ptr, Addr, CountedLoop, CountedLoopLabels, ElemGep, Signedness,
 };
 use axle_common::limits::ARRAY_LEN_OFFSET;
 use axle_hir::{HirAllocStrategy, HirArraySegment, HirExpr, HirType, RefcountAtomicity, TypeId};
@@ -298,7 +298,7 @@ fn copy_spread<'ctx, 'hir>(
         spread.j_slot,
         spread.len,
         // A segment length is an element count, never negative.
-        CountOrder::Unsigned,
+        Signedness::Unsigned,
         CountedLoopLabels {
             header: labels::LL_CONCAT_COND_BB,
             body: labels::LL_CONCAT_BODY_BB,

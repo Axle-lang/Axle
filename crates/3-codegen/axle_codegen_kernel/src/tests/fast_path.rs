@@ -1,8 +1,8 @@
 use super::i64_fn_fixture;
+use crate::builder::{IntCmp, OrderRel};
 use crate::{FastPath, FastPathLabels, FnBuilder};
 use inkwell::context::Context;
 use inkwell::types::BasicType;
-use inkwell::IntPredicate;
 
 fn labels() -> FastPathLabels<'static> {
     FastPathLabels {
@@ -27,11 +27,21 @@ fn test_fast_path_seals_a_verifiable_two_precondition_phi() {
 
     let path = FastPath::open(&fb, labels()).expect("open in the entry block");
     let positive = fb
-        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .int_compare(
+            IntCmp::signed(OrderRel::Gt),
+            x,
+            i64t.const_zero(),
+            "positive",
+        )
         .expect("the first condition");
     path.require(&fb, positive, "hdr").expect("first guard");
     let small = fb
-        .int_compare(IntPredicate::SLT, x, i64t.const_int(64, false), "small")
+        .int_compare(
+            IntCmp::signed(OrderRel::Lt),
+            x,
+            i64t.const_int(64, false),
+            "small",
+        )
         .expect("the second condition, safe only past the first");
     path.require(&fb, small, "fast").expect("second guard");
     let doubled = fb.int_add(x, x, "doubled").expect("the hot work");
@@ -82,7 +92,12 @@ fn test_fast_path_keys_the_phi_on_the_block_the_hot_path_ends_in() {
 
     let path = FastPath::open(&fb, labels()).expect("open");
     let positive = fb
-        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .int_compare(
+            IntCmp::signed(OrderRel::Gt),
+            x,
+            i64t.const_zero(),
+            "positive",
+        )
         .expect("the condition");
     path.require(&fb, positive, "fast").expect("guard");
 
@@ -131,7 +146,12 @@ fn test_fast_path_gives_a_self_terminated_hot_path_no_phi_incoming() {
 
     let path = FastPath::open(&fb, labels()).expect("open");
     let positive = fb
-        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .int_compare(
+            IntCmp::signed(OrderRel::Gt),
+            x,
+            i64t.const_zero(),
+            "positive",
+        )
         .expect("the condition");
     path.require(&fb, positive, "fast").expect("guard");
     fb.ret(Some(&i64t.const_zero()))
@@ -172,11 +192,21 @@ fn test_fast_path_lays_the_fallback_and_join_behind_the_hot_blocks() {
 
     let path = FastPath::open(&fb, labels()).expect("open");
     let positive = fb
-        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .int_compare(
+            IntCmp::signed(OrderRel::Gt),
+            x,
+            i64t.const_zero(),
+            "positive",
+        )
         .expect("the first condition");
     path.require(&fb, positive, "hdr").expect("first guard");
     let small = fb
-        .int_compare(IntPredicate::SLT, x, i64t.const_int(64, false), "small")
+        .int_compare(
+            IntCmp::signed(OrderRel::Lt),
+            x,
+            i64t.const_int(64, false),
+            "small",
+        )
         .expect("the second condition");
     path.require(&fb, small, "fast").expect("second guard");
 
@@ -223,7 +253,12 @@ fn test_fast_path_close_emits_no_phi_and_lands_at_the_join() {
     fb.store(slot, i64t.const_zero()).expect("init");
     let path = FastPath::open(&fb, labels()).expect("open");
     let positive = fb
-        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .int_compare(
+            IntCmp::signed(OrderRel::Gt),
+            x,
+            i64t.const_zero(),
+            "positive",
+        )
         .expect("the condition");
     path.require(&fb, positive, "fast").expect("guard");
     fb.store(slot, x).expect("the guarded write");
@@ -261,7 +296,12 @@ fn test_fast_path_hands_back_each_branch_it_emitted() {
 
     let path = FastPath::open(&fb, labels()).expect("open");
     let positive = fb
-        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .int_compare(
+            IntCmp::signed(OrderRel::Gt),
+            x,
+            i64t.const_zero(),
+            "positive",
+        )
         .expect("the condition");
     let branch = path.require(&fb, positive, "fast").expect("guard");
     assert!(
@@ -294,7 +334,12 @@ fn test_fast_path_seal_refuses_paths_that_disagree_about_a_value() {
 
     let path = FastPath::open(&fb, labels()).expect("open");
     let positive = fb
-        .int_compare(IntPredicate::SGT, x, i64t.const_zero(), "positive")
+        .int_compare(
+            IntCmp::signed(OrderRel::Gt),
+            x,
+            i64t.const_zero(),
+            "positive",
+        )
         .expect("the condition");
     path.require(&fb, positive, "fast").expect("guard");
     path.otherwise(&fb, None)

@@ -31,7 +31,7 @@
 //! is `[ i64 capacity | i64 length ] [ T x capacity ]`.
 
 use axle_codegen_kernel::{
-    expect_int, CountOrder, CountedLoop, CountedLoopLabels, ElemGep, NullGuard, NullGuardLabels,
+    expect_int, CountedLoop, CountedLoopLabels, ElemGep, NullGuard, NullGuardLabels, Signedness,
 };
 use axle_common::abi::fn_name;
 use axle_common::limits::{ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
@@ -290,7 +290,7 @@ where
         &cg.ir(),
         i_slot,
         len_val,
-        CountOrder::Signed,
+        Signedness::Signed,
         CountedLoopLabels {
             header: labels::LL_ARR_FREE_HEADER_BB,
             body: labels::LL_ARR_FREE_BODY_BB,

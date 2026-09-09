@@ -110,7 +110,7 @@ and an ok block execution resumes in.
 - `FnBuilder::guard_index(idx, len, …)` is `guard_condition` with the single
   unsigned compare an index needs: `uge` covers both ends, because a negative
   index sign-extended to the pointer width reads as a huge unsigned value.
-- `FnBuilder::guard_int_window(value, source, target, signed, …)` is one
+- `FnBuilder::guard_int_window(value, source, target, of, …)` is one
   `guard_condition` per bound the source can actually miss — which of them is
   needed is a question about the two `IntWindow`s, and how they are compared
   comes from the **source's** reading, because a negative `i32` must compare
@@ -288,6 +288,26 @@ entry-block alloca survives that without growing the frame once per iteration.
 `open` leaves the builder in the body with `iv()` live; `close` emits the latch
 and reaches the exit. `#[must_use]`, because an open loop that is never closed
 is a body with no way back.
+
+## `compare` — the relation, and how the operands are read
+
+LLVM packs two decisions into one token: `slt` and `ult` are the same relation
+over the same bits, and the letter is a claim about the operands that nothing
+checks. A wrong one verifies — a negative index read unsigned is a huge
+positive that passes an upper-bound test — and nothing between there and the
+binary says a word.
+
+`IntCmp` splits them. Only an ordering carries a `Signedness`, because only an
+ordering has one; equality is a single instruction either way, and a door that
+asked for a reading there would be asking for an answer it discards. `FloatCmp`
+is the same split over the axis floats have instead: one variant per source
+operator, each carrying the NaN answer that operator means, since `==` answers
+false on a NaN and `!=` answers true.
+
+`Signedness` is one name for a question three doors were each asking their own
+way — a `CountOrder` enum on the counted loop, a positional `bool` on the
+window guard, a hand-built pair of predicates in `builtins/cmp3.rs`. All three
+now pass the same value through.
 
 ## `cond` — the `i1` a branch is allowed to test
 

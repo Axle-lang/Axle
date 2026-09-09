@@ -1,5 +1,5 @@
 use super::i64_fn_fixture;
-use crate::{Addr, CountOrder, CountedLoop, CountedLoopLabels, FnBuilder};
+use crate::{Addr, CountedLoop, CountedLoopLabels, FnBuilder, Signedness};
 use inkwell::context::Context;
 use inkwell::types::BasicType;
 
@@ -33,7 +33,7 @@ fn test_counted_loop_emits_a_verifiable_counted_walk() {
         i64t.as_basic_type_enum(),
     );
 
-    let walk = CountedLoop::open(&fb, slot, bound, CountOrder::Unsigned, labels()).expect("open");
+    let walk = CountedLoop::open(&fb, slot, bound, Signedness::Unsigned, labels()).expect("open");
     // The body's work is dead on purpose: a value defined here does not
     // dominate the exit, and returning it would be a test bug rather than an
     // engine one.
@@ -60,8 +60,8 @@ fn test_counted_loop_emits_a_verifiable_counted_walk() {
 #[test]
 fn test_count_order_decides_the_header_predicate() {
     for (order, expected) in [
-        (CountOrder::Signed, "icmp slt"),
-        (CountOrder::Unsigned, "icmp ult"),
+        (Signedness::Signed, "icmp slt"),
+        (Signedness::Unsigned, "icmp ult"),
     ] {
         let ctx = Context::create();
         let (module, builder, f) = i64_fn_fixture(&ctx);
@@ -111,7 +111,7 @@ fn test_counted_loop_refuses_a_slot_that_holds_another_type() {
     );
 
     assert!(
-        CountedLoop::open(&fb, narrow, bound, CountOrder::Unsigned, labels()).is_err(),
+        CountedLoop::open(&fb, narrow, bound, Signedness::Unsigned, labels()).is_err(),
         "an i32 slot cannot count an i64 bound"
     );
 }
@@ -134,7 +134,7 @@ fn test_counted_loop_leaves_a_self_terminated_body_alone() {
         i64t.as_basic_type_enum(),
     );
 
-    let walk = CountedLoop::open(&fb, slot, bound, CountOrder::Unsigned, labels()).expect("open");
+    let walk = CountedLoop::open(&fb, slot, bound, Signedness::Unsigned, labels()).expect("open");
     fb.ret(Some(&i64t.const_zero()))
         .expect("the body returns out of the loop");
     walk.close(&fb).expect("close over a terminated body");
@@ -161,7 +161,7 @@ fn test_counted_loop_hands_back_a_latch_the_body_can_rejoin() {
         i64t.as_basic_type_enum(),
     );
 
-    let walk = CountedLoop::open(&fb, slot, bound, CountOrder::Unsigned, labels()).expect("open");
+    let walk = CountedLoop::open(&fb, slot, bound, Signedness::Unsigned, labels()).expect("open");
     fb.br(walk.cont()).expect("the body skips to the latch");
     walk.close(&fb).expect("close");
     fb.ret(Some(&i64t.const_zero())).expect("the exit returns");

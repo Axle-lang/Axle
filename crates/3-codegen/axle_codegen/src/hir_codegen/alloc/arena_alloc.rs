@@ -9,10 +9,11 @@
 //! `arena_inline` module, which also owns the shared globals + cursor
 //! slot this path reads through `super::`.
 
-use axle_codegen_kernel::{expect_ptr, Addr, CondBranch, CondBranchElse, CondBranchLabels};
+use axle_codegen_kernel::{
+    expect_ptr, Addr, CondBranch, CondBranchElse, CondBranchLabels, IntCmp, OrderRel,
+};
 use axle_common::abi::symbol;
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
-use inkwell::IntPredicate;
 
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::alloc::arena_inline::{
@@ -110,9 +111,12 @@ fn emit_bump_check<'ctx, 'hir>(
     // per iteration (`arena_inline::chunk_slots`).
     let end_slot = chunk_slots(cg)?.end;
     let end = cg.ir().load_int_at(end_slot, labels::LL_ARENA_END_LOAD)?;
-    let fits = cg
-        .ir()
-        .int_compare(IntPredicate::ULE, new_cur, end, labels::LL_ARENA_FITS)?;
+    let fits = cg.ir().int_compare(
+        IntCmp::unsigned(OrderRel::Le),
+        new_cur,
+        end,
+        labels::LL_ARENA_FITS,
+    )?;
     let paths = CondBranch::open(
         &cg.ir(),
         fits,

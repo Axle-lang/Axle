@@ -7,10 +7,9 @@
 //! of the union storage into its local — the destructure mirror of
 //! `aggregates::enum_ctor`'s construction.
 
-use axle_codegen_kernel::{expect_int, Cond};
+use axle_codegen_kernel::{expect_int, Cond, IntCmp};
 use axle_hir::{LocalId, TypeId};
 use inkwell::values::BasicValueEnum;
-use inkwell::IntPredicate;
 
 use super::slot;
 use crate::error::{internal_err, msg, CodegenError};
@@ -41,7 +40,7 @@ pub(super) fn match_enum_variant<'ctx, 'hir>(
         .const_int_of(tag.get_type(), discriminant as u64, false);
     let matched = cg
         .ir()
-        .int_compare(IntPredicate::EQ, tag, disc, labels::LL_MATCH_EQ)?;
+        .int_compare(IntCmp::Eq, tag, disc, labels::LL_MATCH_EQ)?;
     if !binds.is_empty() {
         bind_enum_payload(cg, scrutinee, enum_ty, variant_index, binds, bindings)?;
     }

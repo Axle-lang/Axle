@@ -8,6 +8,7 @@
 //! `verify()` far from the site, which is the argument for the engine.
 
 use super::i64_fn_fixture;
+use crate::builder::IntCmp;
 use crate::{FnBuilder, TagSwitch, TagSwitchLabels};
 use inkwell::context::Context;
 
@@ -191,7 +192,7 @@ fn test_tag_switch_seals_a_case_from_the_block_its_body_ends_in() {
     let then_bb = fb.append_in(f, "case.then");
     let merge_bb = fb.append_in(f, "case.merge");
     let cond = fb
-        .int_compare(inkwell::IntPredicate::EQ, tag, i64t.const_zero(), "is_zero")
+        .int_compare(IntCmp::Eq, tag, i64t.const_zero(), "is_zero")
         .expect("the guard's compare");
     fb.cond_br(cond, then_bb, merge_bb).expect("the guard");
     fb.position(then_bb);

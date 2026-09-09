@@ -9,9 +9,8 @@
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::labels;
-use axle_codegen_kernel::expect_int;
+use axle_codegen_kernel::{expect_int, IntCmp, OrderRel};
 use axle_hir::HirBoundsPrecheck;
-use inkwell::IntPredicate;
 
 /// Emit `if (bound > arr.length) axle_panic_oob(bound, length)` for each
 /// stamped precheck, in the current (preheader) block. Each guard positions
@@ -34,9 +33,12 @@ pub(in crate::hir_codegen) fn emit_bounds_prechecks<'ctx, 'hir>(
         // The same length source the per-iteration guard would have read,
         // stamped on the precheck by the pass that removed that guard.
         let len = crate::hir_codegen::mem::stamped_array_len(cg, &pc.receiver, pc.len_source)?;
-        let bad = cg
-            .ir()
-            .int_compare(IntPredicate::SGT, bound, len, labels::LL_IDX_BOUNDS_CMP)?;
+        let bad = cg.ir().int_compare(
+            IntCmp::signed(OrderRel::Gt),
+            bound,
+            len,
+            labels::LL_IDX_BOUNDS_CMP,
+        )?;
         crate::hir_codegen::runtime_call::emit_oob_guard(
             cg,
             bad,

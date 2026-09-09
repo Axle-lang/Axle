@@ -35,11 +35,10 @@ use crate::hir_codegen::mem::header::{dynamic_array_alloc_base, header_slot};
 use crate::hir_codegen::read::program::proven_count_ceiling;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::expect_ptr;
+use axle_codegen_kernel::{expect_ptr, IntCmp};
 use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
 use axle_hir::{HirAllocStrategy, HirExpr, HirType, MallocRuntimeCheck};
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
-use inkwell::IntPredicate;
 
 /// `malloc<T>(count)` — array allocation on the heap via the libc
 /// `@malloc` declaration the single-element `HeapAlloc` path uses, so
@@ -251,7 +250,7 @@ fn emit_buffer_realloc<'ctx, 'hir>(
     let raw_base = dynamic_array_alloc_base(cg, old_user)?;
     let ptr_ty_null = cg.opaque_ptr_type();
     let is_null = cg.ir().ptr_compare(
-        IntPredicate::EQ,
+        IntCmp::Eq,
         old_user,
         ptr_ty_null.const_null(),
         labels::LL_REALLOC_OLD_IS_NULL,

@@ -12,7 +12,7 @@
 //! node (`Some(b)` ⇒ memset, `None` ⇒ loop): codegen reads the byte
 //! rather than re-classifying the lowered value (CONV-001).
 
-use axle_codegen_kernel::{CountOrder, CountedLoop, CountedLoopLabels, ElemGep};
+use axle_codegen_kernel::{CountedLoop, CountedLoopLabels, ElemGep, Signedness};
 use axle_hir::HirType;
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
@@ -151,7 +151,7 @@ fn emit_loop_fill<'ctx, 'hir>(
         count,
         // The count is an element count, never negative — the same reading
         // every other buffer walk applies to a length.
-        CountOrder::Unsigned,
+        Signedness::Unsigned,
         CountedLoopLabels {
             header: labels::LL_ARR_FILL_COND,
             body: labels::LL_ARR_FILL_BODY,

@@ -17,10 +17,9 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_vector};
+use axle_codegen_kernel::{expect_int, expect_vector, IntCmp, OrderRel};
 use axle_hir::{HirExpr, VectorShape};
 use inkwell::values::{BasicValueEnum, IntValue, VectorValue};
-use inkwell::IntPredicate;
 use std::num::NonZeroU32;
 
 pub(super) fn lower_movemask<'ctx, 'hir>(
@@ -39,9 +38,12 @@ pub(super) fn lower_movemask<'ctx, 'hir>(
         "movemask: operand is an integer-lane vector",
     )?;
     let zero = v.get_type().const_zero();
-    let cmp = cg
-        .ir()
-        .vector_int_compare(IntPredicate::SLT, v, zero, labels::LL_VEC_MOVEMASK)?;
+    let cmp = cg.ir().vector_int_compare(
+        IntCmp::signed(OrderRel::Lt),
+        v,
+        zero,
+        labels::LL_VEC_MOVEMASK,
+    )?;
     pack_lane_bits(cg, shape, cmp)
 }
 
@@ -71,7 +73,7 @@ pub(super) fn lower_eq_movemask<'ctx, 'hir>(
     let b = expect_vector(cg.lower_expr(&args[1])?, "eq.movemask: rhs is a vector")?;
     let cmp = cg
         .ir()
-        .vector_int_compare(IntPredicate::EQ, a, b, labels::LL_VEC_EQ_MOVEMASK)?;
+        .vector_int_compare(IntCmp::Eq, a, b, labels::LL_VEC_EQ_MOVEMASK)?;
     pack_lane_bits(cg, shape, cmp)
 }
 

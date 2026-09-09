@@ -12,9 +12,11 @@ use inkwell::values::{
     CallSiteValue, FloatValue, FunctionValue, InstructionValue, IntMathValue, IntValue,
     PointerValue,
 };
-use inkwell::{AtomicOrdering, AtomicRMWBinOp, FloatPredicate, IntPredicate};
+use inkwell::{AtomicOrdering, AtomicRMWBinOp};
 
-use super::{Block, Cond, FnBuilder, IrResult, TERMINATED_RET, TERMINATED_SWITCH};
+use super::{
+    Block, Cond, FloatCmp, FnBuilder, IntCmp, IrResult, TERMINATED_RET, TERMINATED_SWITCH,
+};
 
 /// How far a fence synchronises.
 ///
@@ -50,20 +52,24 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         Ok(self.builder.build_return(value)?)
     }
 
-    /// Integer comparison `lhs <op> rhs`.
+    /// Integer comparison. [`IntCmp`] states the relation and, where it
+    /// decides the answer, how the operands are read.
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].
     pub fn int_compare(
         &self,
-        op: IntPredicate,
+        cmp: IntCmp,
         lhs: IntValue<'ctx>,
         rhs: IntValue<'ctx>,
         name: &str,
     ) -> IrResult<Cond<'ctx>> {
-        Ok(Cond::wrap(
-            self.builder.build_int_compare(op, lhs, rhs, name)?,
-        ))
+        Ok(Cond::wrap(self.builder.build_int_compare(
+            cmp.to_llvm(),
+            lhs,
+            rhs,
+            name,
+        )?))
     }
 
     /// Pointer comparison `lhs <op> rhs`. LLVM accepts `icmp` directly on
@@ -74,14 +80,17 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Propagates an inkwell [`BuilderError`].
     pub fn ptr_compare(
         &self,
-        op: IntPredicate,
+        cmp: IntCmp,
         lhs: PointerValue<'ctx>,
         rhs: PointerValue<'ctx>,
         name: &str,
     ) -> IrResult<Cond<'ctx>> {
-        Ok(Cond::wrap(
-            self.builder.build_int_compare(op, lhs, rhs, name)?,
-        ))
+        Ok(Cond::wrap(self.builder.build_int_compare(
+            cmp.to_llvm(),
+            lhs,
+            rhs,
+            name,
+        )?))
     }
 
     /// Stack-allocate a `ty` slot named `name` **at the current insertion
@@ -123,20 +132,24 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         self.with_position_at_top_of(block, |fb| fb.call(function, args, name))
     }
 
-    /// Float comparison `lhs <op> rhs`.
+    /// Float comparison. [`FloatCmp`] names the source operator and carries
+    /// the NaN answer that operator means.
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].
     pub fn float_compare(
         &self,
-        op: FloatPredicate,
+        cmp: FloatCmp,
         lhs: FloatValue<'ctx>,
         rhs: FloatValue<'ctx>,
         name: &str,
     ) -> IrResult<Cond<'ctx>> {
-        Ok(Cond::wrap(
-            self.builder.build_float_compare(op, lhs, rhs, name)?,
-        ))
+        Ok(Cond::wrap(self.builder.build_float_compare(
+            cmp.to_llvm(),
+            lhs,
+            rhs,
+            name,
+        )?))
     }
 
     /// Bitwise `not value`.

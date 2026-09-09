@@ -7,9 +7,8 @@
 //! one audited module — rather than spreading it to a second.
 
 use inkwell::values::{BasicMetadataValueEnum, FunctionValue, InstructionValue, IntValue};
-use inkwell::IntPredicate;
 
-use super::{Block, FnBuilder, IrResult};
+use super::{Block, FnBuilder, IntCmp, IrResult, OrderRel};
 use crate::builder::Cond;
 
 /// Evidence that an index has been constrained to its allocation.
@@ -182,7 +181,9 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         labels: GuardLabels<'_>,
         on_out_of_range: GuardAbort<'ctx, '_>,
     ) -> IrResult<(InBounds<'ctx>, Option<InstructionValue<'ctx>>)> {
-        let bad = self.int_compare(IntPredicate::UGE, idx, len, labels.compare)?;
+        // Unsigned is the guard's whole trick: a negative index read that way
+        // is a huge value, so one compare catches both ends.
+        let bad = self.int_compare(IntCmp::unsigned(OrderRel::Ge), idx, len, labels.compare)?;
         self.guard_condition(idx, bad, labels, on_out_of_range)
     }
 

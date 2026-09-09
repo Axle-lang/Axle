@@ -7,7 +7,7 @@
 //! vector `/` `%` can never produce the poison / `±Inf` lane its scalar
 //! counterpart would have trapped on.
 
-use axle_codegen_kernel::{expect_int, expect_int_type, get_or_declare_fn, Cond};
+use axle_codegen_kernel::{expect_int, expect_int_type, get_or_declare_fn, Cond, FloatCmp, IntCmp};
 use inkwell::types::VectorType;
 use inkwell::values::{IntValue, VectorValue};
 
@@ -28,24 +28,20 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
     signed: bool,
 ) -> Result<(), CodegenError> {
     use crate::hir_codegen::runtime_call::emit_runtime_guard;
-    use inkwell::{FloatPredicate, IntPredicate};
 
     let vec_ty = rv.get_type();
     let lanes = vec_ty.get_size();
     let (bad_vec, panic_msg) = if vec_ty.get_element_type().is_float_type() {
         let zero = vec_ty.const_zero();
-        let bad = cg.ir().vector_float_compare(
-            FloatPredicate::OEQ,
-            rv,
-            zero,
-            labels::LL_VDIV_GUARD_RZERO,
-        )?;
+        let bad =
+            cg.ir()
+                .vector_float_compare(FloatCmp::Eq, rv, zero, labels::LL_VDIV_GUARD_RZERO)?;
         (bad, super::guard_msg::VEC_FLOAT_DIV)
     } else {
         let zero = vec_ty.const_zero();
         let r_is_zero =
             cg.ir()
-                .vector_int_compare(IntPredicate::EQ, rv, zero, labels::LL_VDIV_GUARD_RZERO)?;
+                .vector_int_compare(IntCmp::Eq, rv, zero, labels::LL_VDIV_GUARD_RZERO)?;
         if !signed {
             // `udiv` / `urem` only trap on a zero divisor — `INT_MIN / -1`
             // is not UB for unsigned lanes (those bit patterns are valid
@@ -66,18 +62,12 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
             let neg_one = splat_int(neg_one_lane, lanes);
             let int_min = splat_int(int_min_lane, lanes);
 
-            let r_is_neg_one = cg.ir().vector_int_compare(
-                IntPredicate::EQ,
-                rv,
-                neg_one,
-                labels::LL_VDIV_GUARD_RNEG1,
-            )?;
-            let l_is_min = cg.ir().vector_int_compare(
-                IntPredicate::EQ,
-                lv,
-                int_min,
-                labels::LL_VDIV_GUARD_LMIN,
-            )?;
+            let r_is_neg_one =
+                cg.ir()
+                    .vector_int_compare(IntCmp::Eq, rv, neg_one, labels::LL_VDIV_GUARD_RNEG1)?;
+            let l_is_min =
+                cg.ir()
+                    .vector_int_compare(IntCmp::Eq, lv, int_min, labels::LL_VDIV_GUARD_LMIN)?;
             let overflow = cg
                 .ir()
                 .and(r_is_neg_one, l_is_min, labels::LL_VDIV_GUARD_OVF)?;

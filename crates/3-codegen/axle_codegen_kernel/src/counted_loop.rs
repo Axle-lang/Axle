@@ -20,10 +20,11 @@
 //! picking one — an engine that picked would be adopted by half its sites
 //! and hand-rolled by the other half.
 
-use crate::builder::{expect_int, Addr, FnBuilder, IrError, IrResult};
+use crate::builder::{
+    expect_int, Addr, FnBuilder, IntCmp, IrError, IrResult, OrderRel, Signedness,
+};
 use crate::Block;
 use inkwell::values::IntValue;
-use inkwell::IntPredicate;
 
 /// The labels a [`CountedLoop`] names, one per block and per value it
 /// materialises.
@@ -50,26 +51,6 @@ pub struct CountedLoopLabels<'a> {
 /// How the header compares the counter against the bound.
 ///
 /// A named pair rather than a `bool`: at a call site `true` would say
-/// nothing about which of the two orders it selects (CONV-015).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CountOrder {
-    /// `icmp slt` — the bound came from a signed value.
-    Signed,
-    /// `icmp ult` — the bound is a count that cannot be negative, typically
-    /// read from a length header.
-    Unsigned,
-}
-
-impl CountOrder {
-    /// The LLVM predicate this order names.
-    fn predicate(self) -> IntPredicate {
-        match self {
-            Self::Signed => IntPredicate::SLT,
-            Self::Unsigned => IntPredicate::ULT,
-        }
-    }
-}
-
 /// The counter's slot does not hold the bound's type, so the header would
 /// load a width the slot was never sized for — silent with opaque pointers,
 /// and a stack overread when the load is the wider of the two.
@@ -94,8 +75,11 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
     /// allocated in the entry block and which this call re-initialises to
     /// zero, so a second entry into the same walk starts over.
     ///
-    /// The counter's width is `bound`'s, and `order` decides how the header
-    /// compares against it — see [`CountOrder`].
+    /// The counter's width is `bound`'s, and `order` says how the header reads
+    /// it: a bound from a signed value, or a count read from a length header
+    /// that cannot be negative. It is the [`Signedness`] every other comparison
+    /// takes — one name for one question, where this door used to keep its own
+    /// two-variant enum for it.
     ///
     /// # Errors
     /// [`IrError::Shape`](crate::builder::IrError) when the builder sits
@@ -105,7 +89,7 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
         fb: &FnBuilder<'ctx, '_>,
         slot: Addr<'ctx>,
         bound: IntValue<'ctx>,
-        order: CountOrder,
+        order: Signedness,
         labels: CountedLoopLabels<'a>,
     ) -> IrResult<Self> {
         let function = fb.current_function()?;
@@ -123,7 +107,8 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
 
         fb.position(header);
         let iv = expect_int(fb.load_at(slot, labels.iv)?, COUNTER_IS_INT)?;
-        let in_range = fb.int_compare(order.predicate(), iv, bound, labels.test)?;
+        let in_range =
+            fb.int_compare(IntCmp::ordered(OrderRel::Lt, order), iv, bound, labels.test)?;
         fb.cond_br(in_range, body, exit)?;
 
         fb.position(body);

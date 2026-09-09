@@ -4,10 +4,9 @@
 //! runtime trampoline — neither benefits from CPU-specific kernels at
 //! the granularity we dispatch.
 
-use axle_codegen_kernel::expect_vector;
+use axle_codegen_kernel::{expect_vector, IntCmp};
 use axle_hir::{HirExpr, VectorShape};
 use inkwell::values::BasicValueEnum;
-use inkwell::IntPredicate;
 
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
@@ -34,9 +33,9 @@ pub(super) fn lower_select<'ctx, 'hir>(
     let b_vec = expect_vector(cg.lower_expr(&args[2])?, "select 'b' operand is a vector")?;
     let mask_ll_ty = mask_vec.get_type();
     let zero = mask_ll_ty.const_zero();
-    let cmp =
-        cg.ir()
-            .vector_int_compare(IntPredicate::NE, mask_vec, zero, labels::LL_VEC_SELECT)?;
+    let cmp = cg
+        .ir()
+        .vector_int_compare(IntCmp::Ne, mask_vec, zero, labels::LL_VEC_SELECT)?;
     let blended = cg.ir().blend(cmp, a_vec, b_vec, labels::LL_VEC_SELECT)?;
     let want = vec_llvm_ty(cg, shape)?;
     if blended.get_type() != want.into() {

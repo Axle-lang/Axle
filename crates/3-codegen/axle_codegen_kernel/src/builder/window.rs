@@ -13,9 +13,8 @@
 //! is what the kernel has no view on: which symbol aborts, what it is told,
 //! and how cold the abort path is.
 
-use super::{FnBuilder, GuardAbort, GuardLabels, IrResult};
+use super::{FnBuilder, GuardAbort, GuardLabels, IntCmp, IrResult, OrderRel, Signedness};
 use inkwell::values::{InstructionValue, IntValue};
-use inkwell::IntPredicate;
 
 /// The inclusive range of values an integer type holds, at a width wide
 /// enough for every one of them.
@@ -143,7 +142,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         value: IntValue<'ctx>,
         source: IntWindow,
         target: IntWindow,
-        signed: bool,
+        of: Signedness,
         labels: WindowGuardLabels<'_>,
         abort: GuardAbort<'ctx, '_>,
     ) -> IrResult<WindowGuard<'ctx>> {
@@ -152,20 +151,18 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             // A source that starts at or above the window's floor cannot fall
             // below it: the compare would be a branch on a constant false.
             (target.min > source.min).then(|| {
-                let pred = if signed {
-                    IntPredicate::SLT
-                } else {
-                    IntPredicate::ULT
-                };
-                (pred, target.min, labels.low_compare)
+                (
+                    IntCmp::ordered(OrderRel::Lt, of),
+                    target.min,
+                    labels.low_compare,
+                )
             }),
             (target.max < source.max).then(|| {
-                let pred = if signed {
-                    IntPredicate::SGT
-                } else {
-                    IntPredicate::UGT
-                };
-                (pred, target.max, labels.high_compare)
+                (
+                    IntCmp::ordered(OrderRel::Gt, of),
+                    target.max,
+                    labels.high_compare,
+                )
             }),
         ];
         let mut guard = WindowGuard {

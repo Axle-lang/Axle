@@ -10,9 +10,9 @@
 //! The one thing read off the LLVM values is compile-time constness, which is an
 //! LLVM property sema cannot see.
 
+use axle_codegen_kernel::{FloatCmp, IntCmp};
 use axle_hir::{ArithOp, HirArithBinary, Interval, ProvenRange, ScalarSignedness};
 use inkwell::values::{FloatValue, IntValue};
-use inkwell::{FloatPredicate, IntPredicate};
 
 use super::guard_msg;
 use crate::error::CodegenError;
@@ -118,7 +118,7 @@ fn emit_unsigned_div_guard<'ctx, 'hir>(
     let zero = r.get_type().const_zero();
     let bad = cg
         .ir()
-        .int_compare(IntPredicate::EQ, r, zero, labels::LL_UDIV_GUARD_RZERO)?;
+        .int_compare(IntCmp::Eq, r, zero, labels::LL_UDIV_GUARD_RZERO)?;
     emit_runtime_guard(
         cg,
         bad,
@@ -152,13 +152,13 @@ fn emit_signed_div_guard<'ctx, 'hir>(
 
     let r_is_zero = cg
         .ir()
-        .int_compare(IntPredicate::EQ, r, zero, labels::LL_SDIV_GUARD_RZERO)?;
-    let r_is_neg_one =
-        cg.ir()
-            .int_compare(IntPredicate::EQ, r, neg_one, labels::LL_SDIV_GUARD_RNEG1)?;
+        .int_compare(IntCmp::Eq, r, zero, labels::LL_SDIV_GUARD_RZERO)?;
+    let r_is_neg_one = cg
+        .ir()
+        .int_compare(IntCmp::Eq, r, neg_one, labels::LL_SDIV_GUARD_RNEG1)?;
     let l_is_min = cg
         .ir()
-        .int_compare(IntPredicate::EQ, l, int_min, labels::LL_SDIV_GUARD_LMIN)?;
+        .int_compare(IntCmp::Eq, l, int_min, labels::LL_SDIV_GUARD_LMIN)?;
     let overflow = cg
         .ir()
         .cond_and(r_is_neg_one, l_is_min, labels::LL_SDIV_GUARD_OVF)?;
@@ -201,7 +201,7 @@ pub(in crate::hir_codegen) fn emit_float_div_guard<'ctx, 'hir>(
     let zero = r.get_type().const_zero();
     let bad = cg
         .ir()
-        .float_compare(FloatPredicate::OEQ, r, zero, labels::LL_FDIV_GUARD_RZERO)?;
+        .float_compare(FloatCmp::Eq, r, zero, labels::LL_FDIV_GUARD_RZERO)?;
     emit_runtime_guard(
         cg,
         bad,

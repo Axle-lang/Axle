@@ -14,6 +14,7 @@
 //! agree on every width below the slot and disagree above it, and only the
 //! above-the-slot cases tell them apart.
 
+use crate::builder::{FloatCmp, IntCmp};
 use std::num::NonZeroU32;
 
 use axle_common::IntKind;
@@ -137,7 +138,7 @@ fn test_int_to_float_conversions_emit_the_opcode_their_signedness_names() {
         .expect("uitofp builds");
     let sum = fb.float_add(signed, unsigned, "c").expect("fadd builds");
     let back = fb
-        .float_compare(inkwell::FloatPredicate::OEQ, sum, sum, "d")
+        .float_compare(FloatCmp::Eq, sum, sum, "d")
         .expect("fcmp builds");
     let out = fb
         .int_z_extend(back.as_int(), ctx.i64_type(), "out")
@@ -185,7 +186,7 @@ fn test_float_arithmetic_emits_one_instruction_per_operation() {
     let g = fb.float_neg(e, "g").expect("fneg builds");
 
     let flag = fb
-        .float_compare(inkwell::FloatPredicate::OLT, g, x, "h")
+        .float_compare(FloatCmp::Lt, g, x, "h")
         .expect("fcmp builds");
     let out = fb
         .int_z_extend(flag.as_int(), ctx.i64_type(), "out")
@@ -384,7 +385,7 @@ fn test_ptr_to_int_and_int_to_ptr_emit_both_directions() {
         .int_to_ptr(addr, fb.opaque_ptr_type(), "b")
         .expect("inttoptr builds");
     let same = fb
-        .ptr_compare(inkwell::IntPredicate::EQ, slot, back, "c")
+        .ptr_compare(IntCmp::Eq, slot, back, "c")
         .expect("icmp builds");
     let out = fb
         .int_z_extend(same.as_int(), i64t, "out")

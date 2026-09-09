@@ -50,13 +50,12 @@
 //! does, with the guard policy sema stamped.
 
 use axle_codegen_kernel::{
-    expect_int, get_or_declare_fn, Cond, CondGuard, CondGuardLabels, GuardedEdge, PrefetchLocality,
-    PrefetchSpec,
+    expect_int, get_or_declare_fn, Cond, CondGuard, CondGuardLabels, GuardedEdge, IntCmp, OrderRel,
+    PrefetchLocality, PrefetchSpec,
 };
 use axle_common::abi::host_symbol;
 use axle_hir::{HirExpr, HirExprKind, HirIndexExpr, HirLenSource};
 use inkwell::values::{BasicValueEnum, IntValue};
-use inkwell::IntPredicate;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::elem_size_bytes;
@@ -128,9 +127,12 @@ fn table_exceeds_llc<'ctx, 'hir>(
 
     let llc = host_cache_size(cg)?;
 
-    Ok(cg
-        .ir()
-        .int_compare(IntPredicate::SGE, bytes, llc, labels::LL_PREFETCH_BIG)?)
+    Ok(cg.ir().int_compare(
+        IntCmp::signed(OrderRel::Ge),
+        bytes,
+        llc,
+        labels::LL_PREFETCH_BIG,
+    )?)
 }
 
 /// The host's last-level cache size, asked **once per function** and emitted in

@@ -24,15 +24,14 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::expect_int;
 use axle_codegen_kernel::SsaIdentity;
+use axle_codegen_kernel::{expect_int, IntCmp, OrderRel};
 use axle_hir::{
     ArrayBulkMode, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirExpr,
     HirRangeBinary, HirType,
 };
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
-use inkwell::IntPredicate;
 
 /// Entry point for `HirStmtKind::ArrayFill`. Sema's `array_idioms`
 /// settled the memset byte at synthesis time and stamped it on
@@ -379,7 +378,7 @@ fn clamp_count_nonneg<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let zero = i64_ty.const_zero();
     let is_nonneg = cg.ir().int_compare(
-        IntPredicate::SGE,
+        IntCmp::signed(OrderRel::Ge),
         count,
         zero,
         labels::LL_ARR_FILL_COUNT_I64,

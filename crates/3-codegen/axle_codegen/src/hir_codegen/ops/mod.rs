@@ -32,10 +32,9 @@ pub(in crate::hir_codegen) use float_intrinsic::lower as lower_float_intrinsic;
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::labels;
-use axle_codegen_kernel::{expect_float, expect_int, FnBuilder};
+use axle_codegen_kernel::{expect_float, expect_int, FnBuilder, IntCmp};
 use axle_hir::{BitOp, HirExpr, HirType, ScalarSignedness, UnaryOp};
 use inkwell::values::{BasicValueEnum, IntValue};
-use inkwell::IntPredicate;
 
 /// Lower a bitwise op. `>>` is arithmetic (sign-replicating, `ashr`);
 /// `>>>` is logical (zero-fill, `lshr`).
@@ -226,7 +225,7 @@ fn lower_logical_not<'ctx, 'hir>(
         let zero = src.get_type().const_zero();
         let cmp = cg
             .ir()
-            .int_compare(IntPredicate::EQ, src, zero, labels::LL_LNOT)?;
+            .int_compare(IntCmp::Eq, src, zero, labels::LL_LNOT)?;
         // Drop the now-dead `trunc i8 → i1` the peephole bypassed —
         // but only when it has no other uses. The operand is normally
         // freshly produced by this `!` site (single-use), yet erasing a

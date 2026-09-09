@@ -136,16 +136,17 @@ pub use builder::{
     expect_ptr_type, expect_struct, expect_struct_type, expect_vector, expect_vector_type,
     fat_pointer_type, instruction_of, nth_param, opaque_ptr_type, operand_value, stamp_fast_math,
     stamp_fast_math_on_value, tag_first_constant, Abi64Encoding, Addr, Block, CallShape, Cond,
-    ElemGep, FastMath, FnBuilder, GuardAbort, GuardLabels, GuardSplit, InBounds, IndexProof,
-    IntWindow, IntWrapFlags, IrError, IrResult, PhiSeal, PrefetchCache, PrefetchLocality,
-    PrefetchRw, PrefetchSpec, SplitLabels, SyncScope, WindowGuard, WindowGuardLabels,
+    ElemGep, FastMath, FloatCmp, FnBuilder, GuardAbort, GuardLabels, GuardSplit, InBounds,
+    IndexProof, IntCmp, IntWindow, IntWrapFlags, IrError, IrResult, OrderRel, PhiSeal,
+    PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec, Signedness, SplitLabels, SyncScope,
+    WindowGuard, WindowGuardLabels,
 };
 pub use builtins::{Arity, BuiltinDispatcher};
 pub use cond_branch::{
     CondBranch, CondBranchElse, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge,
     NullGuard, NullGuardLabels,
 };
-pub use counted_loop::{CountOrder, CountedLoop, CountedLoopLabels};
+pub use counted_loop::{CountedLoop, CountedLoopLabels};
 pub use dense_map::DenseMap;
 pub use diamond::Diamond;
 pub use emit::{verify_and_write, BackendError, EmitFormat, EmitTimings};

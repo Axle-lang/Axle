@@ -17,7 +17,7 @@
 //! the unsigned half is pinned here rather than left to a program to notice.
 
 use super::i64_fn_fixture;
-use crate::{FnBuilder, GuardAbort, IntWindow, WindowGuardLabels};
+use crate::{FnBuilder, GuardAbort, IntWindow, Signedness, WindowGuardLabels};
 use axle_common::IntKind;
 use inkwell::context::Context;
 
@@ -51,7 +51,7 @@ fn guarded_ir(src: IntKind, dst: IntKind) -> String {
         value,
         window(src),
         window(dst),
-        src.is_signed(),
+        Signedness::from_signed(src.is_signed()),
         LABELS,
         GuardAbort {
             panic_fn: abort,

@@ -6,13 +6,12 @@
 //! ptrtoint to i64) keep the variadic boundary well-defined and
 //! sidestep the direct `printf` / ucrt.lib dependency.
 
-use axle_codegen_kernel::{expect_int, expect_ptr, Cond};
+use axle_codegen_kernel::{expect_int, expect_ptr, Cond, IntCmp};
 use axle_common::abi::fn_name;
 use axle_common::abi::printf_spec::PrintfSpec;
 use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::{BasicValueEnum, FunctionValue};
-use inkwell::IntPredicate;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
@@ -299,9 +298,9 @@ fn coerce_nullable<'ctx, 'hir>(
         let as_int = ptr_to_i64(cg, value)?;
         let int_v = expect_int(as_int, "a pointer-shaped nullable ptrtoints to an i64")?;
         let zero = int_v.get_type().const_zero();
-        let is_null =
-            cg.ir()
-                .int_compare(IntPredicate::EQ, int_v, zero, labels::LL_PRINT_IS_NULL)?;
+        let is_null = cg
+            .ir()
+            .int_compare(IntCmp::Eq, int_v, zero, labels::LL_PRINT_IS_NULL)?;
         (is_null, value)
     };
 

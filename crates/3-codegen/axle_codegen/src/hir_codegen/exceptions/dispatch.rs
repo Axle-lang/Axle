@@ -1,11 +1,10 @@
 //! Try-body lowering, dispatch chain, catch-handler bodies, and the
 //! rethrow tail when no catch matches.
 
-use axle_codegen_kernel::{expect_ptr, Addr, Cond};
+use axle_codegen_kernel::{expect_ptr, Addr, Cond, IntCmp};
 use axle_common::abi::symbol;
 use axle_hir::{HirBlock, HirCatchClause, TypeId};
 use inkwell::values::{BasicValueEnum, FunctionValue, IntValue};
-use inkwell::IntPredicate;
 
 use super::try_layout::TryCatchLayout;
 use super::unwind::rethrow_exception;
@@ -115,7 +114,7 @@ fn match_any_id<'ctx, 'hir>(
     let mut acc: Option<Cond<'ctx>> = None;
     for (j, id) in ids.iter().enumerate() {
         let cmp = cg.ir().int_compare(
-            IntPredicate::EQ,
+            IntCmp::Eq,
             class_val,
             cg.ir().const_exact(i32_ty, i128::from(*id))?,
             &labels::ll_try_dispatch_cmp_sub(dispatch_idx, j),

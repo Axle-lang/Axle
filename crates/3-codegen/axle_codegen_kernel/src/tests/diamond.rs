@@ -2,9 +2,9 @@
 //! shape-error path.
 
 use super::i64_fn_fixture;
+use crate::builder::IntCmp;
 use crate::{Diamond, FnBuilder, IrError};
 use inkwell::context::Context;
-use inkwell::IntPredicate;
 
 #[test]
 fn diamond_both_branches_live_seals_a_two_incoming_phi() {
@@ -15,7 +15,7 @@ fn diamond_both_branches_live_seals_a_two_incoming_phi() {
 
     let param = f.get_nth_param(0).unwrap().into_int_value();
     let cond = fb
-        .int_compare(IntPredicate::NE, param, i64t.const_zero(), "c")
+        .int_compare(IntCmp::Ne, param, i64t.const_zero(), "c")
         .unwrap();
     let then_bb = fb.append("then").unwrap();
     let else_bb = fb.append("else").unwrap();
@@ -52,7 +52,7 @@ fn diamond_both_live_identical_value_skips_the_phi() {
 
     let param = f.get_nth_param(0).unwrap().into_int_value();
     let cond = fb
-        .int_compare(IntPredicate::NE, param, i64t.const_zero(), "c")
+        .int_compare(IntCmp::Ne, param, i64t.const_zero(), "c")
         .unwrap();
     let then_bb = fb.append("then").unwrap();
     let else_bb = fb.append("else").unwrap();
@@ -95,7 +95,7 @@ fn diamond_only_else_live_seals_a_single_incoming_phi() {
 
     let param = f.get_nth_param(0).unwrap().into_int_value();
     let cond = fb
-        .int_compare(IntPredicate::NE, param, i64t.const_zero(), "c")
+        .int_compare(IntCmp::Ne, param, i64t.const_zero(), "c")
         .unwrap();
     let then_bb = fb.append("then").unwrap();
     let else_bb = fb.append("else").unwrap();
@@ -132,7 +132,7 @@ fn diamond_only_then_live_seals_a_single_incoming_phi() {
 
     let param = f.get_nth_param(0).unwrap().into_int_value();
     let cond = fb
-        .int_compare(IntPredicate::NE, param, i64t.const_zero(), "c")
+        .int_compare(IntCmp::Ne, param, i64t.const_zero(), "c")
         .unwrap();
     let then_bb = fb.append("then").unwrap();
     let else_bb = fb.append("else").unwrap();
@@ -169,7 +169,7 @@ fn diamond_both_dead_caps_merge_with_unreachable() {
 
     let param = f.get_nth_param(0).unwrap().into_int_value();
     let cond = fb
-        .int_compare(IntPredicate::NE, param, i64t.const_zero(), "c")
+        .int_compare(IntCmp::Ne, param, i64t.const_zero(), "c")
         .unwrap();
     let then_bb = fb.append("then").unwrap();
     let else_bb = fb.append("else").unwrap();

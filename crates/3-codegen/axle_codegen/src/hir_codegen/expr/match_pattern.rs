@@ -8,11 +8,10 @@
 //! produces is a value, plus the bindings the pattern brought into scope, which
 //! the arm's exit unwinds.
 
-use axle_codegen_kernel::{expect_int, Cond};
+use axle_codegen_kernel::{expect_int, Cond, IntCmp, OrderRel};
 use axle_hir::{HirPattern, HirType};
 use inkwell::types::IntType;
 use inkwell::values::{BasicValueEnum, IntValue};
-use inkwell::IntPredicate;
 
 use super::match_enum::match_enum_variant;
 use super::{mem, slot, ProgramCodegen};
@@ -211,7 +210,7 @@ fn match_int_eq<'ctx, 'hir>(
     )?;
     let lit = cg.ir().const_int_of(sv.get_type(), value, signed);
     cg.ir()
-        .int_compare(IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
+        .int_compare(IntCmp::Eq, sv, lit, labels::LL_MATCH_EQ)
         .map_err(Into::into)
 }
 
@@ -259,13 +258,16 @@ fn match_int_range<'ctx, 'hir>(
     let lo_val = coerce_to_int_type(cg, lo, int_ty)?;
     let hi_val = coerce_to_int_type(cg, hi, int_ty)?;
     let upper_pred = if inclusive {
-        IntPredicate::SLE
+        IntCmp::signed(OrderRel::Le)
     } else {
-        IntPredicate::SLT
+        IntCmp::signed(OrderRel::Lt)
     };
-    let ge_lo = cg
-        .ir()
-        .int_compare(IntPredicate::SGE, sv, lo_val, labels::LL_MATCH_EQ)?;
+    let ge_lo = cg.ir().int_compare(
+        IntCmp::signed(OrderRel::Ge),
+        sv,
+        lo_val,
+        labels::LL_MATCH_EQ,
+    )?;
     let lt_hi = cg
         .ir()
         .int_compare(upper_pred, sv, hi_val, labels::LL_MATCH_EQ)?;
@@ -312,7 +314,7 @@ fn match_const_eq<'ctx, 'hir>(
     )?;
     let val = coerce_to_int_type(cg, value, sv.get_type())?;
     cg.ir()
-        .int_compare(IntPredicate::EQ, sv, val, labels::LL_MATCH_EQ)
+        .int_compare(IntCmp::Eq, sv, val, labels::LL_MATCH_EQ)
         .map_err(Into::into)
 }
 

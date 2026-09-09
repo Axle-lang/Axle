@@ -31,9 +31,9 @@ use crate::hir_codegen::runtime_call::emit_runtime_guard;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::alloc::{emit_checked_alloc, AllocLabels, AllocRequest, NullAbort};
+use axle_codegen_kernel::{IntCmp, OrderRel};
 use axle_common::abi;
 use inkwell::values::{BasicMetadataValueEnum, FunctionValue, IntValue, PointerValue};
-use inkwell::IntPredicate;
 
 /// Abort when the requested element count is negative.
 ///
@@ -45,9 +45,12 @@ pub(super) fn emit_count_guard<'ctx, 'hir>(
     count_v: IntValue<'ctx>,
 ) -> Result<(), CodegenError> {
     let zero = count_v.get_type().const_zero();
-    let bad = cg
-        .ir()
-        .int_compare(IntPredicate::SLT, count_v, zero, labels::LL_ARR_SIZE_CMP)?;
+    let bad = cg.ir().int_compare(
+        IntCmp::signed(OrderRel::Lt),
+        count_v,
+        zero,
+        labels::LL_ARR_SIZE_CMP,
+    )?;
     emit_runtime_guard(
         cg,
         bad,

@@ -7,11 +7,10 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::expect_int;
 use axle_codegen_kernel::Block;
+use axle_codegen_kernel::{expect_int, IntCmp, OrderRel, Signedness};
 use axle_hir::HirExpr;
 use inkwell::values::BasicValueEnum;
-use inkwell::IntPredicate;
 
 /// Step 1 — destructure for-of pattern + RangeBinary iterable.
 /// Sema must only route a RangeBinary to this lowering, so a
@@ -63,14 +62,17 @@ pub(super) fn emit_range_compare<'ctx, 'hir, 'a>(
 ) -> Result<(), CodegenError> {
     let hi_val = cg.lower_expr(cmp.hi_expr)?;
     let hi_val = crate::hir_codegen::numeric::coerce_numeric(cg, hi_val, cmp.elem_ty)?;
-    let pred = match (cmp.inclusive, cmp.both_bounds_nonneg) {
-        (true, true) => IntPredicate::ULE,
-        (true, false) => IntPredicate::SLE,
-        (false, true) => IntPredicate::ULT,
-        (false, false) => IntPredicate::SLT,
+    // Two facts, and a 2x2 table of predicates is what it took to spell them as
+    // one LLVM token: the bound's inclusivity is the relation, and whether both
+    // ends are proven non-negative is the reading.
+    let rel = if cmp.inclusive {
+        OrderRel::Le
+    } else {
+        OrderRel::Lt
     };
+    let of = Signedness::from_signed(!cmp.both_bounds_nonneg);
     let cond = cg.ir().int_compare(
-        pred,
+        IntCmp::ordered(rel, of),
         expect_int(cmp.i_value, "range induction value is an integer")?,
         expect_int(hi_val, "range upper bound is an integer")?,
         labels::LL_LOOP_IND_CMP,

@@ -12,6 +12,7 @@
 //! codegen-side diagnostic at the wrong instruction.
 
 use super::i64_fn_fixture;
+use crate::builder::IntCmp;
 use crate::{Block, FnBuilder, IrError};
 use inkwell::context::Context;
 
@@ -189,7 +190,7 @@ fn test_cond_br_on_an_open_block_emits_both_edges() {
     let else_bb = fb.append("else").unwrap();
     let p = f.get_nth_param(0).unwrap().into_int_value();
     let cond = fb
-        .int_compare(inkwell::IntPredicate::NE, p, i64t.const_zero(), "c")
+        .int_compare(IntCmp::Ne, p, i64t.const_zero(), "c")
         .unwrap();
     fb.cond_br(cond, then_bb, else_bb).unwrap();
 

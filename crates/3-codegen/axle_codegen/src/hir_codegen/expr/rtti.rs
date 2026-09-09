@@ -35,10 +35,9 @@
 //! routes through `tag_slot_ptr`, which also places a throwable class's
 //! trailing tag correctly.
 
-use axle_codegen_kernel::{expect_int, Addr, Cond};
+use axle_codegen_kernel::{expect_int, Addr, Cond, IntCmp};
 use axle_hir::{HirExpr, HirTypeDef, TypeId};
 use inkwell::values::{BasicValueEnum, PointerValue};
-use inkwell::IntPredicate;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -83,7 +82,7 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
             .const_int_of(i32_ty, u64::from(cg.rtti_tag_value(id)?), false);
         let cmp = cg
             .ir()
-            .int_compare(IntPredicate::EQ, tag, case, labels::LL_RTTI_IS_CHECK)?;
+            .int_compare(IntCmp::Eq, tag, case, labels::LL_RTTI_IS_CHECK)?;
         result = Some(match result {
             None => cmp,
             Some(prev) => cg.ir().cond_or(prev, cmp, labels::LL_RTTI_IS_CHECK)?,
