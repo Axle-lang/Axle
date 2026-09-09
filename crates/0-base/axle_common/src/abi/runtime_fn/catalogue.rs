@@ -29,9 +29,36 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         ret: ReturnTy::Ptr,
     },
     RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::CALLOC,
+        params: &[ParamTy::I64, ParamTy::I64],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
         axle_name: Some(fn_name::FREE),
         llvm_symbol: symbol::FREE,
         params: &[ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
+    // The huge tier: `mmap` / `VirtualAlloc` behind the runtime, so the free
+    // takes back the size it was given — the mapping's length is not recorded
+    // in a header the way `malloc`'s is.
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::HUGE_ALLOC,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::HUGE_CALLOC,
+        params: &[ParamTy::I64, ParamTy::I64],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
+        axle_name: Some(fn_name::HUGE_FREE),
+        llvm_symbol: symbol::HUGE_FREE,
+        params: &[ParamTy::Ptr, ParamTy::I64],
         ret: ReturnTy::Void,
     },
     RuntimeFnDef {
@@ -355,6 +382,12 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     },
     RuntimeFnDef {
         axle_name: None,
+        llvm_symbol: symbol::THREAD_AWAIT,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::I64,
+    },
+    RuntimeFnDef {
+        axle_name: None,
         llvm_symbol: symbol::FUTURE_IS_DONE,
         params: &[ParamTy::I64],
         ret: ReturnTy::Bool,
@@ -465,7 +498,13 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
-    // --- Mutex teardown ---
+    // --- Mutex ---
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::MUTEX_LOCK,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
     RuntimeFnDef {
         axle_name: None,
         llvm_symbol: symbol::MUTEX_UNLOCK,

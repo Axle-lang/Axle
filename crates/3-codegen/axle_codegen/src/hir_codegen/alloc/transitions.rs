@@ -35,11 +35,10 @@
 use axle_codegen_kernel::{expect_ptr, CondBranch, CondBranchLabels, SyncScope};
 use axle_common::abi::{fn_name, symbol};
 use axle_hir::{HirExpr, HirType};
-use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, PointerValue};
 use inkwell::AtomicOrdering;
 
-use super::runtime_call::{RuntimeCall, RuntimeReturn};
+use super::runtime_call::RuntimeCall;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
@@ -73,13 +72,12 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     let src = cg
         .lower_expr(inner)?
         .expect_pointer("Shared::wrap source")?;
-    let ptr_ret = cg.opaque_ptr_type().as_basic_type_enum();
     // Resolve the allocator/deallocator through the one role→symbol table
     // (CONV-005) so this consumed-buffer `free` below can never diverge
     // from the `free` the paired allocation sites emit.
     let alloc_sym = cg.abi().resolve_runtime(fn_name::SHARED_ALLOC)?;
     let shared = expect_ptr(
-        RuntimeCall::shaped(cg, &alloc_sym, RuntimeReturn::Basic(ptr_ret))
+        RuntimeCall::new(cg, &alloc_sym)
             .arg_int(size)
             .build_basic(labels::LL_SHARED_ALLOC)?,
         "axle_shared_alloc returns a pointer",
@@ -99,7 +97,7 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     // drop-insertion), so reclaim its old buffer here — through the
     // resolver so this `free` matches the allocator's `free` symbol.
     let free_sym = cg.abi().resolve_runtime(fn_name::FREE)?;
-    RuntimeCall::shaped(cg, &free_sym, RuntimeReturn::Void)
+    RuntimeCall::new(cg, &free_sym)
         .arg_ptr(src)
         .build(labels::LL_SHARE_WRAP_FREE)?;
     Ok(shared.into())
@@ -173,7 +171,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     let align = cg.abi_layout().abi_alignment(&st);
     cg.memcpy_buffer(own, align, shared, align, size)?;
     let free_sym = cg.abi().resolve_runtime(fn_name::SHARED_FREE)?;
-    RuntimeCall::shaped(cg, &free_sym, RuntimeReturn::Void)
+    RuntimeCall::new(cg, &free_sym)
         .arg_ptr(shared)
         .build(labels::LL_TRY_UNWRAP_SHARED_FREE)?;
     // This arm does not leave from the block it entered: `emit_struct_malloc`

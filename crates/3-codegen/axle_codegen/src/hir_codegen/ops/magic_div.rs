@@ -31,7 +31,9 @@
 //! slower, never wrong. Gated to `-O1`+ by the caller: at `-O0` LLVM runs no
 //! LICM, so the prep would be a per-iteration division-bearing call.
 
-use axle_codegen_kernel::{expect_struct, CondBranch, CondBranchLabels, IntCmp, OrderRel};
+use axle_codegen_kernel::{
+    expect_struct, CondBranch, CondBranchLabels, IntCmp, OrderRel, ShapedReturn,
+};
 use axle_common::abi::symbol;
 use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
 use inkwell::values::IntValue;
@@ -40,7 +42,7 @@ use super::arith::arith_int;
 use super::const_div::{magic_remainder, shift_and_signbit};
 use super::div_guard::{self, SignedDivGuard};
 use crate::error::CodegenError;
-use crate::hir_codegen::runtime::call_builder::{RuntimeCall, RuntimeReturn};
+use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
@@ -150,12 +152,7 @@ fn emit_magic<'ctx, 'hir>(
     r: IntValue<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
-    // `struct SdivMagic { i64 magic; i64 aux; }` — two INTEGER eightbytes,
-    // returned in rax:rdx, matching the runtime's `#[repr(C)]` layout.
-    let ret_ty = cg
-        .context
-        .struct_type(&[i64_ty.into(), i64_ty.into()], false);
-    let call = RuntimeCall::shaped(cg, symbol::SDIV_MAGIC, RuntimeReturn::Basic(ret_ty.into()))
+    let call = RuntimeCall::shaped(cg, symbol::SDIV_MAGIC, ShapedReturn::WordPair)
         .arg_int(r)
         .build_basic(labels::LL_MAGIC_CALL)?;
     let agg = expect_struct(call, "axle_sdiv_magic returns { i64 magic, i64 aux }")?;

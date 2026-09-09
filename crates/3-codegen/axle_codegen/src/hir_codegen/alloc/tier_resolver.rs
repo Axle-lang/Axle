@@ -16,7 +16,7 @@
 //! n)`), `None` the libc tier (`libc::free(base)`) — the free-side
 //! mirror of `resolve_tier`'s deallocator column.
 
-use super::runtime_call::{RuntimeCall, RuntimeReturn};
+use super::runtime_call::RuntimeCall;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
@@ -116,14 +116,14 @@ pub(in crate::hir_codegen) fn emit_buffer_free<'ctx, 'hir>(
         Some(n) => {
             let sym = cg.abi().resolve_runtime(fn_name::HUGE_FREE)?;
             let size = cg.ir().const_exact(cg.context.i64_type(), i128::from(n))?;
-            RuntimeCall::shaped(cg, &sym, RuntimeReturn::Void)
+            RuntimeCall::new(cg, &sym)
                 .arg_ptr(base)
                 .arg_int(size)
                 .build(labels::LL_HUGE_FREE_CALL)?;
         }
         None => {
             let sym = cg.abi().resolve_runtime(fn_name::FREE)?;
-            RuntimeCall::shaped(cg, &sym, RuntimeReturn::Void)
+            RuntimeCall::new(cg, &sym)
                 .arg_ptr(base)
                 .build(labels::LL_FREE_CALL)?;
         }

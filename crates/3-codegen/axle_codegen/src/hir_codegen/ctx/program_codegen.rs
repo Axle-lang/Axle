@@ -453,6 +453,27 @@ mod tests {
         assert!(cg.declare_runtime("llvm.a.symbol.no.row.declares").is_err());
     }
 
+    /// The shaped door refuses a symbol the catalogue declares. Without this
+    /// the two doors both own that signature, and the one that loses is the
+    /// table — which is how a shape ends up stated twice and checked never.
+    ///
+    /// `malloc` is the case that costs the most: its row says `ptr(i64)`, and
+    /// a site declaring `ptr(i32)` allocates from half a register.
+    #[test]
+    fn test_declare_shaped_fn_refuses_a_catalogued_symbol() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = fresh(&context, &hir);
+
+        let narrow = context
+            .ptr_type(inkwell::AddressSpace::default())
+            .fn_type(&[context.i32_type().into()], false);
+        assert!(cg
+            .declare_shaped_fn(axle_common::abi::symbol::MALLOC, narrow)
+            .is_err());
+        assert!(cg.declare_runtime(axle_common::abi::symbol::MALLOC).is_ok());
+    }
+
     /// The shaped door still refuses a second, different declaration of one
     /// symbol — dedup is by name, so without it the second site would receive
     /// the first's `FunctionValue` and call it through the wrong frame.

@@ -7,7 +7,7 @@
 //! that escape the synchronized body — without that, an early-exit
 //! path would leak the mutex permanently.
 
-use super::call_builder::{RuntimeCall, RuntimeReturn};
+use super::call_builder::RuntimeCall;
 use super::dispatch_stmt;
 use super::{Cleanup, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
@@ -66,7 +66,7 @@ fn mutex_call<'ctx, 'hir>(
     sym: &str,
     lock_ptr: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    RuntimeCall::shaped(cg, sym, RuntimeReturn::Void)
+    RuntimeCall::new(cg, sym)
         .arg_ptr(lock_ptr)
         .build(labels::LL_SYNC_CALL)?;
     Ok(())

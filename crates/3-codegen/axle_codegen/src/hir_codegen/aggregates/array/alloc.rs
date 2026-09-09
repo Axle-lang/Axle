@@ -110,16 +110,11 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
     };
     let align = align_for_size(Some(elem_size));
     let ops = resolve_tier(strategy)?;
-    // `calloc` on x86_64-pc-windows-msvc takes two `size_t` (i64)
-    // arguments; `__axle_runtime_huge_calloc` shares that signature.
     let i64_ty = cg.context.i64_type();
     let nmemb = cg.ir().const_exact(i64_ty, i128::from(count_const))?;
     let size = cg.ir().const_exact(i64_ty, i128::from(elem_size))?;
-    let calloc_ty = cg
-        .opaque_ptr_type()
-        .fn_type(&[i64_ty.into(), i64_ty.into()], false);
     let total_bytes = count_const.saturating_mul(elem_size);
-    let callee_fn = cg.declare_shaped_fn(ops.allocator, calloc_ty)?;
+    let callee_fn = cg.declare_runtime(ops.allocator)?;
     // The payload byte count is known statically here, so the pointer carries
     // `dereferenceable_or_null(total_bytes)` and loads through it can be
     // hoisted — parity with the malloc path.
@@ -240,10 +235,10 @@ fn emit_const_sized_alloc<'ctx, 'hir>(
     total: u64,
     align: u32,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
-    let size = cg.ir().const_exact(i64_ty, i128::from(total))?;
-    let fn_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
-    let allocator = cg.declare_shaped_fn(allocator, fn_ty)?;
+    let size = cg
+        .ir()
+        .const_exact(cg.context.i64_type(), i128::from(total))?;
+    let allocator = cg.declare_runtime(allocator)?;
     cg.emit_checked_alloc(allocator, &[size.into()], align, Some(total))
 }
 

@@ -10,8 +10,7 @@ use axle_codegen_kernel::{expect_int, expect_ptr, Cond, IntCmp};
 use axle_common::abi::fn_name;
 use axle_common::abi::printf_spec::PrintfSpec;
 use axle_hir::{HirExpr, HirType};
-use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::values::{BasicValueEnum, FunctionValue};
+use inkwell::values::BasicValueEnum;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
@@ -57,13 +56,12 @@ pub(super) fn lower_print<'ctx, 'hir>(
         emit_print_arg(cg, arg, trailing_nl, stream)?;
     }
     if append_newline && args.is_empty() {
-        let ptr_ty = cg.opaque_ptr_type();
         let nl = intern_cstring(cg, "\n", labels::LL_CSTR)?;
         let printf_0_symbol = match stream {
             PrintStream::Stdout => fn_name::PRINTF_0,
             PrintStream::Stderr => fn_name::EPRINTF_0,
         };
-        let printf_0 = declare_axle_printf(cg, printf_0_symbol, &[ptr_ty.into()])?;
+        let printf_0 = cg.declare_runtime(printf_0_symbol)?;
         cg.ir()
             .call(printf_0, &[nl.into()], labels::LL_PRINTLN_NL)?;
     }
@@ -150,7 +148,6 @@ fn emit_print_arg<'ctx, 'hir>(
     let value = cg.lower_expr(arg)?;
     let (spec, call_val, absent) = coerce_print_arg(cg, value, &arg.ty)?;
     let spec = stream_spec(stream, spec)?;
-    let ptr_ty = cg.opaque_ptr_type();
     // Embed `\n` in the fmt string when this is the last arg of a
     // `println` call. `intern_cstring` builds a private global per
     // unique string so both shapes (`"%d"` and `"%d\n"`) cohabit
@@ -180,11 +177,7 @@ fn emit_print_arg<'ctx, 'hir>(
             expect_ptr(chosen, "the selected print format is a string pointer")?
         }
     };
-    let fn_val = declare_axle_printf(
-        cg,
-        spec.symbol,
-        &[ptr_ty.into(), call_val.get_type().into()],
-    )?;
+    let fn_val = cg.declare_runtime(spec.symbol)?;
     cg.ir().call(
         fn_val,
         &[fmt_ptr.into(), call_val.into()],
@@ -400,16 +393,4 @@ fn ptr_to_i64<'ctx, 'hir>(
         labels::LL_PTR_INT,
     )?;
     Ok(as_int.into())
-}
-
-/// Declare (idempotently) a typed `axle_printf_*` function from
-/// `axle_runtime.lib`. `params` must match the runtime signature:
-/// `(i8* fmt, T arg) -> i32` (or just `(i8* fmt) -> i32` for `_0`).
-fn declare_axle_printf<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    name: &str,
-    params: &[BasicMetadataTypeEnum<'ctx>],
-) -> Result<FunctionValue<'ctx>, CodegenError> {
-    let fn_ty = cg.context.i32_type().fn_type(params, false);
-    cg.declare_shaped_fn(name, fn_ty)
 }

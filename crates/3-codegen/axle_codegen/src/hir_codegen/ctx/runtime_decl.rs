@@ -17,7 +17,12 @@
 //! that have no row and cannot have one — an LLVM intrinsic whose signature is
 //! derived from the shape it is instantiated at, a per-shape SIMD kernel, a
 //! stdlib name mangled at the site. There the caller builds the type because
-//! nobody else can, and the name says which of the two situations it is in.
+//! nobody else can.
+//!
+//! Which door a symbol belongs at is not the caller's to judge: each refuses
+//! the other's symbols, so the table decides and the two families cannot mix.
+//! Without that, a catalogued symbol declared by hand is a shape stated twice
+//! and checked never, which is the whole failure this file exists to close.
 
 use axle_codegen_kernel::abi_fn_type;
 use axle_common::abi::runtime_fn::def_for_symbol;
@@ -43,7 +48,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let def = def_for_symbol(symbol)
             .ok_or_else(|| internal_err(msg::runtime_symbol_uncatalogued(symbol)))?;
         let fn_ty = abi_fn_type(self.context, def.params, def.ret);
-        self.declare_shaped_fn(symbol, fn_ty)
+        self.declare_named(symbol, fn_ty)
     }
 
     /// Declare `symbol` with a signature the caller derived.
@@ -57,11 +62,27 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// [`ModuleCg::functions`]'s freeze protects.
     ///
     /// # Errors
+    /// `msg::runtime_symbol_is_catalogued` when `symbol` has a row: the table
+    /// owns that signature and [`Self::declare_runtime`] is how it is read.
     /// `msg::runtime_signature_conflict` when `symbol` is already declared with
     /// a different type — dedup is by name, so without this a second site would
     /// silently receive the first site's `FunctionValue` and call it through
     /// the wrong frame.
     pub(in crate::hir_codegen) fn declare_shaped_fn(
+        &mut self,
+        symbol: &str,
+        fn_ty: FunctionType<'ctx>,
+    ) -> Result<FunctionValue<'ctx>, CodegenError> {
+        if def_for_symbol(symbol).is_some() {
+            return Err(internal_err(msg::runtime_symbol_is_catalogued(symbol)));
+        }
+        self.declare_named(symbol, fn_ty)
+    }
+
+    /// Add `symbol` to the module, or hand back the declaration already there.
+    ///
+    /// The half both doors share, once the signature's provenance is settled.
+    fn declare_named(
         &mut self,
         symbol: &str,
         fn_ty: FunctionType<'ctx>,

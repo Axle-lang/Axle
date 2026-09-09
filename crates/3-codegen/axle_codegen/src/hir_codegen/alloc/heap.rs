@@ -245,15 +245,14 @@ fn emit_shared_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     st: StructType<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    use super::runtime_call::{RuntimeCall, RuntimeReturn};
+    use super::runtime_call::RuntimeCall;
     use axle_common::abi::fn_name;
 
     let size_i64 = struct_size_i64(cg, st)?;
-    let ptr_ret = cg.opaque_ptr_type().as_basic_type_enum();
     // Resolve through the one role→symbol table (CONV-005) so the shared
     // allocator matches the `axle_shared_free` the scope-exit drop emits.
     let alloc_sym = cg.abi().resolve_runtime(fn_name::SHARED_ALLOC)?;
-    let ret = RuntimeCall::shaped(cg, &alloc_sym, RuntimeReturn::Basic(ptr_ret))
+    let ret = RuntimeCall::new(cg, &alloc_sym)
         .arg_int(size_i64)
         .build(labels::LL_SHARED_ALLOC)?;
     let ptr = expect_ptr(

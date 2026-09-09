@@ -162,6 +162,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§83` | Vingt-quatre `load` / `store` gardent leur type restaté | [`refactor.md`](refactor.md) |
 | `§89` | Les 135 largeurs restantes de `hir_codegen` attendent un fait, pas une porte | [`refactor.md`](refactor.md) |
 | `§88` | L'ordre des `use` ne vaut que sur les fichiers que la branche a touchés | [`refactor.md`](refactor.md) |
+| `§90` | `resolve_runtime` est une seconde table nom → symbole | [`refactor.md`](refactor.md) |
 
 ## Comment ajouter une entrée
 

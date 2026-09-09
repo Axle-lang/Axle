@@ -7,15 +7,17 @@
 //! own `extern "C"` is written against.
 //!
 //! [`RuntimeCall::shaped`] is the door for the rest — a symbol computed at the
-//! site, or one whose return LLVM can express and the table cannot, such as
-//! the `{ i64, i64 }` pair `axle_sdiv_magic` answers. There the caller states
-//! the return type, as every caller used to.
+//! site, or one answering a shape `ReturnTy` cannot spell. There the caller
+//! names what comes back, from the two shapes that arise: a handle, or the
+//! register pair a magic-division constant is returned in. It never answers
+//! `void`, because a `void` return is one the table can hold and a symbol that
+//! has one wants a row.
 //!
 //! [`Self::arg_ptr`] and [`Self::arg_int`] are the two argument shapes the
 //! runtime ABI has; [`Self::arg`] takes an unusual one.
 
-use axle_codegen_kernel::Cond;
-use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
+use axle_codegen_kernel::{shaped_fn_type, Cond, ShapedReturn};
+use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::{
     BasicMetadataValueEnum, BasicValueEnum, FunctionValue, IntValue, PointerValue,
 };
@@ -24,24 +26,14 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::arena_inline;
 
-/// Return-type shape of the runtime primitive being declared.
-#[derive(Clone, Copy)]
-pub(crate) enum RuntimeReturn<'ctx> {
-    /// `void` — no basic value is produced.
-    Void,
-    /// A non-void basic type — the callee's return value is
-    /// propagated to the caller.
-    Basic(BasicTypeEnum<'ctx>),
-}
-
-/// Fluent builder — see module docs. Construct via
-/// [`RuntimeCall::new`], then call `.arg(...)` for each argument and
-/// finally `.build(label)` to emit the call.
+/// Fluent builder — see the module doc. Construct via [`RuntimeCall::new`] or
+/// [`RuntimeCall::shaped`], add each argument, then `.build(label)`.
 pub(crate) struct RuntimeCall<'cg, 'ctx, 'hir> {
     cg: &'cg mut ProgramCodegen<'ctx, 'hir>,
     symbol: &'cg str,
-    /// `None` when the catalogue supplies the whole signature.
-    ret: Option<RuntimeReturn<'ctx>>,
+    /// What a [`RuntimeCall::shaped`] caller says comes back; `None` when the
+    /// catalogue supplies the whole signature.
+    ret: Option<ShapedReturn>,
     arg_vals: Vec<BasicMetadataValueEnum<'ctx>>,
     arg_tys: Vec<BasicMetadataTypeEnum<'ctx>>,
 }
@@ -66,7 +58,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
     pub(in crate::hir_codegen) fn shaped(
         cg: &'cg mut ProgramCodegen<'ctx, 'hir>,
         symbol: &'cg str,
-        ret: RuntimeReturn<'ctx>,
+        ret: ShapedReturn,
     ) -> Self {
         Self {
             cg,
@@ -101,10 +93,12 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
     /// Shortcut for a single integer argument — a `size_t`, an arena mark, an
     /// index or a length, all `i64` on the 64-bit target ABI.
     ///
-    /// The width the value carries is checked against the catalogued row on
-    /// [`Self::build`], so a narrow one — a missing `sext` / `zext` — is a
-    /// typed refusal, not a symbol declared at the wrong width and an
-    /// allocation size read from half a register.
+    /// On a [`RuntimeCall::new`] the width is checked against the row at
+    /// [`Self::build`], so a narrow value — a missing `sext` / `zext` — is a
+    /// typed refusal rather than an allocation size read from half a register.
+    /// A [`RuntimeCall::shaped`] call has no row to check against and declares
+    /// the symbol at whatever width it is handed, which is the cost of that
+    /// door and the reason it is the smaller of the two.
     pub(in crate::hir_codegen) fn arg_int(self, v: IntValue<'ctx>) -> Self {
         let ty = v.get_type();
         self.arg(
@@ -117,16 +111,16 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
     /// Returns `Some(value)` when the callee has a non-void return
     /// and LLVM produced a basic value for it; `None` for void.
     ///
-    /// Callers built through [`Self::shaped`] with a `Basic` return should
-    /// reach for [`Self::build_basic`] instead — it folds the `.ok_or_else`
-    /// boilerplate and embeds the symbol name in the diagnostic.
+    /// Callers built through [`Self::shaped`] should reach for
+    /// [`Self::build_basic`] instead — it folds the `.ok_or_else` boilerplate
+    /// and embeds the symbol name in the diagnostic.
     ///
     /// # Errors
-    /// For a catalogued symbol, `msg::runtime_arg_off_catalogue` when the
-    /// values do not match the row — a wrong count, or a width the row does
-    /// not declare. That is the check the old shape could not make: it built
-    /// the signature *from* the arguments, so any set of them agreed with
-    /// itself.
+    /// For a catalogued symbol, `msg::runtime_arg_count_off_catalogue` or
+    /// `msg::runtime_arg_type_off_catalogue` when the values do not match the
+    /// row — a wrong count, or a width the row does not declare. That is the
+    /// check the old shape could not make: it built the signature *from* the
+    /// arguments, so any set of them agreed with itself.
     pub(in crate::hir_codegen) fn build(
         self,
         label: &str,
@@ -139,11 +133,9 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
             arg_tys,
         } = self;
         let fn_val: FunctionValue<'ctx> = match ret {
-            Some(RuntimeReturn::Void) => {
-                cg.declare_shaped_fn(symbol, cg.context.void_type().fn_type(&arg_tys, false))?
-            }
-            Some(RuntimeReturn::Basic(b)) => {
-                cg.declare_shaped_fn(symbol, b.fn_type(&arg_tys, false))?
+            Some(shape) => {
+                let fn_ty = shaped_fn_type(cg.context, &arg_tys, shape);
+                cg.declare_shaped_fn(symbol, fn_ty)?
             }
             None => {
                 let f = cg.declare_runtime(symbol)?;
@@ -162,11 +154,9 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
         // arena scope.
         arena_inline::refill_chunk_slots(cg)?;
         // The callee is opaque to this frame: it may write through a pointer it
-        // was handed, and a stdlib native may `realloc` the buffer behind one —
-        // which is the exact hazard `clear_all_fn_scope_caches` was written
-        // for, and it was reached only from the *user*-call path. 38 runtime
-        // calls went through here invalidating nothing, so a load cached before
-        // one could answer from memory the callee had already moved.
+        // was handed, and a stdlib native may `realloc` the buffer behind one.
+        // A load cached before the call would otherwise answer from memory the
+        // callee has already moved.
         //
         // Invalidating here rather than at each site is the point: this is the
         // one place a runtime call is emitted, so no future one can forget.
@@ -174,13 +164,11 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
         Ok(axle_codegen_kernel::call_site_basic(site))
     }
 
-    /// Emit the call and assert it produced a basic value. Convenience
-    /// over [`Self::build`] for the typed-return path — callers that
-    /// declared `RuntimeReturn::Basic(_)` always expect a value, so the
-    /// `Result<Option<…>>` shape forces them into the same
-    /// `.ok_or_else(internal_err(...))` boilerplate. Centralise it
-    /// here, embedding the runtime symbol name in the diagnostic so
-    /// the per-call-site error constant goes away.
+    /// Emit the call and assert it produced a basic value. Convenience over
+    /// [`Self::build`] for the typed-return path — a caller that expects a
+    /// value would otherwise repeat the same `.ok_or_else(internal_err(…))`
+    /// at every site. The symbol name goes into the diagnostic here, so no
+    /// site needs its own error constant.
     pub(in crate::hir_codegen) fn build_basic(
         self,
         label: &str,
@@ -408,17 +396,18 @@ mod tests {
         cg
     }
 
-    /// `build_basic` on a `Void` callee must return `Err` — the
-    /// declared `RuntimeReturn::Basic(_)` / actual-void mismatch is
-    /// the sema↔codegen drift the diagnostic exists to surface, not a
-    /// `None` to be silently swallowed.
+    /// `build_basic` on a callee the row declares `void` must return `Err`: a
+    /// caller asking for a value from a symbol that answers none is a
+    /// sema↔codegen drift, not a `None` to swallow.
     #[test]
     fn test_build_basic_on_void_callee_is_err() {
         let context = Context::create();
         let hir = HirProgram::default();
         let mut cg = fresh_in_function(&context, &hir);
+        let ptr = cg.opaque_ptr_type().const_null();
 
-        let result = RuntimeCall::shaped(&mut cg, "axle_void_probe", RuntimeReturn::Void)
+        let result = RuntimeCall::new(&mut cg, axle_common::abi::symbol::FREE)
+            .arg_ptr(ptr)
             .build_basic(crate::labels::LL_NOOP);
 
         assert!(

@@ -86,3 +86,34 @@ pub fn abi_fn_type<'ctx>(
         ReturnTy::Bool => ctx.bool_type().fn_type(&params, false),
     }
 }
+
+/// What a runtime symbol with no `abi::runtime_fn` row answers.
+///
+/// The catalogue spells every return a row can hold, so what is left is the
+/// two shapes it cannot: a symbol resolved by a name mangled at the site, and
+/// the register pair a magic-division constant comes back in. Naming them is
+/// what keeps the back end from building an LLVM type to say the same thing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShapedReturn {
+    /// A pointer the callee produced — a fresh `AxleString`, a buffer.
+    Handle,
+    /// Two machine words in a register pair.
+    WordPair,
+}
+
+/// The LLVM signature of an uncatalogued symbol: parameter types the caller
+/// holds, and a return named rather than built.
+pub fn shaped_fn_type<'ctx>(
+    ctx: &'ctx Context,
+    params: &[BasicMetadataTypeEnum<'ctx>],
+    ret: ShapedReturn,
+) -> FunctionType<'ctx> {
+    match ret {
+        ShapedReturn::Handle => opaque_ptr_type(ctx).fn_type(params, false),
+        ShapedReturn::WordPair => {
+            let word = ctx.i64_type();
+            ctx.struct_type(&[word.into(), word.into()], false)
+                .fn_type(params, false)
+        }
+    }
+}

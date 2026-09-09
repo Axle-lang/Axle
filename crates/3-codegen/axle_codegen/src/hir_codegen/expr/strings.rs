@@ -16,7 +16,7 @@
 //! variadic call is a sema-side flattening (a flat `StringConcat`), not a
 //! codegen shape decision.
 
-use axle_codegen_kernel::{array_type_of, ElemGep};
+use axle_codegen_kernel::{array_type_of, ElemGep, ShapedReturn};
 use axle_common::abi::symbol;
 use axle_common::limits::STRING_CONCAT_VARIADIC_MIN_PARTS;
 use axle_hir::stdlib_metadata::InternalRole;
@@ -24,7 +24,7 @@ use axle_hir::HirExpr;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType};
 use inkwell::values::BasicValueEnum;
 
-use super::runtime_call::{RuntimeCall, RuntimeReturn};
+use super::runtime_call::RuntimeCall;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
@@ -104,8 +104,7 @@ fn lower_pair<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let ffi_name = cg.abi().resolve_internal(InternalRole::StringConcat)?;
     let ptr_ty = cg.opaque_ptr_type();
-    let ret_ty = ptr_ty.as_basic_type_enum();
-    RuntimeCall::shaped(cg, &ffi_name, RuntimeReturn::Basic(ret_ty))
+    RuntimeCall::shaped(cg, &ffi_name, ShapedReturn::Handle)
         .arg(a.into(), BasicMetadataTypeEnum::PointerType(ptr_ty))
         .arg(b.into(), BasicMetadataTypeEnum::PointerType(ptr_ty))
         .build_basic(labels::LL_STR_CONCAT)

@@ -290,9 +290,7 @@ fn emit_buffer_alloc<'ctx, 'hir>(
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     match strategy {
         HirAllocStrategy::HugeAlloc => {
-            let i64_ty = cg.context.i64_type();
-            let huge_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
-            let huge = cg.declare_shaped_fn(ops.allocator, huge_ty)?;
+            let huge = cg.declare_runtime(ops.allocator)?;
             // The huge tier is only stamped for a constant total, so the byte
             // count is knowable and worth stating: loads through the buffer can
             // then be hoisted and vectorised.

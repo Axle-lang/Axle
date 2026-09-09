@@ -18,16 +18,15 @@ open-codes them.
 ## API
 
 ```rust
-pub(crate) enum RuntimeReturn<'ctx> {
-    Void,
-    Basic(BasicTypeEnum<'ctx>),
-}
-
 impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
-    pub fn new(
+    // A catalogued symbol: the row supplies the whole signature.
+    pub fn new(cg: &'cg mut ProgramCodegen<'ctx, 'hir>, symbol: &'cg str) -> Self;
+
+    // A symbol no row describes: the caller names what comes back.
+    pub fn shaped(
         cg: &'cg mut ProgramCodegen<'ctx, 'hir>,
         symbol: &'cg str,
-        ret: RuntimeReturn<'ctx>,
+        ret: ShapedReturn,
     ) -> Self;
 
     // Argument shapes
@@ -44,28 +43,28 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
 }
 ```
 
-Typical call:
+Typical call — no shape stated anywhere:
 
 ```rust
-RuntimeCall::new(cg, symbol::ARENA_ALLOCATE,
-                 RuntimeReturn::Basic(ptr_ty.as_basic_type_enum()))
+RuntimeCall::new(cg, symbol::ARENA_ALLOCATE)
     .arg_int(size_value)
     .build_basic(labels::LL_ARENA_ALLOC)?;
-```
 
-For void:
-
-```rust
-RuntimeCall::new(cg, symbol::PANIC_MSG, RuntimeReturn::Void)
+RuntimeCall::new(cg, symbol::PANIC_MSG)
     .arg_ptr(msg_ptr)
     .build(label)?;
 ```
 
-`build` returns `Result<Option<_>, _>` so the caller can pattern-match
-both void and value-returning variants. `build_basic` is the
-convenience wrapper for `RuntimeReturn::Basic` — it folds the
-"value must be present" `ok_or_else` boilerplate and embeds the symbol
-name in the diagnostic.
+`build` returns `Result<Option<_>, _>` so the caller can pattern-match both
+void and value-returning symbols. `build_basic` is the wrapper for a caller
+that expects a value — it folds the "value must be present" `ok_or_else` and
+embeds the symbol name in the diagnostic, so a `void` row reached that way is
+a typed refusal rather than a swallowed `None`.
+
+`ShapedReturn` is `axle_codegen_kernel`'s, and names shapes rather than LLVM
+types: `Handle` for a pointer the callee produced, `WordPair` for the register
+pair `axle_sdiv_magic` answers in. It has no `Void`, because a `void` return is
+one `ReturnTy` can spell and a symbol with one wants a row.
 
 The typed shortcuts (`arg_ptr`, `arg_int`) cover the only argument
 shapes the runtime ABI uses. `arg` is the escape hatch for
@@ -123,14 +122,24 @@ kernel, a stdlib name mangled at the site. There the caller builds the type
 because nobody else can, and the door's name says which situation the reader is
 looking at.
 
+**The two doors refuse each other's symbols.** `declare_runtime` rejects a
+symbol with no row, and `declare_shaped_fn` rejects one that has a row
+(`msg::runtime_symbol_is_catalogued`). Which door a symbol belongs at is
+therefore the table's answer, not the caller's, and a catalogued symbol cannot
+be declared by hand beside the row that describes it — a shape stated twice and
+checked never is how the two drift apart. It also means the catalogue's coverage
+is held by the compiler rather than by a reviewer: a symbol added to a row is
+immediately refused at every hand-declaring site, and one left out is refused at
+`declare_runtime`.
+
 `RuntimeCall` carries the same split. `RuntimeCall::new(cg, symbol)` reads the
 row: the caller passes values, and the count and widths are checked against
 what the callee declares — the comparison the builder could not make while it
 assembled the signature *from* those arguments, where any set of them agreed
 with itself. `RuntimeCall::shaped(cg, symbol, ret)` is the door for a symbol
-computed at the site, or one whose return LLVM can express and the table
-cannot: `axle_sdiv_magic` answers a `{ i64, i64 }` pair, and `ReturnTy` has no
-variant for it.
+resolved by a name mangled at the site, or one answering a shape `ReturnTy`
+cannot spell: `axle_sdiv_magic` returns a `{ i64, i64 }` pair, built by the
+kernel's `shaped_fn_type` so no back-end site assembles an LLVM type to say it.
 
 Both declaration doors are idempotent and bypass `ModuleCg::declare_function`
 (and its freeze assert) by design — runtime externs are addressed by symbol name, never by

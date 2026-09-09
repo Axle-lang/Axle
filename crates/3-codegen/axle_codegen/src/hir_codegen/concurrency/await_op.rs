@@ -48,9 +48,7 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
         AwaitRuntime::Coro => (symbol::CORO_AWAIT, labels::LL_CORO_AWAIT_CALL),
         AwaitRuntime::Thread => (symbol::THREAD_AWAIT, labels::LL_AWAIT_CALL),
     };
-    let i64_ty = cg.context.i64_type();
-    let await_fn_ty = i64_ty.fn_type(&[i64_ty.into()], false);
-    let await_fn = cg.declare_shaped_fn(sym, await_fn_ty)?;
+    let await_fn = cg.declare_runtime(sym)?;
 
     let site = cg.ir().call(await_fn, &[handle_i64.into()], label)?;
     let raw_i64 = expect_int(

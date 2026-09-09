@@ -36,10 +36,9 @@ pub fn runtime_alloc_void(symbol: impl std::fmt::Display) -> String {
     format!("runtime allocator `{}` returned void", symbol)
 }
 
-/// `RuntimeCall::build_basic` was invoked on a runtime call whose
-/// LLVM site produced no basic value — typically a sema/codegen
-/// mismatch where `RuntimeReturn::Basic(_)` was declared but the
-/// runtime symbol actually returns void.
+/// `RuntimeCall::build_basic` was invoked on a runtime call whose LLVM site
+/// produced no basic value — a caller expecting a value from a symbol whose
+/// row, or whose stated return, says `void`.
 pub fn runtime_basic_call_returned_void(symbol: impl std::fmt::Display) -> String {
     format!(
         "runtime call `{}` returned no value where a basic value was expected",
@@ -65,12 +64,6 @@ pub fn runtime_signature_conflict(
     )
 }
 
-/// `declare_runtime` was asked for a symbol `abi::runtime_fn` does not
-/// declare.
-///
-/// That door exists to take the signature out of the caller's hands, so it
-/// has nowhere to read one from. Either the symbol wants a row, or it is one
-/// of the shapes no table can hold and belongs at `declare_shaped_fn`.
 /// A catalogued runtime call was handed the wrong number of values.
 ///
 /// The check the builder could not make while it assembled the signature from
@@ -94,6 +87,24 @@ pub fn runtime_arg_type_off_catalogue(
     format!("runtime call to `{symbol}` takes {declared:?} at argument {index}, but got {passed:?}")
 }
 
+/// `declare_shaped_fn` was handed a symbol `abi::runtime_fn` declares.
+///
+/// The two doors would then disagree about who owns the signature, and the one
+/// that loses is the table — a site stating a shape by hand is exactly what
+/// the row exists to stop.
+pub fn runtime_symbol_is_catalogued(symbol: impl std::fmt::Display) -> String {
+    format!(
+        "runtime symbol `{}` has a row in `abi::runtime_fn`, so its \
+         signature comes from there — declare it with `declare_runtime`",
+        symbol
+    )
+}
+
+/// `declare_runtime` was asked for a symbol `abi::runtime_fn` does not declare.
+///
+/// That door exists to take the signature out of the caller's hands, so it has
+/// nowhere to read one from. Either the symbol wants a row, or it is one of the
+/// shapes no table can hold and belongs at `declare_shaped_fn`.
 pub fn runtime_symbol_uncatalogued(symbol: impl std::fmt::Display) -> String {
     format!(
         "runtime symbol `{}` has no row in `abi::runtime_fn`, so its \

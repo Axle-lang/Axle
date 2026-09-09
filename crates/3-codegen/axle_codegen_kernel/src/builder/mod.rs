@@ -187,7 +187,7 @@ pub use gep::{Addr, ElemGep};
 pub use ops::SyncScope;
 pub use phi_seal::PhiSeal;
 pub use prefetch::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec};
-pub use signature::{abi_fn_type, array_type_of, nth_param};
+pub use signature::{abi_fn_type, array_type_of, nth_param, shaped_fn_type, ShapedReturn};
 pub use tagged::tag_first_constant;
 pub use window::{IntWindow, WindowGuard, WindowGuardLabels};
 
