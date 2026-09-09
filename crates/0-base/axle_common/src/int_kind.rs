@@ -66,8 +66,12 @@ impl IntBits {
         }
     }
 
-    /// The width as a byte count — the reading a memory layout asks for,
-    /// where [`Self::bits`] is the one an LLVM type asks for.
+    /// The width as a byte count — the reading a memory layout asks for, where
+    /// [`Self::bits`] is the one an LLVM type asks for.
+    ///
+    /// Signed, unlike `bits`, because the layouts that ask are header offsets:
+    /// a `Shared<T>` field sits *before* the user pointer, so the arithmetic it
+    /// feeds is negative and a `usize` there would be cast at every use.
     pub const fn bytes(self) -> i64 {
         self.bits() as i64 / 8
     }
@@ -225,6 +229,20 @@ impl IntKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A byte count is the bit count over eight, at every width, and it is
+    /// what the machine's own types measure — a layout built on a byte width
+    /// that disagreed with `size_of` would address between two fields.
+    #[test]
+    fn test_int_bits_bytes_agree_with_the_machine() {
+        for w in IntBits::ALL {
+            assert_eq!(w.bytes() * 8, i64::from(w.bits()), "{w:?}");
+        }
+        assert_eq!(IntBits::B8.bytes(), size_of::<u8>() as i64);
+        assert_eq!(IntBits::B16.bytes(), size_of::<u16>() as i64);
+        assert_eq!(IntBits::B32.bytes(), size_of::<u32>() as i64);
+        assert_eq!(IntBits::B64.bytes(), size_of::<u64>() as i64);
+    }
 
     #[test]
     fn test_int_kind_windows_match_the_rust_primitives() {
