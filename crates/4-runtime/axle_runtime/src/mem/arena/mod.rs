@@ -1036,24 +1036,62 @@ mod tests {
 
     // ── Finalizers ────────────────────────────────────────────────────────
 
+    use std::cell::RefCell;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::thread;
 
     /// Order of the destructor calls this thread observed, as the low byte of
-    /// each object pointer — enough to tell three registrations apart.
-    static FINAL_ORDER: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
-    static FINAL_RUNS: AtomicUsize = AtomicUsize::new(0);
+    /// each object pointer — enough to tell three registrations apart, and the
+    /// run count beside it.
+    ///
+    /// Thread-local, because the arena it records is. A process-wide recorder
+    /// is shared state between tests the harness runs concurrently, and the
+    /// symptom is an assertion that reads a *correct* LIFO order with another
+    /// test's object appended to it — `[3, 2, 7]` where `[3, 2]` was expected,
+    /// green under `--test-threads=1` and red under the default. Every test
+    /// below already runs its body in a `thread::spawn` and asserts inside it,
+    /// so a thread-local is exactly as isolated as what it observes.
+    struct Recording {
+        order: Vec<u8>,
+        runs: usize,
+    }
+
+    thread_local! {
+        static RECORDING: RefCell<Recording> = const {
+            RefCell::new(Recording {
+                order: Vec::new(),
+                runs: 0,
+            })
+        };
+    }
 
     extern "C" fn record(ptr: *mut u8) {
-        FINAL_RUNS.fetch_add(1, Ordering::SeqCst);
         // SAFETY: the test registers pointers into a live boxed byte, and the
         // finalizer runs before any chunk is recycled.
-        FINAL_ORDER.lock().unwrap().push(unsafe { *ptr });
+        let byte = unsafe { *ptr };
+        RECORDING.with(|r| {
+            let mut r = r.borrow_mut();
+            r.runs += 1;
+            r.order.push(byte);
+        });
     }
 
     fn reset_recording() {
-        FINAL_RUNS.store(0, Ordering::SeqCst);
-        FINAL_ORDER.lock().unwrap().clear();
+        RECORDING.with(|r| {
+            let mut r = r.borrow_mut();
+            r.order.clear();
+            r.runs = 0;
+        });
+    }
+
+    /// The destructor order this thread has observed so far.
+    fn final_order() -> Vec<u8> {
+        RECORDING.with(|r| r.borrow().order.clone())
+    }
+
+    /// How many destructors this thread has observed.
+    fn final_runs() -> usize {
+        RECORDING.with(|r| r.borrow().runs)
     }
 
     /// Registered teardowns run **LIFO**, and only those above the watermark.
@@ -1079,7 +1117,7 @@ mod tests {
 
             axle_arena_run_finalizers_to(watermark);
             assert_eq!(
-                *FINAL_ORDER.lock().unwrap(),
+                final_order(),
                 vec![3u8, 2u8],
                 "LIFO, and the caller's object is untouched — a later object may reference an earlier one, so it is torn down first"
             );
@@ -1087,12 +1125,12 @@ mod tests {
             // Idempotent: the entries are drained, so a second exit edge over
             // the same watermark runs nothing twice.
             axle_arena_run_finalizers_to(watermark);
-            assert_eq!(FINAL_RUNS.load(Ordering::SeqCst), 2, "no entry ran twice");
+            assert_eq!(final_runs(), 2, "no entry ran twice");
 
             // Thread shutdown takes the rest.
             axle_arena_free_all();
             assert_eq!(
-                *FINAL_ORDER.lock().unwrap(),
+                final_order(),
                 vec![3u8, 2u8, 1u8],
                 "free_all runs what the frames left, still LIFO"
             );
@@ -1126,7 +1164,7 @@ mod tests {
             teardown();
 
             assert_eq!(
-                *FINAL_ORDER.lock().unwrap(),
+                final_order(),
                 vec![7u8],
                 "the thread's normal end runs the teardowns its objects registered"
             );

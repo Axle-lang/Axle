@@ -463,31 +463,3 @@ producteur à un endroit différent — l'import inutilisé se décide après la
 résolution de noms, le paramètre inutilisé après la construction du HIR, la
 convention de nommage au parsing. Les livrer ensemble n'a aucun intérêt ; le
 premier qui part fixe la mécanique d'émission que les deux autres réutilisent.
-
----
-
-## §87. Deux tests d'arène partagent l'état du thread et se cassent en parallèle 🟡
-
-`arena::tests::test_finalizers_run_lifo_and_stop_at_the_watermark` et
-`arena::tests::test_thread_teardown_runs_finalizers_and_releases_big_allocations`
-passent en `--test-threads=1` et échouent dans un `cargo test --workspace`
-ordinaire :
-
-```
-assertion `left == right` failed: LIFO, ...
-  left: [3, 2, 7]
- right: [3, 2]
-```
-
-Le `7` vient de l'autre test. Les deux poussent des finaliseurs sur la pile
-d'arène du thread courant, `cargo test` place plusieurs tests dans le même
-processus, et rien dans le harnais ne dit qu'un test d'arène veut son thread.
-La panique qui suit empoisonne le mutex, d'où le `PoisonError` du second.
-
-**Repro** : `cargo test -p axle_runtime --lib arena::tests` (vert) contre
-`cargo test --workspace` (rouge).
-
-**Ce qui le bloque** : rien de conceptuel. La forme juste est que chaque test
-qui touche la pile de finaliseurs s'exécute dans un `std::thread::spawn` à lui
-— l'arène est thread-locale, donc un thread neuf *est* l'isolation — plutôt
-qu'un verrou global qui sérialiserait la suite entière.
