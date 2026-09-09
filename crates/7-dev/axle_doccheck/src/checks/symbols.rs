@@ -11,10 +11,12 @@
 //! [`crate::universe::Namespace`] enumerates, and everything else is left
 //! alone. The value of the gate is that its silence means something.
 
+use std::sync::OnceLock;
+
+use regex::Regex;
+
 use crate::report::{Finding, Rule};
 use crate::Scan;
-use regex::Regex;
-use std::sync::OnceLock;
 
 pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
     let mut findings = Vec::new();
@@ -55,14 +57,14 @@ pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
 /// Does the match at `[start, end)` span a whole word of `span`?
 ///
 /// Both edges matter, and each is a shape the patterns match mid-word. The
-/// trailing edge: `v.shuffle(...)` contains `v.sh`, which has a watchdog's
+/// trailing edge: `v.shuffle(...)` contains `v.sh`, which has a script's
 /// exact spelling. The leading edge: an `E0\d{3}` run is found anywhere in a
 /// longer word, so a spelling that merely ends in one would be scored as an
 /// error code. A token is a claim only when nothing word-like touches it on
 /// either side.
 ///
 /// A hyphen is word-like here, and it is the third shape: `tools/build-libs.sh`
-/// ends in `libs.sh`, which has a watchdog's exact spelling and is a fragment
+/// ends in `libs.sh`, which has a script's exact spelling and is a fragment
 /// of a file name rather than a name. A `/` before it would mean a path a page
 /// is citing, which is the claim [`crate::checks::paths`] verifies; a `-`
 /// before it means the token is half of a word, and half of a word claims
@@ -108,9 +110,9 @@ mod tests {
         );
     }
 
-    /// A hyphenated script name is not a claim about a watchdog.
+    /// A hyphen makes the tail half of a word, so it claims nothing.
     ///
-    /// `tools/build-libs.sh` ends in a tail that spells a watchdog exactly.
+    /// `tools/build-libs.sh` ends in a tail that spells a script exactly.
     /// Scored, it reports a gate that does not exist for a file that does —
     /// the false positive that kept `.claude/rules/CONVENTIONS.md`, the one
     /// file where an invented gate name matters, out of the scanned tree.

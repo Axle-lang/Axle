@@ -58,6 +58,18 @@ pub fn load_tree(repo: &Path, root: &Path) -> Vec<Page> {
     files.iter().filter_map(|p| load_page(repo, p)).collect()
 }
 
+/// The pages of `root` — a directory to walk, or a single `.md` file.
+///
+/// The file arm is not a convenience: [`load_tree`] opens `root` as a directory
+/// and leaves empty when it is not, so a file root would read as scanned and be
+/// silently skipped.
+pub fn load_root(repo: &Path, root: &Path) -> Vec<Page> {
+    if root.is_file() {
+        return load_page(repo, root).into_iter().collect();
+    }
+    load_tree(repo, root)
+}
+
 fn collect_md(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;

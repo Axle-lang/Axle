@@ -47,10 +47,12 @@ pub struct Config {
     /// and the user tree is checked for broken references, not for shape.
     pub roots: Vec<String>,
     /// Trees of Rust sources whose **comments** are read as documentation.
+    /// Disjoint from [`Self::roots`] even where the two name the same tree:
+    /// this pass reads `.rs`, that one `.md`.
     ///
     /// A `//!` block cites the same things a page does — a repository path, a
-    /// `file.rs:120` line, an `E0xxx`, a `check_*.sh` — and those rot the same
-    /// way. Empty skips the Rust pass entirely.
+    /// `file.rs:120` line, an `E0xxx`, a `tools/` or `crates/` script — and
+    /// those rot the same way. Empty skips the Rust pass entirely.
     pub rust_roots: Vec<String>,
     /// The allowlist, repository-relative.
     pub exceptions: String,
@@ -72,6 +74,17 @@ impl Config {
                 // to agree with it, and the list it heads is what a reader
                 // consults instead of `ls`.
                 ".claude/rules".to_string(),
+                // The crate READMEs. `crates` is named in `rust_roots` too, and
+                // the two readings are disjoint: there the `.rs` comments, here
+                // the `.md` beside them.
+                "crates".to_string(),
+                // The four top-level pages, for the reason `.claude/rules` is
+                // here: they are read before anything else, so a path written
+                // wrong in them is followed rather than checked.
+                "CLAUDE.md".to_string(),
+                "ARCHITECTURE.md".to_string(),
+                "CONTRIBUTING.md".to_string(),
+                "README.md".to_string(),
             ],
             rust_roots: vec!["crates".to_string()],
             exceptions: "tools/doccheck.toml".to_string(),
@@ -97,7 +110,7 @@ impl Scan {
     pub fn load(cfg: &Config) -> Self {
         let mut pages = Vec::new();
         for root in &cfg.roots {
-            pages.extend(corpus::load_tree(&cfg.repo, &cfg.repo.join(root)));
+            pages.extend(corpus::load_root(&cfg.repo, &cfg.repo.join(root)));
         }
         // Rust comments join the same corpus rather than getting a second
         // pipeline: the universe of closed namespaces, the exception file and

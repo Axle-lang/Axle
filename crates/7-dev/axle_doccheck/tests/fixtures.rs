@@ -11,10 +11,11 @@
 //! repository would be scanned by the repository's own watchdogs, and a file
 //! written to be wrong would fail gates it was never addressed to.
 
-use axle_doccheck::report::Rule;
-use axle_doccheck::{run, Config};
 use std::fs;
 use std::path::{Path, PathBuf};
+
+use axle_doccheck::report::Rule;
+use axle_doccheck::{run, Config};
 use tempfile::TempDir;
 
 /// A synthetic repository: enough compiler surface for the closed namespaces
@@ -650,4 +651,46 @@ fn test_the_rust_pass_examines_references() {
         report.references_checked
     );
     assert!(report.findings.is_empty(), "and both of them resolve");
+}
+
+// ── a root that names one file ──────────────────────────────────────
+
+/// A root that scans, told from a root that is silently skipped — walking a
+/// file as a directory yields nothing and reads as a page with no finding.
+///
+/// Both halves go red without the fix: `is_clean` requires `proved_something`,
+/// so the accept half catches the same skip from the other side.
+#[test]
+fn test_a_file_root_rejects_a_broken_reference_in_a_top_level_page() {
+    let f = Fixture::with_page("# Docs\n");
+    write(
+        f.dir.path(),
+        "CLAUDE.md",
+        "See [the gone page](nowhere.md).\n",
+    );
+    let mut cfg = Config::for_repo(f.dir.path().to_path_buf());
+    cfg.roots = vec!["CLAUDE.md".to_string()];
+    let report = run(&cfg);
+    assert!(
+        report.findings.iter().any(|x| x.rule == Rule::DeadLink),
+        "a root naming one file must be read, not walked as a directory"
+    );
+}
+
+#[test]
+fn test_a_file_root_accepts_a_reference_that_resolves() {
+    let f = Fixture::with_page("# Docs\n");
+    write(
+        f.dir.path(),
+        "CLAUDE.md",
+        "See [the other page](.claude/docs/other.md).\n",
+    );
+    let mut cfg = Config::for_repo(f.dir.path().to_path_buf());
+    cfg.roots = vec!["CLAUDE.md".to_string()];
+    let report = run(&cfg);
+    assert!(
+        report.is_clean(),
+        "the target exists in the fixture:\n{}",
+        report.render()
+    );
 }
