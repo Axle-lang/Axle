@@ -160,7 +160,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§79` | Pas de visibilité de répertoire ni de port | [`features.md`](features.md) |
 | `§80` | Un type LLVM est minté au site de lowering, pas demandé au mapper | [`refactor.md`](refactor.md) |
 | `§83` | Vingt-quatre `load` / `store` gardent leur type restaté | [`refactor.md`](refactor.md) |
-| `§86` | Une chaîne `||` ne rétrécit pas l'intervalle de l'indice qu'elle garde | [`bugs.md`](bugs.md) |
 | `§87` | Deux tests d'arène partagent l'état du thread et se cassent en parallèle | [`tooling.md`](tooling.md) |
 | `§88` | L'ordre des `use` ne vaut que sur les fichiers que la branche a touchés | [`refactor.md`](refactor.md) |
 

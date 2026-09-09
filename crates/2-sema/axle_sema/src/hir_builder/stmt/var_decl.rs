@@ -13,7 +13,7 @@
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::infer;
-use crate::hir_builder::bounds::IntRange;
+use crate::hir_builder::bounds::{IntRange, PlaceKey};
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr;
 use crate::hir_builder::int_eval::limits;
@@ -143,7 +143,9 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
         if let Some(init_expr) = &init {
             let r = infer::infer_range(init_expr, &ctx.fn_ctx.bounds_scope);
             if r != IntRange::unknown() {
-                ctx.fn_ctx.bounds_scope.bind_local(local, r);
+                ctx.fn_ctx
+                    .bounds_scope
+                    .bind_place(PlaceKey::local(local), r);
             }
         }
     }

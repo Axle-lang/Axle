@@ -21,6 +21,7 @@
 //! lowering.
 
 use crate::error::SemanticError;
+use crate::hir_builder::bounds::place_key_of;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use axle_ast::Expression as AstExpression;
@@ -52,8 +53,8 @@ pub(crate) fn address_of(ctx: &mut LowerCtx, operand: &AstExpression, span: Span
     // length read out of a field — makes this a hole the moment it lands,
     // and closing it means giving `len_key_of` a key for that shape rather
     // than adding a case here.
-    if let Some(key) = crate::hir_builder::bounds::len_key_of(&inner) {
-        ctx.fn_ctx.bounds_scope.invalidate_place_key(key);
+    if let Some(key) = place_key_of(&inner) {
+        ctx.fn_ctx.bounds_scope.invalidate_place(key);
     }
     let ty = HirType::HeapOwned(Box::new(inner.ty.clone()));
     ctx.make_expr(span, ty, HirExprKind::AddrOf(Box::new(inner)))

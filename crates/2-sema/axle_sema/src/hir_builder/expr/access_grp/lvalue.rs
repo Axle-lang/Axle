@@ -10,6 +10,7 @@
 use super::access;
 use super::access::self_field_ref;
 use crate::error::SemanticError;
+use crate::hir_builder::bounds::check_index_access;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::scope::SymbolKind;
@@ -147,7 +148,7 @@ fn index_access_lvalue(
     // Mirror the rvalue bounds check on the write path so `arr[i] = …`
     // is rejected for the same provable cases and carries the same
     // bounds-guard policy for codegen.
-    let bounds = crate::hir_builder::bounds::check_index_access(
+    let bounds = check_index_access(
         &receiver,
         &idx,
         &ctx.fn_ctx.bounds_scope,

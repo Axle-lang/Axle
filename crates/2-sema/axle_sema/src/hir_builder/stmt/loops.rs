@@ -14,7 +14,7 @@
 mod for_of_array;
 
 use super::{block, convert_statement, convert_statement_seq};
-use crate::hir_builder::bounds::IntRange;
+use crate::hir_builder::bounds::{place_key_of, IntRange, PlaceKey};
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
@@ -213,15 +213,16 @@ fn bind_induction_range(
     if let axle_hir::HirExprKind::IntLiteral(lo) = &rb.lo.kind {
         if let axle_hir::HirExprKind::ArrayLen(recv) = &rb.hi.kind {
             if !rb.inclusive && *lo >= 0 {
-                if let Some(key) = crate::hir_builder::bounds::len_key_of(&recv.receiver) {
-                    ctx.fn_ctx.bounds_scope.bind_local(
-                        *id,
+                if let Some(key) = place_key_of(&recv.receiver) {
+                    let induction = PlaceKey::local(*id);
+                    ctx.fn_ctx.bounds_scope.bind_place(
+                        induction,
                         IntRange {
                             lo: Some(*lo),
                             hi: None,
                         },
                     );
-                    ctx.fn_ctx.bounds_scope.bind_len_bound(*id, key);
+                    ctx.fn_ctx.bounds_scope.bind_len_bound(induction, key);
                 }
             }
             return;
@@ -245,7 +246,7 @@ fn bind_induction_range(
     };
     ctx.fn_ctx
         .bounds_scope
-        .bind_local(*id, IntRange::from_range(*lo, hi_excl));
+        .bind_place(PlaceKey::local(*id), IntRange::from_range(*lo, hi_excl));
 }
 
 /// Shared lowering for `for-of`: build the iterable, peel its

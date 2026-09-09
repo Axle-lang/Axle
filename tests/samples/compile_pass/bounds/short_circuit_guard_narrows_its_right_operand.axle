@@ -1,0 +1,58 @@
+// EXPECTED_EXIT: 0
+// A guard chain narrows the index the chain itself guards.
+//
+// `a || b` reaches `b` only where `a` was false, and `a && b` reaches `b` only
+// where `a` held. That is the same fact an `if` gives its branches, and the
+// index inside the chain is checked against it: `d == 0 || d > 7 || seen[d]`
+// reads `seen[d]` under `d != 0 && d <= 7`, so the access is in range and no
+// runtime guard is emitted for it.
+//
+// Both halves of the proof are load-bearing here and neither is enough alone:
+//
+//   * the short circuit gives `d != 0` and `d <= 7`, which pins the *upper*
+//     end — without it the third operand sees `d`'s declared `i32` and the
+//     access is refused as out of bounds;
+//   * `while (n > 0)` narrowing the **parameter** `n` gives `n % 10 >= 0`,
+//     which pins the *lower* end. A parameter carries a range exactly as a
+//     local does; before it did, `n % 10` inferred `[-9, 9]` and a negative
+//     index reinterpreted as unsigned is what the runtime guard catches.
+//
+// The narrowing dies at the write: `n = n / 10` drops the `n > 0` proof, and
+// the loop re-establishes it at the next iteration's guard. A missed drop is
+// the unsound direction, so this sample also exercises the shape that would
+// expose one — a parameter narrowed by a loop guard and reassigned inside it.
+//
+// exit codes:
+//   1 — 7652413 is not recognised as 1..7 pandigital
+//   2 — a digit outside 1..7 was accepted
+//   3 — a repeated digit was accepted
+
+fn uses_each_of_1_to_7(n : i32) : bool {
+    let seen : i32[8] = i32[8];
+    let count : i32 = 0;
+    while (n > 0) {
+        let d : i32 = n % 10;
+        if (d == 0 || d > 7 || seen[d] == 1) {
+            return false;
+        }
+        seen[d] = 1;
+        count = count + 1;
+        n = n / 10;
+    }
+    return count == 7;
+}
+
+fn main() : i32 {
+    if (!uses_each_of_1_to_7(7652413)) {
+        return 1;
+    }
+    // 8 is outside 1..7 — the `d > 7` operand rejects it.
+    if (uses_each_of_1_to_7(8652413)) {
+        return 2;
+    }
+    // 1 appears twice — the `seen[d] == 1` operand rejects it.
+    if (uses_each_of_1_to_7(1652411)) {
+        return 3;
+    }
+    return 0;
+}

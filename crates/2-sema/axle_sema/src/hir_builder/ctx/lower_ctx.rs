@@ -671,6 +671,7 @@ impl Default for LowerCtx {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hir_builder::bounds::PlaceKey;
 
     #[test]
     fn ids_are_monotonic() {
@@ -912,17 +913,24 @@ mod tests {
         let id = axle_hir::LocalId::new(0);
         let cond = cmp(&mut ctx, id, axle_hir::CmpOp::Less, 10);
 
-        assert!(ctx.fn_ctx.bounds_scope.range_of(id).is_none());
+        assert!(ctx
+            .fn_ctx
+            .bounds_scope
+            .range_of(PlaceKey::local(id))
+            .is_none());
         ctx.with_narrowed_guard(&cond, false, |ctx| {
             let r = ctx
                 .fn_ctx
                 .bounds_scope
-                .range_of(id)
+                .range_of(PlaceKey::local(id))
                 .expect("guard propagated a range for the local");
             assert_eq!(r.hi, Some(10), "`i < 10` tightens the upper bound");
         });
         assert!(
-            ctx.fn_ctx.bounds_scope.range_of(id).is_none(),
+            ctx.fn_ctx
+                .bounds_scope
+                .range_of(PlaceKey::local(id))
+                .is_none(),
             "narrowing must not leak into the parent frame"
         );
     }
@@ -939,7 +947,7 @@ mod tests {
             let r = ctx
                 .fn_ctx
                 .bounds_scope
-                .range_of(id)
+                .range_of(PlaceKey::local(id))
                 .expect("negated guard propagated a range for the local");
             assert_eq!(r.lo, Some(10), "`!(i < 10)` tightens the lower bound");
         });

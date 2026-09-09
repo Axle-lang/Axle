@@ -12,6 +12,17 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A guard chain narrows the index the chain itself guards.** Two facts the
+  bounds analysis could not use. A comparison over a *parameter* recorded
+  nothing, so `while (n > 0)` proved nothing about `n % 10`; and a narrowing
+  did not cross a short circuit, so the third operand of
+  `d == 0 || d > 7 || seen[d] == 1` checked `seen[d]` against `d`'s declared
+  type rather than against what the two guards to its left had already
+  excluded. Both are now recorded, so an index a program has visibly bounded
+  compiles — and its runtime guard is elided rather than emitted.
+
 ## [0.13.1] - 2026-09-07
 
 ### Added

@@ -13,6 +13,7 @@
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
+use crate::hir_builder::bounds::check_index_access;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::try_box_coercion;
@@ -443,7 +444,7 @@ pub(crate) fn index_of_lowered(
     idx: HirExpr,
     span: Span,
 ) -> HirExpr {
-    let bounds = crate::hir_builder::bounds::check_index_access(
+    let bounds = check_index_access(
         &receiver,
         &idx,
         &ctx.fn_ctx.bounds_scope,

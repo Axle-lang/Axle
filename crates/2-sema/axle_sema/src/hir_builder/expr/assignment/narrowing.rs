@@ -14,6 +14,7 @@
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirType};
 
+use crate::hir_builder::bounds::PlaceKey;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::null_scope::NullKey;
 use crate::hir_builder::type_scope::TypeKey;
@@ -36,18 +37,25 @@ pub(super) fn invalidate_narrowing(ctx: &mut LowerCtx, lv: &HirLValue, value: Op
     invalidate_bounds_narrowing(ctx, lv, value);
 }
 
-/// Reassigning a `Local` drops any integer-range narrowing proven for it
-/// earlier in this scope (`if (i >= 0 && i < n)` …): the binding now holds
-/// a different value, so an index-bounds proof built on the old range is
+/// Reassigning a `Local` / `Param` drops any integer-range narrowing proven
+/// for it earlier in this scope (`if (i >= 0 && i < n)` …): the binding now
+/// holds a different value, so an index-bounds proof built on the old range is
 /// stale. Without this drop, `if (i >= 0 && i < n) { i = k; a[i] }` would
 /// elide `a[i]` against `[0, n)` even though `i` is now `k` — a silent
 /// out-of-bounds read. The drop is purely conservative: it can only turn a
 /// would-be elision back into a runtime-guarded access, never the reverse,
 /// so no valid program is rejected and no runtime trap is lost.
+///
+/// The `Param` arm is what licenses narrowing one at all: `while (n > 0)`
+/// proves `n > 0` at the top of each iteration and nothing after the
+/// `n = n / 10` inside it.
 fn invalidate_bounds_narrowing(ctx: &mut LowerCtx, lv: &HirLValue, _value: Option<&HirExpr>) {
-    if let HirLValue::Local(id) = lv {
-        ctx.fn_ctx.bounds_scope.invalidate_local(*id);
-    }
+    let key = match lv {
+        HirLValue::Local(id) => PlaceKey::Local(id.0),
+        HirLValue::Param(id) => PlaceKey::Param(id.0),
+        _ => return,
+    };
+    ctx.fn_ctx.bounds_scope.invalidate_place(key);
 }
 
 /// Reassigning a `Local` / `Param` to a possibly-null value invalidates

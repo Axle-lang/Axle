@@ -287,7 +287,23 @@ fn dispatch_binary(
     span: Span,
 ) -> HirExpr {
     let lhs = convert_expression(ctx, left);
-    let rhs = convert_expression(ctx, right);
+    // A short-circuiting operator reaches its right operand only on the edge
+    // the left one leaves open — `&&` where it held, `||` where it did not.
+    // That is the same fact an `if` gives its branches, so it is recorded the
+    // same way, and every analysis riding `with_narrowed_guard` gets it at
+    // once: the interval that bounds an index, the nullable already peeled,
+    // the class an `is` test settled. Without it,
+    // `d == 0 || d > 7 || seen[d] == 1` checks `seen[d]` against `d`'s
+    // declaration and refuses an index the two guards to its left exclude.
+    let rhs = match op {
+        AstBinaryOp::And => {
+            ctx.with_narrowed_guard(&lhs, false, |ctx| convert_expression(ctx, right))
+        }
+        AstBinaryOp::Or => {
+            ctx.with_narrowed_guard(&lhs, true, |ctx| convert_expression(ctx, right))
+        }
+        _ => convert_expression(ctx, right),
+    };
 
     match op {
         // `+` is overloaded: arith vs string concat. The decision lives in
