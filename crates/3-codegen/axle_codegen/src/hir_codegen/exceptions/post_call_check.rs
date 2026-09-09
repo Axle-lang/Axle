@@ -37,7 +37,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     cg: &mut ProgramCodegen,
     unwind_cleanups: &[HirStmt],
 ) -> Result<(), CodegenError> {
-    let bool_ty = cg.context.bool_type();
+    let bool_ty = cg.ir().bool_type();
 
     // Skip the check when the current block is already terminated —
     // the call we just emitted may have been a tail-call wrapped in

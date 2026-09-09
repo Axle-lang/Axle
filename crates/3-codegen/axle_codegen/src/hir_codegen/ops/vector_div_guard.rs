@@ -78,7 +78,7 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
 
     // Fold `<N x i1>` to one `i1` via `llvm.vector.reduce.or.vNi1`.
     let intrinsic_name = labels::ll_reduce_or_i1_intrinsic(lanes);
-    let bool_ty = cg.context.bool_type();
+    let bool_ty = cg.ir().bool_type();
     let fn_ty = bool_ty.fn_type(&[bad_vec.get_type().into()], false);
     let func = get_or_declare_fn(&cg.mcg.module, &intrinsic_name, fn_ty)?;
     let site = cg

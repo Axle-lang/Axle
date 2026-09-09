@@ -56,7 +56,7 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
     let Some(present) = nullable::present_flag(cg, nv)? else {
         return Ok(None);
     };
-    let bool_ty = cg.context.bool_type();
+    let bool_ty = cg.ir().bool_type();
     // The constant an absent operand contributes: `!= null` / a one-sided
     // mismatch is `true` only for `NotEq`; `==`-of-equals and every
     // ordering yield `false` when absent.

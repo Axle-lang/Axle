@@ -63,7 +63,7 @@ pub(in crate::hir_codegen) fn emit_memcpy_inline<'ctx, 'hir>(
     let len_v = cg
         .ir()
         .const_exact(cg.context.i64_type(), i128::from(len))?;
-    let is_volatile = cg.ir().const_exact(cg.context.bool_type(), 0)?;
+    let is_volatile = cg.ir().const_exact(cg.ir().bool_type(), 0)?;
     let site = cg.ir().call(
         memcpy_fn,
         &[dst.into(), src.into(), len_v.into(), is_volatile.into()],

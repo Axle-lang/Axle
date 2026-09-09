@@ -34,7 +34,7 @@ pub(in crate::hir_codegen) fn range_binary<'ctx, 'hir>(
         .range_elem()
         .ok_or_else(|| internal_err(msg::RANGE_BINARY_NON_RANGE_TYPE))?;
     let elem_ll = cg.mcg.type_mapper.map(elem_ty)?;
-    let bool_ll = cg.context.bool_type().as_basic_type_enum();
+    let bool_ll = cg.ir().bool_type().as_basic_type_enum();
     let struct_ty = cg.context.struct_type(&[elem_ll, elem_ll, bool_ll], false);
 
     let lo_v = cg.lower_expr(lo)?;

@@ -439,3 +439,39 @@ propre commit, et rien d'autre dedans.
 balaie tout le fichier réécrit la fixture — et une fixture de
 `axle_internal_lint/tests/passes.rs` compte précisément ses lignes `use`. Ne
 traiter que le premier bloc d'imports après l'en-tête.
+
+---
+
+## §89. Les 135 largeurs restantes de `hir_codegen` attendent un fait, pas une porte 🟢
+
+Après les portes du kernel, `hir_codegen` demande encore 135 fois une largeur au
+`Context` du porteur : `cg.context.i64_type()` et ses frères. La tentation est
+d'ajouter `FnBuilder::i64_type()` et de balayer. **C'est mesuré, et ça ne paie
+pas** : le balayage a été fait puis annulé, et il rallongeait le code.
+
+La raison est que la largeur y sert deux choses, et une seule est un fait :
+
+| usage | ce que ça vaut |
+|---|---|
+| minter une constante (`const_exact(i64_ty, n)`) | `const_exact_of(IntKind::I64, n)` supprime la liaison — sauf que dans la majorité des fichiers la liaison survit pour autre chose, et l'appel s'allonge d'un import |
+| nourrir un `fn_type`, un `load`, un `ptr_to_int`, un `array_type_of` | le site a besoin d'un type LLVM, et le demander au builder plutôt qu'au contexte est un renommage |
+
+Ce qui paierait vraiment est ailleurs : les largeurs qui sont un **fait d'ABI
+énoncé deux fois**. Le compteur de références est `i32` dans
+`axle_codegen_kernel/src/builder/gep.rs` (deux fois, pour strong et weak) et
+re-minté dans `alloc/refcount/mod.rs` ; l'id de classe d'exception est `i32` à
+cinq sites. Là, une définition unique enlève une divergence possible, pas une
+ligne.
+
+**Ce qui le bloque** : rien, sinon que chaque famille demande d'être tracée
+jusqu'à sa définition dans `axle_common` avant qu'une porte puisse la nommer, et
+que la porte doit lire cette définition — sans quoi elle ne fait que déplacer
+l'épellation. Le compteur de références a d'ailleurs déjà sa réponse sans porte
+neuve : `shared_strong_field` rend un `Addr` qui **porte** le `i32`, donc le
+site qui minte sa constante pourrait le lire de l'adresse au lieu de le
+re-nommer.
+
+**Le garde qui existe déjà** : `inkwell-does-not-grow` ne compte pas ces
+sites — `cg.context.i64_type()` ne nomme pas `inkwell`. Une réduction ici ne
+se verra donc pas dans son plafond, et c'est la bonne raison de ne pas la
+mesurer avec.

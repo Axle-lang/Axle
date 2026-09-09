@@ -53,7 +53,7 @@ pub(super) fn lower_abs<'ctx, 'hir>(
         return Err(internal_err(msg::SREM_ABS_UNSUPPORTED_TY));
     }
     let intrinsic_name = labels::ll_abs_intrinsic(bits);
-    let bool_ty = cg.context.bool_type();
+    let bool_ty = cg.ir().bool_type();
     let fn_ty = int_ty.fn_type(&[int_ty.into(), bool_ty.into()], false);
     let func = cg.declare_shaped_fn(&intrinsic_name, fn_ty)?;
     let is_int_min_poison = bool_ty.const_zero();
@@ -252,7 +252,7 @@ fn lower_unary_intrinsic<'ctx, 'hir>(
         int_ty.fn_type(
             &[
                 int_ty.as_basic_type_enum().into(),
-                cg.context.bool_type().as_basic_type_enum().into(),
+                cg.ir().bool_type().as_basic_type_enum().into(),
             ],
             false,
         )
@@ -261,7 +261,7 @@ fn lower_unary_intrinsic<'ctx, 'hir>(
     };
     let func = cg.declare_shaped_fn(intrinsic, fn_ty)?;
     let call_args: Vec<BasicMetadataValueEnum<'ctx>> = if needs_is_zero_poison {
-        vec![arg.into(), cg.context.bool_type().const_zero().into()]
+        vec![arg.into(), cg.ir().bool_type().const_zero().into()]
     } else {
         vec![arg.into()]
     };

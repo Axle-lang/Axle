@@ -60,7 +60,7 @@ pub(in crate::hir_codegen) fn string_equals<'ctx, 'hir>(
     b: BasicValueEnum<'ctx>,
 ) -> Result<Cond<'ctx>, CodegenError> {
     let symbol = stdlib_symbol::mangle(mod_path::TEXT, stdlib_text::STRING_EQUALS);
-    let bool_ty = cg.context.bool_type();
+    let bool_ty = cg.ir().bool_type();
     let ptr_ty = cg.opaque_ptr_type();
     let fn_ty = bool_ty.fn_type(
         &[

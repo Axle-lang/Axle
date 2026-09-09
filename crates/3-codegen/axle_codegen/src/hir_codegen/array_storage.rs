@@ -48,7 +48,7 @@ pub(in crate::hir_codegen) fn narrow_to_hir<'ctx, 'hir>(
     if i.get_type().get_bit_width() == 1 {
         return Ok(v);
     }
-    let i1_ty = cg.context.bool_type();
+    let i1_ty = cg.ir().bool_type();
     Ok(cg.ir().int_truncate(i, i1_ty, labels::LL_TRUNC)?.into())
 }
 

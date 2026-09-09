@@ -42,7 +42,7 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
     // which case it never reaches the merge and owes no φ incoming. The region
     // reads that from the builder; the value below is simply dropped with it.
     let r = cg.lower_int(rhs)?;
-    let bool_ty = cg.context.bool_type().into();
+    let bool_ty = cg.ir().bool_type().into();
     Ok(guard.seal(
         &cg.ir(),
         bool_ty,
