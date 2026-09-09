@@ -1,6 +1,7 @@
 # axle_runtime
 
-**Layer L3** — Pre-loaded runtime, shipped as both a Rust static lib **and** two `.axle` modules.
+The runtime every compiled Axle program links, shipped as a Rust static library
+**and** as two `.axle` modules.
 
 ```
 crates/4-runtime/axle_runtime/
@@ -94,16 +95,26 @@ cargo build -p axle_runtime --release
 
 Linked by `axle_cli` into the final binary via `lld`. The `.axle` modules ship as bitcode embedded by `build.rs`.
 
-## Dependencies
+## What it links, and what it refuses to
 
-`libc`, `polling`. Two concurrency worlds: real OS threads
-(`concurrency/thread.rs`) and a cooperative coroutine event loop per thread
-(`concurrency/coro/` + `coro_round` + `coro_scheduler` + `io_poller`, the
-last riding `polling` for epoll / kqueue / event ports / IOCP). No
-third-party async runtime is linked — the loop is this crate's own, and
-neither is a locking crate: `concurrency/sync/` builds the mutex, the
-reader/writer lock and the condition variable on the platform's own
-primitives, which is what lets every registry here be a `static`.
+`libc`, plus two workspace crates that are pure data or a proc-macro:
+`axle_common` for the ABI constants both sides of the throw lowering read, and
+`axle_stdlib_macros` for the `#[axle_native]` shims. **Nothing else** — and the
+list is short by construction, not by luck.
+
+No third-party async runtime: the crate runs two concurrency worlds of its own,
+real OS threads (`concurrency/thread.rs`) and a cooperative per-thread coroutine
+loop (`concurrency/coro/`, `coro_round`, `coro_scheduler`, `io_poller`). No
+locking crate either: `concurrency/sync/` builds the mutex, the reader/writer
+lock and the condition variable directly on the platform's primitives, which is
+what lets every registry here be a `static` with no first-use gate.
+
+And no event-queue crate. `io_poller` reaches the OS queue across a C boundary,
+by symbol, through [`axle_reactor`](../axle_reactor/) — which is the whole
+reason that crate exists. `polling` pulls in `std`, and a `std` symbol left
+undefined in this object drags the standard library's codegen unit into every
+compiled Axle program, panic printer and symbol demangler included. Held that
+way, this crate's object leaves **zero** `std` symbols undefined.
 
 ## See also
 

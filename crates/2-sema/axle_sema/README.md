@@ -1,83 +1,62 @@
 # axle_sema
 
-**Layer L2** — `&axle_ast::Program` → `axle_hir::HirProgram` + diagnostics.
+`&axle_ast::Program` → [`axle_hir::HirProgram`](../../0-base/axle_hir/) plus a
+diagnostic list. This is the crate that **decides**; everything downstream
+transcribes.
 
-Six-stage pipeline that **resolves**, **types**, **transforms**, **checks**, and **analyzes** the AST into a HIR ready
-for codegen.
-
-## Public surface
-
-```rust
-pub fn analyze_with_opts(program: &Program, opts: AnalyzeOptions<'_>)
-    -> SemanticResult<HirProgram>;                              // single translation unit
-pub fn analyze_workspace(crates: &[CrateInput<'_>], opts: AnalyzeOptions<'_>)
-    -> SemanticResult<HirProgram>;                             // multi-crate workspace
-
-pub type SemanticResult<T> = Result<T, Vec<SemanticError>>;
-
-pub struct AnalyzeOptions<'a> { /* stdlib metadata + transforms toggles */ }
-impl<'a> AnalyzeOptions<'a> {
-    pub fn for_user() -> Self;                                  // standard CLI/codegen path
-    pub fn for_stdlib() -> Self;                                // compiling a stdlib .axle source
-    pub fn with_stdlib(meta: &'a StdlibMetadata) -> Self;       // feed the deserialised meta blob
-    pub fn for_stdlib_with(meta: &'a StdlibMetadata) -> Self;
-    pub fn for_lsp(meta: &'a StdlibMetadata) -> Self;           // LSP preset (inline_trivial off)
-    pub fn with_inline_trivial(self, enabled: bool) -> Self;
-}
-
-pub enum SemanticError { /* the whole E0xxx catalogue, named factories only — no inline format! */ }
-```
-
-## Pipeline (six stages)
+## The six stages
 
 ```
-1. Stdlib synth         — preregister builtin classes (String, List, Future, …)
-2. Pre-passes           — preregister IDs/signatures, lower declarations, freeze
-3. Pre-check transforms — int_eval, monotonic_break, structural cleanups
-4. Blocking checks      — ownership, exception/return, flow, range, unsupported gates
-5. Post-check transforms— arithmetic folds, array idioms, escape→stack promotion
-6. Analyses             — effects (may_throw / purity), tail-call / inline, shape
+1. Stdlib synth          preregister the builtin classes (String, List, Future, …)
+2. Pre-passes            preregister ids and signatures, lower declarations, freeze
+3. Pre-check transforms  int_eval, monotonic_break, structural cleanups
+4. Blocking checks       ownership, exception and return flow, ranges, unsupported gates
+5. Post-check transforms arithmetic folds, array idioms, escape → stack promotion
+6. Analyses              effects (may_throw, purity), tail-call and inline, shape
 ```
 
-See `.claude/docs/sema/pipeline/overview.md` for the full ordering rationale.
+The ordering is not incidental and its rationale is a page of its own:
+[`.claude/docs/sema/pipeline/overview.md`](../../../.claude/docs/sema/pipeline/overview.md).
+Two properties of it are worth knowing before touching anything: a **pre-check**
+transform may never produce HIR that a later check would reject, and a
+**post-check** transform may never introduce a diagnostic. Break either and a
+program's acceptance starts depending on the optimisation level.
 
-## Module map
+## What is here
 
-| Dir / file                                           | Role                                                                            |
-|------------------------------------------------------|---------------------------------------------------------------------------------|
-| `hir_builder/mod.rs`                                 | Pipeline orchestrator + `AnalyzeOptions`                                        |
-| `hir_builder/ctx/`                                   | `LowerCtx` state + RAII scope guards                                            |
-| `hir_builder/scope.rs` + `tables.rs`                 | Scope env + ID tables                                                           |
-| `hir_builder/passes/`                                | Pre-passes (id/sig preregistration, decl lowering, freeze)                      |
-| `hir_builder/declaration_visitor.rs` + `type_def/` | Declaration walker + per-type-def slots                                         |
-| `hir_builder/expr/`                                  | AST→HIR expression lowering                                                     |
-| `hir_builder/stmt/`                                  | AST→HIR statement lowering                                                      |
-| `hir_builder/types/`                                 | Type expression resolution + IdTable lookup                                     |
-| `hir_builder/function/`                              | Function signature & body lowering                                              |
-| `hir_builder/int_eval/`                              | Compile-time integer evaluation (consts, array sizes)                           |
-| `hir_builder/stdlib_class/`                          | Builtin class shape synthesis                                                   |
-| `hir_builder/bounds/`                                | bounds infer + propagate (feeds `!range` metadata)                              |
-| `hir_builder/null_propagate.rs` + `null_scope.rs`    | Nullable-narrowing flow tracking                                                |
-| `hir_builder/util/`                                  | Shared helpers (no business logic)                                              |
-| `hir_passes/`                                        | Pre-check + post-check HIR rewrites (folds, idioms, escape→stack, DCE)          |
-| `hir_checks/`                                        | Ownership / exception / flow / range / unsupported gates                        |
-| `hir_analyses/`                                      | Stamping passes: effects, tail-call/inline, shape, index-signedness            |
-| `assignability/`                                     | Coercion + numeric promotion rules                                              |
-| `error/`                                             | `SemanticError` + `msg/` (centralized strings — no inline `format!`)            |
-| `pretty/`                                            | HIR pretty-printer + `pretty_type` for diagnostics                             |
-| `tests/`                                             | Integration tests (compile_pass / compile_fail)                                 |
+**`hir_builder/`** is stage 1–2: the AST walk that resolves names, resolves
+types, and lowers declarations, statements and expressions into HIR nodes. It
+carries the scope environment, the id tables and their freeze, compile-time
+integer evaluation, builtin-class synthesis, bounds inference and
+nullable-narrowing.
+
+**`hir_passes/` and `hir_checks/`** are stages 3–5: the rewrites and the gates.
+**`hir_analyses/`** is stage 6 — the stamping passes, and the reason the whole
+crate exists. Every field they write on a node is a question codegen will not
+have to ask (CONV-001).
+
+**`pass/`** is the Axle half of the scheduler. The kernel
+([`axle_sema_kernel`](../axle_sema_kernel/)) owns the mechanism — declared
+order, `requires` / `provides` / `forbids`, tier validation, timing, the
+fixpoint budget — and this side supplies what the kernel cannot know: the facts,
+the report, and the watches. A pass is a **row of that table**, never a
+statement in a driver; `check_pass_is_scheduled.sh` holds the difference.
+
+Around them: `assignability/` for coercion and numeric promotion, `error/` with
+its `msg/` submodule, and `pretty/` for the HIR printer and `pretty_type`.
 
 ## Invariants
 
-- No panics — every failure is a `SemanticError` with a span and a hint
-- Error *message strings* live in `error/msg/` — no multi-line `format!` at diagnostic sites
-- Pre-check transforms never produce HIR that would fail a later check
-- Post-check transforms never introduce new diagnostics (only optimize)
-- `analyze` is pure — same input always yields the same HIR + diagnostic set
-
-## Dependencies
-
-L1: `axle_common`, `axle_diagnostics`, `axle_ast`, `axle_hir`.
+- **No panics.** Every failure is a `SemanticError` carrying a span and a hint
+  (CONV-020…024).
+- **Messages live in `error/msg/`.** A `format!` at a diagnostic site is a copy
+  that has to be found again when the wording changes (CONV-008).
+- `analyze` is pure: the same input yields the same HIR and the same diagnostic
+  set, which is what makes the sample corpus a contract rather than a sample.
+- A pass declares its tier, and `Optimise` means it can be left out with no
+  change to any diagnostic **and** no change to observable behaviour (CONV-037).
+  Two guards hold that claim, because getting it wrong the other way is a `-O0`
+  that miscompiles.
 
 ## Tests
 
@@ -85,10 +64,12 @@ L1: `axle_common`, `axle_diagnostics`, `axle_ast`, `axle_hir`.
 cargo test -p axle_sema
 ```
 
-Fixtures: `tests/samples/compile_pass/`, `tests/samples/compile_fail/`. Every E-code has at least one failing fixture.
+Fixtures are [`tests/samples/`](../../../tests/samples/) — `compile_pass` and
+`compile_fail`, with at least one failing fixture per E-code. Those, plus the
+cross-pass invariants in `tests/invariants.rs`, are the end-to-end language
+contract: a change that flips one is a change to the language (CONV-034).
 
 ## See also
 
-- `.claude/docs/sema/` — full per-stage spec
-- `.claude/docs/errors/catalogue.md` — E-code reference
-- `crates/3-codegen/axle_codegen/` — consumer of `HirProgram`
+- [`.claude/docs/sema/analyses/lowering-stamps.md`](../../../.claude/docs/sema/analyses/lowering-stamps.md) — what is already stamped, before adding a field
+- [`.claude/docs/errors/catalogue.md`](../../../.claude/docs/errors/catalogue.md) — the E-code reference

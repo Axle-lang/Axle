@@ -1,6 +1,6 @@
 # axle_stdlib
 
-**Layer L3** — Standard library shipped with the Axle compiler.
+The standard library, linked into every Axle binary.
 
 Several dozen `.axle` modules under `crates/5-stdlib/axle_stdlib/axle/`, mirrored by their `#[axle_native]` Rust shims under
 `crates/5-stdlib/axle_stdlib/native/`. Linked into every Axle binary.
@@ -65,7 +65,8 @@ stdlib coherence**.
 | `std/text` + sub-modules            | strings + `StringBuilder`, boxing (`I32`/`I64`/`F64`/`Bool`), `regex`, `csv`, `json`, `encoding`, `escape`, `uuid`, `url`, `version`, `hashing`, `checksum`        |
 | `std/numeric/{math,random}`         | Free fns + `class Math` / `class Random` facades                                                                                                                              |
 | `std/time` + `std/time/datetime`    | i64 millis arithmetic, `LocalDateTime`                                                                                                                                        |
-| `std/system` + sub-modules          | OS info, `process`, `cli`, `env`, `log`, `sysinfo`                                                                                                                            |
+| `std/sys` + sub-modules             | OS info and target facts, `process`, `cli`, `env`, `sysinfo`                                                                                                                  |
+| `std/system/log`                    | logging — the one module under `system/`, which is a different path from `sys/`                                                                                               |
 | `std/concurrent`                    | `Thread`, `ReentrantLock`, channels, atomics, latches, semaphores                                                                                                             |
 | `std/net` + `std/net/dns`           | `Socket` / `ServerSocket` / `HttpClient` / `InetAddress` / `dns`                                                                                                              |
 | `std/collections`                   | Monomorphised `ArrayList<T>` / `HashSet<T>` / `HashMap<K, V>`                                                                                                                 |
@@ -129,19 +130,20 @@ build if a `.axle` file declares a `native fn` without a matching Rust shim.
 
 ## Known limitations
 
-1. `Console.println(boolean)` renders `true` as `-1` (codegen bool→i32 sign-extension); use `printlnBool` for a boolean.
-2. `Thread.start()` / `ThreadPoolExecutor.execute(Runnable)` raise `UnsupportedOperationException` (the Runnable callback
+1. `Thread.start()` / `ThreadPoolExecutor.execute(Runnable)` raise `UnsupportedOperationException` (the Runnable callback
    ABI needs closure conversion + reverse-FFI); use the built-in `spawn fn()` form for background work.
-3. Lambda-driven `Optional.map` and the Stream API require lambdas.
-4. `trait InputStream` / `OutputStream` / `Reader` / `Writer` require trait dispatch.
-5. Enum payloads of owning **objects / arrays** require tag-keyed drop for non-`string` owning fields. Tag-only,
-   scalar-payload and `string`-payload enums are supported (an `enum HttpMethod` is expressible).
-6. `class Instant` / `class Duration` / `ZonedDateTime` are not provided; the free-function form covers the basics.
-7. Static methods that both throw and return `i32` (`InetAddress.getByName`, …) are exposed as non-throwing variants
+2. Lambda-driven `Optional.map` and the Stream API require lambdas.
+3. `Reader` and `Writer` have no trait; `InputStream` and `OutputStream` do, declared in `axle/io/io.axle` over `Closeable`.
+4. An enum payload may be a scalar, a payload-free `enum`, a `string` or an owning object — each freed once by the
+   tag-keyed teardown. What is refused is a **payload-bearing** enum (releasing it would need a nested tag dispatch),
+   a static `T[N]`, a tuple, and a vector.
+5. `class Instant` / `class Duration` / `ZonedDateTime` are not provided; the free-function form covers the basics.
+6. Static methods that both throw and return `i32` (`InetAddress.getByName`, …) are exposed as non-throwing variants
    with a handle-0 sentinel.
-8. Constructor inheritance: empty subclasses inherit field layouts, but a subclass needing a constructor must declare
-   one and assign inherited fields explicitly.
-10. `sysinfo::totalMemory` / `availableMemory` raise `UnsupportedOperationException` (no platform-agnostic syscall path
+7. Constructor inheritance is not wired: an empty subclass inherits the field layout, but one that needs a constructor
+   declares its own, forwards to the base with `super(message)` as the **first** statement, then sets its own fields.
+   A constructor never assigns an inherited field directly.
+8. `sysinfo::totalMemory` / `availableMemory` raise `UnsupportedOperationException` (no platform-agnostic syscall path
     without a sysinfo crate dependency).
 
 ## See also

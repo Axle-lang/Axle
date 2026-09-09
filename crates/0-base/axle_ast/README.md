@@ -1,57 +1,37 @@
 # axle_ast
 
-**Layer L1** — Abstract syntax tree node definitions + visitor trait.
+The shape of what was written, before anything has been decided about it.
 
-Pure data. Zero external deps (other than L1 siblings). No logic — just shapes.
+Node definitions and the two visitor traits. No resolution, no types, no
+inference — a `Call` here knows the name that was typed, not which function it
+reaches. That question belongs to [`axle_sema`](../../2-sema/axle_sema/), and
+keeping it out is what lets the parser, the formatter and the LSP's syntactic
+queries share one tree without each dragging in an analysis.
 
-## Public surface
+## What is here
 
-```rust
-pub struct Program        { /* items + top-level state */ }
-pub enum   Expression     { Literal(...), Binary(...), Call(...), ... }
-pub enum   Statement      { Let(...), If(...), Return(...), ... }
-pub enum   Pattern        { Literal(...), Identifier(...), Wildcard, ... }
-pub enum   ForPattern     { /* match-style binding for `for` loops */ }
-pub enum   AxleType       { Named(...), Generic(...), Array(...), Function(...), Owned(...), Shared(...), Mut(...) }
+`program.rs` is the root — declarations and their spans. Below it, one file per
+syntactic family: `declaration/` (functions, variables, structs, classes,
+traits, enums, aliases, `use`, annotations), `expression/`, `statement.rs`,
+`pattern.rs` for match arms, and `types.rs` for surface type syntax as written
+rather than as resolved.
 
-// Re-exported from L1 siblings
-pub use axle_common::{NodeId, VectorizeHint};
-pub use axle_diagnostics::Span;
-
-pub trait Visitor    { fn visit_*(&mut self, node: &T); ... }
-pub trait VisitorMut { fn visit_*_mut(&mut self, node: &mut T); ... }
-```
-
-## Module map
-
-| Dir / file     | Role                                                                                 |
-|----------------|--------------------------------------------------------------------------------------|
-| `program.rs`   | `Program` — the root, a `Vec<Declaration>` + its `Span`                              |
-| `declaration/` | `Declaration` + `DeclarationKind` — `FunctionDecl`, `VariableDecl`, `StructDecl`, `ClassDecl`, `TraitDecl`, `EnumDecl`, `TypeAliasDecl`, `UseDecl`, plus `Annotation` |
-| `expression/`  | `Expression` + `ExpressionKind` (literal, binary, call, member, lambda, ternary, …)  |
-| `statement.rs` | `Statement` + `StatementKind` (let, if, while, for, return, throw, try, synchronized, defer) |
-| `pattern.rs`   | `Pattern` variants for match arms                                                    |
-| `types.rs`     | `AxleType` — surface type syntax (pre-resolution)                                    |
-| `visitor/`     | the `AstVisitor` trait + its `walk_declarations` / `walk_expressions` default walks  |
+`visitor/` holds `Visitor` and `VisitorMut` with their default walks. Both are
+exhaustive on purpose: adding a node variant breaks every walker until it is
+handled, which is the only mechanism that keeps a new syntax from being silently
+skipped by a pass that predates it.
 
 ## Invariants
 
-- Every node carries a `Span`
-- No semantic info — just syntactic shape (resolution happens in `axle_sema`)
-- Cloneable, serializable (for snapshot tests / LSP)
-- No `Box<dyn Trait>` — sum types only
-
-## Dependencies
-
-L1 only: `axle_common`, `axle_diagnostics`. No `serde`, no `inkwell`, no I/O.
-
-## Consumers
-
-- `axle_parser` — produces AST
-- `axle_sema` — consumes AST, builds HIR
-- `axle_lsp` — walks AST for syntactic queries
+- **Every node carries a `Span`.** A node with no position is a diagnostic that
+  cannot point anywhere.
+- **Syntax only.** No semantic field, no resolved reference, no inferred type.
+- **Sum types, never `Box<dyn Trait>`.** A closed set is what makes the visitors
+  exhaustive and the matches checkable.
+- Cloneable, so a snapshot test and the LSP can hold a tree while another is
+  built.
 
 ## See also
 
-- `.claude/docs/overview/pipeline.md`
-- `crates/0-base/axle_hir/` — the analyzed counterpart
+- [`.claude/docs/overview/pipeline.md`](../../../.claude/docs/overview/pipeline.md) — where the AST sits, and what the next stage does to it
+- [`axle_hir`](../axle_hir/) — the analysed counterpart, and the one codegen reads

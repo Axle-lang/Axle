@@ -55,29 +55,43 @@ The HIR walk inside `hir_codegen` runs in two passes:
    own basic blocks; the [`ctx::cleanup`] tower drives defer/unwind
    sequencing.
 
-## Module map
+## What is here
 
-| Module                          | Role                                                                 |
-|---------------------------------|----------------------------------------------------------------------|
-| `compiler/`                     | `Compiler` builder + opt-level wiring (`mod.rs`), the pass pipeline (`pipeline.rs`), the per-format `compile_hir_to_*` entry points (`emit.rs`) |
-| `config.rs`                     | `OptLevel`                                                           |
-| `target.rs` + `abi_resolver.rs` | Target triple selection, ABI symbol resolution                       |
-| `labels.rs`                     | LLVM label / intrinsic-name formatters (no inline literals anywhere) |
-| `bitcode_link.rs`               | Bitcode-merge driver — `Compiler::merge_bitcodes` / `link_with_stdlib` |
-| `post_link.rs`                  | Post-merge internalisation + `globaldce` of the unreferenced stdlib  |
-| `binary/`                       | Object emission, stdlib lookup, `lld` invocation                     |
-| `error/`                        | `CodegenError` + the `msg::*` diagnostic templates                   |
-| `hir_codegen/ctx`               | `ProgramCodegen`, `EmitState`, attr API, cleanup tower               |
-| `hir_codegen/expr`              | Per-shape expression lowering                                        |
-| `hir_codegen/stmt`              | Statement dispatcher + per-shape lowering                            |
-| `hir_codegen/functions`         | Declare pass + body emission                                         |
-| `hir_codegen/mem`               | Field / index / struct-init / `malloc<T>` lowering                   |
-| `hir_codegen/exceptions`        | `throw`, landing pads, `try/catch`, unwind tables                    |
-| `hir_codegen/loops`             | `for`/`while`/`for-of` lowering, idiom recognition                   |
-| `hir_codegen/aggregates`        | Array / scoped-path / fill / repeat lowering                         |
-| `hir_codegen/concurrency`       | `spawn`, futures, mutex bridges                                      |
-| `hir_codegen/vector_builtins`   | Vector builtins — splat / fma / reduce / blend / mask / shuffle      |
-| `hir_codegen/optimization`      | Attribute derivers + per-instruction `!md` attachers + FP modes      |
+**The driver.** `compiler/` holds the `Compiler` builder and the opt-level
+wiring, the New Pass Manager pipeline, and the per-format `compile_hir_to_*`
+entry points. `bitcode_link.rs` folds pre-emitted bitcode blobs into one and
+`post_link.rs` internalises and `globaldce`s what the merge left unreferenced.
+`binary/` emits the object and drives `lld`. `target.rs` picks the triple,
+`abi_resolver.rs` resolves runtime symbols through `axle_common::abi`, and
+`labels.rs` is the one place an LLVM label is spelled (CONV-006).
+`units.rs` partitions a program into several objects, `timings.rs` and
+`attribution.rs` account for where the time and the debug locations went.
+
+**The lowering**, under `hir_codegen/`, organised by the taxonomy of the
+*language* rather than of the Rust (CONV-018): `expr/` and `stmt/` are the two
+dispatchers and their per-shape lowerers; `functions/` the declare pass and body
+emission; `mem/` fields, indexing and `malloc<T>`; `aggregates/` arrays and their
+storage; `alloc/` the four allocation tiers; `assignment/`; `loops/`;
+`exceptions/` for throw, landing pads and unwind tables; `concurrency/` for
+spawn, futures and the mutex bridges; `closures/`; `builtins/` and
+`vector_builtins/`; `runtime/` for the calls into the C ABI; `nullable.rs`,
+`rtti_tag.rs`, `decl_types.rs` and `exit.rs` for the shapes that fit nowhere
+else.
+
+Two of its directories are load-bearing beyond their contents:
+
+- **`ctx/`** — `ProgramCodegen`, `EmitState`, the attribute API, and the cleanup
+  tower that sequences defer and unwind. `EmitState` may hold no map that
+  mirrors a field already stamped on a `HirLocal`; a codegen cache re-storing
+  HIR data reopens the drift channel this crate exists to keep shut (CONV-004).
+- **`read/`** — the *only* place `cg.hir` is reachable from. That is the
+  access-level half of CONV-001: a lowerer with no way to reach the HIR has
+  nothing to re-derive from it, and `check_hir_read_is_confined.sh` holds the
+  boundary.
+
+**`optimization/`** is where sema's stamps become LLVM's vocabulary: the
+attribute derivers, the per-instruction metadata attachers, and the
+floating-point modes.
 
 ## This crate chooses shapes; the kernel builds IR
 
@@ -93,31 +107,29 @@ values and returns inkwell values, naming no Axle type, it is plumbing and
 belongs in the kernel.** What stays here is the decision — which shape to
 emit for a stamped HIR fact.
 
-`tools/watchdogs/check_no_burst_builder.sh` enforces this: a raw `cg.mcg.builder` use —
-inline **or** split across lines by rustfmt — bypasses the kernel's guards and
-is rejected. The gate carries fixtures proving it catches both forms
-(`tools/watchdogs/test_watchdogs.sh`).
+`axle_internal_lint`'s `raw-builder-in-codegen` enforces this: a raw
+`cg.mcg.builder` use bypasses the kernel's guards and is rejected. It is asked of
+the syntax tree, so the formatter's line breaks are not part of the question —
+which is what the shell gate it replaces got wrong.
 
-## Invariants enforced by CI watchdogs
+## Invariants under gate
 
-- `tools/watchdogs/check_no_burst_builder.sh` — every IR op goes through `cg.ir()`; no
-  raw `cg.mcg.builder`, inline **or** split across lines by rustfmt.
-- `axle_internal_lint` `panicking-downcast` — no panicking inkwell
-  `into_*_value()`; use the kernel's fallible `expect_*` family.
-- `axle_internal_lint` `inline-symbol-literal` — every runtime symbol name comes from
-  `axle_common::abi::*`; no string literal at the call site.
-- the same rule — every LLVM label is produced by
-  `labels::*`, never inline `format!("then{}", i)`.
-- `axle_internal_lint` `diag-message-inline` — no `{:?}` in user-facing
-  diagnostic strings.
-- the same rule — no inline `format!(…)` message at
-  diagnostic sites; templates live in `error::msg::*`.
-- `axle_internal_lint` `hir-visit-in-codegen` — `HirVisit`/`HirVisitMut`
-  belong to sema; codegen walks the HIR directly.
-- `tools/watchdogs/check_unsupported_in_codegen.sh` — caps the number of
-  `unsupported(...)` call sites at the current baseline.
-- `tools/watchdogs/check_layers.sh` — `axle_codegen` depends only on `axle_common`
-  and `axle_hir` (never AST, never sema).
+| gate | what it holds |
+|---|---|
+| `raw-builder-in-codegen` | every IR op goes through `cg.ir()`; no raw `cg.mcg.builder`, however it is formatted |
+| `panicking-downcast` | no panicking inkwell `into_*_value()` — the kernel's fallible `expect_*` family instead |
+| `inline-symbol-literal` | every runtime symbol comes from `axle_common::abi::*` and every label from `labels::*`; no literal at the call site |
+| `diag-message-inline` | no `{:?}` on a type and no inline `format!` in a user-facing message; templates live in `error::msg::*` |
+| `hir-visit-in-codegen` | `HirVisit` / `HirVisitMut` belong to sema |
+| `raw-cond-br-outside-region` | a two-way branch is opened by a kernel region, not written by hand |
+| `raw-llvm-handle-in-codegen` | no `AsValueRef` / `AsTypeRef` / `llvm_sys` — the raw handle is where an `unsafe` block and its bounds guard get re-derived beside the kernel copy |
+| `inkwell-does-not-grow` | a folder here names `inkwell` no more times than it does today |
+| `check_unsupported_in_codegen.sh` | caps the `unsupported(…)` sites — each is a feature sema should have refused upstream with an E0xxx |
+| `check_layers.sh` | this crate depends on `axle_common` and `axle_hir` only: never the AST, never sema |
+
+The first eight are `axle_internal_lint` rules, asked of the syntax tree; the
+last two are properties of the tree around the code. What each holds and why is
+[`.claude/docs/overview/watchdogs.md`](../../../.claude/docs/overview/watchdogs.md).
 
 ## Build prerequisites
 
@@ -155,6 +167,6 @@ export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)
 
 [`ctx::cleanup`]: src/hir_codegen/ctx/cleanup/
 
-[`axle_hir::HirProgram`]: ../axle_hir/src/lib.rs
+[`axle_hir::HirProgram`]: ../../0-base/axle_hir/src/lib.rs
 
 [inkwell]: https://github.com/TheDan64/inkwell

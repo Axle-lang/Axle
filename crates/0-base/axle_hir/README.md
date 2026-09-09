@@ -1,92 +1,73 @@
 # axle_hir
 
-**Layer L1** — High-level IR: resolved, typed, ownership-annotated representation.
+Resolved, typed, ownership-annotated. What `axle_sema` produces and what
+`axle_codegen` consumes — **codegen never sees the AST.**
 
-The HIR is what `axle_sema` produces and what `axle_codegen` consumes. **Codegen never sees the AST.**
+## Why an HIR and not just the AST
 
-## Why HIR (and not just AST)
+Because the founding contract needs somewhere to write things down. *Sema
+decides, codegen transcribes*: a shape decision is taken once, by an analysis
+that can see the whole program, and codegen reads the answer instead of
+re-deriving it from the tree. A fact with no carrier is a fact that travels in a
+side table, and a side table is where sema and codegen come apart.
 
-- **Names resolved** — every identifier maps to a typed newtype id (`TypeId`,
-  `FunctionId`, `LocalId`, `MethodId`, …), never a bare integer or string
-- **Types resolved** — every expression has a `HirType` (no `TypeExpr` ambiguity)
-- **Ownership classified** — every allocation has a slot class (Stack / Arena / Heap / Shared)
-- **Exception flow explicit** — checked exceptions / catch shapes desugared
-- **Stdlib desugared** — builtins (`print`, `abs`, `hash_key`, the bit-count and
-  string-byte intrinsics, …) materialize as `HirExprKind` variants driven by the
-  one `tables::builtins` spec table
-- **Codegen dispatch trivial** — one enum variant per IR concept, exhaustive match
+So every question codegen would otherwise have to ask has an answer on the node:
 
-## Public surface
+- **Names resolved** — every identifier is a typed newtype id (`TypeId`,
+  `FunctionId`, `LocalId`, `MethodId`, …), never a bare integer or a string.
+- **Types resolved** — every expression carries a `HirType`, with no surface
+  syntax left to interpret.
+- **Ownership classified** — every allocation already names its slot: stack,
+  arena, heap, shared.
+- **Exception flow explicit** — checked exceptions and catch shapes are
+  desugared, so a throw edge is a node and not an inference.
+- **Stdlib desugared** — `print`, `abs`, `hash_key`, the bit-count and
+  string-byte intrinsics become `HirExprKind` variants, all driven by the one
+  spec table in `tables::builtins`.
 
-```rust
-pub struct HirProgram { /* functions, classes, type defs, indices */ }
-pub struct HirFunction { /* id, sig, body, attrs, exception spec */ }
+The consequence codegen feels: dispatch is one exhaustive match per IR concept,
+and adding a variant breaks compilation until every lowerer handles it (CONV-003).
 
-pub struct HirExpr     { /* span + ty + kind */ }
-pub enum   HirExprKind {
-    /* literals, vars, calls, method calls, arith / cmp / logic / bit / range,
-       field, index, alloc (Heap/Stack/Arena/Shared), throw, try-catch,
-       await, spawn, runtime calls, vec builtins, ... */
-}
-pub enum   HirStmtKind { /* Let, If, While, For, Return, Defer, Throw, Synchronized, ... */ }
+## What is here
 
-pub enum   HirType        { /* Bool, I32, I64, F32, F64, User(TypeId), Vec(...), ... */ }
-pub enum   ArraySize      { /* compile-time / inferred / dynamic */ }
-pub struct FunctionSig    { /* params + return + exception spec */ }
+**The model** — the representation itself. `program/` holds `HirProgram` and the
+declarations it owns; `expr/`, `stmt/`, `ty/`, `pattern.rs` and `ops.rs` the node
+families; `ids.rs` every newtype id (CONV-016); `naming.rs` the internal name
+conventions, so codegen never invents a symbol; `stdlib_metadata/` the codec for
+the serialised export blob that crosses from build time to user-compile time.
 
-pub enum ArithOp / BitOp / CmpOp / LogicOp / UnaryOp / CastKind;
-pub use axle_common::VectorizeHint;
-pub use query::indices::TypeIndices;
+**The proven facts** — and this is the part that distinguishes the HIR from a
+tidier AST:
 
-// Both traits name their node kind, not their mutability — the `&mut`
-// is in the signature, never in the method name.
-pub trait HirVisit    { fn visit_expr(&mut self, e: &HirExpr); ... }
-pub trait HirVisitMut { fn visit_expr(&mut self, e: &mut HirExpr); ... }
-```
+| module | what it carries |
+|---|---|
+| `verdict/` | one total enum per decision a sema pass makes, riding on the node it is about, so a consumer holding the node holds the answer |
+| `stamp/` | `Stamped<T>` — the same fact plus *which pass proved it, under which rule*. A wrong `Elided` is an unguarded out-of-bounds write, and finding it means answering that question without re-deriving the analysis by hand |
+| `decision/` | the journal of what a pass **refused**. An unapplied optimisation otherwise leaves a default behind, and a default is indistinguishable from a pass that never looked |
+| `analysis.rs` | the result shapes the analyses park on the program: `PurityInfo`, `TerminationInfo`, `MemoryEffect` |
 
-## Module map
-
-The HIR model, one module per domain:
-
-| Module              | Role                                                                                        |
-|---------------------|---------------------------------------------------------------------------------------------|
-| `program/`          | `HirProgram` container + `HirFunction`, `HirParameter`, `HirLocal`, `HirField`, `HirTypeDef` |
-| `expr/`             | `HirExpr`, `HirExprKind` and its per-family sub-enums, `HirLValue`, `HirCallTarget`, the stamped-fact enums in `signedness.rs`, and `writes.rs` — the exhaustive "what does this expression write" classification every fixed-binding analysis reads |
-| `stmt/`             | `HirStmt`, `HirStmtKind`, `HirBlock`, `HirCatchClause`, `HirResourceDecl`                    |
-| `ty/`               | `HirType` — fully-resolved types (no surface syntax) — plus `ArraySize`, `FunctionSig`, and the `classify` / `peel` / `tier` predicates |
-| `pattern.rs`        | Resolved match patterns                                                                      |
-| `ops.rs`            | Binary / unary operator enums                                                                |
-| `ids.rs`            | `TypeId`, `FunctionId`, `LocalId`, `ParamId`, `MethodId`, `HirNodeId`, … (newtypes, CONV-016) |
-| `naming.rs`         | HIR-internal name conventions (ctor/dtor keys, async-frame and temp labels)                  |
-| `analysis.rs`       | Result shapes the sema analyses park on `HirProgram` (`PurityInfo`, `TerminationInfo`, `MemoryEffect`) |
-| `stdlib_metadata/`  | The serialised stdlib-export blob (`stdlib_meta.bin`) codec and lookup table                 |
-
-Helper bases, grouped by responsibility and re-exported at the crate root:
-
-| Module      | Role                                                                                          |
-|-------------|-----------------------------------------------------------------------------------------------|
-| `visitor/`  | `HirVisit` / `HirVisitMut` + the exhaustive `walk_hir_*` defaults, and the `rewrite` variant   |
-| `build/`    | HIR construction — `NodeBuilder`, subtree id refresh, `TypeId` rewriting                       |
-| `query/`    | Read-only derivations over the HIR — `local_collect`, `probes`, `control_flow`, `array_fill`, `indices` (`TypeIndices`), `span_index` |
-| `tables/`   | Static lookup tables — `builtins` (`BuiltinId` → spec), `primitive_methods`, `builtin_properties` |
+**The machinery**, re-exported at the crate root: `visitor/` (`HirVisit` /
+`HirVisitMut` and their exhaustive walks — both traits name their node kind, not
+their mutability, since the `&mut` is already in the signature), `build/` for
+construction and id refresh, `query/` for read-only derivations, `tables/` for
+the static lookup tables.
 
 ## Invariants
 
-- Every `HirExpr` has a resolved `HirType`
-- Every `HirNodeId` is unique within a `HirProgram`
-- Allocations are pre-classified into one of 4 slots — codegen does not reclassify
-- Exception spec on each fn is normalized (computed from body + signature)
-- Names follow `naming.rs` conventions — codegen never invents symbol names
+- Every `HirExpr` has a resolved `HirType`; every `HirNodeId` is unique within
+  its `HirProgram`.
+- Allocations are pre-classified, and codegen does not reclassify (CONV-001).
+- Each function's exception spec is normalised from its body and signature.
+- The id-indexed tables grow only through `push_*`, which mints the id from the
+  table length — a direct `.push` could compute its own id and shift a slot every
+  consumer has already indexed (CONV-027, held by
+  `check_program_tables_pushed_through_one_door.sh`).
 
-## Dependencies
-
-L0/L1: `axle_common`, `axle_diagnostics`, `axle_sema_kernel`. The AST is not among them — the HIR is a
-self-contained representation, and the two spellings it shares with the parser (`Mutability`, the `self`
-receiver name) are anchored in `axle_common`. External: `serde` + `bincode` (so `StdlibMetadata` round-trips
-through `stdlib_meta.bin` between build-time and user-compile-time).
+The AST is deliberately **not** a dependency: the HIR is self-contained, and the
+two spellings it shares with the parser are anchored in `axle_common`.
 
 ## See also
 
-- `.claude/docs/sema/` — pipeline producing HIR
-- `.claude/docs/codegen/` — pipeline consuming HIR
-- `.claude/docs/memory/runtime/allocator-routing.md`
+- [`.claude/docs/sema/analyses/lowering-stamps.md`](../../../.claude/docs/sema/analyses/lowering-stamps.md) — what is already stamped, before you add a field
+- [`.claude/docs/codegen/README.md`](../../../.claude/docs/codegen/README.md) — the consuming side
+- [`.claude/docs/memory/runtime/allocator-routing.md`](../../../.claude/docs/memory/runtime/allocator-routing.md) — how a slot class becomes an allocator call
