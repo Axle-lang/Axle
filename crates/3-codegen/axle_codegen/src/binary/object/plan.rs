@@ -5,12 +5,13 @@
 
 use std::path::Path;
 
-use inkwell::targets::{FileType, RelocMode, TargetMachine};
+use axle_codegen_kernel::{EmitFormat, Reloc};
+use axle_common::Profiler;
+use inkwell::targets::TargetMachine;
 use inkwell::OptimizationLevel;
 
 use crate::binary::linker::LinkConfig;
 use crate::target::TargetSpec;
-use axle_common::Profiler;
 
 /// Which CPU to target when emitting object code. `Generic` favours
 /// reproducibility (same bytes on any x86-64 host); `Native` switches
@@ -41,7 +42,7 @@ pub(crate) enum MachineSource<'a> {
     Build {
         cpu: TargetCpu,
         opt: OptimizationLevel,
-        reloc: RelocMode,
+        reloc: Reloc,
     },
 }
 
@@ -49,7 +50,7 @@ pub(crate) enum MachineSource<'a> {
 /// timings go.
 pub(crate) struct ObjectEmit<'a> {
     /// Object or assembly.
-    pub file_type: FileType,
+    pub file_type: EmitFormat,
     /// Where the machine comes from.
     pub machine: MachineSource<'a>,
     /// `None` on every path that is not a profiled build, and on every path
@@ -62,7 +63,7 @@ impl<'a> ObjectEmit<'a> {
     /// Emit an object file (`.o` / `.obj`) — the shape behind the linker.
     pub(crate) fn object(machine: MachineSource<'a>, prof: Option<&'a Profiler>) -> Self {
         Self {
-            file_type: FileType::Object,
+            file_type: EmitFormat::Object,
             machine,
             prof,
         }
@@ -89,7 +90,7 @@ pub struct BinaryEmitPlan<'a> {
     /// Project / CLI-supplied libraries and search paths.
     pub link: &'a LinkConfig,
     /// Must match the model the object was emitted with.
-    pub reloc: RelocMode,
+    pub reloc: Reloc,
     /// `None` on every path that is not a profiled build.
     pub prof: Option<&'a Profiler>,
 }
@@ -108,7 +109,7 @@ mod tests {
     }
 
     /// The object constructor names the artefact the linker expects. A caller
-    /// that has to spell `FileType` itself is a caller that can spell the
+    /// that has to spell `EmitFormat` itself is a caller that can spell the
     /// wrong one, and lld's complaint about the result would name neither.
     #[test]
     fn test_object_constructor_asks_for_an_object_file() {
@@ -120,6 +121,6 @@ mod tests {
             },
             None,
         );
-        assert!(matches!(object.file_type, FileType::Object));
+        assert!(matches!(object.file_type, EmitFormat::Object));
     }
 }

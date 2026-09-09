@@ -79,6 +79,7 @@ mod mulhi;
 mod ops_coverage;
 mod ops_gaps;
 mod overflow;
+mod passes;
 mod phi;
 mod position;
 mod scoped_cache;

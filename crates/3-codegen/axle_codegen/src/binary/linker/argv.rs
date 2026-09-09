@@ -19,7 +19,7 @@
 use std::ffi::OsString;
 use std::path::Path;
 
-use inkwell::targets::RelocMode;
+use axle_codegen_kernel::Reloc;
 
 use super::flags::{
     elf_strip_flag, ENV_AXLE_DEBUG_INFO, LINKER_AS_NEEDED, LINKER_BUILD_ID_NONE,
@@ -81,7 +81,7 @@ pub(super) fn windows(inputs: &LinkInputs<'_>, link: &LinkConfig) -> Vec<OsStrin
 pub(super) fn unix(
     target: &TargetSpec,
     inputs: &LinkInputs<'_>,
-    reloc: RelocMode,
+    reloc: Reloc,
     extra_search_dir: Option<&Path>,
     link: &LinkConfig,
 ) -> Vec<OsString> {
@@ -117,13 +117,13 @@ pub(super) fn unix(
 
 /// The ELF-only half of the Unix line, split out because the Mach-O branch
 /// shares none of it and the caller reads better as two named halves.
-fn elf_flags(argv: &mut Vec<OsString>, reloc: RelocMode) {
+fn elf_flags(argv: &mut Vec<OsString>, reloc: Reloc) {
     // A static-reloc final executable is position-*dependent*: ask the driver
     // for a non-PIE image so the absolute relocations that machine emitted
     // match the link. Emitted for ELF only; a PIC build (the default, and every
     // relocatable artefact) omits it and links a PIE. `--pie` forces `reloc`
     // back to `PIC` upstream.
-    if matches!(reloc, RelocMode::Static) {
+    if matches!(reloc, Reloc::Static) {
         argv.push(LINKER_NO_PIE.into());
     }
     // Drop the build-id note so the linked image is byte-reproducible, the
@@ -214,7 +214,7 @@ mod tests {
 
     /// Unix inputs over fixed paths, so the flag-emission branches (`-no-pie`,
     /// `--build-id=none`) can be asserted without linking anything.
-    fn render_unix(target: &TargetSpec, reloc: RelocMode, link: &LinkConfig) -> String {
+    fn render_unix(target: &TargetSpec, reloc: Reloc, link: &LinkConfig) -> String {
         let obj = vec![PathBuf::from("/tmp/module.o")];
         let out = PathBuf::from("/tmp/prog");
         let inputs = LinkInputs {
@@ -282,7 +282,7 @@ mod tests {
     #[test]
     fn test_unix_argv_puts_axle_tls_last() {
         assert_archive_order(
-            &render_unix(&linux_x86_64(), RelocMode::PIC, &LinkConfig::default()),
+            &render_unix(&linux_x86_64(), Reloc::Pic, &LinkConfig::default()),
             "unix",
         );
     }
@@ -322,7 +322,7 @@ mod tests {
             libs: vec!["foo".to_string()],
             paths: vec!["/opt/lib".to_string()],
         };
-        let rendered = render_unix(&linux_x86_64(), RelocMode::PIC, &cfg);
+        let rendered = render_unix(&linux_x86_64(), Reloc::Pic, &cfg);
         assert!(
             rendered.contains("-lfoo"),
             "a lib must become -lfoo; got: {rendered}"
@@ -337,7 +337,7 @@ mod tests {
     /// emits a position-dependent image matching the absolute relocations.
     #[test]
     fn test_unix_argv_static_reloc_emits_no_pie() {
-        let rendered = render_unix(&linux_x86_64(), RelocMode::Static, &LinkConfig::default());
+        let rendered = render_unix(&linux_x86_64(), Reloc::Static, &LinkConfig::default());
         assert!(
             rendered.contains("-no-pie"),
             "a Static ELF link must pass -no-pie; got: {rendered}"
@@ -348,7 +348,7 @@ mod tests {
     /// carry `-no-pie`.
     #[test]
     fn test_unix_argv_pic_reloc_omits_no_pie() {
-        let rendered = render_unix(&linux_x86_64(), RelocMode::PIC, &LinkConfig::default());
+        let rendered = render_unix(&linux_x86_64(), Reloc::Pic, &LinkConfig::default());
         assert!(
             !rendered.contains("-no-pie"),
             "a PIC ELF link must not pass -no-pie; got: {rendered}"
@@ -358,7 +358,7 @@ mod tests {
     /// Every ELF link carries `--build-id=none` for reproducibility.
     #[test]
     fn test_unix_argv_elf_emits_build_id_none() {
-        let rendered = render_unix(&linux_x86_64(), RelocMode::PIC, &LinkConfig::default());
+        let rendered = render_unix(&linux_x86_64(), Reloc::Pic, &LinkConfig::default());
         assert!(
             rendered.contains("--build-id=none"),
             "an ELF link must pass --build-id=none; got: {rendered}"
@@ -371,7 +371,7 @@ mod tests {
     #[test]
     fn test_unix_argv_macos_omits_elf_flags() {
         let target = TargetSpec::new(Platform::MacOs, Arch::X86_64);
-        let rendered = render_unix(&target, RelocMode::Static, &LinkConfig::default());
+        let rendered = render_unix(&target, Reloc::Static, &LinkConfig::default());
         assert!(
             !rendered.contains("-no-pie"),
             "macOS must never pass -no-pie; got: {rendered}"
@@ -391,7 +391,7 @@ mod tests {
             libs: vec!["SDL2".to_string()],
             paths: vec![],
         };
-        let rendered = render_unix(&linux_x86_64(), RelocMode::PIC, &link);
+        let rendered = render_unix(&linux_x86_64(), Reloc::Pic, &link);
         let as_needed = rendered
             .find("--as-needed")
             .expect("--as-needed must be present on the ELF link line");

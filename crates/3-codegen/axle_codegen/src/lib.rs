@@ -46,15 +46,15 @@ pub mod target;
 mod timings;
 pub mod units;
 
+/// Re-exported so drivers can name the relocation model for
+/// [`Compiler::with_reloc_mode`] without a direct `inkwell` dependency
+/// (e.g. the CLI's `--pie` escape hatch forcing `Reloc::Pic`).
+pub use axle_codegen_kernel::Reloc;
 pub use binary::{ir_to_binary, module_to_binary, runtime_lib_paths, ENV_AXLE_DEBUG_INFO};
 pub use bitcode_link::bitcode_bytes_for_file;
 pub use compiler::Compiler;
 pub use config::OptLevel;
 pub use error::CodegenError;
-/// Re-exported so drivers can name the relocation model for
-/// [`Compiler::with_reloc_mode`] without a direct `inkwell` dependency
-/// (e.g. the CLI's `--pie` escape hatch forcing `RelocMode::PIC`).
-pub use inkwell::targets::RelocMode;
 pub use target::{Arch, Platform, TargetSpec};
 pub use units::{BodyRole, BodySelection, UnitPlan};
 
@@ -158,7 +158,7 @@ pub fn pin_module_layout(module: &inkwell::module::Module, triple: &str) {
     // Reloc-policy module flags are NOT stamped here: this runs first from
     // `ProgramCodegen::new` (during IR emission), which has no relocation
     // context, and the flag is write-once. The emission driver stamps them
-    // via `pin_reloc_flags` once it knows its `RelocMode` (see that fn).
+    // via `pin_reloc_flags` once it knows its `Reloc` (see that fn).
     // Skip the layout cache lookup when the module already carries
     // one — repeated pins on the same module per compile are a no-op.
     if !module.get_data_layout().as_str().to_bytes().is_empty() {
@@ -183,25 +183,22 @@ const PIC_PIE_LEVEL: u64 = 2;
 
 /// Stamp the `PIC Level` / `PIE Level` module flags so a module's
 /// recorded relocation policy is coherent with the `TargetMachine` the
-/// emit site builds. Stamped **only for `RelocMode::PIC`** (the default):
-/// a static build (`RelocMode::Static`) is position-*dependent*, so the
+/// emit site builds. Stamped **only for `Reloc::Pic`** (the default):
+/// a static build (`Reloc::Static`) is position-*dependent*, so the
 /// PIC/PIE-level flags must be absent — stamping them would contradict
 /// the absolute relocations codegen emits and can mislead the linker into
 /// a PIE-vs-static mismatch.
 ///
 /// Called by the emission driver (`prepare_user_module`), which is the
 /// single point that both finalises the module and knows the compiler's
-/// `RelocMode`; the earlier `pin_module_layout` pins only the (reloc-
+/// `Reloc`; the earlier `pin_module_layout` pins only the (reloc-
 /// independent) data layout. Idempotent: re-stamping a module that
 /// already carries the flag is a no-op, so the verifier's "module flags
 /// must be unique" rule is never tripped.
-pub(crate) fn pin_reloc_flags(
-    module: &inkwell::module::Module,
-    reloc: inkwell::targets::RelocMode,
-) {
+pub(crate) fn pin_reloc_flags(module: &inkwell::module::Module, reloc: Reloc) {
     use inkwell::module::FlagBehavior;
     // A static (position-dependent) build carries no PIC/PIE level.
-    if !matches!(reloc, inkwell::targets::RelocMode::PIC) {
+    if !matches!(reloc, Reloc::Pic) {
         return;
     }
     if module.get_flag(labels::LL_MODULE_FLAG_PIC_LEVEL).is_some() {

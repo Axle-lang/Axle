@@ -21,10 +21,6 @@ pub fn target_machine_create_failed() -> &'static str {
     "Failed to create target machine"
 }
 
-pub fn pass_manager_pipeline_failed(detail: impl std::fmt::Display) -> String {
-    format!("LLVM pass pipeline failed: {}", detail)
-}
-
 /// `Failed to emit binary: <detail>` — user-facing wrapper for when
 /// `module_to_binary_with_cpu` returns an error that does not already
 /// carry its own wrapper.
@@ -217,14 +213,6 @@ mod tests {
         assert_eq!(
             target_machine_create_failed(),
             "Failed to create target machine"
-        );
-    }
-
-    #[test]
-    fn test_pass_manager_pipeline_failed_embeds_detail() {
-        assert_eq!(
-            pass_manager_pipeline_failed("bad pass name"),
-            "LLVM pass pipeline failed: bad pass name"
         );
     }
 

@@ -29,7 +29,7 @@ invariants be asserted by a test that reads a vector rather than a process.
 | Entry point | CRT's `mainCRTStartup` (no `/ENTRY`) | `_start` from `crt1.o` (`-e main` would skip CRT init) |
 | Dead-code drop | `/OPT:REF,ICF` | `-Wl,--gc-sections` (+ `-Wl,--icf=safe -Wl,-O2` on ELF; `-Wl,-dead_strip` on macOS) |
 | Debug info | `/DEBUG` (sidecar `.pdb`), gated on `AXLE_DEBUG_INFO` | `-Wl,--strip-debug` instead of `-Wl,--strip-all`, same gate |
-| Static/PIE control | no `-no-pie` equivalent; both COFF shapes stay PIC | `-no-pie` only under `RelocMode::Static` on ELF; macOS never |
+| Static/PIE control | no `-no-pie` equivalent; both COFF shapes stay PIC | `-no-pie` only under `Reloc::Static` on ELF; macOS never |
 | Reproducibility flag | — | `-Wl,--build-id=none` (ELF only) |
 | Re-entrant link | `lld::lldMain` refused once LLD reports its state spent (process-wide flag) | a fresh `cc` subprocess every call — no shared state to spend |
 | Subprocess timeout | none — an in-process call cannot be interrupted from its own thread | none — `cmd.output()` blocks until the driver exits |
@@ -106,7 +106,7 @@ segfault. Command anatomy, in order:
 3. macOS (ld64 rejects GNU spellings) gets `-Wl,-dead_strip -Wl,-S`.
    Other Unix (ELF) gets, in order and **before** any `-l` entry:
    - `-no-pie` — **only** for a final executable built under
-     `RelocMode::Static` (see *Relocation / PIE policy* below); omitted
+     `Reloc::Static` (see *Relocation / PIE policy* below); omitted
      for a PIC/PIE build
    - `-Wl,--build-id=none` — drop the `.note.gnu.build-id` section (whose
      image hash varies run-to-run) for byte-reproducible output, the
@@ -135,10 +135,16 @@ selection ships, so musl users need a wrapper.
 
 ### Relocation / PIE policy
 
-`configure_unix_linker` receives the effective `RelocMode` (threaded
+`Reloc` is the kernel's two-variant type, not LLVM's four-variant `RelocMode`,
+and the narrowing is what this page rests on: the ELF branch asks only whether
+the build is static and treats every other answer as position-independent, so a
+third value would mean PIC flags over non-PIC code with nothing between LLVM and
+the linker to report it.
+
+`configure_unix_linker` receives the effective `Reloc` (threaded
 from `Compiler::reloc_mode()` through `link_to_executable`, since a built
 `TargetMachine` exposes no reloc getter) and emits `-no-pie` **only** in
-the ELF branch when it is `RelocMode::Static`. The decision chain:
+the ELF branch when it is `Reloc::Static`. The decision chain:
 
 - **Final ELF/Linux executable** — the driver stamps
   `Compiler::with_final_exe(true)` (CLI `axle build --emit=binary` /
@@ -156,7 +162,7 @@ the ELF branch when it is `RelocMode::Static`. The decision chain:
   PIE binary back (ASLR re-enabled) and no `-no-pie`.
 
 `lib::pin_reloc_flags` stamps the `PIC Level` / `PIE Level` module flags
-**only** under `RelocMode::PIC`, so a static build carries neither —
+**only** under `Reloc::Pic`, so a static build carries neither —
 coherent with the absolute relocations and the `-no-pie` link.
 
 ### `ld.lld` naming fallback

@@ -5,17 +5,33 @@
 //! pinned triple/layout and (when stdlib bitcode was merged) no dead
 //! `Internal` stdlib bodies.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use axle_codegen_kernel::{run_pipeline, PassPipeline};
+use axle_hir::stdlib_metadata::StdlibMetadata;
+use inkwell::context::Context;
+use inkwell::module::Module;
+use inkwell::targets::{TargetMachine, TargetTriple};
+
 use super::Compiler;
 use crate::error::llvm_err_vec as codegen_err_vec;
 use crate::error::CodegenError;
 use crate::post_link::{internalize_post_link, link_visible_symbols, prune_dead_externals};
 use crate::units::UnitPlan;
-use axle_hir::stdlib_metadata::StdlibMetadata;
-use inkwell::context::Context;
-use inkwell::module::Module;
-use inkwell::targets::{TargetMachine, TargetTriple};
-use std::cell::RefCell;
-use std::rc::Rc;
+
+/// Whether a compile may tune for the machine it is running on.
+///
+/// A two-variant enum rather than a `bool`, because the two consumers read it
+/// at call sites where `true` would say nothing about which way safety runs.
+/// `Refused` is the conservative answer: a generic CPU costs the instructions a
+/// tight loop would have used, and `Allowed` on a foreign target costs a
+/// `SIGILL` nothing reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum HostTuning {
+    Allowed,
+    Refused,
+}
 
 impl Compiler {
     /// Lower HIR to a fresh module with stdlib metadata routed and
@@ -176,13 +192,8 @@ impl Compiler {
     /// the only goal is to stop dead stdlib bodies reaching object emit.
     fn strip_dead_globals(&self, module: &Module<'_>) -> Result<(), Vec<CodegenError>> {
         let machine = self.generic_target_machine()?;
-        module
-            .run_passes(
-                "globaldce",
-                &machine,
-                inkwell::passes::PassBuilderOptions::create(),
-            )
-            .map_err(|e| codegen_err_vec(crate::error::msg::pass_manager_pipeline_failed(e)))
+        run_pipeline(module, &machine, PassPipeline::plain("globaldce"))
+            .map_err(|e| vec![CodegenError::from(e)])
     }
 
     /// Fold every `native_ir` blob into `module` as `available_externally`,
@@ -309,34 +320,36 @@ impl Compiler {
         module: &Module<'_>,
         machine: &TargetMachine,
     ) -> Result<(), Vec<CodegenError>> {
-        let opts = inkwell::passes::PassBuilderOptions::create();
-        if self.opt_level.wants_merge_functions() {
-            opts.set_merge_functions(true);
-        }
-        module
-            .run_passes(self.opt_level.pass_pipeline_spec(), machine, opts)
-            .map_err(|e| codegen_err_vec(crate::error::msg::pass_manager_pipeline_failed(e)))
+        run_pipeline(module, machine, self.opt_level.pipeline())
+            .map_err(|e| vec![CodegenError::from(e)])
     }
 
-    /// CPU + feature attribute pair to stamp on the module / target
-    /// machine. Returns the host CPU + features only when optimising
-    /// (`-O ≥ 1`) AND the effective target is the host; otherwise
-    /// `(None, None)` for a generic CPU.
+    /// Whether this compile may tune for the machine it is running on.
     ///
-    /// The host CPU name + feature string (e.g. `+avx512f`) describe
-    /// the machine running the compiler. Stamping them on a
-    /// cross-compile target (`--target aarch64-…` from an x86-64 host,
-    /// or vice versa) tells the backend to emit instructions the
-    /// *target* CPU may not implement — a `SIGILL` at runtime on the
-    /// target, with no diagnostic. The tuning is therefore gated on
-    /// `effective_target() == TargetSpec::host()`; a cross target
-    /// falls back to the generic CPU, matching the `TargetCpu::Generic`
-    /// object-emit path.
-    fn host_tuned_cpu_attrs(&self) -> (Option<String>, Option<String>) {
+    /// The host CPU name and feature string (`+avx512f`, …) describe the
+    /// machine running the compiler. Handing them to the backend for a
+    /// cross-compile target tells it to emit instructions the *target* CPU may
+    /// not implement — a `SIGILL` on the target, at runtime, with no
+    /// diagnostic anywhere in the build. So the answer is `Allowed` only when
+    /// passes run at all (`-O ≥ 1`) **and** the effective target is the host.
+    ///
+    /// The two consumers spell the consequence differently — a CPU/feature
+    /// attribute pair here, a `TargetCpu` on the object-emit path — and this is
+    /// the one place the question is asked. Two copies of a predicate whose
+    /// failure has no diagnostic is two chances to answer it differently.
+    pub(super) fn host_tuning(&self) -> HostTuning {
         if self.opt_level.enables_passes() && self.effective_target() == crate::TargetSpec::host() {
-            host_cpu_attrs()
+            HostTuning::Allowed
         } else {
-            (None, None)
+            HostTuning::Refused
+        }
+    }
+
+    /// The host-tuned pair, or `(None, None)` for a generic CPU.
+    fn host_tuned_cpu_attrs(&self) -> (Option<String>, Option<String>) {
+        match self.host_tuning() {
+            HostTuning::Allowed => host_cpu_attrs(),
+            HostTuning::Refused => (None, None),
         }
     }
 
@@ -430,8 +443,7 @@ fn host_cpu_attrs() -> (Option<String>, Option<String>) {
 
 #[cfg(test)]
 mod tests {
-    use super::verify_module;
-    use super::Compiler;
+    use super::{verify_module, Compiler};
     use inkwell::context::Context;
     use std::rc::Rc;
 

@@ -106,7 +106,7 @@ pub(super) const LINKER_STRIP_DEBUG: &str = "-Wl,--strip-debug";
 /// dead-code strip complementing the pass pipeline's DCE.
 pub(super) const LINKER_GC_SECTIONS: &str = "-Wl,--gc-sections";
 /// `-no-pie`: link a position-dependent (non-PIE) executable. Emitted
-/// only for a final ELF executable built under `RelocMode::Static`,
+/// only for a final ELF executable built under `Reloc::Static`,
 /// matching the absolute relocations that machine produces. Trades ASLR
 /// for smaller, faster relocations; the `--pie` CLI flag forces the
 /// build back to `PIC` and suppresses this. Never on macOS (ld64 rejects

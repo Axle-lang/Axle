@@ -4,6 +4,15 @@
 //! produces the blobs user compiles later link against) and emits via
 //! `crate::binary`.
 
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use axle_codegen_kernel::{EmitFormat, Reloc};
+use axle_common::{timed, Profiler};
+use inkwell::context::Context;
+use inkwell::module::Module;
+
+use super::pipeline::HostTuning;
 use super::Compiler;
 use crate::binary::{
     module_to_binary_with_cpu, module_to_binary_with_machine, object_path, objects_to_binary,
@@ -11,15 +20,8 @@ use crate::binary::{
 };
 use crate::error::llvm_err_vec as codegen_err_vec;
 use crate::error::CodegenError;
-use crate::target::TargetSpec;
 use crate::timings::{EMIT_LINK, IR_BUILD, LLVM_OPT, REACH_PROBE, STAGE_DEPTH};
 use crate::units::{self, EmittedSet, UnitPlan};
-use axle_common::{timed, Profiler};
-use inkwell::context::Context;
-use inkwell::module::Module;
-use inkwell::targets::{FileType, RelocMode};
-use std::collections::HashSet;
-use std::path::{Path, PathBuf};
 
 impl Compiler {
     /// Compile a [`HirProgram`](axle_hir::HirProgram) to LLVM IR text.
@@ -258,7 +260,7 @@ impl Compiler {
     /// `Compiler`.
     fn blob_compiler(&self) -> Self {
         self.clone()
-            .with_reloc_mode(RelocMode::PIC)
+            .with_reloc_mode(Reloc::Pic)
             .with_internal_linkage_default(false)
     }
 
@@ -281,7 +283,7 @@ impl Compiler {
         hir: &axle_hir::HirProgram,
         output: &Path,
     ) -> Result<(), Vec<CodegenError>> {
-        self.compile_hir_to_target_file(hir, output, FileType::Assembly)
+        self.compile_hir_to_target_file(hir, output, EmitFormat::Assembly)
     }
 
     /// Compile HIR to a native object file (`.o` / `.obj`) — no
@@ -291,30 +293,24 @@ impl Compiler {
         hir: &axle_hir::HirProgram,
         output: &Path,
     ) -> Result<(), Vec<CodegenError>> {
-        self.compile_hir_to_target_file(hir, output, FileType::Object)
+        self.compile_hir_to_target_file(hir, output, EmitFormat::Object)
     }
 
     fn compile_hir_to_target_file(
         &self,
         hir: &axle_hir::HirProgram,
         output: &Path,
-        file_type: FileType,
+        file_type: EmitFormat,
     ) -> Result<(), Vec<CodegenError>> {
         let context = Context::create();
         let module = self.prepare_user_module(hir, &context, &UnitPlan::whole_program())?;
         self.run_passes(&module, self.pass_target_machine()?.as_ref())?;
         ensure_parent_dir(output)?;
-        // `TargetCpu::Native` resolves to the *host* CPU name +
-        // features, so it is only correct when the effective target is
-        // the host. A cross-compile (`--target …`) must keep the
-        // generic CPU — emitting host instructions for a foreign target
-        // CPU would `SIGILL` there. Mirrors `host_tuned_cpu_attrs` on
-        // the per-fn / pass-machine path.
-        let host_target = self.effective_target() == TargetSpec::host();
-        let cpu = if self.opt_level.enables_passes() && host_target {
-            TargetCpu::Native
-        } else {
-            TargetCpu::Generic
+        // `TargetCpu::Native` resolves to the host CPU name and features, so
+        // the question is the one `host_tuning` answers for every path.
+        let cpu = match self.host_tuning() {
+            HostTuning::Allowed => TargetCpu::Native,
+            HostTuning::Refused => TargetCpu::Generic,
         };
         let emit = ObjectEmit {
             file_type,
@@ -372,7 +368,7 @@ mod tests {
     use super::ensure_parent_dir;
     use crate::compiler::Compiler;
     use crate::target::{Arch, Platform, TargetSpec};
-    use inkwell::targets::RelocMode;
+    use axle_codegen_kernel::Reloc;
     use std::path::Path;
 
     /// The bitcode blob path must stay `PIC` even when the source
@@ -386,7 +382,7 @@ mod tests {
             .with_final_exe(true)
             .with_internal_linkage_default(true);
         let blob = compiler.blob_compiler();
-        assert_eq!(blob.reloc_mode(), RelocMode::PIC);
+        assert_eq!(blob.reloc_mode(), Reloc::Pic);
         assert!(
             !blob.internal_linkage_default,
             "a bitcode blob must keep every body external"

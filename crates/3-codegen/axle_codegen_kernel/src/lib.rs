@@ -108,6 +108,7 @@ pub mod link;
 pub mod lld;
 pub mod metadata;
 pub mod native_ir;
+pub mod passes;
 pub mod redirect;
 pub mod scoped_cache;
 pub mod strength_reduce;
@@ -149,7 +150,7 @@ pub use cond_branch::{
 pub use counted_loop::{CountOrder, CountedLoop, CountedLoopLabels};
 pub use dense_map::DenseMap;
 pub use diamond::Diamond;
-pub use emit::{verify_and_write, BackendError, EmitTimings};
+pub use emit::{verify_and_write, BackendError, EmitFormat, EmitTimings};
 pub use fast_path::{FastPath, FastPathFallback, FastPathLabels};
 pub use globals::{get_or_define_tls_global, GlobalScope};
 pub use identity::{LlvmTypeId, LlvmTypeIdentity, SsaId, SsaIdentity};
@@ -162,12 +163,13 @@ pub use link::{
 };
 pub use metadata::{branch_weights_node, kind_id, md_node, md_string, set_metadata, MdNode};
 pub use native_ir::{NativeIrFoldError, NativeIrLeaf, NativeIrRegistry};
+pub use passes::{run_pipeline, MergeFunctions, PassPipeline};
 pub use scoped_cache::{BlockScoped, CacheScope, Clearable, FnScoped, ScopedCache, ScopedCacheSet};
 pub use strength_reduce::signed_magic_64;
 pub use synth_fn::{SynthFn, SynthFnPlan};
 pub use tag_switch::{TagSwitch, TagSwitchLabels};
 pub use target::{
-    build_machine, build_machine_for_key, MachineCache, MachineKey, TargetMachineError,
+    build_machine, build_machine_for_key, MachineCache, MachineKey, Reloc, TargetMachineError,
     DEFAULT_CODE_MODEL, DEFAULT_RELOC,
 };
 pub use units::{emit_units, UnitEmitError};

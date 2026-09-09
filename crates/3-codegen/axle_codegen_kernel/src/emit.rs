@@ -17,6 +17,28 @@ use std::time::{Duration, Instant};
 use inkwell::module::Module;
 use inkwell::targets::{FileType, TargetMachine};
 
+/// What a module is written out as.
+///
+/// Named here rather than taken from LLVM because this is the door: a caller
+/// states which artefact it wants and never reaches for the backend's own
+/// vocabulary to say it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmitFormat {
+    /// A relocatable object, the input to a link.
+    Object,
+    /// Native assembly text, for a reader rather than a linker.
+    Assembly,
+}
+
+impl EmitFormat {
+    fn to_llvm(self) -> FileType {
+        match self {
+            EmitFormat::Object => FileType::Object,
+            EmitFormat::Assembly => FileType::Assembly,
+        }
+    }
+}
+
 /// Why a module did not reach a file.
 ///
 /// The two are distinct because they are fixed in different places: an invalid
@@ -55,7 +77,7 @@ pub struct EmitTimings {
 pub fn verify_and_write(
     machine: &TargetMachine,
     module: &Module<'_>,
-    file_type: FileType,
+    format: EmitFormat,
     path: &Path,
 ) -> Result<EmitTimings, BackendError> {
     let started = Instant::now();
@@ -66,7 +88,7 @@ pub fn verify_and_write(
 
     let started = Instant::now();
     machine
-        .write_to_file(module, file_type, path)
+        .write_to_file(module, format.to_llvm(), path)
         .map_err(|e| BackendError::WriteFailed(e.to_string()))?;
     Ok(EmitTimings {
         verify,
@@ -121,7 +143,7 @@ mod tests {
 
         let out = scratch("good");
         let _ = std::fs::remove_file(&out);
-        let timings = verify_and_write(&machine, &module, FileType::Object, &out)
+        let timings = verify_and_write(&machine, &module, EmitFormat::Object, &out)
             .expect("a valid module must emit");
         let written = out.exists();
         let _ = std::fs::remove_file(&out);
@@ -134,6 +156,37 @@ mod tests {
         assert!(
             timings.write > Duration::ZERO,
             "the write's own duration must be reported, not folded into verify's"
+        );
+    }
+
+    /// The format is honoured, not merely accepted.
+    ///
+    /// Asserted on the bytes rather than on the call's verdict: both variants
+    /// return `Ok`, so a swapped mapping is a build that succeeds and writes
+    /// the wrong artefact — a linker fed assembly text, or a reader handed an
+    /// object. Assembly is text and starts with a directive; an object does
+    /// not.
+    #[test]
+    fn test_the_format_decides_what_reaches_disk() {
+        let machine = host_machine();
+        let ctx = Context::create();
+        let module = ctx.create_module("fmt");
+        module.set_triple(&TargetMachine::get_default_triple());
+        let f = module.add_function("f", ctx.void_type().fn_type(&[], false), None);
+        let entry = ctx.append_basic_block(f, "entry");
+        let builder = ctx.create_builder();
+        builder.position_at_end(entry);
+        builder.build_return(None).expect("return builds");
+
+        let out = scratch("assembly");
+        let _ = std::fs::remove_file(&out);
+        verify_and_write(&machine, &module, EmitFormat::Assembly, &out)
+            .expect("a valid module must emit as assembly");
+        let text = std::fs::read_to_string(&out).expect("assembly is text");
+        let _ = std::fs::remove_file(&out);
+        assert!(
+            text.contains(".text") || text.contains(".section"),
+            "assembly carries assembler directives:\n{text}"
         );
     }
 
@@ -152,7 +205,7 @@ mod tests {
 
         let out = scratch("bad");
         let _ = std::fs::remove_file(&out);
-        let err = verify_and_write(&machine, &module, FileType::Object, &out)
+        let err = verify_and_write(&machine, &module, EmitFormat::Object, &out)
             .expect_err("an unverifiable module must be refused");
         let written = out.exists();
         let _ = std::fs::remove_file(&out);

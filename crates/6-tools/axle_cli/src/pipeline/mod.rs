@@ -201,7 +201,7 @@ pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen:
     // `--pie` pins PIC explicitly; the override wins over the final-exe
     // intent set at the binary emit site, so the ELF link stays PIE.
     if opts.pie {
-        compiler = compiler.with_reloc_mode(axle_codegen::RelocMode::PIC);
+        compiler = compiler.with_reloc_mode(axle_codegen::Reloc::Pic);
     }
     for lib in &opts.link_libs {
         compiler = compiler.with_link_lib(lib.clone());

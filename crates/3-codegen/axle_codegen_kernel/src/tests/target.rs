@@ -5,13 +5,15 @@
 //! machine), the unknown-triple error case, and the cache-hit reuse
 //! (CONV-033).
 
-use crate::target::{
-    build_machine, build_machine_for_key, MachineCache, MachineKey, TargetMachineError,
-    DEFAULT_CODE_MODEL, DEFAULT_RELOC,
-};
+use std::rc::Rc;
+
 use inkwell::targets::{InitializationConfig, Target, TargetMachine, TargetTriple};
 use inkwell::OptimizationLevel;
-use std::rc::Rc;
+
+use crate::target::{
+    build_machine, build_machine_for_key, MachineCache, MachineKey, Reloc, TargetMachineError,
+    DEFAULT_CODE_MODEL, DEFAULT_RELOC,
+};
 
 /// Initialise the native target once so `Target::from_triple` on the
 /// host triple resolves. Idempotent across tests in this process.
@@ -70,7 +72,7 @@ fn test_build_machine_static_reloc_is_constructible() {
         "",
         "",
         OptimizationLevel::None,
-        inkwell::targets::RelocMode::Static,
+        Reloc::Static,
         DEFAULT_CODE_MODEL,
     );
 
@@ -211,4 +213,17 @@ fn test_build_machine_for_key_unknown_triple_returns_unknown_triple_error() {
         matches!(result, Err(TargetMachineError::UnknownTriple(_))),
         "an unresolvable triple in the key must yield UnknownTriple, got {result:?}"
     );
+}
+
+/// Each variant maps to the LLVM model it names.
+///
+/// The mapping is the type's whole content, and a swapped arm is invisible
+/// downstream: the build succeeds, and the binary is position-dependent while
+/// the link line was told it is not.
+#[test]
+fn test_reloc_maps_each_variant_to_its_llvm_model() {
+    use inkwell::targets::RelocMode;
+    assert_eq!(Reloc::Pic.to_llvm(), RelocMode::PIC);
+    assert_eq!(Reloc::Static.to_llvm(), RelocMode::Static);
+    assert_eq!(DEFAULT_RELOC, Reloc::Pic);
 }

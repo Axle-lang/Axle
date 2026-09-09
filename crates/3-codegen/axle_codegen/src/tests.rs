@@ -732,15 +732,15 @@ fn test_cached_layout_string_unknown_triple_returns_none() {
 /// relocation model of every emitted binary.
 #[test]
 fn test_compiler_reloc_mode_defaults_to_pic() {
-    use inkwell::targets::RelocMode;
+    use axle_codegen_kernel::Reloc;
     assert_eq!(
         Compiler::new("reloc_probe").reloc_mode(),
-        RelocMode::PIC,
+        Reloc::Pic,
         "the default relocation model must be PIC"
     );
     // The kernel default the four machine sites read must agree — the
     // single source of truth for the relocation model / code model.
-    assert_eq!(axle_codegen_kernel::DEFAULT_RELOC, RelocMode::PIC);
+    assert_eq!(axle_codegen_kernel::DEFAULT_RELOC, Reloc::Pic);
     assert_eq!(
         axle_codegen_kernel::DEFAULT_CODE_MODEL,
         inkwell::targets::CodeModel::Small
@@ -753,10 +753,11 @@ fn test_compiler_reloc_mode_defaults_to_pic() {
 /// module flags) must remain valid IR.
 #[test]
 fn test_compiler_with_reloc_mode_static_overrides_and_module_verifies() {
+    use axle_codegen_kernel::Reloc;
     use inkwell::context::Context;
-    use inkwell::targets::{RelocMode, TargetMachine};
-    let compiler = Compiler::new("static_probe").with_reloc_mode(RelocMode::Static);
-    assert_eq!(compiler.reloc_mode(), RelocMode::Static);
+    use inkwell::targets::TargetMachine;
+    let compiler = Compiler::new("static_probe").with_reloc_mode(Reloc::Static);
+    assert_eq!(compiler.reloc_mode(), Reloc::Static);
 
     let ctx = Context::create();
     let module = ctx.create_module("static_verify");
@@ -775,8 +776,9 @@ fn test_compiler_with_reloc_mode_static_overrides_and_module_verifies() {
 /// longer stamps them (it runs before the reloc model is known).
 #[test]
 fn test_pin_reloc_flags_pic_sets_flags_idempotently() {
+    use axle_codegen_kernel::Reloc;
     use inkwell::context::Context;
-    use inkwell::targets::{RelocMode, TargetMachine};
+    use inkwell::targets::TargetMachine;
     let ctx = Context::create();
     let module = ctx.create_module("reloc_flags");
     let triple = TargetMachine::get_default_triple();
@@ -789,8 +791,8 @@ fn test_pin_reloc_flags_pic_sets_flags_idempotently() {
         "pin_module_layout must not stamp reloc flags (no reloc context yet)"
     );
 
-    pin_reloc_flags(&module, RelocMode::PIC);
-    pin_reloc_flags(&module, RelocMode::PIC);
+    pin_reloc_flags(&module, Reloc::Pic);
+    pin_reloc_flags(&module, Reloc::Pic);
 
     assert!(
         module.get_flag(labels::LL_MODULE_FLAG_PIC_LEVEL).is_some(),
@@ -810,15 +812,16 @@ fn test_pin_reloc_flags_pic_sets_flags_idempotently() {
 /// stamping them would contradict the absolute relocations codegen emits.
 #[test]
 fn test_pin_reloc_flags_static_omits_flags() {
+    use axle_codegen_kernel::Reloc;
     use inkwell::context::Context;
-    use inkwell::targets::{RelocMode, TargetMachine};
+    use inkwell::targets::TargetMachine;
     let ctx = Context::create();
     let module = ctx.create_module("reloc_flags_static");
     let triple = TargetMachine::get_default_triple();
     let triple_str = triple.as_str().to_string_lossy().into_owned();
 
     pin_module_layout(&module, &triple_str);
-    pin_reloc_flags(&module, RelocMode::Static);
+    pin_reloc_flags(&module, Reloc::Static);
 
     assert!(
         module.get_flag(labels::LL_MODULE_FLAG_PIC_LEVEL).is_none(),

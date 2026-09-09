@@ -13,15 +13,41 @@
 //! Pure inkwell mechanism — references no Axle domain type (R-09), so it
 //! stays reusable and testable apart from Axle's semantics.
 
-use inkwell::targets::{CodeModel, RelocMode, Target, TargetMachine, TargetTriple};
-use inkwell::OptimizationLevel;
 use std::rc::Rc;
 
-/// Default relocation model: position-independent code. Required for
-/// PIE executables and shared objects, and the portable default on
-/// every platform the back-end targets. A fully static release build
-/// overrides it with [`RelocMode::Static`].
-pub const DEFAULT_RELOC: RelocMode = RelocMode::PIC;
+use inkwell::targets::{CodeModel, RelocMode, Target, TargetMachine, TargetTriple};
+use inkwell::OptimizationLevel;
+
+/// The relocation models a back end may ask for.
+///
+/// LLVM names four; this names the two that have a linker half. The omitted
+/// pair is the reason the type exists: a link line asks only *is this static*
+/// and treats every other answer as position-independent, so `Default` or
+/// `DynamicNoPic` would put PIC flags on a link over code that is not, and
+/// nothing between LLVM and the linker would report it. Two variants make that
+/// unwritable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Reloc {
+    /// Position-independent code — required by a PIE executable and a shared
+    /// object, and the portable answer on every platform the back end targets.
+    Pic,
+    /// Position-dependent, for a fully static build.
+    Static,
+}
+
+impl Reloc {
+    /// The LLVM spelling. Crate-private: the point of the type is that a
+    /// caller outside states one of two intentions and never a fourth.
+    pub(crate) fn to_llvm(self) -> RelocMode {
+        match self {
+            Reloc::Pic => RelocMode::PIC,
+            Reloc::Static => RelocMode::Static,
+        }
+    }
+}
+
+/// Default relocation model: position-independent code.
+pub const DEFAULT_RELOC: Reloc = Reloc::Pic;
 
 /// Default code model: `Small` — the standard model for the address
 /// ranges Axle binaries occupy. Shared by every machine constructor so
@@ -61,13 +87,13 @@ pub fn build_machine(
     cpu: &str,
     features: &str,
     opt: OptimizationLevel,
-    reloc: RelocMode,
+    reloc: Reloc,
     code_model: CodeModel,
 ) -> Result<TargetMachine, TargetMachineError> {
     let target = Target::from_triple(triple)
         .map_err(|e| TargetMachineError::UnknownTriple(e.to_string()))?;
     target
-        .create_target_machine(triple, cpu, features, opt, reloc, code_model)
+        .create_target_machine(triple, cpu, features, opt, reloc.to_llvm(), code_model)
         .ok_or(TargetMachineError::MachineUnavailable)
 }
 
@@ -98,7 +124,7 @@ pub struct MachineKey {
     /// The optimisation level the machine drives its pipeline at.
     pub opt: OptimizationLevel,
     /// The relocation model (see [`DEFAULT_RELOC`]).
-    pub reloc: RelocMode,
+    pub reloc: Reloc,
     /// The code model (see [`DEFAULT_CODE_MODEL`]).
     pub code_model: CodeModel,
 }

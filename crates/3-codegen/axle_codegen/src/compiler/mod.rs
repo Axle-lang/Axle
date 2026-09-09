@@ -23,8 +23,8 @@ pub(crate) use pipeline::module_link_error;
 
 use crate::config::OptLevel;
 use crate::target::TargetSpec;
+use axle_codegen_kernel::Reloc;
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use inkwell::targets::RelocMode;
 
 /// Configuration for a single codegen run.
 #[derive(Debug, Clone)]
@@ -81,7 +81,7 @@ pub struct Compiler {
     /// wins over that policy (the `--pie` escape hatch rides this). Read
     /// only through [`Compiler::reloc_mode`] so one decision governs the
     /// pass, generic, and object-emit machines.
-    reloc_override: Option<RelocMode>,
+    reloc_override: Option<Reloc>,
     /// Intent bit: this compile produces a final, self-linked executable
     /// (as opposed to a relocatable object / bitcode blob the user links
     /// later). Routed — not a shape read off the HIR — so the linked-exe
@@ -306,12 +306,12 @@ impl Compiler {
     }
 
     /// Pin the relocation model explicitly, overriding the intent-driven
-    /// policy. Pass [`RelocMode::Static`] for a fully static build, or
-    /// [`RelocMode::PIC`] to force position-independence back on (the
+    /// policy. Pass [`Reloc::Static`] for a fully static build, or
+    /// [`Reloc::Pic`] to force position-independence back on (the
     /// `--pie` escape hatch on a hardened distro). An explicit override
     /// always wins over [`Compiler::with_final_exe`]; governs every
     /// `TargetMachine` the compiler constructs.
-    pub fn with_reloc_mode(mut self, reloc: RelocMode) -> Self {
+    pub fn with_reloc_mode(mut self, reloc: Reloc) -> Self {
         self.reloc_override = Some(reloc);
         self
     }
@@ -319,7 +319,7 @@ impl Compiler {
     /// Declare that this compile produces a final, self-linked
     /// executable. When set (and no explicit [`Compiler::with_reloc_mode`]
     /// override is present), an ELF/Linux target switches to
-    /// [`RelocMode::Static`] so the linker can emit a non-PIE binary
+    /// [`Reloc::Static`] so the linker can emit a non-PIE binary
     /// (`-no-pie`), trading ASLR for smaller/faster relocations. macOS,
     /// Windows, and every relocatable-artefact path leave it off and stay
     /// PIC. Off by default.
@@ -354,12 +354,12 @@ impl Compiler {
     /// ([`Compiler::with_final_exe`]) is `Static` (non-PIE), and every
     /// other case keeps the position-independent default
     /// ([`axle_codegen_kernel::DEFAULT_RELOC`], `PIC`).
-    pub(crate) fn reloc_mode(&self) -> RelocMode {
+    pub(crate) fn reloc_mode(&self) -> Reloc {
         if let Some(reloc) = self.reloc_override {
             return reloc;
         }
         if self.final_exe && self.effective_target().is_linux() {
-            return RelocMode::Static;
+            return Reloc::Static;
         }
         axle_codegen_kernel::DEFAULT_RELOC
     }
@@ -379,7 +379,7 @@ mod tests {
     #[test]
     fn test_reloc_mode_final_exe_linux_is_static() {
         let compiler = compiler_for(Platform::Linux).with_final_exe(true);
-        assert_eq!(compiler.reloc_mode(), RelocMode::Static);
+        assert_eq!(compiler.reloc_mode(), Reloc::Static);
     }
 
     /// A relocatable artefact (no `final_exe`) keeps the PIC default even
@@ -411,15 +411,15 @@ mod tests {
     fn test_reloc_mode_pic_override_wins_over_final_exe_linux() {
         let compiler = compiler_for(Platform::Linux)
             .with_final_exe(true)
-            .with_reloc_mode(RelocMode::PIC);
-        assert_eq!(compiler.reloc_mode(), RelocMode::PIC);
+            .with_reloc_mode(Reloc::Pic);
+        assert_eq!(compiler.reloc_mode(), Reloc::Pic);
     }
 
     /// An explicit `Static` override applies even without the `final_exe`
     /// intent — the override is unconditional.
     #[test]
     fn test_reloc_mode_static_override_wins_without_final_exe() {
-        let compiler = compiler_for(Platform::Linux).with_reloc_mode(RelocMode::Static);
-        assert_eq!(compiler.reloc_mode(), RelocMode::Static);
+        let compiler = compiler_for(Platform::Linux).with_reloc_mode(Reloc::Static);
+        assert_eq!(compiler.reloc_mode(), Reloc::Static);
     }
 }

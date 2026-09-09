@@ -3,6 +3,8 @@
 //! Kept separate from `compiler/` so the module stays focused
 //! on the `Compiler` builder + its `compile_*` entry points.
 
+use axle_codegen_kernel::{MergeFunctions, PassPipeline};
+
 /// Optimisation level requested by the caller.
 ///
 /// One number governs two independent pipelines, and the ladder is a monotone
@@ -207,8 +209,24 @@ impl OptLevel {
     /// generics, so a generic instantiated for several concrete types
     /// produces near-identical bodies worth folding. Skipped at `O0`
     /// (canonicalization only) and `O1` (kept lean); on at `O2`..`Oz`.
-    pub(crate) fn wants_merge_functions(self) -> bool {
-        matches!(self, Self::O2 | Self::O3 | Self::Os | Self::Oz)
+    pub(crate) fn merge_functions(self) -> MergeFunctions {
+        match self {
+            Self::O2 | Self::O3 | Self::Os | Self::Oz => MergeFunctions::Yes,
+            Self::O0 | Self::O1 => MergeFunctions::No,
+        }
+    }
+
+    /// The whole pass-manager request this level asks for: the spec and the
+    /// options the spec string does not carry.
+    ///
+    /// One accessor rather than two, because they are one decision — a level
+    /// that changed its spec and not its options would be a level whose two
+    /// halves disagree, and the call site is the wrong place to notice.
+    pub(crate) fn pipeline(self) -> PassPipeline<'static> {
+        PassPipeline {
+            spec: self.pass_pipeline_spec(),
+            merge_functions: self.merge_functions(),
+        }
     }
 }
 
@@ -309,12 +327,22 @@ mod opt_level_tests {
     /// `mergefunc` is force-enabled from `O2` upward (monomorphised
     /// generics fold), and off at `O0`/`O1`.
     #[test]
-    fn wants_merge_functions_o2_and_above() {
-        assert!(!OptLevel::O0.wants_merge_functions());
-        assert!(!OptLevel::O1.wants_merge_functions());
-        assert!(OptLevel::O2.wants_merge_functions());
-        assert!(OptLevel::O3.wants_merge_functions());
-        assert!(OptLevel::Os.wants_merge_functions());
-        assert!(OptLevel::Oz.wants_merge_functions());
+    fn merge_functions_o2_and_above() {
+        for off in [OptLevel::O0, OptLevel::O1] {
+            assert_eq!(off.merge_functions(), MergeFunctions::No);
+        }
+        for on in [OptLevel::O2, OptLevel::O3, OptLevel::Os, OptLevel::Oz] {
+            assert_eq!(on.merge_functions(), MergeFunctions::Yes);
+        }
+    }
+
+    /// The two halves travel together: the level's spec and its options are
+    /// one request, and reading them apart is what lets them drift.
+    #[test]
+    fn pipeline_carries_the_level_s_spec_and_its_options() {
+        let o3 = OptLevel::O3.pipeline();
+        assert_eq!(o3.spec, OptLevel::O3.pass_pipeline_spec());
+        assert_eq!(o3.merge_functions, MergeFunctions::Yes);
+        assert_eq!(OptLevel::O0.pipeline().merge_functions, MergeFunctions::No);
     }
 }

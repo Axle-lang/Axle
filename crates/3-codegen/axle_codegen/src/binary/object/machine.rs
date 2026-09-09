@@ -11,15 +11,15 @@
 
 use std::path::Path;
 
+use axle_codegen_kernel::{
+    build_machine, verify_and_write, BackendError, Reloc, TargetMachineError, DEFAULT_CODE_MODEL,
+};
 use inkwell::module::Module;
 use inkwell::targets::TargetMachine;
 
 use super::plan::{MachineSource, ObjectEmit, TargetCpu};
 use crate::error::{emit_err, msg, CodegenError};
 use crate::timings;
-use axle_codegen_kernel::{
-    build_machine, verify_and_write, BackendError, TargetMachineError, DEFAULT_CODE_MODEL,
-};
 
 /// CPU name handed to LLVM for a reproducible, host-independent object.
 const GENERIC_CPU: &str = "generic";
@@ -69,7 +69,7 @@ fn build_for_module(
     module: &Module<'_>,
     cpu: TargetCpu,
     opt: inkwell::OptimizationLevel,
-    reloc: inkwell::targets::RelocMode,
+    reloc: Reloc,
     emit: &ObjectEmit<'_>,
 ) -> Result<TargetMachine, CodegenError> {
     let triple = module.get_triple();
@@ -122,8 +122,8 @@ fn machine_error(e: TargetMachineError) -> CodegenError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axle_codegen_kernel::{EmitFormat, Reloc};
     use inkwell::context::Context;
-    use inkwell::targets::{FileType, RelocMode};
     use inkwell::OptimizationLevel;
 
     /// A module whose only function's entry block has no terminator: it
@@ -172,7 +172,7 @@ mod tests {
                 MachineSource::Build {
                     cpu: TargetCpu::Generic,
                     opt: OptimizationLevel::None,
-                    reloc: RelocMode::PIC,
+                    reloc: Reloc::Pic,
                 },
                 None,
             ),
@@ -207,7 +207,7 @@ mod tests {
             GENERIC_CPU,
             "",
             OptimizationLevel::None,
-            RelocMode::PIC,
+            Reloc::Pic,
             axle_codegen_kernel::DEFAULT_CODE_MODEL,
         )
         .expect("a machine for the host triple must build");
@@ -218,7 +218,7 @@ mod tests {
             &module,
             &out,
             &ObjectEmit {
-                file_type: FileType::Object,
+                file_type: EmitFormat::Object,
                 machine: MachineSource::Shared(&machine),
                 prof: None,
             },
