@@ -7,7 +7,7 @@
 [![LLVM](https://img.shields.io/badge/backend-LLVM%2021-blue.svg)](https://llvm.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Corpus](https://img.shields.io/badge/corpus-1400%2B%20sample%20programs-brightgreen.svg)](tests/samples/)
-[![Version](https://img.shields.io/badge/version-0.10.0-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.13.1-informational.svg)](CHANGELOG.md)
 [![Status](https://img.shields.io/badge/status-pre--1.0-orange.svg)](.claude/roadmap/README.md)
 
 [Quick start](#-quick-start) · [Why Axle?](#-why-axle) · [Language tour](#-a-taste-of-axle) · [Memory](#-memory-without-a-gc--and-without-lifetime-annotations) · [Performance](#-performance-is-a-design-goal-not-an-afterthought) · [Concurrency](#-concurrency-two-worlds) · [Errors](#-errors-typed-and-never-silent) · [Stdlib](#-standard-library) · [Tooling](#-tooling) · [Architecture](ARCHITECTURE.md) · [Docs](#-documentation)
@@ -305,7 +305,7 @@ The API reference is generated straight from doc comments by [`axle_doc`](crates
 - **Multi-file projects** — an `axle.toml` manifest, `use crate::…` imports, path dependencies, and native-library linking (`--link-lib`).
 - **Cross-compilation** — `--target`, `--target-cpu`, `--target-features`, with an unrecognised triple rejected before codegen runs.
 - **`axle bench` / `axle profile`** — a benchmarking and flamegraph harness, built in.
-- **Doc integrity** ([`axle_doccheck`](crates/7-dev/axle_doccheck/)) — every link, anchor, repository path and code citation in both documentation trees is resolved on every test run. A page that lies fails the build.
+- **Doc integrity** ([`axle_doccheck`](crates/7-dev/axle_doccheck/)) — every link, anchor, repository path and code citation is resolved on every test run, across both documentation trees, the crate READMEs, the top-level pages and every Rust comment. A page that lies fails the build.
 
 ---
 
@@ -318,7 +318,7 @@ The API reference is generated straight from doc comments by [`axle_doc`](crates
                                             (every decision is stamped on the HIR)
 ```
 
-Twenty-one Rust crates in a strictly layered workspace (**L0** kernel → **L1** data → **L2** front end → **L3** back end → **L4** drivers), plus `axle_fuzz` outside it. The founding contract — **sema decides, codegen transcribes** — means the backend never re-derives a semantic fact, which is what keeps the memory model trustworthy. The layering and the anti-drift invariants are enforced in CI by a suite of watchdog scripts ([`tools/watchdogs/`](tools/watchdogs/)), each paired with a fixture it *must* reject: a gate nobody has seen fail is not a gate.
+Twenty-six Rust crates in a strictly layered workspace (**L0** kernel → **L1** data → **L2** front end → **L3** back end → **L4** drivers), plus `axle_fuzz` outside it. The founding contract — **sema decides, codegen transcribes** — means the backend never re-derives a semantic fact, which is what keeps the memory model trustworthy. The layering and the anti-drift invariants are enforced on every build, split by what each one is a property *of*: an invariant about the code is a rule of [`axle_internal_lint`](crates/7-dev/axle_internal_lint/), asked of the syntax tree so a reformatting cannot hide a violation; an invariant about the tree around it is a script under [`tools/watchdogs/`](tools/watchdogs/). Both are paired with a fixture they *must* reject — a gate nobody has seen fail is not a gate.
 
 A full walk-through of the layers, the crates, and the pipeline is in **[ARCHITECTURE.md](ARCHITECTURE.md)**; the internals documentation — written to be read *before* the code — lives under [`.claude/docs/`](.claude/docs/README.md).
 

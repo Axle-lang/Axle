@@ -30,15 +30,20 @@ fixing something it lists **deletes** the entry.
 ## The gate — `axle_doccheck`
 
 [`crates/7-dev/axle_doccheck/`](../../../crates/7-dev/axle_doccheck/README.md)
-checks three trees on every `cargo test --workspace`: `.claude/docs`, `docs`,
-and `.claude/rules`.
+checks five roots on every `cargo test --workspace`: the two documentation
+trees `.claude/docs` and `docs`, plus `.claude/rules`, the markdown under
+`crates/`, and the four top-level pages `README.md`, `CLAUDE.md`,
+`ARCHITECTURE.md` and `CONTRIBUTING.md`. Rust comments join the same corpus.
 
-The third is one file, and it is there for a reason no other page has.
-[`CONVENTIONS.md`](../../rules/CONVENTIONS.md) *is* the authoritative list of
-watchdogs — §11's table is what a reader consults instead of `ls
-tools/watchdogs/` — so it is the one place where a gate name that names nothing
-survives indefinitely: no other page has to agree with it, and a reader who
-trusts it goes looking for a script that was never written.
+The last three are there for a reason the documentation trees do not need:
+**nothing has to agree with them.** A page inside `.claude/docs` is
+cross-referenced by its siblings, so a claim that drifts tends to contradict
+one of them. [`CONVENTIONS.md`](../../rules/CONVENTIONS.md) is contradicted by
+nobody; a crate README is the only page about its crate; and the top-level
+pages are what a reader consults *before* anything else, so a wrong path there
+is followed rather than checked. Each is a place where a name that names
+nothing survives indefinitely, and a reader who trusts it goes looking for a
+script that was never written.
 
 | Check | The claim it decides | The closed set that decides it |
 |---|---|---|
@@ -46,7 +51,7 @@ trusts it goes looking for a script that was never written.
 | `dead-anchor` | `page.md#heading` exists | the target page's headings |
 | `dead-line-ref` | `file.rs:120` has 120 lines | the file's length |
 | `dead-path` | a backticked path exists | the roots `crates/ tools/ tests/ docs/ web/ .claude/ .github/` |
-| `unknown-symbol` | a name exists | `E0xxx`, `CONV-XXX`, `check_*.sh`, `Hir*Kind::Variant` |
+| `unknown-symbol` | a name exists | `E0xxx`, `CONV-XXX`, a `.sh` under `tools/` or `crates/`, `Hir*Kind::Variant` |
 
 **Every check decides against a closed set, and nothing else is checked.** A
 backticked Rust function name belongs to an open set, and 87% of the tree's

@@ -45,9 +45,11 @@ The one contract everything else protects: **sema decides, codegen transcribes.*
 
 ## Coding rules
 
-The full coding constitution is [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.md) (`CONV-001 … CONV-036`). The essentials:
+The full coding constitution is [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.md) (`CONV-001 … CONV-038`). The essentials:
 
-- **Errors are data, never panics.** No `panic!` / `unwrap()` / `todo!` / `unreachable!` in production code — return a typed, per-phase error enum with a real `Span`. (`.unwrap()` is fine in tests.)
+- **Errors are data, never panics.** No `panic!` / `unwrap()` / `todo!` / `unreachable!` in production code — return a typed, per-phase error enum with a real `Span`. `.expect("<invariant>")` is
+  admissible when the message states the invariant that makes the panic unreachable
+  (CONV-022); `.unwrap()` is fine in tests.
 - **Exhaustive matches.** No premature `_` arm on HIR dispatch — adding a variant must break compilation, not silently fall through.
 - **Single source of truth.** ABI symbol names, LLVM labels, shared thresholds, and diagnostic messages each live in exactly one place. No inline duplicates.
 - **Files ≤ 450 production lines**, one responsibility per file, folders by language taxonomy.
@@ -73,7 +75,7 @@ A change is ready when **all** of the following are green — this is exactly wh
 ```bash
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo test --workspace          # carries axle_doccheck and axle_internal_lint
 
 # the layering + anti-drift watchdogs (one invariant each)
 for s in tools/watchdogs/check_*.sh; do bash "$s"; done
@@ -82,8 +84,9 @@ bash tools/watchdogs/test_watchdogs.sh          # proves each gate rejects what 
 # the compile-and-run corpus — the anti-double-free tripwire
 cargo test -p axle_cli --test integration
 
-# every reference in .claude/docs/ and docs/ resolves (also run by the line above)
-cargo run -p axle_doccheck
+# both also runnable on their own, which is how you read their findings:
+cargo run -p axle_doccheck        # every reference in .claude/docs/ and docs/ resolves
+cargo run -p axle_internal_lint   # the CONV invariants that are properties of code
 ```
 
 If you touched a watchdog, its fixtures under `tools/watchdogs/fixtures/<gate>/` are part of your change: a gate is tested (it rejects a bad fixture and accepts a good one) or it is decoration.

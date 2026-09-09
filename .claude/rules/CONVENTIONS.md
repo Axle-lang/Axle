@@ -491,14 +491,34 @@ compile-time exhaustiveness.
 
 ## 8. Comments
 
-### CONV-029 — INTENT and WHY, never the WHAT
-**Rule**: a comment explains why the code exists / why a guard is there,
-not what the line literally does.
-**Why**: the WHAT is in the code; the WHY is the non-recoverable
-information.
+### CONV-029 — INTENT and WHY, never the WHAT — and no longer than the WHY
+**Rule**: a comment carries the **why**, the **how** (the mechanism, the
+invariant it rests on, which way "conservative" runs) and its
+**references** — the page, the rule, the call site that settles it. Those
+stay, and stay rich.
+
+What is cut is everything that says again what the reader already has:
+
+* the sentence paraphrasing the function or variable name, or restating
+  the signature;
+* the second sentence restating the first in other words;
+* the same reason repeated on each member of a family — it belongs on the
+  module `//!`, once.
+
+A reason too long for a comment **is** a page under `.claude/docs/`; the
+comment names it and stops (CONV-035).
+
+**Why**: the WHAT is in the code; the WHY and the HOW are the
+non-recoverable information, which is why they are worth their lines. The
+paraphrase is not — it costs the same lines and buries them. Every other
+rule here pushes volume up (CONV-030 asks a `//!` of every module and a
+doc of every `pub`); this is the one that says where the volume must not
+come from.
 **✅**: `program_codegen.rs` documents *why* the `functions` table is
 frozen (index shift = corruption).
-**❌**: `// increment the counter` above `count += 1;`.
+**❌**: `// increment the counter` above `count += 1;`; `/// Load the
+config file.` on `fn load_config_file`; the same rationale restated on
+each of a family's members.
 **Enforcement**: `reviewer`.
 
 ### CONV-030 — Module `//!` = pipeline role + entry/exit invariants; concrete `// SAFETY:`; doc on `pub` surface
@@ -641,20 +661,30 @@ not a partial one; a broken reference sends it nowhere.
 **✅**: `.claude/docs/overview/{pipeline,crate-layout}.md` describe the
 real pipeline + R-01…R-08.
 **❌**: a reference to a file that does not exist at the cited path.
-**Enforcement**: hard — `axle_doccheck` (`crates/7-dev/axle_doccheck/`) runs
-over the two documentation trees, **over this file** and **over every Rust
-file's comments** on every `cargo test --workspace` and in CI: every markdown
-link, `#anchor`, backticked repository path, `file.rs:120` citation and
-closed-namespace name (`E0xxx`, `CONV-XXX`, `check_*.sh`, `Hir*Kind::Variant`)
-must resolve. Only closed namespaces are checked, deliberately — a scanner that
-also verified open sets would report the 87% of backticked spans that are
-ordinary prose, and a gate that cries wolf is a gate somebody silences.
+**Enforcement**: hard — `axle_doccheck` (`crates/7-dev/axle_doccheck/`) runs on
+every `cargo test --workspace` and in CI, over five things: the two
+documentation trees, **this file**, the four top-level pages (`README.md`,
+`CLAUDE.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`), the markdown under
+`crates/` — the per-crate READMEs — and **every Rust file's comments**.
+
+In all of them, every markdown link, `#anchor`, backticked repository path,
+`file.rs:120` citation and closed-namespace name (`E0xxx`, `CONV-XXX`, a script
+name under `tools/` or `crates/`, `Hir*Kind::Variant`) must resolve. Only closed
+namespaces are checked, deliberately: a scanner that also verified open sets
+would report the 87% of backticked spans that are ordinary prose, and a gate
+that cries wolf is a gate somebody silences. A command inside a fenced block is
+out of reach by the same design — a fence is blanked whole, so an Axle
+expression cannot read as a link.
+
 Exceptions live in `tools/doccheck.toml` with one justification each, and an
-entry that silences nothing fails the run. §11 below is scanned for the same
-reason it exists: it *is* the authoritative watchdog list, so it is the one
-place a gate name that names nothing survives with nobody to contradict it.
-Plus `reviewer` + `coherence` for what no gate can decide: whether the page is
-*complete*.
+entry that silences nothing fails the run.
+
+What the last three roots have in common is that **nothing has to agree with
+them**. `overview/watchdogs.md` *is* the authoritative gate list, the top-level
+pages are read before anything else, and a crate README is the only page about
+its crate — so an unchecked claim in any of them survives with nobody to
+contradict it. Plus `reviewer` + `coherence` for what no gate can decide:
+whether the page is *complete*.
 
 ### CONV-037 — A pass declares its tier; "optional" is a claim two guards hold
 **Rule**: every row of a sema pass table declares a
@@ -690,7 +720,9 @@ than granting a configuration in which no reading of the HIR is correct.
 ### The CHANGELOG is part of a release
 A version bump in the root `Cargo.toml` (which drives the `v$VERSION` tag and
 the release pipeline) lands with a matching [`CHANGELOG.md`](../../CHANGELOG.md)
-entry in the same change — a release with no changelog entry is incomplete. The
+entry **and the version badge in [`README.md`](../../README.md)** in the same
+change — a release with no changelog entry is incomplete, and nothing derives
+that badge from the manifest. The
 entry is written for people who *use* the language (Added / Breaking / Changed /
 Fixed, in Keep a Changelog form), not for the commit log: internal refactors,
 kernel plumbing, CI/test churn, and test counts stay out. The mechanics and the
@@ -707,8 +739,9 @@ which parses each source once and asks the syntax tree; a rule that is a
 property of **text or of the tree around the code** — a comment's wording, a
 build line, a file's length, a manifest — stays a `tools/watchdogs/check_*.sh`.
 The line is not tidiness: a text scanner is written against one spelling of a
-shape, and `check_no_burst_builder.sh` reported OK over sixty-eight violations
-because rustfmt produces another. Soft rule (judgement) ⇒ the `reviewer` agent.
+shape, and the raw-builder gate reported OK over sixty-eight violations because
+rustfmt produces another — which is why that rule is now the lint's
+`raw-builder-in-codegen`. Soft rule (judgement) ⇒ the `reviewer` agent.
 Mapping:
 
 | CONV | Mode | Tool |
@@ -752,76 +785,12 @@ Mapping:
 | CONV-037 | hard | `check_order` tier rules + `transform_independence` + `opt_floor_equivalence` |
 | CONV-038 | soft | `reviewer` |
 
-Gates not tied to a single CONV. **Each one carries its own rationale in its
-file header** — what it forbids, the bug that paid for it, and why it is
-written the way it is. That is the copy to read and the copy to keep true;
-this list exists so nothing is reachable only by `ls`.
-
-| Gate | Holds |
-|---|---|
-| `check_unsupported_in_codegen.sh` | caps the `CodegenError::Unsupported` sites — each is a feature sema should have refused upstream with an E0xxx |
-| `check_layers.sh` | R-01…R-08: every dependency edge descends |
-| `check_l0_purity.sh` | R-09: the L0 kernels name no Axle domain type |
-| `check_layer_declaration.sh` | R-07: every library `lib.rs` declares its layer and its dependencies, cross-checked against the manifest |
-| `check_hir_read_is_confined.sh` | `cg.hir` is reachable only from `hir_codegen/read/` — the access-level half of CONV-001 |
-| `check_no_hir_stmt_walk_wildcard.sh` | a hand-rolled statement walk carries no `_` arm |
-| `check_no_manual_full_hir_walk.sh` | and does not re-roll the visitor’s descent skeleton at all |
-| `check_no_burst_builder.sh` | every IR op goes through the kernel’s guarded `FnBuilder` |
-| `axle_internal_lint` `raw-cond-br-outside-region` | every two-way branch in `axle_codegen` is opened by a kernel region, never written by hand |
-| `axle_internal_lint` `address-space-outside-kernel` | codegen asks the kernel for a pointer type rather than naming the address space — it is a target fact, and a device default that is not zero would have to be found again at every site that spelled it |
-| `axle_internal_lint` `raw-llvm-handle-in-codegen` | codegen names no `AsValueRef` / `AsTypeRef` / `llvm_sys` — the raw handle is where an `unsafe` block, its safety argument and its bounds guard get re-derived beside the kernel copy that already holds them |
-| `axle_internal_lint` `synth-fn-outside-region` | a function the compiler invents is opened by `SynthFn` — which declares it `Internal` and restores the caller's insertion point, the step whose omission emits the caller's next instruction into the helper and still verifies |
-| `axle_internal_lint` `panicking-downcast` | no panicking inkwell downcast in codegen production |
-| `check_object_emit_is_confined.sh` | one place calls `TargetMachine::write_to_file`, and it verifies first |
-| `check_lld_invocation_is_confined.sh` | one place calls LLD, and it is the kernel's door — reaching the shim directly skips the poison flag that stops a link running on state LLD declared spent, and spawning a linker again puts `lld-link` back on the user's `PATH` |
-| `check_alloca_in_entry.sh` | every stack allocation is emitted in the entry block |
-| `check_memory_writer_invalidates.sh` | a bulk write drops the value caches it invalidates, because that duty belongs to the write |
-| `check_no_local_id_in_metadata_label.sh` | a TBAA label is built from a name, never from an id that is minted per module |
-| `check_hash_seed_before_use.sh` | the hash seed is stored in `main`’s prologue, before anything reads it |
-| `check_pass_is_scheduled.sh` | a sema pass is a row of a pass table, not a statement in the driver |
-| `check_visibility_decided_once.sh` | one resolver turns a rung into a verdict, so a field and a method cannot answer differently |
-| `check_every_subject_has_a_producer.sh` | every decision `Subject` is filed by at least one pass |
-| `check_release_filed_through_one_door.sh` | a release is granted only against a backing whose origin one door stated |
-| `check_platform_cross.sh` | the platform-bearing crates check for **both** targets, so an OS-specific import outside a seam fails the gate rather than the other platform |
-| `check_no_std_in_runtime_leaf.sh` | the runtime leaf names no `std` OS entry point — one undefined `std` symbol in its object pulls `std`'s whole codegen unit into every compiled program, and no size check sees it, because the floor is all-or-nothing |
-| `check_no_raw_ptr_outside_unsafe.sh` | every `as ptr` in the `.axle` surface sits inside `unsafe` |
-| `check_no_native_keyword.sh` | the C boundary has one spelling, `extern "<abi>"` — never `native fn` |
-| `check_no_raw_newline_in_string.sh` | no `"…"` literal spans a line break — its content would be the checkout’s, not the author’s |
-| `check_no_split_backtick_in_doc.sh` | no `` `…` `` span in a doc comment spans a line break — a span names a token, and a break inside one means the token was typed instead of named; a ``` fence is the exemption |
-| `check_env_read_is_primed.sh` | every environment read happens before a second thread exists |
-| `check_facade_delegates.sh` | a stateless façade class delegates rather than re-declaring an FFI symbol |
-| `check_single_libc_binding.sh` | one `@link_name` per libc symbol, under `ffi/` |
-| `check_no_vestigial_handle.sh` | a `handle : i64` field only lives on a real handle class |
-| `check_handle_release_is_compiler_owned.sh` | a handle class’s registration is released by `__release`, once, by the compiler — never by the idempotent `close()` |
-| `check_staticlib_set_is_complete.sh` | a build line that assembles the Axle archives names every stem `abi::libraries` declares — a job that links programs with two of three fails at `RuntimeLibNotFound` |
-| `check_staticlib_toolchain_is_pinned.sh` | the archives on disk carry the toolchain their directory pins — the ordinary profiles `rust-toolchain.toml`'s, `release-libs` the nightly `tools/build-libs.sh` names. Cargo calls a pre-bump archive fresh, and a mixed set still links, so nothing else notices that every program is linking code the tree no longer holds |
-| `check_toolchain_llvm_matches.sh` | the `rust-toolchain.toml` pin, the dated nightly `tools/build-libs.sh` names, and the LLVM `axle_codegen` links all carry one major — a divergence still links (the archives carry native COFF beside their bitcode) and only stops cross-language LTO, silently |
-| `check_program_tables_pushed_through_one_door.sh` | `HirProgram::{functions,types,globals}` grow only through `push_*`, which mints the id from the table length — the append-only half of CONV-027. A direct `.push` on the `pub` field is the one write that can compute its own id and shift a slot every consumer has indexed |
-| `axle_internal_lint` `test-module-is-last` | an inline test module is the last item in its file, so the length gate is not measuring blind |
-| `track_hardcoded_strings.sh` | informational literal tracking, supports §2 |
-| `report_large_files.sh` | informational companion to `check_file_lengths.sh` |
-
-This §11 table is the **authoritative** list of watchdogs; `CLAUDE.md`
-and `.claude/docs/overview/pipeline.md` reference it rather than
-maintaining a divergent subset.
-
-**A gate is tested or it is decoration.** `tools/watchdogs/test_watchdogs.sh` runs each
-covered gate against a fixture that must be **rejected** and one that must be
-**accepted** (`tools/watchdogs/fixtures/<gate>/`). Adding a gate means adding both;
-changing a gate's pattern means re-running the harness, because the fixture is
-the only thing that distinguishes "this gate found nothing" from "this gate
-looks for nothing". That distinction is not academic:
-`check_no_burst_builder.sh` passed for months over 68 violations — its pattern
-assumed `cg.mcg.builder.build_*` on one line, and rustfmt splits long chains
-across three. A grep gate must be written against the *formatted* shape of what
-it forbids, and the fixture is what proves it was.
-
-Two shared helpers under `tools/watchdogs/lib/`, each documented in its own
-header: `test_boundary.sh` computes the inline test **regions** a
-line-scanning gate must exclude — regions, not a single "everything below
-the first test module" line, because that model hid 1832 production lines
-across 34 files from every gate at once — and `scan.sh` is the one-grep-per-gate
-walk they ride.
+The gates not tied to a single CONV — one row each, with what it holds — are
+[`.claude/docs/overview/watchdogs.md`](../docs/overview/watchdogs.md), together
+with the harness that proves a gate still looks for something. Each gate also
+carries its own rationale in its file header: what it forbids, the bug that paid
+for it, and why it is written the way it is. That is the copy to read and the
+copy to keep true.
 
 ---
 
@@ -856,7 +825,7 @@ walk they ride.
 
 ## 13. Generic Rust hygiene
 
-These five hold across the workspace but are not Axle-specific and carry no
+These six hold across the workspace but are not Axle-specific and carry no
 watchdog — they are judgement calls the `reviewer` agent enforces. (Everything
 mechanically gated lives in §1–§12 above.)
 
@@ -886,3 +855,15 @@ genuinely clearer.
 Derive `Debug` on data types so they print in diagnostics and tests. Do not
 derive `Copy` on a large struct (e.g. an inline `[u8; N]` buffer): an implicit
 stack copy at every move is a silent cost.
+
+### G-6 — Imports in three groups: `std`, external crates, then local
+A file's `use` block reads as three groups separated by a blank line — `std` /
+`core`, the external crates (`axle_codegen_kernel`, `axle_common`, `inkwell`,
+…), then `self` / `super` / `crate`. rustfmt sorts inside each group; the blank
+lines are what it will not invent, and they are what says at a glance whether a
+name comes from a dependency or from this crate. One `use` per path prefix: a
+second line naming a prefix the block already has is a merge nobody made.
+
+Sorted flat, `crate::error` lands before `axle_codegen_kernel::` and the
+distinction disappears — which is the reading a back end being weaned off a
+dependency needs most. Migration state: [`§88`](../roadmap/refactor.md).

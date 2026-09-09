@@ -171,7 +171,7 @@ error. `ProgramCodegen::lower_int` / `lower_ptr` fold the common
 
 `IrError` maps back to `CodegenError` through one `From` impl
 (structural violations render via `error::msg::ir_shape_violation`).
-Three watchdogs pin the boundary: `tools/watchdogs/check_no_burst_builder.sh`
+Three gates pin the boundary: `axle_internal_lint`'s `raw-builder-in-codegen`
 (no raw `cg.mcg.builder` use — the general GEP family the kernel's
 `deny(unsafe_code)` hosts behind its single `builder/gep.rs` exemption is
 reached through `cg.ir()` like every other op, each call site carrying the

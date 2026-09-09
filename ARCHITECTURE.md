@@ -50,7 +50,6 @@ Twenty-six crates form a strict descending hierarchy. Dependencies always point 
 ```
 L4  DRIVERS       axle_cli · axle_lsp · axle_bench · axle_stdlib_drift
                   (dev only) axle_doc · axle_doccheck · axle_internal_lint · axle_mcp
-                  axle_stdlib_drift
      │            pipeline orchestration, the CLI, the language server, tooling
      ▼
 L3  BACK-END      axle_codegen · axle_runtime · axle_reactor · axle_stdlib
@@ -122,6 +121,6 @@ Ownership is three parameter keywords (borrow / `mut` / `own`), checked by a bra
 
 ## How the invariants are enforced
 
-The architecture is not upheld by convention alone — it is mechanically gated. Each `tools/watchdogs/check_*.sh` watchdog enforces exactly one invariant (correct layering, no codegen→sema edge, no HIR walker in codegen, ABI symbols centralised, no `panic!`/`unwrap` in production, no `Span::dummy()`, files under the line cap, …). Every gate is itself tested against a fixture it must reject and one it must accept (`tools/watchdogs/test_watchdogs.sh`) — a gate nobody has watched fail proves nothing.
+The architecture is not upheld by convention alone — it is mechanically gated, by two mechanisms split on what the invariant is a property *of*. An invariant that is a property of the **code** — no HIR walker in codegen, no `panic!`/`unwrap` in production, no `Span::dummy()`, an ABI symbol spelled inline — is a rule of `axle_internal_lint`, which parses each source once and asks the syntax tree. An invariant that is a property of the **text or of the tree around the code** — layering and dependency direction, a comment's wording, a build line, a file's length, a manifest — is a `tools/watchdogs/check_*.sh`, one per invariant. The line is not tidiness: a text scanner is written against one spelling of a shape, and a formatter produces another. Both are themselves tested against a fixture they must reject and one they must accept — a gate nobody has watched fail proves nothing.
 
-The authoritative gate list is §11 of [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.md).
+What each gate holds is [`.claude/docs/overview/watchdogs.md`](.claude/docs/overview/watchdogs.md); which mechanism enforces which `CONV-XXX` is §11 of [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.md).
