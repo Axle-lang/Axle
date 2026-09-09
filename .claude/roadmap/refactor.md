@@ -369,9 +369,17 @@ Comptés sur `axle_codegen/src` :
 **Ce n'est pas une violation de CONV-001**, et il faut le dire pour que
 l'entrée ne soit pas relue comme telle : CONV-001 admet explicitement qu'un
 `&HirType` est une donnée que codegen lit pour choisir ses types LLVM. Le coût
-est ailleurs — une signature d'intrinsèque assemblée à la main peut nommer une
-largeur et en construire une autre, ce qui n'est signalé qu'au `module.verify()`,
-loin du site. `builtins/bits.rs` a livré exactement cette forme.
+est ailleurs — une signature assemblée à la main peut nommer une largeur et en
+construire une autre, ce qui n'est signalé qu'au `module.verify()`, loin du
+site. `builtins/bits.rs` a livré exactement cette forme.
+
+**Ce qui est désormais tenu** : les 38 symboles que `abi::runtime_fn` catalogue.
+`declare_runtime_fn` compare la signature demandée à la ligne du tableau et
+refuse le désaccord. Le garde entre sites qui existait déjà ne voyait pas ce
+cas-là : il compare une déclaration à ce que le *premier* site avait demandé,
+donc tous les sites d'accord entre eux et tous en désaccord avec le runtime
+passaient. Reste ouvert ce que le tableau ne couvre pas — les intrinsèques LLVM
+et les symboles SIMD par forme, qui n'ont pas de ligne et n'en veulent pas.
 
 **Ce qui le bloque** : rien de conceptuel, mais le périmètre n'est pas un seul
 geste. Les 269 `iN_type()` ne sont pas tous la même chose — certains sont la
@@ -386,3 +394,48 @@ déplacerait simplement le problème.
 ce qu'il vaut parce que ses tests montent un module LLVM jouet en dix lignes ;
 s'il nommait `HirType`, tester une région de blocs demanderait de fabriquer du
 HIR, et un bug du φ se cacherait derrière un bug de la politique sema.
+
+---
+
+## §83. Vingt-quatre `load` / `store` gardent leur type restaté 🟢
+
+Le résidu après les portes `Addr` et les chargements typés. Le compte est passé
+de **97 bruts / 43 typés** à **24 / 114** dans la production de `axle_codegen` ;
+ce qui reste
+n'est pas de l'oubli, c'est trois familles dont chacune bute sur autre chose.
+
+| famille | sites | ce qui bloque |
+|---|---|---|
+| le pointeur vient du HIR (`deref`, `await` de la boîte de résultat, receveur d'index) | ~6 | le type est `type_mapper.map(&expr.ty)` — il n'existe pas avant le site, donc il n'y a rien à faire porter à l'adresse en amont. `Addr::assume` y serait honnête et sans gain. |
+| l'adresse est un objet runtime dont le layout est une convention ABI (champ message d'une exception, tag d'un receveur de trait, en-tête de capacité d'un tableau) | ~8 | l'offset et la largeur vivent dans `axle_common::abi` / `limits`, pas dans un type LLVM. La bonne forme est une porte par objet — comme `shared_strong_field` pour l'en-tête `Shared<T>` — pas un `Addr` posé au site. |
+| `store` d'un `const_zero()` agrégat (memset structurel) | ~4 | l'adresse sort d'un `malloc` brut ; il n'y a pas d'allocation typée à qui demander. |
+
+**Pourquoi ce n'est pas urgent** : ces sites restatent un type que le site
+*possède* déjà, calculé une ligne au-dessus — là où les 71 sites corrigés
+restataient un type déclaré ailleurs, parfois soixante lignes plus haut. C'est
+la distance qui fait le risque, pas la répétition.
+
+
+---
+
+## §88. L'ordre des `use` ne vaut que sur les fichiers que la branche a touchés 🟢
+
+Un fichier lit ses imports en trois groupes — `std`, les crates externes
+(`axle_codegen_kernel`, `inkwell`, …), puis `crate::` / `super::` — séparés par
+une ligne vide, ce qui laisse rustfmt trier chaque groupe et rend visible d'où
+vient un nom. La règle est écrite (G-6) et appliquée aux ~150 fichiers de la
+campagne des portes du kernel.
+
+Le reste de `crates/` est encore en un seul bloc trié alphabétiquement, où
+`crate::error` précède `axle_codegen_kernel::` sans que ce soit une décision.
+
+**Ce qui le bloque** : rien, sinon la taille — le geste est mécanique et
+vérifiable (`cargo fmt` puis `clippy`), mais il touche presque tous les fichiers
+du dépôt et noierait n'importe quel diff avec lequel il voyagerait. Il vaut son
+propre commit, et rien d'autre dedans.
+
+**Le piège à connaître** : un fichier de test porte des fixtures Rust dans des
+`r#"…"#`, dont les lignes commencent en colonne 0 par `use`. Un script qui
+balaie tout le fichier réécrit la fixture — et une fixture de
+`axle_internal_lint/tests/passes.rs` compte précisément ses lignes `use`. Ne
+traiter que le premier bloc d'imports après l'en-tête.
