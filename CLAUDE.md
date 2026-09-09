@@ -6,7 +6,7 @@ Guidance for Claude Code when working in this repository. This file is the
 | Question | Canonical source |
 |---|---|
 | How is the compiler structured? (pipeline, 26 crates, L0–L4, R-01…R-09) | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| How do I write the code? (CONV-001…038, Rust hygiene G-1…G-6) | [.claude/rules/CONVENTIONS.md](.claude/rules/CONVENTIONS.md) |
+| How do I write the code? (CONV-001…039, Rust hygiene G-1…G-6) | [.claude/rules/CONVENTIONS.md](.claude/rules/CONVENTIONS.md) |
 | How do I get to a green PR? (prerequisites, definition of done) | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 ---
@@ -50,6 +50,11 @@ is a rule you are about to break.
      paraphrase: the sentence that says again what the name or the signature
      already says, and the sentence that restates the previous one. A reason
      too long for a comment *is* a page under `.claude/docs/` (CONV-029).
+   - **Put it where it belongs, and keep it short there.** A rationale goes on
+     the item as a doc comment, never wedged into a body: a paragraph inside a
+     function is a paragraph the reader must step over to reach the code. More
+     than two or three lines of *why* inside a body means the code wants a
+     named function to carry them (CONV-029).
    - No temporal or process marker: TODO/FIXME/XXX/WIP, "for now", "no longer",
      "previously", "used to", "in this commit", "a future PR", audit tags,
      sprint ids (CONV-031).
@@ -67,10 +72,13 @@ is a rule you are about to break.
 5. **Exhaustive matches.** No `_ =>` arm on HIR dispatch or any hand-rolled
    statement walk. Adding a variant must break compilation (CONV-003).
 
-6. **Names carry types.** Every id is a newtype (`TypeId`, `LocalId`, …), never a
-   bare `u32`; every semantic flag is a two-variant enum, never a positional
-   `bool`; a group of values that travels together is a named struct, not a
-   tuple (CONV-014…016).
+6. **Names carry types, and names speak.** Every id is a newtype (`TypeId`,
+   `LocalId`, …), never a bare `u32`; every semantic flag is a two-variant enum,
+   never a positional `bool`; a group of values that travels together is a named
+   struct, not a tuple (CONV-014…016). A name says what the thing does in the
+   language being compiled, not how a dependency spells it, and never an
+   abbreviation the reader has to expand — a name that speaks needs no comment
+   under it (CONV-039).
 
 7. **Single source of truth.** ABI symbols → `axle_common::abi`; LLVM labels →
    `axle_codegen::labels`; shared thresholds → `axle_common::limits`; diagnostic

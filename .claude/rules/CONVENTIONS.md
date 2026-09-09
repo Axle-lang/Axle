@@ -505,6 +505,16 @@ What is cut is everything that says again what the reader already has:
 * the same reason repeated on each member of a family — it belongs on the
   module `//!`, once.
 
+**Placement is half the rule.** A rationale belongs on the *item* — a `///`
+on the function, a `//!` on the module — not wedged into a body, where the
+reader has to step over a paragraph to reach the code it is about. Inside a
+body a comment is one or two lines, on the line it explains. More than that
+means the block wants a name: extract it, and the paragraph becomes the new
+function's doc, where it is read by someone who has already decided to care.
+`dispatch_binary` is the worked example — a nine-line block explaining the
+short-circuit narrowing sat between two `let`s until the narrowing became
+`lower_right_operand` and took its own doc with it.
+
 A reason too long for a comment **is** a page under `.claude/docs/`; the
 comment names it and stops (CONV-035).
 
@@ -552,6 +562,27 @@ codegen", "in this commit …".
 **Enforcement**: watchdog `tools/watchdogs/check_no_temporal_marker.sh` (process /
 audit markers) + `reviewer` (historical narration, which collides with
 legitimate present-tense English when grepped mechanically).
+
+### CONV-039 — A name says what the thing does, in the reader's vocabulary
+**Rule**: name a type, a variant or a function for what it means in the language
+being compiled — not for a dependency's spelling of it, and not with an
+abbreviation the reader has to expand. A name that speaks earns its lines by
+removing a comment; an opaque one costs a comment on every use.
+**Why**: the reader knows the language. `FloatCmp::Ne` is `!=`, which they read
+every day; `UnorderedNe` is LLVM's word for the same thing and sends them to a
+manual to learn that a NaN answers true — which the variant's own doc says in
+one line, once, instead of the name saying it badly forever. It runs the other
+way too: a contraction buys nothing at a call site and costs a lookup at every
+reading.
+
+The corollary is that not everything wants a comment. A name that already says
+the thing needs no sentence repeating it (CONV-029); a comment is for what a
+name cannot carry — the why, the invariant, which way conservative runs.
+**✅**: `Signedness::Signed`, `entry_slot`, `with_narrowed_guard`.
+**❌**: a variant named for LLVM's token rather than the operator it lowers, a
+`CountOrder` enum for a thing that is a signedness, `mk_fn` / `TgtSpc`, a `///`
+above `fn load_config_file` that says it loads the config file.
+**Enforcement**: `reviewer`.
 
 ### CONV-038 — No measured figure in a comment
 **Rule**: a comment carries **no number that came from running something**:
@@ -784,6 +815,7 @@ Mapping:
 | CONV-036 | hard | `axle_doccheck` + `reviewer` + `coherence` |
 | CONV-037 | hard | `check_order` tier rules + `transform_independence` + `opt_floor_equivalence` |
 | CONV-038 | soft | `reviewer` |
+| CONV-039 | soft | `reviewer` |
 
 The gates not tied to a single CONV — one row each, with what it holds — are
 [`.claude/docs/overview/watchdogs.md`](../docs/overview/watchdogs.md), together

@@ -257,6 +257,27 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
     }
 }
 
+/// Lower the right operand of `left <op> right`, under what reaching it proves.
+///
+/// `&&` reaches its right operand only where the left held, `||` only where it
+/// did not — the same fact an `if` gives its branches, so it is recorded the
+/// same way. Every analysis riding `with_narrowed_guard` gets it at once: the
+/// interval that bounds an index, the nullable already peeled, the class an
+/// `is` test settled. Every other operator evaluates both sides and narrows
+/// nothing. Full rule: `.claude/docs/sema/typing/bounds-analysis.md`.
+fn lower_right_operand(
+    ctx: &mut LowerCtx,
+    op: &AstBinaryOp,
+    lhs: &HirExpr,
+    right: &AstExpression,
+) -> HirExpr {
+    match op {
+        AstBinaryOp::And => ctx.with_narrowed_guard(lhs, false, |c| convert_expression(c, right)),
+        AstBinaryOp::Or => ctx.with_narrowed_guard(lhs, true, |c| convert_expression(c, right)),
+        _ => convert_expression(ctx, right),
+    }
+}
+
 /// Whether lowering this expression node can transitively execute user
 /// code — a call, a constructor, or a concurrency op — and so may
 /// reallocate or shrink an array a length bound depends on. Nested calls
@@ -287,23 +308,7 @@ fn dispatch_binary(
     span: Span,
 ) -> HirExpr {
     let lhs = convert_expression(ctx, left);
-    // A short-circuiting operator reaches its right operand only on the edge
-    // the left one leaves open — `&&` where it held, `||` where it did not.
-    // That is the same fact an `if` gives its branches, so it is recorded the
-    // same way, and every analysis riding `with_narrowed_guard` gets it at
-    // once: the interval that bounds an index, the nullable already peeled,
-    // the class an `is` test settled. Without it,
-    // `d == 0 || d > 7 || seen[d] == 1` checks `seen[d]` against `d`'s
-    // declaration and refuses an index the two guards to its left exclude.
-    let rhs = match op {
-        AstBinaryOp::And => {
-            ctx.with_narrowed_guard(&lhs, false, |ctx| convert_expression(ctx, right))
-        }
-        AstBinaryOp::Or => {
-            ctx.with_narrowed_guard(&lhs, true, |ctx| convert_expression(ctx, right))
-        }
-        _ => convert_expression(ctx, right),
-    };
+    let rhs = lower_right_operand(ctx, op, &lhs, right);
 
     match op {
         // `+` is overloaded: arith vs string concat. The decision lives in
