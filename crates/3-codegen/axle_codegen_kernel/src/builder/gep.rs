@@ -22,7 +22,11 @@
 // make this `allow` expressible — no other module may repeat it.
 #![allow(unsafe_code)]
 
-use axle_common::limits::{SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET, SHARED_WEAK_OFFSET};
+use axle_common::limits::{
+    SHARED_COUNT_KIND, SHARED_SIZE_KIND, SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET,
+    SHARED_WEAK_OFFSET,
+};
+use axle_common::IntKind;
 use inkwell::types::{ArrayType, BasicType, BasicTypeEnum};
 use inkwell::values::{IntValue, PointerValue};
 
@@ -227,7 +231,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         unsafe { self.gep_in_bounds(i8_ty, ptr, &[offset], name) }
     }
 
-    /// The `u32` **strong** count of the `Shared<T>` object whose payload is
+    /// The **strong** count of the `Shared<T>` object whose payload is
     /// `user_ptr` (refcount-header offset 0). See
     /// [`Self::shared_header_field`] for why these are safe.
     pub fn shared_strong_field(
@@ -235,8 +239,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         user_ptr: PointerValue<'ctx>,
         name: &str,
     ) -> IrResult<Addr<'ctx>> {
-        let ty = self.ctx.i32_type().as_basic_type_enum();
-        self.shared_header_field(user_ptr, SHARED_STRONG_OFFSET, ty, name)
+        self.shared_header_field(user_ptr, SHARED_STRONG_OFFSET, SHARED_COUNT_KIND, name)
     }
 
     /// The `u32` **weak** count of the `Shared<T>` object whose payload is
@@ -252,12 +255,11 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         user_ptr: PointerValue<'ctx>,
         name: &str,
     ) -> IrResult<Addr<'ctx>> {
-        let ty = self.ctx.i32_type().as_basic_type_enum();
-        self.shared_header_field(user_ptr, SHARED_WEAK_OFFSET, ty, name)
+        self.shared_header_field(user_ptr, SHARED_WEAK_OFFSET, SHARED_COUNT_KIND, name)
     }
 
-    /// The `u64` payload-**size** field of the `Shared<T>` object whose
-    /// payload is `user_ptr` (refcount-header offset 8), read on dealloc.
+    /// The payload-**size** field of the `Shared<T>` object whose payload is
+    /// `user_ptr` (refcount-header offset 8), read on dealloc.
     ///
     /// Unread, and exported, for [`Self::shared_weak_field`]'s reasons.
     pub fn shared_size_field(
@@ -265,8 +267,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         user_ptr: PointerValue<'ctx>,
         name: &str,
     ) -> IrResult<Addr<'ctx>> {
-        let ty = self.ctx.i64_type().as_basic_type_enum();
-        self.shared_header_field(user_ptr, SHARED_SIZE_OFFSET, ty, name)
+        self.shared_header_field(user_ptr, SHARED_SIZE_OFFSET, SHARED_SIZE_KIND, name)
     }
 
     /// The one place a `Shared<T>` refcount-header offset is materialised into
@@ -282,17 +283,23 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         &self,
         user_ptr: PointerValue<'ctx>,
         offset: i64,
-        holds: BasicTypeEnum<'ctx>,
+        holds: IntKind,
         name: &str,
     ) -> IrResult<Addr<'ctx>> {
         let off = self.const_i64(offset);
         // SAFETY: discharged by the shared-alloc header invariant documented
         // above — the constant offset lands inside `user_ptr`'s allocation.
         let ptr = unsafe { self.byte_gep(user_ptr, off, name) }?;
-        // The offset and the width are the same fact about the header layout,
-        // so they are stated together: an offset reached at the wrong width
-        // reads across two fields and nothing says so.
-        Ok(Addr::assume(ptr, holds))
+        // The offset and the width are one fact about the header layout, and
+        // `limits` states it once: `SHARED_WEAK_OFFSET` *is* the strong field's
+        // width away from `SHARED_STRONG_OFFSET`. Taking the type from the same
+        // constant the offset came from is what keeps them from disagreeing —
+        // an offset reached at the wrong width reads across two fields and
+        // nothing says so.
+        Ok(Addr::assume(
+            ptr,
+            self.int_type_of(holds).as_basic_type_enum(),
+        ))
     }
 
     /// `getelementptr inbounds` to the `idx`-th element of an indexable

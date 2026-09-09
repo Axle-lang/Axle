@@ -39,8 +39,8 @@
 //! the inline path is the only one codegen emits.
 
 use axle_codegen_kernel::{
-    Addr, Cond, CondGuard, CondGuardLabels, GuardedEdge, IntCmp, NullGuard, NullGuardLabels,
-    SyncScope,
+    expect_int_type, Addr, Cond, CondGuard, CondGuardLabels, GuardedEdge, IntCmp, NullGuard,
+    NullGuardLabels, SyncScope,
 };
 use axle_common::abi::{fn_name, REFCOUNT_DEC_UNDERFLOW_MSG, REFCOUNT_INC_OVERFLOW_MSG};
 use axle_hir::{HirExpr, HirExprKind, RefcountAtomicity, TypeId};
@@ -66,7 +66,10 @@ pub(in crate::hir_codegen) use axle_hir::PointerNullability;
 pub(in crate::hir_codegen) const REFCOUNT_LAST_DROP: u64 =
     axle_common::limits::REFCOUNT_LAST_DROP as u64;
 
-/// GEP to the `i32` strong-count field of a `shared<T>` header. Delegates to
+/// The invariant the strong-count slot's width is read under.
+const COUNT_IS_AN_INT: &str = "the shared strong count is an integer field";
+
+/// GEP to the strong-count field of a `shared<T>` header. Delegates to
 /// the kernel's [`FnBuilder::shared_strong_field`](axle_codegen_kernel), the
 /// single owner of the refcount-header field offsets — codegen never
 /// hand-writes the header arithmetic.
@@ -181,7 +184,6 @@ pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
     ptr: PointerValue<'ctx>,
     nullability: PointerNullability,
 ) -> Result<(), CodegenError> {
-    let i32_ty = cg.context.i32_type();
     // Incrementing a null handle is a no-op, so the null path is the branch
     // itself and needs no block: the kernel's guard. Opening it here and
     // closing it below is the shape it exists for — the overflow guard between
@@ -202,7 +204,11 @@ pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
     };
 
     let strong = shared_strong_field(cg, ptr, labels::LL_REFCOUNT_STRONG_GEP)?;
-    let one = cg.ir().const_exact(i32_ty, 1)?;
+    // The count's width comes from the slot the constants are written to, not
+    // from a second naming of it here: `limits` states it once, beside the
+    // offset it also decides, and the address carries it from there.
+    let count_ty = expect_int_type(strong.holds(), COUNT_IS_AN_INT)?;
+    let one = cg.ir().const_exact(count_ty, 1)?;
     let prev = match atomicity {
         RefcountAtomicity::Atomic => emit_inc_atomic(cg, strong, one)?,
         RefcountAtomicity::Plain => emit_inc_plain(cg, strong, one)?,
@@ -211,7 +217,7 @@ pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
     // strong count from `u32::MAX` to 0 would let the next decrement free
     // still-live data. Unreachable in practice (the live handles would
     // exhaust memory long first), so this is a cold branch never taken.
-    let max = cg.ir().const_exact(i32_ty, i128::from(u32::MAX))?;
+    let max = cg.ir().const_exact(count_ty, i128::from(u32::MAX))?;
     let ovf = cg
         .ir()
         .int_compare(IntCmp::Eq, prev, max, labels::LL_REFCOUNT_INC_OVF_CMP)?;
@@ -321,9 +327,9 @@ fn emit_dec_and_test<'ctx, 'hir>(
     ptr: PointerValue<'ctx>,
     atomicity: RefcountAtomicity,
 ) -> Result<Cond<'ctx>, CodegenError> {
-    let i32_ty = cg.context.i32_type();
     let strong = shared_strong_field(cg, ptr, labels::LL_REFCOUNT_STRONG_GEP)?;
-    let one = cg.ir().const_exact(i32_ty, 1)?;
+    let count_ty = expect_int_type(strong.holds(), COUNT_IS_AN_INT)?;
+    let one = cg.ir().const_exact(count_ty, 1)?;
     let prev = match atomicity {
         RefcountAtomicity::Atomic => emit_dec_atomic(cg, strong, one)?,
         RefcountAtomicity::Plain => emit_dec_plain(cg, strong, one)?,
@@ -333,7 +339,7 @@ fn emit_dec_and_test<'ctx, 'hir>(
     // so the destructor never runs. In correct codegen the count is always
     // ≥ 1 here (`refcount_balance` pairs every dec with an inc), so this is a
     // cold defence against a compiler-side balance bug, never user-reachable.
-    let zero = i32_ty.const_zero();
+    let zero = count_ty.const_zero();
     let uf = cg
         .ir()
         .int_compare(IntCmp::Eq, prev, zero, labels::LL_REFCOUNT_DEC_UF_CMP)?;
@@ -347,7 +353,7 @@ fn emit_dec_and_test<'ctx, 'hir>(
     )?;
     let sentinel = cg
         .ir()
-        .const_exact(i32_ty, i128::from(REFCOUNT_LAST_DROP))?;
+        .const_exact(count_ty, i128::from(REFCOUNT_LAST_DROP))?;
     Ok(cg
         .ir()
         .int_compare(IntCmp::Eq, prev, sentinel, labels::LL_REFCOUNT_IS_ZERO)?)

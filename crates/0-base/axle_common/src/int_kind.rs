@@ -66,6 +66,12 @@ impl IntBits {
         }
     }
 
+    /// The width as a byte count — the reading a memory layout asks for,
+    /// where [`Self::bits`] is the one an LLVM type asks for.
+    pub const fn bytes(self) -> i64 {
+        self.bits() as i64 / 8
+    }
+
     /// The width holding `bits`, or `None` when no machine integer has it.
     pub const fn from_bits(bits: u32) -> Option<IntBits> {
         match bits {

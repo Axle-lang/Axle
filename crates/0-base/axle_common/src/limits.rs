@@ -3,6 +3,8 @@
 //! Lives in L1 so sema and codegen can pin the same arbitrary bounds
 //! (e.g. inheritance-chain depth) without duplicating literals.
 
+use crate::IntKind;
+
 /// Depth limit for walking a class `base` chain before bailing on a
 /// cyclic or malformed HIR. 64 is arbitrary-but-generous: no real
 /// inheritance chain reaches it, and a poisoned HIR can't spin
@@ -231,20 +233,32 @@ pub const SHARED_ALLOC_ALIGN: usize = 16;
 // counter and silently corrupt refcounting, so neither side hand-writes an
 // offset.
 
-/// Byte offset from a `Shared<T>` user pointer to its `u32` **strong** count
-/// (the first header field, at header offset 0).
-pub const SHARED_STRONG_OFFSET: i64 = -(SHARED_HEADER_SIZE as i64);
-/// Byte offset from a `Shared<T>` user pointer to its `u32` **weak** count
-/// (header offset 4).
-pub const SHARED_WEAK_OFFSET: i64 = SHARED_STRONG_OFFSET + 4;
-/// Byte offset from a `Shared<T>` user pointer to its `u64` payload-**size**
-/// field (header offset 8), read on dealloc to rebuild the free `Layout`.
-pub const SHARED_SIZE_OFFSET: i64 = SHARED_STRONG_OFFSET + 8;
+/// The type of both counts. Named here, beside the offsets, because it is the
+/// same fact: the width of the strong field *is* the distance to the weak one,
+/// and a reader that took the two from different places could disagree with
+/// itself. Codegen reads it through the kernel's header accessors, which build
+/// the LLVM type from it rather than spelling one.
+pub const SHARED_COUNT_KIND: IntKind = IntKind::U32;
+/// The type of the payload-size field. See [`SHARED_COUNT_KIND`].
+pub const SHARED_SIZE_KIND: IntKind = IntKind::U64;
 
-// The three fields tile the header exactly: strong(4) + weak(4) + size(8) = 16.
-const _: () = assert!(SHARED_WEAK_OFFSET - SHARED_STRONG_OFFSET == 4);
-const _: () = assert!(SHARED_SIZE_OFFSET - SHARED_STRONG_OFFSET == 8);
-const _: () = assert!((SHARED_SIZE_OFFSET + 8) - SHARED_STRONG_OFFSET == SHARED_HEADER_SIZE as i64);
+/// Byte offset from a `Shared<T>` user pointer to its **strong** count (the
+/// first header field, at header offset 0).
+pub const SHARED_STRONG_OFFSET: i64 = -(SHARED_HEADER_SIZE as i64);
+/// Byte offset from a `Shared<T>` user pointer to its **weak** count — one
+/// count past the strong one.
+pub const SHARED_WEAK_OFFSET: i64 = SHARED_STRONG_OFFSET + SHARED_COUNT_KIND.width().bytes();
+/// Byte offset from a `Shared<T>` user pointer to its payload-**size** field,
+/// read on dealloc to rebuild the free `Layout`.
+pub const SHARED_SIZE_OFFSET: i64 = SHARED_WEAK_OFFSET + SHARED_COUNT_KIND.width().bytes();
+
+// The three fields tile the header exactly, and the assertion is now over the
+// widths themselves rather than over literals that happen to match them.
+const _: () = assert!(
+    2 * SHARED_COUNT_KIND.width().bytes() + SHARED_SIZE_KIND.width().bytes()
+        == SHARED_HEADER_SIZE as i64
+);
+const _: () = assert!(SHARED_SIZE_OFFSET + SHARED_SIZE_KIND.width().bytes() == 0);
 
 /// The **pre-decrement** strong count that means "the caller just dropped the
 /// last strong reference and now owns the teardown". The one value in the
