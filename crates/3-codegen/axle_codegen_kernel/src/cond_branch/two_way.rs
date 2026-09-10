@@ -9,7 +9,7 @@ use inkwell::values::{BasicValueEnum, InstructionValue};
 
 use crate::builder::{Cond, FnBuilder, IrResult};
 use crate::diamond::{BranchOutcome, Diamond};
-use crate::Block;
+use crate::ir::Block;
 
 /// The three blocks a [`CondBranch`] appends, named.
 ///
@@ -51,7 +51,7 @@ impl<'ctx> CondBranch<'ctx> {
     /// the builder in the `then` arm.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when the builder sits in no function, or when the
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the builder sits in no function, or when the
     /// current block already has a terminator.
     pub fn open(
         fb: &FnBuilder<'ctx, '_>,
@@ -119,7 +119,7 @@ impl<'ctx> CondBranchElse<'ctx> {
     /// not stored.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when the `then` arm reached the join with no value —
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the `then` arm reached the join with no value —
     /// the φ would have one incoming against two predecessors, which `verify()`
     /// rejects far from the arm that skipped it. Otherwise propagates the
     /// branch's error and [`Diamond::seal`]'s.

@@ -5,7 +5,7 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::expect_int;
+use axle_codegen_kernel::downcast;
 use axle_hir::{CmpOp, HirType, ScalarSignedness};
 
 use super::{value_cmp, CmpOperand};
@@ -89,7 +89,7 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
             .ok_or_else(|| internal_err(msg::NULLABLE_TAGGED_NOT_STRUCT))?;
         let lv = nullable::extract_value(cg, nv)?;
         let rv = nullable::extract_value(cg, other_raw)?;
-        let payload_cmp = expect_int(
+        let payload_cmp = downcast::expect_int(
             value_cmp(cg, op, lv, rv, inner, signedness)?,
             "nullable payload compare yields i1",
         )?;
@@ -105,7 +105,7 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
         let both_absent = cg
             .ir()
             .const_exact(bool_ty, i128::from(matches!(op, CmpOp::Eq)))?;
-        let one_sided = expect_int(
+        let one_sided = downcast::expect_int(
             cg.ir()
                 .select(neither, both_absent, absent, labels::LL_NULLABLE_SELECT)?,
             "nullable one-sided select is i1",
@@ -122,7 +122,7 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
     // Concrete value: compare the payload at the inner type, fold in the
     // present flag. An absent nullable yields the `absent` constant.
     let value = nullable::extract_value(cg, nv)?;
-    let payload_cmp = expect_int(
+    let payload_cmp = downcast::expect_int(
         value_cmp(cg, op, value, other_raw, inner, signedness)?,
         "nullable payload cmp yields i1",
     )?;

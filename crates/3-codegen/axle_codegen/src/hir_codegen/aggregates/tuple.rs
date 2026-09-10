@@ -3,7 +3,7 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{expect_struct, expect_struct_type};
+use axle_codegen_kernel::downcast;
 use axle_hir::{HirExpr, HirType};
 
 use crate::error::CodegenError;
@@ -17,7 +17,7 @@ pub(in crate::hir_codegen) fn tuple_init<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let llvm_ty = cg.mcg.type_mapper.map(tuple_ty)?;
     let alloca = cg.entry_slot(llvm_ty, labels::LL_TUPLE_ALLOCA)?;
-    let struct_ty = expect_struct_type(llvm_ty, "a tuple type lowers to a struct")?;
+    let struct_ty = downcast::expect_struct_type(llvm_ty, "a tuple type lowers to a struct")?;
     for (i, e) in elements.iter().enumerate() {
         let v = cg.lower_expr(e)?;
         let gep = cg.ir().struct_gep(
@@ -43,7 +43,7 @@ pub(in crate::hir_codegen) fn tuple_access<'ctx, 'hir>(
     base: &HirExpr,
     index: u32,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let agg = expect_struct(
+    let agg = downcast::expect_struct(
         cg.lower_expr(base)?,
         "tuple element access base lowers to a struct value",
     )?;

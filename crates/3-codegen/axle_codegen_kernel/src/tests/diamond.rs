@@ -5,7 +5,8 @@ use inkwell::context::Context;
 
 use super::i64_fn_fixture;
 use crate::builder::IntCmp;
-use crate::{Diamond, FnBuilder, IrError};
+use crate::ir::{FnBuilder, IrError};
+use crate::regions::Diamond;
 
 #[test]
 fn diamond_both_branches_live_seals_a_two_incoming_phi() {

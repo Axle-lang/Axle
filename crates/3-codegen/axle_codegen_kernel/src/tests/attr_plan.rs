@@ -16,7 +16,7 @@ use crate::attr_plan::{
     ReturnAttrPlan, ERR_ALLOCATOR_RETURNS_NON_POINTER, ERR_ALLOCATOR_SIZE_PARAM_NOT_INT,
 };
 use crate::attributes::{Access, AttrKind, MemoryEffectSpec};
-use crate::IrError;
+use crate::ir::IrError;
 
 /// LLVM's numeric id for `fastcc`, the one convention the back-end selects.
 const FASTCC: u32 = 8;

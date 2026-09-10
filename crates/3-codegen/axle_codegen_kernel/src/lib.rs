@@ -11,81 +11,42 @@
 //!
 //! # The surface
 //!
-//! Every name below is exported here, and only here — the modules are private,
-//! so this list is the whole of what the crate delivers rather than most of
-//! it. `deny(unreachable_pub)` is what keeps that a fact: an item left `pub`
-//! in a private module is published by nobody and reachable by nobody, and it
-//! reads to the next author as a door somebody meant to open. Read the list in
-//! ten groups:
+//! The root publishes namespaces, not names. Every item below reaches a caller
+//! through exactly one of them — the implementation modules are private, so a
+//! namespace is the only way in, and `deny(unreachable_pub)` makes an item no
+//! namespace publishes a compile error rather than a door somebody meant to
+//! open.
 //!
-//! 1. **The carrier, and what it answers with**
-//! 2. **Control flow, as regions rather than blocks**
-//! 3. **Calls, and the signatures they imply**
-//! 4. **Reading a value, or a type, back**
-//! 5. **The LLVM types a back end names**
-//! 6. **How an operation is spelled**
-//! 7. **Annotating what was emitted**
-//! 8. **Defining and folding at module level**
-//! 9. **Target, optimisation, emission**
-//! 10. **Bookkeeping a back end rides on**
+//! The namespaces exist so a call site can answer *where does this come from*.
+//! A free function keeps its namespace the way `mem::take` does —
+//! `downcast::expect_int(v)`, `types::int_type_of(ctx, kind)`,
+//! `module::get_or_declare_fn(m, name, ty)` — while a type carries its own
+//! domain and is written bare (G-7). Sixteen of them, one per job a name does:
 //!
-//! ## 1. The carrier, and what it answers with
+//! | Namespace | What it answers |
+//! |---|---|
+//! | [`ir`] | the carrier, and the values it hands back |
+//! | [`regions`] | control flow as regions rather than blocks |
+//! | [`bounds`] | the guard skeleton, and the proof it mints |
+//! | [`calls`] | a call's operands, and the signature they imply |
+//! | [`downcast`] | reading a value or an instruction back, fallibly |
+//! | [`types`] | the LLVM types a back end names |
+//! | [`compare`] | the relation, and how the operands are read |
+//! | [`widths`] | reconciling two widths that have to meet |
+//! | [`atomics`] | how far an operation synchronises |
+//! | [`fp`] | the fast-math bundle, and its stamping |
+//! | [`prefetch`] | the prefetch hint, as three independent axes |
+//! | [`heap`] | allocation as one unit: call, attributes, refusal |
+//! | [`annotate`] | attributes and metadata on what was emitted |
+//! | [`module`] | defining and folding at module level |
+//! | [`machine`] | target, optimisation, emission |
+//! | [`support`] | the bookkeeping a back end rides on |
 //!
-//! The one type a lowerer holds: `FnBuilder` over the LLVM context and builder.
-//! Everything it hands back is a value that carries what a caller would otherwise
-//! have to remember — a `Block` it can only emit into, an `Addr` that knows its
-//! pointee, a `Cond` that is an `i1`, a `PhiSeal` that must be closed.
-//!
-//! ## 2. Control flow, as regions rather than blocks
-//!
-//! Each is a shape a back end would otherwise assemble from `append` and
-//! `cond_br`: open it, fill the arms, close it. All are `#[must_use]`, so a region
-//! left open is a compile error and not a block without a terminator.
-//!
-//! ## 3. Calls, and the signatures they imply
-//!
-//! `CallArgs` holds a call's operands and derives the parameter types from
-//! them, so the two cannot be stated apart; `FnParams` is the same builder where
-//! there are no values yet.
-//!
-//! ## 4. Reading a value, or a type, back
-//!
-//! The `IrResult` alternative to inkwell's panicking `into_*_value()`: the
-//! caller states the operand-kind invariant it holds, and a mismatch surfaces as a
-//! named refusal instead of a panic.
-//!
-//! ## 5. The LLVM types a back end names
-//!
-//! A width comes from an `IntKind`, not from a spelling; the pointer type is
-//! opaque and has one answer.
-//!
-//! ## 6. How an operation is spelled
-//!
-//! The facts that pick one instruction over another, each named for what it
-//! means in the language rather than for LLVM's token.
-//!
-//! ## 7. Annotating what was emitted
-//!
-//! Metadata and attributes: what the IR already says, plus what the back end
-//! knows and LLVM cannot re-derive. An attribute set is a comparable plan, so the
-//! derivation is testable by equality rather than by searching printed IR.
-//!
-//! ## 8. Defining and folding at module level
-//!
-//! Globals, intrinsic declarations, and merging another module in — each
-//! keyed by symbol name, which is what makes a second request idempotent instead
-//! of a second definition.
-//!
-//! ## 9. Target, optimisation, emission
-//!
-//! From a module to a file: which machine, which passes, which format — and
-//! the linker, driven in this process so it cannot be a version other than the one
-//! the compiler was built against.
-//!
-//! ## 10. Bookkeeping a back end rides on
-//!
-//! Not IR: the stores and oracles that would otherwise be re-invented per
-//! back end, each with an invariant worth holding in one place.
+//! A namespace groups by **job**, not by source file. A file is one
+//! responsibility under a line cap, which makes `builder/` two dozen of them —
+//! a distinction no caller has a use for. A caller asks *how do I name a type*,
+//! not *which file holds the type family*, so [`types`] is one namespace over
+//! several modules and [`ir`] one over several more.
 
 mod alloc;
 mod attr_plan;
@@ -118,85 +79,201 @@ mod units;
 #[cfg(test)]
 mod tests;
 
-// ── 1. The carrier, and what it answers with ───────────────────────────────────
-pub use builder::{Addr, Block, Cond, ElemGep, FnBuilder, IrError, IrResult, PhiSeal};
+/// The carrier, and what it answers with.
+///
+/// The one type a lowerer holds: [`FnBuilder`](ir::FnBuilder) over the LLVM
+/// context and builder. Everything it hands back is a value carrying what a
+/// caller would otherwise have to remember — a [`Block`](ir::Block) it can only
+/// emit into, an [`Addr`](ir::Addr) that knows its pointee, a [`Cond`](ir::Cond)
+/// that is an `i1`, a [`PhiSeal`](ir::PhiSeal) that must be closed.
+pub mod ir {
+    pub use crate::builder::{Addr, Block, Cond, ElemGep, FnBuilder, IrError, IrResult, PhiSeal};
+}
 
-// ── 2. Control flow, as regions rather than blocks ─────────────────────────────
-pub use builder::{
-    GuardAbort, GuardLabels, GuardSplit, InBounds, IndexProof, IntWindow, SplitLabels, WindowGuard,
-    WindowGuardLabels,
-};
-pub use cond_branch::{
-    CondBranch, CondBranchElse, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge,
-    NullGuard, NullGuardLabels,
-};
-pub use counted_loop::{CountedLoop, CountedLoopLabels};
-pub use diamond::{BranchOutcome, Diamond};
-pub use fast_path::{FastPath, FastPathFallback, FastPathLabels};
-pub use synth_fn::{SynthFn, SynthFnPlan};
-pub use tag_switch::{TagSwitch, TagSwitchLabels};
+/// Control flow, as regions rather than blocks.
+///
+/// Each is a shape a back end would otherwise assemble from `append` and
+/// `cond_br`: open it, fill the arms, close it. All are `#[must_use]`, so a
+/// region left open is a compile error and not a block without a terminator.
+pub mod regions {
+    pub use crate::cond_branch::{
+        CondBranch, CondBranchElse, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge,
+        NullGuard, NullGuardLabels,
+    };
+    pub use crate::counted_loop::{CountedLoop, CountedLoopLabels};
+    pub use crate::diamond::{BranchOutcome, Diamond};
+    pub use crate::fast_path::{FastPath, FastPathFallback, FastPathLabels};
+    pub use crate::synth_fn::{SynthFn, SynthFnPlan};
+    pub use crate::tag_switch::{TagSwitch, TagSwitchLabels};
+}
 
-// ── 3. Calls, and the signatures they imply ────────────────────────────────────
-pub use alloc::{emit_checked_alloc, AllocLabels, AllocRequest, NullAbort};
-pub use builder::{
-    abi_fn_type, call_site_basic, code_fn_type, nth_param, ArgMismatch, CallArgs, CallShape,
-    FnParams, ShapedReturn,
-};
+/// The guard skeleton, and the proof it mints.
+///
+/// A compare, a cold block that calls and never returns, and an ok block
+/// execution resumes in. [`InBounds`](bounds::InBounds) is the claim minted by
+/// one guard and spent by one address computation, so an `inbounds` cannot rest
+/// on a compare about another index.
+pub mod bounds {
+    pub use crate::builder::{
+        GuardAbort, GuardLabels, GuardSplit, InBounds, IndexProof, IntWindow, SplitLabels,
+        WindowGuard, WindowGuardLabels,
+    };
+}
 
-// ── 4. Reading a value, or a type, back ────────────────────────────────────────
-pub use builder::{
-    expect_aggregate_struct, expect_array_type, expect_float, expect_float_type, expect_int,
-    expect_int_type, expect_ptr, expect_ptr_type, expect_struct, expect_struct_type, expect_vector,
-    expect_vector_type, instruction_of, operand_value, tag_first_constant,
-};
+/// Calls, and the signatures they imply.
+///
+/// [`CallArgs`](calls::CallArgs) holds a call's operands and derives the
+/// parameter types from them, so the two cannot be stated apart;
+/// [`FnParams`](calls::FnParams) is the same builder where there are no values
+/// yet.
+pub mod calls {
+    pub use crate::builder::{
+        abi_fn_type, code_fn_type, nth_param, ArgMismatch, CallArgs, CallShape, FnParams,
+        ShapedReturn,
+    };
+}
 
-// ── 5. The LLVM types a back end names ─────────────────────────────────────────
-pub use builder::{array_type_of, fat_pointer_type, int_type_of, opaque_ptr_type};
+/// Reading a value, or an instruction, back — fallibly.
+///
+/// The [`IrResult`](ir::IrResult) alternative to inkwell's panicking
+/// `into_*_value()`: the caller states the operand-kind invariant it holds, and
+/// a mismatch surfaces as a named refusal instead of a panic.
+pub mod downcast {
+    pub use crate::builder::{
+        call_site_basic, expect_aggregate_struct, expect_array_type, expect_float,
+        expect_float_type, expect_int, expect_int_type, expect_ptr, expect_ptr_type, expect_struct,
+        expect_struct_type, expect_vector, expect_vector_type, instruction_of, operand_value,
+        tag_first_constant,
+    };
+}
 
-// ── 6. How an operation is spelled ─────────────────────────────────────────────
-pub use builder::{
-    stamp_fast_math, stamp_fast_math_on_value, Abi64Encoding, FastMath, FloatCmp, IntCmp,
-    IntWrapFlags, OrderRel, PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec, Signedness,
-    SyncScope,
-};
+/// The LLVM types a back end names.
+///
+/// A width comes from an [`IntKind`](axle_common::IntKind), never from a
+/// spelling — that is the difference between the two that can be checked. The
+/// others settle a decision the site would otherwise re-make: the address space,
+/// a fat pointer's field order, and the refusal on a count past LLVM's `u32`.
+pub mod types {
+    pub use crate::builder::{array_type_of, fat_pointer_type, int_type_of, opaque_ptr_type};
+}
 
-// ── 7. Annotating what was emitted ─────────────────────────────────────────────
-pub use attr_plan::{
-    allocator_plan, apply_allocator_attrs, apply_fn_plan, AllocSizePlan, FnAttrPlan, ParamAttrPlan,
-    ReturnAttrPlan,
-};
-pub use attributes::{
-    apply_call_param_align, apply_call_param_attr, apply_fn_allocsize, apply_fn_attr,
-    apply_fn_memory_effect, apply_fn_string, apply_param_align, apply_param_attr,
-    apply_param_dereferenceable, apply_return_attr, apply_return_dereferenceable, set_call_conv,
-    set_call_site_conv, Access, AttrKind, MemoryEffectSpec,
-};
-pub use metadata::{MdBuilder, MdNode, MdOperand};
+/// The relation, and how the operands are read.
+///
+/// A comparison names what it means in the language rather than LLVM's token,
+/// and [`Signedness`](compare::Signedness) is what decides the answer where the
+/// bits alone cannot.
+pub mod compare {
+    pub use crate::builder::{FloatCmp, IntCmp, OrderRel, Signedness};
+}
 
-// ── 8. Defining and folding at module level ────────────────────────────────────
-pub use globals::{define_content_addressed, get_or_define_tls_global, GlobalScope};
-pub use intrinsics::{get_or_create_global, get_or_declare_fn};
-pub use link::{
-    import_bitcode_as_available_externally, link_bitcode_module, ModuleLinkError,
-    LL_ATTR_TARGET_CPU, LL_ATTR_TARGET_FEATURES,
-};
-pub use native_ir::{NativeIrFoldError, NativeIrLeaf, NativeIrRegistry};
-pub use redirect::{redirect_allocators, RedirectOutcome, ALLOC_STATS_REDIRECTS};
+/// Reconciling two widths that have to meet, and the flags that ride along.
+///
+/// Both halves of a widening are invisible once wrong: a site that moves the
+/// wrong operand still type-checks and computes at the narrow width, and a `u32`
+/// sign-extended sets thirty-two high bits an `and` then keeps.
+pub mod widths {
+    pub use crate::builder::{Abi64Encoding, IntWrapFlags};
+}
 
-// ── 9. Target, optimisation, emission ──────────────────────────────────────────
-pub use emit::{verify_and_write, BackendError, EmitFormat, EmitTimings};
-pub use lld::{link as lld_link, Flavor as LldFlavor, LldError};
-pub use passes::{run_pipeline, MergeFunctions, PassPipeline};
-pub use target::{
-    build_machine, build_machine_for_key, MachineCache, MachineKey, Reloc, TargetMachineError,
-    DEFAULT_CODE_MODEL, DEFAULT_RELOC,
-};
-pub use units::{emit_units, UnitEmitError};
+/// How far an operation synchronises.
+///
+/// A narrowing of LLVM's vocabulary to the scopes a back end has a use for.
+pub mod atomics {
+    pub use crate::builder::SyncScope;
+}
 
-// ── 10. Bookkeeping a back end rides on ─────────────────────────────────────────
-pub use builtins::{Arity, BuiltinDispatcher, LowerFn};
-pub use dense_map::DenseMap;
-pub use identity::{LlvmTypeId, LlvmTypeIdentity, SsaId, SsaIdentity};
-pub use layout::AbiLayout;
-pub use scoped_cache::{BlockScoped, CacheScope, Clearable, FnScoped, ScopedCache, ScopedCacheSet};
-pub use strength_reduce::signed_magic_64;
+/// The fast-math bundle, and its stamping.
+///
+/// The layout, the opcode guard, and the refusal that guard licenses discarding.
+/// *Which* bundle a source-level floating-point mode has earned stays with the
+/// back end, because that names a type only the language has.
+pub mod fp {
+    pub use crate::builder::{stamp_fast_math, stamp_fast_math_on_value, FastMath};
+}
+
+/// The prefetch hint, spelled as three independent axes.
+///
+/// Read or write, which cache, how local — three positional integers in LLVM's
+/// intrinsic, and three named values here.
+pub mod prefetch {
+    pub use crate::builder::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec};
+}
+
+/// Heap allocation as one unit: the call, its attributes, and the refusal check.
+pub mod heap {
+    pub use crate::alloc::{emit_checked_alloc, AllocLabels, AllocRequest, NullAbort};
+}
+
+/// Annotating what was emitted: attributes, and metadata nodes.
+///
+/// What the IR already says, plus what the back end knows and LLVM cannot
+/// re-derive. [`FnAttrPlan`](annotate::FnAttrPlan) is one function's attribute
+/// set as comparable data, so a derivation is testable by equality with no LLVM
+/// context in reach; [`apply_fn_plan`](annotate::apply_fn_plan) is the single
+/// site that attaches one, and the one that refuses an operand LLVM would
+/// reject. A metadata stamp needs no builder — it annotates an instruction that
+/// already exists — so [`MdBuilder`](annotate::MdBuilder) holds the context
+/// alone.
+pub mod annotate {
+    pub use crate::attr_plan::{
+        allocator_plan, apply_allocator_attrs, apply_fn_plan, AllocSizePlan, FnAttrPlan,
+        ParamAttrPlan, ReturnAttrPlan,
+    };
+    pub use crate::attributes::{
+        apply_call_param_align, apply_call_param_attr, apply_fn_allocsize, apply_fn_attr,
+        apply_fn_memory_effect, apply_fn_string, apply_param_align, apply_param_attr,
+        apply_param_dereferenceable, apply_return_attr, apply_return_dereferenceable,
+        set_call_conv, set_call_site_conv, Access, AttrKind, MemoryEffectSpec,
+    };
+    pub use crate::metadata::{MdBuilder, MdNode, MdOperand};
+}
+
+/// Defining and folding at module level.
+///
+/// Globals, intrinsic declarations, a bitcode blob merged as
+/// `available_externally`, a named Rust leaf folded into the IR, an allocator
+/// call redirected to its instrumented twin. Each is keyed by symbol name, which
+/// is what makes a second request idempotent instead of a second definition.
+pub mod module {
+    pub use crate::globals::{define_content_addressed, get_or_define_tls_global, GlobalScope};
+    pub use crate::intrinsics::{get_or_create_global, get_or_declare_fn};
+    pub use crate::link::{
+        import_bitcode_as_available_externally, link_bitcode_module, ModuleLinkError,
+        LL_ATTR_TARGET_CPU, LL_ATTR_TARGET_FEATURES,
+    };
+    pub use crate::native_ir::{NativeIrFoldError, NativeIrLeaf, NativeIrRegistry};
+    pub use crate::redirect::{redirect_allocators, RedirectOutcome, ALLOC_STATS_REDIRECTS};
+}
+
+/// Target, optimisation, emission — from a module to a file.
+///
+/// The vocabulary of machine construction, in this crate's words rather than
+/// LLVM's: [`Reloc`](machine::Reloc) names the two relocation models with a
+/// linker half. Beside it the passes, the format, and the linker, driven in this
+/// process so it cannot be a version other than the one the compiler was built
+/// against.
+pub mod machine {
+    pub use crate::emit::{verify_and_write, BackendError, EmitFormat, EmitTimings};
+    pub use crate::lld::{link as lld_link, Flavor as LldFlavor, LldError};
+    pub use crate::passes::{run_pipeline, MergeFunctions, PassPipeline};
+    pub use crate::target::{
+        build_machine, build_machine_for_key, MachineCache, MachineKey, Reloc, TargetMachineError,
+        DEFAULT_CODE_MODEL, DEFAULT_RELOC,
+    };
+    pub use crate::units::{emit_units, UnitEmitError};
+}
+
+/// Bookkeeping a back end rides on.
+///
+/// Not IR: the stores and oracles that would otherwise be re-invented per back
+/// end, each with an invariant worth holding in one place.
+pub mod support {
+    pub use crate::builtins::{Arity, BuiltinDispatcher, LowerFn};
+    pub use crate::dense_map::DenseMap;
+    pub use crate::identity::{LlvmTypeId, LlvmTypeIdentity, SsaId, SsaIdentity};
+    pub use crate::layout::AbiLayout;
+    pub use crate::scoped_cache::{
+        BlockScoped, CacheScope, Clearable, FnScoped, ScopedCache, ScopedCacheSet,
+    };
+    pub use crate::strength_reduce::signed_magic_64;
+}

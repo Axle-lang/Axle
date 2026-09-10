@@ -3,7 +3,9 @@
 
 use inkwell::values::{BasicValueEnum, FunctionValue, IntValue};
 
-use axle_codegen_kernel::{expect_ptr, Addr, Cond, IntCmp};
+use axle_codegen_kernel::compare::IntCmp;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Addr, Cond};
 use axle_common::abi::{symbol, EXCEPTION_CLASS_ID_KIND};
 use axle_hir::{HirBlock, HirCatchClause, TypeId};
 
@@ -224,7 +226,7 @@ fn emit_caught_exception_free<'ctx, 'hir>(
         }
         None => cg.ir().load_at(value_slot, labels::LL_TRY_VALUE_LOAD)?,
     };
-    let obj = expect_ptr(raw, "caught exception value loads as a pointer")?;
+    let obj = downcast::expect_ptr(raw, "caught exception value loads as a pointer")?;
     RuntimeCall::new(cg, symbol::EXCEPTION_FREE)
         .arg(obj)
         .build(labels::LL_EXCEPTION_FREE_CALL)?;

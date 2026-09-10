@@ -97,7 +97,7 @@ and unsubstituted generic-class template methods):
 ## The L0 IR kernel — `cg.ir()`
 
 The raw LLVM plumbing every lowerer needs is not driven off the inkwell
-`Builder` directly: it goes through `axle_codegen_kernel::FnBuilder`, the
+`Builder` directly: it goes through `axle_codegen_kernel::ir::FnBuilder`, the
 L0 (HIR-agnostic, `#![forbid(unsafe_code)]`) IR-assembly carrier acquired
 via `ProgramCodegen::ir()` (`hir_codegen/ctx/llvm_helpers.rs`). The
 kernel never reads the HIR — deciding *what* to emit stays in
@@ -163,7 +163,7 @@ kernel never reads the HIR — deciding *what* to emit stays in
 
 Value downcasts are typed too: the free `expect_int` / `expect_float` /
 `expect_ptr` / `expect_struct` / `expect_vector` /
-`expect_aggregate_struct` family (`axle_codegen_kernel::builder::downcast`)
+`expect_aggregate_struct` family (`axle_codegen_kernel::downcast`)
 replaces inkwell's panicking `into_*_value()` — the caller states its
 operand-kind invariant and a mismatch surfaces as the named `Shape`
 error. `ProgramCodegen::lower_int` / `lower_ptr` fold the common

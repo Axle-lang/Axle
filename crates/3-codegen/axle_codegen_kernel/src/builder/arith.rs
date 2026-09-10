@@ -196,7 +196,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// place. Both operands must be `i64`.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) if either operand is not `i64`; otherwise
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) if either operand is not `i64`; otherwise
     /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn mulhi_signed(
         &self,

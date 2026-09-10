@@ -6,10 +6,9 @@
 use inkwell::module::Linkage;
 use inkwell::values::FunctionValue;
 
-use axle_codegen_kernel::{
-    apply_fn_attr, apply_fn_memory_effect, apply_fn_plan, apply_fn_string, AttrKind, FnAttrPlan,
-    LL_ATTR_TARGET_CPU, LL_ATTR_TARGET_FEATURES,
-};
+use axle_codegen_kernel::annotate;
+use axle_codegen_kernel::annotate::{AttrKind, FnAttrPlan};
+use axle_codegen_kernel::module;
 use axle_hir::{HirFunction, HirType};
 
 use super::return_policy::effective_return_type;
@@ -100,7 +99,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     if !f.is_native {
         plan.ret = return_attrs::plan(cg, &effective_return, *f.returns_fresh_alloc, f.may_throw);
     }
-    apply_fn_plan(cg.context, llvm_fn, &plan)?;
+    annotate::apply_fn_plan(cg.context, llvm_fn, &plan)?;
     apply_nounwind_if_pure(cg, llvm_fn, f);
     apply_purity_attrs(cg, llvm_fn, f);
     apply_native_readonly_query(cg, llvm_fn, f, llvm_name)?;
@@ -118,10 +117,10 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
 /// at `-O0` (both fields `None`).
 fn apply_target_attrs<'ctx, 'hir>(cg: &ProgramCodegen<'ctx, 'hir>, llvm_fn: FunctionValue<'ctx>) {
     if let Some(cpu) = &cg.opts.target_cpu {
-        apply_fn_string(cg.context, llvm_fn, LL_ATTR_TARGET_CPU, cpu);
+        annotate::apply_fn_string(cg.context, llvm_fn, module::LL_ATTR_TARGET_CPU, cpu);
     }
     if let Some(feats) = &cg.opts.target_features {
-        apply_fn_string(cg.context, llvm_fn, LL_ATTR_TARGET_FEATURES, feats);
+        annotate::apply_fn_string(cg.context, llvm_fn, module::LL_ATTR_TARGET_FEATURES, feats);
     }
 }
 
@@ -147,10 +146,10 @@ fn apply_purity_attrs<'ctx, 'hir>(
         return;
     };
     if info.no_free {
-        apply_fn_attr(cg.context, llvm_fn, AttrKind::Nofree);
+        annotate::apply_fn_attr(cg.context, llvm_fn, AttrKind::Nofree);
     }
     if info.no_sync {
-        apply_fn_attr(cg.context, llvm_fn, AttrKind::Nosync);
+        annotate::apply_fn_attr(cg.context, llvm_fn, AttrKind::Nosync);
     }
     // Project the typed `memory(...)` summary onto LLVM 18's
     // structured `memory` attribute. The legacy `readnone` /
@@ -162,16 +161,16 @@ fn apply_purity_attrs<'ctx, 'hir>(
     // like `MemoryEffects::toIntValue` — `InaccessibleMem` /
     // `Unknown` no-op (default = full r/w, the conservative shape).
     if let Some(spec) = attr::api::memory_effect_spec(info.memory_effect) {
-        apply_fn_memory_effect(cg.context, llvm_fn, spec);
+        annotate::apply_fn_memory_effect(cg.context, llvm_fn, spec);
     }
     // Termination flags drive `willreturn` / `mustprogress`. Filled
     // by `analysis::termination`.
     if let Some(term) = read::function::termination(cg, f.id) {
         if term.will_return {
-            apply_fn_attr(cg.context, llvm_fn, AttrKind::Willreturn);
+            annotate::apply_fn_attr(cg.context, llvm_fn, AttrKind::Willreturn);
         }
         if term.must_progress {
-            apply_fn_attr(cg.context, llvm_fn, AttrKind::Mustprogress);
+            annotate::apply_fn_attr(cg.context, llvm_fn, AttrKind::Mustprogress);
         }
     }
 }
@@ -225,7 +224,7 @@ fn apply_cold_attr<'ctx, 'hir>(
         return;
     }
     if read::function::is_cold(cg, f.id) {
-        apply_fn_attr(cg.context, llvm_fn, AttrKind::Cold);
+        annotate::apply_fn_attr(cg.context, llvm_fn, AttrKind::Cold);
     }
 }
 
@@ -255,11 +254,11 @@ fn apply_nounwind_if_pure<'ctx, 'hir>(
     f: &HirFunction,
 ) {
     if f.is_native {
-        apply_fn_attr(cg.context, llvm_fn, AttrKind::Nounwind);
+        annotate::apply_fn_attr(cg.context, llvm_fn, AttrKind::Nounwind);
         return;
     }
     if cg.callee_may_throw(f.id) {
         return;
     }
-    apply_fn_attr(cg.context, llvm_fn, AttrKind::Nounwind);
+    annotate::apply_fn_attr(cg.context, llvm_fn, AttrKind::Nounwind);
 }

@@ -2,7 +2,7 @@
 
 use std::fmt::{Debug, Display};
 
-use axle_codegen_kernel::Arity;
+use axle_codegen_kernel::support::Arity;
 
 /// Builtin name has no entry in the system-call signature
 /// table — codegen reached a builtin that sema accepted but

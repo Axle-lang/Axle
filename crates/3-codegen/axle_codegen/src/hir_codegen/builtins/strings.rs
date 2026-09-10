@@ -14,7 +14,7 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{expect_int, expect_ptr};
+use axle_codegen_kernel::downcast;
 use axle_common::limits::STRING_STATIC_LEN_TAG;
 use axle_hir::HirExpr;
 
@@ -35,7 +35,7 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
     // `Arity::Exact(2)` check before this lowering runs.
     let s_val = cg.lower_expr(&args[0])?;
     let i_val = cg.lower_int(&args[1])?;
-    let s_ptr = expect_ptr(
+    let s_ptr = downcast::expect_ptr(
         s_val,
         "__string_byte_at source AxleString lowers to a pointer",
     )?;
@@ -49,7 +49,7 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
     // those bounds, the byte-granular step `s_ptr + i` stays inside the
     // backing allocation, so `byte_gep`'s `inbounds` obligation holds.
     let elem_ptr = unsafe { cg.ir().byte_gep(s_ptr, i_val, labels::LL_NOOP)? };
-    let byte = expect_int(
+    let byte = downcast::expect_int(
         cg.ir().load(i8_ty, elem_ptr, labels::LL_NOOP)?,
         "__string_byte_at loaded byte is an i8",
     )?;
@@ -86,7 +86,7 @@ pub(super) fn lower_string_word_at<'ctx, 'hir>(
     // `Arity::Exact(2)` check before this lowering runs.
     let s_val = cg.lower_expr(&args[0])?;
     let off = cg.lower_int(&args[1])?;
-    let s_ptr = expect_ptr(
+    let s_ptr = downcast::expect_ptr(
         s_val,
         "__string_word_at source AxleString lowers to a pointer",
     )?;
@@ -121,7 +121,7 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
     // Arity (exactly one string) is guaranteed by the builtin
     // dispatcher's `Arity::Exact(1)` check before this lowering runs.
     let s_val = cg.lower_expr(&args[0])?;
-    let s_ptr = expect_ptr(
+    let s_ptr = downcast::expect_ptr(
         s_val,
         "__string_byte_len source AxleString lowers to a pointer",
     )?;
@@ -271,7 +271,7 @@ mod tests {
 
     /// Error case (CONV-033): `string_byte_at` called with a non-pointer
     /// (a bare int) receiver must surface a typed error rather than
-    /// crash inside `expect_ptr`.
+    /// crash inside `downcast::expect_ptr`.
     #[test]
     fn test_string_byte_at_non_pointer_receiver_errors() {
         let bad_recv = int_lit(HirType::I32, 7);

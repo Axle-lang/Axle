@@ -6,7 +6,8 @@ use inkwell::types::BasicType;
 
 use super::i64_fn_fixture;
 use crate::builder::{IntCmp, OrderRel};
-use crate::{FastPath, FastPathLabels, FnBuilder};
+use crate::ir::FnBuilder;
+use crate::regions::{FastPath, FastPathLabels};
 
 fn labels() -> FastPathLabels<'static> {
     FastPathLabels {

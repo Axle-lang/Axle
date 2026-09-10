@@ -12,7 +12,9 @@
 use inkwell::types::VectorType;
 use inkwell::values::{BasicValueEnum, VectorValue};
 
-use axle_codegen_kernel::{call_site_basic, expect_vector, get_or_declare_fn, CallArgs};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::module;
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorShape};
 
@@ -47,15 +49,15 @@ pub(super) fn lower_fma<'ctx, 'hir>(
         ));
     }
     let vec_ty = vec_llvm_ty(cg, shape)?;
-    let a = expect_vector(
+    let a = downcast::expect_vector(
         cg.lower_expr(&args[0])?,
         "fma multiplicand operand lowers to a float vector",
     )?;
-    let b = expect_vector(
+    let b = downcast::expect_vector(
         cg.lower_expr(&args[1])?,
         "fma multiplier operand lowers to a float vector",
     )?;
-    let c = expect_vector(
+    let c = downcast::expect_vector(
         cg.lower_expr(&args[2])?,
         "fma addend operand lowers to a float vector",
     )?;
@@ -85,11 +87,11 @@ fn emit_llvm_fma<'ctx, 'hir>(
     let intrinsic = labels::ll_fma_intrinsic(inputs.shape.lanes, inputs.shape.elem.bit_tag());
     let args = CallArgs::new().and(inputs.a).and(inputs.b).and(inputs.c);
     let signature = args.fn_type(inputs.vec_ty.into())?;
-    let func = get_or_declare_fn(&cg.mcg.module, &intrinsic, signature)?;
+    let func = module::get_or_declare_fn(&cg.mcg.module, &intrinsic, signature)?;
 
     let site = cg.ir().call(func, &args, labels::LL_VEC_FMA)?;
-    let product =
-        call_site_basic(site).ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
+    let product = downcast::call_site_basic(site)
+        .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
 
     // Under `@fast`, `reassoc`/`contract` let a chain of `fma`s (an
     // unrolled dot-product) reassociate; a no-op under `Contract`.

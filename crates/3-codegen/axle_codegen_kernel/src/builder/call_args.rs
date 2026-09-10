@@ -36,7 +36,7 @@ const ARG_IS_METADATA: &str = "CallArgs: a metadata operand has no parameter typ
 ///
 /// Built by pushing values in argument order; the parameter types come from the
 /// values whenever a signature is needed. Nothing here is LLVM-position-aware —
-/// emitting the call is [`FnBuilder::call`](crate::FnBuilder::call)'s.
+/// emitting the call is [`FnBuilder::call`](crate::ir::FnBuilder::call)'s.
 #[derive(Debug, Clone, Default)]
 pub struct CallArgs<'ctx> {
     values: Vec<BasicMetadataValueEnum<'ctx>>,
@@ -93,7 +93,7 @@ impl<'ctx> CallArgs<'ctx> {
     /// receiver, which the call already holds and a dispatch needs to address.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when there is no such argument, or it is not a
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when there is no such argument, or it is not a
     /// pointer — the caller states which it expected, and a mismatch is a
     /// sema↔codegen drift rather than something to paper over.
     pub fn ptr_at(&self, index: usize) -> IrResult<PointerValue<'ctx>> {

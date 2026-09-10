@@ -5,14 +5,16 @@
 //! types. Exit: an inkwell `FunctionType` / `StructType`.
 //!
 //! Where the environment sits — and whether there is one at all — belongs
-//! to [`axle_codegen_kernel::code_fn_type`], which knows nothing about
+//! to [`axle_codegen_kernel::calls::code_fn_type`], which knows nothing about
 //! Axle. This module maps the types and delegates: a second site appending
 //! the env itself would be a second definition of the convention, and the
 //! two would agree until one of them was edited.
 
 use inkwell::types::{FunctionType, StructType};
 
-use axle_codegen_kernel::{code_fn_type, fat_pointer_type, CallShape, FnParams};
+use axle_codegen_kernel::calls;
+use axle_codegen_kernel::calls::{CallShape, FnParams};
+use axle_codegen_kernel::types;
 use axle_hir::HirType;
 
 use super::types::HirTypeMapper;
@@ -23,12 +25,12 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// value: `{ ptr code, ptr env }`. `code` is the code pointer (env is
     /// its trailing parameter); `env` points at the captured environment
     /// (null for a bare / non-capturing value). The two-pointer layout
-    /// itself is the kernel's [`axle_codegen_kernel::fat_pointer_type`] —
+    /// itself is the kernel's [`axle_codegen_kernel::types::fat_pointer_type`] —
     /// this is the `HirType::Function` projection onto it, so every
     /// function slot, the `FnValue` builder, and the indirect-call
     /// tear-down agree on the shape.
     pub(in crate::hir_codegen) fn closure_fat_type(&self) -> StructType<'ctx> {
-        fat_pointer_type(self.context)
+        types::fat_pointer_type(self.context)
     }
 
     /// The LLVM `FunctionType` of a function value's `code` pointer: the
@@ -53,7 +55,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// parameter types mapped through the ABI rules.
     ///
     /// Where the environment sits — and whether there is one at all — is
-    /// [`axle_codegen_kernel::code_fn_type`]'s to say. This maps types and
+    /// [`axle_codegen_kernel::calls::code_fn_type`]'s to say. This maps types and
     /// delegates: a second site appending the env itself would be a second
     /// definition of the convention, and the two would agree until one of
     /// them was edited.
@@ -71,6 +73,6 @@ impl<'ctx> HirTypeMapper<'ctx> {
             HirType::Unit => None,
             other => Some(self.map(other)?),
         };
-        Ok(code_fn_type(self.context, ret, &param_tys, shape))
+        Ok(calls::code_fn_type(self.context, ret, &param_tys, shape))
     }
 }

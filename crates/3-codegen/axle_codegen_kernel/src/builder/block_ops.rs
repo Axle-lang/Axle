@@ -27,7 +27,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// builder may not be positioned at the target function yet.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when no function is positioned.
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when no function is positioned.
     pub fn append(&self, label: &str) -> IrResult<Block<'ctx>> {
         let f = self.current_function()?;
         Ok(Block::wrap(self.ctx.append_basic_block(f, label)))
@@ -49,7 +49,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// accessor is the hole this closes.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when the function has no body to have an entry to.
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the function has no body to have an entry to.
     pub fn entry_block(&self, function: FunctionValue<'ctx>) -> IrResult<Block<'ctx>> {
         function
             .get_first_basic_block()
@@ -75,7 +75,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// keep it; others discard with `?;`).
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when the current block is already terminated
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the current block is already terminated
     /// (a second terminator is invalid IR); otherwise propagates an
     /// inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn br(&self, dst: Block<'ctx>) -> IrResult<InstructionValue<'ctx>> {
@@ -87,7 +87,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// Returns the branch instruction (see [`Self::br`]).
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when the current block is already terminated;
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the current block is already terminated;
     /// otherwise propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn cond_br(
         &self,
@@ -104,7 +104,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// Cap the current (unreachable) block with `unreachable`.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when the current block is already terminated;
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the current block is already terminated;
     /// otherwise propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn unreachable(&self) -> IrResult<()> {
         self.require_open_block(TERMINATED_UNREACHABLE)?;
@@ -119,13 +119,13 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// predecessor twice with two different values: each of those three is
     /// invalid IR that only `module.verify()` would reject downstream. The
     /// preconditions are caller-supplied at runtime, so they are enforced as
-    /// returned [`IrError::Shape`](crate::IrError::Shape)s in **every** build profile — a
+    /// returned [`IrError::Shape`](crate::ir::IrError::Shape)s in **every** build profile — a
     /// `debug_assert!` would compile out in release and let an invalid φ ship.
     /// Use [`Self::phi_seal`] for the two-phase loop-header case where
     /// incomings are added after the back-edge exists.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when `incomings` is empty, an incoming value's type
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when `incomings` is empty, an incoming value's type
     /// differs from `ty`, or two edges from the same block carry different
     /// values; otherwise propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn phi(

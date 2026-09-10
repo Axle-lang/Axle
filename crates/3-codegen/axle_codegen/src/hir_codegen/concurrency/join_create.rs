@@ -18,7 +18,7 @@
 use inkwell::types::StructType;
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::CallArgs;
+use axle_codegen_kernel::calls::CallArgs;
 use axle_common::abi::{symbol, ASYNC_STATE_START};
 use axle_hir::HirJoinCreate;
 

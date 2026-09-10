@@ -21,7 +21,8 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{call_site_basic, expect_int, TagSwitch, TagSwitchLabels};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::regions::{TagSwitch, TagSwitchLabels};
 use axle_hir::{CallEffect, HirExpr, HirType, TypeId};
 
 use super::ProgramCodegen;
@@ -64,7 +65,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         .ptr_at(0)
         .map_err(|_| internal_err(msg::TRAIT_DISPATCH_RECEIVER_NOT_PTR))?;
 
-    let tag = expect_int(
+    let tag = downcast::expect_int(
         cg.ir()
             .load_at(cg.header_tag_ptr(recv_ptr), labels::LL_TRAIT_TAG_LOAD)?,
         "an RTTI tag slot holds an integer",
@@ -105,7 +106,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 
         let fn_val = cg.resolve_function(*fid)?;
         let site = cg.ir().call(fn_val, &lowered, labels::LL_CALL)?;
-        if let (Some(slot), Some(v)) = (slot, call_site_basic(site)) {
+        if let (Some(slot), Some(v)) = (slot, downcast::call_site_basic(site)) {
             cg.ir().store_at(slot, v)?;
         }
     }

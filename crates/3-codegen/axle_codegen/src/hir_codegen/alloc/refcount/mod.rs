@@ -41,9 +41,12 @@
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use inkwell::{AtomicOrdering, AtomicRMWBinOp};
 
-use axle_codegen_kernel::{
-    expect_int_type, Addr, Cond, CondGuard, CondGuardLabels, GuardedEdge, IntCmp, NullGuard,
-    NullGuardLabels, SyncScope,
+use axle_codegen_kernel::atomics::SyncScope;
+use axle_codegen_kernel::compare::IntCmp;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Addr, Cond};
+use axle_codegen_kernel::regions::{
+    CondGuard, CondGuardLabels, GuardedEdge, NullGuard, NullGuardLabels,
 };
 use axle_common::abi::{fn_name, REFCOUNT_DEC_UNDERFLOW_MSG, REFCOUNT_INC_OVERFLOW_MSG};
 use axle_common::limits;
@@ -209,7 +212,7 @@ pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
     // The count's width comes from the slot the constants are written to, not
     // from a second naming of it here: `limits` states it once, beside the
     // offset it also decides, and the address carries it from there.
-    let count_ty = expect_int_type(strong.holds(), COUNT_IS_AN_INT)?;
+    let count_ty = downcast::expect_int_type(strong.holds(), COUNT_IS_AN_INT)?;
     let one = cg.ir().const_exact(count_ty, 1)?;
     let prev = match atomicity {
         RefcountAtomicity::Atomic => emit_inc_atomic(cg, strong, one)?,
@@ -330,7 +333,7 @@ fn emit_dec_and_test<'ctx, 'hir>(
     atomicity: RefcountAtomicity,
 ) -> Result<Cond<'ctx>, CodegenError> {
     let strong = shared_strong_field(cg, ptr, labels::LL_REFCOUNT_STRONG_GEP)?;
-    let count_ty = expect_int_type(strong.holds(), COUNT_IS_AN_INT)?;
+    let count_ty = downcast::expect_int_type(strong.holds(), COUNT_IS_AN_INT)?;
     let one = cg.ir().const_exact(count_ty, 1)?;
     let prev = match atomicity {
         RefcountAtomicity::Atomic => emit_dec_atomic(cg, strong, one)?,

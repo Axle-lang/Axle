@@ -18,8 +18,9 @@ use axle_common::limits::{
 };
 
 use super::i64_fn_fixture;
-use crate::CallArgs;
-use crate::{Addr, ElemGep, FnBuilder, GuardAbort, GuardLabels, InBounds, IndexProof, IrError};
+use crate::bounds::{GuardAbort, GuardLabels, InBounds, IndexProof};
+use crate::calls::CallArgs;
+use crate::ir::{Addr, ElemGep, FnBuilder, IrError};
 
 /// The names both guard tests emit under.
 const GUARD_LABELS: GuardLabels<'static> = GuardLabels {
@@ -463,7 +464,7 @@ fn test_the_shared_header_fields_tile_the_header() {
         .alloca_in_entry(ctx.i8_type(), "block")
         .expect("the entry block is open");
 
-    let width = |a: crate::Addr<'_>| {
+    let width = |a: crate::ir::Addr<'_>| {
         a.holds()
             .into_int_type()
             .get_bit_width()

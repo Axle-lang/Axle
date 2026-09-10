@@ -11,9 +11,11 @@
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue};
 
-use axle_codegen_kernel::{
-    expect_int, Abi64Encoding, CallArgs, Cond, CondBranch, CondBranchLabels,
-};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Cond;
+use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels};
+use axle_codegen_kernel::widths::Abi64Encoding;
 use axle_common::abi::symbol;
 use axle_hir::{AwaitRuntime, HirExpr, HirType};
 
@@ -56,7 +58,7 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     let site = cg
         .ir()
         .call(await_fn, &CallArgs::new().and(handle_i64), label)?;
-    let raw_i64 = expect_int(
+    let raw_i64 = downcast::expect_int(
         cg.call_basic_value(site, "the await runtime entry must return an i64")?,
         "await runtime entry returns an i64",
     )?;
@@ -145,7 +147,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
         labels::LL_FUTURE_WAIT_FOR,
     )?;
     // The callee's ABI declares an `i1`, which is what the assumption rests on.
-    let done = Cond::assume(expect_int(
+    let done = Cond::assume(downcast::expect_int(
         cg.call_basic_value(site, "axle_future_wait_for must return an i1")?,
         "axle_future_wait_for returns an i1",
     )?);
@@ -167,7 +169,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
         &CallArgs::new().and(handle),
         labels::LL_CORO_AWAIT_CALL,
     )?;
-    let raw = expect_int(
+    let raw = downcast::expect_int(
         cg.call_basic_value(v_site, "the await runtime entry must return an i64")?,
         "await runtime entry returns an i64",
     )?;

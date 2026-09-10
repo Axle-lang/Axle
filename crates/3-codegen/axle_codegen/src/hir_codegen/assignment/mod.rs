@@ -29,7 +29,7 @@ pub(super) use inc_dec::inc_dec;
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::expect_ptr;
+use axle_codegen_kernel::downcast;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
 use super::mem::IndexAccess;
@@ -160,7 +160,7 @@ pub(super) fn deref<'ctx, 'hir>(
     if !v.is_pointer_value() {
         return Err(internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER));
     }
-    let ptr = expect_ptr(v, "deref operand is a pointer")?;
+    let ptr = downcast::expect_ptr(v, "deref operand is a pointer")?;
     let ty = cg.mcg.type_mapper.map(result_ty)?;
     cg.ir().load(ty, ptr, labels::LL_DEREF).map_err(Into::into)
 }

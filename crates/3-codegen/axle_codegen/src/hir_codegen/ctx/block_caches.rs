@@ -47,8 +47,8 @@ impl<'a, 'ctx> BlockCacheRegistry<'a, 'ctx> {
     /// their entries are dominator-stable.
     ///
     /// Which caches those are is not decided here. Each field wraps itself in
-    /// [`BlockScoped`](axle_codegen_kernel::BlockScoped) or
-    /// [`FnScoped`](axle_codegen_kernel::FnScoped) at its declaration, and
+    /// [`BlockScoped`](axle_codegen_kernel::support::BlockScoped) or
+    /// [`FnScoped`](axle_codegen_kernel::support::FnScoped) at its declaration, and
     /// `BlockCaches::scoped` hands the set every one of them; this asks the
     /// set. A cache added to `BlockCaches` and left out of that registration
     /// is a cache still full after this call — which
@@ -72,7 +72,7 @@ mod tests {
     use super::super::emit_state::HeapPtrSlot;
     use super::*;
     use crate::labels;
-    use axle_codegen_kernel::{LlvmTypeId, LlvmTypeIdentity, SsaIdentity};
+    use axle_codegen_kernel::support::{LlvmTypeId, LlvmTypeIdentity, SsaIdentity};
     use axle_hir::{ArithOp, HirNodeId};
     use inkwell::context::Context;
     use inkwell::module::Module;

@@ -1,7 +1,7 @@
 //! `free(expr)` statement — manual heap deallocation via the libc
 //! `free` FFI symbol.
 
-use axle_codegen_kernel::{NullGuard, NullGuardLabels};
+use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
 use axle_hir::{HirExpr, TypeId};
 
 use super::tier_resolver::emit_buffer_free;

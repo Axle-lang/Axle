@@ -24,7 +24,7 @@
 use inkwell::types::PointerType;
 use inkwell::values::PointerValue;
 
-use axle_codegen_kernel::CallArgs;
+use axle_codegen_kernel::calls::CallArgs;
 use axle_hir::{FunctionId, TypeId};
 
 use crate::error::{internal_err, msg, CodegenError};

@@ -13,7 +13,7 @@
 //! `noalias` is meaningful only on a pointer-shaped LLVM slot, and an
 //! `i32` slot carrying the flag has nothing to bear it.
 
-use axle_codegen_kernel::AttrKind;
+use axle_codegen_kernel::annotate::AttrKind;
 use axle_hir::HirParameter;
 
 use super::SlotShape;

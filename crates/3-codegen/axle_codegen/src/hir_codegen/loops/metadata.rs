@@ -29,7 +29,7 @@
 
 use inkwell::values::InstructionValue;
 
-use axle_codegen_kernel::{MdBuilder, MdNode, MdOperand};
+use axle_codegen_kernel::annotate::{MdBuilder, MdNode, MdOperand};
 use axle_common::abi::loop_hints;
 use axle_common::{IntKind, VectorizeHint};
 

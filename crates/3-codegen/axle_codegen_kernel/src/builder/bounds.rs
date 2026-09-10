@@ -51,7 +51,7 @@ pub struct InBounds<'ctx> {
 /// silent default: it routes [`FnBuilder::element_addr`] to the GEP that makes
 /// no claim. That is what makes an unbacked `inbounds` unrepresentable rather
 /// than merely discouraged — there is no path from a caller to the `inbounds`
-/// keyword that does not pass through an [`InBounds`](crate::InBounds) this module minted.
+/// keyword that does not pass through an [`InBounds`](crate::bounds::InBounds) this module minted.
 ///
 /// The shape is [`crate`]'s house pattern for "no proof": an arm of the answer
 /// that a consumer must handle, mirroring `axle_sema_kernel`'s
@@ -161,7 +161,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// to the pointer width reads as a huge unsigned value and fails `uge` just
     /// as a too-large positive one does. The out-of-range path ends in
     /// `unreachable`, so on every path a caller can observe the index is in
-    /// range — which is exactly what [`InBounds`](crate::InBounds) then lets it claim to LLVM.
+    /// range — which is exactly what [`InBounds`](crate::bounds::InBounds) then lets it claim to LLVM.
     ///
     /// A condition that folds to a constant false guards nothing: emitting it
     /// costs two blocks, a branch and a call on a path no execution takes, and

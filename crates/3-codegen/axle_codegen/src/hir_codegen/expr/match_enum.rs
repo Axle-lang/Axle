@@ -9,7 +9,9 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{expect_int, Cond, IntCmp};
+use axle_codegen_kernel::compare::IntCmp;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Cond;
 use axle_hir::{LocalId, TypeId};
 
 use super::slot;
@@ -32,7 +34,7 @@ pub(super) fn match_enum_variant<'ctx, 'hir>(
     binds: &[(u32, LocalId)],
     bindings: &mut Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
 ) -> Result<Cond<'ctx>, CodegenError> {
-    let tag = expect_int(
+    let tag = downcast::expect_int(
         aggregates::unwrap_enum_tag(cg, scrutinee)?,
         "enum scrutinee tag is an integer",
     )?;

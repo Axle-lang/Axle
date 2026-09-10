@@ -9,7 +9,7 @@
 
 use inkwell::context::Context;
 
-use axle_codegen_kernel::Abi64Encoding;
+use axle_codegen_kernel::widths::Abi64Encoding;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirTypeDef;

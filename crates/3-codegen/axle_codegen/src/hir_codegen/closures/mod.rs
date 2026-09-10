@@ -23,7 +23,8 @@
 use inkwell::types::{BasicType, StructType};
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{expect_ptr, expect_struct, nth_param};
+use axle_codegen_kernel::calls;
+use axle_codegen_kernel::downcast;
 use axle_hir::{CaptureSource, EnvTier, HirClosure, HirType, LocalId};
 
 use super::expr::leaves::locals;
@@ -78,7 +79,7 @@ pub(in crate::hir_codegen) fn lower_closure<'ctx, 'hir>(
         // `DropClosureEnv` teardown's per-field dec. A scalar copy and a
         // borrowing (stack-tier) capture leave the flag unset.
         if capture.refcount_on_capture {
-            let shared_ptr = expect_ptr(value, "a co-owned Shared capture is a pointer")?;
+            let shared_ptr = downcast::expect_ptr(value, "a co-owned Shared capture is a pointer")?;
             // No HIR `RefcountInc` node carries this capture-time inc (it
             // rides the closure environment's field-store instead) —
             // resolve atomicity from the captured class at this call site.
@@ -130,8 +131,8 @@ pub(in crate::hir_codegen) fn lower_env_capture<'ctx, 'hir>(
     let env_st = env_struct_type(cg, &field_tys)?;
 
     let llvm_fn = cg.current_function()?;
-    let env_ptr = expect_ptr(
-        nth_param(llvm_fn, env_slot as usize)?,
+    let env_ptr = downcast::expect_ptr(
+        calls::nth_param(llvm_fn, env_slot as usize)?,
         "closure environment is the trailing pointer parameter",
     )?;
 
@@ -163,7 +164,8 @@ pub(in crate::hir_codegen) fn lower_drop_closure_env<'ctx, 'hir>(
             // Load the closure's fat value from the binding, split off the
             // `env` half, and free that single heap allocation.
             let fat_val = locals::load_local(cg, env_local.0)?;
-            let fat = expect_struct(fat_val, "closure binding holds a fat function value")?;
+            let fat =
+                downcast::expect_struct(fat_val, "closure binding holds a fat function value")?;
             let (_code, env) =
                 cg.ir()
                     .split_fat_pointer(fat, labels::LL_FNVAL_CODE, labels::LL_FNVAL_ENV)?;

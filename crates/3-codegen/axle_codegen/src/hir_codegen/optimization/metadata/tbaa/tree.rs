@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use inkwell::values::{BasicValueEnum, InstructionValue};
 
-use axle_codegen_kernel::{MdBuilder, MdNode, MdOperand};
+use axle_codegen_kernel::annotate::{MdBuilder, MdNode, MdOperand};
 use axle_common::abi::llvm_md;
 use axle_common::IntKind;
 use axle_hir::AliasClass;

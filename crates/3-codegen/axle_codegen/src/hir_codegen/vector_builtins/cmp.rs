@@ -16,7 +16,8 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{expect_vector, FloatCmp, IntCmp};
+use axle_codegen_kernel::compare::{FloatCmp, IntCmp};
+use axle_codegen_kernel::downcast;
 use axle_hir::{HirExpr, VectorShape};
 
 use super::{vec_llvm_ty, ProgramCodegen};
@@ -38,8 +39,8 @@ pub(super) fn lower_eq<'ctx, 'hir>(
     if args.len() != 2 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
-    let a = expect_vector(cg.lower_expr(&args[0])?, "vec eq: lhs is a vector operand")?;
-    let b = expect_vector(cg.lower_expr(&args[1])?, "vec eq: rhs is a vector operand")?;
+    let a = downcast::expect_vector(cg.lower_expr(&args[0])?, "vec eq: lhs is a vector operand")?;
+    let b = downcast::expect_vector(cg.lower_expr(&args[1])?, "vec eq: rhs is a vector operand")?;
     let result_ty = vec_llvm_ty(cg, shape.integer_mask())?;
     let cmp = if shape.elem.is_float() {
         let c = cg

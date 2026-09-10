@@ -18,11 +18,11 @@ use inkwell::AddressSpace;
 
 use super::i64_fn_fixture;
 use crate::builder::call_site_basic;
-use crate::CallArgs;
-use crate::{
+use crate::calls::CallArgs;
+use crate::downcast::{
     expect_aggregate_struct, expect_float, expect_int, expect_ptr, expect_struct, expect_vector,
-    FnBuilder, IrError,
 };
+use crate::ir::{FnBuilder, IrError};
 
 /// One value of every [`BasicValueEnum`] kind, tagged with its kind name so
 /// a failure says which arm regressed.

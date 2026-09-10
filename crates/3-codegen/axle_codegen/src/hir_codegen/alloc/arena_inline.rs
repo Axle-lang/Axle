@@ -38,7 +38,10 @@
 use inkwell::types::BasicType;
 use inkwell::values::IntValue;
 
-use axle_codegen_kernel::{get_or_define_tls_global, Addr, CondBranch, CondBranchLabels, IntCmp};
+use axle_codegen_kernel::compare::IntCmp;
+use axle_codegen_kernel::ir::Addr;
+use axle_codegen_kernel::module;
+use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels};
 use axle_common::abi::symbol;
 use axle_common::limits::{
     ARENA_MARK_BIGS_SHIFT, ARENA_MARK_CHUNKS_SHIFT, ARENA_MARK_COUNT_MASK, ARENA_MARK_CURSOR_MASK,
@@ -83,7 +86,7 @@ pub(crate) struct ChunkSlots<'ctx> {
 /// thread, process-wide. Two modules each holding an `internal` copy would bump
 /// two cursors over one pool and hand out overlapping memory, with valid IR and
 /// no diagnostic. So the linkage follows the unit's
-/// [`GlobalScope`](axle_codegen_kernel::GlobalScope): private when one module
+/// [`GlobalScope`](axle_codegen_kernel::module::GlobalScope): private when one module
 /// is the whole binary, and one owner plus N importers when it is not.
 pub(super) fn arena_globals<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -96,14 +99,17 @@ pub(super) fn arena_globals<'ctx, 'hir>(
     let ptr_ty = cg.opaque_ptr_type().as_basic_type_enum();
     let module = &cg.mcg.module;
 
-    let cursor = get_or_define_tls_global(module, symbol::ARENA_CURSOR, i64_ty, scope)?;
-    let chunk_base = get_or_define_tls_global(module, symbol::ARENA_CHUNK_BASE, ptr_ty, scope)?;
-    let chunk_end = get_or_define_tls_global(module, symbol::ARENA_CHUNK_END, i64_ty, scope)?;
+    let cursor = module::get_or_define_tls_global(module, symbol::ARENA_CURSOR, i64_ty, scope)?;
+    let chunk_base =
+        module::get_or_define_tls_global(module, symbol::ARENA_CHUNK_BASE, ptr_ty, scope)?;
+    let chunk_end =
+        module::get_or_define_tls_global(module, symbol::ARENA_CHUNK_END, i64_ty, scope)?;
     // Chunk / big-alloc counts — the mirror the mark packs and the reset fast
     // path compares, so neither needs an FFI call. Init 0: before the first
     // `ArenaAlloc` the arena holds no chunks / bigs, matching the runtime.
-    let chunks_len = get_or_define_tls_global(module, symbol::ARENA_CHUNKS_LEN, i64_ty, scope)?;
-    let bigs_len = get_or_define_tls_global(module, symbol::ARENA_BIGS_LEN, i64_ty, scope)?;
+    let chunks_len =
+        module::get_or_define_tls_global(module, symbol::ARENA_CHUNKS_LEN, i64_ty, scope)?;
+    let bigs_len = module::get_or_define_tls_global(module, symbol::ARENA_BIGS_LEN, i64_ty, scope)?;
 
     // An importing unit leaves all five as declarations: an initializer there
     // would be a second definition of the same symbol, and the link would take

@@ -8,7 +8,7 @@ use std::path::Path;
 use inkwell::targets::TargetMachine;
 use inkwell::OptimizationLevel;
 
-use axle_codegen_kernel::{EmitFormat, Reloc};
+use axle_codegen_kernel::machine::{EmitFormat, Reloc};
 use axle_common::Profiler;
 
 use crate::binary::linker::LinkConfig;
@@ -98,7 +98,7 @@ pub struct BinaryEmitPlan<'a> {
 
 #[cfg(test)]
 mod tests {
-    use axle_codegen_kernel::DEFAULT_RELOC;
+    use axle_codegen_kernel::machine;
 
     use super::*;
 
@@ -120,7 +120,7 @@ mod tests {
             MachineSource::Build {
                 cpu: TargetCpu::Generic,
                 opt: OptimizationLevel::None,
-                reloc: DEFAULT_RELOC,
+                reloc: machine::DEFAULT_RELOC,
             },
             None,
         );

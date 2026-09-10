@@ -13,7 +13,7 @@ use inkwell::context::Context;
 use inkwell::values::InstructionOpcode;
 
 use super::i64_fn_fixture;
-use crate::FnBuilder;
+use crate::ir::FnBuilder;
 
 #[test]
 fn test_int_cast_sign_flag_to_a_narrower_type_emits_trunc() {

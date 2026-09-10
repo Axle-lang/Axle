@@ -11,7 +11,7 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{Block, PhiSeal};
+use axle_codegen_kernel::ir::{Block, PhiSeal};
 use axle_hir::RangeSignedness;
 use axle_hir::{HirBlock, HirExpr};
 

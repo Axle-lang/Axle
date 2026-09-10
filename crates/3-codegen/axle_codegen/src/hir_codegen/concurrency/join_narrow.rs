@@ -17,7 +17,9 @@
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{IntValue, PointerValue};
 
-use axle_codegen_kernel::{CountedLoop, CountedLoopLabels, ElemGep, Signedness};
+use axle_codegen_kernel::compare::Signedness;
+use axle_codegen_kernel::ir::ElemGep;
+use axle_codegen_kernel::regions::{CountedLoop, CountedLoopLabels};
 use axle_hir::HirType;
 
 use crate::error::CodegenError;

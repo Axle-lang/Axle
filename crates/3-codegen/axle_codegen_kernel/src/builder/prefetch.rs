@@ -19,7 +19,7 @@
 //!
 //! So the domain is a type, and the struct's fields are private: the only two
 //! ways in are [`PrefetchSpec::try_new`], which takes the integers a HIR node
-//! would carry and refuses an out-of-domain one as an [`IrError::Shape`](crate::IrError::Shape) the
+//! would carry and refuses an out-of-domain one as an [`IrError::Shape`](crate::ir::IrError::Shape) the
 //! caller propagates like any other, and [`PrefetchSpec::read_data`], which
 //! takes the domain already spelled as types and so has nothing to refuse.
 //! Either way, a back-end holding a `PrefetchSpec` holds a proof that the three
@@ -29,7 +29,7 @@
 //!
 //! The declaration, as with every other intrinsic here: it is module state, and
 //! the guard against two sites declaring one name with two signatures already
-//! lives in [`get_or_declare_fn`](crate::get_or_declare_fn).
+//! lives in [`get_or_declare_fn`](crate::module::get_or_declare_fn).
 
 use inkwell::types::{BasicMetadataTypeEnum, FunctionType};
 use inkwell::values::{FunctionValue, PointerValue};
@@ -93,7 +93,7 @@ impl PrefetchSpec {
     /// the HIR holds integers. This is the boundary between the two.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) naming the operand and the value, when `rw` is not
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) naming the operand and the value, when `rw` is not
     /// `0`/`1`, `locality` is not `0`..=`3`, or `cache` is not `0`/`1`.
     pub fn try_new(rw: u32, locality: u32, cache: u32) -> IrResult<Self> {
         let rw = match rw {

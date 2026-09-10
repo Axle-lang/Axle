@@ -27,7 +27,8 @@
 //! Both functions return immediately when `opts.profile` is off, so an
 //! ordinary build carries no call, no declaration, and no cost.
 
-use axle_codegen_kernel::{expect_int, Addr};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Addr;
 use axle_common::abi::symbol;
 use axle_hir::HirFunction;
 
@@ -82,7 +83,7 @@ pub(in crate::hir_codegen) fn emit_exit(
     // is an integer by construction — asked fallibly all the same, because a
     // panicking downcast in codegen aborts the compiler instead of reporting
     // (`axle_internal_lint`'s `panicking-downcast`).
-    let depth = expect_int(
+    let depth = downcast::expect_int(
         loaded,
         "the profiler's depth slot holds the i64 the entry hook returned",
     )?;

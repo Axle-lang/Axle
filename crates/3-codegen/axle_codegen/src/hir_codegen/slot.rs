@@ -19,7 +19,7 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{Addr, FnBuilder};
+use axle_codegen_kernel::ir::{Addr, FnBuilder};
 
 use crate::error::{internal_err, msg, CodegenError};
 

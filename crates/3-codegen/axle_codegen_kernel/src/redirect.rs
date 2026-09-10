@@ -162,7 +162,7 @@ pub fn redirect_allocators(module: &Module<'_>) -> IrResult<usize> {
 /// # Errors
 ///
 /// [`IrError::IllegalArgument`] for a malformed pair (see [`redirect_symbol`]),
-/// [`IrError::Shape`](crate::IrError::Shape) for a pair refused by the state of the module.
+/// [`IrError::Shape`](crate::ir::IrError::Shape) for a pair refused by the state of the module.
 pub(crate) fn redirect_symbols(module: &Module<'_>, pairs: &[(&str, &str)]) -> IrResult<usize> {
     let mut applied = 0usize;
     for (from, to) in pairs {

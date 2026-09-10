@@ -89,7 +89,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// the invariant in a string at each of the sites that ask.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when `addr` does not hold an integer — reported
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when `addr` does not hold an integer — reported
     /// against the *address*, which is the thing that was wrong, rather than
     /// against a value that was loaded anyway. Otherwise propagates an
     /// inkwell [`BuilderError`](inkwell::builder::BuilderError).
@@ -101,7 +101,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Load what `addr` holds, as a pointer. See [`Self::load_int_at`].
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when `addr` does not hold a pointer; otherwise
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when `addr` does not hold a pointer; otherwise
     /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn load_ptr_at(&self, addr: Addr<'ctx>, name: &str) -> IrResult<PointerValue<'ctx>> {
         expect_ptr_type(addr.holds(), ADDR_HOLDS_NO_PTR)?;
@@ -177,7 +177,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// names a block, so it cannot emit into a loop body by mistake.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) if no block is positioned or the function has no
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) if no block is positioned or the function has no
     /// entry block; propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError) from the alloca.
     pub fn alloca_in_entry<T: BasicType<'ctx>>(
         &self,
@@ -243,7 +243,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// bits are clear, and no sanitiser reports a violation that is not one.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when the emitted value is not an instruction the
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the emitted value is not an instruction the
     /// alignment can be set on; otherwise propagates an inkwell
     /// [`BuilderError`](inkwell::builder::BuilderError).
     pub fn load_unaligned<T: BasicType<'ctx>>(
@@ -354,7 +354,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Intern `text` as a global string constant, returning its global.
     ///
     /// Content-addressed by construction
-    /// ([`define_content_addressed`](crate::define_content_addressed) sets the
+    /// ([`define_content_addressed`](crate::module::define_content_addressed) sets the
     /// same three attributes): a C string is read, never compared by address,
     /// so every one of them wants the linker to fold equal contents. Leaving
     /// that to the caller is how one call site got it and the other did not.

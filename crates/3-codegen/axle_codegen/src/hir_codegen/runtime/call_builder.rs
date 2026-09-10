@@ -19,7 +19,10 @@ use inkwell::values::{
     BasicMetadataValueEnum, BasicValueEnum, FunctionValue, IntValue, PointerValue,
 };
 
-use axle_codegen_kernel::{call_site_basic, ArgMismatch, CallArgs, Cond, ShapedReturn};
+use axle_codegen_kernel::bounds::SplitLabels;
+use axle_codegen_kernel::calls::{ArgMismatch, CallArgs, ShapedReturn};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Cond;
 use axle_common::abi::symbol;
 
 use super::ProgramCodegen;
@@ -136,7 +139,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
         // Invalidating here rather than at each site is the point: this is the
         // one place a runtime call is emitted, so no future one can forget.
         cg.clear_local_load_cache();
-        Ok(call_site_basic(site))
+        Ok(downcast::call_site_basic(site))
     }
 
     /// Emit the call and assert it produced a basic value. Convenience over
@@ -305,7 +308,6 @@ fn emit_guard_with<'ctx, 'hir>(
     fill_panic: impl FnOnce(&mut ProgramCodegen<'ctx, 'hir>) -> Result<(), CodegenError>,
 ) -> Result<(), CodegenError> {
     use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
-    use axle_codegen_kernel::SplitLabels;
 
     // The blocks, the branch and the fold of a compare that cannot be true are
     // the kernel's guard skeleton — the same one `guard_index` and the

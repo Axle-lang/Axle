@@ -34,7 +34,9 @@
 
 use inkwell::values::{BasicValueEnum, PointerValue};
 
-use axle_codegen_kernel::{expect_int, Addr, Cond, IntCmp};
+use axle_codegen_kernel::compare::IntCmp;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Addr, Cond};
 use axle_common::limits;
 use axle_hir::{HirExpr, HirTypeDef, TypeId};
 
@@ -67,7 +69,7 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
     // below the program's type count — and a `!range` that claimed otherwise
     // would license LLVM to fold away comparisons that are the whole check.
     invariant_md::attach_to_load_value(cg.md(), tag_loaded)?;
-    let tag = expect_int(tag_loaded, "an RTTI tag slot holds an integer")?;
+    let tag = downcast::expect_int(tag_loaded, "an RTTI tag slot holds an integer")?;
 
     let accept = accept_set(cg, against);
     let mut result: Option<Cond<'ctx>> = None;

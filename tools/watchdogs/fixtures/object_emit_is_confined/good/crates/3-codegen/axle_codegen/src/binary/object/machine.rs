@@ -8,7 +8,7 @@ pub(crate) fn write_module(
     output: &Path,
     emit: &ObjectEmit<'_>,
 ) -> Result<(), CodegenError> {
-    let spent = axle_codegen_kernel::verify_and_write(machine, module, emit.file_type, output)
+    let spent = axle_codegen_kernel::machine::verify_and_write(machine, module, emit.file_type, output)
         .map_err(backend_error)?;
     timings::record(emit.prof, timings::VERIFY, timings::BACKEND_DEPTH, spent.verify);
     Ok(())

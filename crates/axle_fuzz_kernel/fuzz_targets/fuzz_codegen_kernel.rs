@@ -5,7 +5,7 @@
 //! # Why the oracle is a differential and not "it did not crash"
 //!
 //! Both surfaces are total functions that always return *something plausible*.
-//! `signed_magic_64` hands back a `(magic, shift)` pair the back-end substitutes
+//! `support::signed_magic_64` hands back a `(magic, shift)` pair the back-end substitutes
 //! for a hardware `idiv`, so a wrong pair is a **silent miscompile of every
 //! division by that constant** — the program computes a wrong quotient and exits
 //! 0. `DenseMap` backs the codegen caches, so a lost or aliased entry hands a
@@ -29,7 +29,8 @@ use std::collections::BTreeMap;
 
 use libfuzzer_sys::fuzz_target;
 
-use axle_codegen_kernel::signed_magic_64;
+use axle_codegen_kernel::support::DenseMap;
+use axle_codegen_kernel::support;
 
 fuzz_target!(|data: &[u8]| {
     let mut f = Feed::new(data);
@@ -44,7 +45,7 @@ fuzz_target!(|data: &[u8]| {
 /// feeding them would be testing a contract nobody offers.
 fn magic_division(f: &mut Feed<'_>) {
     let d = f.divisor();
-    let (magic, shift) = signed_magic_64(d);
+    let (magic, shift) = support::signed_magic_64(d);
 
     for n in f.dividends() {
         let got = magic_divide(n, d, magic, shift);
@@ -56,7 +57,7 @@ fn magic_division(f: &mut Feed<'_>) {
         assert_eq!(
             got,
             n / d,
-            "signed_magic_64({d}) = ({magic}, {shift}) computes {n} / {d} as \
+            "support::signed_magic_64({d}) = ({magic}, {shift}) computes {n} / {d} as \
              {got} instead of {} — every division by this constant is \
              miscompiled, and the program still exits 0",
             n / d
@@ -91,7 +92,6 @@ fn magic_divide(n: i64, d: i64, magic: i64, shift: u32) -> i64 {
 /// reading another slot's LLVM value — which type-checks, verifies, and returns
 /// the wrong pointer.
 fn dense_map_matches_btreemap(f: &mut Feed<'_>) {
-    use axle_codegen_kernel::DenseMap;
 
     let mut dense: DenseMap<u32> = DenseMap::default();
     let mut reference: BTreeMap<u32, u32> = BTreeMap::new();

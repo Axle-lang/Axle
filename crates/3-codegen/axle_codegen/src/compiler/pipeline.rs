@@ -13,11 +13,10 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::targets::{TargetMachine, TargetTriple};
 
-use axle_codegen_kernel::{
-    build_machine, build_machine_for_key, link_bitcode_module, redirect_allocators, run_pipeline,
-    MachineCache, MachineKey, ModuleLinkError, PassPipeline, TargetMachineError,
-    DEFAULT_CODE_MODEL,
-};
+use axle_codegen_kernel::machine;
+use axle_codegen_kernel::machine::{MachineCache, MachineKey, PassPipeline, TargetMachineError};
+use axle_codegen_kernel::module;
+use axle_codegen_kernel::module::ModuleLinkError;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 
 use super::Compiler;
@@ -114,7 +113,7 @@ impl Compiler {
             // half-instrumented binary that looks exactly like a whole one and
             // reports fewer allocations than were made. A build that cannot
             // measure what it was asked to measure must fail, not shrug.
-            redirect_allocators(&module).map_err(|e| vec![CodegenError::from(e)])?;
+            module::redirect_allocators(&module).map_err(|e| vec![CodegenError::from(e)])?;
         }
         prune_dead_externals(&module);
         // `internalize_post_link` exists to let `globaldce` drop
@@ -180,13 +179,13 @@ impl Compiler {
             features: String::new(),
             opt: self.opt_level.to_inkwell(),
             reloc: self.reloc_mode(),
-            code_model: DEFAULT_CODE_MODEL,
+            code_model: machine::DEFAULT_CODE_MODEL,
         };
         GENERIC_MACHINE_CACHE
             .with(|cache| {
                 cache.borrow_mut().get_or_try_build(key, |k| {
                     crate::ensure_targets_for_triple(&k.triple);
-                    build_machine_for_key(k)
+                    machine::build_machine_for_key(k)
                 })
             })
             .map_err(|e| codegen_err_vec(pass_manager_machine_error(e)))
@@ -198,7 +197,7 @@ impl Compiler {
     /// the only goal is to stop dead stdlib bodies reaching object emit.
     fn strip_dead_globals(&self, module: &Module<'_>) -> Result<(), Vec<CodegenError>> {
         let machine = self.generic_target_machine()?;
-        run_pipeline(module, &machine, PassPipeline::plain("globaldce"))
+        machine::run_pipeline(module, &machine, PassPipeline::plain("globaldce"))
             .map_err(|e| vec![CodegenError::from(e)])
     }
 
@@ -259,7 +258,7 @@ impl Compiler {
     ) -> Result<(), Vec<CodegenError>> {
         for (idx, bc) in self.extra_bitcodes.iter().enumerate() {
             let name = format!("extra-bitcode-{}", idx);
-            link_bitcode_module(module, context, bc, &name)
+            module::link_bitcode_module(module, context, bc, &name)
                 .map_err(|e| codegen_err_vec(module_link_error(&name, e)))?;
         }
         Ok(())
@@ -282,13 +281,13 @@ impl Compiler {
         crate::ensure_targets_for_triple(&triple_str);
         let triple = TargetTriple::create(&triple_str);
         let (cpu, features) = self.effective_cpu_attrs();
-        build_machine(
+        machine::build_machine(
             &triple,
             cpu.as_deref().unwrap_or(""),
             features.as_deref().unwrap_or(""),
             self.opt_level.to_inkwell(),
             self.reloc_mode(),
-            DEFAULT_CODE_MODEL,
+            machine::DEFAULT_CODE_MODEL,
         )
         .map(Some)
         .map_err(|e| codegen_err_vec(pass_manager_machine_error(e)))
@@ -302,7 +301,7 @@ impl Compiler {
     /// the neutral canonicalization spec (`mem2reg,sroa,instcombine,
     /// simplifycfg`) against a *generic* machine so the binding
     /// alloca/store traffic is promoted even in a default build. Both
-    /// funnel through `run_pipeline`, which reads the level's spec.
+    /// funnel through `machine::run_pipeline`, which reads the level's spec.
     pub(crate) fn run_passes(
         &self,
         module: &Module<'_>,
@@ -325,7 +324,7 @@ impl Compiler {
         module: &Module<'_>,
         machine: &TargetMachine,
     ) -> Result<(), Vec<CodegenError>> {
-        run_pipeline(module, machine, self.opt_level.pipeline())
+        machine::run_pipeline(module, machine, self.opt_level.pipeline())
             .map_err(|e| vec![CodegenError::from(e)])
     }
 
@@ -374,7 +373,7 @@ impl Compiler {
     }
 }
 
-/// Map a kernel [`ModuleLinkError`](axle_codegen_kernel::ModuleLinkError)
+/// Map a kernel [`ModuleLinkError`](axle_codegen_kernel::module::ModuleLinkError)
 /// onto the linker diagnostic factories, preserving both the
 /// parse-vs-link distinction and the blob's `name` (the kernel carries
 /// the LLVM detail but not the back-end's message wording — CONV-008).
@@ -385,7 +384,7 @@ pub(crate) fn module_link_error(name: &str, e: ModuleLinkError) -> String {
     }
 }
 
-/// Map a kernel [`TargetMachineError`](axle_codegen_kernel::TargetMachineError)
+/// Map a kernel [`TargetMachineError`](axle_codegen_kernel::machine::TargetMachineError)
 /// onto the pass-manager diagnostic factories: an unresolved triple and
 /// an unavailable machine surface as distinct user-facing messages.
 fn pass_manager_machine_error(e: TargetMachineError) -> String {
@@ -414,7 +413,7 @@ thread_local! {
     /// Per-thread memo of the generic target machines
     /// [`Compiler::generic_target_machine`] has already built. The reuse
     /// mechanism (linear-scan `Vec`, `Rc` sharing, cache-or-build) lives
-    /// in the kernel's [`MachineCache`](axle_codegen_kernel::MachineCache);
+    /// in the kernel's [`MachineCache`](axle_codegen_kernel::machine::MachineCache);
     /// a `thread_local!` keeps it per thread because `TargetMachine` is
     /// `!Send + !Sync`, so a process-wide `static` would be unsound.
     static GENERIC_MACHINE_CACHE: RefCell<MachineCache> =

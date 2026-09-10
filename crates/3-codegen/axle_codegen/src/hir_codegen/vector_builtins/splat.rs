@@ -8,7 +8,7 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::expect_vector;
+use axle_codegen_kernel::downcast;
 use axle_common::IntKind;
 use axle_hir::{HirExpr, VectorShape};
 
@@ -56,7 +56,7 @@ pub(super) fn lower_literal_construct<'ctx, 'hir>(
         let i32_ty = cg.context.i32_type();
         let idx = cg.ir().const_int_of(i32_ty, i as u64, false);
         let next = cg.ir().insert_element(
-            expect_vector(cur, "vector literal accumulator is a vector")?,
+            downcast::expect_vector(cur, "vector literal accumulator is a vector")?,
             val,
             idx,
             labels::LL_VEC_SPLAT,

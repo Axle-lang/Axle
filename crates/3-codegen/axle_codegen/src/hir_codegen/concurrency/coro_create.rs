@@ -11,7 +11,8 @@
 use inkwell::types::{PointerType, StructType};
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
-use axle_codegen_kernel::{define_content_addressed, CallArgs};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::module;
 use axle_common::abi::{
     symbol, ASYNC_RESULT_DROP_NONE, ASYNC_RESULT_DROP_OWNED, ASYNC_RESULT_DROP_SHARED,
     ASYNC_RESULT_DROP_STRING, ASYNC_STATE_START,
@@ -219,7 +220,7 @@ fn owned_string_offsets_global<'ctx, 'hir>(
             let init = i64_ty.const_array(&offsets);
             // Read through, never compared by address, so two coroutines whose
             // owned-string fields sit at the same offsets share one table.
-            define_content_addressed(&cg.mcg.module, &name, init.into())
+            module::define_content_addressed(&cg.mcg.module, &name, init.into())
         }
     };
     Ok((

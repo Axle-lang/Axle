@@ -3,7 +3,7 @@
 //! The crate's single door onto LLVM's backend: every emit path — the linked
 //! binary, `--emit=object`, `--emit=asm`, and each worker of a split build —
 //! goes through [`write_module`], and the kernel's
-//! [`verify_and_write`](axle_codegen_kernel::verify_and_write) is what it
+//! [`machine::verify_and_write`](axle_codegen_kernel::machine::verify_and_write) is what it
 //! reaches inkwell with. That door verifies, so no emit path can write an
 //! object from a module nobody checked; a path that reached
 //! `TargetMachine::write_to_file` on its own would be exactly that path
@@ -14,9 +14,8 @@ use std::path::Path;
 use inkwell::module::Module;
 use inkwell::targets::TargetMachine;
 
-use axle_codegen_kernel::{
-    build_machine, verify_and_write, BackendError, Reloc, TargetMachineError, DEFAULT_CODE_MODEL,
-};
+use axle_codegen_kernel::machine;
+use axle_codegen_kernel::machine::{BackendError, Reloc, TargetMachineError};
 
 use super::plan::{MachineSource, ObjectEmit, TargetCpu};
 use crate::error::{emit_err, msg, CodegenError};
@@ -45,7 +44,8 @@ pub(crate) fn write_module(
         }
     };
 
-    let spent = verify_and_write(machine, module, emit.file_type, output).map_err(backend_error)?;
+    let spent = machine::verify_and_write(machine, module, emit.file_type, output)
+        .map_err(backend_error)?;
     timings::record(
         emit.prof,
         timings::VERIFY,
@@ -89,13 +89,13 @@ fn build_for_module(
         ),
     };
     axle_common::timed(emit.prof, timings::MACHINE, timings::BACKEND_DEPTH, || {
-        build_machine(
+        machine::build_machine(
             &triple,
             &cpu_name,
             &cpu_features,
             opt,
             reloc,
-            DEFAULT_CODE_MODEL,
+            machine::DEFAULT_CODE_MODEL,
         )
         .map_err(machine_error)
     })
@@ -122,13 +122,13 @@ fn machine_error(e: TargetMachineError) -> CodegenError {
 
 #[cfg(test)]
 mod tests {
+    use axle_codegen_kernel::machine::EmitFormat;
     use std::env;
     use std::fs;
     use std::path::PathBuf;
     use std::process;
 
     use super::*;
-    use axle_codegen_kernel::{EmitFormat, Reloc};
     use inkwell::context::Context;
     use inkwell::OptimizationLevel;
 
@@ -208,13 +208,13 @@ mod tests {
         crate::ensure_llvm_targets_initialized();
         let ctx = Context::create();
         let module = unverifiable_module(&ctx);
-        let machine = build_machine(
+        let machine = machine::build_machine(
             &TargetMachine::get_default_triple(),
             GENERIC_CPU,
             "",
             OptimizationLevel::None,
             Reloc::Pic,
-            DEFAULT_CODE_MODEL,
+            machine::DEFAULT_CODE_MODEL,
         )
         .expect("a machine for the host triple must build");
 

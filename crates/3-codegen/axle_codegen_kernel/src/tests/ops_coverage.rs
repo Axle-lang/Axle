@@ -7,9 +7,10 @@ use inkwell::context::Context;
 use inkwell::{AtomicOrdering, AtomicRMWBinOp};
 
 use super::i64_fn_fixture;
+use crate::atomics::SyncScope;
 use crate::builder::{FloatCmp, IntCmp};
-use crate::CallArgs;
-use crate::{FnBuilder, SyncScope};
+use crate::calls::CallArgs;
+use crate::ir::FnBuilder;
 
 #[test]
 fn arithmetic_and_pointer_ops_build_valid_ir() {
@@ -129,7 +130,7 @@ fn phi_seal_with_zero_incomings_is_a_shape_error() {
     fb.position(fb.insert_block().unwrap());
     let phi = fb.phi_seal(ctx.i64_type(), "empty").unwrap();
     assert!(
-        matches!(phi.seal(), Err(super::super::IrError::Shape { .. })),
+        matches!(phi.seal(), Err(crate::ir::IrError::Shape { .. })),
         "sealing a φ with no incoming edges must be a Shape error, not invalid IR"
     );
 }
@@ -147,7 +148,7 @@ fn phi_seal_with_mismatched_incoming_type_is_a_shape_error() {
     let mut phi = fb.phi_seal(ctx.i64_type(), "bad").unwrap();
     phi.add_incoming(&ctx.i32_type().const_int(1, false), entry);
     assert!(
-        matches!(phi.seal(), Err(super::super::IrError::Shape { .. })),
+        matches!(phi.seal(), Err(crate::ir::IrError::Shape { .. })),
         "sealing a φ whose incoming type differs from the φ type must be a Shape error"
     );
 }

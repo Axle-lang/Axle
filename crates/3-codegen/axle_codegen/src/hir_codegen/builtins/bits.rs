@@ -25,7 +25,8 @@ use inkwell::context::Context;
 use inkwell::types::{BasicType, IntType};
 use inkwell::values::{BasicValueEnum, IntValue};
 
-use axle_codegen_kernel::{expect_int, CallArgs};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::downcast;
 use axle_hir::HirExpr;
 
 use super::ProgramCodegen;
@@ -47,7 +48,7 @@ pub(super) fn lower_abs<'ctx, 'hir>(
     // Arity (exactly one arg) is guaranteed by the builtin dispatcher's
     // `Arity::Exact(1)` check before this lowering runs.
     let lowered = cg.lower_expr(&args[0])?;
-    let int_v = expect_int(lowered, "abs: operand is an integer")?;
+    let int_v = downcast::expect_int(lowered, "abs: operand is an integer")?;
     let int_ty = int_v.get_type();
     let bits = int_ty.get_bit_width();
     if !matches!(bits, 8 | 16 | 32 | 64) {

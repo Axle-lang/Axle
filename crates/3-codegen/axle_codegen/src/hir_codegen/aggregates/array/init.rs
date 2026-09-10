@@ -8,7 +8,8 @@
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{ArrayValue, BasicValueEnum};
 
-use axle_codegen_kernel::{expect_array_type, ElemGep};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::ElemGep;
 use axle_hir::{HirExpr, HirType};
 
 use crate::error::CodegenError;
@@ -35,7 +36,8 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
     array_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let llvm_ty = cg.mcg.type_mapper.map(array_ty)?;
-    let arr_ty = expect_array_type(llvm_ty, "an array literal lowers to an [N x T] array")?;
+    let arr_ty =
+        downcast::expect_array_type(llvm_ty, "an array literal lowers to an [N x T] array")?;
     // Sema derives an `[a, b, c]` literal's `Static(N)` from its element
     // count, so `array_ty`'s stamped `N` equals `elements.len()`. The
     // `[0, i]` GEP + store below rely on that equality for in-bounds

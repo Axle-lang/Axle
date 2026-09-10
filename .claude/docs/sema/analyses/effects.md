@@ -261,7 +261,7 @@ L0 kernel's position-independent `MemoryEffectSpec` (or `None` for the
 variants equal to LLVM's implicit default). `MemoryEffectSpec::pack` then
 encodes the per-location access bits exactly like LLVM's
 `MemoryEffects::toIntValue` (`argmem | (inaccessible << 2) | (other << 4)`)
-and `axle_codegen_kernel::apply_fn_memory_effect` attaches a single typed
+and `axle_codegen_kernel::annotate::apply_fn_memory_effect` attaches a single typed
 `memory(...)` attribute:
 
 | Variant | LLVM attribute |

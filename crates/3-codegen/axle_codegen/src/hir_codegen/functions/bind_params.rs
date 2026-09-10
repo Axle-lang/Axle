@@ -17,7 +17,7 @@
 
 use inkwell::values::FunctionValue;
 
-use axle_codegen_kernel::nth_param;
+use axle_codegen_kernel::calls;
 use axle_hir::{HirFunction, SlotClass};
 
 use crate::error::CodegenError;
@@ -42,7 +42,7 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
          disagree about the receiver's ABI contract"
     );
     for (i, p) in abi_params.iter().enumerate() {
-        let incoming = nth_param(llvm_fn, i)?;
+        let incoming = calls::nth_param(llvm_fn, i)?;
         let s = match p.slot_class {
             // The alloca lives in the entry BB so mem2reg can sink
             // it at -O1+.

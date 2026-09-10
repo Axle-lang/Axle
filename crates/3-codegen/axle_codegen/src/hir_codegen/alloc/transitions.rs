@@ -35,7 +35,9 @@
 use inkwell::values::{BasicValueEnum, PointerValue};
 use inkwell::AtomicOrdering;
 
-use axle_codegen_kernel::{expect_ptr, CondBranch, CondBranchLabels, SyncScope};
+use axle_codegen_kernel::atomics::SyncScope;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels};
 use axle_common::abi::{fn_name, symbol};
 use axle_hir::RefcountAtomicity;
 use axle_hir::{HirExpr, HirType};
@@ -79,7 +81,7 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     // (CONV-005) so this consumed-buffer `free` below can never diverge
     // from the `free` the paired allocation sites emit.
     let alloc_sym = runtime_symbol(fn_name::SHARED_ALLOC)?;
-    let shared = expect_ptr(
+    let shared = downcast::expect_ptr(
         RuntimeCall::new(cg, alloc_sym)
             .arg(size)
             .build_basic(labels::LL_SHARED_ALLOC)?,

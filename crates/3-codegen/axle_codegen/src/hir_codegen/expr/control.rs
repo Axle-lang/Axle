@@ -5,7 +5,9 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge};
+use axle_codegen_kernel::regions::{
+    CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge,
+};
 use axle_hir::{HirBlock, HirExpr, HirNullCoalesce, HirType};
 
 use super::numeric;

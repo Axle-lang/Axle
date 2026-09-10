@@ -2,12 +2,13 @@
 # Confine the linker's invocation to the kernel's one door.
 #
 # LLD is linked into the compiler and called in-process, through
-# `axle_codegen_kernel::lld`. That door is what makes two properties hold at
-# once: nothing unwinds across the C++ boundary (the shim catches), and a linker
-# that has declared its state spent is never called again (the door's poison
-# flag). Both are properties of *the call*, so a second caller reaching the C
-# symbol on its own has neither, and nothing about the resulting build looks
-# wrong until a link silently runs on corrupt state.
+# `axle_codegen_kernel::machine::lld_link`. That door is what makes two
+# properties hold at once: nothing unwinds across the C++ boundary (the shim
+# catches), and a linker that has declared its state spent is never called
+# again (the door's poison flag). Both are properties of *the call*, so a
+# second caller reaching the C symbol on its own has neither, and nothing
+# about the resulting build looks wrong until a link silently runs on corrupt
+# state.
 #
 # The rule is therefore on the call, not on the guarding around it — the same
 # argument `check_object_emit_is_confined.sh` makes for `write_to_file`. A gate
@@ -93,7 +94,7 @@ if [[ -n "$symbol_hits" ]]; then
     echo "${GATE}: FAIL — the LLD shim is reached outside the kernel's door:"
     printf '%s\n' "$symbol_hits" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'
     echo
-    echo "Link through 'axle_codegen_kernel::lld::link'. Reaching the shim"
+    echo "Link through 'axle_codegen_kernel::machine::lld_link'. Reaching the shim"
     echo "directly skips the poison flag that stops a second link running on"
     echo "state LLD has already declared spent — an image nothing reports as"
     echo "suspect."
@@ -110,7 +111,7 @@ if [[ -n "$spawn_hits" ]]; then
     printf '%s\n' "$spawn_hits" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'
     echo
     echo "LLD is linked into this compiler; call it through"
-    echo "'axle_codegen_kernel::lld::link'. Spawning it again puts lld-link"
+    echo "'axle_codegen_kernel::machine::lld_link'. Spawning it again puts lld-link"
     echo "back on the user's PATH as a requirement, which is the whole thing"
     echo "the in-process link removes."
     status=1

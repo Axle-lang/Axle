@@ -29,7 +29,7 @@
 
 use inkwell::context::Context;
 
-use axle_codegen_kernel::link_bitcode_module;
+use axle_codegen_kernel::module;
 
 use crate::compiler::{module_link_error, Compiler};
 use crate::error::{llvm_err_vec as codegen_err_vec, CodegenError};
@@ -54,7 +54,7 @@ impl Compiler {
         let context = Context::create();
         let user_module = self.compile_module(user_hir, &context, &UnitPlan::whole_program())?;
 
-        link_bitcode_module(&user_module, &context, stdlib_bitcode, STDLIB_BLOB_LABEL)
+        module::link_bitcode_module(&user_module, &context, stdlib_bitcode, STDLIB_BLOB_LABEL)
             .map_err(|e| codegen_err_vec(module_link_error(STDLIB_BLOB_LABEL, e)))?;
 
         // Run the IR pass pipeline AFTER linking so cross-module
@@ -81,7 +81,7 @@ impl Compiler {
 
         for (idx, bc) in bitcodes.iter().enumerate() {
             let name = format!("{MERGE_INPUT_PREFIX}-{idx}");
-            link_bitcode_module(&accumulator, &context, bc, &name)
+            module::link_bitcode_module(&accumulator, &context, bc, &name)
                 .map_err(|e| codegen_err_vec(module_link_error(&name, e)))?;
         }
 

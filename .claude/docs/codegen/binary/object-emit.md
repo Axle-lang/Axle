@@ -51,12 +51,12 @@ ends must read one field rather than two arguments that can drift.
 reuses the pass pipeline's host-tuned machine so the pass run and the
 emit agree on CPU/features. The fresh-machine paths build their
 `TargetMachine` through the one kernel constructor
-`axle_codegen_kernel::build_machine` (see *Reloc / code model*).
+`axle_codegen_kernel::machine::build_machine` (see *Reloc / code model*).
 
 ### The backend is reached through one door, and that door verifies
 
 `machine.rs::write_module` is the only Axle-side caller of
-`axle_codegen_kernel::verify_and_write`, which is the only place in either
+`axle_codegen_kernel::machine::verify_and_write`, which is the only place in either
 crate that names `TargetMachine::write_to_file`. The kernel function verifies
 the module and *then* writes it, and returns the two durations rather than
 letting a caller run one without the other.
@@ -143,7 +143,7 @@ carries the size-vs-speed signal for `Os`/`Oz`; see
 Every `TargetMachine` — here, the pass machine
 ([`../pipeline`](../optimization/overview.md)), and the layout scrape
 (`lib::cached_layout_string`) — is built through the single kernel
-constructor `axle_codegen_kernel::build_machine(triple, cpu, features,
+constructor `axle_codegen_kernel::machine::build_machine(triple, cpu, features,
 opt, reloc, code_model)` (SSOT, CONV-005/007). The relocation and
 code-model choices live in one place:
 
@@ -153,10 +153,10 @@ code-model choices live in one place:
   driver only when the output is a linked binary) resolves to
   `RelocMode::Static` (non-PIE), and every other case — macOS, Windows,
   the relocatable-artefact paths (`--emit=object|asm`), and the
-  reproducible bitcode blobs — keeps `axle_codegen_kernel::DEFAULT_RELOC`
+  reproducible bitcode blobs — keeps `axle_codegen_kernel::machine::DEFAULT_RELOC`
   (`RelocMode::PIC`). See [`linker.md`](linker.md) §"Relocation / PIE
   policy" for the linker-side `-no-pie` that pairs with the static exe.
-- code model — `axle_codegen_kernel::DEFAULT_CODE_MODEL`
+- code model — `axle_codegen_kernel::machine::DEFAULT_CODE_MODEL`
   (`CodeModel::Small`, the default for user-size binaries).
 
 For reloc↔flag coherence, `lib::pin_module_layout` stamps the

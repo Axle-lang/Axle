@@ -5,7 +5,7 @@
 //!
 //! The number theory (the magic-multiply constants) lives in L0 as
 //! `axle_common::strength_reduce::signed_magic_64`, re-exported through
-//! [`axle_codegen_kernel::signed_magic_64`]; the shared `mulhiₛ` IR shape is
+//! [`axle_codegen_kernel::support::signed_magic_64`]; the shared `mulhiₛ` IR shape is
 //! the kernel's `FnBuilder::mulhi_signed`. This module owns only the LLVM
 //! sequence it drives and the constant-safety predicate the guard elision
 //! reads — and shares [`shift_and_signbit`] / [`magic_remainder`] with the
@@ -14,7 +14,7 @@
 
 use inkwell::values::IntValue;
 
-use axle_codegen_kernel::signed_magic_64;
+use axle_codegen_kernel::support;
 use axle_hir::ArithOp;
 
 use crate::error::CodegenError;
@@ -31,7 +31,7 @@ use crate::labels;
 ///   `INT_MIN`); `%` is `l − (q << k)`. Unsigned is the plain `>>ᵤ` / `&`.
 /// - **Any other constant** (`|d| ≥ 2`, signed): a magic-multiply.
 ///   `q = (mulhiₛ(l, M) [± l]) >>ₛ s` then `+ signbit`, with `(M, s)` the
-///   [`signed_magic_64`] constants for `d`; `%` is `l − q·d`. Exact for
+///   [`support::signed_magic_64`] constants for `d`; `%` is `l − q·d`. Exact for
 ///   every input, `INT_MIN` and negative `d` included. The magic table is
 ///   64-bit; a narrow operand (`iN`, N < 64) is sign-extended to i64,
 ///   lowered by the same magic, and the i64 result truncated back to `iN`
@@ -125,7 +125,7 @@ pub(in crate::hir_codegen) fn const_int_div_strength_reduce<'ctx, 'hir>(
 
 /// The 64-bit magic-multiply core: lower `l ⊘ c` for a signed **i64** `l`
 /// and constant divisor `c ∉ {−1,0,1}` into `(mulhiₛ(l, M) [± l]) >>ₛ s`
-/// plus a sign-bit add, with `(M, s)` the [`signed_magic_64`] constants for
+/// plus a sign-bit add, with `(M, s)` the [`support::signed_magic_64`] constants for
 /// `c`; `%` is `l − q·c`. `l` must be an i64 value and the result is i64 —
 /// exact for every input, `i64::MIN` and negative `c` included. Returns
 /// `None` only for a non-`Div`/`Mod` op (the caller never passes one).
@@ -136,7 +136,7 @@ fn magic_div_i64<'ctx, 'hir>(
     c: i64,
 ) -> Result<Option<IntValue<'ctx>>, CodegenError> {
     let ty = l.get_type();
-    let (magic, s) = signed_magic_64(c);
+    let (magic, s) = support::signed_magic_64(c);
     // mulhiₛ(l, M): the shared kernel primitive.
     let m = ty.const_int(magic as u64, true);
     let mut q = cg.ir().mulhi_signed(l, m, labels::LL_MAGIC_MULHI)?;

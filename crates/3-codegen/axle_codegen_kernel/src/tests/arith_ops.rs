@@ -23,7 +23,7 @@ use axle_common::IntKind;
 
 use super::i64_fn_fixture;
 use crate::builder::{FloatCmp, IntCmp};
-use crate::{FnBuilder, IrError};
+use crate::ir::{FnBuilder, IrError};
 
 /// How many times `needle` occurs in the printed module. Occurrence *counts*
 /// rather than `contains`: an op emitted twice and its sibling not at all

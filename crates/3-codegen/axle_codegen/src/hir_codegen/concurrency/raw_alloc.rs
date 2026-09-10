@@ -5,7 +5,8 @@
 
 use inkwell::values::{IntValue, PointerValue};
 
-use axle_codegen_kernel::{expect_ptr, CallArgs};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::downcast;
 use axle_common::abi::symbol;
 
 use crate::error::CodegenError;
@@ -19,7 +20,7 @@ pub(super) fn alloc_raw_struct<'ctx, 'hir>(
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let alloc_fn = cg.declare_runtime(symbol::SPAWN_ARGS_ALLOC)?;
     let site = cg.ir().call(alloc_fn, &CallArgs::new().and(size), label)?;
-    Ok(expect_ptr(
+    Ok(downcast::expect_ptr(
         cg.call_basic_value(site, "axle_spawn_args_alloc must return a pointer")?,
         "axle_spawn_args_alloc returns a pointer",
     )?)

@@ -200,7 +200,7 @@ The vehicle that *would* carry a flow-sensitive bound soundly is LLVM
 scoped to the one call rather than to the value's definition. It is not
 reachable today: it is a ConstantRange attribute
 (`LLVMCreateConstantRangeAttribute`), and neither inkwell nor
-`axle_codegen_kernel::AttrKind` exposes one.
+`axle_codegen_kernel::annotate::AttrKind` exposes one.
 
 ## `!invariant.load`
 

@@ -35,7 +35,7 @@ The number theory — the Hacker's-Delight magic constant `(M, s)` for a
 divisor `d` — lives in L0 as `axle_common::strength_reduce::signed_magic_64`:
 it manipulates plain machine integers, references no IR value and no Axle
 type, so L0 owns the arithmetic while `axle_codegen` owns the *decision* to
-reduce and the LLVM *emission* (R-09). `axle_codegen_kernel::signed_magic_64`
+reduce and the LLVM *emission* (R-09). `axle_codegen_kernel::support::signed_magic_64`
 re-exports it so the kernel API is unchanged; the runtime
 (`axle_runtime::strength_reduce`, below) keeps a self-contained copy pinned to
 it by a test, since its native-IR-leaf compile may reference no other crate.

@@ -12,7 +12,7 @@
 
 use inkwell::values::{FloatValue, IntValue};
 
-use axle_codegen_kernel::{FloatCmp, IntCmp};
+use axle_codegen_kernel::compare::{FloatCmp, IntCmp};
 use axle_hir::HirType;
 use axle_hir::{ArithOp, HirArithBinary, Interval, ProvenRange, ScalarSignedness};
 

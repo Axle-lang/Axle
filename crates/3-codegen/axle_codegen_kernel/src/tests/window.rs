@@ -21,8 +21,10 @@ use inkwell::context::Context;
 use axle_common::IntKind;
 
 use super::i64_fn_fixture;
-use crate::CallArgs;
-use crate::{FnBuilder, GuardAbort, IntWindow, Signedness, WindowGuardLabels};
+use crate::bounds::{GuardAbort, IntWindow, WindowGuardLabels};
+use crate::calls::CallArgs;
+use crate::compare::Signedness;
+use crate::ir::FnBuilder;
 
 /// The names every guard below emits under.
 const LABELS: WindowGuardLabels<'static> = WindowGuardLabels {

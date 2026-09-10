@@ -17,8 +17,8 @@ use inkwell::context::Context;
 use inkwell::module::Linkage;
 
 use crate::builder::IrError;
-use crate::FnBuilder;
-use crate::{get_or_define_tls_global, GlobalScope};
+use crate::ir::FnBuilder;
+use crate::module::{get_or_define_tls_global, GlobalScope};
 
 #[test]
 fn test_get_or_define_tls_global_stamps_internal_linkage_and_thread_local() {
@@ -275,7 +275,7 @@ fn test_a_content_addressed_global_carries_all_three_attributes() {
     let module = ctx.create_module("content");
     let bytes = ctx.const_string(b"hello", true);
 
-    crate::define_content_addressed(&module, "text", bytes.into());
+    crate::module::define_content_addressed(&module, "text", bytes.into());
 
     let ir = module.print_to_string().to_string();
     for expected in ["private", "unnamed_addr", "constant"] {

@@ -13,7 +13,8 @@
 //! element's *value* into a temporary — would hand out a pointer the
 //! write path never agrees with.
 
-use axle_codegen_kernel::{expect_ptr, Addr};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Addr;
 use axle_hir::TypeId;
 use axle_hir::{HirExpr, HirLValue};
 
@@ -141,7 +142,7 @@ fn deref_place_addr<'ctx, 'hir>(
     if !v.is_pointer_value() {
         return Err(internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER));
     }
-    let ptr = expect_ptr(v, "deref lvalue operand is a pointer")?;
+    let ptr = downcast::expect_ptr(v, "deref lvalue operand is a pointer")?;
     let pointee = expr
         .ty
         .peel_pointer()

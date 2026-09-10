@@ -57,7 +57,7 @@ never spell the `@llvm.*` name inline — each forwards to a
 `labels.rs` is the one file answering "what LLVM intrinsics does codegen
 declare". `memcpy_inline` stamps the pointee alignment on its two
 pointer call-args through the kernel helper
-`axle_codegen_kernel::apply_call_param_align` rather than a local literal.
+`axle_codegen_kernel::annotate::apply_call_param_align` rather than a local literal.
 The integer-valued attributes (`allocsize`, `memory`, `dereferenceable`,
 `align`) are the kernel's to spell; `ctx::attr::names` holds only the
 free-form *string* key/value attributes (`allockind`, `alloc-family`).
@@ -108,7 +108,7 @@ host-reproducible unoptimised builds. An explicit `--target-cpu` /
 default on every emit path (including `-O0`), while the no-flag branch
 stays host-tuned-or-generic so cross-compile and bitcode
 reproducibility hold. Every machine is built through the one kernel
-constructor `axle_codegen_kernel::build_machine` (reloc / code-model
+constructor `axle_codegen_kernel::machine::build_machine` (reloc / code-model
 SSOT).
 
 One exception at `-O0`: when stdlib bitcode was merged,
@@ -160,7 +160,7 @@ pairing each leaf's name with its blob — declaring a leaf is a one-line edit
 to `build.rs`'s `NATIVE_IR_LEAVES` list; no second list, no hand-written
 `include_bytes!`. At `-O ≥ 1` on a host target,
 `Compiler::with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)` registers
-the whole batch on `axle_codegen_kernel::NativeIrRegistry`, and
+the whole batch on `axle_codegen_kernel::module::NativeIrRegistry`, and
 `Compiler::import_native_ir` folds it into the user module in one
 `NativeIrRegistry::fold_into` call through the kernel's
 `import_ir_as_available_externally`, which re-links every definition as

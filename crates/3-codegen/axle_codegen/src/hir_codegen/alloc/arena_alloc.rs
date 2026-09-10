@@ -11,9 +11,11 @@
 
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
 
-use axle_codegen_kernel::{
-    expect_ptr, Addr, CallArgs, CondBranch, CondBranchElse, CondBranchLabels, IntCmp, OrderRel,
-};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Addr;
+use axle_codegen_kernel::regions::{CondBranch, CondBranchElse, CondBranchLabels};
 use axle_common::abi::symbol;
 
 use crate::error::{msg, CodegenError};
@@ -199,7 +201,7 @@ fn emit_slow_path<'ctx, 'hir>(
             .and(globals.bigs_len.ptr()),
         labels::LL_ARENA_SLOW_PTR,
     )?;
-    let ptr = expect_ptr(
+    let ptr = downcast::expect_ptr(
         cg.call_basic_value(site, msg::ARENA_INLINE_SLOW_VOID)?,
         "arena slow path returns a pointer",
     )?;
@@ -226,7 +228,7 @@ fn seal_paths<'ctx, 'hir>(
         Some(slow_ptr.into()),
         labels::LL_ARENA_PHI,
     )?;
-    Ok(expect_ptr(
+    Ok(downcast::expect_ptr(
         joined,
         "arena fast/slow merge phi joins two pointers",
     )?)

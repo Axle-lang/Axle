@@ -26,7 +26,9 @@
 
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
-use axle_codegen_kernel::{expect_ptr, CallArgs, IntCmp};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::compare::IntCmp;
+use axle_codegen_kernel::downcast;
 use axle_common::abi::symbol;
 use axle_common::limits::ARRAY_HEADER_SIZE;
 use axle_hir::{HirAllocStrategy, HirExpr, HirType, MallocRuntimeCheck};
@@ -75,7 +77,7 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
     // binding that still names it: nothing bounds that pointer's life here,
     // and `realloc` may move the block.
     let old = match supersedes {
-        Some(e) => Some(expect_ptr(
+        Some(e) => Some(downcast::expect_ptr(
             cg.lower_expr(e)?,
             msg::MALLOC_ARRAY_SUPERSEDED_NOT_A_POINTER,
         )?),
@@ -258,7 +260,7 @@ fn emit_buffer_realloc<'ctx, 'hir>(
         ptr_ty_null.const_null(),
         labels::LL_REALLOC_OLD_IS_NULL,
     )?;
-    let old_base = expect_ptr(
+    let old_base = downcast::expect_ptr(
         cg.ir().select(
             is_null,
             ptr_ty_null.const_null(),

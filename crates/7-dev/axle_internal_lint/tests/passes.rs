@@ -1201,7 +1201,10 @@ fn test_a_lowerer_that_opens_a_region_is_accepted() {
     let t = tree_at(&[(
         &cg("aggregates/array/fill.rs"),
         r#"
-use axle_codegen_kernel::{CondBranch, CondBranchLabels};
+use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels, SynthFn, SynthFnPlan};
+use axle_codegen_kernel::support::{LlvmTypeIdentity, SsaIdentity};
+use axle_codegen_kernel::types;
+use axle_codegen_kernel::widths::IntWrapFlags;
 
 pub fn fill(cg: &mut Cg) -> Result<(), E> {
     let region = CondBranch::open(
@@ -1304,14 +1307,13 @@ fn test_asking_the_kernel_for_the_pointer_type_is_accepted() {
     let t = tree_at(&[(
         &cg("builtins/hash.rs"),
         r#"
-use axle_codegen_kernel::opaque_ptr_type;
 
 pub fn from_carrier(cg: &Cg) -> PointerType<'_> {
     cg.opaque_ptr_type()
 }
 
 pub fn from_context(ctx: &Context) -> PointerType<'_> {
-    opaque_ptr_type(ctx)
+    types::opaque_ptr_type(ctx)
 }
 "#,
     )]);
@@ -1377,7 +1379,6 @@ fn test_asking_the_kernel_for_an_identity_or_a_flag_is_accepted() {
     let t = tree_at(&[(
         &cg("loops/range/latch.rs"),
         r#"
-use axle_codegen_kernel::{IntWrapFlags, LlvmTypeIdentity, SsaIdentity};
 
 pub fn key(ty: BasicTypeEnum) -> LlvmTypeId {
     ty.llvm_type_id()
@@ -1425,7 +1426,6 @@ fn test_opening_a_synth_fn_is_accepted() {
     let t = tree_at(&[(
         &cg("concurrency/thunk.rs"),
         r#"
-use axle_codegen_kernel::{SynthFn, SynthFnPlan};
 
 pub fn build(cg: &mut Cg) -> Result<FunctionValue, E> {
     let synth = SynthFn::open(

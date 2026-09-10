@@ -25,7 +25,7 @@
 //! (`param_abi_attrs::derive`) must stop setting `noundef` for it —
 //! this emission site trusts that decision and does not re-check it.
 
-use axle_codegen_kernel::AttrKind;
+use axle_codegen_kernel::annotate::AttrKind;
 use axle_hir::HirParameter;
 
 use super::SlotShape;

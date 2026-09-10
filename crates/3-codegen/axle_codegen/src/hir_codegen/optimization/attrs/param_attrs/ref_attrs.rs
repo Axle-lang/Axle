@@ -21,7 +21,7 @@
 //! miscompiles — so the soundness lives wholly in the sema proof this
 //! module transcribes.
 
-use axle_codegen_kernel::AttrKind;
+use axle_codegen_kernel::annotate::AttrKind;
 use axle_hir::HirParameter;
 
 use super::SlotShape;

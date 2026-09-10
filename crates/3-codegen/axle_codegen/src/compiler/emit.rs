@@ -12,7 +12,7 @@ use std::{fs, thread};
 use inkwell::context::Context;
 use inkwell::module::Module;
 
-use axle_codegen_kernel::{EmitFormat, Reloc};
+use axle_codegen_kernel::machine::{EmitFormat, Reloc};
 use axle_common::{timed, Profiler};
 
 use super::pipeline::{self, HostTuning};
@@ -368,6 +368,7 @@ fn defined_symbols(module: &Module<'_>) -> HashSet<String> {
 
 #[cfg(test)]
 mod tests {
+    use axle_codegen_kernel::machine::Reloc;
     use std::env;
     use std::fs;
     use std::process;
@@ -376,7 +377,6 @@ mod tests {
     use super::ensure_parent_dir;
     use crate::compiler::Compiler;
     use crate::target::{Arch, Platform, TargetSpec};
-    use axle_codegen_kernel::Reloc;
     use std::path::Path;
 
     /// The bitcode blob path must stay `PIC` even when the source

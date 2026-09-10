@@ -5,7 +5,9 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{expect_int, Block, IntCmp, OrderRel, Signedness};
+use axle_codegen_kernel::compare::{IntCmp, OrderRel, Signedness};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Block;
 use axle_hir::HirExpr;
 
 use crate::error::{internal_err, msg, CodegenError};
@@ -75,8 +77,8 @@ pub(super) fn emit_range_compare<'ctx, 'hir, 'a>(
     let of = Signedness::from_signed(!cmp.both_bounds_nonneg);
     let cond = cg.ir().int_compare(
         IntCmp::ordered(rel, of),
-        expect_int(cmp.i_value, "range induction value is an integer")?,
-        expect_int(hi_val, "range upper bound is an integer")?,
+        downcast::expect_int(cmp.i_value, "range induction value is an integer")?,
+        downcast::expect_int(hi_val, "range upper bound is an integer")?,
         labels::LL_LOOP_IND_CMP,
     )?;
     let br = cg.ir().cond_br(cond, cmp.body_bb, cmp.exit_bb)?;

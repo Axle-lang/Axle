@@ -13,7 +13,8 @@
 use inkwell::context::Context;
 use inkwell::values::FunctionValue;
 
-use axle_codegen_kernel::{apply_fn_attr, AttrKind};
+use axle_codegen_kernel::annotate;
+use axle_codegen_kernel::annotate::AttrKind;
 use axle_hir::{HirFunction, InlineHint};
 
 /// Translate the sema-stamped [`InlineHint::Hint`] variant into the
@@ -26,7 +27,7 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
     f: &HirFunction,
 ) {
     if matches!(f.inline_hint, InlineHint::Hint) {
-        apply_fn_attr(context, llvm_fn, AttrKind::Inlinehint);
+        annotate::apply_fn_attr(context, llvm_fn, AttrKind::Inlinehint);
     }
 }
 

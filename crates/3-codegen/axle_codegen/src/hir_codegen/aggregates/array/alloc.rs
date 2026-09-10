@@ -19,7 +19,8 @@
 use inkwell::types::StructType;
 use inkwell::values::{IntValue, PointerValue};
 
-use axle_codegen_kernel::{array_type_of, CallArgs};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::types;
 use axle_common::abi::symbol;
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 use axle_hir::{HirAllocStrategy, HirType};
@@ -71,7 +72,7 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
     // `debug_assert` because a release build asserts nothing, and the failure
     // it would let through is an `[N x T]` shorter than the program asked for
     // — every address computed through it landing inside the shorter one.
-    let arr_ty = array_type_of(elem_ty, count_const)?;
+    let arr_ty = types::array_type_of(elem_ty, count_const)?;
     let alloca = cg.entry_slot(arr_ty.into(), labels::LL_ARRAY_ALLOCA)?;
 
     // memset the buffer in one shot. A zero fill folds the `0` immediate

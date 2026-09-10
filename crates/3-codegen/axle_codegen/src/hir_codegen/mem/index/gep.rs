@@ -20,10 +20,11 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::{CastOp, GepIndex};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{
-    array_type_of, expect_array_type, expect_int, Addr, ElemGep, InBounds, IndexProof,
-    LlvmTypeIdentity, SsaIdentity,
-};
+use axle_codegen_kernel::bounds::{InBounds, IndexProof};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Addr, ElemGep};
+use axle_codegen_kernel::support::{LlvmTypeIdentity, SsaIdentity};
+use axle_codegen_kernel::types;
 use axle_hir::HirExpr;
 use inkwell::values::{IntValue, PointerValue};
 
@@ -198,7 +199,10 @@ fn widen_index<'ctx, 'hir>(
         dst_width: 64,
     };
     if let Some(cached) = cg.cached_cast(cast_key) {
-        return Ok(expect_int(cached, "cached widened index is an integer")?);
+        return Ok(downcast::expect_int(
+            cached,
+            "cached widened index is an integer",
+        )?);
     }
 
     let v = if idx_is_nonneg {
@@ -288,7 +292,7 @@ fn gep_shape<'ctx, 'hir>(
     // emitting `[0 x T] [0, i]` on it would walk a zero-sized array and
     // silently corrupt whatever is stored after the pointer slot.
     if let Some(arr_hir) = receiver.ty.peel_array().filter(|t| t.is_static_array()) {
-        return Ok(ElemGep::Inline(expect_array_type(
+        return Ok(ElemGep::Inline(downcast::expect_array_type(
             cg.mcg.type_mapper.map(arr_hir)?,
             "a static array receiver maps to an [N x T] LLVM type",
         )?));
@@ -316,12 +320,12 @@ fn gep_shape<'ctx, 'hir>(
     // vectorising strided-store loops as N-way scatter — slower than scalar on
     // x86-64 even with AVX-512. clang and rustc both reach the typed shape.
     //
-    // `array_type_of` refuses a count LLVM cannot carry rather than truncating:
+    // `types::array_type_of` refuses a count LLVM cannot carry rather than truncating:
     // a shorter synthesised array would mark every index past its end as
     // `inbounds` UB. Sema and `limits` reject such a count first, so the door's
     // refusal is unreachable — and it is the door rather than a local
     // `try_from` so a count is converted in one place across codegen.
-    Ok(ElemGep::Inline(array_type_of(elem_storage, n)?))
+    Ok(ElemGep::Inline(types::array_type_of(elem_storage, n)?))
 }
 
 /// The GEP itself, reusing the block's if one with the same operands is

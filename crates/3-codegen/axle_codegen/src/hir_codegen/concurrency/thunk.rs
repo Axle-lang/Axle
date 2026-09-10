@@ -32,10 +32,11 @@ use std::any;
 use inkwell::types::{BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
 
-use axle_codegen_kernel::{
-    call_site_basic, expect_int, expect_ptr, nth_param, CallArgs, Cond, CondBranch,
-    CondBranchLabels, FnParams, SynthFn, SynthFnPlan,
-};
+use axle_codegen_kernel::calls;
+use axle_codegen_kernel::calls::{CallArgs, FnParams};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Cond;
+use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels, SynthFn, SynthFnPlan};
 use axle_common::abi::symbol;
 use axle_hir::HirType;
 
@@ -76,8 +77,8 @@ pub(super) fn build_thunk<'ctx, 'hir>(
     )?;
     let thunk = synth.function();
 
-    let args_ptr = expect_ptr(
-        nth_param(thunk, 0)?,
+    let args_ptr = downcast::expect_ptr(
+        calls::nth_param(thunk, 0)?,
         "spawn thunk args-struct param is a pointer",
     )?;
 
@@ -97,14 +98,15 @@ pub(super) fn build_thunk<'ctx, 'hir>(
             // contents moved into the frame).
             let fut =
                 coro_create::build_coro_frame_and_register(cg, resume, frame_type, &unpacked)?;
-            let fut_handle = expect_int(fut, "axle_coro_create returns an i64 Future handle")?;
+            let fut_handle =
+                downcast::expect_int(fut, "axle_coro_create returns an i64 Future handle")?;
             let await_fn = cg.declare_runtime(symbol::CORO_AWAIT)?;
             let site = cg.ir().call(
                 await_fn,
                 &CallArgs::new().and(fut_handle),
                 labels::LL_SPAWN_ASYNC_AWAIT,
             )?;
-            expect_int(
+            downcast::expect_int(
                 cg.call_basic_value(site, "axle_coro_await must return an i64")?,
                 "axle_coro_await returns an i64",
             )?
@@ -115,7 +117,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
             let site = cg
                 .ir()
                 .call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
-            let result = call_site_basic(site);
+            let result = downcast::call_site_basic(site);
             widen_call_result(cg, result, &result_ty)?
         }
         SpawnKind::Constructor {
@@ -170,7 +172,7 @@ fn widen_call_result<'ctx, 'hir>(
     let has_exc_site = cg
         .ir()
         .call(has_exc_fn, &CallArgs::new(), labels::LL_THUNK_HAS_EXC)?;
-    let has_exc = Cond::assume(expect_int(
+    let has_exc = Cond::assume(downcast::expect_int(
         cg.call_basic_value(has_exc_site, "axle_has_exception must return an i1 (bool)")?,
         "axle_has_exception returns an i1",
     )?);
@@ -202,7 +204,7 @@ fn widen_call_result<'ctx, 'hir>(
         Some(boxed.into()),
         labels::LL_THUNK_COMPOSITE_PHI,
     )?;
-    Ok(expect_int(
+    Ok(downcast::expect_int(
         joined,
         "spawn thunk composite-return phi is i64",
     )?)

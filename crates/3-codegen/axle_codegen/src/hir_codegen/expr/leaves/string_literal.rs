@@ -23,7 +23,7 @@ use std::ffi::CString;
 
 use inkwell::values::{BasicValueEnum, GlobalValue, PointerValue};
 
-use axle_codegen_kernel::define_content_addressed;
+use axle_codegen_kernel::module;
 use axle_common::limits;
 
 use super::ProgramCodegen;
@@ -73,7 +73,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         false,
     );
     let name = labels::ll_string_global(id);
-    let global = define_content_addressed(&cg.mcg.module, &name, init.into());
+    let global = module::define_content_addressed(&cg.mcg.module, &name, init.into());
     global.set_alignment(STRING_HEADER as u32);
 
     if cg.mcg.string_globals.len() <= idx {

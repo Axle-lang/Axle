@@ -1,7 +1,7 @@
 //! `verify()`-backed tests for the IR-assembly kernel.
 //!
-//! Each test builds a tiny function through [`FnBuilder`](crate::FnBuilder)
-//! / [`Diamond`](crate::Diamond) and asserts the module passes
+//! Each test builds a tiny function through [`FnBuilder`](crate::ir::FnBuilder)
+//! / [`Diamond`](crate::regions::Diamond) and asserts the module passes
 //! `module.verify()` — the only check that catches invalid-but-linkable
 //! IR (an empty φ, a fallthrough into an unterminated block, a φ with a
 //! wrong predecessor). Split by concern: [`diamond`] (the φ-seal, the

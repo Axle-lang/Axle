@@ -91,7 +91,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// parent.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when no block is positioned.
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when no block is positioned.
     pub fn current_function(&self) -> IrResult<FunctionValue<'ctx>> {
         self.builder
             .get_insert_block()

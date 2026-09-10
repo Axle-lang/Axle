@@ -18,7 +18,7 @@ use inkwell::context::Context;
 use inkwell::types::{BasicMetadataTypeEnum, BasicTypeEnum};
 
 use super::i64_fn_fixture;
-use crate::{FnBuilder, IrError};
+use crate::ir::{FnBuilder, IrError};
 
 #[test]
 fn test_overflow_result_type_is_the_int_paired_with_an_i1() {

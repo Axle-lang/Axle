@@ -25,7 +25,8 @@ pub mod ref_attrs;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::FunctionValue;
 
-use axle_codegen_kernel::{nth_param, AttrKind, FnAttrPlan};
+use axle_codegen_kernel::annotate::{AttrKind, FnAttrPlan};
+use axle_codegen_kernel::calls;
 use axle_hir::HirParameter;
 
 use crate::error::CodegenError;
@@ -77,7 +78,7 @@ pub(in crate::hir_codegen) fn contribute<'ctx>(
 /// What LLVM lowered parameter `index` to — the only thing here read off the
 /// emitted function rather than off sema's stamps, and read once per slot.
 fn slot_shape(llvm_fn: FunctionValue<'_>, index: usize) -> Result<SlotShape, CodegenError> {
-    Ok(match nth_param(llvm_fn, index)?.get_type() {
+    Ok(match calls::nth_param(llvm_fn, index)?.get_type() {
         BasicTypeEnum::PointerType(_) => SlotShape::Pointer,
         _ => SlotShape::Other,
     })

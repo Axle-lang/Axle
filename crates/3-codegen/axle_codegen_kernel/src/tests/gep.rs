@@ -27,8 +27,8 @@ use inkwell::builder::BuilderError;
 use inkwell::context::Context;
 
 use super::i64_fn_fixture;
-use crate::ElemGep;
-use crate::{FnBuilder, IrError};
+use crate::ir::ElemGep;
+use crate::ir::{FnBuilder, IrError};
 
 #[test]
 fn test_gep_in_bounds_on_an_array_emits_an_inbounds_gep() {
@@ -326,7 +326,7 @@ fn test_element_gep_flat_emits_single_index_gep_on_the_element_type() {
 
     // A flat heap buffer: an opaque pointer to i64 elements.
     let base = fb.alloca_in_entry(fb.opaque_ptr_type(), "buf").unwrap();
-    let buf = crate::expect_ptr(
+    let buf = crate::downcast::expect_ptr(
         fb.load(fb.opaque_ptr_type(), base, "p").unwrap(),
         "loaded a pointer",
     )

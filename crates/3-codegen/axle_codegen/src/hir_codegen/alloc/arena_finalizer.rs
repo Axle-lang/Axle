@@ -25,7 +25,8 @@
 
 use inkwell::values::{IntValue, PointerValue};
 
-use axle_codegen_kernel::{expect_int, CallArgs};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::downcast;
 use axle_common::abi::symbol;
 use axle_hir::FunctionId;
 
@@ -80,7 +81,8 @@ pub(in crate::hir_codegen) fn emit_mark<'ctx, 'hir>(
         .ir()
         .call(f, &CallArgs::new(), labels::LL_ARENA_FINALIZER_MARK)?;
     let v = cg.call_basic_value(site, msg::ARENA_FINALIZERS_LEN_NO_VALUE.to_string())?;
-    expect_int(v, "axle_arena_finalizers_len answers an i64 count").map_err(CodegenError::from)
+    downcast::expect_int(v, "axle_arena_finalizers_len answers an i64 count")
+        .map_err(CodegenError::from)
 }
 
 /// Run the teardowns this scope registered, back down to `watermark`.

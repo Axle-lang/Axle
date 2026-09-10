@@ -52,7 +52,7 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::expect_vector;
+use axle_codegen_kernel::downcast;
 use axle_common::IntKind;
 use axle_hir::{HirExpr, VectorShape};
 
@@ -95,7 +95,7 @@ pub(super) fn lower_load<'ctx, 'hir>(
     // `.as_instruction()` is the backing `load` op. Override the vector
     // type's own alignment down to the element's — `&buf[i]` is only
     // element-aligned for a free `i`.
-    let inst = expect_vector(loaded, "vector builtin load produces a vector value")?
+    let inst = downcast::expect_vector(loaded, "vector builtin load produces a vector value")?
         .as_instruction()
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
     inst.set_alignment(lane_align(cg, shape))

@@ -46,7 +46,8 @@
 
 use inkwell::values::{BasicValueEnum, IntValue};
 
-use axle_codegen_kernel::{expect_float, expect_int, FloatCmp};
+use axle_codegen_kernel::compare::FloatCmp;
+use axle_codegen_kernel::downcast;
 use axle_hir::{HirExpr, HirType, ScalarSignedness};
 
 use super::ProgramCodegen;
@@ -106,7 +107,7 @@ fn int_key<'ctx, 'hir>(
     signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let a = expect_int(v, "sortKey integer operand lowers to an int")?;
+    let a = downcast::expect_int(v, "sortKey integer operand lowers to an int")?;
     let wide = cg.match_int_width(a, i64_ty, signedness)?;
     if !signedness.is_signed() {
         return Ok(wide.into());
@@ -121,9 +122,9 @@ fn float64_key<'ctx, 'hir>(
     v: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let f = expect_float(v, "sortKey float operand lowers to a float")?;
+    let f = downcast::expect_float(v, "sortKey float operand lowers to a float")?;
     let bits = cg.ir().bit_cast(f, i64_ty, labels::LL_NOOP)?;
-    let bits = expect_int(bits, "bitcast f64 yields i64")?;
+    let bits = downcast::expect_int(bits, "bitcast f64 yields i64")?;
     let transformed = order_preserving(cg, bits, 63)?;
     // Any NaN → maximum key, so every NaN sorts after every non-NaN
     // (matching `compare`'s NaN-last order). `fcmp uno x, x` is true iff x
@@ -145,9 +146,9 @@ fn float32_key<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let i32_ty = cg.context.i32_type();
     let i64_ty = cg.context.i64_type();
-    let f = expect_float(v, "sortKey float operand lowers to a float")?;
+    let f = downcast::expect_float(v, "sortKey float operand lowers to a float")?;
     let bits = cg.ir().bit_cast(f, i32_ty, labels::LL_NOOP)?;
-    let bits = expect_int(bits, "bitcast f32 yields i32")?;
+    let bits = downcast::expect_int(bits, "bitcast f32 yields i32")?;
     let transformed = order_preserving(cg, bits, 31)?;
     let wide = cg.ir().int_z_extend(transformed, i64_ty, labels::LL_NOOP)?;
     let is_nan = cg

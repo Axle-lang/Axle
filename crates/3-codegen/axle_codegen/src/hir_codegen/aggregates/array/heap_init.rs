@@ -10,7 +10,8 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{ElemGep, InBounds, IndexProof};
+use axle_codegen_kernel::bounds::{InBounds, IndexProof};
+use axle_codegen_kernel::ir::ElemGep;
 use axle_hir::{HirAllocStrategy, HirExpr, HirType};
 
 use crate::error::{internal_err, msg, CodegenError};

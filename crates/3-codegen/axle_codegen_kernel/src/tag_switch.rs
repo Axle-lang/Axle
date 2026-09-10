@@ -5,8 +5,8 @@
 //! after the last case is filled, so the entry block has to be left and
 //! returned to. That is the step a hand-rolled copy forgets, and the one that
 //! produces a `switch` with the wrong predecessor or a case with no terminator.
-//! [`CondBranch`](crate::CondBranch) is the two-way sibling and
-//! [`CountedLoop`](crate::CountedLoop) the `0..bound` one; all three follow the
+//! [`CondBranch`](crate::regions::CondBranch) is the two-way sibling and
+//! [`CountedLoop`](crate::regions::CountedLoop) the `0..bound` one; all three follow the
 //! same `open` / fill / `close` shape.
 //!
 //! The tag constants stay the caller's — only it knows whether a case is a
@@ -15,7 +15,7 @@
 use inkwell::values::IntValue;
 
 use crate::builder::{FnBuilder, IrError, IrResult};
-use crate::Block;
+use crate::ir::Block;
 
 /// The builder sits in no block, so there is nowhere to emit the `switch`.
 const NO_INSERT_BLOCK: &str = "TagSwitch::open: the builder is in no block";
@@ -57,7 +57,7 @@ impl<'ctx> TagSwitch<'ctx> {
     /// may still emit into it before the first arm.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape)(crate::builder::IrError) when the builder sits in no
+    /// [`IrError::Shape`](crate::ir::IrError::Shape)(crate::builder::IrError) when the builder sits in no
     /// function or in no block.
     pub fn open(
         fb: &FnBuilder<'ctx, '_>,
@@ -85,7 +85,7 @@ impl<'ctx> TagSwitch<'ctx> {
     /// [`Self::close`] add that branch when the block is still open.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape)(crate::builder::IrError) when the builder sits in no
+    /// [`IrError::Shape`](crate::ir::IrError::Shape)(crate::builder::IrError) when the builder sits in no
     /// function.
     pub fn arm(&mut self, fb: &FnBuilder<'ctx, '_>, tag_value: IntValue<'ctx>) -> IrResult<()> {
         self.seal_open_case(fb)?;
@@ -111,7 +111,7 @@ impl<'ctx> TagSwitch<'ctx> {
     /// refusal the caller emits itself.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape)(crate::builder::IrError) when the block the region
+    /// [`IrError::Shape`](crate::ir::IrError::Shape)(crate::builder::IrError) when the block the region
     /// opened from was terminated before the switch could be emitted into it —
     /// the caller ended its entry block after [`Self::open`], and the cases
     /// have no reachable predecessor. Otherwise propagates an inkwell builder

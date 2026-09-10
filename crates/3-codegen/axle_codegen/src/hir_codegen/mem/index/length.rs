@@ -13,7 +13,9 @@
 
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
-use axle_codegen_kernel::{expect_int, CallArgs, GuardAbort, GuardLabels, InBounds};
+use axle_codegen_kernel::bounds::{GuardAbort, GuardLabels, InBounds};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::downcast;
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, HirLenSource};
 
@@ -36,7 +38,7 @@ pub(in crate::hir_codegen) fn load_dynamic_array_len<'ctx, 'hir>(
     let len_gep = cg.ir().array_len_field(base_ptr, labels::LL_IDX_LEN_GEP)?;
     let len_loaded = cg.ir().load_at(len_gep, labels::LL_IDX_LEN_LOAD)?;
     invariant_md::attach_to_load_value(cg.md(), len_loaded)?;
-    Ok(expect_int(
+    Ok(downcast::expect_int(
         len_loaded,
         "dynamic array length loads as an i64",
     )?)

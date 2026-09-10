@@ -10,7 +10,7 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{Addr, Block};
+use axle_codegen_kernel::ir::{Addr, Block};
 use axle_hir::{HirExpr, HirType};
 
 use super::match_pattern::pattern_matches;

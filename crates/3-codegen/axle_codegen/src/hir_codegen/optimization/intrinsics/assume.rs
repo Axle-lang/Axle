@@ -20,7 +20,9 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::FunctionValue;
 
-use axle_codegen_kernel::{get_or_declare_fn, CallArgs, Cond, FnParams};
+use axle_codegen_kernel::calls::{CallArgs, FnParams};
+use axle_codegen_kernel::ir::Cond;
+use axle_codegen_kernel::module;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
@@ -37,7 +39,7 @@ const INTR_ASSUME: &str = labels::LL_INTR_ASSUME;
 /// module.
 ///
 /// # Errors
-/// Surfaces the kernel's [`get_or_declare_fn`] drift error (mapped to
+/// Surfaces the kernel's [`module::get_or_declare_fn`] drift error (mapped to
 /// `CodegenError`) if `@llvm.assume` is already declared on the module
 /// with a signature other than `void(i1)`.
 pub(in crate::hir_codegen) fn intr_assume<'ctx>(
@@ -46,7 +48,7 @@ pub(in crate::hir_codegen) fn intr_assume<'ctx>(
 ) -> Result<FunctionValue<'ctx>, CodegenError> {
     let i1_ty = context.bool_type();
     let signature = FnParams::new().and(i1_ty).fn_type_void(context);
-    Ok(get_or_declare_fn(module, INTR_ASSUME, signature)?)
+    Ok(module::get_or_declare_fn(module, INTR_ASSUME, signature)?)
 }
 
 /// Emit `call void @llvm.assume(i1 %cond)` at the builder's
@@ -77,7 +79,7 @@ pub(in crate::hir_codegen) fn emit_assume<'ctx, 'hir>(
 mod tests {
     use super::*;
     use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
-    use axle_codegen_kernel::IntCmp;
+    use axle_codegen_kernel::compare::IntCmp;
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::HirProgram;
     use inkwell::context::Context;

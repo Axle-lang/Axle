@@ -9,7 +9,8 @@
 use inkwell::types::{BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
 
-use axle_codegen_kernel::{expect_ptr, AbiLayout};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::support::AbiLayout;
 use axle_hir::HirTypeDef;
 use axle_hir::{LocalId, ParamId};
 
@@ -175,7 +176,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let raw = self
             .resolve_param(ASYNC_FRAME_PARAM, ctx_hint::LOAD)?
             .read(self.ir(), labels::LL_CORO_FRAME_PTR)?;
-        let frame_ptr = expect_ptr(raw, "async frame parameter is a pointer")?;
+        let frame_ptr = downcast::expect_ptr(raw, "async frame parameter is a pointer")?;
         Ok((frame_ty, frame_ptr))
     }
 

@@ -1,11 +1,12 @@
-//! [`instruction_of`](crate::instruction_of) coverage — which values answer
+//! [`instruction_of`](crate::downcast::instruction_of) coverage — which values answer
 //! with the instruction that produced them and which answer with nothing.
 
 use inkwell::context::Context;
 use inkwell::types::BasicType;
 
 use super::i64_fn_fixture;
-use crate::{instruction_of, FnBuilder};
+use crate::downcast::instruction_of;
+use crate::ir::FnBuilder;
 
 /// A value produced by an instruction answers with it — the question every
 /// site that annotates a value (an alignment, a `!range`, a fast-math flag)

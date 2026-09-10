@@ -42,7 +42,7 @@
 //! any of those invariants (first-class references, a weaker E0513) would
 //! oblige this stamp to carry its own "did not escape before return" check.
 
-use axle_codegen_kernel::{AttrKind, ReturnAttrPlan};
+use axle_codegen_kernel::annotate::{AttrKind, ReturnAttrPlan};
 use axle_hir::HirType;
 
 use crate::hir_codegen::optimization::attrs::pointee;

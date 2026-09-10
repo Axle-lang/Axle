@@ -12,7 +12,7 @@
 
 use inkwell::context::Context;
 
-use crate::AbiLayout;
+use crate::support::AbiLayout;
 
 /// The x86_64 SysV datalayout, pinned so the expected sizes / offsets below
 /// are ground truth rather than host-dependent.

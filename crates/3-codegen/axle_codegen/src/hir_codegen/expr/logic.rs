@@ -7,7 +7,7 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{CondGuard, CondGuardLabels, GuardedEdge};
+use axle_codegen_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge};
 use axle_hir::{HirExpr, LogicOp};
 
 use super::ProgramCodegen;

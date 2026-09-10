@@ -6,7 +6,7 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::expect_vector;
+use axle_codegen_kernel::downcast;
 use axle_hir::{HirExpr, VectorShape};
 
 use super::ProgramCodegen;
@@ -22,7 +22,7 @@ pub(super) fn lower_insert<'ctx, 'hir>(
     if args.len() != 3 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
-    let v = expect_vector(cg.lower_expr(&args[0])?, "withLane receiver is a vector")?;
+    let v = downcast::expect_vector(cg.lower_expr(&args[0])?, "withLane receiver is a vector")?;
     let idx = cg.lower_int(&args[1])?;
     let x = cg.lower_expr(&args[2])?;
     let out = cg.ir().insert_element(v, x, idx, labels::LL_VEC_INSERT)?;

@@ -19,7 +19,7 @@
 
 use std::mem::{self, Discriminant};
 
-use axle_codegen_kernel::{LlvmTypeId, SsaId};
+use axle_codegen_kernel::support::{LlvmTypeId, SsaId};
 
 /// Which widening a cast emitted.
 ///

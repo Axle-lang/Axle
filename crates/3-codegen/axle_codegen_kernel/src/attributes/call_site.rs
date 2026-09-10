@@ -63,7 +63,7 @@ pub(crate) fn apply_call_return_dereferenceable_or_null<'ctx>(
 /// nothing proves a fact about one call that the declaration cannot state for
 /// every call. Exported as the call-site peer of
 /// [`apply_param_attr`](super::apply_param_attr), for the reason
-/// [`expect_ptr_type`](crate::expect_ptr_type) is.
+/// [`expect_ptr_type`](crate::downcast::expect_ptr_type) is.
 pub fn apply_call_param_attr<'ctx>(
     context: &'ctx Context,
     site: CallSiteValue<'ctx>,
@@ -74,12 +74,12 @@ pub fn apply_call_param_attr<'ctx>(
 }
 
 /// Attach `align(n)` to parameter `param_idx` of a direct call site — the
-/// call-site mirror of [`apply_param_align`](crate::apply_param_align), used by the inline
+/// call-site mirror of [`apply_param_align`](crate::annotate::apply_param_align), used by the inline
 /// memcpy / memset lowerings to widen the emitted load+store to a vector.
 ///
 /// # Errors
-/// [`IrError::Shape`](crate::IrError::Shape) when `n` is not a non-zero power of two within LLVM's
-/// range (see [`apply_param_align`](crate::apply_param_align)).
+/// [`IrError::Shape`](crate::ir::IrError::Shape) when `n` is not a non-zero power of two within LLVM's
+/// range (see [`apply_param_align`](crate::annotate::apply_param_align)).
 pub fn apply_call_param_align<'ctx>(
     context: &'ctx Context,
     site: CallSiteValue<'ctx>,
@@ -95,7 +95,7 @@ pub fn apply_call_param_align<'ctx>(
 }
 
 /// Set the LLVM calling convention on a direct *call site* — the mirror of
-/// [`set_call_conv`](crate::set_call_conv) that keeps a call convention matched to its callee's
+/// [`set_call_conv`](crate::annotate::set_call_conv) that keeps a call convention matched to its callee's
 /// declaration (a mismatch is undefined behaviour).
 pub fn set_call_site_conv(site: CallSiteValue<'_>, conv: u32) {
     site.set_call_convention(conv);

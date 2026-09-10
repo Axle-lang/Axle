@@ -9,8 +9,9 @@
 
 use inkwell::values::InstructionValue;
 
-use axle_codegen_kernel::{
-    Cond, CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge,
+use axle_codegen_kernel::ir::Cond;
+use axle_codegen_kernel::regions::{
+    CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge,
 };
 use axle_hir::{ColdArm, HirBlock, HirElseRef, HirExpr};
 

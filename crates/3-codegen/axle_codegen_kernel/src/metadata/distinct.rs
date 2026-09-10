@@ -29,8 +29,8 @@ use inkwell::context::Context;
 use inkwell::values::{AsValueRef, BasicMetadataValueEnum};
 
 use super::{md_node, md_string, MdNode};
+use crate::ir::{IrError, IrResult};
 use crate::metadata::MdOperand;
-use crate::{IrError, IrResult};
 
 /// Fills the identity slot until the rewrite replaces it. Its text never
 /// reaches the printed IR — it exists only so the node is built with an
@@ -52,7 +52,7 @@ impl<'ctx> MdNode<'ctx> {
     /// result itself.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) if the value LLVM returns for the tuple is not a
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) if the value LLVM returns for the tuple is not a
     /// node carrying at least the identity operand.
     pub fn distinct_self_referential(
         ctx: &'ctx Context,

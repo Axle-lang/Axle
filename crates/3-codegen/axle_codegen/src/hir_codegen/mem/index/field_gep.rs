@@ -6,7 +6,8 @@
 use inkwell::types::StructType;
 use inkwell::values::PointerValue;
 
-use axle_codegen_kernel::{Addr, LlvmTypeIdentity, SsaIdentity};
+use axle_codegen_kernel::ir::Addr;
+use axle_codegen_kernel::support::{LlvmTypeIdentity, SsaIdentity};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::{GepCacheKey, GepIndex};

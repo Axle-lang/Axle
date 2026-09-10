@@ -27,7 +27,7 @@ use crate::builder::{
 };
 use axle_common::IntKind;
 
-use crate::{FnBuilder, IrError};
+use crate::ir::{FnBuilder, IrError};
 
 /// The width a caller names is the width the constant carries, and a negative
 /// value reads back as itself at that width. One test over the three narrow

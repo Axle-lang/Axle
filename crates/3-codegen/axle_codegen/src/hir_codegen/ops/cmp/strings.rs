@@ -8,9 +8,10 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{
-    expect_int, expect_ptr, CallArgs, Cond, CondGuard, CondGuardLabels, GuardedEdge,
-};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Cond;
+use axle_codegen_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge};
 use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
 use axle_hir::{CmpOp, HirExpr, HirType};
 
@@ -67,7 +68,7 @@ pub(in crate::hir_codegen) fn string_equals<'ctx, 'hir>(
     let signature = args.fn_type(bool_ty.into())?;
     let func = cg.declare_shaped_fn(&symbol, signature)?;
     let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
-    Ok(Cond::assume(expect_int(
+    Ok(Cond::assume(downcast::expect_int(
         cg.call_basic_value(site, msg::STRING_EQ_NATIVE_NO_VALUE.to_string())?,
         "__stringEquals returns bool",
     )?))
@@ -119,7 +120,7 @@ pub(in crate::hir_codegen) fn string_equals_maybe_null<'ctx, 'hir>(
     if nullability == StringNullability::NonNull {
         return string_equals(cg, value, other);
     }
-    let nptr = expect_ptr(value, "nullable string value is a pointer")?;
+    let nptr = downcast::expect_ptr(value, "nullable string value is a pointer")?;
     let present = cg.ir().is_not_null(nptr, labels::LL_NULLABLE_IS_NULL)?;
     // A null operand is unequal to any string, and the comparison is skipped
     // rather than run against a null buffer. The region owns both φ

@@ -3,7 +3,9 @@
 
 use inkwell::values::{IntValue, PointerValue};
 
-use axle_codegen_kernel::{expect_int, expect_ptr, Cond, GuardSplit, SplitLabels};
+use axle_codegen_kernel::bounds::{GuardSplit, SplitLabels};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Cond;
 use axle_common::abi::symbol;
 use axle_hir::HirStmt;
 
@@ -55,7 +57,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     // widening of the runtime return (`-> u8` / `-> i32`) MUST update
     // this declaration in lock-step, or the i1 read would silently pick
     // the wrong bit.
-    let has_exc = Cond::assume(expect_int(
+    let has_exc = Cond::assume(downcast::expect_int(
         RuntimeCall::new(cg, symbol::HAS_EXCEPTION).build_basic(labels::LL_HAS_EXCEPTION_CALL)?,
         "axle_has_exception returns a bool (i1)",
     )?);
@@ -206,12 +208,12 @@ fn is_bare_unwind_edge(cg: &ProgramCodegen, unwind_cleanups: &[HirStmt]) -> bool
 fn take_exception_into_ssa<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
 ) -> Result<(PointerValue<'ctx>, IntValue<'ctx>), CodegenError> {
-    let class_val = expect_int(
+    let class_val = downcast::expect_int(
         RuntimeCall::new(cg, symbol::CURRENT_EXCEPTION_CLASS_ID)
             .build_basic(labels::LL_CLASS_ID_LOAD_CALL)?,
         "CURRENT_EXCEPTION_CLASS_ID returns the class id as an integer",
     )?;
-    let ptr_val = expect_ptr(
+    let ptr_val = downcast::expect_ptr(
         RuntimeCall::new(cg, symbol::TAKE_EXCEPTION).build_basic(labels::LL_TAKE_EXCEPTION_CALL)?,
         "take_exception returns the exception pointer",
     )?;

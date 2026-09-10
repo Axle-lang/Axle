@@ -1,5 +1,5 @@
 //! φ well-formedness — both the one-shot [`FnBuilder::phi`] and the
-//! two-phase [`PhiSeal`](crate::PhiSeal).
+//! two-phase [`PhiSeal`](crate::ir::PhiSeal).
 //!
 //! An empty φ and a type-inconsistent φ are invalid IR that links: LLVM
 //! only rejects them at `verify()`, far from the lowerer that built them.
@@ -17,7 +17,7 @@ use inkwell::types::BasicTypeEnum;
 
 use super::i64_fn_fixture;
 use crate::builder::{IntCmp, PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH};
-use crate::{FnBuilder, IrError};
+use crate::ir::{FnBuilder, IrError};
 
 #[test]
 fn test_phi_two_matching_incomings_joins_the_branches() {

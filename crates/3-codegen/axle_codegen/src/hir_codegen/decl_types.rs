@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 
 use inkwell::types::{ArrayType, BasicType, BasicTypeEnum};
 
-use axle_codegen_kernel::array_type_of;
+use axle_codegen_kernel::types;
 use axle_common::{abi, IntKind};
 use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
 
@@ -359,7 +359,7 @@ fn union_storage<'ctx>(
     };
     // The same conversion door as every other array type, re-worded: what is
     // too large here is a union's storage, not an element count a user wrote.
-    array_type_of(elem, size.div_ceil(elem_bytes).max(1))
+    types::array_type_of(elem, size.div_ceil(elem_bytes).max(1))
         .map_err(|_| internal_err(msg::UNION_STORAGE_TOO_LARGE))
 }
 

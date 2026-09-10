@@ -28,8 +28,10 @@
 
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
 
-use axle_codegen_kernel::{emit_checked_alloc, AllocLabels, AllocRequest, NullAbort};
-use axle_codegen_kernel::{CallArgs, IntCmp, OrderRel};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_kernel::heap;
+use axle_codegen_kernel::heap::{AllocLabels, AllocRequest, NullAbort};
 use axle_common::abi;
 
 use crate::error::CodegenError;
@@ -85,7 +87,7 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
     ) -> Result<PointerValue<'ctx>, CodegenError> {
         let msg_ptr = self.panic_message_ptr(abi::ARRAY_ALLOC_OUT_OF_MEMORY_MSG)?;
         let panic_fn = self.declare_runtime(abi::symbol::PANIC_MSG)?;
-        Ok(emit_checked_alloc(
+        Ok(heap::emit_checked_alloc(
             &self.ir(),
             self.context,
             AllocRequest {

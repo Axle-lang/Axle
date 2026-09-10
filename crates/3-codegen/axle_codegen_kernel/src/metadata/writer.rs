@@ -23,8 +23,8 @@ use inkwell::values::{BasicMetadataValueEnum, InstructionValue};
 use axle_common::IntKind;
 
 use crate::builder::int_type_of;
+use crate::ir::IrResult;
 use crate::metadata::{branch_weights_node, kind_id, md_node, md_string, set_metadata, MdNode};
-use crate::IrResult;
 
 /// One operand of a metadata node.
 ///
@@ -125,7 +125,7 @@ impl<'ctx> MdBuilder<'ctx> {
     /// used nowhere else, which is every stamp but a TBAA tag's.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape)(crate::IrError) when LLVM refuses the attachment for
+    /// [`IrError::Shape`](crate::ir::IrError::Shape)(crate::ir::IrError) when LLVM refuses the attachment for
     /// this instruction and kind.
     pub fn stamp(
         self,

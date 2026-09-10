@@ -20,7 +20,7 @@
 
 use inkwell::values::InstructionValue;
 
-use axle_codegen_kernel::MdBuilder;
+use axle_codegen_kernel::annotate::MdBuilder;
 use axle_common::abi::llvm_md;
 use axle_hir::HirTripCount;
 

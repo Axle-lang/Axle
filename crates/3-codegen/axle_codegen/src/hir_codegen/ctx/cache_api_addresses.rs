@@ -15,7 +15,8 @@
 
 use inkwell::values::{BasicValueEnum, PointerValue};
 
-use axle_codegen_kernel::{Block, SsaIdentity};
+use axle_codegen_kernel::ir::Block;
+use axle_codegen_kernel::support::SsaIdentity;
 
 use super::emit_state::HeapPtrSlot;
 use super::{cache_keys, ProgramCodegen};

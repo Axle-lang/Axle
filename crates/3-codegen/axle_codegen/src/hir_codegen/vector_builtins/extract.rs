@@ -7,7 +7,7 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::expect_vector;
+use axle_codegen_kernel::downcast;
 use axle_hir::{HirExpr, VectorShape};
 
 use super::ProgramCodegen;
@@ -23,7 +23,7 @@ pub(super) fn lower_extract<'ctx, 'hir>(
     if args.len() != 2 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
-    let v = expect_vector(
+    let v = downcast::expect_vector(
         cg.lower_expr(&args[0])?,
         "lane-extract receiver is a vector",
     )?;

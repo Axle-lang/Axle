@@ -87,7 +87,10 @@
 
 use inkwell::values::{BasicValueEnum, IntValue};
 
-use axle_codegen_kernel::{expect_int, expect_ptr, get_or_create_global, Addr, CallArgs};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Addr;
+use axle_codegen_kernel::module;
 use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
 use axle_common::hashing::{
     SPLITMIX64_MUL1, SPLITMIX64_MUL2, SPLITMIX64_SHIFT1, SPLITMIX64_SHIFT2, SPLITMIX64_SHIFT3,
@@ -116,7 +119,7 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
     match arg_ty {
         HirType::String => call_hash_string(cg, lowered),
         HirType::I64 | HirType::U64 => {
-            let key = expect_int(lowered, "hash_key i64 operand lowers to an integer")?;
+            let key = downcast::expect_int(lowered, "hash_key i64 operand lowers to an integer")?;
             inline_mix_i64(cg, key)
         }
         // Every narrow key widens by `zext`, signed or not: the hash is over
@@ -144,7 +147,8 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
         // probing isn't pathological on the monotonic-allocation
         // case.
         HirType::User(_) => {
-            let ptr_v = expect_ptr(lowered, "hash_key user-class handle lowers to a pointer")?;
+            let ptr_v =
+                downcast::expect_ptr(lowered, "hash_key user-class handle lowers to a pointer")?;
             let i64_ty = cg.context.i64_type();
             let int_v = cg.ir().ptr_to_int(ptr_v, i64_ty, labels::LL_NOOP)?;
             inline_mix_i64(cg, int_v)
@@ -161,7 +165,7 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
 /// `hash_key` reads it; two modules each holding an `internal` copy would leave
 /// one of them hashing against zero — the HashDoS guard gone, and worse, a key
 /// inserted in one module unfindable from the other. The linkage therefore
-/// follows the unit's [`GlobalScope`](axle_codegen_kernel::GlobalScope): a
+/// follows the unit's [`GlobalScope`](axle_codegen_kernel::module::GlobalScope): a
 /// single-module binary keeps `internal`, a split one gets one definition and N
 /// declarations.
 fn hash_seed_global<'ctx>(
@@ -173,7 +177,7 @@ fn hash_seed_global<'ctx>(
     // The kernel refuses to hand back a same-named global of a divergent type
     // (a drift guard mirroring `get_or_declare_fn`); the `?` surfaces that as
     // a typed `CodegenError` via `From<IrError>` rather than a mistyped load.
-    let g = get_or_create_global(&cg.mcg.module, name, i64_ty.into(), scope)?;
+    let g = module::get_or_create_global(&cg.mcg.module, name, i64_ty.into(), scope)?;
     // The kernel leaves a freshly-created global without an initializer (an
     // external declaration); install the zero initializer on that first
     // creation so the seed lands in `.bss` and is set from `main`'s prologue.
@@ -247,8 +251,8 @@ fn inline_mix_i64<'ctx, 'hir>(
     x: IntValue<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let (k0, k1) = load_hash_key(cg)?;
-    let k0 = expect_int(k0, "hash seed lo (k0) is i64")?;
-    let k1 = expect_int(k1, "hash seed hi (k1) is i64")?;
+    let k0 = downcast::expect_int(k0, "hash seed lo (k0) is i64")?;
+    let k1 = downcast::expect_int(k1, "hash seed hi (k1) is i64")?;
     // SplitMix64: h = x ^ k0; mix two times; finaliser xor-shift.
     let h0 = cg.ir().xor(x, k0, labels::LL_NOOP)?;
     let c1 = cg.ir().const_u64(SPLITMIX64_MUL1);
@@ -304,7 +308,7 @@ fn widen_int_to_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let int_v = expect_int(v, "hash_key narrow integer key is an integer")?;
+    let int_v = downcast::expect_int(v, "hash_key narrow integer key is an integer")?;
     let i64_ty = cg.context.i64_type();
     if int_v.get_type().get_bit_width() == 64 {
         return Ok(int_v);

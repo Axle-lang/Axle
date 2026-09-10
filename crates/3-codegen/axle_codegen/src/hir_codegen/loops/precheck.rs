@@ -6,7 +6,8 @@
 //! loop-invariant and every candidate `arr[i]` covered by it, flipping
 //! those guards to `Elided`. This just transcribes the check (CONV-001).
 
-use axle_codegen_kernel::{expect_int, IntCmp, OrderRel};
+use axle_codegen_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_kernel::downcast;
 use axle_hir::{HirBoundsPrecheck, HirType};
 
 use super::ProgramCodegen;
@@ -30,7 +31,7 @@ pub(in crate::hir_codegen) fn emit_bounds_prechecks<'ctx, 'hir>(
     for pc in prechecks {
         let bound = cg.lower_expr(&pc.bound)?;
         let bound = numeric::coerce_numeric(cg, bound, &HirType::I64)?;
-        let bound = expect_int(bound, "loop upper bound is an integer")?;
+        let bound = downcast::expect_int(bound, "loop upper bound is an integer")?;
         // The same length source the per-iteration guard would have read,
         // stamped on the precheck by the pass that removed that guard.
         let len = mem::stamped_array_len(cg, &pc.receiver, pc.len_source)?;

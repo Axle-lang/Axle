@@ -28,7 +28,7 @@ LLVM resources mutated during emission. Reached as `cg.mcg.<field>`.
 | Field | Role |
 |---|---|
 | `module` | the LLVM `Module<'ctx>` |
-| `builder` | the LLVM IR builder. Lowerers never drive it raw: block / branch / φ / alloca plumbing goes through `cg.ir()`, a guarded `axle_codegen_kernel::FnBuilder` over this builder (open-block-checked terminators, `PhiSeal` type-state for φ incomings, `alloca_in_entry` as the sole alloca path). An excursion elsewhere in the function (`alloca_in_entry`, `with_position_before` / `with_position_after`) runs on a detached builder and leaves this one's insertion point untouched. Gated by `axle_internal_lint`'s `raw-builder-in-codegen`. |
+| `builder` | the LLVM IR builder. Lowerers never drive it raw: block / branch / φ / alloca plumbing goes through `cg.ir()`, a guarded `axle_codegen_kernel::ir::FnBuilder` over this builder (open-block-checked terminators, `PhiSeal` type-state for φ incomings, `alloca_in_entry` as the sole alloca path). An excursion elsewhere in the function (`alloca_in_entry`, `with_position_before` / `with_position_after`) runs on a detached builder and leaves this one's insertion point untouched. Gated by `axle_internal_lint`'s `raw-builder-in-codegen`. |
 | `type_mapper: HirTypeMapper<'ctx>` | HirType → LLVM type cache |
 | `functions: Vec<FunctionValue<'ctx>>` | LLVM user-function table indexed by `FunctionId.0`. Write-once: pushed in pass 2 via `declare_function`, locked by `freeze()` at the pass 2/3 boundary. Runtime externs and spawn thunks deliberately bypass this Vec — they're addressed by symbol name, not by `FunctionId`. |
 | `frozen: bool` (private) | mirrors `IdTable::frozen` on the sema side; flipped by `freeze()`, asserted by `declare_function` |

@@ -11,9 +11,9 @@
 use inkwell::types::{BasicTypeEnum, VectorType};
 use inkwell::values::{BasicValueEnum, CallSiteValue, VectorValue};
 
-use axle_codegen_kernel::{
-    call_site_basic, expect_float_type, expect_vector, get_or_declare_fn, CallArgs,
-};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::module;
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
 
@@ -31,8 +31,8 @@ fn finish_reduce<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     site: CallSiteValue<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let basic =
-        call_site_basic(site).ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
+    let basic = downcast::call_site_basic(site)
+        .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
     fast_math::apply_to_value(basic, cg.state.bindings.current_fp_mode);
     Ok(basic)
 }
@@ -49,7 +49,7 @@ fn call_reduce_intrinsic<'ctx>(
     answers: BasicTypeEnum<'ctx>,
     label: &str,
 ) -> Result<CallSiteValue<'ctx>, CodegenError> {
-    let func = get_or_declare_fn(&cg.mcg.module, intrinsic, args.fn_type(answers)?)?;
+    let func = module::get_or_declare_fn(&cg.mcg.module, intrinsic, args.fn_type(answers)?)?;
     Ok(cg.ir().call(func, args, label)?)
 }
 
@@ -63,7 +63,7 @@ pub(super) fn lower_sum<'ctx, 'hir>(
     if args.len() != 1 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
-    let v = expect_vector(cg.lower_expr(&args[0])?, "vec sum: operand is a vector")?;
+    let v = downcast::expect_vector(cg.lower_expr(&args[0])?, "vec sum: operand is a vector")?;
     let vec_ty = vec_llvm_ty(cg, shape)?;
     if has_runtime_kernel(shape) && shape.elem.is_float() {
         return emit_runtime_reduce(
@@ -84,7 +84,8 @@ pub(super) fn lower_sum<'ctx, 'hir>(
     // one is associative and takes none. That is the whole difference.
     let (intrinsic, call_args, label) = if shape.elem.is_float() {
         let zero =
-            expect_float_type(elem_ll, "vec fadd-reduce accumulator lane is a float")?.const_zero();
+            downcast::expect_float_type(elem_ll, "vec fadd-reduce accumulator lane is a float")?
+                .const_zero();
         (
             labels::ll_reduce_fadd_intrinsic(shape.lanes, scalar_tag),
             CallArgs::new().and(zero).and(v),
@@ -116,7 +117,7 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
     if args.len() != 1 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
-    let v = expect_vector(
+    let v = downcast::expect_vector(
         cg.lower_expr(&args[0])?,
         "vec reduce min/max: operand is a vector",
     )?;

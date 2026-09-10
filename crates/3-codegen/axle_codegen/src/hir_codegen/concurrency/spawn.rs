@@ -12,7 +12,8 @@ use inkwell::types::{BasicTypeEnum, StructType};
 use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
 use inkwell::AtomicOrdering;
 
-use axle_codegen_kernel::{CallArgs, SyncScope};
+use axle_codegen_kernel::atomics::SyncScope;
+use axle_codegen_kernel::calls::CallArgs;
 use axle_common::abi::symbol;
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirType};
 

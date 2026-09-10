@@ -7,7 +7,9 @@
 
 use inkwell::values::{BasicValueEnum, IntValue};
 
-use axle_codegen_kernel::{expect_int, Block, IntWrapFlags};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Block;
+use axle_codegen_kernel::widths::IntWrapFlags;
 
 use super::metadata;
 use crate::error::CodegenError;
@@ -108,7 +110,7 @@ fn emit_latch<'ctx, 'hir>(
     vectorize_hint: Option<axle_common::VectorizeHint>,
     nuw: InductionNuw,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let i_int = expect_int(i_value, "range induction value is an integer")?;
+    let i_int = downcast::expect_int(i_value, "range induction value is an integer")?;
     let one = cg.ir().const_exact(i_int.get_type(), 1)?;
     let next = build_induction_inc(cg, i_int, one, nuw)?;
     let latch_br = cg.ir().br(header_bb)?;

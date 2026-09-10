@@ -22,7 +22,7 @@
 | `Range<T>` | anonymous `{ T start, T end, i1 inclusive }` `StructType` |
 | `Task<T>` | `IntType(i64)` (OS-thread handle ID — `t.join()` consumes it) |
 | `Future<T>` | `IntType(i64)` (coroutine handle ID — `await f` consumes it) |
-| `Function(sig)` | **fat pointer** `{ ptr code, ptr env }` (`axle_codegen_kernel::fat_pointer_type` via `closure_fat_type`) — a closure carrier, not a bare fn pointer |
+| `Function(sig)` | **fat pointer** `{ ptr code, ptr env }` (`axle_codegen_kernel::types::fat_pointer_type` via `closure_fat_type`) — a closure carrier, not a bare fn pointer |
 | `Error` | raises `CodegenError::Internal` — sema must replace `Error` placeholders before codegen runs |
 | `Vec { elem, lanes }` | `<lanes x elem>` (SIMD) |
 | `TypeParam(_)` | placeholder `i8` (template body) |
@@ -115,7 +115,7 @@ An `enum` is a **value type** — never heap-allocated (`decl_types::enum_body`)
 
 Both shapes are the kernel's **tag-first aggregate**: field 0 is the
 discriminant, and whatever follows is the payload the discriminant chooses
-between. `axle_codegen_kernel::tag_first_constant` owns that layout for the
+between. `axle_codegen_kernel::downcast::tag_first_constant` owns that layout for the
 constant case and refuses a tag that does not fit field 0, so a producer cannot
 assemble a shape the readers do not expect.
 

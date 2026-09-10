@@ -14,9 +14,10 @@ use inkwell::AddressSpace;
 
 use super::i64_fn_fixture;
 use crate::builder::{IntCmp, OrderRel};
-use crate::{
-    Addr, CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, FnBuilder, GuardedEdge,
-    NullGuard, NullGuardLabels,
+use crate::ir::{Addr, FnBuilder};
+use crate::regions::{
+    CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge, NullGuard,
+    NullGuardLabels,
 };
 
 fn labels() -> CondBranchLabels<'static> {

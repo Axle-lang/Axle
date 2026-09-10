@@ -1,7 +1,7 @@
 //! LLVM string-attribute key/value constants owned by the back-end.
 //!
 //! The zero-payload enum attributes (`nounwind`, `nonnull`, `readonly`,
-//! …) are spelled by the kernel's [`axle_codegen_kernel::AttrKind`], and
+//! …) are spelled by the kernel's [`axle_codegen_kernel::annotate::AttrKind`], and
 //! the integer-valued ones (`allocsize`, `memory`, `dereferenceable`,
 //! `align`) by its dedicated apply functions — none of those spellings
 //! live here anymore.

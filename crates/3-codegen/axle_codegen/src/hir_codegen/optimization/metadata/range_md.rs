@@ -35,7 +35,7 @@ use std::num::NonZeroU32;
 use inkwell::values::InstructionOpcode;
 use inkwell::values::{BasicValueEnum, InstructionValue};
 
-use axle_codegen_kernel::MdBuilder;
+use axle_codegen_kernel::annotate::MdBuilder;
 use axle_common::abi::llvm_md;
 use axle_hir::HirType;
 

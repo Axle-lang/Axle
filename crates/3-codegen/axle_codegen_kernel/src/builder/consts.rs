@@ -48,7 +48,7 @@ pub fn opaque_ptr_type(ctx: &Context) -> PointerType<'_> {
 /// *instructions* (`sdiv`/`udiv`, `sext`/`zext`) rather than on the type.
 ///
 /// Free rather than a method alone because a carrier that holds only the
-/// context — [`MdBuilder`](crate::MdBuilder) — needs the same answer, and two
+/// context — [`MdBuilder`](crate::annotate::MdBuilder) — needs the same answer, and two
 /// matches over [`IntBits`] would be two places for a width to be wrong.
 pub fn int_type_of(ctx: &Context, kind: IntKind) -> IntType<'_> {
     match kind.width() {
@@ -82,7 +82,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// `value` as a constant of `ty`, refused when the width does not hold it.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when `ty`'s width holds no such value under either
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when `ty`'s width holds no such value under either
     /// reading, or when that width is past 64 bits. The detail names the value
     /// and the window, in the order a reader needs them.
     pub fn const_exact(&self, ty: IntType<'ctx>, value: i128) -> IrResult<IntValue<'ctx>> {

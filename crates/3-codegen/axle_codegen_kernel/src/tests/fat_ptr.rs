@@ -11,7 +11,8 @@ use inkwell::types::BasicTypeEnum;
 use inkwell::AddressSpace;
 
 use super::i64_fn_fixture;
-use crate::{fat_pointer_type, FnBuilder, IrError};
+use crate::ir::{FnBuilder, IrError};
+use crate::types::fat_pointer_type;
 
 #[test]
 fn test_fat_pointer_type_is_two_opaque_pointers() {

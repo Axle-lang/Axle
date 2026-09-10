@@ -20,7 +20,9 @@ use inkwell::module::Module;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::values::{BasicValueEnum, FunctionValue, GlobalValue, PointerValue};
 
-use axle_codegen_kernel::{Addr, GlobalScope, MdBuilder};
+use axle_codegen_kernel::annotate::MdBuilder;
+use axle_codegen_kernel::ir::Addr;
+use axle_codegen_kernel::module::GlobalScope;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{HirProgram, TypeIndices};
 
@@ -190,7 +192,7 @@ pub(crate) struct ProgramCodegen<'ctx, 'hir> {
     /// per compilation by
     /// [`crate::hir_codegen::builtins::build_builtin_dispatcher`] instead
     /// of being rebuilt on every builtin call. `lower_builtin_call`
-    /// consults it through [`axle_codegen_kernel::BuiltinDispatcher::lookup`],
+    /// consults it through [`axle_codegen_kernel::support::BuiltinDispatcher::lookup`],
     /// which copies the `(Arity, fn)` entry out so the field's `&self`
     /// borrow is released before the lowering re-borrows `self` mutably.
     pub(crate) builtins: BuiltinRouter<'ctx, 'hir>,

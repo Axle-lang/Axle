@@ -11,7 +11,8 @@ use std::vec::Vec;
 use inkwell::context::Context;
 use inkwell::types::{BasicType, BasicTypeEnum, FunctionType, PointerType, StructType};
 
-use axle_codegen_kernel::{array_type_of, opaque_ptr_type as kernel_opaque_ptr_type, FnParams};
+use axle_codegen_kernel::calls::FnParams;
+use axle_codegen_kernel::types;
 use axle_hir::{nullable, HirTypeDef};
 use axle_hir::{ArraySize, HirType, TypeId};
 
@@ -127,7 +128,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// mapper. Both codegen spellings reach the kernel's one definition, so
     /// they cannot answer differently.
     pub(super) fn opaque_ptr_type(&self) -> PointerType<'ctx> {
-        kernel_opaque_ptr_type(self.context)
+        types::opaque_ptr_type(self.context)
     }
 
     /// LLVM element type for an array slot whose HIR element is `elem`.
@@ -306,7 +307,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
         match size {
             ArraySize::Static(n) => {
                 let elem_ty = self.array_elem_storage_type(elem)?;
-                Ok(array_type_of(elem_ty, n)?.as_basic_type_enum())
+                Ok(types::array_type_of(elem_ty, n)?.as_basic_type_enum())
             }
             ArraySize::Dynamic => Ok(self.opaque_ptr_type().as_basic_type_enum()),
         }

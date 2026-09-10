@@ -15,7 +15,8 @@ use inkwell::context::Context;
 
 use super::i64_fn_fixture;
 use crate::builder::IntCmp;
-use crate::{FnBuilder, TagSwitch, TagSwitchLabels};
+use crate::ir::FnBuilder;
+use crate::regions::{TagSwitch, TagSwitchLabels};
 
 fn labels() -> TagSwitchLabels<'static> {
     TagSwitchLabels {

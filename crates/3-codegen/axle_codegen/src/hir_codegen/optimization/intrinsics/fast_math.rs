@@ -1,7 +1,7 @@
 //! Which fast-math bundle a function's [`FpMode`] asks for.
 //!
 //! The policy only. LLVM's bit layout, the opcode guard and the stamping live
-//! in the kernel ([`axle_codegen_kernel::FastMath`]); what this module holds is
+//! in the kernel ([`axle_codegen_kernel::fp::FastMath`]); what this module holds is
 //! the one thing that names an Axle concept — the mapping from the mode sema
 //! stamped on the function to the flags that mode has earned.
 //!
@@ -9,7 +9,8 @@
 
 use inkwell::values::{BasicValueEnum, FloatValue, InstructionValue};
 
-use axle_codegen_kernel::{stamp_fast_math, stamp_fast_math_on_value, FastMath};
+use axle_codegen_kernel::fp;
+use axle_codegen_kernel::fp::FastMath;
 use axle_hir::FpMode;
 
 /// The bundle `mode` earns.
@@ -30,21 +31,21 @@ pub(in crate::hir_codegen) fn flags_for(mode: FpMode) -> FastMath {
 /// Stamp `mode`'s bundle on the instruction backing a float value.
 pub(in crate::hir_codegen) fn apply_to_float(value: FloatValue<'_>, mode: FpMode) {
     if let Some(inst) = value.as_instruction() {
-        stamp_fast_math(inst, flags_for(mode));
+        fp::stamp_fast_math(inst, flags_for(mode));
     }
 }
 
 /// Stamp directly, when the caller already holds the instruction — a float
 /// compare returns an `IntValue` whose owning instruction is the `fcmp`.
 pub(in crate::hir_codegen) fn apply_to_instruction(inst: InstructionValue<'_>, mode: FpMode) {
-    stamp_fast_math(inst, flags_for(mode));
+    fp::stamp_fast_math(inst, flags_for(mode));
 }
 
 /// Stamp on an FP-producing **result** whose type varies — a float scalar, a
 /// SIMD vector, or the `i1` a float compare yields. The uniform entry point
 /// for the vector-builtin sites.
 pub(in crate::hir_codegen) fn apply_to_value(value: BasicValueEnum<'_>, mode: FpMode) {
-    stamp_fast_math_on_value(value, flags_for(mode));
+    fp::stamp_fast_math_on_value(value, flags_for(mode));
 }
 
 #[cfg(test)]

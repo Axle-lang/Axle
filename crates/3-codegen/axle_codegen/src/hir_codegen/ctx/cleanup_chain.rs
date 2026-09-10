@@ -7,7 +7,7 @@
 
 use inkwell::values::IntValue;
 
-use axle_codegen_kernel::{Addr, Block};
+use axle_codegen_kernel::ir::{Addr, Block};
 use axle_common::abi::symbol;
 
 use super::{cleanup, ProgramCodegen};

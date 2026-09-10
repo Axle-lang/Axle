@@ -22,7 +22,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
 
-use axle_codegen_kernel::{lld_link, LldError, LldFlavor, Reloc};
+use axle_codegen_kernel::machine;
+use axle_codegen_kernel::machine::{LldError, LldFlavor, Reloc};
 
 use crate::error::msg;
 use crate::error::{emit_err, CodegenError};
@@ -130,7 +131,7 @@ pub(super) fn link_to_executable(
     if target.is_windows() {
         // No subprocess: the argv below *is* lld-link's command line, and LLD
         // is linked into this compiler. A failed link is LLD's own report.
-        return lld_link(LldFlavor::Coff, &argv::windows(&inputs, link))
+        return machine::lld_link(LldFlavor::Coff, &argv::windows(&inputs, link))
             .map_err(|e| failed_link(output, e));
     }
 

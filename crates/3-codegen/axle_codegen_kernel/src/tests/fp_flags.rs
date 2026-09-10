@@ -10,7 +10,7 @@
 
 use inkwell::context::Context;
 
-use crate::{stamp_fast_math, stamp_fast_math_on_value, FastMath};
+use crate::fp::{stamp_fast_math, stamp_fast_math_on_value, FastMath};
 
 #[test]
 fn test_the_bundle_composes_from_its_named_flags() {

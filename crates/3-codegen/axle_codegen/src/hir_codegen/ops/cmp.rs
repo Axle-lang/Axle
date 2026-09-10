@@ -8,7 +8,8 @@ pub(in crate::hir_codegen) mod strings;
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{expect_float, expect_int, FloatCmp, IntCmp, OrderRel};
+use axle_codegen_kernel::compare::{FloatCmp, IntCmp, OrderRel};
+use axle_codegen_kernel::downcast;
 use axle_hir::{CmpOp, HirExpr, HirType, ScalarSignedness};
 
 use crate::error::{internal_err, msg, CodegenError};
@@ -156,8 +157,8 @@ fn scalar_cmp<'ctx, 'hir>(
         };
         let cmp_result = cg.ir().float_compare(
             pred,
-            expect_float(l, "cmp lhs coerces to float")?,
-            expect_float(r, "cmp rhs coerces to float")?,
+            downcast::expect_float(l, "cmp lhs coerces to float")?,
+            downcast::expect_float(r, "cmp rhs coerces to float")?,
             labels::LL_FCMP,
         )?;
         // Float compares accept fast-math flags too; stamp via the
@@ -186,8 +187,8 @@ fn scalar_cmp<'ctx, 'hir>(
             .ir()
             .int_compare(
                 pred,
-                expect_int(l, "cmp lhs coerces to int")?,
-                expect_int(r, "cmp rhs coerces to int")?,
+                downcast::expect_int(l, "cmp lhs coerces to int")?,
+                downcast::expect_int(r, "cmp rhs coerces to int")?,
                 labels::LL_ICMP,
             )?
             .as_int()
@@ -234,12 +235,12 @@ fn cmp_pointers<'ctx, 'hir>(
     let li = match l_raw {
         BasicValueEnum::PointerValue(p) => fb.ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?,
         BasicValueEnum::IntValue(i) => i,
-        other => expect_int(other, "cmp_pointers lhs must be int-like")?,
+        other => downcast::expect_int(other, "cmp_pointers lhs must be int-like")?,
     };
     let ri = match r_raw {
         BasicValueEnum::PointerValue(p) => fb.ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?,
         BasicValueEnum::IntValue(i) => i,
-        other => expect_int(other, "cmp_pointers rhs must be int-like")?,
+        other => downcast::expect_int(other, "cmp_pointers rhs must be int-like")?,
     };
     Ok(fb
         .int_compare(pred, li, ri, labels::LL_ICMP)?

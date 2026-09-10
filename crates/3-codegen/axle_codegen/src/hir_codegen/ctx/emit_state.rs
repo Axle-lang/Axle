@@ -10,7 +10,8 @@
 
 use inkwell::values::{IntValue, PointerValue};
 
-use axle_codegen_kernel::{Addr, Block, DenseMap};
+use axle_codegen_kernel::ir::{Addr, Block};
+use axle_codegen_kernel::support::DenseMap;
 
 use super::block_cache_state::BlockCaches;
 use super::ProgramCodegen;

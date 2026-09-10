@@ -20,7 +20,7 @@ use std::env;
 use std::ffi::OsString;
 use std::path::Path;
 
-use axle_codegen_kernel::Reloc;
+use axle_codegen_kernel::machine::Reloc;
 
 use super::flags::{
     elf_strip_flag, ENV_AXLE_DEBUG_INFO, LINKER_AS_NEEDED, LINKER_BUILD_ID_NONE,

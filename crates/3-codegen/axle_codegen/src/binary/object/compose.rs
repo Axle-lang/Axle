@@ -13,7 +13,7 @@ use inkwell::module::Module;
 use inkwell::targets::TargetMachine;
 use inkwell::OptimizationLevel;
 
-use axle_codegen_kernel::DEFAULT_RELOC;
+use axle_codegen_kernel::machine;
 use axle_common::timed;
 
 use super::machine::write_module;
@@ -54,7 +54,7 @@ pub fn module_to_binary(
             target,
             output,
             link: &LinkConfig::default(),
-            reloc: DEFAULT_RELOC,
+            reloc: machine::DEFAULT_RELOC,
             prof: None,
         },
     )
@@ -194,7 +194,7 @@ mod tests {
             target: &target,
             output: &output,
             link: &LinkConfig::default(),
-            reloc: DEFAULT_RELOC,
+            reloc: machine::DEFAULT_RELOC,
             prof: None,
         };
         let mut seen = PathBuf::new();

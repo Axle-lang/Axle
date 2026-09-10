@@ -21,7 +21,7 @@
 use inkwell::types::{BasicTypeEnum, StructType};
 use inkwell::values::{BasicValueEnum, PointerValue};
 
-use axle_codegen_kernel::Addr;
+use axle_codegen_kernel::ir::Addr;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

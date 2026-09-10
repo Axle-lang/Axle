@@ -229,7 +229,7 @@ pub(crate) const ERR_ALIGN_DOMAIN: &str =
 /// `true` when `n` is an `align` operand LLVM can represent.
 ///
 /// The predicate half of [`require_representable_align`], exposed so a
-/// caller holding a whole attribute set as data ([`crate::FnAttrPlan`]) can
+/// caller holding a whole attribute set as data ([`crate::annotate::FnAttrPlan`]) can
 /// screen every operand *before* attaching the first one, instead of
 /// discovering the bad one mid-application.
 pub(crate) fn align_is_representable(n: u64) -> bool {
@@ -340,7 +340,7 @@ pub fn apply_param_dereferenceable<'ctx>(
 /// is UB on the first misaligned access).
 ///
 /// # Errors
-/// [`IrError::Shape`](crate::IrError::Shape) when `n` is not a non-zero power of two within LLVM's
+/// [`IrError::Shape`](crate::ir::IrError::Shape) when `n` is not a non-zero power of two within LLVM's
 /// range — a value LLVM would reject at `verify()`, long after this site.
 pub fn apply_param_align<'ctx>(
     context: &'ctx Context,

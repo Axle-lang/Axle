@@ -8,7 +8,7 @@
 
 use inkwell::values::{BasicValueEnum, IntValue};
 
-use axle_codegen_kernel::{expect_float, expect_int};
+use axle_codegen_kernel::downcast;
 use axle_hir::ScalarSignedness;
 use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirLValue, HirType};
 
@@ -183,8 +183,8 @@ fn apply_bit_op<'ctx, 'hir>(
     // a typed guard rather than `into_int_value()` — the latter panics
     // inside inkwell on a `FloatValue`, which would crash the compiler
     // (CONV-021/023) if the gate ever regressed.
-    let l = expect_int(lhs, msg::COMPOUND_BIT_NON_INTEGER)?;
-    let r = expect_int(rhs, msg::COMPOUND_BIT_NON_INTEGER)?;
+    let l = downcast::expect_int(lhs, msg::COMPOUND_BIT_NON_INTEGER)?;
+    let r = downcast::expect_int(rhs, msg::COMPOUND_BIT_NON_INTEGER)?;
     // `x >>= n` must select the same instruction `x = x >> n` does, and that
     // is the shifted value's signedness. `result_ty` is the target's type,
     // which for a compound assignment *is* the left operand — the witness
@@ -242,8 +242,8 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
         // Delegate to the standalone float path so the divisor-zero
         // guard (and FpMode stamping) fires on compound `x /= y` too;
         // the shared helper owns the canonical per-op label.
-        let l = expect_float(lhs, msg::COMPOUND_ARITH_NON_FLOAT)?;
-        let r = expect_float(rhs, msg::COMPOUND_ARITH_NON_FLOAT)?;
+        let l = downcast::expect_float(lhs, msg::COMPOUND_ARITH_NON_FLOAT)?;
+        let r = downcast::expect_float(rhs, msg::COMPOUND_ARITH_NON_FLOAT)?;
         let out = ops::arith_float(cg, op, l, r)?;
         Ok(out.into())
     } else {
@@ -252,8 +252,8 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
         // helper owns the canonical per-op label. A compound target
         // carries no per-node signedness stamp, and every current scalar
         // is signed, so the signed witness matches the standalone path.
-        let l = expect_int(lhs, msg::COMPOUND_ARITH_NON_INTEGER)?;
-        let r = expect_int(rhs, msg::COMPOUND_ARITH_NON_INTEGER)?;
+        let l = downcast::expect_int(lhs, msg::COMPOUND_ARITH_NON_INTEGER)?;
+        let r = downcast::expect_int(rhs, msg::COMPOUND_ARITH_NON_INTEGER)?;
         // A compound target carries no per-node `div_guard` stamp, so the
         // signed-div / -rem guard always fires on `x /= y` / `x %= y`.
         let out = ops::arith_int(cg, op, l, r, ScalarSignedness::Signed, SignedDivGuard::Emit)?;

@@ -8,7 +8,9 @@
 
 use inkwell::values::{BasicValueEnum, FloatMathValue, FloatValue, IntMathValue, IntValue};
 
-use axle_codegen_kernel::{expect_float, expect_int, expect_vector, FnBuilder, SsaIdentity};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::FnBuilder;
+use axle_codegen_kernel::support::SsaIdentity;
 use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
 
 use super::div_guard::{self, SignedDivGuard};
@@ -58,12 +60,12 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
     let l = coerce_numeric(cg, l, result_ty)?;
     let r = coerce_numeric(cg, r, result_ty)?;
     if result_ty.is_float() {
-        let lf = expect_float(l, "float result type coerces the LHS to a float")?;
-        let rf = expect_float(r, "float result type coerces the RHS to a float")?;
+        let lf = downcast::expect_float(l, "float result type coerces the LHS to a float")?;
+        let rf = downcast::expect_float(r, "float result type coerces the RHS to a float")?;
         Ok(arith_float(cg, op, lf, rf)?.into())
     } else {
-        let li = expect_int(l, "non-float arithmetic coerces the LHS to an int")?;
-        let ri = expect_int(r, "non-float arithmetic coerces the RHS to an int")?;
+        let li = downcast::expect_int(l, "non-float arithmetic coerces the LHS to an int")?;
+        let ri = downcast::expect_int(r, "non-float arithmetic coerces the RHS to an int")?;
         if let Some(hit) = lookup_int_arith_cache(cg, op, li, ri) {
             return Ok(hit);
         }
@@ -144,8 +146,8 @@ pub(in crate::hir_codegen) fn arith_vector<'ctx, 'hir>(
     r: BasicValueEnum<'ctx>,
     signed: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let lv = expect_vector(l, "Vec result type lowers the LHS to a SIMD vector")?;
-    let rv = expect_vector(r, "Vec result type lowers the RHS to a SIMD vector")?;
+    let lv = downcast::expect_vector(l, "Vec result type lowers the LHS to a SIMD vector")?;
+    let rv = downcast::expect_vector(r, "Vec result type lowers the RHS to a SIMD vector")?;
     // Same UB shapes as the scalar guards, lifted lane-wise: a zero
     // divisor lane (poison for `sdiv`/`udiv`, `±Inf` for `fdiv`), plus —
     // for signed integer lanes only — the `INT_MIN / -1` overflow lane,

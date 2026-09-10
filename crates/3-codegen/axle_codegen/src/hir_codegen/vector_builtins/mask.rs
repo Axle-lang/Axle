@@ -18,7 +18,8 @@ use std::num::NonZeroU32;
 
 use inkwell::values::{BasicValueEnum, IntValue, VectorValue};
 
-use axle_codegen_kernel::{expect_int, expect_vector, IntCmp, OrderRel};
+use axle_codegen_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_kernel::downcast;
 use axle_hir::{HirExpr, VectorShape};
 
 use super::ProgramCodegen;
@@ -36,7 +37,7 @@ pub(super) fn lower_movemask<'ctx, 'hir>(
     if shape.elem.is_float() {
         return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
     }
-    let v = expect_vector(
+    let v = downcast::expect_vector(
         cg.lower_expr(&args[0])?,
         "movemask: operand is an integer-lane vector",
     )?;
@@ -72,8 +73,8 @@ pub(super) fn lower_eq_movemask<'ctx, 'hir>(
     if shape.elem.is_float() {
         return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
     }
-    let a = expect_vector(cg.lower_expr(&args[0])?, "eq.movemask: lhs is a vector")?;
-    let b = expect_vector(cg.lower_expr(&args[1])?, "eq.movemask: rhs is a vector")?;
+    let a = downcast::expect_vector(cg.lower_expr(&args[0])?, "eq.movemask: lhs is a vector")?;
+    let b = downcast::expect_vector(cg.lower_expr(&args[1])?, "eq.movemask: rhs is a vector")?;
     let cmp = cg
         .ir()
         .vector_int_compare(IntCmp::Eq, a, b, labels::LL_VEC_EQ_MOVEMASK)?;
@@ -102,7 +103,7 @@ fn pack_lane_bits<'ctx>(
                 .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))?,
         )
         .map_err(|_| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))?;
-    let packed: IntValue<'ctx> = expect_int(
+    let packed: IntValue<'ctx> = downcast::expect_int(
         cg.ir()
             .bit_cast(cmp, packed_ty, labels::LL_VEC_MOVEMASK_PACKED)?,
         "movemask: bitcast packs lane bits into an integer",

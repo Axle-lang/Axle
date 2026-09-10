@@ -9,7 +9,7 @@
 
 use inkwell::context::Context;
 
-use crate::{ArgMismatch, CallArgs, FnParams};
+use crate::calls::{ArgMismatch, CallArgs, FnParams};
 
 /// The declared parameters are the arguments' own types, in order — not a
 /// second list a caller could get wrong. Read back off the signature, which is

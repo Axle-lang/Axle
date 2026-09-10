@@ -42,7 +42,7 @@ use std::mem;
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::CallArgs;
+use axle_codegen_kernel::calls::CallArgs;
 use axle_common::abi::symbol;
 use axle_hir::HirType;
 

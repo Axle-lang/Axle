@@ -22,7 +22,10 @@
 
 use inkwell::values::{BasicValueEnum, FunctionValue, PointerValue};
 
-use axle_codegen_kernel::{call_site_basic, nth_param, CallArgs, FnParams, SynthFn, SynthFnPlan};
+use axle_codegen_kernel::calls;
+use axle_codegen_kernel::calls::{CallArgs, FnParams};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::regions::{SynthFn, SynthFnPlan};
 use axle_common::abi::symbol;
 use axle_hir::{FunctionId, HirType};
 
@@ -133,10 +136,10 @@ fn adapter_for<'ctx, 'hir>(
     // ignored trailing env at slot n.
     let mut forwarded = CallArgs::with_capacity(real_params.len());
     for i in 0..real_params.len() {
-        forwarded.push(nth_param(adapter, i)?);
+        forwarded.push(calls::nth_param(adapter, i)?);
     }
     let site = cg.ir().call(real_fn, &forwarded, LL_CALL)?;
-    match call_site_basic(site) {
+    match downcast::call_site_basic(site) {
         Some(v) => cg.ir().ret(Some(&v))?,
         None => cg.ir().ret(None)?,
     };

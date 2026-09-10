@@ -8,7 +8,10 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{expect_int, expect_ptr, CallArgs, Cond, IntCmp};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::compare::IntCmp;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Cond;
 use axle_common::abi::fn_name;
 use axle_common::abi::printf_spec::PrintfSpec;
 use axle_hir::{HirExpr, HirType};
@@ -175,7 +178,7 @@ fn emit_print_arg<'ctx, 'hir>(
             let chosen = cg
                 .ir()
                 .select(is_null, null_fmt, fmt_ptr, labels::LL_PRINT_NULL_FMT)?;
-            expect_ptr(chosen, "the selected print format is a string pointer")?
+            downcast::expect_ptr(chosen, "the selected print format is a string pointer")?
         }
     };
     let fn_val = cg.declare_runtime(spec.symbol)?;
@@ -290,7 +293,7 @@ fn coerce_nullable<'ctx, 'hir>(
         // guarded builder's compare takes integers, and the address is the
         // whole of the question either way.
         let as_int = ptr_to_i64(cg, value)?;
-        let int_v = expect_int(as_int, "a pointer-shaped nullable ptrtoints to an i64")?;
+        let int_v = downcast::expect_int(as_int, "a pointer-shaped nullable ptrtoints to an i64")?;
         let zero = int_v.get_type().const_zero();
         let is_null = cg
             .ir()
@@ -389,7 +392,7 @@ fn ptr_to_i64<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
     let as_int = cg.ir().ptr_to_int(
-        expect_ptr(value, "print: ptr_to_i64 operand is a pointer")?,
+        downcast::expect_ptr(value, "print: ptr_to_i64 operand is a pointer")?,
         i64_ty,
         labels::LL_PTR_INT,
     )?;

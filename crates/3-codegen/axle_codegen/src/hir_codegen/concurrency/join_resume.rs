@@ -28,10 +28,13 @@
 use inkwell::types::StructType;
 use inkwell::values::{FunctionValue, PointerValue};
 
-use axle_codegen_kernel::{
-    expect_int, expect_ptr, nth_param, Addr, Block, CallArgs, CondGuard, CondGuardLabels, FnParams,
-    GuardedEdge, IntCmp, SplitLabels, SynthFn, SynthFnPlan,
-};
+use axle_codegen_kernel::bounds::SplitLabels;
+use axle_codegen_kernel::calls;
+use axle_codegen_kernel::calls::{CallArgs, FnParams};
+use axle_codegen_kernel::compare::IntCmp;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Addr, Block};
+use axle_codegen_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge, SynthFn, SynthFnPlan};
 use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
 use axle_hir::{ArraySize, HirAllocStrategy, HirType};
 
@@ -118,7 +121,10 @@ fn open_resume_fn<'ctx>(
     )?;
     let f = synth.function();
 
-    let ptr = expect_ptr(nth_param(f, 0)?, "join-resume frame param is a pointer")?;
+    let ptr = downcast::expect_ptr(
+        calls::nth_param(f, 0)?,
+        "join-resume frame param is a pointer",
+    )?;
     Ok((ResumeFrame { f, ty, ptr }, synth))
 }
 
@@ -157,7 +163,7 @@ fn begin_collector_on_first_entry<'ctx>(
         &CallArgs::new().and(children_ptr).and(count),
         labels::LL_JOIN_RESUME_BEGIN_CALL,
     )?;
-    let js_new = expect_ptr(
+    let js_new = downcast::expect_ptr(
         cg.call_basic_value(begin_site, "axle_join_begin must return a pointer")?,
         "axle_join_begin returns a pointer",
     )?;
@@ -186,7 +192,7 @@ fn step_and_park_if_pending<'ctx>(
         &CallArgs::new().and(js),
         labels::LL_JOIN_RESUME_STEP_CALL,
     )?;
-    let status = expect_int(
+    let status = downcast::expect_int(
         cg.call_basic_value(step_site, "axle_join_step must return an i64")?,
         "axle_join_step returns an i64",
     )?;
@@ -264,7 +270,7 @@ fn emit_done_path<'ctx>(
         &CallArgs::new().and(js),
         labels::LL_JOIN_RESUME_TAKE_RAW,
     )?;
-    let raw = expect_ptr(
+    let raw = downcast::expect_ptr(
         cg.call_basic_value(take_site, "axle_join_take_raw must return a pointer")?,
         "axle_join_take_raw returns a pointer",
     )?;

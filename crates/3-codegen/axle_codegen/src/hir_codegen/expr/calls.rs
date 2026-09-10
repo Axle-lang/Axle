@@ -11,7 +11,8 @@ use std::mem;
 
 use inkwell::values::{BasicValueEnum, FunctionValue};
 
-use axle_codegen_kernel::{call_site_basic, expect_ptr, expect_struct, CallShape};
+use axle_codegen_kernel::calls::CallShape;
+use axle_codegen_kernel::downcast;
 use axle_hir::TailPosition;
 use axle_hir::{CallEffect, HirCallTarget, HirExpr, HirNodeId, HirType};
 
@@ -139,11 +140,12 @@ fn lower_indirect_call<'ctx, 'hir>(
     // with the environment in field 1.
     let (code, env) = if shape.is_thin() {
         (
-            expect_ptr(callee_val, "a thin function value is a code pointer")?,
+            downcast::expect_ptr(callee_val, "a thin function value is a code pointer")?,
             None,
         )
     } else {
-        let fat = expect_struct(callee_val, "indirect call callee is a fat function value")?;
+        let fat =
+            downcast::expect_struct(callee_val, "indirect call callee is a fat function value")?;
         let (code, env) = cg
             .ir()
             .split_fat_pointer(fat, LL_FNVAL_CODE, LL_FNVAL_ENV)?;
@@ -153,7 +155,7 @@ fn lower_indirect_call<'ctx, 'hir>(
     let site = cg
         .ir()
         .call_through(fn_ty, code, &lowered, env, shape, LL_CALL)?;
-    let result = match (call_site_basic(site), result_ty) {
+    let result = match (downcast::call_site_basic(site), result_ty) {
         (Some(v), _) => v,
         (None, HirType::Unit) => cg.unit_placeholder(),
         (None, _) => return Err(internal_err(msg::callee_void_but_non_unit(result_ty))),
@@ -198,7 +200,7 @@ fn lower_llvm_call<'ctx, 'hir>(
     if let Some(id) = callee_id {
         call_conv::apply_to_call_site(cg, site, id);
     }
-    let result = match (call_site_basic(site), result_ty) {
+    let result = match (downcast::call_site_basic(site), result_ty) {
         (Some(v), _) => v,
         // Callee returned void and HIR agrees: produce the canonical
         // Unit placeholder (`i8 0`) so the surrounding expression

@@ -16,7 +16,7 @@ pub mod tbaa;
 use inkwell::values::InstructionOpcode;
 use inkwell::values::{BasicValueEnum, InstructionValue};
 
-use axle_codegen_kernel::instruction_of;
+use axle_codegen_kernel::downcast;
 
 /// `Some(inst)` when `value` is the direct result of an LLVM `load`,
 /// else `None`. The single guard shared by every load-metadata
@@ -24,11 +24,11 @@ use axle_codegen_kernel::instruction_of;
 /// node is only valid on the load it describes, never on a constant,
 /// a GEP, or an already-narrowed value.
 ///
-/// The dispatch to the instruction is the kernel's `instruction_of`, whose
+/// The dispatch to the instruction is the kernel's `downcast::instruction_of`, whose
 /// match is exhaustive — so a new `BasicValueEnum` variant breaks the build
 /// there (CONV-003) rather than silently routing a new value shape past this
 /// guard.
 pub(super) fn underlying_load(value: BasicValueEnum<'_>) -> Option<InstructionValue<'_>> {
-    let inst = instruction_of(value)?;
+    let inst = downcast::instruction_of(value)?;
     (inst.get_opcode() == InstructionOpcode::Load).then_some(inst)
 }

@@ -12,7 +12,7 @@ use inkwell::context::Context;
 
 use axle_common::IntKind;
 
-use crate::{MdBuilder, MdOperand};
+use crate::annotate::{MdBuilder, MdOperand};
 
 /// Build a function with one `add`, stamp `kind` with `operands` on it, and
 /// return the printed module.

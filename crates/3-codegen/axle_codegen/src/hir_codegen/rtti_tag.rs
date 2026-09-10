@@ -55,7 +55,7 @@
 use inkwell::types::StructType;
 use inkwell::values::{IntValue, PointerValue};
 
-use axle_codegen_kernel::Addr;
+use axle_codegen_kernel::ir::Addr;
 use axle_common::abi;
 use axle_hir::{HirTypeDef, TypeId};
 

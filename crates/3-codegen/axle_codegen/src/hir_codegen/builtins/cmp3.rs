@@ -43,9 +43,10 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{
-    expect_float, expect_int, expect_ptr, CallArgs, Cond, FloatCmp, IntCmp, OrderRel, Signedness,
-};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::compare::{FloatCmp, IntCmp, OrderRel, Signedness};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Cond;
 use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
 use axle_hir::{HirExpr, HirType, ScalarSignedness};
 
@@ -111,8 +112,8 @@ fn three_way_ptr<'ctx, 'hir>(
     a: BasicValueEnum<'ctx>,
     b: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let a = expect_ptr(a, "compare user-class operand lowers to a pointer")?;
-    let b = expect_ptr(b, "compare user-class operand lowers to a pointer")?;
+    let a = downcast::expect_ptr(a, "compare user-class operand lowers to a pointer")?;
+    let b = downcast::expect_ptr(b, "compare user-class operand lowers to a pointer")?;
     let i64_ty = cg.context.i64_type();
     let ai = cg.ir().ptr_to_int(a, i64_ty, labels::LL_NOOP)?;
     let bi = cg.ir().ptr_to_int(b, i64_ty, labels::LL_NOOP)?;
@@ -132,8 +133,8 @@ fn three_way_int<'ctx, 'hir>(
     b: BasicValueEnum<'ctx>,
     signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let a = expect_int(a, "compare integer operand lowers to an int")?;
-    let b = expect_int(b, "compare integer operand lowers to an int")?;
+    let a = downcast::expect_int(a, "compare integer operand lowers to an int")?;
+    let b = downcast::expect_int(b, "compare integer operand lowers to an int")?;
     let of = Signedness::from_signed(signedness.is_signed());
     let gt = IntCmp::ordered(OrderRel::Gt, of);
     let lt = IntCmp::ordered(OrderRel::Lt, of);
@@ -149,8 +150,8 @@ fn three_way_float<'ctx, 'hir>(
     a: BasicValueEnum<'ctx>,
     b: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let a = expect_float(a, "compare float operand lowers to a float")?;
-    let b = expect_float(b, "compare float operand lowers to a float")?;
+    let a = downcast::expect_float(a, "compare float operand lowers to a float")?;
+    let b = downcast::expect_float(b, "compare float operand lowers to a float")?;
     let ordered_gt = cg.ir().float_compare(FloatCmp::Gt, a, b, labels::LL_NOOP)?;
     let ordered_lt = cg.ir().float_compare(FloatCmp::Lt, a, b, labels::LL_NOOP)?;
     // `fcmp uno x, x` is true iff x is NaN.

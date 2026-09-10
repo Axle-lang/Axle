@@ -74,9 +74,12 @@
 
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
-use axle_codegen_kernel::{
-    apply_allocator_attrs, expect_ptr, CallArgs, Cond, FastPath, FastPathLabels, IntCmp, OrderRel,
-};
+use axle_codegen_kernel::annotate;
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Cond;
+use axle_codegen_kernel::regions::{FastPath, FastPathLabels};
 use axle_common::abi::symbol;
 use axle_common::limits::{
     STRING_ALLOC_OVERHEAD_BYTES, STRING_HEADER_SIZE, STRING_MAX_PAYLOAD_BYTES,
@@ -101,7 +104,7 @@ pub(super) fn lower_string_clone<'ctx, 'hir>(
     // Arity (exactly one string) is guaranteed by the builtin dispatcher's
     // `Arity::Exact(1)` check before this lowering runs.
     let src = cg.lower_expr(&args[0])?;
-    let src = expect_ptr(src, "__string_clone source AxleString lowers to a pointer")?;
+    let src = downcast::expect_ptr(src, "__string_clone source AxleString lowers to a pointer")?;
 
     // Every failed precondition lands on the shim, so the region names that
     // block once and no step below has to carry it.
@@ -136,7 +139,7 @@ pub(super) fn lower_string_clone<'ctx, 'hir>(
         Some(from_shim.into()),
         labels::LL_STR_CLONE_PHI,
     )?;
-    let merged = expect_ptr(
+    let merged = downcast::expect_ptr(
         joined,
         "__string_clone inline/shim merge phi joins two pointers",
     )?;
@@ -225,14 +228,14 @@ fn alloc_buffer<'ctx, 'hir>(
     // deliberately not used — it flushes the arena cursor before every call,
     // and this callee cannot run a user callback that would allocate arena.
     let pool_alloc = cg.declare_runtime(symbol::STRING_POOL_ALLOC)?;
-    apply_allocator_attrs(cg.context, pool_alloc)?;
+    annotate::apply_allocator_attrs(cg.context, pool_alloc)?;
 
     let site = cg.ir().call(
         pool_alloc,
         &CallArgs::new().and(total),
         labels::LL_STR_CLONE_BASE,
     )?;
-    Ok(expect_ptr(
+    Ok(downcast::expect_ptr(
         cg.call_basic_value(site, msg::MALLOC_RETURNED_NO_VALUE)?,
         "the string pool allocator returns a pointer",
     )?)
@@ -291,7 +294,7 @@ fn call_shim<'ctx, 'hir>(
         &CallArgs::new().and(src),
         labels::LL_STR_CLONE_CALL,
     )?;
-    Ok(expect_ptr(
+    Ok(downcast::expect_ptr(
         cg.call_basic_value(site, msg::STRING_CLONE_NO_VALUE)?,
         "axle_string_clone returns a pointer",
     )?)
@@ -475,7 +478,7 @@ mod tests {
     }
 
     /// Error case (CONV-033): a non-pointer source must surface a typed error
-    /// rather than panic inside `expect_ptr`.
+    /// rather than panic inside `downcast::expect_ptr`.
     #[test]
     fn test_string_clone_non_pointer_source_errors() {
         let bad = HirExpr::new(

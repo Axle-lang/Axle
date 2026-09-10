@@ -104,7 +104,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// exact.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when the emitted instruction is not an `add`;
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the emitted instruction is not an `add`;
     /// otherwise propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError)(inkwell::builder::BuilderError).
     pub fn int_add_flags(
         &self,
@@ -164,7 +164,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// reasons [`Self::int_add_flags`] gives.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when the emitted instruction is not a `trunc`;
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the emitted instruction is not a `trunc`;
     /// otherwise propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError)(inkwell::builder::BuilderError).
     pub fn int_truncate_flags(
         &self,

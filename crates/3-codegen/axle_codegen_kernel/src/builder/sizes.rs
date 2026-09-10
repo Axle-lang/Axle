@@ -39,7 +39,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// call sites feeding the *same* allocator signature.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when `ty` has no statically known size (an opaque
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when `ty` has no statically known size (an opaque
     /// struct), or when the measure is wider than `i64`; otherwise
     /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError)(inkwell::builder::BuilderError).
     pub fn type_size_i64<T: BasicType<'ctx>>(&self, ty: T, name: &str) -> IrResult<IntValue<'ctx>> {
@@ -53,7 +53,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// only the width normalisation can fail.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when the measure is wider than `i64`; otherwise
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the measure is wider than `i64`; otherwise
     /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError)(inkwell::builder::BuilderError).
     pub fn type_align_i64<T: BasicType<'ctx>>(
         &self,

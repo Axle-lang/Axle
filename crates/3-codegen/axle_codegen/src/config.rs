@@ -3,7 +3,7 @@
 //! Kept separate from `compiler/` so the module stays focused
 //! on the `Compiler` builder + its `compile_*` entry points.
 
-use axle_codegen_kernel::{MergeFunctions, PassPipeline};
+use axle_codegen_kernel::machine::{MergeFunctions, PassPipeline};
 
 /// Optimisation level requested by the caller.
 ///

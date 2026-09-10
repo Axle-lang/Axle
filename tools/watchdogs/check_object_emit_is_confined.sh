@@ -4,7 +4,7 @@
 # `TargetMachine::write_to_file` is the last step of a compile, and it happily
 # writes an object from a module nobody verified: the linker accepts it, the
 # build is green, and the first sign is the produced program misbehaving. So
-# the write does not stand alone — `axle_codegen_kernel::verify_and_write`
+# the write does not stand alone — `axle_codegen_kernel::machine::verify_and_write`
 # verifies first and is the only place that names it, and
 # `binary/object/machine.rs::write_module` is the only Axle-side caller.
 #
@@ -50,7 +50,7 @@ if [[ -n "$hits" ]]; then
     echo "TargetMachine::write_to_file called outside the kernel's emit door:"
     printf '%s\n' "$hits" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'
     echo
-    echo "Emit through 'axle_codegen_kernel::verify_and_write', or — from"
+    echo "Emit through 'axle_codegen_kernel::machine::verify_and_write', or — from"
     echo "axle_codegen — through 'binary::write_module', which wraps it with"
     echo "the machine choice and the stage timings. A module written without"
     echo "verification produces an object the linker accepts and the program"

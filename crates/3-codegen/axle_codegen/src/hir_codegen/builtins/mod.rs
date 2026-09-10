@@ -42,7 +42,7 @@ use bits::family::{BITREVERSE, BSWAP, CTLZ, CTPOP, CTTZ, FSHL, FSHR};
 use bits::lower_bit_intrinsic as bit;
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{Arity, BuiltinDispatcher};
+use axle_codegen_kernel::support::{Arity, BuiltinDispatcher};
 use axle_common::abi::fn_name;
 use axle_hir::builtins;
 use axle_hir::{BuiltinId, HirExpr};
@@ -813,14 +813,14 @@ mod tests {
     }
 
     /// Lock the hand-written `axle_hir::builtins::Arity` → kernel
-    /// `axle_codegen_kernel::Arity` bridge (`kernel_arity`). The two enums
+    /// `axle_codegen_kernel::support::Arity` bridge (`kernel_arity`). The two enums
     /// are structurally identical but live in different layers; the
     /// `match` in `kernel_arity` is already exhaustive at compile time (a
     /// new source variant reddens it), and this pins the value mapping so
     /// an `Exact`↔`AtLeast` transposition can't slip through silently.
     #[test]
     fn kernel_arity_bridges_every_variant_in_phase() {
-        use axle_codegen_kernel::Arity as K;
+        use axle_codegen_kernel::support::Arity as K;
         use axle_hir::builtins::Arity as H;
 
         assert_eq!(super::kernel_arity(H::Exact(3)), K::Exact(3));

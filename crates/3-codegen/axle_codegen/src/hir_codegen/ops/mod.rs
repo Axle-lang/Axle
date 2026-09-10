@@ -32,7 +32,9 @@ pub(in crate::hir_codegen) use float_intrinsic::lower as lower_float_intrinsic;
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::labels;
-use axle_codegen_kernel::{expect_float, expect_int, operand_value, FnBuilder, IntCmp};
+use axle_codegen_kernel::compare::IntCmp;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::FnBuilder;
 use axle_hir::{BitOp, HirExpr, HirType, ScalarSignedness, UnaryOp};
 use inkwell::values::{BasicValueEnum, IntValue};
 
@@ -181,7 +183,7 @@ pub(in crate::hir_codegen) fn unary<'ctx, 'hir>(
         UnaryOp::BitNot => Ok(cg
             .ir()
             .not(
-                expect_int(v, "bitwise-not (~) operand is an integer")?,
+                downcast::expect_int(v, "bitwise-not (~) operand is an integer")?,
                 labels::LL_BNOT,
             )?
             .into()),
@@ -197,7 +199,7 @@ fn lower_neg<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if result_ty.is_float() {
         let fneg = cg.ir().float_neg(
-            expect_float(v, "float negation operand is a float")?,
+            downcast::expect_float(v, "float negation operand is a float")?,
             labels::LL_FNEG,
         )?;
         optimization::fast_math::apply_to_float(fneg, cg.state.bindings.current_fp_mode);
@@ -206,7 +208,7 @@ fn lower_neg<'ctx, 'hir>(
     Ok(cg
         .ir()
         .int_neg(
-            expect_int(v, "integer negation operand is an integer")?,
+            downcast::expect_int(v, "integer negation operand is an integer")?,
             labels::LL_NEG,
         )?
         .into())
@@ -220,7 +222,7 @@ fn lower_logical_not<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let int_v = expect_int(v, "logical-not (!) operand is an integer")?;
+    let int_v = downcast::expect_int(v, "logical-not (!) operand is an integer")?;
     if let Some(src) = bool_trunc_source(int_v) {
         let zero = src.get_type().const_zero();
         let cmp = cg
@@ -257,8 +259,8 @@ fn bool_trunc_source(int_v: IntValue) -> Option<IntValue> {
     if inst.get_opcode() != InstructionOpcode::Trunc {
         return None;
     }
-    let src = expect_int(
-        operand_value(inst.get_operand(0)?)?,
+    let src = downcast::expect_int(
+        downcast::operand_value(inst.get_operand(0)?)?,
         "trunc-to-i1 source operand is an integer",
     )
     .ok()?;

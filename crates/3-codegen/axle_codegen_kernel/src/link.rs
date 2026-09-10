@@ -105,7 +105,7 @@ fn require_nul_terminated(bytes: &[u8]) -> Result<(), ModuleLinkError> {
 /// linking to rule out a spurious mismatch in `link_in_module` when the
 /// two describe the same target in different spellings.
 ///
-/// Crate-private, with [`NativeIrRegistry`](crate::NativeIrRegistry) as the
+/// Crate-private, with [`NativeIrRegistry`](crate::module::NativeIrRegistry) as the
 /// door: the registry folds a set of leaves in registration order and names
 /// the failing one, and a back end holding both would have a second way to
 /// fold one leaf that carries neither.
@@ -176,7 +176,7 @@ pub fn link_bitcode_module<'ctx>(
 /// linking, exactly as in [`import_ir_as_available_externally`].
 ///
 /// Crate-private for the same reason as its `available_externally` sibling:
-/// [`NativeIrRegistry::fold_into_linkonce`](crate::NativeIrRegistry) is
+/// [`NativeIrRegistry::fold_into_linkonce`](crate::module::NativeIrRegistry) is
 /// the door.
 ///
 /// # Errors

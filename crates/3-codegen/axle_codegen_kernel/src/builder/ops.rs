@@ -46,7 +46,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Emit a `return value` (or `return void` when `value` is `None`).
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when the current block is already terminated
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the current block is already terminated
     /// (a second terminator is invalid IR); otherwise propagates an
     /// inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn ret(&self, value: Option<&dyn BasicValue<'ctx>>) -> IrResult<InstructionValue<'ctx>> {
@@ -293,7 +293,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// arms and an `else_block` default.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when the current block is already terminated
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the current block is already terminated
     /// (a second terminator is invalid IR); otherwise propagates an
     /// inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub(crate) fn switch(
@@ -319,7 +319,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// stale; naming the entry block instead is a φ whose incoming is not a
     /// predecessor, which `verify()` reports far from the arm.
     ///
-    /// [`crate::CondBranch`], [`crate::FastPath`] and their siblings ride
+    /// [`crate::regions::CondBranch`], [`crate::regions::FastPath`] and their siblings ride
     /// this; a caller reaching for it directly is holding a shape none of them
     /// model, and tracking the exit block by hand is the part it must not do.
     ///
@@ -336,7 +336,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
 
     /// [`Self::branch_to`], paired with the value the arm produced.
     ///
-    /// A dead arm carries no value: `(None, None)` is [`crate::Diamond::seal`]'s
+    /// A dead arm carries no value: `(None, None)` is [`crate::regions::Diamond::seal`]'s
     /// spelling for a branch with nowhere to come from, and pairing here is what
     /// stops each caller from remembering to drop the value itself.
     ///

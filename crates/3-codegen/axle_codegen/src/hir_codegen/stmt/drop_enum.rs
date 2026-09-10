@@ -22,7 +22,7 @@
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::PointerValue;
 
-use axle_codegen_kernel::{TagSwitch, TagSwitchLabels};
+use axle_codegen_kernel::regions::{TagSwitch, TagSwitchLabels};
 use axle_common::abi::symbol;
 use axle_hir::{ArrayElementCleanup, ElementOwnership, EnumPayloadDrop, HirType, LocalId, TypeId};
 

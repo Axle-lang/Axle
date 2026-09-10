@@ -27,7 +27,7 @@
 use inkwell::types::FunctionType;
 use inkwell::values::FunctionValue;
 
-use axle_codegen_kernel::abi_fn_type;
+use axle_codegen_kernel::calls;
 use axle_common::abi::runtime_fn::def_for_symbol;
 
 use super::ProgramCodegen;
@@ -48,7 +48,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ) -> Result<FunctionValue<'ctx>, CodegenError> {
         let def = def_for_symbol(symbol)
             .ok_or_else(|| internal_err(msg::runtime_symbol_uncatalogued(symbol)))?;
-        let fn_ty = abi_fn_type(self.context, def.params, def.ret);
+        let fn_ty = calls::abi_fn_type(self.context, def.params, def.ret);
         self.declare_named(symbol, fn_ty)
     }
 

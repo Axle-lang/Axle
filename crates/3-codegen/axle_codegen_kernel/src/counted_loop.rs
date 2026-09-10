@@ -25,7 +25,7 @@ use inkwell::values::IntValue;
 use crate::builder::{
     expect_int, Addr, FnBuilder, IntCmp, IrError, IrResult, OrderRel, Signedness,
 };
-use crate::Block;
+use crate::ir::Block;
 
 /// The labels a [`CountedLoop`] names, one per block and per value it
 /// materialises.
@@ -80,7 +80,7 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
     /// two-variant enum for it.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape)(crate::builder::IrError) when the builder sits
+    /// [`IrError::Shape`](crate::ir::IrError::Shape)(crate::builder::IrError) when the builder sits
     /// in no function or the current block is already terminated;
     /// propagates an inkwell builder error.
     pub fn open(

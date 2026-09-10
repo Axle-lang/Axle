@@ -12,10 +12,11 @@ use std::iter;
 use inkwell::types::VectorType;
 use inkwell::values::{IntValue, VectorValue};
 
-use axle_codegen_kernel::{
-    call_site_basic, expect_int, expect_int_type, get_or_declare_fn, CallArgs, Cond, FloatCmp,
-    IntCmp,
-};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::compare::{FloatCmp, IntCmp};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Cond;
+use axle_codegen_kernel::module;
 use axle_hir::HirType;
 
 use super::guard_msg;
@@ -58,7 +59,7 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
             // unsigned operands like `255 / 255`).
             (r_is_zero, guard_msg::VEC_UNSIGNED_DIV)
         } else {
-            let elem = expect_int_type(
+            let elem = downcast::expect_int_type(
                 vec_ty.get_element_type(),
                 "signed vector div guard lane type is an integer",
             )?;
@@ -89,10 +90,10 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
     let bool_ty = cg.ir().bool_type();
     let args = CallArgs::new().and(bad_vec);
     let signature = args.fn_type(bool_ty.into())?;
-    let func = get_or_declare_fn(&cg.mcg.module, &intrinsic_name, signature)?;
+    let func = module::get_or_declare_fn(&cg.mcg.module, &intrinsic_name, signature)?;
     let site = cg.ir().call(func, &args, labels::LL_VDIV_GUARD_ANY)?;
-    let any_bad = Cond::assume(expect_int(
-        call_site_basic(site)
+    let any_bad = Cond::assume(downcast::expect_int(
+        downcast::call_site_basic(site)
             .ok_or_else(|| error::internal_err(msg::VECTOR_DIV_GUARD_NO_REDUCE_VALUE))?,
         "vector.reduce.or fold produces an i1 integer",
     )?);

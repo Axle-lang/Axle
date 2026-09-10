@@ -5,7 +5,7 @@ use inkwell::context::Context;
 
 use super::i64_fn_fixture;
 use crate::builder::{IntCmp, OrderRel};
-use crate::{Cond, FnBuilder};
+use crate::ir::{Cond, FnBuilder};
 
 /// The combinations stay inside the type and emit the one-bit instructions.
 ///

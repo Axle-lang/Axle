@@ -2,7 +2,8 @@
 //! the public API surface (helpers + the `Compiler` re-export) stays
 //! the only thing in the module's namespace at first glance.
 
-use axle_codegen_kernel::{DEFAULT_CODE_MODEL, DEFAULT_RELOC};
+use axle_codegen_kernel::machine;
+use axle_codegen_kernel::machine::Reloc;
 use axle_hir::{ParamAbiAttrs, SlotClass, Stamped};
 
 use super::*;
@@ -737,8 +738,6 @@ fn test_cached_layout_string_unknown_triple_returns_none() {
 /// relocation model of every emitted binary.
 #[test]
 fn test_compiler_reloc_mode_defaults_to_pic() {
-    use axle_codegen_kernel::Reloc;
-
     assert_eq!(
         Compiler::new("reloc_probe").reloc_mode(),
         Reloc::Pic,
@@ -746,8 +745,11 @@ fn test_compiler_reloc_mode_defaults_to_pic() {
     );
     // The kernel default the four machine sites read must agree — the
     // single source of truth for the relocation model / code model.
-    assert_eq!(DEFAULT_RELOC, Reloc::Pic);
-    assert_eq!(DEFAULT_CODE_MODEL, inkwell::targets::CodeModel::Small);
+    assert_eq!(machine::DEFAULT_RELOC, Reloc::Pic);
+    assert_eq!(
+        machine::DEFAULT_CODE_MODEL,
+        inkwell::targets::CodeModel::Small
+    );
 }
 
 /// `with_reloc_mode(Static)` overrides the default — the static-release
@@ -756,7 +758,6 @@ fn test_compiler_reloc_mode_defaults_to_pic() {
 /// module flags) must remain valid IR.
 #[test]
 fn test_compiler_with_reloc_mode_static_overrides_and_module_verifies() {
-    use axle_codegen_kernel::Reloc;
     use inkwell::context::Context;
     use inkwell::targets::TargetMachine;
 
@@ -780,7 +781,6 @@ fn test_compiler_with_reloc_mode_static_overrides_and_module_verifies() {
 /// longer stamps them (it runs before the reloc model is known).
 #[test]
 fn test_pin_reloc_flags_pic_sets_flags_idempotently() {
-    use axle_codegen_kernel::Reloc;
     use inkwell::context::Context;
     use inkwell::targets::TargetMachine;
 
@@ -817,7 +817,6 @@ fn test_pin_reloc_flags_pic_sets_flags_idempotently() {
 /// stamping them would contradict the absolute relocations codegen emits.
 #[test]
 fn test_pin_reloc_flags_static_omits_flags() {
-    use axle_codegen_kernel::Reloc;
     use inkwell::context::Context;
     use inkwell::targets::TargetMachine;
 

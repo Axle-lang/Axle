@@ -16,7 +16,8 @@
 use inkwell::context::Context;
 
 use crate::builder::{Abi64Encoding, FnBuilder};
-use crate::{expect_int, IrError};
+use crate::downcast::expect_int;
+use crate::ir::IrError;
 
 /// An encoding paired with an `i64` bit pattern it can carry exactly.
 struct RoundTrip {

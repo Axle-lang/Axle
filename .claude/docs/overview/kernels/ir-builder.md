@@ -17,17 +17,41 @@ guarded surface whole with no exception carved out of it.
 
 ## One front door
 
-Every module is private, and the crate's surface is the `pub use` list at the
-top of `lib.rs`, grouped by the job a name does. The headings below name where
-code *lives*; they are not import paths, and a consumer has none.
+Every implementation module is private, and the crate's surface is the sixteen
+namespaces `lib.rs` publishes, each grouped by the job a name does. The
+headings below name where code *lives*; they are not import paths.
 
 Two front doors onto one crate is the defect that removes: a name reachable
-through a module path but absent from the export list was published by nobody,
-and the two answers to "what does this crate deliver" drift apart with nothing
-to compare them. With one list, narrowing a door to `pub(crate)` is a deletion
-the compiler reports at every remaining call site, which is how the raw GEP
-family, `switch` and `branch_to_with` came off the surface: no back end was
+through an implementation path but absent from every namespace was published by
+nobody, and the two answers to "what does this crate deliver" drift apart with
+nothing to compare them. With one way in, narrowing a door to `pub(crate)` is a
+deletion the compiler reports at every remaining call site, which is how the raw
+GEP family, `switch` and `branch_to_with` came off the surface: no back end was
 calling them, and the guarded regions above them are the doors that were meant.
+
+### Why namespaces rather than one flat list
+
+A flat list leaves a call site nothing to keep. G-7 asks a free function to hold
+its module the way `mem::take` does, because the module is the only thing in the
+line that answers *where does this come from* — and `expect_int(v)` answered
+nothing, reading as a helper of whatever file called it.
+
+So the surface groups by job: `ir`, `regions`, `bounds`, `calls`, `downcast`,
+`types`, `compare`, `widths`, `atomics`, `fp`, `prefetch`, `heap`, `annotate`,
+`module`, `machine`, `support`. A free function or a const takes its namespace —
+`downcast::expect_int(v)`, `types::int_type_of(ctx, kind)`,
+`machine::DEFAULT_RELOC`. A type keeps the bare name, because a type carries its
+own domain: `Addr`, `FnBuilder`, `IntCmp`.
+
+The grouping is by job and not by source file because the two split for
+different reasons. A file is one responsibility under a 450-line cap, which
+makes `builder/` two dozen of them — a distinction no caller has a use for. A
+caller asks *how do I name a type*, not *which file holds the type family*, so
+`types` is one namespace over several modules and `ir` one over several more.
+
+The name `downcast` rather than `read` is deliberate: `axle_codegen` has a
+`read` module of its own, and a namespace that shadows a back-end module a
+caller also imports costs the caller an alias at every such file.
 
 ## `builder` — `FnBuilder<'ctx, 'a>`
 

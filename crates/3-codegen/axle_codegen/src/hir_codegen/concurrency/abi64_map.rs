@@ -18,7 +18,7 @@
 //! > diagnostic.
 //!
 //! So the type decides the encoding here, once, and
-//! [`FnBuilder::widen_to_abi64`](axle_codegen_kernel::FnBuilder::widen_to_abi64)
+//! [`FnBuilder::widen_to_abi64`](axle_codegen_kernel::ir::FnBuilder::widen_to_abi64)
 //! and its `narrow_from_abi64` twin are two projections of that one value. A
 //! variant added to `Abi64Encoding` breaks both directions in the kernel; a
 //! variant added to `HirType` breaks the match below. Reciprocity stops being
@@ -35,7 +35,7 @@
 //! classified by hand rather than fall into a wildcard that answers "cannot
 //! cross" for something that can, or — worse — the reverse.
 
-use axle_codegen_kernel::Abi64Encoding;
+use axle_codegen_kernel::widths::Abi64Encoding;
 use axle_hir::HirType;
 
 use crate::hir_codegen::ProgramCodegen;

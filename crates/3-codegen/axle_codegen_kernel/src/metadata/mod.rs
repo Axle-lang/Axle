@@ -4,7 +4,7 @@
 //!
 //! Mechanism only: the kernel *builds* the metadata tuple a caller
 //! describes and *attaches* it to an instruction, surfacing an attach
-//! failure as [`IrError::Shape`](crate::IrError::Shape) instead of swallowing it. *Which*
+//! failure as [`IrError::Shape`](crate::ir::IrError::Shape) instead of swallowing it. *Which*
 //! metadata a back-end stamps, on which instruction, and why it is sound,
 //! stays the back-end's decision — this module names no Axle concept
 //! (R-09: the L0 kernel depends only on inkwell).
@@ -26,7 +26,7 @@ mod writer;
 use inkwell::context::Context;
 use inkwell::values::{BasicMetadataValueEnum, InstructionValue, MetadataValue};
 
-use crate::{IrError, IrResult};
+use crate::ir::{IrError, IrResult};
 
 pub use writer::{MdBuilder, MdOperand};
 
@@ -41,7 +41,7 @@ const BRANCH_WEIGHTS: &str = "branch_weights";
 /// [`md_string`] is an *operand*, valid only inside a node. Making the
 /// node a distinct type means [`set_metadata`] accepts only a real node
 /// — handing it a string is a *compile* error, not a runtime
-/// [`IrError::Shape`](crate::IrError::Shape). Build one with [`md_node`] / [`branch_weights_node`];
+/// [`IrError::Shape`](crate::ir::IrError::Shape). Build one with [`md_node`] / [`branch_weights_node`];
 /// nest it inside another node's operand list with [`Self::as_operand`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MdNode<'ctx>(MetadataValue<'ctx>);
@@ -123,7 +123,7 @@ pub(crate) fn kind_id(ctx: &Context, name: &str) -> u32 {
 /// residual runtime refusals (a kind LLVM rejects for the instruction).
 ///
 /// # Errors
-/// [`IrError::Shape`](crate::IrError::Shape) when LLVM refuses the attachment.
+/// [`IrError::Shape`](crate::ir::IrError::Shape) when LLVM refuses the attachment.
 pub(crate) fn set_metadata<'ctx>(
     inst: InstructionValue<'ctx>,
     kind_id: u32,

@@ -16,7 +16,7 @@
 use inkwell::context::Context;
 
 use super::i64_fn_fixture;
-use crate::{FnBuilder, IrError};
+use crate::ir::{FnBuilder, IrError};
 
 /// `mulhiₛ(l, m)` computed independently, in Rust, at 128 bits.
 fn mulhi_reference(l: i64, m: i64) -> i64 {

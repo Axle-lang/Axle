@@ -56,7 +56,7 @@ On the HTTP-handler microbench, stamping `noalias` on an `own req: Request` para
 
 ## Codegen consumption
 
-Three codegen appliers under `axle_codegen::hir_codegen::optimization::attrs::param_attrs` read each `HirParameter.abi_attrs` and stamp each true field through the shared `axle_codegen_kernel::apply_param_attr(context, llvm_fn, AttrKind::*, i)` helper (never `Function::add_attribute` directly): `nullness` (`nonnull` / `noundef`), `annotated` (`noalias`), and `ref_attrs` (`readonly` / `writeonly` / `nocapture`, on pointer slots only, `readonly`/`writeonly` mutually exclusive). Each contains **no derivation logic** — a pure projection of sema's decision.
+Three codegen appliers under `axle_codegen::hir_codegen::optimization::attrs::param_attrs` read each `HirParameter.abi_attrs` and stamp each true field through the shared `axle_codegen_kernel::annotate::apply_param_attr(context, llvm_fn, AttrKind::*, i)` helper (never `Function::add_attribute` directly): `nullness` (`nonnull` / `noundef`), `annotated` (`noalias`), and `ref_attrs` (`readonly` / `writeonly` / `nocapture`, on pointer slots only, `readonly`/`writeonly` mutually exclusive). Each contains **no derivation logic** — a pure projection of sema's decision.
 
 ```rust
 // nullness.rs — reads the stamp, applies the LLVM enum attr by slot index.

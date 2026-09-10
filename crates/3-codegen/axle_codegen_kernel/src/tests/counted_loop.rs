@@ -5,7 +5,9 @@ use inkwell::context::Context;
 use inkwell::types::BasicType;
 
 use super::i64_fn_fixture;
-use crate::{Addr, CountedLoop, CountedLoopLabels, FnBuilder, Signedness};
+use crate::compare::Signedness;
+use crate::ir::{Addr, FnBuilder};
+use crate::regions::{CountedLoop, CountedLoopLabels};
 
 fn labels() -> CountedLoopLabels<'static> {
     CountedLoopLabels {

@@ -14,7 +14,8 @@ use inkwell::context::Context;
 use inkwell::types::BasicType;
 
 use crate::builder::FnBuilder;
-use crate::{CallArgs, IrError};
+use crate::calls::CallArgs;
+use crate::ir::IrError;
 
 /// The measure is `i64` whatever the target's index width, because that is
 /// the width the allocator signatures declare.

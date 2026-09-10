@@ -6,7 +6,7 @@ use inkwell::values::{BasicValueEnum, InstructionValue, PointerValue};
 
 use crate::builder::{expect_int, Cond, FnBuilder, IrError, IrResult};
 use crate::diamond::Diamond;
-use crate::Block;
+use crate::ir::Block;
 
 /// A φ joining two `i1` incomings answered something else, which cannot happen
 /// — both operands were predicates and LLVM types a φ from them.
@@ -57,7 +57,7 @@ impl<'ctx> CondGuard<'ctx> {
     /// Open on `cond`, positioning the builder in the work block.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when the builder sits in no function or in no block,
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the builder sits in no function or in no block,
     /// or when the current block already has a terminator.
     pub fn open(
         fb: &FnBuilder<'ctx, '_>,

@@ -1,11 +1,12 @@
-//! [`FnBuilder::guard_split`](crate::FnBuilder::guard_split) coverage — the
+//! [`FnBuilder::guard_split`](crate::ir::FnBuilder::guard_split) coverage — the
 //! abort/ok pair it emits and the folded shapes it answers `None` for.
 
 use inkwell::context::Context;
 
 use super::i64_fn_fixture;
+use crate::bounds::SplitLabels;
 use crate::builder::{IntCmp, OrderRel};
-use crate::{Cond, FnBuilder, SplitLabels};
+use crate::ir::{Cond, FnBuilder};
 
 fn labels() -> SplitLabels<'static> {
     SplitLabels {

@@ -33,7 +33,7 @@ use inkwell::types::FunctionType;
 use inkwell::values::FunctionValue;
 
 use crate::builder::{FnBuilder, IrError, IrResult};
-use crate::Block;
+use crate::ir::Block;
 
 /// What a synthesised function is: its symbol, its signature, and the label of
 /// the entry block the region opens.
@@ -69,7 +69,7 @@ impl<'ctx> SynthFn<'ctx> {
     /// position the builder there — remembering where the caller was.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when the builder is in no block: the region's whole
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the builder is in no block: the region's whole
     /// contract is to put the caller's insertion point back, and there is
     /// none to put back. Refusing is what keeps the omission impossible
     /// rather than silent.

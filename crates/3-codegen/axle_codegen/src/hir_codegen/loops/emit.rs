@@ -13,7 +13,7 @@ use alloc::{arena_finalizer, arena_inline};
 
 use inkwell::values::InstructionValue;
 
-use axle_codegen_kernel::Block;
+use axle_codegen_kernel::ir::Block;
 use axle_hir::{HirBlock, HirExpr, HirTripCount};
 
 use super::{labels_for, LoopShape};

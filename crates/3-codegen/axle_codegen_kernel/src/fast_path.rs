@@ -1,7 +1,7 @@
 //! [`FastPath`] — a hot path with preconditions, and one fallback for all of
 //! them.
 //!
-//! At one precondition this is [`CondBranch`](crate::CondBranch). Past one it
+//! At one precondition this is [`CondBranch`](crate::regions::CondBranch). Past one it
 //! is not: the second test lives *inside* the then-arm, after work the first
 //! made safe, and its false edge has to reach the region's `else` block — which
 //! a two-way region hands out only through `otherwise`, because an arm
@@ -18,7 +18,7 @@ use inkwell::values::{BasicValueEnum, InstructionValue};
 
 use crate::builder::{Cond, FnBuilder, IrError, IrResult};
 use crate::diamond::{BranchOutcome, Diamond};
-use crate::Block;
+use crate::ir::Block;
 
 /// The hot path ended in no block, so there is nothing to sink the fallback
 /// behind. Unreachable through the region — `open` needs a positioned builder
@@ -62,7 +62,7 @@ impl<'ctx> FastPath<'ctx> {
     /// the first precondition has not been computed yet.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when the builder sits in no function.
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the builder sits in no function.
     pub fn open(fb: &FnBuilder<'ctx, '_>, labels: FastPathLabels<'_>) -> IrResult<Self> {
         let function = fb.current_function()?;
         Ok(Self {
@@ -80,7 +80,7 @@ impl<'ctx> FastPath<'ctx> {
     /// a weight profile to attach.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when the builder sits in no function or the current
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the builder sits in no function or the current
     /// block already has a terminator.
     pub fn require(
         &self,
@@ -102,10 +102,10 @@ impl<'ctx> FastPath<'ctx> {
     /// `None` is a path that answers nothing, and pairs with
     /// [`FastPathFallback::close`]. A value passed for a block that already
     /// terminated is discarded rather than stored — the same reading
-    /// [`crate::CondBranch::otherwise`] applies.
+    /// [`crate::regions::CondBranch::otherwise`] applies.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when the hot path ended in no block, or when LLVM
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the hot path ended in no block, or when LLVM
     /// refuses the re-ordering because the blocks no longer share a function.
     /// Otherwise propagates an inkwell builder error from the branch.
     pub fn otherwise(

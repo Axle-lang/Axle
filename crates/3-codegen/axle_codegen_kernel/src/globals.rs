@@ -81,7 +81,7 @@ impl GlobalScope {
 /// leaves a global without one as an external declaration.
 ///
 /// Idempotent, exactly like the sibling
-/// [`get_or_create_global`](crate::get_or_create_global):
+/// [`get_or_create_global`](crate::module::get_or_create_global):
 /// a second call for the same `name` returns the global the first created.
 /// A plain `add_global` would instead create a *second* global and let LLVM
 /// rename it `name.1` — after which the site that reads the first and the
@@ -96,7 +96,7 @@ impl GlobalScope {
 /// in the rest.
 ///
 /// # Errors
-/// [`IrError::Shape`](crate::IrError::Shape) when `name` already names a global of a different
+/// [`IrError::Shape`](crate::ir::IrError::Shape) when `name` already names a global of a different
 /// value type, or one without thread-local storage — both are drifts
 /// between two sites' idea of the same symbol, and handing back the
 /// existing global would silently give the caller a slot it cannot use as

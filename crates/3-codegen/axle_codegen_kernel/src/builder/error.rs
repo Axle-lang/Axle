@@ -102,7 +102,7 @@ pub type IrResult<T> = Result<T, IrError>;
 pub(crate) const NO_ENTRY_BLOCK: &str = "the function has no entry block";
 
 /// The refusal each terminator-emitting op returns when the current block
-/// already has a terminator. One `&'static str` per op — [`IrError::Shape`](crate::IrError::Shape)
+/// already has a terminator. One `&'static str` per op — [`IrError::Shape`](crate::ir::IrError::Shape)
 /// carries a static message, so the op name cannot be composed at the site;
 /// spelling them here keeps the wording identical across the family instead
 /// of drifting one literal at a time.

@@ -7,7 +7,7 @@
 //! order, every body defined exactly once across them.
 //!
 //! No LLVM mechanism lives here. The threads and the per-worker `Context` are
-//! [`axle_codegen_kernel::emit_units`]; the module → object write is
+//! [`axle_codegen_kernel::machine::emit_units`]; the module → object write is
 //! `binary::write_module`, the same door every other emit path takes. What is
 //! left is the Axle half: which plan a worker builds, and what a split build
 //! reports.
@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use inkwell::context::Context;
 
-use axle_codegen_kernel::UnitEmitError;
+use axle_codegen_kernel::machine::UnitEmitError;
 use axle_common::Profiler;
 use axle_hir::HirProgram;
 
@@ -63,7 +63,7 @@ pub(super) fn emit_units(
     // `Once`-guarded; doing it here keeps that guard uncontended.
     ensure_targets_for_triple(compiler.effective_target().triple());
 
-    let timings = axle_codegen_kernel::emit_units(outputs, |context, index, object| {
+    let timings = axle_codegen_kernel::machine::emit_units(outputs, |context, index, object| {
         let plan = plans
             .get(index)
             .ok_or_else(|| vec![internal_err(msg::CODEGEN_UNIT_PLAN_MISSING)])?;

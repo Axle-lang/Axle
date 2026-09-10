@@ -7,10 +7,12 @@
 use inkwell::types::{BasicTypeEnum, IntType};
 use inkwell::values::{BasicValueEnum, FunctionValue, IntValue};
 
-use axle_codegen_kernel::{
-    expect_float, expect_float_type, expect_int, expect_int_type, get_or_declare_fn, CallArgs,
-    GuardAbort, IntWindow, IntWrapFlags, Signedness, WindowGuardLabels,
-};
+use axle_codegen_kernel::bounds::{GuardAbort, IntWindow, WindowGuardLabels};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::compare::Signedness;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::module;
+use axle_codegen_kernel::widths::IntWrapFlags;
 use axle_common::abi::{narrow_trap, symbol};
 use axle_hir::NarrowingFit;
 use axle_hir::{CastKind, ScalarSignedness};
@@ -55,8 +57,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         CastKind::EnumToInt => {
             let tag = aggregates::unwrap_enum_tag(cg, v)?;
             cg.match_int_width(
-                expect_int(tag, "unwrapped enum tag is an integer discriminant")?,
-                expect_int_type(target_ty, "EnumToInt cast target is an integer type")?,
+                downcast::expect_int(tag, "unwrapped enum tag is an integer discriminant")?,
+                downcast::expect_int_type(target_ty, "EnumToInt cast target is an integer type")?,
                 // The stamp, which for an enum operand is its **backing**
                 // type's rule (`hir_analyses::scalar_signedness`): a tag of
                 // `enum E : u8` widens with `zext` and one of `enum E : i8`
@@ -123,8 +125,9 @@ fn narrow<'ctx, 'hir>(
     if fit != NarrowingFit::SignedValue {
         return width_match(cg, v, target_ty, signedness);
     }
-    let iv = expect_int(v, "IntTruncation cast source lowers to an integer")?;
-    let target = expect_int_type(target_ty, "IntTruncation cast target is an integer type")?;
+    let iv = downcast::expect_int(v, "IntTruncation cast source lowers to an integer")?;
+    let target =
+        downcast::expect_int_type(target_ty, "IntTruncation cast target is an integer type")?;
     if iv.get_type().get_bit_width() <= target.get_bit_width() {
         return width_match(cg, v, target_ty, signedness);
     }
@@ -162,8 +165,9 @@ fn checked_narrow<'ctx, 'hir>(
     target_ty: BasicTypeEnum<'ctx>,
     signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let iv = expect_int(v, "CheckedIntNarrowing operand lowers to an integer")?;
-    let target = expect_int_type(target_ty, "CheckedIntNarrowing target is an integer type")?;
+    let iv = downcast::expect_int(v, "CheckedIntNarrowing operand lowers to an integer")?;
+    let target =
+        downcast::expect_int_type(target_ty, "CheckedIntNarrowing target is an integer type")?;
     let (Some(src), Some(dst)) = (from.int_kind(), to.int_kind()) else {
         return Err(internal_err(msg::CHECKED_NARROWING_NON_INTEGER));
     };
@@ -262,11 +266,11 @@ fn width_match<'ctx, 'hir>(
     signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     cg.match_int_width(
-        expect_int(
+        downcast::expect_int(
             v,
             "width_match reconciles an integer value against the target int width",
         )?,
-        expect_int_type(target_ty, "int-width cast target is an integer type")?,
+        downcast::expect_int_type(target_ty, "int-width cast target is an integer type")?,
         signedness,
     )
     .map(Into::into)
@@ -319,8 +323,9 @@ fn int_to_float<'ctx, 'hir>(
     target_ty: BasicTypeEnum<'ctx>,
     signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let iv = expect_int(v, "IntToFloat cast source lowers to an integer")?;
-    let float_ty = expect_float_type(target_ty, "IntToFloat cast target is a float type")?;
+    let iv = downcast::expect_int(v, "IntToFloat cast source lowers to an integer")?;
+    let float_ty =
+        downcast::expect_float_type(target_ty, "IntToFloat cast target is a float type")?;
     let out = if signedness.is_signed() {
         cg.ir()
             .signed_int_to_float(iv, float_ty, labels::LL_SITOFP)?
@@ -344,8 +349,8 @@ fn float_to_int<'ctx, 'hir>(
     target_ty: BasicTypeEnum<'ctx>,
     signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let fv = expect_float(v, "FloatToInt cast source lowers to a float")?;
-    let int_ty = expect_int_type(target_ty, "FloatToInt cast target is an integer type")?;
+    let fv = downcast::expect_float(v, "FloatToInt cast source lowers to a float")?;
+    let int_ty = downcast::expect_int_type(target_ty, "FloatToInt cast target is an integer type")?;
     let float_bits = if fv.get_type() == cg.context.f32_type() {
         32
     } else if fv.get_type() == cg.context.f64_type() {
@@ -366,7 +371,7 @@ fn float_to_int<'ctx, 'hir>(
 
     let args = CallArgs::new().and(fv);
     let signature = args.fn_type(int_ty.into())?;
-    let func = get_or_declare_fn(&cg.mcg.module, &name, signature)?;
+    let func = module::get_or_declare_fn(&cg.mcg.module, &name, signature)?;
     let call = cg.ir().call(func, &args, labels::LL_FPTOSI_SAT)?;
     cg.call_basic_value(call, msg::FPTOSI_SAT_NO_VALUE)
 }
@@ -380,8 +385,8 @@ fn fpext<'ctx, 'hir>(
     Ok(cg
         .ir()
         .float_ext(
-            expect_float(v, "FloatWidening cast source lowers to a float")?,
-            expect_float_type(target_ty, "FloatWidening cast target is a float type")?,
+            downcast::expect_float(v, "FloatWidening cast source lowers to a float")?,
+            downcast::expect_float_type(target_ty, "FloatWidening cast target is a float type")?,
             labels::LL_FPEXT,
         )?
         .into())
@@ -396,8 +401,8 @@ fn fptrunc<'ctx, 'hir>(
     Ok(cg
         .ir()
         .float_trunc(
-            expect_float(v, "FloatTruncation cast source lowers to a float")?,
-            expect_float_type(target_ty, "FloatTruncation cast target is a float type")?,
+            downcast::expect_float(v, "FloatTruncation cast source lowers to a float")?,
+            downcast::expect_float_type(target_ty, "FloatTruncation cast target is a float type")?,
             labels::LL_FPTRUNC,
         )?
         .into())

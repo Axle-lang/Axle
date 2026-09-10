@@ -57,7 +57,7 @@ that terminated early via `return` / `throw` / `break`, and the
 (`seal_branches_with_phi`, `lower_branch_expr`) so other 2-way
 value-producing diamond sites can reach the same helpers. The φ
 assembly itself (all four live/dead-branch shapes) is the pure
-`axle_codegen_kernel::Diamond::seal`; the wrapper keeps only the
+`axle_codegen_kernel::regions::Diamond::seal`; the wrapper keeps only the
 HIR-informed then/else type-agreement diagnostic.
 
 **Branchless `??`.** `null_coalesce` (`expr/control.rs`) dispatches on

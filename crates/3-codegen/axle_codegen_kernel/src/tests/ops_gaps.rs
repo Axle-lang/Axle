@@ -15,8 +15,9 @@ use inkwell::types::BasicType;
 use inkwell::values::ValueKind;
 
 use super::i64_fn_fixture;
-use crate::{builder, CallArgs};
-use crate::{FnBuilder, IrError};
+use crate::builder;
+use crate::calls::CallArgs;
+use crate::ir::{FnBuilder, IrError};
 
 /// `load_unaligned`'s whole reason to exist is the `align 1` it states: a
 /// plain load of the same type carries the pointee's natural alignment,

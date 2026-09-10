@@ -80,7 +80,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// "does not dominate all uses" the verifier rejects.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when `instruction` is not attached to a block;
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when `instruction` is not attached to a block;
     /// otherwise whatever `f` returns.
     pub fn with_position_after<T, F>(
         &self,

@@ -15,7 +15,7 @@ use inkwell::context::Context;
 
 use super::i64_fn_fixture;
 use crate::builder::IntCmp;
-use crate::{Block, FnBuilder, IrError};
+use crate::ir::{Block, FnBuilder, IrError};
 
 /// Cap the entry block with `ret` and hand back a spare block a second
 /// terminator can target.

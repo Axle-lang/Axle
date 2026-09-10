@@ -6,7 +6,7 @@
 use inkwell::types::{FloatType, IntType};
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{expect_float_type, expect_int_type};
+use axle_codegen_kernel::downcast;
 use axle_hir::{HirType, ScalarSignedness};
 
 use super::ProgramCodegen;
@@ -34,7 +34,10 @@ pub(in crate::hir_codegen) fn coerce_numeric<'ctx, 'hir>(
         HirType::F32 | HirType::F64 => coerce_to_float(
             cg,
             v,
-            expect_float_type(target_ll, "numeric coercion float target is a float type")?,
+            downcast::expect_float_type(
+                target_ll,
+                "numeric coercion float target is a float type",
+            )?,
         ),
         // `Char` lowers to `i32`, so it reconciles widths through the
         // integer path exactly like the `I*` scalars. Without this arm a
@@ -53,7 +56,7 @@ pub(in crate::hir_codegen) fn coerce_numeric<'ctx, 'hir>(
         | HirType::Char => coerce_to_int(
             cg,
             v,
-            expect_int_type(target_ll, "numeric coercion int target is an integer type")?,
+            downcast::expect_int_type(target_ll, "numeric coercion int target is an integer type")?,
             target.scalar_signedness(),
         ),
         // Non-numeric target — leave untouched; the later `into_*_value`

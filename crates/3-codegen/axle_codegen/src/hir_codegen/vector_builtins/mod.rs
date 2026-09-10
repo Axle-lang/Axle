@@ -61,7 +61,7 @@ mod splat;
 use inkwell::types::VectorType;
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::expect_vector_type;
+use axle_codegen_kernel::downcast;
 use axle_common::limits::SIMD_DISPATCH_SHAPES;
 use axle_hir::{HirExpr, HirNodeId, HirType, VectorOp, VectorShape};
 
@@ -126,6 +126,6 @@ pub(super) fn vec_llvm_ty<'ctx, 'hir>(
     shape: VectorShape,
 ) -> Result<VectorType<'ctx>, CodegenError> {
     let mapped = cg.mcg.type_mapper.map(&shape.vec())?;
-    expect_vector_type(mapped, "vec builtin shape maps to an LLVM vector type")
+    downcast::expect_vector_type(mapped, "vec builtin shape maps to an LLVM vector type")
         .map_err(|_| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))
 }

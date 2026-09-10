@@ -19,7 +19,9 @@
 use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{array_type_of, ElemGep, ShapedReturn};
+use axle_codegen_kernel::calls::ShapedReturn;
+use axle_codegen_kernel::ir::ElemGep;
+use axle_codegen_kernel::types;
 use axle_common::abi::symbol;
 use axle_common::limits::STRING_CONCAT_VARIADIC_MIN_PARTS;
 use axle_hir::stdlib_metadata::InternalRole;
@@ -66,7 +68,7 @@ fn concat_variadic<'ctx, 'hir>(
     // Parts fit a `u32` array length: a flat `StringConcat`'s part count is the
     // source operand / interpolation-segment count, far under `u32::MAX`.
     let ptr_ty = cg.opaque_ptr_type();
-    let arr_ty = array_type_of(ptr_ty, parts.len() as u64)?;
+    let arr_ty = types::array_type_of(ptr_ty, parts.len() as u64)?;
     let arr_alloca = cg.entry_slot(arr_ty.as_basic_type_enum(), labels::LL_STR_CONCAT_N_PARTS)?;
 
     let i32_ty = cg.context.i32_type();

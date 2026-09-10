@@ -23,7 +23,8 @@
 use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{expect_aggregate_struct, expect_int, expect_struct_type, Cond};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Cond;
 use axle_hir::HirType;
 
 use crate::error::{internal_err, msg, CodegenError};
@@ -74,7 +75,7 @@ pub(in crate::hir_codegen) fn coerce_nullable_boundary<'ctx>(
     if !is_tagged_nullable(cg, target_ty) {
         return Ok(v);
     }
-    let struct_ty = expect_struct_type(
+    let struct_ty = downcast::expect_struct_type(
         cg.mcg.type_mapper.map(target_ty)?,
         "a tagged-nullable type lowers to a struct",
     )?;
@@ -84,7 +85,7 @@ pub(in crate::hir_codegen) fn coerce_nullable_boundary<'ctx>(
     }
     if matches!(v, BasicValueEnum::PointerValue(_)) {
         // The `null` literal: present = false, payload left undefined.
-        let agg = expect_aggregate_struct(
+        let agg = downcast::expect_aggregate_struct(
             cg.ir().insert_value(
                 struct_ty.get_undef(),
                 cg.ir().bool_type().const_zero(),
@@ -96,7 +97,7 @@ pub(in crate::hir_codegen) fn coerce_nullable_boundary<'ctx>(
         return Ok(agg.into());
     }
     // Non-null `T` widening: present = true, payload = v.
-    let agg = expect_aggregate_struct(
+    let agg = downcast::expect_aggregate_struct(
         cg.ir().insert_value(
             struct_ty.get_undef(),
             cg.ir().const_exact(cg.ir().bool_type(), 1)?,
@@ -105,7 +106,7 @@ pub(in crate::hir_codegen) fn coerce_nullable_boundary<'ctx>(
         )?,
         "nullable present-flag insert yields the { i1, T } struct",
     )?;
-    let agg = expect_aggregate_struct(
+    let agg = downcast::expect_aggregate_struct(
         cg.ir().insert_value(agg, v, 1, labels::LL_NULLABLE_VALUE)?,
         "nullable payload insert yields the { i1, T } struct",
     )?;
@@ -123,7 +124,7 @@ pub(in crate::hir_codegen) fn present_flag<'ctx>(
     match v {
         BasicValueEnum::StructValue(sv) => {
             let f = cg.ir().extract_value(sv, 0, labels::LL_NULLABLE_PRESENT)?;
-            Ok(Some(Cond::assume(expect_int(
+            Ok(Some(Cond::assume(downcast::expect_int(
                 f,
                 "nullable present flag is the i1 tag in field 0",
             )?)))

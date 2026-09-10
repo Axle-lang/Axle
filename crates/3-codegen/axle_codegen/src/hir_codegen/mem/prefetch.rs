@@ -51,10 +51,13 @@
 
 use inkwell::values::{BasicValueEnum, IntValue};
 
-use axle_codegen_kernel::{
-    expect_int, get_or_declare_fn, CallArgs, Cond, CondGuard, CondGuardLabels, FnParams,
-    GuardedEdge, IntCmp, OrderRel, PrefetchLocality, PrefetchSpec,
-};
+use axle_codegen_kernel::calls::{CallArgs, FnParams};
+use axle_codegen_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Cond;
+use axle_codegen_kernel::module;
+use axle_codegen_kernel::prefetch::{PrefetchLocality, PrefetchSpec};
+use axle_codegen_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge};
 use axle_common::abi::host_symbol;
 use axle_hir::{HirExpr, HirExprKind, HirIndexExpr, HirLenSource};
 
@@ -166,7 +169,7 @@ fn host_cache_size<'ctx, 'hir>(
         .ir()
         .call_at_top_of(entry, func, &CallArgs::new(), labels::LL_PREFETCH_LLC)?;
     let value = cg.call_basic_value(site, msg::PREFETCH_HOST_QUERY_NO_VALUE.to_string())?;
-    let value = expect_int(value, "__axle_llc_bytes answers an i64 byte count")?;
+    let value = downcast::expect_int(value, "__axle_llc_bytes answers an i64 byte count")?;
     *cg.state.caches.llc_bytes = Some(value);
     Ok(value)
 }
@@ -190,7 +193,7 @@ fn emit_hint<'ctx, 'hir>(
     // asking for a place in every level would evict the lines that *are* reused.
     let spec = PrefetchSpec::read_data(PrefetchLocality::Low);
     let fty = cg.ir().prefetch_intrinsic_type();
-    let intrinsic = get_or_declare_fn(&cg.mcg.module, labels::LL_INTR_PREFETCH, fty)?;
+    let intrinsic = module::get_or_declare_fn(&cg.mcg.module, labels::LL_INTR_PREFETCH, fty)?;
     cg.ir().prefetch(intrinsic, addr, spec)?;
     Ok(())
 }

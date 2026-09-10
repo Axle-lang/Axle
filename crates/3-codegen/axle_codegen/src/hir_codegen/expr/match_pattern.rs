@@ -11,7 +11,9 @@
 use inkwell::types::IntType;
 use inkwell::values::{BasicValueEnum, IntValue};
 
-use axle_codegen_kernel::{expect_int, Cond, IntCmp, OrderRel};
+use axle_codegen_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Cond;
 use axle_hir::{HirPattern, HirType};
 
 use super::leaves::string_literal;
@@ -198,7 +200,7 @@ fn match_int_eq<'ctx, 'hir>(
     value: u64,
     signed: bool,
 ) -> Result<Cond<'ctx>, CodegenError> {
-    let sv = expect_int(
+    let sv = downcast::expect_int(
         scrutinee,
         "match literal-arm scrutinee lowers to an integer",
     )?;
@@ -247,7 +249,7 @@ fn match_int_range<'ctx, 'hir>(
     hi: &axle_hir::HirExpr,
     inclusive: bool,
 ) -> Result<Cond<'ctx>, CodegenError> {
-    let sv = expect_int(scrutinee, "match range scrutinee lowers to an integer")?;
+    let sv = downcast::expect_int(scrutinee, "match range scrutinee lowers to an integer")?;
     let int_ty = sv.get_type();
     let lo_val = coerce_to_int_type(cg, lo, int_ty)?;
     let hi_val = coerce_to_int_type(cg, hi, int_ty)?;
@@ -302,7 +304,7 @@ fn match_const_eq<'ctx, 'hir>(
         let nullability = StringNullability::from_stamp(scrutinee_nullable);
         return string_equals_maybe_null(cg, scrutinee, val, nullability);
     }
-    let sv = expect_int(
+    let sv = downcast::expect_int(
         scrutinee,
         "match const-pattern scrutinee lowers to an integer",
     )?;

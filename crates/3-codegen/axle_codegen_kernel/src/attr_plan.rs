@@ -30,7 +30,7 @@ use crate::attributes::{
     apply_return_attr, apply_return_dereferenceable, set_call_conv, AttrKind, MemoryEffectSpec,
     ERR_ALIGN_DOMAIN,
 };
-use crate::{IrError, IrResult};
+use crate::ir::{IrError, IrResult};
 
 /// A parameter slot in the plan does not exist on the function. LLVM
 /// indexes parameter attributes positionally, so an out-of-range slot is
@@ -248,7 +248,7 @@ pub fn apply_allocator_attrs<'ctx>(
 /// slot rather than appending a competing one.
 ///
 /// # Errors
-/// [`IrError::Shape`](crate::IrError::Shape) when a parameter slot or an `allocsize` operand is past
+/// [`IrError::Shape`](crate::ir::IrError::Shape) when a parameter slot or an `allocsize` operand is past
 /// the function's arity, or when an `align` operand is not a non-zero power of
 /// two within LLVM's range. In every case the function is left exactly as it
 /// was found.

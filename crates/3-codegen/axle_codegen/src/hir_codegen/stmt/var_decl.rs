@@ -8,7 +8,7 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::Addr;
+use axle_codegen_kernel::ir::Addr;
 use axle_hir::SlotClass;
 
 use super::{numeric, slot, HeapPtrSlot, ProgramCodegen};

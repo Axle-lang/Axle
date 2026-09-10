@@ -23,9 +23,10 @@
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
-use axle_codegen_kernel::{
-    expect_int, expect_ptr, Addr, CountedLoop, CountedLoopLabels, ElemGep, Signedness,
-};
+use axle_codegen_kernel::compare::Signedness;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Addr, ElemGep};
+use axle_codegen_kernel::regions::{CountedLoop, CountedLoopLabels};
 use axle_hir::{HirAllocStrategy, HirArraySegment, HirExpr, HirType, RefcountAtomicity, TypeId};
 
 use crate::error::{internal_err, msg, CodegenError};
@@ -60,7 +61,7 @@ fn emit_copy_inc<'ctx, 'hir>(
     if inc.class.is_none() {
         return Ok(());
     }
-    let ptr = expect_ptr(v, "a Shared concat element is a pointer")?;
+    let ptr = downcast::expect_ptr(v, "a Shared concat element is a pointer")?;
     refcount::emit_refcount_inc_ptr(cg, inc.atomicity, ptr, inc.nullability)
 }
 
@@ -257,7 +258,10 @@ fn spread_len<'ctx, 'hir>(
         .ir()
         .array_len_field(src_ptr, labels::LL_CONCAT_LEN_GEP)?;
     let len = cg.ir().load_at(len_gep, labels::LL_CONCAT_SPREAD_LEN)?;
-    Ok(expect_int(len, "dynamic array length loads as an i64")?)
+    Ok(downcast::expect_int(
+        len,
+        "dynamic array length loads as an i64",
+    )?)
 }
 
 /// Store `v` at `buffer[idx]` through a flat single-index GEP off the user

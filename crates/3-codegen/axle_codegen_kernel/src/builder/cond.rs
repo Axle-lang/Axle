@@ -5,7 +5,7 @@
 //! a truncated `i64`, which is not a truth but whatever the bottom of some
 //! arithmetic left there. The IR verifies and the program takes the wrong arm
 //! wherever that bit and the comparison disagree. A distinct type makes it
-//! unwritable — the argument [`InBounds`](crate::InBounds)(crate::InBounds) makes about an
+//! unwritable — the argument [`InBounds`](crate::bounds::InBounds)(crate::bounds::InBounds) makes about an
 //! index, applied to the predicate.
 //!
 //! One is produced only by an operation that produces a truth: a comparison, a
@@ -39,7 +39,7 @@ impl<'ctx> Cond<'ctx> {
     /// * a layout does: the present flag of a tagged nullable is field 0, and
     ///   the struct type says `i1`.
     ///
-    /// [`Addr::assume`]: crate::Addr::assume
+    /// [`Addr::assume`]: crate::ir::Addr::assume
     pub fn assume(value: IntValue<'ctx>) -> Self {
         Self(value)
     }

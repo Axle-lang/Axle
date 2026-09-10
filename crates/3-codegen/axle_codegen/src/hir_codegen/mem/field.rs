@@ -13,7 +13,7 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{NullGuard, NullGuardLabels};
+use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
 use axle_hir::{HirExpr, HirType, LoadAbiAttrs, TypeId};
 
 use super::cached_struct_field_gep;

@@ -4,7 +4,8 @@
 use inkwell::context::Context;
 
 use super::i64_fn_fixture;
-use crate::{FnBuilder, SynthFn, SynthFnPlan};
+use crate::ir::FnBuilder;
+use crate::regions::{SynthFn, SynthFnPlan};
 
 fn plan<'ctx>(ctx: &'ctx Context, name: &'static str) -> SynthFnPlan<'static, 'ctx> {
     SynthFnPlan {

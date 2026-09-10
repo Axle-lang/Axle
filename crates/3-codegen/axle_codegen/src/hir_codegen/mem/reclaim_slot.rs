@@ -15,7 +15,7 @@
 //! Exit invariant: the current block continues at `reclaim.cont`, so the
 //! following store lowers into a live block.
 
-use axle_codegen_kernel::{NullGuard, NullGuardLabels};
+use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
 use axle_hir::{ArrayElementCleanup, HirExpr};
 
 use crate::error::CodegenError;

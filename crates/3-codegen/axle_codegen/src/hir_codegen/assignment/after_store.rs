@@ -19,7 +19,7 @@
 
 use inkwell::values::{BasicValueEnum, InstructionValue, PointerValue};
 
-use axle_codegen_kernel::Addr;
+use axle_codegen_kernel::ir::Addr;
 use axle_hir::HirLValue;
 
 use crate::error::CodegenError;

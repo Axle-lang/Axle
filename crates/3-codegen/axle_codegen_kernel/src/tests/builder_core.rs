@@ -7,7 +7,7 @@ use inkwell::AddressSpace;
 
 use super::i64_fn_fixture;
 use crate::builder::{expect_float, expect_int, expect_ptr, expect_struct, expect_vector};
-use crate::{FnBuilder, IrError};
+use crate::ir::{FnBuilder, IrError};
 
 #[test]
 fn append_without_a_positioned_function_is_a_shape_error() {

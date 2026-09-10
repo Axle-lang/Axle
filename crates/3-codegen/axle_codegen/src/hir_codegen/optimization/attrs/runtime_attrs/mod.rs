@@ -10,7 +10,7 @@
 //! last column mapped onto the kernel spec by `attr::api::memory_effect_spec`.
 //!
 //! A row is a set of *facts*; [`RuntimeAttrSet::plan`] projects it onto the
-//! kernel's [`FnAttrPlan`], and `apply_fn_plan` is the single site that
+//! kernel's [`FnAttrPlan`], and `annotate::apply_fn_plan` is the single site that
 //! attaches anything. The projection is what makes a row testable: a plan is
 //! a value with `PartialEq`, so "what does `malloc`'s row come to" is an
 //! equality assertion needing no LLVM context and no printed IR to search —
@@ -23,7 +23,8 @@ use crate::error::CodegenError;
 mod catalog;
 
 use crate::hir_codegen::ctx::attr;
-use axle_codegen_kernel::{apply_fn_plan, AttrKind, FnAttrPlan, ReturnAttrPlan};
+use axle_codegen_kernel::annotate;
+use axle_codegen_kernel::annotate::{AttrKind, FnAttrPlan, ReturnAttrPlan};
 use axle_common::abi::runtime_fn::never_returns;
 use axle_hir::analysis::MemoryEffect;
 use catalog::{RuntimeAttrSet, CATALOG};
@@ -111,7 +112,7 @@ fn apply_set<'ctx>(
     fn_val: FunctionValue<'ctx>,
     set: RuntimeAttrSet,
 ) -> Result<(), CodegenError> {
-    Ok(apply_fn_plan(context, fn_val, &set.plan(symbol))?)
+    Ok(annotate::apply_fn_plan(context, fn_val, &set.plan(symbol))?)
 }
 
 impl RuntimeAttrSet {
@@ -191,7 +192,7 @@ impl RuntimeAttrSet {
 mod tests {
     use super::catalog::STUB;
     use super::*;
-    use axle_codegen_kernel::AllocSizePlan;
+    use axle_codegen_kernel::annotate::AllocSizePlan;
     use axle_common::abi::host_symbol as host_sym;
     use axle_common::abi::stdlib_text;
     use axle_common::abi::symbol as sym;
@@ -1770,7 +1771,7 @@ mod tests {
             "shared alloc carries no allocsize despite its (i64)->ptr shape"
         );
         // Every catalogued `allocsize` index is a real parameter slot of the
-        // signature the symbol is declared with. `apply_fn_plan` refuses an
+        // signature the symbol is declared with. `annotate::apply_fn_plan` refuses an
         // out-of-range operand when the row is stamped, which is the guard
         // that holds in a build; this reads the same question off the two
         // tables, so a row and a signature that disagree fail here — naming

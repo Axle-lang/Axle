@@ -15,7 +15,7 @@ use inkwell::types::BasicTypeEnum;
 use inkwell::values::BasicValueEnum;
 
 use crate::builder::{FnBuilder, IrError, IrResult};
-use crate::Block;
+use crate::ir::Block;
 
 /// A lowered branch: its value and the block it exits from, or `(None,
 /// None)` when the branch terminated early (`return` / `throw` / `break`)
@@ -47,7 +47,7 @@ impl Diamond {
     /// beforehand (it owns the richer type-mismatch diagnostic).
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) when an arm is malformed — a value with no edge to
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when an arm is malformed — a value with no edge to
     /// the merge, or an edge with no value. A `seal` is the close of a region
     /// that *answers* something, so every arm reaching the merge owes an
     /// incoming. Propagates an inkwell builder error from the φ.
@@ -103,7 +103,7 @@ impl<'ctx> Arm<'ctx> {
     /// Narrow an outcome, refusing the two shapes that describe no arm.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::IrError::Shape) naming which half is missing.
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) naming which half is missing.
     fn read(outcome: BranchOutcome<'ctx>) -> IrResult<Self> {
         match outcome {
             (None, None) => Ok(Self::Dead),

@@ -50,14 +50,44 @@ Centralising `unsafe` is what `unsafe` encapsulation is for; `deny` rather than
 ## Modules
 
 Twenty-seven of them, in five jobs — and every one of them **private**. The
-crate's whole surface is the `pub use` list in `lib.rs`, grouped by the job a
-name does rather than by the file it lives in. A module path a consumer could
-also import would be a second front door onto the same crate: the two would
-answer differently about what is delivered, and a name reachable by only one of
-them is a name nobody decided to publish. Keeping the list the only way in makes
-"what does this crate offer" a question with one answer, and makes narrowing a
-door to `pub(crate)` a change the compiler reports rather than a change nothing
-notices.
+crate's whole surface is the sixteen namespaces `lib.rs` publishes, grouped by
+the job a name does rather than by the file it lives in. An implementation
+module a consumer could also import would be a second front door onto the same
+crate: the two would answer differently about what is delivered, and a name
+reachable by only one of them is a name nobody decided to publish. Keeping the
+namespaces the only way in makes "what does this crate offer" a question with
+one answer, and makes narrowing a door to `pub(crate)` a change the compiler
+reports rather than a change nothing notices.
+
+The namespaces are what lets a call site answer *where does this come from*. A
+free function keeps its namespace the way `mem::take` does —
+`downcast::expect_int(v)`, `types::int_type_of(ctx, kind)`,
+`module::get_or_declare_fn(m, name, ty)` — while a type carries its own domain
+and is written bare (`Addr`, `FnBuilder`, `IntCmp`), which is what G-7 asks of
+each. A caller imports one line per namespace it uses.
+
+| namespace | what it answers |
+|---|---|
+| `ir` | the carrier, and the values it hands back |
+| `regions` | control flow as regions rather than blocks |
+| `bounds` | the guard skeleton, and the proof it mints |
+| `calls` | a call's operands, and the signature they imply |
+| `downcast` | reading a value or an instruction back, fallibly |
+| `types` | the LLVM types a back end names |
+| `compare` | the relation, and how the operands are read |
+| `widths` | reconciling two widths that have to meet |
+| `atomics` | how far an operation synchronises |
+| `fp` | the fast-math bundle, and its stamping |
+| `prefetch` | the prefetch hint, as three independent axes |
+| `heap` | allocation as one unit: call, attributes, refusal |
+| `annotate` | attributes and metadata on what was emitted |
+| `module` | defining and folding at module level |
+| `machine` | target, optimisation, emission |
+| `support` | the bookkeeping a back end rides on |
+
+A namespace groups by job, not by source file: a file is one responsibility
+under a line cap, which makes `builder/` two dozen of them, a distinction no
+caller has a use for.
 
 ### The builder
 

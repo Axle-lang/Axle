@@ -38,7 +38,7 @@ use std::cell::RefCell;
 
 use inkwell::values::InstructionValue;
 
-use axle_codegen_kernel::Block;
+use axle_codegen_kernel::ir::Block;
 use axle_common::journal::{Guard, Journal, JournalSlot};
 use axle_hir::HirExpr;
 

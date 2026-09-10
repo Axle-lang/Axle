@@ -27,7 +27,8 @@ pub(in crate::hir_codegen) use super::site::AllocSite;
 use inkwell::types::{BasicType, StructType};
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
-use axle_codegen_kernel::{expect_ptr, CallArgs};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::downcast;
 use axle_hir::{HirExpr, HirNodeId, HirTypeDef, TypeId};
 
 use super::arena_finalizer;
@@ -259,7 +260,7 @@ fn emit_shared_alloc<'ctx, 'hir>(
     let ret = RuntimeCall::new(cg, alloc_sym)
         .arg(size_i64)
         .build(labels::LL_SHARED_ALLOC)?;
-    let ptr = expect_ptr(
+    let ptr = downcast::expect_ptr(
         ret.ok_or_else(|| internal_err(msg::runtime_alloc_void(alloc_sym)))?,
         "shared_alloc: runtime returns the payload pointer",
     )?;

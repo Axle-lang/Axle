@@ -27,7 +27,7 @@ const ARRAY_COUNT_PAST_U32: &str = "array_type_of: the element count exceeds LLV
 /// Parameter `index` of `f`.
 ///
 /// # Errors
-/// [`IrError::Shape`](crate::IrError::Shape) when `f` declares no parameter there — which means the
+/// [`IrError::Shape`](crate::ir::IrError::Shape) when `f` declares no parameter there — which means the
 /// caller's parameter list and the LLVM signature disagree, not that the
 /// parameter is optional.
 pub fn nth_param<'ctx>(f: FunctionValue<'ctx>, index: usize) -> IrResult<BasicValueEnum<'ctx>> {
@@ -49,7 +49,7 @@ pub fn nth_param<'ctx>(f: FunctionValue<'ctx>, index: usize) -> IrResult<BasicVa
 /// The `[count x elem]` type.
 ///
 /// # Errors
-/// [`IrError::Shape`](crate::IrError::Shape) when `count` is past `u32::MAX`, naming it. Narrowing
+/// [`IrError::Shape`](crate::ir::IrError::Shape) when `count` is past `u32::MAX`, naming it. Narrowing
 /// instead would build a shorter array than the program asked for, and every
 /// address computed through it would land inside that shorter one.
 pub fn array_type_of<'ctx, T: BasicType<'ctx>>(elem: T, count: u64) -> IrResult<ArrayType<'ctx>> {
@@ -105,7 +105,7 @@ pub enum ShapedReturn {
 /// The LLVM signature of an uncatalogued symbol: a return named rather than
 /// built, over parameter types the caller holds.
 ///
-/// Crate-private: [`CallArgs::shaped_fn_type`](crate::CallArgs::shaped_fn_type)
+/// Crate-private: [`CallArgs::shaped_fn_type`](crate::calls::CallArgs::shaped_fn_type)
 /// is the door, and it derives the parameters from the arguments. Reaching this
 /// directly is how the two lists came apart in the first place.
 pub(crate) fn shaped_fn_type<'ctx>(

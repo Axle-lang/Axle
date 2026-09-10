@@ -21,7 +21,9 @@ mod pipeline;
 
 pub(crate) use pipeline::module_link_error;
 
-use axle_codegen_kernel::{NativeIrLeaf, NativeIrRegistry, Reloc, DEFAULT_RELOC};
+use axle_codegen_kernel::machine;
+use axle_codegen_kernel::machine::Reloc;
+use axle_codegen_kernel::module::{NativeIrLeaf, NativeIrRegistry};
 use axle_hir::stdlib_metadata::StdlibMetadata;
 
 use crate::binary::LinkConfig;
@@ -59,7 +61,7 @@ pub struct Compiler {
     /// emitted. Folded in only at `-O ≥ 1` on a host target (the IR carries
     /// the host datalayout). An empty leaf (registered by
     /// `with_native_ir_leaves`) keeps its call out-of-line. Bookkeeping — the
-    /// fold mechanism itself — lives in `axle_codegen_kernel::NativeIrRegistry`.
+    /// fold mechanism itself — lives in `axle_codegen_kernel::module::NativeIrRegistry`.
     native_ir: NativeIrRegistry,
     /// Native (Rust) leaves that must be folded **out-of-line** as
     /// `linkonce_odr` rather than `available_externally` (e.g.
@@ -353,7 +355,7 @@ impl Compiler {
     /// override always wins; otherwise a final ELF/Linux executable
     /// ([`Compiler::with_final_exe`]) is `Static` (non-PIE), and every
     /// other case keeps the position-independent default
-    /// ([`axle_codegen_kernel::DEFAULT_RELOC`], `PIC`).
+    /// ([`axle_codegen_kernel::machine::DEFAULT_RELOC`], `PIC`).
     pub(crate) fn reloc_mode(&self) -> Reloc {
         if let Some(reloc) = self.reloc_override {
             return reloc;
@@ -361,7 +363,7 @@ impl Compiler {
         if self.final_exe && self.effective_target().is_linux() {
             return Reloc::Static;
         }
-        DEFAULT_RELOC
+        machine::DEFAULT_RELOC
     }
 }
 
@@ -387,7 +389,7 @@ mod tests {
     #[test]
     fn test_reloc_mode_linux_without_final_exe_is_pic() {
         let compiler = compiler_for(Platform::Linux);
-        assert_eq!(compiler.reloc_mode(), DEFAULT_RELOC);
+        assert_eq!(compiler.reloc_mode(), machine::DEFAULT_RELOC);
     }
 
     /// macOS never takes the static path — a final exe there stays PIC
@@ -395,14 +397,14 @@ mod tests {
     #[test]
     fn test_reloc_mode_final_exe_macos_stays_pic() {
         let compiler = compiler_for(Platform::MacOs).with_final_exe(true);
-        assert_eq!(compiler.reloc_mode(), DEFAULT_RELOC);
+        assert_eq!(compiler.reloc_mode(), machine::DEFAULT_RELOC);
     }
 
     /// Windows (COFF) is untouched by the ELF static policy.
     #[test]
     fn test_reloc_mode_final_exe_windows_stays_pic() {
         let compiler = compiler_for(Platform::Windows).with_final_exe(true);
-        assert_eq!(compiler.reloc_mode(), DEFAULT_RELOC);
+        assert_eq!(compiler.reloc_mode(), machine::DEFAULT_RELOC);
     }
 
     /// The explicit `--pie` override (`with_reloc_mode(PIC)`) wins even on

@@ -16,7 +16,8 @@
 use inkwell::context::Context;
 use inkwell::values::FunctionValue;
 
-use axle_codegen_kernel::{apply_fn_attr, AttrKind};
+use axle_codegen_kernel::annotate;
+use axle_codegen_kernel::annotate::AttrKind;
 use axle_hir::{HirFunction, InlineHint};
 
 /// Public entry point used by `functions::declare`. Reads
@@ -28,6 +29,6 @@ pub(in crate::hir_codegen) fn apply_if_trivial<'ctx>(
     f: &HirFunction,
 ) {
     if matches!(f.inline_hint, InlineHint::Always) {
-        apply_fn_attr(context, llvm_fn, AttrKind::Alwaysinline);
+        annotate::apply_fn_attr(context, llvm_fn, AttrKind::Alwaysinline);
     }
 }

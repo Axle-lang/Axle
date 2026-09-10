@@ -7,7 +7,7 @@ no textual `.ll` round-trip on the production path.
 
 ```
 inkwell Module (in-memory IR, layout pinned to the target triple)
-  ↓  axle_codegen_kernel::verify_and_write(machine, module, EmitFormat::Object, …)
+  ↓  axle_codegen_kernel::machine::verify_and_write(machine, module, EmitFormat::Object, …)
 Object file (.o / .obj, in a per-build scratch dir, RAII-cleaned)
   ↓  link_to_executable  →  LLD in process (Windows target) | cc -fuse-ld=lld (Unix)
 Native executable

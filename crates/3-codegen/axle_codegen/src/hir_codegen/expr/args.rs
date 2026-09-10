@@ -8,7 +8,8 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{CallArgs, IntCmp, OrderRel};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::compare::{IntCmp, OrderRel};
 use axle_hir::{CallEffect, HirExpr, HirExprKind, Interval, ProvenRange, POS_INF};
 
 use super::ProgramCodegen;
@@ -242,11 +243,11 @@ fn array_arg_pointer<'ctx>(
 
 #[cfg(test)]
 mod tests {
+    use axle_codegen_kernel::ir::Addr;
     use axle_hir::Stamped;
 
     use super::*;
     use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
-    use axle_codegen_kernel::Addr;
     use axle_diagnostics::Span;
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{ArraySize, HirNodeId, HirProgram, HirType, LocalId, ParamId};

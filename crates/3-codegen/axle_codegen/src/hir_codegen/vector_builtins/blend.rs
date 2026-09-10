@@ -6,7 +6,8 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{expect_vector, IntCmp};
+use axle_codegen_kernel::compare::IntCmp;
+use axle_codegen_kernel::downcast;
 use axle_hir::{HirExpr, VectorShape};
 
 use super::{vec_llvm_ty, ProgramCodegen};
@@ -29,9 +30,12 @@ pub(super) fn lower_select<'ctx, 'hir>(
     if args.len() != 3 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
-    let mask_vec = expect_vector(cg.lower_expr(&args[0])?, "select mask lowers to a vector")?;
-    let a_vec = expect_vector(cg.lower_expr(&args[1])?, "select 'a' operand is a vector")?;
-    let b_vec = expect_vector(cg.lower_expr(&args[2])?, "select 'b' operand is a vector")?;
+    let mask_vec =
+        downcast::expect_vector(cg.lower_expr(&args[0])?, "select mask lowers to a vector")?;
+    let a_vec =
+        downcast::expect_vector(cg.lower_expr(&args[1])?, "select 'a' operand is a vector")?;
+    let b_vec =
+        downcast::expect_vector(cg.lower_expr(&args[2])?, "select 'b' operand is a vector")?;
     let mask_ll_ty = mask_vec.get_type();
     let zero = mask_ll_ty.const_zero();
     let cmp = cg
@@ -61,7 +65,7 @@ pub(super) fn lower_shuffle<'ctx, 'hir>(
     if args.len() != 2 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
-    let v_in = expect_vector(
+    let v_in = downcast::expect_vector(
         cg.lower_expr(&args[0])?,
         "shuffle source operand is a vector",
     )?;

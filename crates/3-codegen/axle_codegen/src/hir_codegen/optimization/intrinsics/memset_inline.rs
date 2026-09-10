@@ -16,9 +16,10 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
 
-use axle_codegen_kernel::{
-    apply_call_param_align, get_or_declare_fn, opaque_ptr_type, CallArgs, FnParams,
-};
+use axle_codegen_kernel::annotate;
+use axle_codegen_kernel::calls::{CallArgs, FnParams};
+use axle_codegen_kernel::module;
+use axle_codegen_kernel::types;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
@@ -32,14 +33,14 @@ const INTR_MEMSET_INLINE: &str = labels::LL_INTR_MEMSET_INLINE_I64;
 /// module. Signature: `void (ptr, i8, i64, i1)`.
 ///
 /// # Errors
-/// Surfaces the kernel's [`get_or_declare_fn`] drift error when the
+/// Surfaces the kernel's [`module::get_or_declare_fn`] drift error when the
 /// intrinsic is already declared with a signature other than
 /// `void(ptr, i8, i64, i1)`.
 fn intr_memset_inline<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
 ) -> Result<FunctionValue<'ctx>, CodegenError> {
-    let ptr_ty = opaque_ptr_type(context);
+    let ptr_ty = types::opaque_ptr_type(context);
     let i8_ty = context.i8_type();
     let i64_ty = context.i64_type();
     let i1_ty = context.bool_type();
@@ -49,7 +50,11 @@ fn intr_memset_inline<'ctx>(
         .and(i64_ty)
         .and(i1_ty)
         .fn_type_void(context);
-    Ok(get_or_declare_fn(module, INTR_MEMSET_INLINE, signature)?)
+    Ok(module::get_or_declare_fn(
+        module,
+        INTR_MEMSET_INLINE,
+        signature,
+    )?)
 }
 
 /// Emit `call void @llvm.memset.inline(ptr align A %dst, i8 %val, i64 N,
@@ -81,7 +86,7 @@ pub(in crate::hir_codegen) fn emit_memset_inline<'ctx, 'hir>(
     // widen the inlined stores to a vector store. Rejected for
     // `align <= 1`, where the default ABI alignment already applies.
     if align > 1 {
-        apply_call_param_align(cg.context, site, align as u64, 0)?;
+        annotate::apply_call_param_align(cg.context, site, align as u64, 0)?;
     }
     // An inlined `memset` writes memory like any other, so it invalidates what
     // was cached through it — the same duty `memset_buffer` carries for the

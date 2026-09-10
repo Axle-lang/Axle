@@ -14,7 +14,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use axle_codegen_kernel::GlobalScope;
+use axle_codegen_kernel::module::GlobalScope;
 use axle_common::limits;
 use axle_hir::{HirFunction, HirProgram, InlineHint};
 

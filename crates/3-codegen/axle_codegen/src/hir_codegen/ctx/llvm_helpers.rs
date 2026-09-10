@@ -8,10 +8,10 @@ use inkwell::values::{
     BasicValue, BasicValueEnum, CallSiteValue, InstructionValue, IntValue, PointerValue,
 };
 
-use axle_codegen_kernel::{
-    call_site_basic, expect_int, expect_ptr, opaque_ptr_type as kernel_opaque_ptr_type, Addr, Cond,
-    FnBuilder, MdBuilder,
-};
+use axle_codegen_kernel::annotate::MdBuilder;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Addr, Cond, FnBuilder};
+use axle_codegen_kernel::types;
 use axle_common::abi;
 
 use super::ProgramCodegen;
@@ -88,7 +88,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         expr: &axle_hir::HirExpr,
     ) -> Result<IntValue<'ctx>, CodegenError> {
-        Ok(expect_int(
+        Ok(downcast::expect_int(
             self.lower_expr(expr)?,
             "lower_int: operand is statically an integer",
         )?)
@@ -101,7 +101,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         expr: &axle_hir::HirExpr,
     ) -> Result<PointerValue<'ctx>, CodegenError> {
-        Ok(expect_ptr(
+        Ok(downcast::expect_ptr(
             self.lower_expr(expr)?,
             "lower_ptr: operand is statically a pointer",
         )?)
@@ -110,7 +110,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// The default opaque LLVM pointer type (`ptr` in textual IR), for a site
     /// holding the carrier. The address space is the kernel's to choose.
     pub(in crate::hir_codegen) fn opaque_ptr_type(&self) -> PointerType<'ctx> {
-        kernel_opaque_ptr_type(self.context)
+        types::opaque_ptr_type(self.context)
     }
 
     /// `undef` of an LLVM return type, for the unwind path's
@@ -159,7 +159,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         site: CallSiteValue<'ctx>,
         msg: impl Into<String>,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        call_site_basic(site).ok_or_else(|| internal_err(msg))
+        downcast::call_site_basic(site).ok_or_else(|| internal_err(msg))
     }
 
     /// `memset` through a buffer, with the value caches it invalidates.

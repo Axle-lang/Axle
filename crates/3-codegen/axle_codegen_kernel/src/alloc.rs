@@ -22,7 +22,7 @@ use inkwell::values::{FunctionValue, PointerValue};
 use crate::attributes::{apply_call_return_align, apply_call_return_dereferenceable_or_null};
 use crate::builder::CallArgs;
 use crate::builder::{FnBuilder, IrError, IrResult};
-use crate::expect_ptr;
+use crate::downcast::expect_ptr;
 
 /// One allocation request.
 pub struct AllocRequest<'ctx, 'a> {
@@ -71,7 +71,7 @@ pub struct AllocLabels<'a> {
 ///
 /// # Errors
 ///
-/// [`IrError::Shape`](crate::IrError::Shape) when the allocator's call site yields no value or yields
+/// [`IrError::Shape`](crate::ir::IrError::Shape) when the allocator's call site yields no value or yields
 /// something that is not a pointer — a signature the caller declared wrongly,
 /// surfaced here rather than at `module.verify()`.
 pub fn emit_checked_alloc<'ctx>(

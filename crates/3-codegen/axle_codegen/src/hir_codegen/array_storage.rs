@@ -13,7 +13,7 @@
 
 use inkwell::values::{BasicValueEnum, InstructionOpcode};
 
-use axle_codegen_kernel::{expect_int, operand_value};
+use axle_codegen_kernel::downcast;
 use axle_hir::{HirLValue, HirType};
 
 use super::ProgramCodegen;
@@ -45,7 +45,7 @@ pub(in crate::hir_codegen) fn narrow_to_hir<'ctx, 'hir>(
     if !matches!(target, HirType::Bool) {
         return Ok(v);
     }
-    let i = expect_int(v, "array bool slot loads as an integer to narrow")?;
+    let i = downcast::expect_int(v, "array bool slot loads as an integer to narrow")?;
     if i.get_type().get_bit_width() == 1 {
         return Ok(v);
     }
@@ -72,7 +72,7 @@ pub(in crate::hir_codegen) fn widen_to_storage<'ctx, 'hir>(
     if !matches!(elem_ty, HirType::Bool) {
         return Ok(v);
     }
-    let i = expect_int(v, "array bool value is an integer to widen")?;
+    let i = downcast::expect_int(v, "array bool value is an integer to widen")?;
     let i8_ty = cg.context.i8_type();
     if i.get_type() == i8_ty {
         return Ok(v);
@@ -99,7 +99,7 @@ fn trunc_from_i8_source(v: BasicValueEnum) -> Option<BasicValueEnum> {
     if instr.get_opcode() != InstructionOpcode::Trunc {
         return None;
     }
-    let operand = operand_value(instr.get_operand(0)?)?;
+    let operand = downcast::operand_value(instr.get_operand(0)?)?;
     let src_int = match operand {
         BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() == 8 => iv,
         _ => return None,
