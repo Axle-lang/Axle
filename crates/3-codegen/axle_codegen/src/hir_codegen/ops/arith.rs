@@ -6,6 +6,10 @@
 //! The div/mod UB guards and the reading of sema's per-node division
 //! facts live next door in [`super::div_guard`].
 
+use axle_codegen_kernel::{expect_float, expect_int, expect_vector, FnBuilder, SsaIdentity};
+use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
+use inkwell::values::{BasicValueEnum, FloatMathValue, FloatValue, IntMathValue, IntValue};
+
 use super::div_guard::{self, SignedDivGuard};
 use super::vector_div_guard::emit_vector_div_guard;
 use crate::error::CodegenError;
@@ -15,10 +19,6 @@ use crate::hir_codegen::ops::magic_div;
 use crate::hir_codegen::optimization::fast_math;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::SsaIdentity;
-use axle_codegen_kernel::{expect_float, expect_int, expect_vector, FnBuilder};
-use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
-use inkwell::values::{BasicValueEnum, FloatMathValue, FloatValue, IntMathValue, IntValue};
 
 /// Lower an arithmetic binary op. Dispatches on whether both operands
 /// are floats; integer `div` / `rem` take their instruction family and

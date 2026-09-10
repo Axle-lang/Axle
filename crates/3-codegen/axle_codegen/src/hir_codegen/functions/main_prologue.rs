@@ -21,15 +21,16 @@
 //! `HirFunction::is_program_entry`. Every other function stays untouched,
 //! so the cost is paid exactly once per program invocation.
 
+use axle_common::abi::symbol;
+use inkwell::types::BasicMetadataTypeEnum;
+use inkwell::values::BasicMetadataValueEnum;
+
 use crate::error::CodegenError;
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
 use crate::hir_codegen::read;
 use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_common::abi::symbol;
-use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::values::BasicMetadataValueEnum;
 
 /// Emit `__axle_simd_init()` at the very top of `main` so the SIMD
 /// dispatch table picks the best multi-versioned kernel for the host

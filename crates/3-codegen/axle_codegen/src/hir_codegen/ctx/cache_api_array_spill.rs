@@ -4,8 +4,9 @@
 //! as the rest of the cache family (`rotate_caches_for_current_block`,
 //! see [`super::block_caches::BlockCacheRegistry`]).
 
-use super::ProgramCodegen;
 use inkwell::values::PointerValue;
+
+use super::ProgramCodegen;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Look up the entry alloca already spilled for a computed

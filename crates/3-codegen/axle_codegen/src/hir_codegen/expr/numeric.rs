@@ -3,14 +3,14 @@
 //! a mixed pair like `i32 == f64` doesn't crash inkwell inside
 //! `into_int_value`.
 
+use axle_codegen_kernel::{expect_float_type, expect_int_type};
+use axle_hir::{HirType, ScalarSignedness};
+use inkwell::types::{FloatType, IntType};
+use inkwell::values::BasicValueEnum;
+
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_codegen_kernel::{expect_float_type, expect_int_type};
-use axle_hir::{HirType, ScalarSignedness};
-use inkwell::types::FloatType;
-use inkwell::types::IntType;
-use inkwell::values::BasicValueEnum;
 
 /// Widen / narrow a numeric operand so its LLVM type matches the
 /// arithmetic result width. Handles:

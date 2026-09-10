@@ -14,13 +14,14 @@
 //! shape (`f32xN` → `i32xN`, `f64xN` → `i64xN`); for integer lanes the
 //! mask shape equals the operand shape.
 
+use axle_codegen_kernel::{expect_vector, FloatCmp, IntCmp};
+use axle_hir::{HirExpr, VectorShape};
+use inkwell::values::BasicValueEnum;
+
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::fast_math;
 use crate::labels;
-use axle_codegen_kernel::{expect_vector, FloatCmp, IntCmp};
-use axle_hir::{HirExpr, VectorShape};
-use inkwell::values::BasicValueEnum;
 
 /// `a.eq(b)` — `<lanes x elem>` × `<lanes x elem>` → integer-mask
 /// `<lanes x int_elem>` (-1 in matching lanes, 0 elsewhere). The sext

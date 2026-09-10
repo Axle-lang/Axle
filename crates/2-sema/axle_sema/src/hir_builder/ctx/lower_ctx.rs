@@ -4,6 +4,12 @@
 //! generators, and the program-wide [`NamingCache`] /
 //! per-function [`ScopeEnv`].
 
+use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir::{
+    CrateId, HirCallTarget, HirExpr, HirExprKind, HirLocal, HirProgram, HirType, LocalId,
+    NodeBuilder, NodeIdAllocator, StringId, TypeId,
+};
+
 use super::function_ctx::FunctionCtx;
 use crate::hir_builder::exports::{CrateItem, ExportTable, ExportedStatic};
 use crate::hir_builder::module_key::ModuleKey;
@@ -12,11 +18,6 @@ use crate::hir_builder::tables::NamingCache;
 use crate::hir_builder::types::UnknownExceptionPolicy;
 use crate::SemanticError;
 use crate::Transform;
-use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::{
-    CrateId, HirCallTarget, HirExpr, HirExprKind, HirLocal, HirProgram, HirType, LocalId,
-    NodeBuilder, NodeIdAllocator, StringId, TypeId,
-};
 
 /// Context threaded through every AST→HIR conversion function.
 ///
@@ -391,6 +392,7 @@ impl LowerCtx {
     ) -> R {
         use crate::hir_builder::bounds::propagate;
         use crate::hir_builder::{null_propagate, type_propagate};
+
         self.fn_ctx.bounds_scope.push();
         self.fn_ctx.null_scope.push();
         self.fn_ctx.type_scope.push();
@@ -817,6 +819,7 @@ mod tests {
     #[test]
     fn test_lookup_type_or_err_unknown_emits_e0014_and_returns_none() {
         use crate::error::ErrorCode;
+
         let mut ctx = LowerCtx::new();
         let got = ctx.lookup_type_or_err("Inconnu", axle_diagnostics::Span::dummy());
         assert!(got.is_none(), "unknown type must resolve to None");
@@ -834,6 +837,7 @@ mod tests {
     #[test]
     fn test_walk_args_for_errors_accumulates_diagnostics() {
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let bad = Expression::new(
             ExpressionKind::Identifier("ghost".to_string()),

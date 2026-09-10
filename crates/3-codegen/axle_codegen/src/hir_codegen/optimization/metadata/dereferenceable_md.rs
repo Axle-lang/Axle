@@ -16,12 +16,13 @@
 //! projected here from codegen's authoritative `TargetData` layout, so
 //! the two can never drift on `N`.
 
-use crate::error::CodegenError;
 use axle_codegen_kernel::{kind_id, md_node, set_metadata};
 use axle_common::abi::llvm_md;
 use inkwell::context::Context;
 use inkwell::values::BasicValueEnum;
 use inkwell::values::InstructionOpcode;
+
+use crate::error::CodegenError;
 
 /// Stamp `!dereferenceable !{ i64 n }` onto the load that produced
 /// `value`. No-op when `value` is not a pointer-typed `Load`

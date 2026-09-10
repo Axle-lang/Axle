@@ -27,12 +27,13 @@
 //! `MdNode::distinct_self_referential` owns that shape, identity slot
 //! included, so this module hands it properties and nothing else.
 
-use crate::error::CodegenError;
-use crate::hir_codegen::ProgramCodegen;
 use axle_codegen_kernel::{kind_id, md_node, md_string, set_metadata, MdNode};
 use axle_common::abi::loop_hints;
 use axle_common::VectorizeHint;
 use inkwell::values::{BasicMetadataValueEnum, InstructionValue};
+
+use crate::error::CodegenError;
+use crate::hir_codegen::ProgramCodegen;
 
 /// Attach an `!llvm.loop` metadata node carrying the vectorize hint
 /// to `latch_br`. Caller is responsible for passing the actual loop

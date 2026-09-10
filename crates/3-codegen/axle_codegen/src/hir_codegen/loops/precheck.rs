@@ -6,11 +6,12 @@
 //! loop-invariant and every candidate `arr[i]` covered by it, flipping
 //! those guards to `Elided`. This just transcribes the check (CONV-001).
 
+use axle_codegen_kernel::{expect_int, IntCmp, OrderRel};
+use axle_hir::HirBoundsPrecheck;
+
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, IntCmp, OrderRel};
-use axle_hir::HirBoundsPrecheck;
 
 /// Emit `if (bound > arr.length) axle_panic_oob(bound, length)` for each
 /// stamped precheck, in the current (preheader) block. Each guard positions

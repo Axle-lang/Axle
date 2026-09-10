@@ -20,11 +20,12 @@
 //! picking one — an engine that picked would be adopted by half its sites
 //! and hand-rolled by the other half.
 
+use inkwell::values::IntValue;
+
 use crate::builder::{
     expect_int, Addr, FnBuilder, IntCmp, IrError, IrResult, OrderRel, Signedness,
 };
 use crate::Block;
-use inkwell::values::IntValue;
 
 /// The labels a [`CountedLoop`] names, one per block and per value it
 /// materialises.
@@ -48,12 +49,9 @@ pub struct CountedLoopLabels<'a> {
     pub next: &'a str,
 }
 
-/// How the header compares the counter against the bound.
-///
-/// A named pair rather than a `bool`: at a call site `true` would say
-/// The counter's slot does not hold the bound's type, so the header would
-/// load a width the slot was never sized for — silent with opaque pointers,
-/// and a stack overread when the load is the wider of the two.
+/// The counter's slot does not hold the bound's type, so the header would load
+/// a width the slot was never sized for — silent with opaque pointers, and a
+/// stack overread when the load is the wider of the two.
 const SLOT_TYPE_MISMATCH: &str =
     "CountedLoop::open: the counter slot does not hold the bound's type";
 

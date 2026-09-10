@@ -13,15 +13,16 @@
 //! `x++` on `i32::MAX` wraps to `i32::MIN`, never traps. Float
 //! `x++` follows IEEE 754 (saturates at ±Inf).
 
+use axle_hir::{ArithOp, HirLValue, HirType, IncDecOp};
+use inkwell::types::BasicTypeEnum;
+use inkwell::values::BasicValueEnum;
+
 use super::after_store::{after_store, attach_field_tbaa_load, Written};
 use super::assign::apply_arith_op;
 use super::lvalue::lvalue_ptr;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_hir::{ArithOp, HirLValue, HirType, IncDecOp};
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::BasicValueEnum;
 
 pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,

@@ -27,11 +27,11 @@
 //! `compile_hir_to_bitcode` before folding, so the output starts from valid
 //! IR.
 
-use crate::units::UnitPlan;
 use inkwell::context::Context;
 
 use crate::compiler::{module_link_error, Compiler};
 use crate::error::{llvm_err_vec as codegen_err_vec, CodegenError};
+use crate::units::UnitPlan;
 
 /// Buffer label for the embedded stdlib blob folded by [`Compiler::link_with_stdlib`].
 const STDLIB_BLOB_LABEL: &str = "stdlib.bc";

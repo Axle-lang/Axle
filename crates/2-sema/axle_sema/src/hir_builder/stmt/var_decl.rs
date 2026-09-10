@@ -10,6 +10,11 @@
 //! (propagation, default int widening, unification) is a later pass
 //! on the HIR itself.
 
+use axle_ast::declaration::VariableDecl as AstVarDecl;
+use axle_ast::types::AxleType;
+use axle_diagnostics::Span;
+use axle_hir::{HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl};
+
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::infer;
@@ -20,10 +25,6 @@ use crate::hir_builder::int_eval::limits;
 use crate::hir_builder::rebound::Rebind;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 use crate::hir_builder::types::resolve_type;
-use axle_ast::declaration::VariableDecl as AstVarDecl;
-use axle_ast::types::AxleType;
-use axle_diagnostics::Span;
-use axle_hir::{HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl};
 
 pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
     // `auto x = expr` parses as `Some(AxleType::Inferred)` (see
@@ -182,6 +183,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
 /// `HirLocal::static_buf_count`.
 fn static_array_count(init: &axle_hir::HirExpr) -> Option<u64> {
     use axle_hir::HirExprKind;
+
     let count_expr = match &init.kind {
         HirExprKind::ArrayRepeat { count, .. } => count,
         HirExprKind::MallocArray(m) => &m.count,
@@ -269,6 +271,7 @@ fn check_const_overflow(ctx: &mut LowerCtx, init: &axle_hir::HirExpr, slot_ty: &
 ///   which is a `HeapOwned<T>` pointing at a frame slot.
 fn promote_array_size(declared: HirType, init_ty: Option<&HirType>, rebind: Rebind) -> HirType {
     use axle_hir::ArraySize;
+
     match (&declared, init_ty) {
         // Narrowing a declared `T[]` to the initialiser's `T[N]` turns the
         // slot into inline storage, which is only what the binding means for

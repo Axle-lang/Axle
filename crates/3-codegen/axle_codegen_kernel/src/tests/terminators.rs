@@ -11,10 +11,11 @@
 //! op, so a copy-pasted guard that reports `br` from `cond_br` points the
 //! codegen-side diagnostic at the wrong instruction.
 
+use inkwell::context::Context;
+
 use super::i64_fn_fixture;
 use crate::builder::IntCmp;
 use crate::{Block, FnBuilder, IrError};
-use inkwell::context::Context;
 
 /// Cap the entry block with `ret` and hand back a spare block a second
 /// terminator can target.

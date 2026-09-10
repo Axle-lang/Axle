@@ -19,6 +19,7 @@
 //! here instead of at a module-wide `verify()`.
 
 use crate::error::CodegenError;
+
 mod catalog;
 
 use crate::hir_codegen::ctx::attr;
@@ -1384,6 +1385,7 @@ mod tests {
     #[test]
     fn alloc_family_partition_is_exactly_the_intended_groups() {
         use std::collections::HashMap;
+
         let mut by_family: HashMap<&str, Vec<&str>> = HashMap::new();
         for (name, set) in CATALOG {
             if let Some(fam) = set.alloc_family {
@@ -1748,6 +1750,7 @@ mod tests {
     #[test]
     fn catalogued_allocators_agree_with_runtime_fn_signatures() {
         use axle_common::abi::runtime_fn::{ReturnTy, RUNTIME_FUNCTIONS};
+
         let def = |symbol: &str| {
             RUNTIME_FUNCTIONS
                 .iter()
@@ -1951,6 +1954,7 @@ mod tests {
     #[test]
     fn apply_if_native_producer_fires_only_for_native_rows() {
         use inkwell::values::AnyValue;
+
         let ctx = Context::create();
         let module = ctx.create_module("t");
         let ptr = ctx.ptr_type(AddressSpace::default());

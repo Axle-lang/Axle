@@ -6,15 +6,15 @@
 //! optimisation works uniformly on both `HirCallTarget::Function`
 //! and `HirCallTarget::Method`.
 
+use axle_codegen_kernel::expect_ptr;
+use axle_hir::{LocalId, ParamId};
+use inkwell::types::{BasicType, BasicTypeEnum, StructType};
+use inkwell::values::{FunctionValue, IntValue, PointerValue};
+
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::slot::{LocalSlot, ParamSlot};
 use crate::labels;
-use axle_codegen_kernel::expect_ptr;
-use axle_hir::{LocalId, ParamId};
-use inkwell::types::{BasicType, BasicTypeEnum, StructType};
-use inkwell::values::FunctionValue;
-use inkwell::values::{IntValue, PointerValue};
 
 /// The coroutine frame is `async_lowering`'s sole parameter, minted as
 /// `ParamId(0)` (`FRAME_PARAM`); the resume signature is `i64 resume(frame*)`.

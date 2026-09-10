@@ -97,8 +97,6 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
         .array_element()
         .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(array_ty)))?
         .clone();
-    let elem_storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&elem_hir)?;
-    let i64_ty = cg.context.i64_type();
     let inc = CopyInc {
         class: copy_inc,
         atomicity,
@@ -109,13 +107,32 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
         nullability: PointerNullability::MaybeNull,
     };
 
-    // 1. Pre-evaluate every operand once, in source order.
-    let mut prepared: Vec<Prepared> = Vec::with_capacity(segments.len());
+    let prepared = prepare_segments(cg, segments, &elem_hir)?;
+    let total = total_length(cg, &prepared)?;
+    let buffer = crate::hir_codegen::mem::malloc_array_core(cg, &elem_hir, total, strategy, false)?;
+    let base = buffer.expect_pointer("array concat buffer")?;
+
+    copy_into(cg, prepared, &elem_hir, base, inc)?;
+    Ok(buffer)
+}
+
+/// Lower every operand once, in source order — single evaluation, and the
+/// evaluation order the source states (§3.2).
+///
+/// Nothing is allocated yet: the buffer's size is not known until every spread
+/// has reported its length.
+fn prepare_segments<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    segments: &[HirArraySegment],
+    elem_hir: &HirType,
+) -> Result<Vec<Prepared<'ctx>>, CodegenError> {
+    let mut prepared = Vec::with_capacity(segments.len());
+
     for seg in segments {
         match seg {
             HirArraySegment::One(e) => {
-                let v_raw = cg.lower_expr(e)?;
-                let v = crate::hir_codegen::array_storage::widen_to_storage(cg, v_raw, &elem_hir)?;
+                let raw = cg.lower_expr(e)?;
+                let v = crate::hir_codegen::array_storage::widen_to_storage(cg, raw, elem_hir)?;
                 prepared.push(Prepared::One(v));
             }
             HirArraySegment::Spread(s) => {
@@ -127,9 +144,18 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
         }
     }
 
-    // 2. total = Σ(1 per plain element) + Σ(len per spread).
+    Ok(prepared)
+}
+
+/// One per plain element, plus each spread's runtime length.
+fn total_length<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    prepared: &[Prepared<'ctx>],
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let i64_ty = cg.context.i64_type();
     let mut total = cg.ir().const_exact(i64_ty, 0)?;
-    for p in &prepared {
+
+    for p in prepared {
         let add = match p {
             Prepared::One(_) => cg.ir().const_exact(i64_ty, 1)?,
             Prepared::Spread { len, .. } => *len,
@@ -137,25 +163,33 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
         total = cg.ir().int_add(total, add, labels::LL_CONCAT_TOTAL)?;
     }
 
-    // 3. Header-bearing heap buffer (runtime count; tier chosen at run time).
-    let buffer = crate::hir_codegen::mem::malloc_array_core(cg, &elem_hir, total, strategy, false)?;
-    let buffer_ptr = buffer.expect_pointer("array concat buffer")?;
+    Ok(total)
+}
 
-    // A single reused entry-block counter slot serves every spread copy
-    // loop (an entry alloca is promoted by mem2reg; a body-positioned one
-    // would re-allocate per surrounding-loop iteration).
-    let j_slot = if prepared
+/// Copy each segment into `buffer`, threading the write cursor.
+///
+/// The cursor stays pure SSA: a spread loop keys its store off `cursor + j`
+/// rather than mutating the cursor inside the loop. The `j` counter is one
+/// entry-block slot shared by every spread — an entry alloca is promoted by
+/// mem2reg, while a body-positioned one re-allocates per surrounding-loop
+/// iteration.
+fn copy_into<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    prepared: Vec<Prepared<'ctx>>,
+    elem_hir: &HirType,
+    buffer: PointerValue<'ctx>,
+    inc: CopyInc,
+) -> Result<(), CodegenError> {
+    let i64_ty = cg.context.i64_type();
+    let elem_storage = cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?;
+
+    let has_spread = prepared
         .iter()
-        .any(|p| matches!(p, Prepared::Spread { .. }))
-    {
-        Some(cg.entry_slot(i64_ty.into(), labels::LL_CONCAT_J_SLOT)?)
-    } else {
-        None
-    };
+        .any(|p| matches!(p, Prepared::Spread { .. }));
+    let j_slot = has_spread
+        .then(|| cg.entry_slot(i64_ty.into(), labels::LL_CONCAT_J_SLOT))
+        .transpose()?;
 
-    // 4. Copy each segment in order, threading the write cursor (pure SSA:
-    // a spread loop keys its store off `cursor + j`, so the cursor is never
-    // mutated inside the loop).
     let mut cursor = cg.ir().const_exact(i64_ty, 0)?;
     for p in prepared {
         match p {
@@ -163,26 +197,23 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
                 emit_copy_inc(cg, inc, v)?;
                 store_slot(
                     cg,
-                    buffer_ptr,
-                    elem_storage_ty,
+                    buffer,
+                    elem_storage,
                     cursor,
                     v,
                     labels::LL_CONCAT_ONE_GEP,
                 )?;
-                cursor = cg.ir().int_add(
-                    cursor,
-                    cg.ir().const_exact(i64_ty, 1)?,
-                    labels::LL_CONCAT_CURSOR_ADD,
-                )?;
+                let one = cg.ir().const_exact(i64_ty, 1)?;
+                cursor = cg.ir().int_add(cursor, one, labels::LL_CONCAT_CURSOR_ADD)?;
             }
             Prepared::Spread { src_ptr, len } => {
                 let slot = j_slot.ok_or_else(|| internal_err(msg::CONCAT_NO_INSERT_BLOCK))?;
                 copy_spread(
                     cg,
                     SpreadCopy {
-                        buffer: buffer_ptr,
+                        buffer,
                         src: src_ptr,
-                        elem_storage: elem_storage_ty,
+                        elem_storage,
                         cursor,
                         len,
                         inc,
@@ -193,7 +224,8 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
             }
         }
     }
-    Ok(buffer)
+
+    Ok(())
 }
 
 /// The element-0 pointer of a spread source. A dynamic `T[]` / heap buffer
@@ -263,7 +295,6 @@ fn store_slot<'ctx, 'hir>(
 /// Emit a `for j in 0..len` loop copying `src[j]` into `buffer[cursor + j]`.
 /// A `Shared<U>` slot (`inc.class = Some(_)`) is `RefcountInc`-ed on the way
 /// in — co-ownership balanced by the scope-exit `FreeArray` `RefcountDec`.
-#[allow(clippy::too_many_arguments)]
 /// One spread segment's copy: source buffer, destination cursor, and the
 /// element shape both sides address through.
 ///

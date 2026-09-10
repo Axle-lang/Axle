@@ -224,6 +224,7 @@ pub(in crate::hir_codegen) fn vectorize_hint_from_directive(
     directive: axle_hir::LoopUnrollDirective,
 ) -> Option<axle_common::VectorizeHint> {
     use axle_common::VectorizeHint;
+
     match directive {
         axle_hir::LoopUnrollDirective::Inherit => None,
         axle_hir::LoopUnrollDirective::Source(h) => Some(h),
@@ -274,6 +275,7 @@ pub(super) fn lower_for_of<'ctx, 'hir>(
     fo: &axle_hir::HirForOfStmt,
 ) -> Result<(), CodegenError> {
     use axle_hir::HirType;
+
     match &fo.iterable.ty {
         HirType::Range(elem_ty) => {
             // Sema has already combined the source-level `@vectorize`

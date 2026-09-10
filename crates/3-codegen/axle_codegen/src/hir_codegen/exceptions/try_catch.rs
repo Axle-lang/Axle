@@ -1,12 +1,13 @@
 //! `try { … } catch e : T { … }` orchestrator.
 
+use axle_hir::{HirBlock, HirCatchClause};
+
 use super::dispatch::{
     emit_catch_handlers, emit_dispatch_chain, emit_rethrow_tail, emit_try_body_with_scope,
 };
 use super::try_layout::TryCatchLayout;
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
-use axle_hir::{HirBlock, HirCatchClause};
 
 pub(in crate::hir_codegen) fn lower_try_catch<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,

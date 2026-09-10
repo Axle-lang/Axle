@@ -126,7 +126,8 @@ pub(super) struct RuntimeAttrSet {
 /// Per-symbol catalogue. Entries are matched by `==` against the
 /// runtime symbol name passed to [`apply`]. Symbols absent from the
 /// catalogue keep the LLVM default (pessimistic).
-/// The `memory(...)` verdicts, stated once for the whole table.
+///
+/// # The `memory(...)` verdicts, stated once for the whole table
 ///
 /// **Bounded — four shapes.** `ReadOnly`: a pure reader of memory the caller
 /// can name. `InaccessibleMemRead`: takes no pointer, reports on runtime- or

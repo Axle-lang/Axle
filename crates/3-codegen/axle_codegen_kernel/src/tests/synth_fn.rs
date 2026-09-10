@@ -1,6 +1,10 @@
+//! [`SynthFn`] coverage — that a synthesised body leaves the caller's
+//! insertion point exactly where it stood.
+
+use inkwell::context::Context;
+
 use super::i64_fn_fixture;
 use crate::{FnBuilder, SynthFn, SynthFnPlan};
-use inkwell::context::Context;
 
 fn plan<'ctx>(ctx: &'ctx Context, name: &'static str) -> SynthFnPlan<'static, 'ctx> {
     SynthFnPlan {

@@ -19,22 +19,16 @@ use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ops::cmp::strings::{string_equals_maybe_null, StringNullability};
 use crate::labels;
 
-/// Lower a `HirPattern` into the `i1` comparison value that drives
-/// `build_conditional_branch`. The dispatcher stays a one-arm-per-
-/// variant match; each non-trivial branch delegates to a named
-/// helper so a future variant lands by adding one arm + one helper,
-/// not by growing this function.
+/// Lower a `HirPattern` into the `i1` comparison value that drives the arm's
+/// conditional branch.
 ///
-/// Takes `&mut` because `IntRange` bounds are arbitrary HIR
-/// expressions that need `lower_expr` to materialise. Const-foldable
-/// bounds compile to the same IR as before — LLVM folds the int
-/// compare against an integer constant.
+/// Takes `&mut` because `IntRange` bounds are arbitrary HIR expressions that
+/// need `lower_expr` to materialise; LLVM folds the constant case.
 ///
-/// `bindings` accumulates `(LocalId, prior_slot)` records as the
-/// walker encounters `HirPattern::Binding` nodes. The caller drains
-/// the vec after the arm body to restore prior slots — this keeps
-/// every binding (top-level or nested inside a struct pattern)
-/// scoped to a single arm.
+/// `bindings` accumulates `(LocalId, prior_slot)` records as the walker
+/// encounters `HirPattern::Binding` nodes. The caller drains the vec after the
+/// arm body to restore prior slots — this keeps every binding, top-level or
+/// nested inside a struct pattern, scoped to a single arm.
 pub(super) fn pattern_matches<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     pat: &HirPattern,

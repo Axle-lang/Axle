@@ -17,6 +17,7 @@ use inkwell::{AtomicOrdering, AtomicRMWBinOp};
 use super::{
     Block, Cond, FloatCmp, FnBuilder, IntCmp, IrResult, TERMINATED_RET, TERMINATED_SWITCH,
 };
+use crate::diamond::BranchOutcome;
 
 /// How far a fence synchronises.
 ///
@@ -301,7 +302,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         cases: &[(IntValue<'ctx>, Block<'ctx>)],
     ) -> IrResult<InstructionValue<'ctx>> {
         self.require_open_block(TERMINATED_SWITCH)?;
-        let raw: Vec<(IntValue<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> = cases
+        let raw: Vec<_> = cases
             .iter()
             .map(|(tag, block)| (*tag, block.raw()))
             .collect();
@@ -344,7 +345,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         &self,
         dst: Block<'ctx>,
         value: Option<BasicValueEnum<'ctx>>,
-    ) -> IrResult<crate::diamond::BranchOutcome<'ctx>> {
+    ) -> IrResult<BranchOutcome<'ctx>> {
         let exit = self.branch_to(dst)?;
         Ok((exit.and(value), exit))
     }

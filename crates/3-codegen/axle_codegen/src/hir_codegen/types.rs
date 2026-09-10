@@ -5,17 +5,16 @@
 //! emitted here follow the same layout conventions so the two paths
 //! are binary-compatible where they overlap.
 
-use crate::error::{internal_err, msg, CodegenError};
-use axle_codegen_kernel::array_type_of;
+use std::collections::{HashMap, HashSet};
+
+use axle_codegen_kernel::{array_type_of, opaque_ptr_type as kernel_opaque_ptr_type};
 use axle_hir::{ArraySize, HirType, TypeId};
 use inkwell::context::Context;
-use inkwell::types::FunctionType;
-use inkwell::types::PointerType;
-use inkwell::types::StructType;
-use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
+use inkwell::types::{
+    BasicMetadataTypeEnum, BasicType, BasicTypeEnum, FunctionType, PointerType, StructType,
+};
 
-use axle_codegen_kernel::opaque_ptr_type as kernel_opaque_ptr_type;
-use std::collections::{HashMap, HashSet};
+use crate::error::{internal_err, msg, CodegenError};
 
 /// Mapper from [`HirType`] to LLVM [`BasicTypeEnum`]. Caches named
 /// user types (struct/class layouts) by `TypeId`.
@@ -163,6 +162,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
         ty: &HirType,
     ) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
         use HirType::*;
+
         let out: BasicTypeEnum<'ctx> = match ty {
             Bool => self.context.bool_type().as_basic_type_enum(),
             // An LLVM integer type has no signedness — `u32` and `i32` are

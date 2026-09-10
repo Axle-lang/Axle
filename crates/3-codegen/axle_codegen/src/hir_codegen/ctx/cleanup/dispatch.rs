@@ -7,12 +7,13 @@
 //! variant routes through this single dispatcher rather than through
 //! construct-specific lowering, so the unlock emission has one home.
 
+use axle_common::abi::symbol;
+
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::emit_state::Cleanup;
 use crate::hir_codegen::ctx::ProgramCodegen;
 use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::labels;
-use axle_common::abi::symbol;
 
 /// Emit a single cleanup action at the current builder position.
 ///

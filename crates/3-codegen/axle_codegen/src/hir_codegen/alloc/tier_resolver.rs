@@ -16,15 +16,16 @@
 //! n)`), `None` the libc tier (`libc::free(base)`) — the free-side
 //! mirror of `resolve_tier`'s deallocator column.
 
+use axle_common::abi::{fn_name, symbol};
+use axle_common::limits::ARRAY_HEADER_SIZE;
+use axle_hir::HirAllocStrategy;
+use inkwell::values::PointerValue;
+
 use super::runtime_call::RuntimeCall;
 use super::ProgramCodegen;
 use crate::abi_resolver::runtime_symbol;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_common::abi::{fn_name, symbol};
-use axle_common::limits::ARRAY_HEADER_SIZE;
-use axle_hir::HirAllocStrategy;
-use inkwell::values::PointerValue;
 
 /// The runtime allocator / deallocator symbol pair and header prefix for
 /// one allocation tier. `allocator` / `deallocator` are

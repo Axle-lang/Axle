@@ -8,15 +8,16 @@
 //! reported by `verify()` far from the site that caused them and the third is
 //! not reported at all, which is the argument for the engine.
 
+use inkwell::context::Context;
+use inkwell::types::BasicType;
+use inkwell::AddressSpace;
+
 use super::i64_fn_fixture;
 use crate::builder::{IntCmp, OrderRel};
 use crate::{
     Addr, CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, FnBuilder, GuardedEdge,
     NullGuard, NullGuardLabels,
 };
-use inkwell::context::Context;
-use inkwell::types::BasicType;
-use inkwell::AddressSpace;
 
 fn labels() -> CondBranchLabels<'static> {
     CondBranchLabels {

@@ -7,6 +7,10 @@
 //! pushes a diagnostic and returns `HirLValue::Error` — no sentinel
 //! `TypeId(0)` or `LocalId(0)` flows into codegen.
 
+use axle_ast::{Expression as AstExpression, ExpressionKind, Mutability};
+use axle_diagnostics::Span;
+use axle_hir::{HirExpr, HirExprKind, HirLValue, HirType, TypeId};
+
 use super::access;
 use super::access::self_field_ref;
 use crate::error::SemanticError;
@@ -14,9 +18,6 @@ use crate::hir_builder::bounds::check_index_access;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::scope::SymbolKind;
-use axle_ast::{Expression as AstExpression, ExpressionKind, Mutability};
-use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirType, TypeId};
 
 pub(crate) fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
     match &expr.kind {

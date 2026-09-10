@@ -223,6 +223,7 @@ fn test_build_machine_for_key_unknown_triple_returns_unknown_triple_error() {
 #[test]
 fn test_reloc_maps_each_variant_to_its_llvm_model() {
     use inkwell::targets::RelocMode;
+
     assert_eq!(Reloc::Pic.to_llvm(), RelocMode::PIC);
     assert_eq!(Reloc::Static.to_llvm(), RelocMode::Static);
     assert_eq!(DEFAULT_RELOC, Reloc::Pic);

@@ -1,3 +1,6 @@
+//! [`Cond`] coverage — that the combinators emit one-bit operations and
+//! that a predicate keeps its `i1` shape across them.
+
 use crate::builder::{IntCmp, OrderRel};
 use inkwell::context::Context;
 

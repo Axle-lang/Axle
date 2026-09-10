@@ -11,18 +11,17 @@
 //! reads whatever precedes the buffer. `emit_bounds_trap` produces the
 //! evidence the `inbounds` claim rests on.
 
+use axle_codegen_kernel::{expect_int, GuardAbort, GuardLabels, InBounds};
+use axle_common::limits::ARRAY_LEN_OFFSET;
+use axle_hir::HirExpr;
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
+
 use super::receiver;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::invariant_md;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, GuardAbort, GuardLabels, InBounds};
-use axle_common::limits::ARRAY_LEN_OFFSET;
-use axle_hir::HirExpr;
-use inkwell::values::BasicValueEnum;
-use inkwell::values::IntValue;
-use inkwell::values::PointerValue;
 
 /// Load the runtime `length` of a dynamic array `T[]` from its
 /// `[ capacity | length ]` header (`base_ptr + ARRAY_LEN_OFFSET`). The

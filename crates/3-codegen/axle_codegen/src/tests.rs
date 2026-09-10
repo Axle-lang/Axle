@@ -687,6 +687,7 @@ fn test_merge_bitcodes_corrupt_blob_returns_parse_error() {
 #[test]
 fn test_link_with_stdlib_corrupt_bitcode_returns_parse_error() {
     use axle_hir::HirProgram;
+
     let mut hir = HirProgram::new();
     hir.push_function(mk_trivial_int_return_fn("main", 0, false));
     let garbage: &[u8] = &[0, 1, 2, 3, 0];
@@ -705,6 +706,7 @@ fn test_link_with_stdlib_corrupt_bitcode_returns_parse_error() {
 fn test_pin_module_layout_sets_data_layout_for_host() {
     use inkwell::context::Context;
     use inkwell::targets::TargetMachine;
+
     let ctx = Context::create();
     let module = ctx.create_module("layout_probe");
     let triple = TargetMachine::get_default_triple();
@@ -733,6 +735,7 @@ fn test_cached_layout_string_unknown_triple_returns_none() {
 #[test]
 fn test_compiler_reloc_mode_defaults_to_pic() {
     use axle_codegen_kernel::Reloc;
+
     assert_eq!(
         Compiler::new("reloc_probe").reloc_mode(),
         Reloc::Pic,
@@ -756,6 +759,7 @@ fn test_compiler_with_reloc_mode_static_overrides_and_module_verifies() {
     use axle_codegen_kernel::Reloc;
     use inkwell::context::Context;
     use inkwell::targets::TargetMachine;
+
     let compiler = Compiler::new("static_probe").with_reloc_mode(Reloc::Static);
     assert_eq!(compiler.reloc_mode(), Reloc::Static);
 
@@ -779,6 +783,7 @@ fn test_pin_reloc_flags_pic_sets_flags_idempotently() {
     use axle_codegen_kernel::Reloc;
     use inkwell::context::Context;
     use inkwell::targets::TargetMachine;
+
     let ctx = Context::create();
     let module = ctx.create_module("reloc_flags");
     let triple = TargetMachine::get_default_triple();
@@ -815,6 +820,7 @@ fn test_pin_reloc_flags_static_omits_flags() {
     use axle_codegen_kernel::Reloc;
     use inkwell::context::Context;
     use inkwell::targets::TargetMachine;
+
     let ctx = Context::create();
     let module = ctx.create_module("reloc_flags_static");
     let triple = TargetMachine::get_default_triple();

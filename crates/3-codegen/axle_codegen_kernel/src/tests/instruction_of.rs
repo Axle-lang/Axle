@@ -1,3 +1,6 @@
+//! [`instruction_of`](crate::instruction_of) coverage — which values answer
+//! with the instruction that produced them and which answer with nothing.
+
 use super::i64_fn_fixture;
 use crate::{instruction_of, FnBuilder};
 use inkwell::context::Context;

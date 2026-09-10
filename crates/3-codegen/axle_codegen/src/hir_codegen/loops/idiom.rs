@@ -20,18 +20,18 @@
 //! the full list); codegen only emits the intrinsic and never inspects
 //! loop bodies for idioms.
 
-use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::aggregates::array;
-use crate::hir_codegen::ProgramCodegen;
-use crate::labels;
-use axle_codegen_kernel::SsaIdentity;
-use axle_codegen_kernel::{expect_int, IntCmp, OrderRel};
+use axle_codegen_kernel::{expect_int, IntCmp, OrderRel, SsaIdentity};
 use axle_hir::{
     ArrayBulkMode, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirExpr,
     HirRangeBinary, HirType,
 };
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
+
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::aggregates::array;
+use crate::hir_codegen::ProgramCodegen;
+use crate::labels;
 
 /// Entry point for `HirStmtKind::ArrayFill`. Sema's `array_idioms`
 /// settled the memset byte at synthesis time and stamped it on
@@ -242,6 +242,7 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
     // load+store sequence) ; `RuntimeIntrinsic` falls back to
     // `@llvm.memcpy` where LLVM's own heuristics pick the form.
     use crate::hir_codegen::optimization::intrinsics::memcpy_inline::emit_memcpy_inline;
+
     match lower_mode {
         ArrayBulkMode::Inline { bytes } => {
             emit_memcpy_inline(cg, dst_ptr, src_ptr, bytes as u64, align)?;

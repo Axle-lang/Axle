@@ -13,14 +13,15 @@
 //! chain. Routes to an outer try-scope if available, else runs the
 //! standard cleanup chain and emits the runtime abort.
 
+use axle_common::abi::symbol;
+use inkwell::types::BasicMetadataTypeEnum;
+use inkwell::values::{BasicMetadataValueEnum, IntValue, PointerValue};
+
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::cleanup::unwind_chain;
 use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_common::abi::symbol;
-use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::values::{BasicMetadataValueEnum, IntValue, PointerValue};
 
 /// Terminate the current basic block on the unwind path. For
 /// `main`, calls `axle_unhandled_exception()` (`-> !`) followed by

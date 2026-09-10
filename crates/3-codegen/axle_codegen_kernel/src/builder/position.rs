@@ -29,11 +29,10 @@
 //! back-end holding it can re-create by hand exactly the trap the scopes
 //! exist to remove.
 
-use super::Block;
 use inkwell::builder::Builder;
 use inkwell::values::InstructionValue;
 
-use super::{FnBuilder, IrError, IrResult};
+use super::{Block, FnBuilder, IrError, IrResult};
 
 /// An instruction that is not attached to a basic block has no "after" to
 /// position at.

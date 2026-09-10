@@ -3,14 +3,14 @@
 //! compare that decides whether the loop body runs this iteration. Called
 //! by [`super::for_of_range`]; emits IR only through the guarded builder.
 
+use axle_codegen_kernel::{expect_int, Block, IntCmp, OrderRel, Signedness};
+use axle_hir::HirExpr;
+use inkwell::values::BasicValueEnum;
+
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::Block;
-use axle_codegen_kernel::{expect_int, IntCmp, OrderRel, Signedness};
-use axle_hir::HirExpr;
-use inkwell::values::BasicValueEnum;
 
 /// Step 1 — destructure for-of pattern + RangeBinary iterable.
 /// Sema must only route a RangeBinary to this lowering, so a
@@ -20,6 +20,7 @@ pub(super) fn unpack_range_pattern<'a>(
     iterable: &'a HirExpr,
 ) -> Result<(axle_hir::LocalId, &'a axle_hir::HirRangeBinary), CodegenError> {
     use axle_hir::{HirExprKind, HirForPattern};
+
     let local_id = match pattern {
         HirForPattern::Identifier(id) => *id,
         HirForPattern::Destructure(_) => {

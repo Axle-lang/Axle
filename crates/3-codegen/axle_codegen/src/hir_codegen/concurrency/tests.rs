@@ -8,15 +8,15 @@
 //! with `module.verify()`.
 
 use axle_codegen_kernel::Abi64Encoding;
+use axle_diagnostics::Span;
+use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir::{ArenaId, ArraySize, HirProgram, HirType};
+use inkwell::context::Context;
 
 use super::abi64_map::abi64_encoding_of;
 use super::await_op::narrow_i64_to_hir_type;
 use super::thunk::widen_value_to_i64;
 use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
-use axle_diagnostics::Span;
-use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::{ArenaId, ArraySize, HirProgram, HirType};
-use inkwell::context::Context;
 
 /// Bare `ProgramCodegen` over `hir`, with the builder positioned in a
 /// fresh `void()` probe function entry block so the widen / narrow

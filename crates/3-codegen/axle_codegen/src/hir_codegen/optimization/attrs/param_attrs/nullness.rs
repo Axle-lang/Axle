@@ -65,6 +65,7 @@ mod tests {
     #[test]
     fn test_attrs_gates_nonnull_on_the_slot_shape_and_noundef_on_neither() {
         use AttrKind::{Nonnull, Noundef};
+
         for (stamps, shape, expected) in [
             ((true, true), SlotShape::Pointer, vec![Nonnull, Noundef]),
             ((true, true), SlotShape::Other, vec![Noundef]),

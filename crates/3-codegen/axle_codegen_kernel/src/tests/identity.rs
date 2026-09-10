@@ -1,3 +1,6 @@
+//! [`SsaIdentity`] / [`LlvmTypeIdentity`] coverage — that two values keyed on
+//! them share a cache slot only when they are the same value.
+
 use crate::{FnBuilder, LlvmTypeIdentity, SsaIdentity};
 use inkwell::context::Context;
 use inkwell::types::BasicType;

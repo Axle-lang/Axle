@@ -13,13 +13,12 @@
 //! does on the value side. The three that do not are the three with a body of
 //! their own, each stating why.
 
+use axle_codegen_kernel::{Block, SsaIdentity};
+use inkwell::values::{BasicValueEnum, PointerValue};
+
 use super::cache_keys;
 use super::emit_state::HeapPtrSlot;
 use super::ProgramCodegen;
-use axle_codegen_kernel::Block;
-use axle_codegen_kernel::SsaIdentity;
-use inkwell::values::BasicValueEnum;
-use inkwell::values::PointerValue;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Look up a previously-stored value at the same SSA GEP
@@ -70,9 +69,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         gep: PointerValue<'ctx>,
         value: BasicValueEnum<'ctx>,
     ) {
-        self.rotate_caches_for_current_block();
-        let key = gep.ssa_id();
-        self.state.caches.gep_value_cache.insert(key, value);
+        self.record_in(gep.ssa_id(), value, |c| &mut c.gep_value_cache);
     }
 
     /// Drop every entry in the GEP store-forwarding cache. Called
@@ -144,8 +141,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         slot: HeapPtrSlot,
         value: PointerValue<'ctx>,
     ) {
-        self.rotate_caches_for_current_block();
-        self.state.caches.heap_ptr_cache.insert(slot, value);
+        self.record_in(slot, value, |c| &mut c.heap_ptr_cache);
     }
 
     /// Cache update for **dominator-stable** heap pointers — the
@@ -202,10 +198,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         key: cache_keys::GepCacheKey,
     ) -> Option<PointerValue<'ctx>> {
-        if self.rotate_caches_for_current_block() {
-            return None;
-        }
-        self.state.caches.gep_cache.get(&key).copied()
+        self.cached_in(&key, |c| &c.gep_cache)
     }
 
     /// Record a freshly-emitted GEP so the next access with the
@@ -215,8 +208,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         key: cache_keys::GepCacheKey,
         value: PointerValue<'ctx>,
     ) {
-        self.rotate_caches_for_current_block();
-        self.state.caches.gep_cache.insert(key, value);
+        self.record_in(key, value, |c| &mut c.gep_cache);
     }
 }
 

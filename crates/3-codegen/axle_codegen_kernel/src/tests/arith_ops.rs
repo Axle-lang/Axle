@@ -14,7 +14,6 @@
 //! agree on every width below the slot and disagree above it, and only the
 //! above-the-slot cases tell them apart.
 
-use crate::builder::{FloatCmp, IntCmp};
 use std::num::NonZeroU32;
 
 use axle_common::IntKind;
@@ -22,6 +21,7 @@ use inkwell::context::Context;
 use inkwell::types::IntType;
 
 use super::i64_fn_fixture;
+use crate::builder::{FloatCmp, IntCmp};
 use crate::{FnBuilder, IrError};
 
 /// How many times `needle` occurs in the printed module. Occurrence *counts*

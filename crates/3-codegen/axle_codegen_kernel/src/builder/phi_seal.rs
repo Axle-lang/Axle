@@ -19,11 +19,10 @@
 //! is what closes it, and `unused_must_use` is denied workspace-wide so the
 //! hole is a build failure rather than a warning in a wall of output.
 
-use super::Block;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValue, BasicValueEnum, PhiValue};
 
-use super::{IrError, IrResult, PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH};
+use super::{Block, IrError, IrResult, PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH};
 
 /// A φ node under construction: [`add_incoming`](Self::add_incoming) the
 /// predecessor edges, then [`seal`](Self::seal) to read the joined value

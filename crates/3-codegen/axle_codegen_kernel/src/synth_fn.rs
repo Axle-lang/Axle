@@ -28,11 +28,12 @@
 //! opens the entry block and nothing else, because what a synthesised function
 //! computes is exactly the part the kernel cannot know.
 
-use crate::builder::{FnBuilder, IrError, IrResult};
-use crate::Block;
 use inkwell::module::{Linkage, Module};
 use inkwell::types::FunctionType;
 use inkwell::values::FunctionValue;
+
+use crate::builder::{FnBuilder, IrError, IrResult};
+use crate::Block;
 
 /// What a synthesised function is: its symbol, its signature, and the label of
 /// the entry block the region opens.

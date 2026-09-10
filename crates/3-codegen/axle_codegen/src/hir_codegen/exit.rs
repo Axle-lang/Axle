@@ -38,13 +38,14 @@
 //! rewind would themselves be unreachable), so funnelling them
 //! through this dispatcher would only add a no-op branch.
 
+use axle_common::abi::symbol;
+use axle_hir::HirType;
+use inkwell::values::BasicValueEnum;
+
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::widen_value_to_i64;
 use crate::hir_codegen::optimization::lifetime;
 use crate::hir_codegen::ProgramCodegen;
-use axle_common::abi::symbol;
-use axle_hir::HirType;
-use inkwell::values::BasicValueEnum;
 
 /// Discriminator for the two clean-exit shapes
 /// [`ProgramCodegen::emit_function_exit`] knows how to terminate.

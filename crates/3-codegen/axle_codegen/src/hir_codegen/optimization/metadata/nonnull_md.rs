@@ -13,13 +13,14 @@
 //! require pointee size data the load site does not always carry today,
 //! and are tracked separately.
 
-use crate::error::CodegenError;
 use axle_codegen_kernel::{kind_id, md_node, set_metadata};
 use axle_common::abi::llvm_md;
 use axle_hir::LoadAbiAttrs;
 use inkwell::context::Context;
 use inkwell::values::BasicValueEnum;
 use inkwell::values::InstructionOpcode;
+
+use crate::error::CodegenError;
 
 /// Stamp `!nonnull` on a freshly-loaded pointer from its sema-stamped
 /// [`LoadAbiAttrs`]. No-op when the summary says nullable, when `value`

@@ -158,6 +158,7 @@ mod tests {
     #[test]
     fn and_with_constant_mask_bounds_unknown_operand() {
         use axle_hir::{BitOp, HirBitBinary};
+
         let s = BoundsScope::new();
         // `x & 7` where `x` is an unbound local — provably `[0, 8)`
         // regardless of `x`, since masking by a non-negative constant
@@ -195,6 +196,7 @@ mod tests {
     #[test]
     fn shift_by_an_empty_count_range_is_unknown() {
         use axle_hir::{BitOp, HirBitBinary};
+
         let mut s = BoundsScope::new();
         s.bind_place(PlaceKey::Local(7), IntRange::from_range(64, 64));
         let count = HirExpr::new(
@@ -268,6 +270,7 @@ mod tests {
     #[test]
     fn test_shl_beyond_the_result_type_yields_unknown() {
         use axle_hir::BitOp;
+
         let mut s = BoundsScope::new();
         let big = 1i64 << 62;
         let l = ranged_local(&mut s, 1, IntRange::from_range(0, i128::from(big) + 1));
@@ -280,6 +283,7 @@ mod tests {
     #[test]
     fn test_shl_within_the_result_type_propagates() {
         use axle_hir::BitOp;
+
         let mut s = BoundsScope::new();
         let l = ranged_local(&mut s, 1, IntRange::from_range(0, 9));
         let e = bit(BitOp::Shl, l, lit(2));
@@ -402,6 +406,7 @@ mod tests {
     #[test]
     fn test_or_is_bounded_by_the_all_ones_cover() {
         use axle_hir::BitOp;
+
         let mut s = BoundsScope::new();
         let l = ranged_local(&mut s, 1, IntRange::from_range(0, 4));
         let r = ranged_local(&mut s, 2, IntRange::from_range(0, 8));
@@ -412,6 +417,7 @@ mod tests {
     #[test]
     fn test_xor_is_bounded_by_the_all_ones_cover() {
         use axle_hir::BitOp;
+
         let mut s = BoundsScope::new();
         let l = ranged_local(&mut s, 1, IntRange::from_range(0, 4));
         let r = ranged_local(&mut s, 2, IntRange::from_range(0, 8));
@@ -428,6 +434,7 @@ mod tests {
     #[test]
     fn test_and_is_bounded_by_the_nonneg_operand_alone() {
         use axle_hir::BitOp;
+
         let mut s = BoundsScope::new();
         let l = ranged_local(&mut s, 1, IntRange::from_range(-4, 4));
         let r = ranged_local(&mut s, 2, IntRange::from_range(0, 8));

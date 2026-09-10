@@ -10,6 +10,7 @@
 //! shape.
 
 use super::length::{emit_bounds_trap, load_dynamic_array_len};
+
 pub(super) use super::plan::{Addressing, GepPlan};
 use super::receiver;
 use crate::error::{internal_err, msg, CodegenError};
@@ -327,10 +328,10 @@ fn gep_shape<'ctx, 'hir>(
 /// The GEP itself, reusing the block's if one with the same operands is
 /// already there.
 ///
-/// The cache key uses raw value-ref / type-ref pointers; keeping any of those
-/// alive is the IR builder's responsibility. Without the reuse,
-/// `arr[col] = arr[col] + arr[col - 1]` emits three identical
-/// `getelementptr inbounds i32, ptr %buf, i32 %col`.
+/// The key is the operands' LLVM identities, and it is sound only within one
+/// block — `BlockCacheRegistry::rotate_for_new_block` drops it at every
+/// boundary. Without the reuse, `arr[col] = arr[col] + arr[col - 1]` emits
+/// three identical `getelementptr inbounds i32, ptr %buf, i32 %col`.
 fn emit_or_reuse_gep<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ptr: PointerValue<'ctx>,

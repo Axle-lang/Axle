@@ -245,11 +245,11 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// The `u32` **weak** count of the `Shared<T>` object whose payload is
     /// `user_ptr` (refcount-header offset 4).
     ///
-    /// No emitter reads it — the weak count is the runtime's, which computes
-    /// the offset itself. It is exported anyway, as [`Self::shared_size_field`]
-    /// is, because `shared_header_field` is private and these three *are* the
-    /// door: a family with a hole in it is one the next caller reaches around,
-    /// by hand-writing the offset at a lowering site.
+    /// No emitter reads it — the weak count is the runtime's, which computes the
+    /// offset itself. Exported all the same, for
+    /// [`expect_ptr_type`](super::expect_ptr_type)'s reason: `shared_header_field`
+    /// is private, so these three *are* the door, and a hole in it is filled by
+    /// hand-writing the offset at a lowering site.
     pub fn shared_weak_field(
         &self,
         user_ptr: PointerValue<'ctx>,
@@ -904,6 +904,7 @@ mod tests {
     #[test]
     fn test_shared_header_accessors_address_distinct_offsets() {
         use axle_common::limits::{SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET, SHARED_WEAK_OFFSET};
+
         let offs = [SHARED_STRONG_OFFSET, SHARED_WEAK_OFFSET, SHARED_SIZE_OFFSET];
         for i in 0..offs.len() {
             for j in (i + 1)..offs.len() {

@@ -30,13 +30,14 @@
 //! owns them — `@llvm.assume` in `expr::args`, which is
 //! control-dependent by construction — and never stamped here.
 
-use crate::error::CodegenError;
 use axle_codegen_kernel::{kind_id, md_node, set_metadata};
 use axle_common::abi::llvm_md;
 use axle_hir::HirType;
 use inkwell::context::Context;
 use inkwell::values::InstructionOpcode;
 use inkwell::values::{BasicValueEnum, InstructionValue};
+
+use crate::error::CodegenError;
 
 /// Storage width of `Bool` in memory (Axle stores bool as `i8`).
 const BOOL_STORAGE_WIDTH: u32 = 8;

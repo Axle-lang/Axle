@@ -10,12 +10,11 @@
 //! the env itself would be a second definition of the convention, and the
 //! two would agree until one of them was edited.
 
+use axle_hir::HirType;
+use inkwell::types::{BasicMetadataTypeEnum, FunctionType, StructType};
+
 use super::types::HirTypeMapper;
 use crate::error::CodegenError;
-use axle_hir::HirType;
-use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::types::FunctionType;
-use inkwell::types::StructType;
 
 impl<'ctx> HirTypeMapper<'ctx> {
     /// The uniform fat-pointer representation of a first-class function

@@ -517,6 +517,7 @@ mod tests {
     /// IR text.
     fn compile_cast_of_param(from: HirType, to: HirType, kind: CastKind) -> String {
         use axle_hir::{HirParameter, ParamId};
+
         let src = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -586,6 +587,7 @@ mod tests {
     #[test]
     fn unsigned_int_widening_emits_zext_not_sext() {
         use axle_hir::{HirParameter, ParamId};
+
         let src = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -776,6 +778,7 @@ mod tests {
     #[test]
     fn reinterpret_cross_category_is_internal_error() {
         use axle_hir::{HirParameter, ParamId};
+
         let src = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

@@ -12,13 +12,14 @@
 //! of two constant vectors, and a folded test proves nothing about the
 //! instruction the wrapper emits.
 
-use crate::builder::{FloatCmp, IntCmp, IrError, OrderRel};
-use crate::FnBuilder;
 use inkwell::builder::{Builder, BuilderError};
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::types::VectorType;
 use inkwell::values::{FunctionValue, VectorValue};
+
+use crate::builder::{FloatCmp, IntCmp, IrError, OrderRel};
+use crate::FnBuilder;
 
 /// `fn f(<4 x i32>, <4 x i32>, <4 x float>, <4 x float>)`, positioned at its
 /// entry block — non-constant operands of both element kinds.

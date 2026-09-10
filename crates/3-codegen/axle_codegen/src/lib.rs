@@ -154,6 +154,7 @@ fn host_triple_str() -> &'static str {
 /// are HashMap-cheap after the first call.
 pub fn pin_module_layout(module: &inkwell::module::Module, triple: &str) {
     use inkwell::targets::{TargetData, TargetTriple};
+
     module.set_triple(&TargetTriple::create(triple));
     // Reloc-policy module flags are NOT stamped here: this runs first from
     // `ProgramCodegen::new` (during IR emission), which has no relocation
@@ -228,6 +229,7 @@ fn cached_layout_string(triple: &str) -> Option<String> {
     use inkwell::OptimizationLevel;
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
+
     static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     // Tolerate a poisoned lock: the cached `HashMap` carries no

@@ -10,9 +10,10 @@
 //! no static one and the caller must emit the dynamic size expression),
 //! plus the power-of-two alignment view of it.
 
-use crate::hir_codegen::ProgramCodegen;
 use axle_hir::HirType;
 use inkwell::types::BasicTypeEnum;
+
+use crate::hir_codegen::ProgramCodegen;
 
 /// Alignment claimed for an allocation whose element type carries no
 /// static size (a record / fixed-array / vector element). LLVM widens

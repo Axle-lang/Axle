@@ -12,15 +12,14 @@
 //! sizes stay on the regular `build_memcpy` path so LLVM keeps the
 //! choice between inline and libc call based on its own heuristic.
 
-use crate::error::CodegenError;
-use crate::hir_codegen::ProgramCodegen;
-use crate::labels;
-use axle_codegen_kernel::{apply_call_param_align, get_or_declare_fn};
+use axle_codegen_kernel::{apply_call_param_align, get_or_declare_fn, opaque_ptr_type};
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::{FunctionValue, PointerValue};
 
-use axle_codegen_kernel::opaque_ptr_type;
+use crate::error::CodegenError;
+use crate::hir_codegen::ProgramCodegen;
+use crate::labels;
 
 /// LLVM symbol for the `i64`-length `@llvm.memcpy.inline` intrinsic —
 /// the single source of the spelling is [`labels::LL_INTR_MEMCPY_INLINE_I64`].

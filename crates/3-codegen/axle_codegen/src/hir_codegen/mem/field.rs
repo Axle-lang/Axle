@@ -11,15 +11,16 @@
 //! `index::receiver::place_base_ptr` so the store lands in the
 //! owning storage, not a copy.
 
+use axle_codegen_kernel::{NullGuard, NullGuardLabels};
+use axle_hir::{HirExpr, HirType, LoadAbiAttrs, TypeId};
+use inkwell::values::BasicValueEnum;
+
 use super::cached_struct_field_gep;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::optimization::{dereferenceable_md, nonnull_md, tbaa};
 use crate::hir_codegen::{nullable, read, ProgramCodegen};
 use crate::labels;
-use axle_codegen_kernel::{NullGuard, NullGuardLabels};
-use axle_hir::{HirExpr, HirType, LoadAbiAttrs, TypeId};
-use inkwell::values::BasicValueEnum;
 
 /// Attach `!dereferenceable(N)` to a freshly-loaded field pointer when
 /// sema stamped an eligible pointee class on `load_attrs`. The class id

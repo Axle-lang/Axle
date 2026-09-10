@@ -39,7 +39,6 @@ use crate::labels;
 // classify. The cg-dependent details a shape leaves open (a `Shared`'s
 // atomicity and last-drop destructor, a `T[]`'s per-element cleanup) are
 // resolved at the emit site from the field `HirType` carried beside the shape.
-
 /// One payload field that owns a resource.
 struct OwningField<'hir> {
     /// Its index in the variant struct, for the GEP.

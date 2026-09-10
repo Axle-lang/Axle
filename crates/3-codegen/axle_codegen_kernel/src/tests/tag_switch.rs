@@ -6,11 +6,16 @@
 //! remembered to say so, and a case that terminated itself gets no second
 //! terminator. All three are invisible in the source and reported by
 //! `verify()` far from the site, which is the argument for the engine.
+//!
+//! Each test below fills the default arm last, which moves the builder off the
+//! continuation `close` left it at; the trailing `position(cont)` is what
+//! brings it back so the fixture's function is complete.
+
+use inkwell::context::Context;
 
 use super::i64_fn_fixture;
 use crate::builder::IntCmp;
 use crate::{FnBuilder, TagSwitch, TagSwitchLabels};
-use inkwell::context::Context;
 
 fn labels() -> TagSwitchLabels<'static> {
     TagSwitchLabels {
@@ -45,8 +50,6 @@ fn test_tag_switch_emits_a_verifiable_switch_over_its_arms() {
     // The default is the caller's: it decides what an unmatched tag means.
     fb.position(default_bb);
     fb.ret(Some(&i64t.const_zero())).expect("default returns");
-    // `close` left the builder at the continuation, and the default's `ret`
-    // above moved it; come back and terminate it so the function is complete.
     fb.position(cont);
     fb.ret(Some(&i64t.const_zero()))
         .expect("the continuation returns");
@@ -83,8 +86,6 @@ fn test_tag_switch_emits_the_switch_in_the_block_it_opened_from() {
     sw.close(&fb, default_bb).expect("close");
     fb.position(default_bb);
     fb.ret(Some(&i64t.const_zero())).expect("default returns");
-    // `close` left the builder at the continuation, and the default's `ret`
-    // above moved it; come back and terminate it so the function is complete.
     fb.position(cont);
     fb.ret(Some(&i64t.const_zero()))
         .expect("the continuation returns");
@@ -126,8 +127,6 @@ fn test_tag_switch_leaves_a_self_terminated_case_alone() {
     sw.close(&fb, default_bb).expect("close");
     fb.position(default_bb);
     fb.ret(Some(&i64t.const_zero())).expect("default returns");
-    // `close` left the builder at the continuation, and the default's `ret`
-    // above moved it; come back and terminate it so the function is complete.
     fb.position(cont);
     fb.ret(Some(&i64t.const_zero()))
         .expect("the continuation returns");
@@ -156,8 +155,6 @@ fn test_tag_switch_with_no_arm_sends_every_tag_to_the_default() {
     sw.close(&fb, default_bb).expect("close with no arm");
     fb.position(default_bb);
     fb.ret(Some(&i64t.const_zero())).expect("default returns");
-    // `close` left the builder at the continuation, and the default's `ret`
-    // above moved it; come back and terminate it so the function is complete.
     fb.position(cont);
     fb.ret(Some(&i64t.const_zero()))
         .expect("the continuation returns");

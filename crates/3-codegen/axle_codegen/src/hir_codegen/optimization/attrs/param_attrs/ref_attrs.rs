@@ -68,6 +68,7 @@ mod tests {
     #[test]
     fn test_attrs_are_pointer_only_and_never_both_access_kinds() {
         use AttrKind::{CapturesNone, ReadonlyParam, WriteonlyParam};
+
         for (stamps, shape, expected) in [
             (
                 (true, false, true),

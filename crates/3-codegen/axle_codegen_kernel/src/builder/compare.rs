@@ -80,6 +80,7 @@ impl IntCmp {
         use IntPredicate as P;
         use OrderRel::{Ge, Gt, Le, Lt};
         use Signedness::Signed;
+
         match self {
             IntCmp::Eq => P::EQ,
             IntCmp::Ne => P::NE,
@@ -129,6 +130,7 @@ pub enum FloatCmp {
 impl FloatCmp {
     pub(crate) fn to_llvm(self) -> FloatPredicate {
         use FloatPredicate as P;
+
         match self {
             FloatCmp::Eq => P::OEQ,
             FloatCmp::Ne => P::UNE,

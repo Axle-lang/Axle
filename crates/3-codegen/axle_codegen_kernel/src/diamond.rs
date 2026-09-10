@@ -11,10 +11,11 @@
 //! caller — live in [`cond_branch`](crate::cond_branch). Every one of them
 //! ends here.
 
-use crate::builder::{FnBuilder, IrError, IrResult};
-use crate::Block;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::BasicValueEnum;
+
+use crate::builder::{FnBuilder, IrError, IrResult};
+use crate::Block;
 
 /// A lowered branch: its value and the block it exits from, or `(None,
 /// None)` when the branch terminated early (`return` / `throw` / `break`)

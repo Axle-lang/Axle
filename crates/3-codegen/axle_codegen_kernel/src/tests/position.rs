@@ -8,10 +8,10 @@
 //! the second half is a silent miscompile, so only an order assertion
 //! catches both.
 
-use super::i64_fn_fixture;
-use crate::Block;
-use crate::FnBuilder;
 use inkwell::context::Context;
+
+use super::i64_fn_fixture;
+use crate::{Block, FnBuilder};
 
 /// The names of `bb`'s instructions, in order. Unnamed instructions (a
 /// terminator, a store) contribute their opcode instead, so the sequence

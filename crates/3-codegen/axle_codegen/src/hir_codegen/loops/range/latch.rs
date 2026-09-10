@@ -9,9 +9,7 @@ use super::metadata;
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::expect_int;
-use axle_codegen_kernel::Block;
-use axle_codegen_kernel::IntWrapFlags;
+use axle_codegen_kernel::{expect_int, Block, IntWrapFlags};
 use inkwell::values::{BasicValueEnum, IntValue};
 
 /// Whether the induction step may carry the `nuw` (no-unsigned-wrap)

@@ -3,14 +3,13 @@
 //! holding a carrier reaches for, so an emit path names what it wants rather
 //! than how LLVM builds it.
 
-use axle_codegen_kernel::opaque_ptr_type as kernel_opaque_ptr_type;
-use axle_codegen_kernel::{call_site_basic, expect_int, expect_ptr, Addr, Cond};
-use inkwell::types::BasicTypeEnum;
-use inkwell::types::PointerType;
-use inkwell::values::CallSiteValue;
-use inkwell::values::InstructionValue;
-use inkwell::values::IntValue;
-use inkwell::values::{BasicValue, BasicValueEnum, PointerValue};
+use axle_codegen_kernel::{
+    call_site_basic, expect_int, expect_ptr, opaque_ptr_type as kernel_opaque_ptr_type, Addr, Cond,
+};
+use inkwell::types::{BasicTypeEnum, PointerType};
+use inkwell::values::{
+    BasicValue, BasicValueEnum, CallSiteValue, InstructionValue, IntValue, PointerValue,
+};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -113,6 +112,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         ty: BasicTypeEnum<'ctx>,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         use inkwell::types::BasicTypeEnum as T;
+
         Ok(match ty {
             T::IntType(t) => t.get_undef().into(),
             T::FloatType(t) => t.get_undef().into(),
@@ -309,6 +309,7 @@ fn is_scalar_load(loaded: BasicValueEnum<'_>) -> bool {
 /// the alignment without re-deriving from the original allocation.
 fn loaded_pointer_alignment(ty: &axle_hir::HirType) -> Option<u32> {
     use axle_hir::HirType::*;
+
     match ty {
         HeapOwned(_) | HeapShared(_) | ArenaRef(_, _) | Borrow(_) | String => {
             Some(axle_common::abi::PTR_ALIGN_BYTES)

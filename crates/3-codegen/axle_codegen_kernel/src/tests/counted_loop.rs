@@ -1,7 +1,11 @@
-use super::i64_fn_fixture;
-use crate::{Addr, CountedLoop, CountedLoopLabels, FnBuilder, Signedness};
+//! [`CountedLoop`] coverage — the blocks it appends, the predicate the count
+//! order picks, and what it does with a body that terminated itself.
+
 use inkwell::context::Context;
 use inkwell::types::BasicType;
+
+use super::i64_fn_fixture;
+use crate::{Addr, CountedLoop, CountedLoopLabels, FnBuilder, Signedness};
 
 fn labels() -> CountedLoopLabels<'static> {
     CountedLoopLabels {

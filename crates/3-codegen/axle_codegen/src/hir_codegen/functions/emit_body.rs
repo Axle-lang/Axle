@@ -5,6 +5,8 @@
 //! installs a fallback terminator when the body leaves its block
 //! unterminated.
 
+use axle_hir::HirFunction;
+
 use super::bind_params::bind_parameters;
 use super::main_prologue;
 use super::return_policy::{effective_return_type, emit_default_return};
@@ -14,7 +16,6 @@ use crate::hir_codegen::exit::ExitReason;
 use crate::hir_codegen::read;
 use crate::hir_codegen::{EmitFnCtx, ProgramCodegen};
 use crate::labels::LL_ENTRY_BB;
-use axle_hir::HirFunction;
 
 /// Emit the body of the `index`-th function. Walks `f.body.stmts`,
 /// handles the trailing `result` expression (invariant I11), and

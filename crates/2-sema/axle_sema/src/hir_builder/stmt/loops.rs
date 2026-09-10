@@ -376,6 +376,7 @@ mod tests {
     #[test]
     fn for_loop_lowers_update_before_guard_propagation() {
         use axle_ast::expression::BinaryOp;
+
         let mut ctx = LowerCtx::new();
         let depth_before = ctx.fn_ctx.bounds_scope.frame_count();
         // `i < 10` guard, `i + 1` update — the update references the

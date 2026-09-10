@@ -9,27 +9,20 @@
 //! LLVM already has that identity — the address it interns the `Value` or
 //! `Type` at — and inkwell exposes it through `AsValueRef` / `AsTypeRef`.
 //!
-//! # Why the identity is a type and not a `u64`
+//! [`SsaId`] and [`LlvmTypeId`] are types rather than a bare `u64` because a
+//! GEP key holds three of them at once — a base pointer, an index, an element
+//! type — and transposing two compiles, returning the address computed for a
+//! different GEP. The third comes from LLVM's *type* table while the first two
+//! come from its value table, two unrelated spaces whose numbers can collide
+//! with nothing in a `u64` to say which is which. Neither type hands its number
+//! back: comparing and hashing are all a cache does with it.
 //!
-//! It came back as a bare `u64` and the caches keyed on that, which put three
-//! of them side by side in one struct: a base pointer, an index, and an
-//! element type. Transposing the first two compiles and returns the address
-//! computed for a different GEP. Worse, the first two come from LLVM's value
-//! table and the third from its type table — two unrelated spaces whose
-//! numbers can collide, with nothing in the key to say which is which.
-//!
-//! [`SsaId`] and [`LlvmTypeId`] are separate types for that reason, and
-//! neither hands its number back: there is nothing to do with the number that
-//! is not comparing or hashing it, both of which the type does.
-//!
-//! # What an identity is, and is not
-//!
-//! Stable while the module lives, and unique among live values — which is all
-//! a cache cleared per block or per function needs. It is **not** a name, not
-//! stable across runs, and meaningless once the module is dropped: LLVM reuses
-//! the storage, so an id outliving its value can collide with an unrelated
-//! one. A cache holding ids past the module's life is the one misuse this
-//! module cannot prevent, and the reason the caches that use it are all
+//! An identity is stable while the module lives, and unique among live values —
+//! which is all a cache cleared per block or per function needs. It is **not** a
+//! name, not stable across runs, and meaningless once the module is dropped:
+//! LLVM reuses the storage, so an id outliving its value can collide with an
+//! unrelated one. A cache holding ids past the module's life is the one misuse
+//! this module cannot prevent, and the reason the caches that use it are all
 //! scope-bound.
 
 use inkwell::types::AsTypeRef;
@@ -53,11 +46,9 @@ pub struct LlvmTypeId(u64);
 
 /// `value.ssa_id()`, on every inkwell value.
 ///
-/// A method rather than a function taking one, because the identity is a
-/// property *of* the value and reads that way at a call site — and because
-/// spelling it `ssa_id(x)` invites a helper typed to whichever value the first
-/// caller had, which is how the previous one ended up taking a `PointerValue`
-/// while half its callers held an `IntValue`.
+/// A method rather than a function taking one: the identity is a property *of*
+/// the value and reads that way at a call site, and a free `ssa_id(x)` would be
+/// typed to whichever value its first caller held.
 pub trait SsaIdentity {
     /// This value's identity.
     fn ssa_id(&self) -> SsaId;

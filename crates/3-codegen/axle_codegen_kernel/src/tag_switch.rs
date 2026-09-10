@@ -12,9 +12,10 @@
 //! The tag constants stay the caller's — only it knows whether a case is a
 //! discriminant, a class id or an exception tag — and so does the default arm.
 
+use inkwell::values::IntValue;
+
 use crate::builder::{FnBuilder, IrError, IrResult};
 use crate::Block;
-use inkwell::values::IntValue;
 
 /// The builder sits in no block, so there is nowhere to emit the `switch`.
 const NO_INSERT_BLOCK: &str = "TagSwitch::open: the builder is in no block";

@@ -24,6 +24,11 @@
 //! expression carries [`MallocRuntimeCheck::RequireNonNegative`], and
 //! codegen emits the guard.
 
+use axle_codegen_kernel::{expect_ptr, IntCmp};
+use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
+use axle_hir::{HirAllocStrategy, HirExpr, HirType, MallocRuntimeCheck};
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
+
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::elem_align_bytes;
 use crate::hir_codegen::alloc::tier_resolver::{resolve_tier, TierOps};
@@ -35,10 +40,6 @@ use crate::hir_codegen::mem::header::{dynamic_array_alloc_base, header_slot};
 use crate::hir_codegen::read::program::proven_count_ceiling;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_ptr, IntCmp};
-use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
-use axle_hir::{HirAllocStrategy, HirExpr, HirType, MallocRuntimeCheck};
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 /// `malloc<T>(count)` — array allocation on the heap via the libc
 /// `@malloc` declaration the single-element `HeapAlloc` path uses, so

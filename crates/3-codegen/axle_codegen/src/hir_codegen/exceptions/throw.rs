@@ -1,5 +1,11 @@
 //! `throw expr;` statement lowering.
 
+use axle_codegen_kernel::expect_ptr;
+use axle_common::abi::{symbol, EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID};
+use axle_hir::{HirThrowStmt, HirType};
+use inkwell::types::BasicMetadataTypeEnum;
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, PointerValue};
+
 use super::unwind::emit_unwind_terminator;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::cleanup::unwind_chain;
@@ -8,12 +14,6 @@ use crate::hir_codegen::read;
 use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::expect_ptr;
-use axle_common::abi::{symbol, EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID};
-use axle_hir::{HirThrowStmt, HirType};
-use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::values::BasicMetadataValueEnum;
-use inkwell::values::{BasicValueEnum, PointerValue};
 
 // The native-throw message load reads from the exception pointer's base
 // (a bare load, no GEP). That is correct only while `message` is field 0.

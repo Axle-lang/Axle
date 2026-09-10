@@ -249,6 +249,7 @@ fn lower_logical_not<'ctx, 'hir>(
 /// for any other value (the general `not` path applies).
 fn bool_trunc_source(int_v: IntValue) -> Option<IntValue> {
     use inkwell::values::InstructionOpcode;
+
     if int_v.get_type().get_bit_width() != 1 {
         return None;
     }

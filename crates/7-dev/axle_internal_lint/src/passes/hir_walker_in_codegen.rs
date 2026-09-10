@@ -67,7 +67,8 @@ const ALLOWLIST: &[(&str, &str)] = &[
     ),
     (
         "promised_layout",
-        "abi_attrs.nonnull, plus `ty` — the type a slot's LLVM layout comes from,          which CONV-001 draws outside the ban",
+        "abi_attrs.nonnull, plus `ty` — the type a slot's LLVM layout comes \
+         from, which CONV-001 draws outside the ban",
     ),
 ];
 

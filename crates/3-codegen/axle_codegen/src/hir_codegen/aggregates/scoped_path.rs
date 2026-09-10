@@ -1,12 +1,13 @@
 //! `Namespace::name` resolution — enum variants today,
 //! associated constants reserved for future work.
 
-use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::{read, ProgramCodegen};
 use axle_codegen_kernel::tag_first_constant;
 use axle_hir::TypeId;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValue, BasicValueEnum};
+
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::{read, ProgramCodegen};
 
 /// `ScopedPath { namespace, name }` — enum variant access.
 ///

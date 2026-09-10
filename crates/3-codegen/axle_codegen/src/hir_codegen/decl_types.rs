@@ -13,15 +13,15 @@
 //!      to an opaque LLVM pointer, so the fixup is trivially
 //!      sound.
 
-use super::{read, ProgramCodegen};
-use axle_codegen_kernel::array_type_of;
 use std::collections::HashMap;
-
-use crate::error::{internal_err, msg, CodegenError};
-use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
-use inkwell::types::ArrayType;
-use inkwell::types::{BasicType, BasicTypeEnum};
 use std::collections::HashSet;
+
+use axle_codegen_kernel::array_type_of;
+use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
+use inkwell::types::{ArrayType, BasicType, BasicTypeEnum};
+
+use super::{read, ProgramCodegen};
+use crate::error::{internal_err, msg, CodegenError};
 
 pub(super) fn declare_all<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,

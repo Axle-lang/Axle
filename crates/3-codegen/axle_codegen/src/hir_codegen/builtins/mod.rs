@@ -815,6 +815,7 @@ mod tests {
     fn kernel_arity_bridges_every_variant_in_phase() {
         use axle_codegen_kernel::Arity as K;
         use axle_hir::builtins::Arity as H;
+
         assert_eq!(super::kernel_arity(H::Exact(3)), K::Exact(3));
         assert_eq!(super::kernel_arity(H::AtLeast(2)), K::AtLeast(2));
         assert_eq!(super::kernel_arity(H::Variadic), K::Variadic);
@@ -932,6 +933,7 @@ mod tests {
     /// instruction the rotate lowering is supposed to emit).
     fn compile_rotate_with_param_count(name: &str) -> String {
         use axle_hir::{HirParameter, ParamId};
+
         let n_param = HirExpr::new(
             HirNodeId::new(0),
             sp(),

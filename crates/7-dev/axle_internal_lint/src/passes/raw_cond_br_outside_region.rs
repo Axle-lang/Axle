@@ -15,21 +15,10 @@
 //! regions exist to own, and a site that emits it directly has stepped outside
 //! all of them.
 //!
-//! # Why a lint pass and not a grep gate
-//!
-//! `cond_br` is a method call, and a method call is the same call whatever
-//! rustfmt does with the receiver chain. The shell gate
-//! [`raw-builder-in-codegen`](super::raw_builder_in_codegen) replaced reported
-//! OK over sixty-eight violations because it matched `cg.mcg.builder.build_*`
-//! on one line and rustfmt splits a long chain across three. Asking the syntax
-//! tree removes the spelling from the question.
-//!
-//! # The whitelist
-//!
-//! Five files, each holding a shape no region models — and modelling them
-//! would mean an engine with one consumer, which is how `CountedLoop` came to
-//! sit unused beside three hand-rolled copies of its own shape. Each entry
-//! names what its branch does that a region does not.
+//! The whitelist holds five files, each emitting a shape no region models —
+//! and modelling them would mean an engine with one consumer, which is how
+//! `CountedLoop` came to sit unused beside three hand-rolled copies of its own
+//! shape. Each entry names what its branch does that a region does not.
 
 use syn::visit::Visit;
 

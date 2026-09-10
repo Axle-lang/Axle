@@ -21,13 +21,13 @@
 //! Entry: a class `TypeId` and a live instance pointer. Exit: at most one
 //! call, emitted at the builder's current position, never a terminator.
 
+use axle_hir::{FunctionId, TypeId};
 use inkwell::types::PointerType;
 use inkwell::values::PointerValue;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
-use axle_hir::{FunctionId, TypeId};
 
 /// Emit `<class>::__dtor(ptr)` when `class` registers a destructor, and
 /// nothing when it does not.

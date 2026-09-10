@@ -26,14 +26,15 @@
 //! abort path is laid out off the hot path and every guard site here reads the
 //! same way.
 
-use crate::error::CodegenError;
-use crate::hir_codegen::runtime_call::emit_runtime_guard;
-use crate::hir_codegen::ProgramCodegen;
-use crate::labels;
 use axle_codegen_kernel::alloc::{emit_checked_alloc, AllocLabels, AllocRequest, NullAbort};
 use axle_codegen_kernel::{IntCmp, OrderRel};
 use axle_common::abi;
 use inkwell::values::{BasicMetadataValueEnum, FunctionValue, IntValue, PointerValue};
+
+use crate::error::CodegenError;
+use crate::hir_codegen::runtime_call::emit_runtime_guard;
+use crate::hir_codegen::ProgramCodegen;
+use crate::labels;
 
 /// Abort when the requested element count is negative.
 ///

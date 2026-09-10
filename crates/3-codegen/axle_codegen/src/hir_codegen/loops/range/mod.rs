@@ -9,15 +9,16 @@
 //! [`super::HirLoopBuilder`]. It honours the same sema-stamped loop
 //! payload, `HirLoopMeta::arena_per_iteration` included.
 
+use axle_codegen_kernel::Block;
+use axle_hir::{HirBlock, HirExpr};
+use inkwell::values::BasicValueEnum;
+
 use super::metadata;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::dispatch_stmt::lower_block;
 use crate::hir_codegen::slot::LocalSlot;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::Block;
-use axle_hir::{HirBlock, HirExpr};
-use inkwell::values::BasicValueEnum;
 
 mod compare;
 mod latch;
@@ -207,7 +208,7 @@ impl RangeOrder {
     fn of(range: &axle_hir::HirRangeBinary) -> Self {
         match range.signedness {
             axle_hir::RangeSignedness::BothNonNeg => Self::BothNonNeg,
-            _ => Self::MaySignExtend,
+            axle_hir::RangeSignedness::MixedSigned => Self::MaySignExtend,
         }
     }
 

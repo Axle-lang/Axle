@@ -22,14 +22,11 @@
 
 use std::collections::HashMap;
 
-use inkwell::values::{BasicValueEnum, PointerValue};
-
 use axle_codegen_kernel::{Block, BlockScoped, FnScoped, ScopedCacheSet, SsaId};
+use inkwell::values::{BasicValueEnum, InstructionValue, IntValue, PointerValue};
 
 use super::cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
 use super::emit_state::HeapPtrSlot;
-use inkwell::values::InstructionValue;
-use inkwell::values::IntValue;
 
 /// Per-block + per-function caches that speed up -O0 IR by mirroring
 /// what mem2reg / GVN do at -O1+. Reset between functions via

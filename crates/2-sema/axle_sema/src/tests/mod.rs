@@ -25,6 +25,7 @@ use crate::{analyze_with_opts, AnalyzeOptions, HirProgram, SemanticResult};
 /// `Undefined variable: Console` because the prelude is empty.
 fn stdlib_metadata() -> &'static axle_hir::stdlib_metadata::StdlibMetadata {
     use std::sync::OnceLock;
+
     static CELL: OnceLock<axle_hir::stdlib_metadata::StdlibMetadata> = OnceLock::new();
     CELL.get_or_init(|| {
         axle_hir::stdlib_metadata::StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)

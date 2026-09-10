@@ -9,6 +9,8 @@
 //! standard builtin path, so this dispatcher stays a strict
 //! one-statement-in / one-shape-out transcriber.
 
+use axle_hir::{HirBlock, HirStmt, HirStmtKind};
+
 use super::dispatch_expr as expr;
 use super::ProgramCodegen;
 use super::{
@@ -19,7 +21,6 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::array_free;
 use crate::hir_codegen::mem::reclaim_slot;
 use crate::hir_codegen::read;
-use axle_hir::{HirBlock, HirStmt, HirStmtKind};
 
 pub(in crate::hir_codegen) fn lower_block<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,

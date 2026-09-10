@@ -6,8 +6,8 @@
 //! [`FnBuilder::branch_to`](crate::FnBuilder::branch_to), which reads the
 //! builder's position when an arm is sealed: a φ incoming names where an arm
 //! *ends*, and an arm that opened control flow of its own does not end where
-//! it started. What each mistake looks like from LLVM is in
-//! `.claude/docs/overview/kernels/ir-builder.md`.
+//! it started. Naming its entry block instead builds a φ whose predecessor is
+//! not one, which `verify()` reports far from the arm that named it.
 
 mod guard;
 mod two_way;

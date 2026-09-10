@@ -264,7 +264,7 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
 /// same way. Every analysis riding `with_narrowed_guard` gets it at once: the
 /// interval that bounds an index, the nullable already peeled, the class an
 /// `is` test settled. Every other operator evaluates both sides and narrows
-/// nothing. Full rule: `.claude/docs/sema/typing/bounds-analysis.md`.
+/// nothing.
 fn lower_right_operand(
     ctx: &mut LowerCtx,
     op: &AstBinaryOp,
@@ -353,6 +353,7 @@ fn dispatch_binary(
 /// surfaces a typed diagnostic.
 fn check_null_coalesce(ctx: &mut LowerCtx, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
     use crate::assignability::AssignContext;
+
     if matches!(lhs.ty, HirType::Error) || matches!(rhs.ty, HirType::Error) {
         return ctx.make_error(span, HirType::Error);
     }

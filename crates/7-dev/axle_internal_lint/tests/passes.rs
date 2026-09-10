@@ -2,9 +2,8 @@
 //!
 //! Every pass is run against source it **must reject** and source it **must
 //! accept**. The pair is the only thing that separates "this pass found
-//! nothing" from "this pass looks for nothing" — the failure that let
-//! the raw-builder gate report OK over sixty-eight violations, and that left
-//! `check_layers.sh` accepting a dependency edge climbing three layers.
+//! nothing" from "this pass looks for nothing", which is the failure that let
+//! `check_layers.sh` accept a dependency edge climbing three layers.
 //!
 //! The source is a **string literal**, and the tree is built in a temporary
 //! directory. A fixture committed under `crates/` would be read by this
@@ -119,9 +118,7 @@ pub fn read(v: Option<u32>) -> u32 {
 }
 
 /// The shape a text scanner loses: rustfmt breaks a long chain across lines,
-/// and `.unwrap()` does not sit beside the receiver on any one of them. This is
-/// the exact failure that kept the raw-builder gate green over sixty-eight
-/// violations, asked of the rule it would hit here.
+/// and `.unwrap()` does not sit beside the receiver on any one of them.
 #[test]
 fn test_no_unwrap_call_split_across_lines_is_still_rejected() {
     let t = tree(&[(
@@ -1363,6 +1360,7 @@ pub fn key(ty: BasicTypeEnum) -> u64 {
 pub fn patch(next: IntValue) {
     unsafe {
         use inkwell::values::AsValueRef;
+
         inkwell::llvm_sys::core::LLVMSetNUW(next.as_value_ref(), 1);
     }
 }
@@ -1550,9 +1548,9 @@ pub fn f(cg: &mut Cg) {
     assert_eq!(findings(&t, Rule::RawBuilderInCodegen).len(), 1);
 }
 
-/// The shape the shell gate could not see. rustfmt splits a long chain across
-/// three lines and no line holds the dotted path, which is how sixty-eight
-/// calls survived a grep written against the one-line form.
+/// The shape a grep written against the one-line form cannot see: rustfmt
+/// splits a long chain across three lines and none of them holds the dotted
+/// path.
 #[test]
 fn test_a_chain_split_across_lines_is_the_same_finding() {
     let t = tree_at(&[(

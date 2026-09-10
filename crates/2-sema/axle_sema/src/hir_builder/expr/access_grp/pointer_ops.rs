@@ -20,13 +20,14 @@
 //! a temporary is a supported construct, not a defect to reject at
 //! lowering.
 
+use axle_ast::Expression as AstExpression;
+use axle_diagnostics::Span;
+use axle_hir::{HirExpr, HirExprKind, HirType};
+
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::place_key_of;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
-use axle_ast::Expression as AstExpression;
-use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType};
 
 pub(crate) fn address_of(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
@@ -202,6 +203,7 @@ mod tests {
     /// Bind `p : ptr<i8>` in scope and return an identifier reading it.
     fn raw_ptr_local(ctx: &mut LowerCtx) -> Expression {
         use crate::hir_builder::scope::{Symbol, SymbolKind};
+
         ctx.fn_ctx.scope.declare(
             "p".into(),
             Symbol {

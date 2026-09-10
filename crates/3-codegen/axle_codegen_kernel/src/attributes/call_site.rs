@@ -10,14 +10,15 @@
 //! different LLVM value and answer a different question, and together they were
 //! over the file cap.
 
+use inkwell::attributes::AttributeLoc;
+use inkwell::context::Context;
+use inkwell::values::CallSiteValue;
+
 use super::{
     enum_attr, require_representable_align, valued_attr, AttrKind, SPELL_ALIGN,
     SPELL_DEREFERENCEABLE_OR_NULL,
 };
 use crate::builder::IrResult;
-use inkwell::attributes::AttributeLoc;
-use inkwell::context::Context;
-use inkwell::values::CallSiteValue;
 
 /// Attach `align(n)` to the **return** of a direct call site — an allocator's
 /// result, where the alignment is the caller's element alignment rather than
@@ -53,13 +54,12 @@ pub fn apply_call_return_dereferenceable_or_null<'ctx>(
 /// for the integer-valued forms.
 ///
 /// The zero-payload form has no back-end caller, and that follows from where
-/// the facts live: a call-site attribute states something about *this* call
-/// that the declaration cannot state for every call, and sema stamps its
-/// nullness / aliasing verdicts on the **parameter**, which
-/// `functions::declare` reads onto the declaration. Nothing yet proves a
-/// per-call fact, so nothing yet has one to attach. It is exported as the
-/// call-site peer of [`apply_param_attr`](super::apply_param_attr), the way
-/// [`apply_call_param_valued`] and [`apply_call_param_align`] are.
+/// the facts live: sema stamps its nullness and aliasing verdicts on the
+/// **parameter**, which `functions::declare` reads onto the declaration, and
+/// nothing proves a fact about one call that the declaration cannot state for
+/// every call. Exported as the call-site peer of
+/// [`apply_param_attr`](super::apply_param_attr), for the reason
+/// [`expect_ptr_type`](crate::expect_ptr_type) is.
 pub fn apply_call_param_attr<'ctx>(
     context: &'ctx Context,
     site: CallSiteValue<'ctx>,

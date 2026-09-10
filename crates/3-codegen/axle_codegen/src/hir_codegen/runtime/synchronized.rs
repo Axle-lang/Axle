@@ -7,15 +7,16 @@
 //! that escape the synchronized body — without that, an early-exit
 //! path would leak the mutex permanently.
 
+use axle_common::abi::symbol;
+use axle_hir::HirExpr;
+use inkwell::values::PointerValue;
+
 use super::call_builder::RuntimeCall;
 use super::dispatch_stmt;
 use super::{Cleanup, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::cleanup::emit_cleanup;
 use crate::labels;
-use axle_common::abi::symbol;
-use axle_hir::HirExpr;
-use inkwell::values::PointerValue;
 
 pub(in crate::hir_codegen) fn lower_synchronized<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,

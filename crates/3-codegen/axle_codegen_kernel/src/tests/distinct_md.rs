@@ -1,4 +1,4 @@
-﻿//! [`MdNode::distinct_self_referential`] — identity that survives LLVM's
+//! [`MdNode::distinct_self_referential`] — identity that survives LLVM's
 //! metadata uniquing.
 //!
 //! The property that matters is not how the node prints; it is that two

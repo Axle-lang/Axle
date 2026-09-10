@@ -11,6 +11,13 @@
 //! requires an integer index (shared with the write path), and stamps
 //! the `BoundsCheckPolicy` codegen reads.
 
+use axle_ast::Expression as AstExpression;
+use axle_diagnostics::Span;
+use axle_hir::{
+    refresh_subtree_ids, ArraySize, HirArraySegment, HirExpr, HirExprKind, HirIndexExpr, HirType,
+    HirTypeDef, NodeBuilder, TupleShape,
+};
+
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::check_index_access;
@@ -18,12 +25,6 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::try_box_coercion;
 use crate::hir_builder::expr::leaves::literals;
-use axle_ast::Expression as AstExpression;
-use axle_diagnostics::Span;
-use axle_hir::{
-    refresh_subtree_ids, ArraySize, HirArraySegment, HirExpr, HirExprKind, HirIndexExpr, HirType,
-    HirTypeDef, NodeBuilder, TupleShape,
-};
 
 pub(crate) fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) -> HirExpr {
     array_init_with_target(ctx, elements, None, false, span)
@@ -509,6 +510,7 @@ mod tests {
     #[test]
     fn tuple_init_types_each_element() {
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let b = Expression::new(ExpressionKind::BoolLiteral(true), sp(), NodeId::new(0));
         let e = tuple_init(&mut ctx, &[int_ast(1), b], sp());
@@ -550,6 +552,7 @@ mod tests {
     #[test]
     fn array_repeat_with_small_count_promotes_to_stack_array_init() {
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let value = int_ast(0);
         let count = Expression::new(ExpressionKind::IntLiteral(3), sp(), NodeId::new(0));
@@ -572,6 +575,7 @@ mod tests {
     #[test]
     fn array_repeat_with_huge_count_stays_heap_owned() {
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let value = Expression::new(ExpressionKind::BoolLiteral(false), sp(), NodeId::new(0));
         let count = Expression::new(ExpressionKind::IntLiteral(2_000_000), sp(), NodeId::new(0));
@@ -596,6 +600,7 @@ mod tests {
         // `String[2]` — String is not in the primitive_byte_size
         // table, so it must stay heap-backed.
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let value = Expression::new(
             ExpressionKind::StringLiteral("x".into()),
@@ -616,6 +621,7 @@ mod tests {
         // `T[count](value)` should lower to `HeapOwned<elem>` where
         // `elem` is the value's HIR type.
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let value = Expression::new(ExpressionKind::BoolLiteral(false), sp(), NodeId::new(0));
         let count = int_ast(1024);
@@ -633,6 +639,7 @@ mod tests {
         // the constructor must produce `HeapOwned<f32>`, not f64 — the
         // `f32[100]` initializer regression.
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let value = Expression::new(ExpressionKind::FloatLiteral(0.0), sp(), NodeId::new(0));
         let count = int_ast(100);
@@ -649,6 +656,7 @@ mod tests {
         // Same shape for narrow ints: `i8[100]`'s `0` fill defaults to
         // i32; the i8 target must re-type it so the element matches.
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let value = Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0));
         let count = int_ast(100);
@@ -667,6 +675,7 @@ mod tests {
     #[test]
     fn test_array_repeat_at_count_and_bytes_threshold_stays_stack() {
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         // An i64 literal fill (8 bytes) × 64 = 512 bytes = threshold.
         let value = int_ast(0);
@@ -689,6 +698,7 @@ mod tests {
     #[test]
     fn test_array_repeat_headered_skips_stack_promotion() {
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let value = int_ast(0);
         let count = Expression::new(ExpressionKind::IntLiteral(64), sp(), NodeId::new(0));
@@ -706,6 +716,7 @@ mod tests {
     #[test]
     fn test_array_repeat_above_count_threshold_is_heap() {
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let value = int_ast(0);
         let count = Expression::new(ExpressionKind::IntLiteral(65), sp(), NodeId::new(0));
@@ -724,10 +735,12 @@ mod tests {
     #[test]
     fn test_array_repeat_with_impure_fill_stays_heap() {
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         // Bind `seed : i32` so the identifier fill resolves to a Local
         // (non-literal → impure for promotion purposes).
         use crate::hir_builder::scope::{Symbol, SymbolKind};
+
         ctx.fn_ctx.scope.declare(
             "seed".into(),
             Symbol {
@@ -755,6 +768,7 @@ mod tests {
         // `T[N]` requires a literal count; identifier expressions are
         // rejected at sema time.
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let value = int_ast(0);
         let count = Expression::new(

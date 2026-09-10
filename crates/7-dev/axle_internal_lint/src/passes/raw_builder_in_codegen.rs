@@ -9,29 +9,14 @@
 //! `cg.mcg.builder` steps past all of them, and what it produces still verifies
 //! for the shapes the author had in mind.
 //!
-//! # The one exception
+//! The one exception is the general-pointer GEP: inkwell marks it `unsafe`, the
+//! in-bounds proof belongs to the caller and no wrapper can discharge it, so it
+//! is written at the site behind a `// SAFETY:` note. The safe field GEP lives
+//! on `cg.ir()` as `struct_gep`.
 //!
-//! inkwell marks `build_in_bounds_gep` and `build_gep` `unsafe`, and the
-//! in-bounds proof belongs to the caller — no wrapper can discharge it — so the
-//! general-pointer GEP is written at the site behind a `// SAFETY:` note. The
-//! safe field GEP lives on `cg.ir()` as `struct_gep`.
-//!
-//! # Why a lint pass and not a grep gate
-//!
-//! This is the rule that paid for the distinction. Its shell predecessor
-//! matched `cg.mcg.builder.build_*` on one line and reported OK over
-//! sixty-eight violations, because rustfmt splits a long chain:
-//!
-//! ```text
-//! cg.mcg
-//!     .builder
-//!     .build_extract_value(…)
-//! ```
-//!
-//! The rewrite that followed carried a two-state machine over lines to
-//! reconstruct the chain — a spelling-dependent parser, in awk, for a question
-//! the syntax tree answers by construction. A field access is the same access
-//! whatever the formatter does to it.
+//! A field access is the same access whatever the formatter does to the chain
+//! around it, which is why this is a pass and not a grep — the crate README
+//! tells the story that paid for the distinction.
 
 use syn::visit::Visit;
 

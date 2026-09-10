@@ -35,10 +35,9 @@
 
 use axle_hir::HirParameter;
 
+use super::SlotShape;
 use crate::hir_codegen::optimization::attrs::pointee::{self, PointeeLayout};
 use crate::hir_codegen::ProgramCodegen;
-
-use super::SlotShape;
 
 /// The pointee layout one parameter's slot promises, or `None` when it
 /// promises nothing.

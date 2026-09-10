@@ -13,11 +13,12 @@
 //! a value payload lowers to, and storing a bare `i8` into it is the miscompile
 //! this pair was written for.
 
-use super::i64_fn_fixture;
-use crate::{Addr, ElemGep, FnBuilder, GuardAbort, GuardLabels, InBounds, IndexProof, IrError};
 use axle_common::limits::{
     SHARED_HEADER_SIZE, SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET, SHARED_WEAK_OFFSET,
 };
+
+use super::i64_fn_fixture;
+use crate::{Addr, ElemGep, FnBuilder, GuardAbort, GuardLabels, InBounds, IndexProof, IrError};
 
 /// The names both guard tests emit under.
 const GUARD_LABELS: GuardLabels<'static> = GuardLabels {

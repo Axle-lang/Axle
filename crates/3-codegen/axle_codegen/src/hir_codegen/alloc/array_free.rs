@@ -291,6 +291,11 @@ where
         &cg.ir(),
         i_slot,
         len_val,
+        // Signed, where every other buffer walk reads its count unsigned: this
+        // length comes out of the heap header rather than a register the
+        // compiler filled. On a corrupted header a signed compare leaves the
+        // loop, while an unsigned one reads the same bits as a huge count and
+        // walks off the end freeing whatever follows.
         Signedness::Signed,
         CountedLoopLabels {
             header: labels::LL_ARR_FREE_HEADER_BB,

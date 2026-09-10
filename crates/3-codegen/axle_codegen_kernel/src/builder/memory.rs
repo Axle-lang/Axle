@@ -183,24 +183,20 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         ty: T,
         name: &str,
     ) -> IrResult<PointerValue<'ctx>> {
-        let block = self.insert_block().ok_or_else(|| {
-            IrError::illegal_argument(
-                ALLOCA_NO_BLOCK,
-                "the builder is not positioned inside a function",
-            )
-        })?;
-        let function = block.parent().ok_or_else(|| {
-            IrError::illegal_argument(
-                ALLOCA_NO_PARENT_FN,
-                "the builder is not positioned inside a function",
-            )
-        })?;
-        let entry = self.entry_block(function).map_err(|_| {
-            IrError::illegal_argument(
-                ALLOCA_NO_ENTRY,
-                "the builder is not positioned inside a function",
-            )
-        })?;
+        let unpositioned = |what| {
+            IrError::illegal_argument(what, "the builder is not positioned inside a function")
+        };
+
+        let block = self
+            .insert_block()
+            .ok_or_else(|| unpositioned(ALLOCA_NO_BLOCK))?;
+        let function = block
+            .parent()
+            .ok_or_else(|| unpositioned(ALLOCA_NO_PARENT_FN))?;
+        let entry = self
+            .entry_block(function)
+            .map_err(|_| unpositioned(ALLOCA_NO_ENTRY))?;
+
         self.with_position_at_top_of(entry, |fb| fb.alloca(ty, name))
     }
 

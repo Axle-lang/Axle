@@ -12,14 +12,15 @@
 //! Codegen reads the stamped fact off the callee — it never inspects
 //! the symbol name to pick the intrinsic (CONV-001).
 
-use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::optimization::fast_math;
-use crate::labels;
 use axle_codegen_kernel::expect_float;
 use axle_hir::{HirExpr, IntrinsicLowering};
 use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
+
+use super::ProgramCodegen;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::fast_math;
+use crate::labels;
 
 /// Intrinsic stem for the `llvm.<stem>.f64` symbol of `kind`.
 /// Single source of truth for the `IntrinsicLowering` → LLVM stem

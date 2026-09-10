@@ -164,6 +164,7 @@ fn test_const_int_of_sign_extends_when_requested() {
 /// `every_basic_value_kind`.
 fn every_basic_type_kind(ctx: &Context) -> Vec<(&'static str, BasicTypeEnum<'_>)> {
     use inkwell::AddressSpace;
+
     let i64t = ctx.i64_type();
     vec![
         ("int", i64t.into()),
@@ -334,10 +335,13 @@ fn test_const_exact_reproduces_the_raw_constant_for_every_accepted_value() {
     }
 }
 
-/// The claim the module doc rests on: at this call shape the extension
-/// flag decides nothing. Without it, "the bool is not a hazard" is a
-/// sentence in a comment, and the day a caller passes a narrower pattern
-/// it becomes a wrong one.
+/// `const_exact` hands LLVM the full two's-complement pattern, already as wide
+/// as the door accepts, so the extension flag has no bit left to choose and
+/// decides nothing at this call shape.
+///
+/// Asserted rather than assumed: a parameter that does nothing is one a reader
+/// eventually believes in, and the day a caller passes a narrower pattern the
+/// belief becomes wrong.
 #[test]
 fn test_const_exact_ignores_the_extension_flag_at_this_call_shape() {
     let ctx = Context::create();

@@ -80,11 +80,12 @@
 //! allocation. The `UnsafeCell` access is sound because TLS
 //! guarantees a single mutator per thread.
 
+use std::alloc::dealloc;
+use std::ptr;
+
 use axle_common::limits::{
     ARENA_MARK_BIGS_SHIFT, ARENA_MARK_CHUNKS_SHIFT, ARENA_MARK_COUNT_MASK, ARENA_MARK_CURSOR_MASK,
 };
-use std::alloc::dealloc;
-use std::ptr;
 
 mod bump;
 mod chunk;

@@ -291,23 +291,24 @@ pub const FILL_HEAP_BUFFER_DETACHED_BLOCK: &str = "fill_heap_buffer: detached bl
 /// break upstream.
 pub const CONCAT_NO_INSERT_BLOCK: &str = "array_concat: no insert block";
 
-/// Both `if` engines leave the builder at the merge block, so reaching the
-/// seal with the builder in no block means one of them returned without
-/// closing — a kernel contract breach, not a shape a program can produce.
 /// `guard_split` folds a guard whose condition is the constant `false`. The
-/// post-call poll's condition is the return of a runtime call, so it is never
-/// constant — a fold here means the call stopped being one.
-/// The join step's status is the return of a runtime call, so the
-/// pending-comparison is never a constant — a fold here means the step
-/// stopped being a call.
+/// join step's status is the return of a runtime call, so its
+/// pending-comparison is never constant — a fold here means the step stopped
+/// being a call.
 pub const JOIN_STEP_GUARD_FOLDED: &str =
     "internal: the join step's pending guard folded to a constant";
 
+/// The same fold, for the post-call poll: its condition is a runtime call's
+/// return, so a constant there means the call stopped being one.
 pub const POST_CALL_GUARD_FOLDED: &str =
     "internal: the post-call exception poll folded to a constant guard";
 
+/// Both `if` engines leave the builder at the merge block, so reaching the seal
+/// with the builder in no block means one of them returned without closing — a
+/// kernel contract breach, not a shape a program can produce.
 pub const IF_MERGE_NOT_POSITIONED: &str =
     "internal: lower_if reached its merge with the builder in no block";
+
 /// `join_create`'s `{ state, children, count }` frame struct must have a
 /// compile-time size (all three fields are fixed-width scalars) — an
 /// unsized `size_of` here is a struct-layout invariant break upstream.

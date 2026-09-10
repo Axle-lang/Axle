@@ -1,8 +1,12 @@
+//! [`FastPath`] coverage — the preconditions it chains onto one fallback and
+//! the φ its seal joins the two outcomes with.
+
+use inkwell::context::Context;
+use inkwell::types::BasicType;
+
 use super::i64_fn_fixture;
 use crate::builder::{IntCmp, OrderRel};
 use crate::{FastPath, FastPathLabels, FnBuilder};
-use inkwell::context::Context;
-use inkwell::types::BasicType;
 
 fn labels() -> FastPathLabels<'static> {
     FastPathLabels {

@@ -3,6 +3,13 @@
 //! [`super::emit_body`]. (Pass 1 declares the user struct types — see
 //! [`crate::hir_codegen::decl_types`].)
 
+use axle_codegen_kernel::{
+    apply_fn_attr, apply_fn_memory_effect, apply_fn_plan, apply_fn_string, AttrKind, FnAttrPlan,
+};
+use axle_hir::{HirFunction, HirType};
+use inkwell::module::Linkage;
+use inkwell::values::FunctionValue;
+
 use super::return_policy::effective_return_type;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::attr;
@@ -10,12 +17,6 @@ use crate::hir_codegen::optimization::attrs::call_conv;
 use crate::hir_codegen::optimization::param_attrs;
 use crate::hir_codegen::optimization::{fn_attrs, inline_hint, return_attrs, runtime_attrs};
 use crate::hir_codegen::{read, ProgramCodegen};
-use axle_codegen_kernel::{
-    apply_fn_attr, apply_fn_memory_effect, apply_fn_plan, apply_fn_string, AttrKind, FnAttrPlan,
-};
-use axle_hir::{HirFunction, HirType};
-use inkwell::module::Linkage;
-use inkwell::values::FunctionValue;
 
 /// Register the LLVM function for a `HirFunction`. Stores the
 /// resulting `FunctionValue` in `ProgramCodegen.functions`, indexed by

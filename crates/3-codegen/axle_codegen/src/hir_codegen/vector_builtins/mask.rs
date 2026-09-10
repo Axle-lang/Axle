@@ -14,13 +14,15 @@
 //! shorthand). A float surface would need a bitcast to the
 //! integer-lane shape before the compare.
 
-use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
-use crate::labels;
+use std::num::NonZeroU32;
+
 use axle_codegen_kernel::{expect_int, expect_vector, IntCmp, OrderRel};
 use axle_hir::{HirExpr, VectorShape};
 use inkwell::values::{BasicValueEnum, IntValue, VectorValue};
-use std::num::NonZeroU32;
+
+use super::ProgramCodegen;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::labels;
 
 pub(super) fn lower_movemask<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,

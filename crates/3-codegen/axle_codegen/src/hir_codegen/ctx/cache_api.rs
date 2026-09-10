@@ -19,14 +19,14 @@
 //! Methods on `impl ProgramCodegen` so call sites read
 //! `cg.cached_local_load(id)` rather than poking at `cg.state.*`.
 
-use super::block_cache_state::BlockCaches;
 use std::collections::HashMap;
 use std::hash::Hash;
 
+use inkwell::values::{BasicValueEnum, InstructionValue};
+
+use super::block_cache_state::BlockCaches;
 use super::ProgramCodegen;
 use super::{block_caches, cache_keys};
-use inkwell::values::BasicValueEnum;
-use inkwell::values::InstructionValue;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Both per-block caches (`local_load_cache` + `heap_ptr_cache`)
@@ -46,12 +46,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn rotate_caches_for_current_block(&mut self) -> bool {
         let current = self.ir().insert_block();
         if self.state.caches.load_cache_block != current {
-            // Route the per-block cache flush through the typed
-            // `BlockCacheRegistry` so adding a new cache
-            // means adding one line in `block_caches::rotate_for_new_block`
-            // — the rest of the codegen reads this method without
-            // having to remember which fields are per-block versus
-            // function-scoped.
+            // Routed through the typed `BlockCacheRegistry`, which asks each
+            // cache the scope its own field declares — so the rest of codegen
+            // reads this method without having to remember which caches are
+            // per-block and which are function-scoped.
             block_caches::BlockCacheRegistry::new(&mut self.state).rotate_for_new_block();
             self.state.caches.load_cache_block = current;
             true
@@ -60,10 +58,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         }
     }
 
-    /// Look up a previously-cached `Local(id)` load for the current
-    /// basic block. Returns `None` if no cache entry exists or the
-    /// builder has moved to a different block since the cache was
-    /// populated.
     /// A read through a block-scoped cache. **Every** one goes through here,
     /// and that is the point: the rotation happens before the lookup, once,
     /// rather than as a four-line preamble each accessor is trusted to repeat.
@@ -101,6 +95,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         pick(&mut self.state.caches).insert(key, value);
     }
 
+    /// Look up a previously-cached `Local(id)` load for the current
+    /// basic block. Returns `None` if no cache entry exists or the
+    /// builder has moved to a different block since the cache was
+    /// populated.
     pub(in crate::hir_codegen) fn cached_local_load(
         &mut self,
         id: u32,
@@ -131,11 +129,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // rotation PLUS the loss of the dominator-stable pointer cache:
         // the callee may have written through an aliased pointer or
         // `realloc`'d a buffer, so even the fn-scoped `heap_ptr_cache_fn`
-        // is suspect here (unlike on a plain block change). Route the
-        // per-block flush through the single `BlockCacheRegistry`
-        // enumeration — guarded by `rotate_clears_all_per_block_caches`
-        // — so this operation can never drift from the block-rotation
-        // membership; the fn-scoped pointer cache is the only extra.
+        // is suspect here (unlike on a plain block change). Both scopes are
+        // asked of the same registration, so this operation cannot drift from
+        // the block-rotation membership; the fn-scoped pointer cache is the
+        // only extra.
         // (Casts of the same SSA source stay valid across calls, but the
         // cache is block-scoped and rotation drops it anyway, keeping the
         // value-cache family's invalidation uniform.)
@@ -181,8 +178,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         key: cache_keys::ArithCacheKey,
         value: BasicValueEnum<'ctx>,
     ) {
-        self.rotate_caches_for_current_block();
-        self.state.caches.arith_cache.insert(key, value);
+        self.record_in(key, value, |c| &mut c.arith_cache);
     }
 
     /// Look up a previously-cached cast (`sext` / `zext` / `trunc`)

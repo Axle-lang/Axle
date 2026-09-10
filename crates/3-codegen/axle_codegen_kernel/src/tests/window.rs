@@ -16,10 +16,11 @@
 //! half (every `narrowChecked` sample narrows from an `i32`), which is why
 //! the unsigned half is pinned here rather than left to a program to notice.
 
-use super::i64_fn_fixture;
-use crate::{FnBuilder, GuardAbort, IntWindow, Signedness, WindowGuardLabels};
 use axle_common::IntKind;
 use inkwell::context::Context;
+
+use super::i64_fn_fixture;
+use crate::{FnBuilder, GuardAbort, IntWindow, Signedness, WindowGuardLabels};
 
 /// The names every guard below emits under.
 const LABELS: WindowGuardLabels<'static> = WindowGuardLabels {
