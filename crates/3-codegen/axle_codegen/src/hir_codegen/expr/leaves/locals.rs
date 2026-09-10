@@ -6,14 +6,15 @@
 //! caches alloca-backed loads — Direct slots return their SSA
 //! value verbatim with no IR emitted.
 
+use axle_hir::{LoadAbiAttrs, LocalId, ParamId};
+use inkwell::values::BasicValueEnum;
+
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::optimization::nonnull_md;
 use crate::hir_codegen::slot;
 use crate::labels;
-use axle_hir::{LoadAbiAttrs, LocalId, ParamId};
-use inkwell::values::BasicValueEnum;
 
 pub(in crate::hir_codegen) fn load_local<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -36,7 +37,7 @@ pub(in crate::hir_codegen) fn load_local<'ctx, 'hir>(
                 .current_local(LocalId(id))
                 .is_some_and(|l| l.load_nonnull);
             nonnull_md::attach_from_stamp(
-                cg.context,
+                cg.md(),
                 value,
                 LoadAbiAttrs {
                     nonnull,

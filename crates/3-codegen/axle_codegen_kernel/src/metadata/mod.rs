@@ -19,11 +19,14 @@
 //! node shape LLVM will not unique, for the consumers that key on identity.
 
 mod distinct;
+mod writer;
 
 use inkwell::context::Context;
 use inkwell::values::{BasicMetadataValueEnum, InstructionValue, MetadataValue};
 
 use crate::{IrError, IrResult};
+
+pub use writer::MdBuilder;
 
 /// LLVM's canonical discriminator string for a `!prof` branch-weight
 /// node. This is an LLVM-fixed metadata token, not an Axle concept, so

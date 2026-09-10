@@ -79,7 +79,7 @@ fn null_coalesce_branch<'ctx, 'hir>(
             join: labels::LL_IFX_MERGE,
         },
     )?;
-    branch_weights::attach_flipped(cg.context, guard.branch(), BranchProfile::NullCheck)?;
+    branch_weights::attach_flipped(cg.md(), guard.branch(), BranchProfile::NullCheck)?;
 
     // The fallback may itself early-terminate (a block-expr ending in
     // `return` / `throw` / `break`), in which case it never reaches the merge

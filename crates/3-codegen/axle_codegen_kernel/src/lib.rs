@@ -160,7 +160,9 @@ pub use link::{
     import_ir_as_linkonce_odr, link_bitcode_module, ModuleLinkError, LL_ATTR_TARGET_CPU,
     LL_ATTR_TARGET_FEATURES,
 };
-pub use metadata::{branch_weights_node, kind_id, md_node, md_string, set_metadata, MdNode};
+pub use metadata::{
+    branch_weights_node, kind_id, md_node, md_string, set_metadata, MdBuilder, MdNode,
+};
 pub use native_ir::{NativeIrFoldError, NativeIrLeaf, NativeIrRegistry};
 pub use passes::{run_pipeline, MergeFunctions, PassPipeline};
 pub use scoped_cache::{BlockScoped, CacheScope, Clearable, FnScoped, ScopedCache, ScopedCacheSet};

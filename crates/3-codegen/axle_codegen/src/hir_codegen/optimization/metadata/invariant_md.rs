@@ -16,11 +16,11 @@
 //! `@llvm.invariant.start` / `@llvm.invariant.end` are not emitted: they
 //! need an explicit lifetime tracker like the one in `lifetime.rs`.
 
-use crate::error::CodegenError;
-use axle_codegen_kernel::{kind_id, md_node, set_metadata};
+use axle_codegen_kernel::MdBuilder;
 use axle_common::abi::llvm_md;
-use inkwell::context::Context;
 use inkwell::values::{BasicValueEnum, InstructionValue};
+
+use crate::error::CodegenError;
 
 /// Stamp `!invariant.load !{}` onto `inst`. Caller must guarantee
 /// the loaded location never observes a write after the load
@@ -35,11 +35,10 @@ use inkwell::values::{BasicValueEnum, InstructionValue};
 /// # Errors
 /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach<'ctx>(
-    context: &'ctx Context,
+    md: MdBuilder<'ctx>,
     inst: InstructionValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    let node = md_node(context, &[]);
-    set_metadata(inst, kind_id(context, llvm_md::KIND_INVARIANT_LOAD), node)?;
+    md.stamp(inst, llvm_md::KIND_INVARIANT_LOAD, &[])?;
     Ok(())
 }
 
@@ -51,18 +50,19 @@ pub(in crate::hir_codegen) fn attach<'ctx>(
 /// # Errors
 /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach_to_load_value<'ctx>(
-    context: &'ctx Context,
+    md: MdBuilder<'ctx>,
     value: BasicValueEnum<'ctx>,
 ) -> Result<(), CodegenError> {
     let Some(inst) = super::underlying_load(value) else {
         return Ok(());
     };
-    attach(context, inst)
+    attach(md, inst)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use inkwell::context::Context;
     use inkwell::values::BasicValue;
     use inkwell::AddressSpace;
 
@@ -88,10 +88,11 @@ mod tests {
                 .build_gep(i32_ty, ptr, &[i32_ty.const_int(0, false)], "gep")
                 .expect("gep")
         };
-        attach_to_load_value(&context, gep.as_basic_value_enum()).expect("no-op attach");
+        attach_to_load_value(MdBuilder::new(&context), gep.as_basic_value_enum())
+            .expect("no-op attach");
 
         let loaded = builder.build_load(i32_ty, ptr, "v").expect("load");
-        attach_to_load_value(&context, loaded).expect("attach invariant.load");
+        attach_to_load_value(MdBuilder::new(&context), loaded).expect("attach invariant.load");
         builder.build_return(Some(&loaded)).expect("ret");
 
         let ir = module.print_to_string().to_string();

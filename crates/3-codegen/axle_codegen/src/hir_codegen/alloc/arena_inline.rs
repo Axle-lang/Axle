@@ -346,11 +346,7 @@ pub(in crate::hir_codegen) fn emit_arena_reset_to_mark<'ctx, 'hir>(
     )?;
     // `unchanged` true is the hot rewind; the cold free path lands on the
     // false edge — same inverted shape as the alloc's `fits` branch.
-    branch_weights::attach_flipped(
-        cg.context,
-        paths.branch(),
-        BranchProfile::ArenaChunkExhausted,
-    )?;
+    branch_weights::attach_flipped(cg.md(), paths.branch(), BranchProfile::ArenaChunkExhausted)?;
 
     let slot = cg.state.bindings.arena_cursor_slot;
 

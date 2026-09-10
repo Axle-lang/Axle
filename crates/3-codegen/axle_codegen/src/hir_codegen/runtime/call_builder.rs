@@ -360,7 +360,7 @@ fn emit_guard_with<'ctx, 'hir>(
     // panic block inline with the hot path — poisoning branch prediction and
     // stretching the I-cache window around every divisor / array-size /
     // bounds check.
-    branch_weights::attach(cg.context, br, BranchProfile::RuntimeErrorGuard)?;
+    branch_weights::attach(cg.md(), br, BranchProfile::RuntimeErrorGuard)?;
     Ok(())
 }
 

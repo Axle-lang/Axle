@@ -155,7 +155,7 @@ fn cold_guard<'ctx, 'hir>(
     next: &str,
 ) -> Result<(), CodegenError> {
     let branch = path.require(&cg.ir(), cond, next)?;
-    branch_weights::attach_flipped(cg.context, branch, BranchProfile::RuntimeErrorGuard)
+    branch_weights::attach_flipped(cg.md(), branch, BranchProfile::RuntimeErrorGuard)
 }
 
 /// `hdr`: the payload length, with the static-literal tag masked off.

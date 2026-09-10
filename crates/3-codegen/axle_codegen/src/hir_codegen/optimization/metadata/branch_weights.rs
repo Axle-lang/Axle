@@ -18,12 +18,12 @@
 //! Codegen bounds no loop of its own (CONV-001) — it reads the bound and
 //! turns it into a ratio.
 
-use crate::error::CodegenError;
-use axle_codegen_kernel::{branch_weights_node, kind_id, set_metadata};
+use axle_codegen_kernel::MdBuilder;
 use axle_common::abi::llvm_md;
 use axle_hir::HirTripCount;
-use inkwell::context::Context;
 use inkwell::values::InstructionValue;
+
+use crate::error::CodegenError;
 
 /// Back-edge weight for a loop whose iteration count sema could not
 /// bound. It is a **heuristic default, not a claim**: nothing here has
@@ -134,12 +134,12 @@ const fn loop_backedge_weight(trip: HirTripCount) -> u32 {
 /// # Errors
 /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach<'ctx>(
-    context: &'ctx Context,
+    md: MdBuilder<'ctx>,
     branch_inst: InstructionValue<'ctx>,
     profile: BranchProfile,
 ) -> Result<(), CodegenError> {
     let (taken, not_taken) = profile.weights();
-    stamp(context, branch_inst, taken, not_taken)
+    stamp(md, branch_inst, taken, not_taken)
 }
 
 /// Like [`attach`] but with the (true, false) weights swapped. Used
@@ -149,25 +149,24 @@ pub(in crate::hir_codegen) fn attach<'ctx>(
 /// # Errors
 /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach_flipped<'ctx>(
-    context: &'ctx Context,
+    md: MdBuilder<'ctx>,
     branch_inst: InstructionValue<'ctx>,
     profile: BranchProfile,
 ) -> Result<(), CodegenError> {
     let (taken, not_taken) = profile.weights();
-    stamp(context, branch_inst, not_taken, taken)
+    stamp(md, branch_inst, not_taken, taken)
 }
 
 fn stamp<'ctx>(
-    context: &'ctx Context,
+    md: MdBuilder<'ctx>,
     branch_inst: InstructionValue<'ctx>,
     taken: u32,
     not_taken: u32,
 ) -> Result<(), CodegenError> {
-    let weights_node = branch_weights_node(context, taken, not_taken);
-    set_metadata(
+    md.stamp_node(
         branch_inst,
-        kind_id(context, llvm_md::KIND_PROF),
-        weights_node,
+        llvm_md::KIND_PROF,
+        md.branch_weights(taken, not_taken),
     )?;
     Ok(())
 }

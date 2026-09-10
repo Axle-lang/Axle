@@ -205,6 +205,31 @@ one-live / both-dead shapes. Decoupled from any HIR carrier: the caller lowers
 each branch (reading the HIR) and hands in the resulting `(value, exit_block)`
 pairs.
 
+## `metadata` — nodes, and the carrier that stamps them
+
+`md_node` / `md_string` / `kind_id` / `set_metadata` are the primitives, and
+`MdNode` is what LLVM will accept on an instruction, so handing a bare string
+where a node was meant is a compile error rather than a runtime refusal.
+`MdNode::distinct_self_referential` builds the one shape LLVM will not unique,
+for the consumers that key on identity.
+
+`MdBuilder` is the context carried as a receiver rather than passed as an
+argument. Each primitive takes a `&Context`, so a back end that stamps metadata
+threads one through every function that does — which is how `inkwell` stays
+named in a module whose whole subject is `!range`. The carrier also collapses
+the order every stamp repeats: build the operands, build the node, resolve the
+kind, attach. `stamp` takes the kind and the operands together, so a node cannot
+reach the wrong kind.
+
+Its three operand doors differ in **whose** width they state, which is the
+distinction a bare constant loses. `int_operand` states the metadata's own
+(`i64` for a byte count, `i32` for a hint count); `flag` the `i1` a boolean
+property carries, which is not an `IntKind` because nothing in the language is a
+bit wide; `int_operand_of_width` the annotated value's, for `!range`'s
+endpoints. A wrong width here is silent all the way down — LLVM attaches it, the
+module verifies, and the consumer reads a different number or skips the property
+as unrecognised.
+
 ## `layout` — `AbiLayout`
 
 Datalayout-driven size / alignment oracle a back-end queries for concrete `align N` /

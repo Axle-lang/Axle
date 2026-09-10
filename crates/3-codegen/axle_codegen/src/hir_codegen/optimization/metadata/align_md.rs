@@ -11,11 +11,12 @@
 //! Sites without that knowledge stay unattributed — better silent
 //! than wrong.
 
-use crate::error::CodegenError;
-use axle_codegen_kernel::{kind_id, md_node, set_metadata};
+use axle_codegen_kernel::MdBuilder;
 use axle_common::abi::llvm_md;
-use inkwell::context::Context;
+use axle_common::IntKind;
 use inkwell::values::InstructionValue;
+
+use crate::error::CodegenError;
 
 /// Stamp `!align !{ i64 N }` on the load / store instruction.
 /// `alignment_bytes` MUST be a power of two; passing 0 or a
@@ -29,25 +30,25 @@ use inkwell::values::InstructionValue;
 /// (the kernel maps that refusal to a typed error instead of dropping
 /// it on the floor).
 pub(in crate::hir_codegen) fn attach<'ctx>(
-    context: &'ctx Context,
+    md: MdBuilder<'ctx>,
     inst: InstructionValue<'ctx>,
     alignment_bytes: u32,
 ) -> Result<(), CodegenError> {
     if alignment_bytes == 0 || !alignment_bytes.is_power_of_two() {
         return Ok(());
     }
-    let i64_ty = context.i64_type();
-    let node = md_node(
-        context,
-        &[i64_ty.const_int(alignment_bytes as u64, false).into()],
-    );
-    set_metadata(inst, kind_id(context, llvm_md::KIND_ALIGN), node)?;
+    md.stamp(
+        inst,
+        llvm_md::KIND_ALIGN,
+        &[md.int_operand(IntKind::I64, u64::from(alignment_bytes))],
+    )?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use inkwell::context::Context;
     use inkwell::values::BasicValue;
     use inkwell::AddressSpace;
 
@@ -78,7 +79,7 @@ mod tests {
         let inst = loaded
             .as_instruction_value()
             .expect("load lowers to an instruction");
-        attach(&context, inst, 8).expect("attach align");
+        attach(MdBuilder::new(&context), inst, 8).expect("attach align");
         builder
             .build_return(Some(&loaded))
             .expect("build_return must succeed");
@@ -112,8 +113,8 @@ mod tests {
         let inst = loaded
             .as_instruction_value()
             .expect("load lowers to an instruction");
-        attach(&context, inst, 3).expect("no-op attach");
-        attach(&context, inst, 0).expect("no-op attach");
+        attach(MdBuilder::new(&context), inst, 3).expect("no-op attach");
+        attach(MdBuilder::new(&context), inst, 0).expect("no-op attach");
         builder
             .build_return(Some(&loaded))
             .expect("build_return must succeed");

@@ -79,10 +79,6 @@ pub(super) fn emit_range_compare<'ctx, 'hir, 'a>(
         labels::LL_LOOP_IND_CMP,
     )?;
     let br = cg.ir().cond_br(cond, cmp.body_bb, cmp.exit_bb)?;
-    branch_weights::attach(
-        cg.context,
-        br,
-        BranchProfile::LoopContinuation(cmp.trip_count),
-    )?;
+    branch_weights::attach(cg.md(), br, BranchProfile::LoopContinuation(cmp.trip_count))?;
     Ok(())
 }

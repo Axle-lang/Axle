@@ -30,10 +30,9 @@
 //! owns them — `@llvm.assume` in `expr::args`, which is
 //! control-dependent by construction — and never stamped here.
 
-use axle_codegen_kernel::{kind_id, md_node, set_metadata};
+use axle_codegen_kernel::MdBuilder;
 use axle_common::abi::llvm_md;
 use axle_hir::HirType;
-use inkwell::context::Context;
 use inkwell::values::InstructionOpcode;
 use inkwell::values::{BasicValueEnum, InstructionValue};
 
@@ -62,7 +61,7 @@ const CHAR_RANGE_HI_EXCLUSIVE: u64 = 0x0011_0000;
 /// # Errors
 /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach_int_range<'ctx>(
-    context: &'ctx Context,
+    md: MdBuilder<'ctx>,
     inst: InstructionValue<'ctx>,
     bit_width: u32,
     lo: u64,
@@ -109,13 +108,17 @@ pub(in crate::hir_codegen) fn attach_int_range<'ctx>(
     if lo >= hi_exclusive {
         return Ok(());
     }
-    let Ok(int_ty) = context.custom_width_int_type(nz_bits) else {
+    // Both endpoints are read at the loaded value's width, so both are minted
+    // from the same `nz_bits`. A width LLVM does not hold is a caller error the
+    // module already ruled out above; dropping the stamp keeps that a lost hint
+    // rather than a refusal.
+    let (Some(lo_md), Some(hi_md)) = (
+        md.int_operand_of_width(nz_bits, lo),
+        md.int_operand_of_width(nz_bits, hi_exclusive),
+    ) else {
         return Ok(());
     };
-    let lo_md = int_ty.const_int(lo, false);
-    let hi_md = int_ty.const_int(hi_exclusive, false);
-    let node = md_node(context, &[lo_md.into(), hi_md.into()]);
-    set_metadata(inst, kind_id(context, llvm_md::KIND_RANGE), node)?;
+    md.stamp(inst, llvm_md::KIND_RANGE, &[lo_md, hi_md])?;
     Ok(())
 }
 
@@ -136,25 +139,17 @@ pub(in crate::hir_codegen) fn attach_int_range<'ctx>(
 /// # Errors
 /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach_for_hir_load<'ctx>(
-    context: &'ctx Context,
+    md: MdBuilder<'ctx>,
     value: BasicValueEnum<'ctx>,
     hir_ty: &HirType,
 ) -> Result<(), CodegenError> {
     match hir_ty {
-        HirType::Bool => attach_fixed_range(
-            context,
-            value,
-            BOOL_STORAGE_WIDTH,
-            0,
-            BOOL_RANGE_HI_EXCLUSIVE,
-        ),
-        HirType::Char => attach_fixed_range(
-            context,
-            value,
-            CHAR_STORAGE_WIDTH,
-            0,
-            CHAR_RANGE_HI_EXCLUSIVE,
-        ),
+        HirType::Bool => {
+            attach_fixed_range(md, value, BOOL_STORAGE_WIDTH, 0, BOOL_RANGE_HI_EXCLUSIVE)
+        }
+        HirType::Char => {
+            attach_fixed_range(md, value, CHAR_STORAGE_WIDTH, 0, CHAR_RANGE_HI_EXCLUSIVE)
+        }
         _ => Ok(()),
     }
 }
@@ -165,7 +160,7 @@ pub(in crate::hir_codegen) fn attach_for_hir_load<'ctx>(
 /// non-load instructions where the metadata would be either
 /// meaningless or misattached.
 fn attach_fixed_range<'ctx>(
-    context: &'ctx Context,
+    md: MdBuilder<'ctx>,
     value: BasicValueEnum<'ctx>,
     expected_bits: u32,
     lo: u64,
@@ -183,7 +178,7 @@ fn attach_fixed_range<'ctx>(
     if inst.get_opcode() != InstructionOpcode::Load {
         return Ok(());
     }
-    attach_int_range(context, inst, expected_bits, lo, hi_exclusive)
+    attach_int_range(md, inst, expected_bits, lo, hi_exclusive)
 }
 
 #[cfg(test)]
@@ -213,7 +208,8 @@ mod int_range_tests {
             .into_int_value()
             .as_instruction()
             .expect("a load lowers to an instruction");
-        attach_int_range(context, inst, bit_width, lo, hi_exclusive).expect("attach must succeed");
+        attach_int_range(MdBuilder::new(context), inst, bit_width, lo, hi_exclusive)
+            .expect("attach must succeed");
         builder.build_return(Some(&loaded)).expect("ret");
         // A malformed `!range` is exactly what the verifier catches, so a
         // guard that lets one through must fail here and not only on the
@@ -303,7 +299,7 @@ mod int_range_tests {
         let loaded = builder
             .build_load(int_ty, ptr, "v")
             .expect("build_load must succeed");
-        attach_for_hir_load(context, loaded, hir_ty).expect("attach hir range");
+        attach_for_hir_load(MdBuilder::new(context), loaded, hir_ty).expect("attach hir range");
         builder
             .build_return(Some(&loaded))
             .expect("build_return must succeed");
@@ -375,7 +371,7 @@ mod int_range_tests {
             .into_int_value()
             .as_instruction()
             .expect("load lowers to an instruction");
-        attach_int_range(&context, inst, 0, 0, 4).expect("no-op attach");
+        attach_int_range(MdBuilder::new(&context), inst, 0, 0, 4).expect("no-op attach");
         builder.build_return(Some(&loaded)).expect("ret");
         let ir = module.print_to_string().to_string();
         assert!(

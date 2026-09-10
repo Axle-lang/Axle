@@ -64,7 +64,7 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
     // (`rtti_tag`), so it is a value spread over the whole word, not an index
     // below the program's type count — and a `!range` that claimed otherwise
     // would license LLVM to fold away comparisons that are the whole check.
-    invariant_md::attach_to_load_value(cg.context, tag_loaded)?;
+    invariant_md::attach_to_load_value(cg.md(), tag_loaded)?;
     let tag = expect_int(tag_loaded, "an RTTI tag slot holds an integer")?;
 
     let accept = accept_set(cg, against);

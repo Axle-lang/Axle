@@ -86,7 +86,7 @@ pub(super) fn emit_condition<'ctx, 'hir>(
     };
 
     let br = cg.ir().cond_br(cond, blocks.body, blocks.exit)?;
-    branch_weights::attach(cg.context, br, BranchProfile::LoopContinuation(trip_count))
+    branch_weights::attach(cg.md(), br, BranchProfile::LoopContinuation(trip_count))
 }
 
 /// Lower the body inside its loop context, discharge what the iteration owes,

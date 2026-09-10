@@ -111,7 +111,7 @@ fn weight_unwind_edge(
     split: GuardSplit<'_>,
 ) -> Result<(), CodegenError> {
     let branch = cg.ir().resume_after_guard(split);
-    branch_weights::attach(cg.context, branch, BranchProfile::ExceptionUnwind)
+    branch_weights::attach(cg.md(), branch, BranchProfile::ExceptionUnwind)
 }
 
 /// Hand the exception to the enclosing `try`'s dispatch chain — the same shape

@@ -16,9 +16,9 @@
 //! projected here from codegen's authoritative `TargetData` layout, so
 //! the two can never drift on `N`.
 
-use axle_codegen_kernel::{kind_id, md_node, set_metadata};
+use axle_codegen_kernel::MdBuilder;
 use axle_common::abi::llvm_md;
-use inkwell::context::Context;
+use axle_common::IntKind;
 use inkwell::values::BasicValueEnum;
 use inkwell::values::InstructionOpcode;
 
@@ -33,7 +33,7 @@ use crate::error::CodegenError;
 /// # Errors
 /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach<'ctx>(
-    context: &'ctx Context,
+    md: MdBuilder<'ctx>,
     value: BasicValueEnum<'ctx>,
     n: u64,
 ) -> Result<(), CodegenError> {
@@ -49,14 +49,18 @@ pub(in crate::hir_codegen) fn attach<'ctx>(
     if inst.get_opcode() != InstructionOpcode::Load {
         return Ok(());
     }
-    let node = md_node(context, &[context.i64_type().const_int(n, false).into()]);
-    set_metadata(inst, kind_id(context, llvm_md::KIND_DEREFERENCEABLE), node)?;
+    md.stamp(
+        inst,
+        llvm_md::KIND_DEREFERENCEABLE,
+        &[md.int_operand(IntKind::I64, n)],
+    )?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use inkwell::context::Context;
     use inkwell::values::BasicValue;
     use inkwell::AddressSpace;
 
@@ -73,7 +77,7 @@ mod tests {
         builder.position_at_end(entry);
         let pp = f.get_nth_param(0).expect("p0").into_pointer_value();
         let loaded = builder.build_load(ptr_ty, pp, "v").expect("load");
-        attach(&context, loaded, n).expect("attach dereferenceable");
+        attach(MdBuilder::new(&context), loaded, n).expect("attach dereferenceable");
         builder
             .build_return(Some(&loaded))
             .expect("build_return must succeed");
@@ -117,7 +121,7 @@ mod tests {
         builder.position_at_end(entry);
         let p = f.get_nth_param(0).expect("p0").into_pointer_value();
         let loaded = builder.build_load(i32_ty, p, "v").expect("load");
-        attach(&context, loaded.as_basic_value_enum(), 4).expect("no-op attach");
+        attach(MdBuilder::new(&context), loaded.as_basic_value_enum(), 4).expect("no-op attach");
         builder.build_return(Some(&loaded)).expect("ret");
         let ir = module.print_to_string().to_string();
         assert!(

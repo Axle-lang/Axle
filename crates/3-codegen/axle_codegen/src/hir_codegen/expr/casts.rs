@@ -203,7 +203,7 @@ fn checked_narrow<'ctx, 'hir>(
     // The abort path is cold — a judgement about this program, which is why
     // the kernel hands the branches back rather than deciding it.
     for br in guard.branches {
-        branch_weights::attach(cg.context, br, BranchProfile::RuntimeErrorGuard)?;
+        branch_weights::attach(cg.md(), br, BranchProfile::RuntimeErrorGuard)?;
     }
     cg.match_int_width(iv, target, signedness).map(Into::into)
 }

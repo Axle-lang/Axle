@@ -6,6 +6,10 @@
 //! here and is shared with [`super::inc_dec`], the single-step special case of
 //! the compound path.
 
+use axle_codegen_kernel::{expect_float, expect_int};
+use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirLValue, HirType};
+use inkwell::values::{BasicValueEnum, IntValue};
+
 use super::after_store::{after_store, attach_field_tbaa_load, Written};
 use super::lvalue::lvalue_ptr;
 use super::store_shape::{reconcile_store_shape, StoreShape};
@@ -13,9 +17,6 @@ use crate::error::{msg, CodegenError};
 use crate::hir_codegen::numeric::coerce_numeric;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_float, expect_int};
-use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirLValue, HirType};
-use inkwell::values::{BasicValueEnum, IntValue};
 
 /// Lower `target = value`: resolve the lvalue pointer, coerce the RHS
 /// to the slot width (and `Bool`→`i8` array-storage shape), store, then
@@ -82,7 +83,7 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
         // in a predicate that quietly widens what the checked one accepts.
         StoreShape::PromotedArrayRebind(v) => {
             let inst = cg.ir().store(addr.ptr(), v)?;
-            cg.mcg.tbaa.attach_store(cg.context, inst, target_ty)?;
+            cg.mcg.tbaa.attach_store(inst, target_ty)?;
             inst
         }
     };

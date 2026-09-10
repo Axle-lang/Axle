@@ -19,9 +19,27 @@ inline literals at the attach site. The constants:
   struct-path descriptor prefix `TBAA_STRUCT_PREFIX` (`"axle_struct"`,
   formatted per **type name** by `labels::ll_tbaa_struct_node`).
 
-Every module under `optimization/metadata/` reads the kind id off this
-table (`context.get_kind_id(llvm_md::KIND_TBAA)`, …) before
-`inst.set_metadata(node, kind)`. The shared
+Every module under `optimization/metadata/` names a kind from this table and
+hands it to the kernel's `MdBuilder`, which builds the node and attaches it in
+one call. That carrier is the LLVM context, taken as a receiver instead of a
+`&Context` parameter threaded through every stamper — which is what kept
+`inkwell` named in modules whose whole subject is `!range`. It also removes the
+order the stamp used to spell out: build the operands, build the node, resolve
+the kind, attach, with the kind and the node chosen apart and paired only at the
+end.
+
+An operand's width is stated where the operand is built, and the door says which
+kind of width it is. `int_operand` takes the width the *metadata* is read at
+(`i64` for `!align`, `!dereferenceable` and a TBAA offset, `i32` for a loop
+hint's count), `flag` the `i1` a loop hint's boolean property carries, and
+`int_operand_of_width` the width the *annotated value* has — `!range`'s
+endpoints, which are read at the loaded type's width and state a different
+interval if minted one width off. LLVM reports none of these: it attaches the
+node, the module verifies, and a consumer reads another number or skips the
+property. `crates/3-codegen/axle_codegen_kernel/src/tests/md_builder.rs` asserts
+each width in the printed IR, which is the only place it becomes visible.
+
+The shared
 `metadata/mod.rs::underlying_load(value) -> Option<InstructionValue>`
 helper unwraps a loaded `BasicValueEnum` to its backing `load`
 instruction (matching every value variant, returning `None` for a

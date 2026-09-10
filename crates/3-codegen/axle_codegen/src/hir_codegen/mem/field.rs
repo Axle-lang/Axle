@@ -41,7 +41,7 @@ fn attach_dereferenceable<'ctx, 'hir>(
         return Ok(());
     };
     let n = cg.abi_layout().abi_size(&st);
-    dereferenceable_md::attach(cg.context, loaded, n)?;
+    dereferenceable_md::attach(cg.md(), loaded, n)?;
     Ok(())
 }
 
@@ -100,13 +100,13 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     // not `map(result_ty)` beside it. The two answered the same thing and
     // nothing held them to it.
     let loaded = cg.typed_load(addr, result_ty, labels::LL_FIELD_LOAD)?;
-    nonnull_md::attach_from_stamp(cg.context, loaded, load_attrs)?;
+    nonnull_md::attach_from_stamp(cg.md(), loaded, load_attrs)?;
     attach_dereferenceable(cg, loaded, load_attrs)?;
     // Refine the flat per-primitive `!tbaa` `typed_load` stamped into the
     // path-aware field tag (distinct fields prove non-aliasing) when the
     // parent struct is fully describable; otherwise the flat tag stands.
     if let Some(plan) = field_tbaa {
-        cg.mcg.tbaa.attach_field_load(cg.context, loaded, &plan)?;
+        cg.mcg.tbaa.attach_field_load(loaded, &plan)?;
     }
     cg.seed_field_load(addr.ptr(), loaded);
     Ok(loaded)
@@ -181,7 +181,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
             join: labels::LL_SAFE_MERGE,
         },
     )?;
-    branch_weights::attach_flipped(cg.context, guard.branch(), BranchProfile::NullCheck)?;
+    branch_weights::attach_flipped(cg.md(), guard.branch(), BranchProfile::NullCheck)?;
 
     // Load branch — GEP into the struct layout, load the field at its declared
     // LLVM type, and store it into the slot.
@@ -199,7 +199,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     let index = cg.phys_field_index(origin, index);
     let addr = cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_gep(index))?;
     let loaded = cg.typed_load(addr, inner_hir, labels::LL_FIELD_LOAD)?;
-    nonnull_md::attach_from_stamp(cg.context, loaded, load_attrs)?;
+    nonnull_md::attach_from_stamp(cg.md(), loaded, load_attrs)?;
     attach_dereferenceable(cg, loaded, load_attrs)?;
     let present = nullable::coerce_nullable_boundary(cg, result_ty, loaded)?;
     cg.typed_store(slot, present, result_ty)?;

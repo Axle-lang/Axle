@@ -7,11 +7,11 @@
 //! (`ctx::llvm_helpers::typed_load`) gates this to scalar loads via
 //! `is_scalar_load`; `attach` itself assumes that contract.
 
-use crate::error::CodegenError;
-use axle_codegen_kernel::{kind_id, md_node, set_metadata};
+use axle_codegen_kernel::MdBuilder;
 use axle_common::abi::llvm_md;
-use inkwell::context::Context;
 use inkwell::values::InstructionValue;
+
+use crate::error::CodegenError;
 
 /// Attach `!noundef !{}` to the load instruction. The metadata
 /// node carries no operands — its presence alone is the assertion.
@@ -22,11 +22,10 @@ use inkwell::values::InstructionValue;
 /// # Errors
 /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach<'ctx>(
-    context: &'ctx Context,
+    md: MdBuilder<'ctx>,
     inst: InstructionValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    let node = md_node(context, &[]);
-    set_metadata(inst, kind_id(context, llvm_md::KIND_NOUNDEF), node)?;
+    md.stamp(inst, llvm_md::KIND_NOUNDEF, &[])?;
     Ok(())
 }
 
@@ -57,7 +56,7 @@ mod tests {
         let inst = loaded
             .as_instruction_value()
             .expect("load lowers to an instruction");
-        attach(&context, inst).expect("attach noundef");
+        attach(MdBuilder::new(&context), inst).expect("attach noundef");
         builder
             .build_return(Some(&loaded))
             .expect("build_return must succeed");

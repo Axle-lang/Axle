@@ -75,9 +75,7 @@ fn attach_field_tbaa_store<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     if let HirLValue::Field { index, origin, .. } = target {
         if let Some(plan) = tbaa::field_tbaa_plan(cg, *origin, *index) {
-            cg.mcg
-                .tbaa
-                .attach_field_store(cg.context, store_inst, &plan)?;
+            cg.mcg.tbaa.attach_field_store(store_inst, &plan)?;
         }
     }
     Ok(())
@@ -94,7 +92,7 @@ pub(super) fn attach_field_tbaa_load<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     if let HirLValue::Field { index, origin, .. } = target {
         if let Some(plan) = tbaa::field_tbaa_plan(cg, *origin, *index) {
-            cg.mcg.tbaa.attach_field_load(cg.context, loaded, &plan)?;
+            cg.mcg.tbaa.attach_field_load(loaded, &plan)?;
         }
     }
     Ok(())

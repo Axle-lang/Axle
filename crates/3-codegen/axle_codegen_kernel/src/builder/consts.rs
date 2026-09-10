@@ -41,6 +41,23 @@ pub fn opaque_ptr_type(ctx: &Context) -> PointerType<'_> {
     ctx.ptr_type(AddressSpace::default())
 }
 
+/// The LLVM integer type `kind` lowers to.
+///
+/// Width only: LLVM integers carry no signedness, which lives on the
+/// *instructions* (`sdiv`/`udiv`, `sext`/`zext`) rather than on the type.
+///
+/// Free rather than a method alone because a carrier that holds only the
+/// context — [`MdBuilder`](crate::MdBuilder) — needs the same answer, and two
+/// matches over [`IntBits`] would be two places for a width to be wrong.
+pub fn int_type_of(ctx: &Context, kind: IntKind) -> IntType<'_> {
+    match kind.width() {
+        IntBits::B8 => ctx.i8_type(),
+        IntBits::B16 => ctx.i16_type(),
+        IntBits::B32 => ctx.i32_type(),
+        IntBits::B64 => ctx.i64_type(),
+    }
+}
+
 impl<'ctx> FnBuilder<'ctx, '_> {
     // ── types ───────────────────────────────────────────────────────────
 
@@ -54,17 +71,9 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         opaque_ptr_type(self.ctx)
     }
 
-    /// The LLVM integer type `kind` lowers to.
-    ///
-    /// Width only: LLVM integers carry no signedness, which lives on the
-    /// *instructions* (`sdiv`/`udiv`, `sext`/`zext`) rather than on the type.
+    /// See [`int_type_of`] — the carrier-shaped spelling of it.
     pub fn int_type_of(&self, kind: IntKind) -> IntType<'ctx> {
-        match kind.width() {
-            IntBits::B8 => self.ctx.i8_type(),
-            IntBits::B16 => self.ctx.i16_type(),
-            IntBits::B32 => self.ctx.i32_type(),
-            IntBits::B64 => self.ctx.i64_type(),
-        }
+        int_type_of(self.ctx, kind)
     }
 
     // ── the checked door ────────────────────────────────────────────────

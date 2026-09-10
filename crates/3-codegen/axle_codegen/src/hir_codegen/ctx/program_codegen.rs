@@ -14,7 +14,7 @@
 
 use std::collections::HashMap;
 
-use axle_codegen_kernel::{Addr, GlobalScope};
+use axle_codegen_kernel::{Addr, GlobalScope, MdBuilder};
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
 use inkwell::builder::Builder;
@@ -229,7 +229,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 arena_globals: None,
                 thunk_counter: 0,
                 cstring_cache: HashMap::new(),
-                tbaa: TbaaTree::new(context),
+                tbaa: TbaaTree::new(MdBuilder::new(context)),
             },
             hir,
             indices: axle_hir::TypeIndices::default(),

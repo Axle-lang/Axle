@@ -33,7 +33,7 @@ pub(in crate::hir_codegen) fn load_dynamic_array_len<'ctx, 'hir>(
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let len_gep = cg.ir().array_len_field(base_ptr, labels::LL_IDX_LEN_GEP)?;
     let len_loaded = cg.ir().load_at(len_gep, labels::LL_IDX_LEN_LOAD)?;
-    invariant_md::attach_to_load_value(cg.context, len_loaded)?;
+    invariant_md::attach_to_load_value(cg.md(), len_loaded)?;
     Ok(expect_int(
         len_loaded,
         "dynamic array length loads as an i64",
@@ -125,7 +125,7 @@ pub(in crate::hir_codegen) fn emit_bounds_trap<'ctx, 'hir>(
     // about the geometry, so the kernel hands the branch back rather than
     // deciding it.
     if let Some(br) = br {
-        branch_weights::attach(cg.context, br, BranchProfile::RuntimeErrorGuard)?;
+        branch_weights::attach(cg.md(), br, BranchProfile::RuntimeErrorGuard)?;
     }
     Ok(proof)
 }

@@ -98,9 +98,9 @@ fn attach_cold_arm(
     cold_arm: ColdArm,
 ) -> Result<(), CodegenError> {
     match cold_arm {
-        ColdArm::Then => branch_weights::attach(cg.context, branch, BranchProfile::UserColdArm),
+        ColdArm::Then => branch_weights::attach(cg.md(), branch, BranchProfile::UserColdArm),
         ColdArm::Else => {
-            branch_weights::attach_flipped(cg.context, branch, BranchProfile::UserColdArm)
+            branch_weights::attach_flipped(cg.md(), branch, BranchProfile::UserColdArm)
         }
         ColdArm::Neither => Ok(()),
     }

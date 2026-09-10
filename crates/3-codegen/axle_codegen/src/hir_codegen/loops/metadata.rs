@@ -27,9 +27,9 @@
 //! `MdNode::distinct_self_referential` owns that shape, identity slot
 //! included, so this module hands it properties and nothing else.
 
-use axle_codegen_kernel::{kind_id, md_node, md_string, set_metadata, MdNode};
+use axle_codegen_kernel::{MdBuilder, MdNode};
 use axle_common::abi::loop_hints;
-use axle_common::VectorizeHint;
+use axle_common::{IntKind, VectorizeHint};
 use inkwell::values::{BasicMetadataValueEnum, InstructionValue};
 
 use crate::error::CodegenError;
@@ -44,20 +44,20 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
     latch_br: InstructionValue<'ctx>,
     hint: VectorizeHint,
 ) -> Result<(), CodegenError> {
-    let ctx = cg.context;
+    let md = cg.md();
     // Each variant maps to one or two property nodes. Width pins
     // both `enable=true` and the explicit lane count so LLVM doesn't
     // discard the width when its cost model would otherwise leave
     // vectorization off.
     let properties: Vec<MdNode<'ctx>> = match hint {
-        VectorizeHint::Enable => vec![bool_property(cg, loop_hints::VECTORIZE_ENABLE, true)],
-        VectorizeHint::Disable => vec![bool_property(cg, loop_hints::VECTORIZE_ENABLE, false)],
+        VectorizeHint::Enable => vec![bool_property(md, loop_hints::VECTORIZE_ENABLE, true)],
+        VectorizeHint::Disable => vec![bool_property(md, loop_hints::VECTORIZE_ENABLE, false)],
         VectorizeHint::Width(n) => vec![
-            bool_property(cg, loop_hints::VECTORIZE_ENABLE, true),
-            i32_property(cg, loop_hints::VECTORIZE_WIDTH, n),
+            bool_property(md, loop_hints::VECTORIZE_ENABLE, true),
+            i32_property(md, loop_hints::VECTORIZE_WIDTH, n),
         ],
-        VectorizeHint::Unroll(n) => vec![i32_property(cg, loop_hints::UNROLL_COUNT, n)],
-        VectorizeHint::UnrollDisable => vec![tag_property(cg, loop_hints::UNROLL_DISABLE)],
+        VectorizeHint::Unroll(n) => vec![i32_property(md, loop_hints::UNROLL_COUNT, n)],
+        VectorizeHint::UnrollDisable => vec![tag_property(md, loop_hints::UNROLL_DISABLE)],
     };
 
     // Properties only: the identity slot is the kernel's, reserved and
@@ -66,45 +66,30 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
     // not expressible here.
     let loop_operands: Vec<BasicMetadataValueEnum<'ctx>> =
         properties.into_iter().map(|p| p.as_operand()).collect();
-    let loop_md = MdNode::distinct_self_referential(ctx, &loop_operands)?;
-
-    let kind = kind_id(ctx, loop_hints::KIND_LLVM_LOOP);
-    set_metadata(latch_br, kind, loop_md)?;
+    let loop_md = MdNode::distinct_self_referential(cg.context, &loop_operands)?;
+    md.stamp_node(latch_br, loop_hints::KIND_LLVM_LOOP, loop_md)?;
     Ok(())
 }
 
 /// Build a tag-only `!{ !"<name>" }` property node — no value
 /// operand. LLVM treats some hints (e.g. `llvm.loop.unroll.disable`)
 /// as bool tags whose presence alone carries the meaning.
-fn tag_property<'ctx, 'hir>(cg: &ProgramCodegen<'ctx, 'hir>, name: &str) -> MdNode<'ctx> {
-    let ctx = cg.context;
-    let name_md = md_string(ctx, name);
-    let operands: [BasicMetadataValueEnum<'ctx>; 1] = [name_md.into()];
-    md_node(ctx, &operands)
+fn tag_property<'ctx>(md: MdBuilder<'ctx>, name: &str) -> MdNode<'ctx> {
+    let operands: [BasicMetadataValueEnum<'ctx>; 1] = [md.string(name).into()];
+    md.node(&operands)
 }
 
 /// Build a single `!{ !"<name>", i1 <value> }` property node.
-fn bool_property<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
-    name: &str,
-    value: bool,
-) -> MdNode<'ctx> {
-    let ctx = cg.context;
-    let name_md = md_string(ctx, name);
-    let bool_val = ctx.bool_type().const_int(value as u64, false);
-    let operands: [BasicMetadataValueEnum<'ctx>; 2] = [name_md.into(), bool_val.into()];
-    md_node(ctx, &operands)
+fn bool_property<'ctx>(md: MdBuilder<'ctx>, name: &str, value: bool) -> MdNode<'ctx> {
+    let operands: [BasicMetadataValueEnum<'ctx>; 2] = [md.string(name).into(), md.flag(value)];
+    md.node(&operands)
 }
 
 /// Build a single `!{ !"<name>", i32 <value> }` property node.
-fn i32_property<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
-    name: &str,
-    value: u32,
-) -> MdNode<'ctx> {
-    let ctx = cg.context;
-    let name_md = md_string(ctx, name);
-    let int_val = ctx.i32_type().const_int(value as u64, false);
-    let operands: [BasicMetadataValueEnum<'ctx>; 2] = [name_md.into(), int_val.into()];
-    md_node(ctx, &operands)
+fn i32_property<'ctx>(md: MdBuilder<'ctx>, name: &str, value: u32) -> MdNode<'ctx> {
+    let operands: [BasicMetadataValueEnum<'ctx>; 2] = [
+        md.string(name).into(),
+        md.int_operand(IntKind::I32, u64::from(value)),
+    ];
+    md.node(&operands)
 }

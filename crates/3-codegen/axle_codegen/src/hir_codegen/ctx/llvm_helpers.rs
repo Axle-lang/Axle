@@ -5,6 +5,7 @@
 
 use axle_codegen_kernel::{
     call_site_basic, expect_int, expect_ptr, opaque_ptr_type as kernel_opaque_ptr_type, Addr, Cond,
+    FnBuilder, MdBuilder,
 };
 use inkwell::types::{BasicTypeEnum, PointerType};
 use inkwell::values::{
@@ -38,14 +39,24 @@ impl<'ctx> BasicValueExt<'ctx> for BasicValueEnum<'ctx> {
 }
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
-    /// An [`axle_codegen_kernel::FnBuilder`] over this codegen's context
+    /// An [`FnBuilder`] over this codegen's context
     /// and builder — the L0 IR-assembly carrier. Lowerers acquire one
     /// for a burst of block / branch / φ plumbing (`cg.ir().append(…)`)
     /// and re-acquire it after any `&mut self` step (e.g. lowering a
     /// sub-expression). The kernel never reads the HIR — deciding *what*
     /// to emit stays here.
-    pub(in crate::hir_codegen) fn ir(&self) -> axle_codegen_kernel::FnBuilder<'ctx, '_> {
-        axle_codegen_kernel::FnBuilder::new(self.context, &self.mcg.builder)
+    pub(in crate::hir_codegen) fn ir(&self) -> FnBuilder<'ctx, '_> {
+        FnBuilder::new(self.context, &self.mcg.builder)
+    }
+
+    /// An [`MdBuilder`] over this codegen's context — the
+    /// carrier the metadata stampers take instead of a bare `&Context`.
+    ///
+    /// Separate from [`Self::ir`] because a stamp needs no builder: it annotates
+    /// an instruction that already exists, and several stampers run where no
+    /// block is open at all.
+    pub(in crate::hir_codegen) fn md(&self) -> MdBuilder<'ctx> {
+        MdBuilder::new(self.context)
     }
 
     /// Lower a `bool`-typed HIR expression as a predicate.
@@ -245,7 +256,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         label: &str,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let loaded = self.ir().load_at(addr, label)?;
-        self.mcg.tbaa.attach_load(self.context, loaded, hir_ty)?;
+        self.mcg.tbaa.attach_load(loaded, hir_ty)?;
         if let Some(inst) = loaded.as_instruction_value() {
             // `!noundef` asserts no bit of the loaded value is `undef`.
             // Sound for scalars (int / float / pointer): Axle enforces
@@ -258,13 +269,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             // blanket `!noundef` on such a load is UB; restrict it to
             // the scalar shapes where the assertion holds.
             if is_scalar_load(loaded) {
-                noundef_md::attach(self.context, inst)?;
+                noundef_md::attach(self.md(), inst)?;
             }
             if let Some(align) = loaded_pointer_alignment(hir_ty) {
-                align_md::attach(self.context, inst, align)?;
+                align_md::attach(self.md(), inst, align)?;
             }
         }
-        range_md::attach_for_hir_load(self.context, loaded, hir_ty)?;
+        range_md::attach_for_hir_load(self.md(), loaded, hir_ty)?;
         Ok(loaded)
     }
 
@@ -278,7 +289,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         hir_ty: &axle_hir::HirType,
     ) -> Result<InstructionValue<'ctx>, CodegenError> {
         let inst = self.ir().store_at(addr, value)?;
-        self.mcg.tbaa.attach_store(self.context, inst, hir_ty)?;
+        self.mcg.tbaa.attach_store(inst, hir_ty)?;
         Ok(inst)
     }
 }

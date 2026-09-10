@@ -128,11 +128,7 @@ fn emit_bump_check<'ctx, 'hir>(
     )?;
     // The branch is built on `fits` — true is the hot in-chunk path — so
     // the exhaustion profile lands inverted.
-    branch_weights::attach_flipped(
-        cg.context,
-        paths.branch(),
-        BranchProfile::ArenaChunkExhausted,
-    )?;
+    branch_weights::attach_flipped(cg.md(), paths.branch(), BranchProfile::ArenaChunkExhausted)?;
 
     Ok((paths, Bump { aligned, new_cur }))
 }

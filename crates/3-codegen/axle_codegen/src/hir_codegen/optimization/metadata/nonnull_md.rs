@@ -13,10 +13,9 @@
 //! require pointee size data the load site does not always carry today,
 //! and are tracked separately.
 
-use axle_codegen_kernel::{kind_id, md_node, set_metadata};
+use axle_codegen_kernel::MdBuilder;
 use axle_common::abi::llvm_md;
 use axle_hir::LoadAbiAttrs;
-use inkwell::context::Context;
 use inkwell::values::BasicValueEnum;
 use inkwell::values::InstructionOpcode;
 
@@ -29,7 +28,7 @@ use crate::error::CodegenError;
 /// # Errors
 /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach_from_stamp<'ctx>(
-    context: &'ctx Context,
+    md: MdBuilder<'ctx>,
     value: BasicValueEnum<'ctx>,
     load_attrs: LoadAbiAttrs,
 ) -> Result<(), CodegenError> {
@@ -45,8 +44,7 @@ pub(in crate::hir_codegen) fn attach_from_stamp<'ctx>(
     if inst.get_opcode() != InstructionOpcode::Load {
         return Ok(());
     }
-    let node = md_node(context, &[]);
-    set_metadata(inst, kind_id(context, llvm_md::KIND_NONNULL), node)?;
+    md.stamp(inst, llvm_md::KIND_NONNULL, &[])?;
     Ok(())
 }
 
@@ -54,6 +52,7 @@ pub(in crate::hir_codegen) fn attach_from_stamp<'ctx>(
 mod tests {
     use super::*;
     use axle_hir::HirType;
+    use inkwell::context::Context;
     use inkwell::AddressSpace;
 
     /// The non-null predicate sema stamps with: owning / borrowing
@@ -84,7 +83,7 @@ mod tests {
         let pp = f.get_nth_param(0).expect("p0").into_pointer_value();
         let loaded = builder.build_load(ptr_ty, pp, "v").expect("load");
         attach_from_stamp(
-            &context,
+            MdBuilder::new(&context),
             loaded,
             LoadAbiAttrs {
                 nonnull,
