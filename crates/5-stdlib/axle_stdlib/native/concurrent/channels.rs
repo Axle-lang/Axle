@@ -253,6 +253,9 @@ fn __axle_stdlib_concurrent_BoundedChannel___release(handle: i64) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::thread;
+
     use super::*;
 
     #[test]
@@ -313,10 +316,10 @@ mod tests {
     /// thread is released with the closed error instead of parking forever.
     #[test]
     fn test_channel_close_releases_a_parked_receiver() {
-        let channel: std::sync::Arc<Channel<i32>> = std::sync::Arc::new(Channel::unbounded());
+        let channel: Arc<Channel<i32>> = Arc::new(Channel::unbounded());
         let consumer = {
             let channel = channel.clone();
-            std::thread::spawn(move || channel.receive().is_err())
+            thread::spawn(move || channel.receive().is_err())
         };
         channel.close();
         assert!(

@@ -18,6 +18,7 @@
 //! corrupt `self` is a corrupt GEP.
 
 use axle_ast::declaration::Parameter;
+use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::naming;
 use axle_hir::{HirParameter, HirType, ParamId, SelfAbiKind, TypeId};
@@ -150,7 +151,7 @@ fn declare_self(ctx: &mut LowerCtx, id: ParamId, ty: HirType) {
         Symbol {
             kind: SymbolKind::Param(id),
             ty,
-            mutability: axle_ast::Mutability::Mutable,
+            mutability: Mutability::Mutable,
         },
     );
 }

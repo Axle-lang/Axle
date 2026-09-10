@@ -31,11 +31,14 @@ pub use emit::{
 };
 pub(crate) use profiling::{make_profiler, render};
 
+use std::mem;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
+use axle_codegen::{Compiler, Reloc};
 use axle_codegen::{OptLevel, TargetSpec};
 use axle_common::target::TargetFacts;
+use axle_common::Profiler;
 use axle_diagnostics::SourceMap;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_lexer::tokenize_with_source;
@@ -174,7 +177,7 @@ fn stdlib_metadata() -> &'static StdlibMetadata {
                      a stale schema. The axle binary is corrupted — please reinstall.",
             );
             let mut runtime_modules = runtime.modules;
-            runtime_modules.extend(std::mem::take(&mut merged.modules));
+            runtime_modules.extend(mem::take(&mut merged.modules));
             merged.modules = runtime_modules;
         }
         merged
@@ -186,7 +189,7 @@ fn stdlib_metadata() -> &'static StdlibMetadata {
 /// Centralised so every emit path applies the same configuration —
 /// adding a new knob only requires editing this one helper.
 pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen::Compiler {
-    let mut compiler = axle_codegen::Compiler::new(path)
+    let mut compiler = Compiler::new(path)
         .with_opt_level(opts.opt_level)
         .with_internal_linkage_default(true)
         .with_extra_bitcode(axle_stdlib::STDLIB_BITCODE)
@@ -203,7 +206,7 @@ pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen:
     // `--pie` pins PIC explicitly; the override wins over the final-exe
     // intent set at the binary emit site, so the ELF link stays PIE.
     if opts.pie {
-        compiler = compiler.with_reloc_mode(axle_codegen::Reloc::Pic);
+        compiler = compiler.with_reloc_mode(Reloc::Pic);
     }
     for lib in &opts.link_libs {
         compiler = compiler.with_link_lib(lib.clone());
@@ -252,7 +255,7 @@ pub fn run_pipeline_unit(
     files: &[axle_project::UnitFile],
     opts: PipelineOptions,
 ) -> Result<String, ()> {
-    let prof = axle_common::Profiler::disabled();
+    let prof = Profiler::disabled();
     let (_program, hir, frames) =
         front::analyse_unit(files, opts.opt_level, &opts.target_facts(), &prof, true)?;
 

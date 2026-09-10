@@ -20,9 +20,10 @@
 //!   is the non-vacuity control: it stays signed with or without the fix, while
 //!   the stamped half flips.
 
-use std::fs;
 use std::path::Path;
-use std::process::Command;
+use std::process::{self, Command};
+use std::time::{self, SystemTime};
+use std::{env, fs};
 
 use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
 use axle_codegen::OptLevel;
@@ -103,17 +104,15 @@ fn unstamped_param_division_stays_signed_at_o0() {
 /// Build `source` to a fresh exe at `opt`, owned by a [`ScratchExe`] so
 /// the artefact leaves the temp dir when the caller drops it.
 fn build_at(name: &str, source: &str, source_path: &str, opt: OptLevel) -> ScratchExe {
-    let out_dir = std::env::temp_dir().join("axle_nonneg_param_exec");
+    let out_dir = env::temp_dir().join("axle_nonneg_param_exec");
     let _ = fs::create_dir_all(&out_dir);
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let nonce = SystemTime::now()
+        .duration_since(time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let ext = if cfg!(windows) { ".exe" } else { "" };
-    let exe = ScratchExe::new(out_dir.join(format!(
-        "{name}_{opt:?}_{}_{nonce}{ext}",
-        std::process::id()
-    )));
+    let exe =
+        ScratchExe::new(out_dir.join(format!("{name}_{opt:?}_{}_{nonce}{ext}", process::id())));
     let opts = PipelineOptions {
         opt_level: opt,
         ..Default::default()

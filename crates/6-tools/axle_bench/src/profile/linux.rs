@@ -22,6 +22,7 @@
 //! exited 0. It is now one line, checked before anything is compiled, and the
 //! run still produces its timings.
 
+use std::fs;
 use std::path::Path;
 use std::process::Command;
 
@@ -36,8 +37,7 @@ use crate::consts::{
     PERF_FLAG_FREQUENCY, PERF_FLAG_INPUT, PERF_SUBCMD_RECORD, PERF_SUBCMD_SCRIPT,
     PROFILED_BIN_NAME, SCHEMA_VERSION,
 };
-use crate::error::msg;
-use crate::error::BenchError;
+use crate::error::{msg, BenchError};
 
 /// Where the kernel publishes how much unprivileged sampling it allows.
 const PARANOID_PATH: &str = "/proc/sys/kernel/perf_event_paranoid";
@@ -88,7 +88,7 @@ pub(super) fn profile(spec: ProfileSpec<'_>) -> Result<ProfileReport, BenchError
     if spec.instrument {
         let from = bin_path.with_extension(MAP_EXTENSION);
         let to = spec.dump_path.with_extension(MAP_EXTENSION);
-        let _ = std::fs::copy(&from, &to);
+        let _ = fs::copy(&from, &to);
     }
 
     // A run that collected nothing still has a report: the timings and the
@@ -252,11 +252,7 @@ fn sampler_status() -> Sampler {
 }
 
 fn paranoid_level() -> Option<i32> {
-    std::fs::read_to_string(PARANOID_PATH)
-        .ok()?
-        .trim()
-        .parse()
-        .ok()
+    fs::read_to_string(PARANOID_PATH).ok()?.trim().parse().ok()
 }
 
 fn is_in_path(name: &str) -> bool {

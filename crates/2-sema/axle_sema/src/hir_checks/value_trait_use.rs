@@ -17,12 +17,13 @@ use std::collections::HashSet;
 
 use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
 
+use super::harness;
 use crate::error::SemanticError;
 
 /// Flag every value-position use of a trait that has zero implementors.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let mut flagged: HashSet<TypeId> = HashSet::new();
-    super::harness::for_each_user_function(program, errors, |f, errors| {
+    harness::for_each_user_function(program, errors, |f, errors| {
         // A carried-body stdlib collection internal carries trait-typed
         // signatures whose implementor legitimately lives in another unit —
         // not a user value use that reaches a local dispatch table, so it

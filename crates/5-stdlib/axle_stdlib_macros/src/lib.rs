@@ -14,6 +14,8 @@
 //! duplicating the validator.
 
 use proc_macro::TokenStream;
+use syn::token::Pub;
+use syn::Visibility;
 
 mod error;
 use error::{compile_error, ERR_ASYNC, ERR_DUP_NO_MANGLE, ERR_EXPLICIT_ABI};
@@ -58,7 +60,7 @@ pub fn axle_native(_attr: TokenStream, item: TokenStream) -> TokenStream {
 
     // Strip any pre-existing visibility — we always emit `pub` so the
     // symbol is reachable from the static archive.
-    func.vis = syn::Visibility::Public(syn::token::Pub::default());
+    func.vis = Visibility::Public(Pub::default());
 
     let attrs = &func.attrs;
     let sig = &func.sig;

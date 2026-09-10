@@ -9,6 +9,7 @@
 //! standard builtin path, so this dispatcher stays a strict
 //! one-statement-in / one-shape-out transcriber.
 
+use axle_hir::NestedItemRef;
 use axle_hir::{HirBlock, HirStmt, HirStmtKind};
 
 use super::dispatch_expr as expr;
@@ -20,7 +21,7 @@ use super::{
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::array_free;
 use crate::hir_codegen::mem::reclaim_slot;
-use crate::hir_codegen::read;
+use crate::hir_codegen::{closures, read};
 
 pub(in crate::hir_codegen) fn lower_block<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -115,13 +116,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             tier,
             field_tys,
             owned_fields,
-        } => crate::hir_codegen::closures::lower_drop_closure_env(
-            cg,
-            *env_local,
-            *tier,
-            field_tys,
-            owned_fields,
-        ),
+        } => closures::lower_drop_closure_env(cg, *env_local, *tier, field_tys, owned_fields),
 
         // Statements whose runtime implementation is pending fail
         // loudly with `CodegenError::Unsupported` — silently walking
@@ -161,11 +156,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             // body is emitted independently by the normal top-level
             // function walk, so the nest-point marker is a no-op
             // for codegen purposes.
-            axle_hir::NestedItemRef::Function(_) => Ok(()),
+            NestedItemRef::Function(_) => Ok(()),
             // Sema rejects with E0705.
-            axle_hir::NestedItemRef::Type(_) => {
-                Err(internal_err(msg::NESTED_TYPE_LEAKED_PAST_SEMA))
-            }
+            NestedItemRef::Type(_) => Err(internal_err(msg::NESTED_TYPE_LEAKED_PAST_SEMA)),
         },
         HirStmtKind::Error => Err(internal_err(msg::HIR_STMT_ERROR_REACHED_CODEGEN)),
     }

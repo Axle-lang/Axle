@@ -24,9 +24,8 @@
 //! builders, and `HashSet` uniqueness scans.
 #![allow(clippy::assertions_on_constants)]
 
-use crate::abi;
 use crate::abi::{fn_name, symbol};
-use crate::limits;
+use crate::{abi, limits};
 
 /// A `u64` is a power of two iff it has exactly one set bit (0 is not one).
 fn is_pow2_u64(n: u64) -> bool {

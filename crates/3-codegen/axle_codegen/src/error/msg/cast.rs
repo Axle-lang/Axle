@@ -1,5 +1,7 @@
 //! Cast / coercion / category-mismatch diagnostics.
 
+use std::fmt::Debug;
+
 /// `Reinterpret` only makes sense between same-LLVM-category
 /// values (int↔int, float↔float, ptr↔ptr). Any other shape is a
 /// sema bug — the type checker should have routed to
@@ -32,7 +34,7 @@ pub const DOWNCAST_NEEDS_RTTI: &str = "downcast (parent -> child) requires a run
 
 /// Numeric coercion's source value isn't an int/float when
 /// the target is float — internal type-mapper bug.
-pub fn arith_coerce_non_numeric_for_float(llvm_ty: impl std::fmt::Debug) -> String {
+pub fn arith_coerce_non_numeric_for_float(llvm_ty: impl Debug) -> String {
     format!(
         "arith coerce: non-numeric LLVM operand for float target: {:?}",
         llvm_ty
@@ -40,7 +42,7 @@ pub fn arith_coerce_non_numeric_for_float(llvm_ty: impl std::fmt::Debug) -> Stri
 }
 
 /// Callee returned `void` while the HIR result type was non-Unit.
-pub fn callee_void_but_non_unit(result_ty: impl std::fmt::Debug) -> String {
+pub fn callee_void_but_non_unit(result_ty: impl Debug) -> String {
     format!(
         "callee returned void but HIR expected non-Unit result type {:?} \
          — sema should have rejected this call",

@@ -22,12 +22,17 @@ use inkwell::values::{BasicValueEnum, FunctionValue, GlobalValue, PointerValue};
 
 use axle_codegen_kernel::{Addr, GlobalScope, MdBuilder};
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::HirProgram;
+use axle_hir::{HirProgram, TypeIndices};
 
 use super::emit_state::EmitState;
+use super::module_target;
+use crate::abi_resolver::AbiResolver;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::builtins::{self, BuiltinRouter};
 use crate::hir_codegen::optimization::tbaa::TbaaTree;
 use crate::hir_codegen::{decl_types, functions, shared_state, types};
+use crate::hir_codegen::{dispatch_expr, CodegenOptions};
+use crate::units;
 
 /// Lazy holder for the five thread-local globals backing the
 /// inlined arena fast-path. Populated by
@@ -176,7 +181,7 @@ pub(crate) struct ProgramCodegen<'ctx, 'hir> {
     /// resolve internal roles to LLVM symbol names.
     pub(crate) stdlib_meta: StdlibMetadata,
     /// Tunables propagated from [`crate::Compiler`].
-    pub(crate) opts: crate::hir_codegen::CodegenOptions,
+    pub(crate) opts: CodegenOptions,
     /// Per-function ephemeral state. Reset by
     /// [`Self::reset_per_function_state`] at the start of every
     /// `emit_body`.
@@ -188,7 +193,7 @@ pub(crate) struct ProgramCodegen<'ctx, 'hir> {
     /// consults it through [`axle_codegen_kernel::BuiltinDispatcher::lookup`],
     /// which copies the `(Arity, fn)` entry out so the field's `&self`
     /// borrow is released before the lowering re-borrows `self` mutably.
-    pub(crate) builtins: crate::hir_codegen::builtins::BuiltinRouter<'ctx, 'hir>,
+    pub(crate) builtins: BuiltinRouter<'ctx, 'hir>,
 }
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
@@ -197,7 +202,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         module_name: &str,
         stdlib_meta: StdlibMetadata,
         hir: &'hir HirProgram,
-        opts: crate::hir_codegen::CodegenOptions,
+        opts: CodegenOptions,
     ) -> Result<Self, CodegenError> {
         // Initialize the native target so the module carries a valid
         // triple for `binary::compile_module_to_object`. Propagate
@@ -210,7 +215,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // The triple AND data layout are pinned BEFORE any IR exists, from
         // the *requested* target rather than the host — see
         // `super::module_target` for why that ordering is the whole point.
-        super::module_target::pin(&module, &opts.target);
+        module_target::pin(&module, &opts.target);
         let builder = context.create_builder();
         let mut type_mapper = types::HirTypeMapper::new(context);
         type_mapper.set_stdlib_handle_classes(&hir.stdlib_handle_classes);
@@ -233,13 +238,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 tbaa: TbaaTree::new(MdBuilder::new(context)),
             },
             hir,
-            indices: axle_hir::TypeIndices::default(),
+            indices: TypeIndices::default(),
             stdlib_meta,
             opts,
             state: EmitState::default(),
             // Built once here (not per builtin call). `register` is
             // infallible (`-> ()`), so construction cannot fail.
-            builtins: crate::hir_codegen::builtins::build_builtin_dispatcher(),
+            builtins: builtins::build_builtin_dispatcher(),
         })
     }
 
@@ -284,8 +289,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Single source of truth so callers stop hand-typing
     /// `AbiResolver::new(&cg.stdlib_meta)` at every runtime/internal
     /// symbol resolution site.
-    pub(in crate::hir_codegen) fn abi(&self) -> crate::abi_resolver::AbiResolver<'_> {
-        crate::abi_resolver::AbiResolver::new(&self.stdlib_meta)
+    pub(in crate::hir_codegen) fn abi(&self) -> AbiResolver<'_> {
+        AbiResolver::new(&self.stdlib_meta)
     }
 
     /// Lower a [`HirExpr`] to its LLVM [`BasicValueEnum`].
@@ -297,7 +302,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         expr: &axle_hir::HirExpr,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        crate::hir_codegen::dispatch_expr::lower(self, expr)
+        dispatch_expr::lower(self, expr)
     }
 
     /// Three-pass compilation:
@@ -349,7 +354,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
         // Populate the derived TypeIndices in one shot. Only valid
         // once `decl_types` and `functions::declare` have succeeded.
-        self.indices = axle_hir::TypeIndices::compute(hir);
+        self.indices = TypeIndices::compute(hir);
 
         // Lock the LLVM function table — pass 3 must read indices
         // observed by callers, not push new ones. `declare_function`
@@ -397,11 +402,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 ///   field rather than re-deriving it from the class's `type_params` /
 ///   `type_args` shape (CONV-001).
 fn should_skip_body_emission(f: &axle_hir::HirFunction) -> bool {
-    !crate::units::emits_a_body(f)
+    !units::emits_a_body(f)
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::hir_codegen;
+    use axle_common::abi::symbol;
+
     use super::*;
 
     /// Build a bare `ProgramCodegen` over an empty `HirProgram` —
@@ -416,7 +424,7 @@ mod tests {
             "drift_guard_test",
             StdlibMetadata::empty(),
             hir,
-            crate::hir_codegen::CodegenOptions::default(),
+            CodegenOptions::default(),
         )
         .expect("ProgramCodegen::new_with_opts must succeed for an empty HIR program")
     }
@@ -433,7 +441,7 @@ mod tests {
         let mut cg = fresh(&context, &hir);
 
         let f = cg
-            .declare_runtime(axle_common::abi::symbol::MALLOC)
+            .declare_runtime(symbol::MALLOC)
             .expect("a catalogued symbol declares");
         assert_eq!(
             f.get_type(),
@@ -469,10 +477,8 @@ mod tests {
         let narrow = context
             .ptr_type(inkwell::AddressSpace::default())
             .fn_type(&[context.i32_type().into()], false);
-        assert!(cg
-            .declare_shaped_fn(axle_common::abi::symbol::MALLOC, narrow)
-            .is_err());
-        assert!(cg.declare_runtime(axle_common::abi::symbol::MALLOC).is_ok());
+        assert!(cg.declare_shaped_fn(symbol::MALLOC, narrow).is_err());
+        assert!(cg.declare_runtime(symbol::MALLOC).is_ok());
     }
 
     /// The shaped door still refuses a second, different declaration of one
@@ -583,7 +589,7 @@ mod tests {
         hir.push_function(regular);
 
         let context = Context::create();
-        let module = crate::hir_codegen::compile_hir_to_module(&hir, &context, "t")
+        let module = hir_codegen::compile_hir_to_module(&hir, &context, "t")
             .expect("native + regular program must compile");
         module.verify().expect("emitted module must verify");
 
@@ -628,7 +634,7 @@ mod tests {
         hir.push_function(template);
 
         let context = Context::create();
-        let module = crate::hir_codegen::compile_hir_to_module(&hir, &context, "t")
+        let module = hir_codegen::compile_hir_to_module(&hir, &context, "t")
             .expect("template-only program must compile");
         module.verify().expect("emitted module must verify");
 

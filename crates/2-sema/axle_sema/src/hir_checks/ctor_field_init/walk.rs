@@ -2,9 +2,10 @@
 //! at each normal exit.
 
 use std::collections::HashSet;
+use std::mem;
 
 use axle_hir::control_flow::{arm_leaves_join, body_can_break_or_continue, stmt_leaves_join};
-use axle_hir::visitor::HirVisit;
+use axle_hir::visitor::{self, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, TypeId};
 
 use super::fields::RequiredField;
@@ -76,7 +77,7 @@ impl<'a> CtorFieldInit<'a> {
     fn run_branch(&mut self, body: impl FnOnce(&mut Self)) -> HashSet<u32> {
         let saved = self.assigned.clone();
         body(self);
-        std::mem::replace(&mut self.assigned, saved)
+        mem::replace(&mut self.assigned, saved)
     }
 
     /// A field is assigned after a merge only when every surviving arm
@@ -345,7 +346,7 @@ impl<'a> HirVisit for CtorFieldInit<'a> {
             // A closure body runs when (and if) the closure is called, not
             // at the point it is built, so its writes never count here.
             HirExprKind::Closure(_) => {}
-            _ => axle_hir::visitor::walk_hir_expr(self, expr),
+            _ => visitor::walk_hir_expr(self, expr),
         }
     }
 }

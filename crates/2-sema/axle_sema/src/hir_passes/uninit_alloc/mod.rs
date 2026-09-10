@@ -130,6 +130,16 @@ fn flip_uninit_ok(stmt: &mut HirStmt) {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::BoundsCheckPolicy;
+    use axle_hir::CallEffect;
+    use axle_hir::FunctionId;
+    use axle_hir::HirAllocStrategy;
+    use axle_hir::HirCallTarget;
+    use axle_hir::HirLenSource;
+    use axle_hir::IndexSignedness;
+    use axle_hir::RangeSignedness;
+    use axle_hir::ScalarSignedness;
+
     use super::*;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
@@ -215,7 +225,7 @@ mod tests {
                 value: Box::new(lit_int(0)),
                 count: Box::new(lit_int(count)),
                 uninit_ok: false,
-                strategy: axle_hir::HirAllocStrategy::default(),
+                strategy: HirAllocStrategy::default(),
                 fill_byte: None,
                 headered: false,
             },
@@ -254,7 +264,7 @@ mod tests {
             inclusive: true,
             lo: Box::new(lit_int(0)),
             hi: Box::new(lit_int(hi)),
-            signedness: axle_hir::RangeSignedness::default(),
+            signedness: RangeSignedness::default(),
         };
         let iterable = HirExpr::new(
             HirNodeId::new(0),
@@ -285,9 +295,9 @@ mod tests {
                     target: HirLValue::Index {
                         receiver: Box::new(local_expr(arr)),
                         idx: Box::new(local_expr(idx)),
-                        idx_signedness: axle_hir::IndexSignedness::default(),
-                        check: axle_hir::BoundsCheckPolicy::default(),
-                        len_source: axle_hir::HirLenSource::Unknown,
+                        idx_signedness: IndexSignedness::default(),
+                        check: BoundsCheckPolicy::default(),
+                        len_source: HirLenSource::Unknown,
                     },
                     value: Box::new(value),
                 }),
@@ -301,7 +311,7 @@ mod tests {
             inclusive: false,
             lo: Box::new(lit_int(0)),
             hi: Box::new(lit_int(count)),
-            signedness: axle_hir::RangeSignedness::default(),
+            signedness: RangeSignedness::default(),
         };
         let iterable = HirExpr::new(
             HirNodeId::new(0),
@@ -379,9 +389,9 @@ mod tests {
                     HirExprKind::Index(HirIndexExpr {
                         receiver: Box::new(local_expr(0)),
                         idx: Box::new(local_expr(1)),
-                        idx_signedness: axle_hir::IndexSignedness::default(),
-                        check: axle_hir::BoundsCheckPolicy::default(),
-                        len_source: axle_hir::HirLenSource::Unknown,
+                        idx_signedness: IndexSignedness::default(),
+                        check: BoundsCheckPolicy::default(),
+                        len_source: HirLenSource::Unknown,
                     }),
                 ),
             )],
@@ -414,7 +424,7 @@ mod tests {
                         HirType::I32,
                         HirExprKind::ArithBinary(HirArithBinary {
                             div: Default::default(),
-                            signedness: axle_hir::ScalarSignedness::default(),
+                            signedness: ScalarSignedness::default(),
                             op: ArithOp::Add,
                             lhs: Box::new(local_expr(2)),
                             rhs: Box::new(lit_int(1)),
@@ -467,9 +477,9 @@ mod tests {
                 HirExprKind::Index(HirIndexExpr {
                     receiver: Box::new(local_expr(0)),
                     idx: Box::new(lit_int(0)),
-                    idx_signedness: axle_hir::IndexSignedness::default(),
-                    check: axle_hir::BoundsCheckPolicy::default(),
-                    len_source: axle_hir::HirLenSource::Unknown,
+                    idx_signedness: IndexSignedness::default(),
+                    check: BoundsCheckPolicy::default(),
+                    len_source: HirLenSource::Unknown,
                 }),
             )),
             sp(),
@@ -639,10 +649,10 @@ mod tests {
             sp(),
             HirType::I32,
             HirExprKind::Call(axle_hir::HirCallExpr {
-                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![local_expr(1)],
                 callee_span: sp(),
-                effect: axle_hir::CallEffect::default(),
+                effect: CallEffect::default(),
             }),
         );
         let body = HirBlock::new(vec![store_arr_idx(0, 1, call)], sp());

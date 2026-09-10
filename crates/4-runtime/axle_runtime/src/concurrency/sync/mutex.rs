@@ -107,6 +107,8 @@ impl<T: ?Sized> Drop for MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests {
+    use std::hint;
+
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
@@ -130,7 +132,7 @@ mod tests {
                         // finishing before a sibling can interleave.
                         let mut held = c.lock();
                         let seen = *held;
-                        std::hint::spin_loop();
+                        hint::spin_loop();
                         *held = seen + 1;
                     }
                 })

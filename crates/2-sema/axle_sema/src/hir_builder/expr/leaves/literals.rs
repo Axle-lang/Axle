@@ -7,6 +7,7 @@
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
+use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::int_eval::limits;
 
@@ -45,7 +46,7 @@ pub(crate) fn int_literal_with_target(
     // `let x : i8 = 1000;` would silently truncate at codegen time.
     if let Some(range) = limits::signed_range_of(&ty) {
         if value < range.0 || value > range.1 {
-            ctx.err(crate::error::SemanticError::int_literal_out_of_range(
+            ctx.err(SemanticError::int_literal_out_of_range(
                 value, &ty, range, span,
             ));
         }
@@ -159,6 +160,8 @@ pub(crate) fn null_literal(ctx: &mut LowerCtx, span: Span) -> HirExpr {
 #[cfg(test)]
 #[allow(clippy::approx_constant)]
 mod tests {
+    use crate::error::ErrorCode;
+
     use super::*;
     use axle_hir::StringId;
 
@@ -195,7 +198,7 @@ mod tests {
         let _ = int_literal_with_target(&mut ctx, 1000, Some(&HirType::I8), sp());
         let codes: Vec<_> = ctx.errors.iter().map(|e| e.code).collect();
         assert!(
-            codes.contains(&crate::error::ErrorCode::E0001),
+            codes.contains(&ErrorCode::E0001),
             "expected E0001 for i8 := 1000, got {:?}",
             codes
         );

@@ -19,6 +19,7 @@ use axle_ast::{Expression as AstExpression, ExpressionKind as AstKind, NodeId};
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirType};
 
+use super::method;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::safe_nav;
@@ -45,6 +46,6 @@ pub(crate) fn safe_method_call(
             object_span,
             NodeId::new(0),
         );
-        super::method::method_call(ctx, &recv_ast, method, method_span, args, span)
+        method::method_call(ctx, &recv_ast, method, method_span, args, span)
     })
 }

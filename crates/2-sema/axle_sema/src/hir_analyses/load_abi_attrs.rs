@@ -39,7 +39,7 @@
 //! `!nonnull` metadata attaches as it did pre-stamp.
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::HirStmtKind;
+use axle_hir::{visitor, HirStmtKind};
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirType, TypeId};
 
 /// The pointee class id when `ty` is an `own` / `shared` / `borrow` /
@@ -116,7 +116,7 @@ impl HirVisitMut for LoadAbiAttrsPass {
         ) || refcount_statement(stmt);
         let outer = self.reads_raw_slot;
         self.reads_raw_slot = outer || raw;
-        axle_hir::visitor::walk_hir_stmt_mut(self, stmt);
+        visitor::walk_hir_stmt_mut(self, stmt);
         self.reads_raw_slot = outer;
     }
 

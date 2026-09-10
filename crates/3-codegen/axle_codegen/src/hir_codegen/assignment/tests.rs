@@ -5,10 +5,14 @@
 
 use inkwell::context::Context;
 
+use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
     ArithOp, BitOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId,
     HirProgram, HirStmt, HirStmtKind, HirType, IncDecOp, LocalId, Visibility,
+};
+use axle_hir::{
+    BoundsCheckPolicy, HirLenSource, IndexSignedness, ParamAbiAttrs, ParamId, SlotClass,
 };
 
 use crate::hir_codegen::compile_hir_to_module;
@@ -33,7 +37,7 @@ fn assign_to_local_compiles() {
                 name: "x".into(),
                 ty: HirType::I32,
                 init: Some(int(0)),
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         ),
@@ -84,7 +88,7 @@ fn compound_add_assign_compiles() {
                 name: "x".into(),
                 ty: HirType::I32,
                 init: Some(int(1)),
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         ),
@@ -152,7 +156,7 @@ fn compound_bit_or_assign_compiles() {
                 name: "x".into(),
                 ty: HirType::I32,
                 init: Some(int(12)),
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         ),
@@ -237,8 +241,8 @@ fn assign_to_field_of_heap_pointer_compiles() {
             ty: HirType::HeapOwned(Box::new(HirType::User(point_id))),
             ownership: OwnershipKind::Borrowed,
             span: Span::dummy(),
-            slot_class: axle_hir::SlotClass::default(),
-            abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            slot_class: SlotClass::default(),
+            abi_attrs: ParamAbiAttrs::default(),
             container_move: Default::default(),
             rc_convention: Default::default(),
         }],
@@ -340,7 +344,7 @@ fn field_write_through_value_struct_local_persists() {
                         name_span: Span::dummy(),
                     }),
                 )),
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         ),
@@ -406,7 +410,7 @@ fn post_inc_compiles() {
                 name: "x".into(),
                 ty: HirType::I32,
                 init: Some(int(0)),
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         ),
@@ -472,7 +476,7 @@ fn store_forward_skips_reload_in_same_block() {
                 name: "x".into(),
                 ty: HirType::I32,
                 init: Some(int(0)),
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         ),
@@ -540,7 +544,7 @@ fn store_forward_primes_cache_after_variable_decl() {
                 name: "x".into(),
                 ty: HirType::I32,
                 init: Some(int(42)),
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         ),
@@ -611,7 +615,7 @@ fn consecutive_stores_to_same_local_collapse_to_one() {
                 name: "x".into(),
                 ty: HirType::I32,
                 init: Some(int(1)),
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         ),
@@ -686,14 +690,14 @@ fn assign_bool_to_array_element_widens_to_i8() {
         HirNodeId::new(0),
         Span::dummy(),
         arr_ty,
-        HirExprKind::Param(axle_hir::ParamId::new(0)),
+        HirExprKind::Param(ParamId::new(0)),
     );
     let target = HirLValue::Index {
         receiver: Box::new(recv),
         idx: Box::new(int(0)),
-        idx_signedness: axle_hir::IndexSignedness::default(),
-        check: axle_hir::BoundsCheckPolicy::Elided,
-        len_source: axle_hir::HirLenSource::Unknown,
+        idx_signedness: IndexSignedness::default(),
+        check: BoundsCheckPolicy::Elided,
+        len_source: HirLenSource::Unknown,
     };
     let body = vec![HirStmt::new(
         HirStmtKind::Expression(HirExpr::new(
@@ -752,9 +756,9 @@ fn compound_add_assign_to_array_element_compiles() {
     let target = HirLValue::Index {
         receiver: Box::new(recv),
         idx: Box::new(int(1)),
-        idx_signedness: axle_hir::IndexSignedness::default(),
-        check: axle_hir::BoundsCheckPolicy::Elided,
-        len_source: axle_hir::HirLenSource::Unknown,
+        idx_signedness: IndexSignedness::default(),
+        check: BoundsCheckPolicy::Elided,
+        len_source: HirLenSource::Unknown,
     };
     let body = vec![HirStmt::new(
         HirStmtKind::Expression(HirExpr::new(
@@ -814,9 +818,9 @@ fn post_inc_array_element_compiles() {
     let target = HirLValue::Index {
         receiver: Box::new(recv),
         idx: Box::new(int(2)),
-        idx_signedness: axle_hir::IndexSignedness::default(),
-        check: axle_hir::BoundsCheckPolicy::Elided,
-        len_source: axle_hir::HirLenSource::Unknown,
+        idx_signedness: IndexSignedness::default(),
+        check: BoundsCheckPolicy::Elided,
+        len_source: HirLenSource::Unknown,
     };
     let body = vec![HirStmt::new(
         HirStmtKind::Expression(HirExpr::new(
@@ -868,7 +872,7 @@ fn addr_of_local_returns_alloca() {
                 name: "x".into(),
                 ty: HirType::I32,
                 init: Some(int(7)),
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         ),

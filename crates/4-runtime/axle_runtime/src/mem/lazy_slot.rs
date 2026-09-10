@@ -110,6 +110,10 @@ impl<T> LazySlot<T> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::File;
+    use std::mem;
+    use std::thread;
+
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -209,8 +213,8 @@ mod tests {
     /// resource-holding `T` is.
     #[test]
     fn test_the_slot_has_no_drop_glue() {
-        assert!(!std::mem::needs_drop::<LazySlot<Vec<String>>>());
-        assert!(!std::mem::needs_drop::<LazySlot<std::fs::File>>());
+        assert!(!mem::needs_drop::<LazySlot<Vec<String>>>());
+        assert!(!mem::needs_drop::<LazySlot<File>>());
     }
 
     #[test]
@@ -219,7 +223,7 @@ mod tests {
             static SLOT: LazySlot<Vec<u8>> = const { LazySlot::new() };
         }
         SLOT.with(|s| s.with(Vec::new, |v| v.push(1)));
-        let other = std::thread::spawn(|| {
+        let other = thread::spawn(|| {
             SLOT.with(|s| {
                 assert!(
                     s.with_existing(|v| v.len()).is_none(),

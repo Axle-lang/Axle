@@ -8,6 +8,7 @@
 
 use std::collections::HashSet;
 
+use axle_hir::primitive_methods;
 use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
 
 /// Walk the `thrown` exception's class `base` chain **once**, collecting
@@ -96,5 +97,5 @@ fn class_name(program: &HirProgram, id: TypeId) -> Option<String> {
 /// forbidden to type (E0002 reserves the prefix) instead of about the call
 /// they wrote. The table that minted the symbol is asked for the spelling.
 pub(super) fn user_facing_callee(resolved: &str) -> &str {
-    axle_hir::primitive_methods::method_name_for_symbol(resolved).unwrap_or(resolved)
+    primitive_methods::method_name_for_symbol(resolved).unwrap_or(resolved)
 }

@@ -28,12 +28,15 @@
 
 use std::collections::HashSet;
 use std::sync::OnceLock;
+use std::{fs, mem};
 
+use axle_hir::naming;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
     walk_hir_expr, walk_hir_expr_mut, walk_hir_function, walk_hir_lambda, HirExpr, HirNodeId,
     HirProgram, HirType, HirVisit, HirVisitMut,
 };
+use axle_parser::Parser;
 use axle_sema::AnalyzeOptions;
 
 use super::support::{collect_axle_files, workspace_root};
@@ -50,7 +53,7 @@ fn merged_metadata() -> &'static StdlibMetadata {
         if !axle_runtime::RUNTIME_METADATA.is_empty() {
             if let Ok(runtime) = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA) {
                 let mut modules = runtime.modules;
-                modules.extend(std::mem::take(&mut merged.modules));
+                modules.extend(mem::take(&mut merged.modules));
                 merged.modules = modules;
             }
         }
@@ -65,7 +68,7 @@ fn merged_metadata() -> &'static StdlibMetadata {
 /// an `Ok` analysis, matching `fuzz_sema`).
 fn analyse(source: &str) -> Option<HirProgram> {
     let tokens = axle_lexer::tokenize(source).ok()?;
-    let program = axle_parser::Parser::new(tokens).parse_program().ok()?;
+    let program = Parser::new(tokens).parse_program().ok()?;
     let mut opts = AnalyzeOptions::with_stdlib(merged_metadata());
     opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
     axle_sema::analyze_with_opts(&program, opts).ok()
@@ -122,7 +125,7 @@ fn check_receiver_is_declared(f: &axle_hir::HirFunction) -> Option<String> {
     let spelled = f
         .params
         .iter()
-        .find(|p| p.name == axle_hir::naming::SELF_PARAM_NAME)
+        .find(|p| p.name == naming::SELF_PARAM_NAME)
         .map(|p| p.id);
     let declared = f.receiver_param();
     if spelled == declared {
@@ -238,7 +241,7 @@ fn compile_pass_corpus_hir_is_well_formed() {
     );
     let mut checked = 0usize;
     for path in &files {
-        let Ok(source) = std::fs::read_to_string(path) else {
+        let Ok(source) = fs::read_to_string(path) else {
             continue;
         };
         if let Some(hir) = analyse(&source) {
@@ -266,7 +269,7 @@ fn fuzz_sema_regression_seeds_are_well_formed() {
         return;
     }
     for path in &collect_axle_files(&dir) {
-        let Ok(source) = std::fs::read_to_string(path) else {
+        let Ok(source) = fs::read_to_string(path) else {
             continue;
         };
         if let Some(hir) = analyse(&source) {

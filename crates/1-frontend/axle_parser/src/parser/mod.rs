@@ -22,10 +22,13 @@ mod recovery;
 #[cfg(test)]
 mod tests;
 
+use axle_ast::Statement;
 use axle_ast::{Expression, ExpressionKind, NodeId, Program, Span};
+use axle_common::limits;
 use axle_lexer::{SpannedToken, Token};
 
 use crate::error::ParseError;
+use crate::messages;
 
 /// Core parser structure.
 pub struct Parser {
@@ -85,10 +88,10 @@ impl Parser {
         f: impl FnOnce(&mut Self) -> Result<T, ParseError>,
     ) -> Result<T, ParseError> {
         self.depth += 1;
-        if self.depth > axle_common::limits::MAX_PARSE_DEPTH {
+        if self.depth > limits::MAX_PARSE_DEPTH {
             self.depth -= 1;
             return Err(ParseError::new(
-                crate::messages::PARSE_NESTING_TOO_DEEP,
+                messages::PARSE_NESTING_TOO_DEEP,
                 self.current_span(),
             ));
         }
@@ -117,7 +120,7 @@ impl Parser {
         span: Span,
     ) -> axle_ast::Statement {
         let id = self.next_id();
-        axle_ast::Statement::new(kind, span, id)
+        Statement::new(kind, span, id)
     }
 
     /// Parse entire program.

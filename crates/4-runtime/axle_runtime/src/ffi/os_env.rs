@@ -60,6 +60,8 @@
 //! variable from an unset one — a diagnostic this runtime does not offer for
 //! either case.
 
+use core::str;
+
 /// Longest variable name this module will query, NUL included.
 ///
 /// The names are `const`s in this crate; the bound exists so the widened /
@@ -92,7 +94,7 @@ pub(crate) fn read_ascii<'b>(name: &str, out: &'b mut [u8; MAX_VALUE_BYTES]) -> 
     }
     // ASCII is valid UTF-8, so this cannot fail; `?` rather than an
     // `expect` because a total function has no reason to carry a panic.
-    core::str::from_utf8(bytes).ok()
+    str::from_utf8(bytes).ok()
 }
 
 /// Run `query` against `name` rendered as the platform wants it — NUL
@@ -250,6 +252,8 @@ compile_error!(
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+
     use super::*;
 
     /// A variable nothing set reads as absent on both queries.
@@ -273,10 +277,10 @@ mod tests {
     fn test_lookup_sees_a_variable_set_after_process_start() {
         const NAME: &str = "AXLE_OS_ENV_TEST_SET_AT_RUNTIME";
         let mut buf = [0u8; MAX_VALUE_BYTES];
-        std::env::set_var(NAME, "4194304");
+        env::set_var(NAME, "4194304");
         assert!(is_set(NAME));
         assert_eq!(read_ascii(NAME, &mut buf), Some("4194304"));
-        std::env::remove_var(NAME);
+        env::remove_var(NAME);
         assert!(!is_set(NAME));
     }
 
@@ -289,10 +293,10 @@ mod tests {
     fn test_empty_value_is_present_and_reads_as_empty() {
         const NAME: &str = "AXLE_OS_ENV_TEST_EMPTY";
         let mut buf = [0u8; MAX_VALUE_BYTES];
-        std::env::set_var(NAME, "");
+        env::set_var(NAME, "");
         assert!(is_set(NAME), "a variable set to the empty string is set");
         assert_eq!(read_ascii(NAME, &mut buf), Some(""));
-        std::env::remove_var(NAME);
+        env::remove_var(NAME);
     }
 
     /// A value longer than this module reports is absent, not truncated.
@@ -304,10 +308,10 @@ mod tests {
         const NAME: &str = "AXLE_OS_ENV_TEST_OVERLONG";
         let long = "9".repeat(MAX_VALUE_BYTES + 8);
         let mut buf = [0u8; MAX_VALUE_BYTES];
-        std::env::set_var(NAME, &long);
+        env::set_var(NAME, &long);
         assert!(is_set(NAME), "it is set — it is only unreadable");
         assert_eq!(read_ascii(NAME, &mut buf), None);
-        std::env::remove_var(NAME);
+        env::remove_var(NAME);
     }
 
     /// A name too long, or not ASCII, answers "no such variable" instead of

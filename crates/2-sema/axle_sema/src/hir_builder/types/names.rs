@@ -69,6 +69,9 @@ pub(super) fn builtin_generic_wrapper<'a>(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::VectorElem;
+    use axle_hir::VectorShape;
+
     use super::*;
 
     #[test]
@@ -94,15 +97,15 @@ mod tests {
     #[test]
     fn test_parse_simd_vec_name_agrees_with_the_shape_constructor() {
         for (name, elem) in [
-            ("u8x16", axle_hir::VectorElem::U8),
-            ("i8x16", axle_hir::VectorElem::I8),
-            ("u32x4", axle_hir::VectorElem::U32),
-            ("i32x4", axle_hir::VectorElem::I32),
-            ("f64x2", axle_hir::VectorElem::F64),
+            ("u8x16", VectorElem::U8),
+            ("i8x16", VectorElem::I8),
+            ("u32x4", VectorElem::U32),
+            ("i32x4", VectorElem::I32),
+            ("f64x2", VectorElem::F64),
         ] {
             let by_name = parse_simd_vec_name(name).expect("a valid 128-bit vector");
             let lanes = 128 / elem.bits();
-            let by_shape = axle_hir::VectorShape::new(elem, lanes).vec();
+            let by_shape = VectorShape::new(elem, lanes).vec();
             assert_eq!(by_name, by_shape, "the two paths for `{name}` disagree");
         }
     }

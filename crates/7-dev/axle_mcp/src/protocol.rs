@@ -8,6 +8,7 @@
 //!
 //! Entry: `serve` runs the blocking read/dispatch/write loop.
 
+use std::io;
 use std::io::{BufRead, Write};
 
 use serde_json::{json, Value};
@@ -18,9 +19,9 @@ use crate::tools;
 const DEFAULT_PROTOCOL: &str = "2024-11-05";
 
 /// Run the stdio JSON-RPC loop until stdin closes.
-pub fn serve() -> std::io::Result<()> {
-    let stdin = std::io::stdin();
-    let stdout = std::io::stdout();
+pub fn serve() -> io::Result<()> {
+    let stdin = io::stdin();
+    let stdout = io::stdout();
     let mut out = stdout.lock();
     eprintln!(
         "axle-mcp {} ready on stdio ({} tools)",

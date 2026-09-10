@@ -111,6 +111,8 @@ impl HirVisitMut for WidthStamper<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::iter;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -200,7 +202,7 @@ mod tests {
             call_with_narrowing_index(10, CastKind::IntTruncation),
             call_with_narrowing_index(11, CastKind::IntTruncation),
         ]);
-        stamp(&mut p, &std::iter::once(HirNodeId::new(10)).collect());
+        stamp(&mut p, &iter::once(HirNodeId::new(10)).collect());
         assert_eq!(
             fits(&p),
             vec![NarrowingFit::SignedValue, NarrowingFit::Unknown]
@@ -213,7 +215,7 @@ mod tests {
     #[test]
     fn test_stamp_records_the_width_premise_as_its_reason() {
         let mut p = program_with(vec![call_with_narrowing_index(10, CastKind::IntTruncation)]);
-        stamp(&mut p, &std::iter::once(HirNodeId::new(10)).collect());
+        stamp(&mut p, &iter::once(HirNodeId::new(10)).collect());
         let HirStmtKind::Expression(e) = &p.functions[0].body.stmts[0].kind else {
             unreachable!("the fixture body is one expression statement");
         };
@@ -233,7 +235,7 @@ mod tests {
     #[test]
     fn test_stamp_leaves_a_non_truncating_cast_alone() {
         let mut p = program_with(vec![call_with_narrowing_index(10, CastKind::IntWidening)]);
-        stamp(&mut p, &std::iter::once(HirNodeId::new(10)).collect());
+        stamp(&mut p, &iter::once(HirNodeId::new(10)).collect());
         assert_eq!(fits(&p), vec![NarrowingFit::Unknown]);
     }
 }

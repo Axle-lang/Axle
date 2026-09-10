@@ -11,13 +11,17 @@
 //! [`axle_future_is_done`] (the non-driving readiness peek) lives in `mod.rs`
 //! because it is also called from `axle_coro_create`'s re-entry guard path.
 
+use std::sync::Arc;
+
 use axle_common::lang::exception_name as exception_class_name;
 
+use crate::coro::{OffloadSlot, StashedException};
 use crate::coro_round::run_one_round;
 use crate::coro_scheduler::{capture_pending, park_idle, park_idle_until};
 use crate::os_time::Monotonic;
 use crate::task_table::TaskEntry;
 use crate::thread::with_tasks;
+use crate::{exception, io_poller, marshal, spawn_args};
 
 /// Outcome of one consumption attempt on a handle.
 #[derive(Debug)]
@@ -37,7 +41,7 @@ pub(super) enum Consume {
 /// settle order.
 pub(super) enum ConsumeRaw {
     Value(i64),
-    Exception(crate::coro::StashedException),
+    Exception(StashedException),
     Pending,
     Missing,
     WrongVerb,
@@ -51,7 +55,7 @@ pub(super) fn try_consume_raw(handle: i64) -> ConsumeRaw {
     // table work returns either a final answer or the removed offload slot.
     enum Step {
         Answer(ConsumeRaw),
-        OffloadReady(std::sync::Arc<crate::coro::OffloadSlot>),
+        OffloadReady(Arc<OffloadSlot>),
     }
     let step = with_tasks(|map| match map.get(&handle) {
         Some(TaskEntry::Done { .. }) => {
@@ -108,7 +112,7 @@ pub(super) fn try_consume_raw(handle: i64) -> ConsumeRaw {
         // `marshal::raise` arms this thread's exception slot; `capture_pending`
         // immediately snapshots it into an owned `StashedException` — the same
         // capture the scheduler uses for a coroutine's own throw.
-        crate::marshal::raise(&class, &message);
+        marshal::raise(&class, &message);
         return match capture_pending() {
             Some(exc) => ConsumeRaw::Exception(exc),
             // `raise` arms the slot only for a class the codegen registry
@@ -131,15 +135,15 @@ pub(super) fn try_consume_raw(handle: i64) -> ConsumeRaw {
 /// Must run on the thread that will next poll `axle_has_exception` (the
 /// consuming/awaiting thread) — mirrors the contract `try_consume` already
 /// relied on inline.
-pub(super) unsafe fn restash_exception(exc: crate::coro::StashedException) {
+pub(super) unsafe fn restash_exception(exc: StashedException) {
     // SAFETY: re-stash on the consuming thread. A native throw is rebuilt
     // from its owned message snapshot (the placeholder it aliased may have
     // been overwritten since capture); a heap exception object is
     // independently owned and re-thrown as-is.
     unsafe {
         match &exc.native_message {
-            Some(bytes) => crate::exception::restash_native(bytes, exc.class_id),
-            None => crate::exception::__axle_throw(exc.ptr, exc.class_id),
+            Some(bytes) => exception::restash_native(bytes, exc.class_id),
+            None => exception::__axle_throw(exc.ptr, exc.class_id),
         }
     }
 }
@@ -178,14 +182,14 @@ pub unsafe extern "C" fn axle_coro_await(handle: i64) -> i64 {
         match try_consume(handle) {
             Consume::Value(v) => return v,
             Consume::WrongVerb => {
-                crate::marshal::raise(
+                marshal::raise(
                     exception_class_name::ILLEGAL_STATE,
                     "axle_coro_await: handle is a thread Task — use `.join()`, not `await`",
                 );
                 return 0;
             }
             Consume::Missing => {
-                crate::marshal::raise(
+                marshal::raise(
                     exception_class_name::ILLEGAL_STATE,
                     "axle_coro_await: unknown or already-awaited handle",
                 );
@@ -264,7 +268,7 @@ pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
     // `Done`, and fell into a `_ => {}` that read as "nothing to do here".
     // Naming them makes the compiler ask the question of the next one.
     match removed {
-        Some(TaskEntry::Coro(c)) => crate::spawn_args::teardown_coro_frame(
+        Some(TaskEntry::Coro(c)) => spawn_args::teardown_coro_frame(
             c.frame,
             c.frame_size,
             c.owned_str_offsets,
@@ -296,7 +300,7 @@ pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
             // before the `IoPollable` box drops, so the fd is disarmed (and a
             // later reuse of that fd number re-arms cleanly). The box's own
             // `Drop` then releases the op's resources.
-            crate::io_poller::disarm(io.interest().socket);
+            io_poller::disarm(io.interest().socket);
         }
         // The job runs on with nobody to consume it, and its outcome is
         // released by `OffloadSlot`'s `Drop` — by whichever side holds the last
@@ -319,6 +323,10 @@ pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
 
 #[cfg(test)]
 mod tests {
+    use std::ptr;
+    use std::time::Duration;
+    use std::time::Instant;
+
     use super::*;
     use crate::coro::{register_offload, OffloadOutcome};
     use crate::thread::{axle_thread_spawn, next_handle};
@@ -339,7 +347,7 @@ mod tests {
         }
         // SAFETY: `worker` is valid for the spawned thread's lifetime; no
         // argument pointer is passed.
-        let h = unsafe { axle_thread_spawn(worker, std::ptr::null_mut()) };
+        let h = unsafe { axle_thread_spawn(worker, ptr::null_mut()) };
         assert!(matches!(try_consume(h), Consume::WrongVerb));
         // A failed consumption attempt must not remove the entry — a real
         // `.join()` via `axle_thread_await` must still succeed afterwards.
@@ -370,10 +378,10 @@ mod tests {
         // take — the same pattern every other exception-path test uses.
         unsafe {
             assert!(
-                crate::exception::axle_has_exception(),
+                exception::axle_has_exception(),
                 "an offload error must raise on the consuming thread"
             );
-            crate::exception::axle_take_exception();
+            exception::axle_take_exception();
         }
     }
 
@@ -391,7 +399,7 @@ mod tests {
             }
         }
         // SAFETY: read-only poll of this thread's exception slot.
-        assert!(!unsafe { crate::exception::axle_has_exception() });
+        assert!(!unsafe { exception::axle_has_exception() });
     }
 
     /// Cancelling an offload releases the owned pointer its outcome carries.
@@ -448,8 +456,8 @@ mod tests {
         // SAFETY: `handle` names an offload, never a coroutine being resumed.
         unsafe { axle_future_cancel(handle) };
 
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while RELEASED.load(Ordering::SeqCst) == 0 && std::time::Instant::now() < deadline {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while RELEASED.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
             std::thread::yield_now();
         }
         assert_eq!(

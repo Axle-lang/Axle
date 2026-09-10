@@ -4,6 +4,8 @@
 //! paths are conventionally `runtime/<module>` (e.g.,
 //! `runtime/lang`).
 
+use super::symbol_dispatch;
+
 pub const PREFIX: &str = "__axle_runtime_";
 
 /// Build a runtime FFI name from a module path and a symbol
@@ -24,7 +26,7 @@ pub fn mangle_method(module_path: &str, class: &str, method: &str) -> String {
         .trim_start_matches("runtime/")
         .replace('/', "_")
         .to_ascii_lowercase();
-    let suffix = super::symbol_dispatch::method_symbol_suffix(class, method);
+    let suffix = symbol_dispatch::method_symbol_suffix(class, method);
     format!("{}{}{}", PREFIX, module_flat, suffix)
 }
 

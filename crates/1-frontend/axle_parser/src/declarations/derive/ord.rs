@@ -10,6 +10,7 @@ use axle_ast::{AxleType, BinaryOp, Expression};
 
 use super::build::{class_self_type, field_names, has_method, implement_trait};
 use crate::error::ParseError;
+use crate::messages;
 use crate::parser::Parser;
 
 impl Parser {
@@ -21,7 +22,7 @@ impl Parser {
         span: axle_ast::Span,
     ) -> Result<(), ParseError> {
         if has_method(class, "compareTo") {
-            return Err(self.error_at(crate::messages::ERR_DERIVE_ORD_COLLISION, span));
+            return Err(self.error_at(messages::ERR_DERIVE_ORD_COLLISION, span));
         }
         let fields = field_names(class);
         let body = self.ord_body(&fields, span);

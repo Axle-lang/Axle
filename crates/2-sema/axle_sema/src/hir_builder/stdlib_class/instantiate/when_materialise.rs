@@ -19,6 +19,7 @@
 use axle_ast::Visibility;
 use axle_hir::{HirTypeDef, MethodId, TypeId};
 
+use super::bounds;
 use super::method_clone::{clone_method_for_instance, Instantiation};
 use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
 
@@ -89,7 +90,7 @@ fn collect_satisfied(ctx: &LowerCtx, inst: &Instantiation<'_>) -> Vec<Satisfied>
             let arg = inst.resolved_args.get(param_idx)?;
             bounds
                 .iter()
-                .all(|&b| super::bounds::satisfies(ctx, arg, b))
+                .all(|&b| bounds::satisfies(ctx, arg, b))
                 .then_some(Satisfied {
                     template_fid,
                     short_name,

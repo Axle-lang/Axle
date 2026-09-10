@@ -30,6 +30,7 @@
 use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
+use axle_hir::{CastKind, HirType};
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef, ScalarSignedness, TypeId};
 
 /// Entry point — stamp every scalar op node in every function body.
@@ -64,7 +65,7 @@ impl ScalarSignednessStamper {
     /// type, else the operand type's own answer.
     fn source_signedness(&self, ty: &axle_hir::HirType) -> ScalarSignedness {
         match ty {
-            axle_hir::HirType::User(id) => self
+            HirType::User(id) => self
                 .enum_backing
                 .get(id)
                 .copied()
@@ -101,7 +102,7 @@ impl HirVisitMut for ScalarSignednessStamper {
                 // against `zext` and `sitofp` against `uitofp`. One field,
                 // one job — *which signed/unsigned instruction* — rather than
                 // one field naming an operand that is sometimes the wrong one.
-                c.signedness = if c.kind == axle_hir::CastKind::FloatToInt {
+                c.signedness = if c.kind == CastKind::FloatToInt {
                     c.to.scalar_signedness()
                 } else {
                     self.source_signedness(&c.expr.ty)

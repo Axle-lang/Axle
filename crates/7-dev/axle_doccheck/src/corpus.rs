@@ -19,6 +19,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::report;
+
 /// One markdown page, in the two views the checks need.
 pub struct Page {
     pub path: PathBuf,
@@ -102,7 +104,7 @@ pub fn page_from_text(repo: &Path, path: &Path, raw: String, content: String) ->
     let mut line_starts = vec![0usize];
     line_starts.extend(raw.match_indices('\n').map(|(i, _)| i + 1));
     Page {
-        rel: crate::report::rel(repo, path),
+        rel: report::rel(repo, path),
         path: path.to_path_buf(),
         raw,
         prose,

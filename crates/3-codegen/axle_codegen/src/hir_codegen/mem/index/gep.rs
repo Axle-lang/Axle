@@ -9,7 +9,10 @@
 //! canonical type peelers the dispatch uses to pick the right GEP
 //! shape.
 
+use axle_hir::{BoundsCheckPolicy, HirExprKind, HirLenSource, IndexSignedness};
+
 use super::length::{emit_bounds_trap, load_dynamic_array_len};
+use crate::hir_codegen::ctx::{CastCacheKey, GepCacheKey};
 
 pub(super) use super::plan::{Addressing, GepPlan};
 use super::receiver;
@@ -63,19 +66,17 @@ impl<'a> IndexAccess<'a> {
     /// by the builtin's contract, so no guard can disagree with it.
     pub fn unchecked(cg: &ProgramCodegen<'_, '_>, receiver: &'a HirExpr, idx: &'a HirExpr) -> Self {
         let len_source = match &receiver.kind {
-            axle_hir::HirExprKind::Local(id) => cg
+            HirExprKind::Local(id) => cg
                 .current_local(*id)
                 .and_then(|l| l.static_buf_count)
-                .map_or(axle_hir::HirLenSource::Unknown, |n| {
-                    axle_hir::HirLenSource::Const(n)
-                }),
-            _ => axle_hir::HirLenSource::Unknown,
+                .map_or(HirLenSource::Unknown, HirLenSource::Const),
+            _ => HirLenSource::Unknown,
         };
         IndexAccess {
             receiver,
             idx,
-            idx_signedness: axle_hir::IndexSignedness::default(),
-            check: axle_hir::BoundsCheckPolicy::Elided,
+            idx_signedness: IndexSignedness::default(),
+            check: BoundsCheckPolicy::Elided,
             len_source,
         }
     }
@@ -99,8 +100,8 @@ impl<'a> IndexAccess<'a> {
         IndexAccess {
             receiver,
             idx,
-            idx_signedness: axle_hir::IndexSignedness::default(),
-            check: axle_hir::BoundsCheckPolicy::Elided,
+            idx_signedness: IndexSignedness::default(),
+            check: BoundsCheckPolicy::Elided,
             len_source,
         }
     }
@@ -183,11 +184,11 @@ fn widen_index<'ctx, 'hir>(
     // unsigned shape. The signedness is the sema-stamped
     // `HirIndexExpr.idx_signedness`; codegen reads the field rather than
     // matching on the HIR shape (CONV-001).
-    let idx_is_nonneg = matches!(idx_signedness, axle_hir::IndexSignedness::KnownNonNeg);
+    let idx_is_nonneg = matches!(idx_signedness, IndexSignedness::KnownNonNeg);
 
     // Per-block CSE on the cast itself, keyed on the chosen opcode and the
     // source SSA id, so `arr[i] + brr[i]` reuses one extension across both.
-    let cast_key = crate::hir_codegen::ctx::CastCacheKey {
+    let cast_key = CastCacheKey {
         op: if idx_is_nonneg {
             CastOp::ZeroExtend
         } else {
@@ -229,11 +230,11 @@ fn discharge_bounds<'ctx, 'hir>(
         // `static_buf_count`. Comparing against the constant rather than a
         // loaded header is what lets LLVM's SCEV prove `i < N` and drop the
         // guard entirely in a `for i { buf[i] }` loop.
-        (axle_hir::BoundsCheckPolicy::Checked, axle_hir::HirLenSource::Const(n)) => {
+        (BoundsCheckPolicy::Checked, HirLenSource::Const(n)) => {
             let len = cg.ir().const_exact(cg.context.i64_type(), i128::from(n))?;
             IndexProof::Bounded(emit_bounds_trap(cg, idx_val, len)?)
         }
-        (axle_hir::BoundsCheckPolicy::Checked, axle_hir::HirLenSource::Header) => {
+        (BoundsCheckPolicy::Checked, HirLenSource::Header) => {
             let len_v = load_dynamic_array_len(cg, ptr)?;
             IndexProof::Bounded(emit_bounds_trap(cg, idx_val, len_v)?)
         }
@@ -244,14 +245,12 @@ fn discharge_bounds<'ctx, 'hir>(
         // on an index that can leave the allocation lets the optimiser fold
         // against a range nobody established, including deleting a bounds check
         // further down — a clean trap becomes a wrong read.
-        (axle_hir::BoundsCheckPolicy::Checked, axle_hir::HirLenSource::Unknown) => {
-            IndexProof::Unbounded {
-                because: "no length exists for this receiver",
-            }
-        }
+        (BoundsCheckPolicy::Checked, HirLenSource::Unknown) => IndexProof::Unbounded {
+            because: "no length exists for this receiver",
+        },
         // Sema proved the bound and elided the guard — a static array's length
         // or a stamped element count. The claim is the compiler's own.
-        (axle_hir::BoundsCheckPolicy::Elided, _) => IndexProof::Bounded(InBounds::assume_static(
+        (BoundsCheckPolicy::Elided, _) => IndexProof::Bounded(InBounds::assume_static(
             idx_val,
             "sema proved the bound and elided the guard",
         )),
@@ -259,7 +258,7 @@ fn discharge_bounds<'ctx, 'hir>(
         // that signature, not on anything the compiler proved — and it is a
         // claim the language already lets them make, so it is honoured and
         // named for what it is.
-        (axle_hir::BoundsCheckPolicy::Waived, _) => IndexProof::Bounded(InBounds::assume_static(
+        (BoundsCheckPolicy::Waived, _) => IndexProof::Bounded(InBounds::assume_static(
             idx_val,
             "`unsafe` waived the guard; the author signed",
         )),
@@ -303,7 +302,7 @@ fn gep_shape<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
     let elem_storage = cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?;
 
-    let axle_hir::HirLenSource::Const(n) = len_source else {
+    let HirLenSource::Const(n) = len_source else {
         // Flat heap `T` buffer: stride by the element type with `[i]`.
         return Ok(ElemGep::Flat(elem_storage));
     };
@@ -340,7 +339,7 @@ fn emit_or_reuse_gep<'ctx, 'hir>(
     proof: IndexProof<'ctx>,
     plan: GepPlan<'_>,
 ) -> Result<Addr<'ctx>, CodegenError> {
-    let key = crate::hir_codegen::ctx::GepCacheKey {
+    let key = GepCacheKey {
         base: ptr.ssa_id(),
         index: GepIndex::Value(idx_val.ssa_id()),
         elem_ty: shape.pointee().llvm_type_id(),

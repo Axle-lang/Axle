@@ -20,6 +20,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use core::ffi::c_char;
+use core::ptr;
 
 /// There is no argument at that index — it is negative, or at or past the
 /// count.
@@ -66,7 +67,7 @@ pub extern "C" fn axle_rt_arg_at(index: i32, buf: *mut c_char, cap: i64) -> i64 
     // SAFETY: `buf` addresses `capacity` writable bytes by the caller's
     // contract, and `bytes.len()` is inside it by the check above. The regions
     // cannot overlap: `bytes` belongs to this crate's own capture.
-    unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), buf.cast::<u8>(), bytes.len()) };
+    unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), buf.cast::<u8>(), bytes.len()) };
     i64::try_from(bytes.len()).unwrap_or(ARG_DOES_NOT_FIT)
 }
 
@@ -107,10 +108,7 @@ mod tests {
             ARG_DOES_NOT_FIT
         );
         assert_eq!(buf, [0i8; 1], "a refused read must have written nothing");
-        assert_eq!(
-            axle_rt_arg_at(0, core::ptr::null_mut(), 4096),
-            ARG_DOES_NOT_FIT
-        );
+        assert_eq!(axle_rt_arg_at(0, ptr::null_mut(), 4096), ARG_DOES_NOT_FIT);
     }
     /// The sentinels **are** the ABI, for the reason
     /// `test_env_codes_are_the_abi` gives: `std/ffi/runtime` mirrors them and

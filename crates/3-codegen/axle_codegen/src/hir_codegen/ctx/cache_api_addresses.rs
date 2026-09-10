@@ -17,9 +17,8 @@ use inkwell::values::{BasicValueEnum, PointerValue};
 
 use axle_codegen_kernel::{Block, SsaIdentity};
 
-use super::cache_keys;
 use super::emit_state::HeapPtrSlot;
-use super::ProgramCodegen;
+use super::{cache_keys, ProgramCodegen};
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Look up a previously-stored value at the same SSA GEP

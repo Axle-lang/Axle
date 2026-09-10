@@ -26,6 +26,9 @@
 //! code. The attribute's presence is the fact worth asserting.
 
 use std::path::Path;
+use std::process::{self, Command};
+use std::time::{self, SystemTime};
+use std::{env, fs};
 
 use scratch::ScratchExe;
 
@@ -41,13 +44,13 @@ mod scratch;
 /// [`ScratchExe`] so the artefact leaves the temp dir when the caller
 /// drops it — including on the panic a failed assertion raises.
 fn compile_at(tag: &str, source: &str, opt: OptLevel) -> ScratchExe {
-    let out_dir = std::env::temp_dir().join("axle_param_ref_opt");
-    let _ = std::fs::create_dir_all(&out_dir);
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let out_dir = env::temp_dir().join("axle_param_ref_opt");
+    let _ = fs::create_dir_all(&out_dir);
+    let nonce = SystemTime::now()
+        .duration_since(time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let stem = format!("{}_{}_{}", tag, std::process::id(), nonce);
+    let stem = format!("{}_{}_{}", tag, process::id(), nonce);
     let exe_name = if cfg!(windows) {
         format!("{stem}.exe")
     } else {
@@ -71,7 +74,7 @@ fn compile_at(tag: &str, source: &str, opt: OptLevel) -> ScratchExe {
 /// Run `exe` and return its process exit code (or `None` on a signal /
 /// abnormal termination — a segfault from a double-free shows here).
 fn run_exit(exe: &Path) -> Option<i32> {
-    std::process::Command::new(exe)
+    Command::new(exe)
         .output()
         .expect("sample binary runs")
         .status
@@ -235,13 +238,13 @@ fn main() : i32 {
 /// [`EmitKind::LlvmRaw`] is what codegen produced, [`EmitKind::Llvm`] is
 /// what the pass pipeline left.
 fn compile_ir(tag: &str, source: &str, opt: OptLevel, emit: EmitKind) -> String {
-    let out_dir = std::env::temp_dir().join("axle_param_ref_opt");
-    let _ = std::fs::create_dir_all(&out_dir);
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let out_dir = env::temp_dir().join("axle_param_ref_opt");
+    let _ = fs::create_dir_all(&out_dir);
+    let nonce = SystemTime::now()
+        .duration_since(time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let out = out_dir.join(format!("{}_{}_{}.ll", tag, std::process::id(), nonce));
+    let out = out_dir.join(format!("{}_{}_{}.ll", tag, process::id(), nonce));
     let opts = PipelineOptions {
         opt_level: opt,
         ..Default::default()
@@ -254,8 +257,8 @@ fn compile_ir(tag: &str, source: &str, opt: OptLevel, emit: EmitKind) -> String 
         opts,
     )
     .unwrap_or_else(|_| panic!("compile_emit_with_opts failed for {tag}"));
-    let ir = std::fs::read_to_string(&out).expect("emitted IR is readable");
-    let _ = std::fs::remove_file(&out);
+    let ir = fs::read_to_string(&out).expect("emitted IR is readable");
+    let _ = fs::remove_file(&out);
     ir
 }
 

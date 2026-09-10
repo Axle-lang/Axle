@@ -9,17 +9,16 @@
 //! The fix keeps the `use` extraction resilient, so the sibling `Widget`
 //! still resolves while `main` carries its local parse error.
 
-use std::fs;
 use std::path::PathBuf;
-use std::process;
+use std::{env, fs, process};
 
-use axle_lsp::analysis::analyze_project;
+use axle_lsp::analysis::{analyze_project, AnalysisReport};
 use axle_project::discover;
 
 /// `lib.axle` defines the cross-file symbol; `main.axle` imports and uses it
 /// with a typo (`needle`) injected into the body.
-fn project_with_main(tag: &str, main_src: &str) -> (PathBuf, axle_lsp::analysis::AnalysisReport) {
-    let dir = std::env::temp_dir()
+fn project_with_main(tag: &str, main_src: &str) -> (PathBuf, AnalysisReport) {
+    let dir = env::temp_dir()
         .join(format!("axle_lsp_xfile_{}_{}", process::id(), tag))
         .join("src");
     fs::create_dir_all(&dir).expect("create scratch src");

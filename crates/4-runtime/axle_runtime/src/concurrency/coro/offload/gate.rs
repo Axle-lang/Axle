@@ -90,6 +90,8 @@ pub(super) fn started_pool() -> Option<&'static Arc<Pool>> {
 
 #[cfg(test)]
 mod tests {
+    use std::ptr;
+
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
@@ -120,7 +122,7 @@ mod tests {
                         thread::sleep(Duration::from_millis(20));
                         7u32
                     });
-                    std::ptr::from_ref(built) as usize
+                    ptr::from_ref(built) as usize
                 })
             })
             .collect::<Vec<_>>()
@@ -145,7 +147,7 @@ mod tests {
     #[test]
     fn pool_hands_every_caller_the_same_instance() {
         let addresses: Vec<usize> = (0..4)
-            .map(|_| thread::spawn(|| std::ptr::from_ref(pool()) as usize))
+            .map(|_| thread::spawn(|| ptr::from_ref(pool()) as usize))
             .collect::<Vec<_>>()
             .into_iter()
             .map(|h| h.join().expect("racing caller completes"))

@@ -108,7 +108,9 @@ use inkwell::module::Module;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
 
+use crate::config::OptLevel;
 use crate::error::CodegenError;
+use crate::units::UnitPlan;
 
 /// Codegen tunables threaded into [`ProgramCodegen`]. Defaults
 /// reproduce the pre-knob behaviour byte-for-byte.
@@ -126,7 +128,7 @@ pub struct CodegenOptions {
     /// once LICM hoists its prep — see `OptLevel::wants_runtime_div_magic`).
     /// Defaults to `O0`, so those transforms stay off unless explicitly
     /// enabled.
-    pub opt_level: crate::config::OptLevel,
+    pub opt_level: OptLevel,
     /// True when it is safe to emit a call to the `axle_sdiv_magic` linkonce
     /// native-IR leaf (the loop-invariant divisor magic-multiply). Two
     /// conditions, both required:
@@ -157,7 +159,7 @@ pub struct CodegenOptions {
     /// state the whole binary shares lives. Defaults to the whole program in
     /// one module with private state — the shape every emit path but a split
     /// binary build uses, and the shape that predates codegen units.
-    pub unit: crate::units::UnitPlan,
+    pub unit: UnitPlan,
     /// Emit the profiler's entry / exit hooks into every function this module
     /// lowers.
     ///

@@ -17,7 +17,8 @@
 //! comparison and the same exclusion of stderr as
 //! [`opt_floor_equivalence`](super::opt_floor_equivalence).
 
-use std::fs;
+use std::time::{Duration, Instant};
+use std::{env, fs, process, thread};
 
 use axle_cli::pipeline::PipelineOptions;
 
@@ -30,7 +31,7 @@ use crate::support::{
 
 /// Per-run watchdog, matching the run-only corpus's ceiling: a deadlocking
 /// sample would otherwise freeze its worker forever.
-const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+const RUN_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The split count this guard compares against one. Four rather than two
 /// because three of the hazards — a body owned by no unit, a shared global with
@@ -79,12 +80,12 @@ fn observe(t: &Target, units: usize) -> Observed {
         Ok(c) => c,
         Err(e) => panic!("failed to spawn {} at {} units: {}", t.name, units, e),
     };
-    let deadline = std::time::Instant::now() + RUN_TIMEOUT;
+    let deadline = Instant::now() + RUN_TIMEOUT;
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
             Ok(None) => {
-                if std::time::Instant::now() >= deadline {
+                if Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
                     return Observed {
@@ -92,7 +93,7 @@ fn observe(t: &Target, units: usize) -> Observed {
                         stdout: Vec::new(),
                     };
                 }
-                std::thread::sleep(std::time::Duration::from_millis(50));
+                thread::sleep(Duration::from_millis(50));
             }
             Err(e) => panic!("wait {} at {} units: {}", t.name, units, e),
         }
@@ -208,14 +209,14 @@ fn test_codegen_units_split_build_is_byte_identical_across_runs() {
         fs::read_to_string(&sample).unwrap_or_else(|e| panic!("read {}: {}", sample.display(), e));
     let source_path = sample.to_string_lossy().to_string();
 
-    let out_dir = std::env::temp_dir()
+    let out_dir = env::temp_dir()
         .join("axle_samples_exec")
         .join("cu_determinism");
     let _ = fs::create_dir_all(&out_dir);
     let name = if cfg!(windows) {
-        format!("cu_det_{}.exe", std::process::id())
+        format!("cu_det_{}.exe", process::id())
     } else {
-        format!("cu_det_{}", std::process::id())
+        format!("cu_det_{}", process::id())
     };
     let exe = ScratchExe::new(out_dir.join(name));
     let out = exe.path().to_string_lossy().to_string();

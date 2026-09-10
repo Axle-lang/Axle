@@ -12,13 +12,15 @@
 use inkwell::values::BasicValueEnum;
 
 use axle_codegen_kernel::{Block, PhiSeal};
+use axle_hir::RangeSignedness;
 use axle_hir::{HirBlock, HirExpr};
 
-use super::metadata;
+use super::{metadata, precheck};
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::alloc::{arena_finalizer, arena_inline};
 use crate::hir_codegen::dispatch_stmt::lower_block;
 use crate::hir_codegen::slot::LocalSlot;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{numeric, ProgramCodegen};
 use crate::labels;
 
 mod compare;
@@ -208,8 +210,8 @@ enum RangeOrder {
 impl RangeOrder {
     fn of(range: &axle_hir::HirRangeBinary) -> Self {
         match range.signedness {
-            axle_hir::RangeSignedness::BothNonNeg => Self::BothNonNeg,
-            axle_hir::RangeSignedness::MixedSigned => Self::MaySignExtend,
+            RangeSignedness::BothNonNeg => Self::BothNonNeg,
+            RangeSignedness::MixedSigned => Self::MaySignExtend,
         }
     }
 
@@ -284,9 +286,9 @@ fn seed_preheader<'ctx, 'hir>(
     // φ-driven SSA value rather than an alloca, the shape `mem2reg` would
     // produce at `-O1`.
     let lo_val = cg.lower_expr(&range.lo)?;
-    let lo_val = crate::hir_codegen::numeric::coerce_numeric(cg, lo_val, elem_ty)?;
+    let lo_val = numeric::coerce_numeric(cg, lo_val, elem_ty)?;
 
-    super::precheck::emit_bounds_prechecks(cg, bounds_prechecks)?;
+    precheck::emit_bounds_prechecks(cg, bounds_prechecks)?;
 
     let preheader = cg
         .ir()
@@ -375,9 +377,7 @@ fn emit_range_body<'ctx, 'hir>(
     // `loop_arena_scope` only stamps the flag once it has proved no arena
     // value outlives the iteration.
     let arena_mark = if arena_per_iteration {
-        Some(crate::hir_codegen::alloc::arena_inline::emit_arena_mark(
-            cg,
-        )?)
+        Some(arena_inline::emit_arena_mark(cg)?)
     } else {
         None
     };
@@ -385,7 +385,7 @@ fn emit_range_body<'ctx, 'hir>(
     // calls land in the hot loop, and a body of plain data — what the
     // per-iteration arena exists for — must keep paying nothing.
     let arena_finalizer_mark = if arena_finalizers_per_iteration {
-        Some(crate::hir_codegen::alloc::arena_finalizer::emit_mark(cg)?)
+        Some(arena_finalizer::emit_mark(cg)?)
     } else {
         None
     };
@@ -415,10 +415,10 @@ fn emit_range_body<'ctx, 'hir>(
         // rewind is about to hand back, and the next iteration bumps into
         // those same chunks.
         if let Some(at) = arena_finalizer_mark {
-            crate::hir_codegen::alloc::arena_finalizer::emit_run_to(cg, at)?;
+            arena_finalizer::emit_run_to(cg, at)?;
         }
         if let Some(mark) = arena_mark {
-            crate::hir_codegen::alloc::arena_inline::emit_arena_reset_to_mark(cg, mark)?;
+            arena_inline::emit_arena_reset_to_mark(cg, mark)?;
         }
     }
     cg.state.scopes.loop_stack.pop();

@@ -328,6 +328,8 @@ impl<U, S, C, Inv> Pipeline<U, S, C, Inv> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
     use super::super::contract::FnPass;
     use super::super::no_hook;
     use super::*;
@@ -552,7 +554,7 @@ mod tests {
     /// every event in arrival order.
     #[derive(Default)]
     struct Watcher {
-        events: std::cell::RefCell<Vec<String>>,
+        events: RefCell<Vec<String>>,
     }
 
     impl PassObserver<Unit> for Watcher {

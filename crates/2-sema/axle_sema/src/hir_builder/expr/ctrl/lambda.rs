@@ -27,15 +27,19 @@
 //! (E0734) are each rejected with a pointed diagnostic.
 
 use std::collections::HashMap;
+use std::mem;
 
 use axle_ast::expression::{LambdaBody, LambdaParam};
+use axle_ast::Mutability;
 use axle_diagnostics::Span;
+use axle_hir::{naming, FnAbi, HirFunctionKind};
 use axle_hir::{
     Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, FunctionId, FunctionSig,
     HirBlock, HirClosure, HirExpr, HirExprKind, HirLambda, HirParameter, HirType, LambdaId,
 };
 
 use super::lambda_capture::{reject_capture, rewrite_body_captures, scan_captures};
+use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
@@ -90,9 +94,7 @@ pub(crate) fn check(
     // pointed diagnostic (annotate, or use the lambda where its function type
     // is known) rather than hoisting an `Error`-typed function.
     if hir_params.iter().any(|p| matches!(p.ty, HirType::Error)) {
-        ctx.err(crate::error::SemanticError::lambda_param_type_unresolved(
-            span,
-        ));
+        ctx.err(SemanticError::lambda_param_type_unresolved(span));
         return ctx.make_error(span, HirType::Unit);
     }
 
@@ -126,7 +128,7 @@ pub(crate) fn check(
         return_type: Box::new(return_type.clone()),
         is_async: false,
         is_variadic: false,
-        abi: axle_hir::FnAbi::Axle,
+        abi: FnAbi::Axle,
     };
 
     // Non-async, non-capturing lambda: hoist the body into a fresh top-level
@@ -245,7 +247,7 @@ fn hoist_to_function(
 ) -> FunctionId {
     let mut owned_locals = Vec::new();
     let mut kept = Vec::with_capacity(ctx.fn_ctx.current_locals.len());
-    for l in std::mem::take(&mut ctx.fn_ctx.current_locals) {
+    for l in mem::take(&mut ctx.fn_ctx.current_locals) {
         if l.id.0 >= local_lo {
             owned_locals.push(l);
         } else {
@@ -256,11 +258,11 @@ fn hoist_to_function(
 
     let name = format!(
         "{}lambda_{}",
-        axle_hir::naming::INTERNAL_PREFIX,
+        naming::INTERNAL_PREFIX,
         ctx.program.functions.len()
     );
     let hf = axle_hir::HirFunction {
-        kind: axle_hir::HirFunctionKind::Free,
+        kind: HirFunctionKind::Free,
         name,
         params,
         return_type,
@@ -319,7 +321,7 @@ fn lower_params(
                 Symbol {
                     kind: SymbolKind::Param(id),
                     ty: ty.clone(),
-                    mutability: axle_ast::Mutability::Mutable,
+                    mutability: Mutability::Mutable,
                 },
             );
             HirParameter::new(id, p.name.clone(), ty, Default::default(), span)
@@ -466,7 +468,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Local(outer),
                 ty,
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             },
         );
         let body = LambdaBody::Expression(Box::new(Expression::new(

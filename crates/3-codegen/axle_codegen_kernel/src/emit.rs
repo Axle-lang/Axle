@@ -98,6 +98,11 @@ pub fn verify_and_write(
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::process;
+
     use super::*;
     use crate::target::{build_machine, DEFAULT_CODE_MODEL, DEFAULT_RELOC};
     use inkwell::context::Context;
@@ -120,12 +125,8 @@ mod tests {
         .expect("a machine for the host triple must build")
     }
 
-    fn scratch(name: &str) -> std::path::PathBuf {
-        std::env::temp_dir().join(format!(
-            "axle_kernel_emit_{}_{}.o",
-            std::process::id(),
-            name
-        ))
+    fn scratch(name: &str) -> PathBuf {
+        env::temp_dir().join(format!("axle_kernel_emit_{}_{}.o", process::id(), name))
     }
 
     /// The happy path: a valid module reaches disk and both halves are timed.
@@ -142,11 +143,11 @@ mod tests {
         builder.build_return(None).expect("return builds");
 
         let out = scratch("good");
-        let _ = std::fs::remove_file(&out);
+        let _ = fs::remove_file(&out);
         let timings = verify_and_write(&machine, &module, EmitFormat::Object, &out)
             .expect("a valid module must emit");
         let written = out.exists();
-        let _ = std::fs::remove_file(&out);
+        let _ = fs::remove_file(&out);
         assert!(written, "the object file must exist");
         // The write is instruction selection, register allocation and a file
         // touched — never below a monotonic clock's resolution, so a zero here
@@ -179,11 +180,11 @@ mod tests {
         builder.build_return(None).expect("return builds");
 
         let out = scratch("assembly");
-        let _ = std::fs::remove_file(&out);
+        let _ = fs::remove_file(&out);
         verify_and_write(&machine, &module, EmitFormat::Assembly, &out)
             .expect("a valid module must emit as assembly");
-        let text = std::fs::read_to_string(&out).expect("assembly is text");
-        let _ = std::fs::remove_file(&out);
+        let text = fs::read_to_string(&out).expect("assembly is text");
+        let _ = fs::remove_file(&out);
         assert!(
             text.contains(".text") || text.contains(".section"),
             "assembly carries assembler directives:\n{text}"
@@ -204,11 +205,11 @@ mod tests {
         let _entry = ctx.append_basic_block(f, "entry");
 
         let out = scratch("bad");
-        let _ = std::fs::remove_file(&out);
+        let _ = fs::remove_file(&out);
         let err = verify_and_write(&machine, &module, EmitFormat::Object, &out)
             .expect_err("an unverifiable module must be refused");
         let written = out.exists();
-        let _ = std::fs::remove_file(&out);
+        let _ = fs::remove_file(&out);
         assert!(matches!(err, BackendError::InvalidModule(_)));
         assert!(!written, "a refused module must leave no artefact");
     }

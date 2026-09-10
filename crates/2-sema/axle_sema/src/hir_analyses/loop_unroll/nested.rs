@@ -60,6 +60,8 @@ pub(super) fn contains_heavy_inner_loop(body: &HirBlock) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::HirElse;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirExprKind, HirIfStmt, HirNodeId, HirType, HirWhileStmt};
@@ -126,7 +128,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: bool_lit(),
                 then_block: empty_block(),
-                else_arm: Some(axle_hir::HirElse::ElseIf(Box::new(nested_if))),
+                else_arm: Some(HirElse::ElseIf(Box::new(nested_if))),
             }),
             Span::dummy(),
         );

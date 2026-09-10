@@ -62,6 +62,8 @@ impl HirVisitMut for FaultStamper<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::iter;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -125,7 +127,7 @@ mod tests {
     #[test]
     fn test_stamp_node_disposition_agrees_with_the_discharged_set() {
         let mut p = program_with(vec![call(10), call(11)]);
-        let discharged: HashSet<HirNodeId> = std::iter::once(HirNodeId::new(10)).collect();
+        let discharged: HashSet<HirNodeId> = iter::once(HirNodeId::new(10)).collect();
         stamp(&mut p, &discharged);
         assert_eq!(
             dispositions(&p),
@@ -166,7 +168,7 @@ mod tests {
     #[test]
     fn test_stamp_rerun_clears_a_discharge_the_set_no_longer_names() {
         let mut p = program_with(vec![call(10)]);
-        stamp(&mut p, &std::iter::once(HirNodeId::new(10)).collect());
+        stamp(&mut p, &iter::once(HirNodeId::new(10)).collect());
         stamp(&mut p, &HashSet::new());
         assert_eq!(
             dispositions(&p),

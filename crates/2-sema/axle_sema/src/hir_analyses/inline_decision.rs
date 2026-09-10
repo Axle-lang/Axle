@@ -272,7 +272,7 @@ mod tests {
     fn test_decide_direct_self_recursive_wrapper_is_not_always() {
         use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirNodeId, HirType};
 
-        let self_id = axle_hir::FunctionId::new(7);
+        let self_id = FunctionId::new(7);
         let arg = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -319,8 +319,8 @@ mod tests {
     fn test_decide_thin_wrapper_to_other_fn_stays_always() {
         use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirNodeId, HirType};
 
-        let self_id = axle_hir::FunctionId::new(7);
-        let other = axle_hir::FunctionId::new(8);
+        let self_id = FunctionId::new(7);
+        let other = FunctionId::new(8);
         let arg = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

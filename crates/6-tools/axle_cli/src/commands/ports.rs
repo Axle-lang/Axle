@@ -23,12 +23,13 @@ use std::path::{Path, PathBuf};
 use colored::*;
 
 use axle_cli::pipeline::PipelineOptions;
+use axle_cli::project;
 use axle_common::target::TargetFacts;
 use axle_project::{CrateNode, PortTable, SeamCoverage};
 
 /// List the ports of the project rooted at `project_dir`.
 pub(crate) fn ports_command(project_dir: &Path, opts: PipelineOptions) -> Result<(), String> {
-    let ws = axle_cli::project::load_workspace_with_features(project_dir, &opts.features)
+    let ws = project::load_workspace_with_features(project_dir, &opts.features)
         .map_err(|_| String::new())?;
     let facts = opts.target_facts();
 
@@ -37,7 +38,7 @@ pub(crate) fn ports_command(project_dir: &Path, opts: PipelineOptions) -> Result
     // knows. It resolves for the *active* target, so the ports listed as
     // owing something are the other ones, which is exactly the question
     // being asked while a port is written.
-    let sources = axle_cli::project::resolve_workspace(&ws, &facts).map_err(|_| String::new())?;
+    let sources = project::resolve_workspace(&ws, &facts).map_err(|_| String::new())?;
 
     let mut any = false;
     for node in &ws.crates {
@@ -70,7 +71,7 @@ fn print_crate(node: &CrateNode, facts: &TargetFacts, seams: &BTreeSet<(PathBuf,
     println!(
         "{} {}",
         node.name.bold(),
-        format!("({})", axle_cli::project::readable(&node.manifest_dir)).dimmed()
+        format!("({})", project::readable(&node.manifest_dir)).dimmed()
     );
 
     print_promises(node);
@@ -176,7 +177,7 @@ fn print_gaps(rows: &[SeamCoverage]) {
                 format!("port `{}` could carry {} at", gap.port, row.module).dimmed(),
                 gap.candidates
                     .iter()
-                    .map(|c| axle_cli::project::readable(c))
+                    .map(|c| project::readable(c))
                     .collect::<Vec<_>>()
                     .join(" | ")
                     .dimmed()

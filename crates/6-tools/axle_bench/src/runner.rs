@@ -7,6 +7,8 @@
 //! "compiling an Axle file" means — including link-time behaviour and
 //! diagnostics.
 
+use std::cmp::Ordering;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -16,8 +18,7 @@ use crate::consts::{
     BENCH_BIN_OPT_SEP, BENCH_BIN_SUFFIX_UNIX, BENCH_BIN_SUFFIX_WIN, BIN_CLANG, BIN_RUSTC,
     LANG_AXLE, SCHEMA_VERSION,
 };
-use crate::error::msg;
-use crate::error::BenchError;
+use crate::error::{msg, BenchError};
 use crate::lang::{
     build_axle_build_command, build_cpp_command, build_rust_command, probe_compiler, Lang,
 };
@@ -181,7 +182,7 @@ fn bench_axle(spec: &BenchSpec<'_>, tmp: &Path, opt_level: u8) -> Result<LangRep
 
     let compile = measure_compile(&compile_cmd, LANG_AXLE, spec)?;
     let (exec, first_stdout) = measure_exec(&bin_path, LANG_AXLE, spec)?;
-    let size = std::fs::metadata(&bin_path).map(|m| m.len()).unwrap_or(0);
+    let size = fs::metadata(&bin_path).map(|m| m.len()).unwrap_or(0);
 
     Ok(make_lang_report(
         Lang::Axle,
@@ -226,7 +227,7 @@ fn bench_native(
 
     let compile = measure_compile(&compile_cmd, lang.as_str(), spec)?;
     let (exec, first_stdout) = measure_exec(&bin_path, lang.as_str(), spec)?;
-    let size = std::fs::metadata(&bin_path).map(|m| m.len()).unwrap_or(0);
+    let size = fs::metadata(&bin_path).map(|m| m.len()).unwrap_or(0);
 
     Ok(make_lang_report(
         lang,
@@ -328,7 +329,7 @@ fn derive_run_count(spec: &BenchSpec<'_>, warmup_samples_ms: &[f64]) -> u32 {
         return spec.runs;
     }
     let mut sorted = warmup_samples_ms.to_vec();
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
     let n = sorted.len();
     let median_ms = if n.is_multiple_of(2) {
         (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0

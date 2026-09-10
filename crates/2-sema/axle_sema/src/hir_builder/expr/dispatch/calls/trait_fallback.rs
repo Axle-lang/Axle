@@ -18,6 +18,7 @@ use axle_diagnostics::Span;
 use axle_hir::program::collect_trait_closure;
 use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirType, HirTypeDef, ImplSelfMethod, TypeId};
 
+use super::trait_dispatch;
 use crate::hir_builder::ctx::LowerCtx;
 
 /// The `impl Self` value-self function id for a `(trait, receiver)` pair, or
@@ -95,7 +96,7 @@ pub(super) fn try_bound_param_method(
                 HirTypeDef::Trait { methods, .. } if methods.iter().any(|m| m.name == method))
         })
     })?;
-    Some(super::trait_dispatch::trait_method_call(
+    Some(trait_dispatch::trait_method_call(
         ctx,
         receiver.clone(),
         trait_id,

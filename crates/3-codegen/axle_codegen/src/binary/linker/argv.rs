@@ -16,6 +16,7 @@
 //! argument vector **without** the program name — the caller supplies that,
 //! because on Unix it is the cc driver and on Windows it is LLD's own flavour.
 
+use std::env;
 use std::ffi::OsString;
 use std::path::Path;
 
@@ -47,7 +48,7 @@ pub(super) fn windows(inputs: &LinkInputs<'_>, link: &LinkConfig) -> Vec<OsStrin
     // populated from the COFF public-symbol table. blondie's PDB
     // consumer then resolves sampled stack addresses to function names.
     // The PDB is a side file, so we only opt-in when the caller asked.
-    if std::env::var_os(ENV_AXLE_DEBUG_INFO).is_some() {
+    if env::var_os(ENV_AXLE_DEBUG_INFO).is_some() {
         argv.push(LINKER_DEBUG_PDB_WINDOWS.into());
     }
 
@@ -140,7 +141,7 @@ fn elf_flags(argv: &mut Vec<OsString>, reloc: Reloc) {
     argv.push(LINKER_GC_SECTIONS.into());
     // Strip everything by default (`--strip-all`); keep `.symtab`
     // (`--strip-debug`) only when a profile run set `AXLE_DEBUG_INFO`.
-    argv.push(elf_strip_flag(std::env::var_os(ENV_AXLE_DEBUG_INFO).is_some()).into());
+    argv.push(elf_strip_flag(env::var_os(ENV_AXLE_DEBUG_INFO).is_some()).into());
     // RELR relative relocations (`-z pack-relative-relocs`) are deliberately not
     // emitted: they need a glibc ≥ 2.36 loader on the target, below Axle's
     // supported floor.

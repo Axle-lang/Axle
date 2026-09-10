@@ -11,6 +11,7 @@ use super::try_layout::TryCatchLayout;
 use super::unwind::rethrow_exception;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::TryScope;
+use crate::hir_codegen::dispatch_stmt;
 use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::slot::LocalSlot;
 use crate::hir_codegen::{read, ProgramCodegen};
@@ -33,7 +34,7 @@ pub(super) fn emit_try_body_with_scope<'ctx, 'hir>(
         cleanup_depth,
         finally_depth,
     });
-    let body_result = crate::hir_codegen::dispatch_stmt::lower_block(cg, try_block);
+    let body_result = dispatch_stmt::lower_block(cg, try_block);
     cg.state.scopes.try_catch_stack.pop();
     body_result?;
     // Normal try-body completion routes through `finally_bb` (run the
@@ -144,7 +145,7 @@ pub(super) fn emit_rethrow_tail<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     cg.ir().position(layout.rethrow_bb);
     if let Some(fb) = finally {
-        crate::hir_codegen::dispatch_stmt::lower_block(cg, fb)?;
+        dispatch_stmt::lower_block(cg, fb)?;
         if cg.current_block_is_terminated() {
             return Ok(());
         }
@@ -172,7 +173,7 @@ pub(super) fn emit_catch_handlers<'ctx, 'hir>(
             .ir()
             .load_at(layout.value_slot, labels::LL_TRY_VALUE_LOAD)?;
         bind_caught_exception(cg, catch, bound)?;
-        crate::hir_codegen::dispatch_stmt::lower_block(cg, &catch.body)?;
+        dispatch_stmt::lower_block(cg, &catch.body)?;
         // Catch-binding drop glue: the handler is the single owner of the
         // caught exception object. Free it here under two conditions, both
         // read off sema-stamped / structural facts (CONV-001):

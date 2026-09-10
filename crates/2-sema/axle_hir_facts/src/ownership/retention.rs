@@ -25,6 +25,7 @@
 
 use axle_common::OwnershipKind;
 use axle_hir::{ContainerMove, HirCallTarget, HirProgram};
+use axle_hir::{HirFunctionKind, HirTypeDef};
 
 use crate::ownership::param::store_away;
 
@@ -100,8 +101,7 @@ impl OwnershipFacts {
             .types
             .iter()
             .map(|(_, def)| match def {
-                axle_hir::HirTypeDef::Class { methods, .. }
-                | axle_hir::HirTypeDef::Exception { methods, .. } => {
+                HirTypeDef::Class { methods, .. } | HirTypeDef::Exception { methods, .. } => {
                     methods.iter().map(|fid| fid.0).collect()
                 }
                 _ => Vec::new(),
@@ -111,7 +111,7 @@ impl OwnershipFacts {
         let mut ctor_ownership: Vec<Vec<OwnershipKind>> = vec![Vec::new(); program.types.len()];
         let mut ctor_store_away: Vec<Vec<bool>> = vec![Vec::new(); program.types.len()];
         for (fid, f) in program.functions.iter().enumerate() {
-            if let axle_hir::HirFunctionKind::Constructor { class, .. } = f.kind {
+            if let HirFunctionKind::Constructor { class, .. } = f.kind {
                 if let Some(slot) = ctor_ownership.get_mut(class.0 as usize) {
                     // Param 0 is the implicit `self` receiver; a
                     // `new Class(..)` allocation's value args start at 1.
@@ -260,6 +260,7 @@ impl OwnershipFacts {
 mod tests {
     use super::OwnershipFacts;
     use crate::test_support::analyze_code;
+    use axle_hir::HirTypeDef;
 
     /// A constructor that parks a *borrowed* value parameter in a field
     /// retains it, whatever the convention says. Reading only
@@ -285,7 +286,7 @@ fn main() : void {
         let holder = hir
             .types
             .iter()
-            .find(|(_, def)| matches!(def, axle_hir::HirTypeDef::Class { name, .. } if name == "Holder"))
+            .find(|(_, def)| matches!(def, HirTypeDef::Class { name, .. } if name == "Holder"))
             .map(|(id, _)| id.0)
             .expect("the guard program declares `Holder`");
         assert!(
@@ -314,7 +315,7 @@ fn main() : void {
         let counter = hir
             .types
             .iter()
-            .find(|(_, def)| matches!(def, axle_hir::HirTypeDef::Class { name, .. } if name == "Counter"))
+            .find(|(_, def)| matches!(def, HirTypeDef::Class { name, .. } if name == "Counter"))
             .map(|(id, _)| id.0)
             .expect("the guard program declares `Counter`");
         assert!(!facts.ctor_retains_arg(counter, 0));

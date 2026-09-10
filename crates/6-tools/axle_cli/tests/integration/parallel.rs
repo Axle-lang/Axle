@@ -13,15 +13,19 @@
 //! `N` permits ([`parallel_map_weighted`]) rather than leaving the ceiling a
 //! number the pool no longer holds.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex, OnceLock};
+use std::{env, thread};
+
 /// Number of worker threads for the sample fan-out. Defaults to the
 /// host's core count so the suite scales with the machine; the
 /// `AXLE_TEST_THREADS` env var pins a fixed count (set `1` to debug a
 /// flaky sample sequentially).
 pub(crate) fn worker_count() -> usize {
-    std::env::var("AXLE_TEST_THREADS")
+    env::var("AXLE_TEST_THREADS")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
-        .or_else(|| std::thread::available_parallelism().ok().map(|n| n.get()))
+        .or_else(|| thread::available_parallelism().ok().map(|n| n.get()))
         .unwrap_or(4)
         .max(1)
 }
@@ -32,16 +36,16 @@ pub(crate) fn worker_count() -> usize {
 /// `tests × worker_count()` simultaneous compiles oversubscribing the
 /// cores. Sized to `worker_count()` once, on first use.
 struct Permits {
-    available: std::sync::Mutex<usize>,
-    ready: std::sync::Condvar,
+    available: Mutex<usize>,
+    ready: Condvar,
 }
 
-static PERMITS: std::sync::OnceLock<Permits> = std::sync::OnceLock::new();
+static PERMITS: OnceLock<Permits> = OnceLock::new();
 
 fn permits() -> &'static Permits {
     PERMITS.get_or_init(|| Permits {
-        available: std::sync::Mutex::new(worker_count()),
-        ready: std::sync::Condvar::new(),
+        available: Mutex::new(worker_count()),
+        ready: Condvar::new(),
     })
 }
 
@@ -118,17 +122,17 @@ where
 {
     let n = items.len();
     let workers = worker_count().min(n.max(1));
-    let cursor = std::sync::atomic::AtomicUsize::new(0);
+    let cursor = AtomicUsize::new(0);
     let cursor_ref = &cursor;
     let f_ref = &f;
 
-    let mut indexed: Vec<(usize, R)> = std::thread::scope(|scope| {
+    let mut indexed: Vec<(usize, R)> = thread::scope(|scope| {
         let mut handles = Vec::with_capacity(workers);
         for _ in 0..workers {
             handles.push(scope.spawn(move || {
                 let mut local: Vec<(usize, R)> = Vec::new();
                 loop {
-                    let i = cursor_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let i = cursor_ref.fetch_add(1, Ordering::Relaxed);
                     if i >= n {
                         break;
                     }

@@ -27,6 +27,8 @@
 //! before the return below) is hand-written here precisely because
 //! it can't piggy-back on the outer EmitState.
 
+use std::any;
+
 use inkwell::types::{BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{
     BasicMetadataValueEnum, BasicValueEnum, FunctionValue, IntValue, PointerValue,
@@ -40,6 +42,7 @@ use axle_common::abi::symbol;
 use axle_hir::HirType;
 
 use super::abi64_map::abi64_encoding_of;
+use super::coro_create;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
 use crate::hir_codegen::concurrency::spawn::{SpawnArgsPlan, SpawnKind};
@@ -94,9 +97,8 @@ pub(super) fn build_thunk<'ctx, 'hir>(
             // is a separate allocation `axle_coro_await` frees; the args-struct
             // shell is freed by the common tail below (its owned-string
             // contents moved into the frame).
-            let fut = super::coro_create::build_coro_frame_and_register(
-                cg, resume, frame_type, &unpacked,
-            )?;
+            let fut =
+                coro_create::build_coro_frame_and_register(cg, resume, frame_type, &unpacked)?;
             let fut_handle = expect_int(fut, "axle_coro_create returns an i64 Future handle")?;
             let await_fn = cg.declare_runtime(symbol::CORO_AWAIT)?;
             let site =
@@ -285,7 +287,7 @@ pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
     };
     let Some(encoding) = abi64_encoding_of(cg, result_ty) else {
         return Err(internal_err(msg::spawn_widen_value_unmatched(
-            std::any::type_name_of_val(&value),
+            any::type_name_of_val(&value),
             result_ty,
         )));
     };

@@ -31,6 +31,8 @@ use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::ownership::strings;
+use axle_sema_kernel::dataflow;
 
 pub(crate) fn compute(program: &mut HirProgram) {
     // Attestation is coupled to the work: the bit is flipped here, in the
@@ -40,7 +42,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
 
     // Native shims that return a malloc-backed `AxleString` — the one
     // shared build (see `string_facts`).
-    let native_string_fns = axle_hir_facts::ownership::strings::native_string_fns(program);
+    let native_string_fns = strings::native_string_fns(program);
 
     // Only user functions that return `String` can transfer ownership.
     let candidates: Vec<u32> = program
@@ -61,7 +63,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
     // an owning producer under the current set. The iterate-until-stable
     // loop is the kernel's; the transfer (`fn_returns_owned`, monotone in
     // `owning`) is the policy.
-    let owning = axle_sema_kernel::dataflow::grow_fixpoint(&candidates, |id, owning| {
+    let owning = dataflow::grow_fixpoint(&candidates, |id, owning| {
         let f = &program.functions[id as usize];
         // The kernel hands back bare `u32` ids with no bounds context, so
         // this indexing relies on `FunctionId.0 == functions vec index`.
@@ -202,12 +204,9 @@ fn is_owning_producer(
         // native shim or a proven owned-returning fn/method. Method-aware
         // through the shared resolver, in lock-step with
         // `ffi_string_ownership` (else a `return T::toString(n)` leaks).
-        HirExprKind::Call(call) => axle_hir_facts::ownership::strings::call_returns_owned_string(
-            &call.target,
-            native_string_fns,
-            owning,
-            facts,
-        ),
+        HirExprKind::Call(call) => {
+            strings::call_returns_owned_string(&call.target, native_string_fns, owning, facts)
+        }
         HirExprKind::Local(LocalId(id)) => holds_owned.contains(id),
         _ => false,
     }

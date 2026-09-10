@@ -32,6 +32,7 @@ use inkwell::values::BasicValueEnum;
 use axle_codegen_kernel::expect_ptr;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
+use super::mem::IndexAccess;
 use super::{allocation, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
@@ -111,7 +112,7 @@ pub(super) fn addr_of<'ctx, 'hir>(
         // node sema stamped; none of it is recomputed here (CONV-001).
         HirExprKind::Index(i) => lvalue::index_place_ptr(
             cg,
-            super::mem::IndexAccess {
+            IndexAccess {
                 receiver: &i.receiver,
                 idx: &i.idx,
                 idx_signedness: i.idx_signedness,

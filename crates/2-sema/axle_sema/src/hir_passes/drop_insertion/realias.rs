@@ -241,6 +241,9 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::HirNodeId;
+    use axle_hir::HirType;
+
     use super::super::release::{Backed, ReleasePlan};
     use super::super::test_support::{local_operand, with_walker};
     use super::super::{CleanupScope, Walker};
@@ -252,9 +255,9 @@ mod tests {
     /// A reassignment `a = c`, the shape `defuse_realiased_assigns` is handed.
     fn assign(target: u32, src: u32) -> HirExpr {
         HirExpr::new(
-            axle_hir::HirNodeId::new(200 + target),
+            HirNodeId::new(200 + target),
             Span::new(0, 1),
-            axle_hir::HirType::Unit,
+            HirType::Unit,
             HirExprKind::Assign(axle_hir::HirAssignExpr {
                 target: HirLValue::Local(LocalId::new(target)),
                 value: Box::new(local_operand(src)),

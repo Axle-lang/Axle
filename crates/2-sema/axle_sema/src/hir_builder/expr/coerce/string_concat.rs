@@ -6,11 +6,13 @@
 
 use axle_ast::expression::StringPart;
 use axle_diagnostics::Span;
+use axle_hir::{CastKind, ScalarSignedness};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::leaves::literals;
+use crate::hir_builder::{expr, stdlib_class};
 
 /// Build a `StringConcat` from a `Binary(Add, _, _)` whose left or
 /// right operand is of `HirType::String`. Non-string operands are
@@ -68,7 +70,7 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
     // Pull the stringify helper from `std/text` into scope. Safe to
     // call when already registered — `free_function::synthesize`
     // is idempotent on a hit.
-    crate::hir_builder::stdlib_class::synthesize(ctx, fn_name, expr.span);
+    stdlib_class::synthesize(ctx, fn_name, expr.span);
     let Some(fid) = ctx.naming.ids.lookup_function(fn_name) else {
         // Stdlib metadata didn't ship the helper — the running
         // compilation unit is either the stdlib itself
@@ -92,10 +94,10 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
             arg.span,
             HirType::I32,
             HirExprKind::Cast(axle_hir::HirCastExpr {
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 expr: Box::new(arg),
                 to: HirType::I32,
-                kind: axle_hir::CastKind::IntWidening,
+                kind: CastKind::IntWidening,
                 narrowing_fit: Default::default(),
             }),
         );
@@ -104,10 +106,10 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
             arg.span,
             HirType::F64,
             HirExprKind::Cast(axle_hir::HirCastExpr {
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 expr: Box::new(arg),
                 to: HirType::F64,
-                kind: axle_hir::CastKind::FloatWidening,
+                kind: CastKind::FloatWidening,
                 narrowing_fit: Default::default(),
             }),
         );
@@ -133,7 +135,7 @@ pub(crate) fn from_interpolation(ctx: &mut LowerCtx, parts: &[StringPart], span:
         .map(|part| match part {
             StringPart::Literal(s) => literals::string_literal(ctx, s, span),
             StringPart::Expression(expr) => {
-                let lowered = crate::hir_builder::expr::convert_expression(ctx, expr);
+                let lowered = expr::convert_expression(ctx, expr);
                 ensure_string(ctx, lowered)
             }
         })
@@ -147,6 +149,9 @@ pub(crate) fn from_interpolation(ctx: &mut LowerCtx, parts: &[StringPart], span:
 
 #[cfg(test)]
 mod tests {
+    use crate::error::ErrorCode;
+    use crate::tests::analyze_code;
+
     use super::*;
 
     fn sp() -> Span {
@@ -226,7 +231,7 @@ mod tests {
             );
         };
         assert_eq!(c.to, HirType::I32);
-        assert!(matches!(c.kind, axle_hir::CastKind::IntWidening));
+        assert!(matches!(c.kind, CastKind::IntWidening));
         assert!(ctx.errors.is_empty());
     }
 
@@ -253,7 +258,7 @@ mod tests {
             );
         };
         assert_eq!(c.to, HirType::F64);
-        assert!(matches!(c.kind, axle_hir::CastKind::FloatWidening));
+        assert!(matches!(c.kind, CastKind::FloatWidening));
     }
 
     /// `bool` stringifies through `boolToString` with NO widening cast
@@ -349,11 +354,9 @@ fn f() : string {\n\
     return \"v=\" + x;\n\
 }\n\
 ";
-        let errs =
-            crate::tests::analyze_code(src).expect_err("concatenating a class instance must fail");
+        let errs = analyze_code(src).expect_err("concatenating a class instance must fail");
         assert!(
-            errs.iter()
-                .any(|e| e.code == crate::error::ErrorCode::E0001),
+            errs.iter().any(|e| e.code == ErrorCode::E0001),
             "expected E0001 (string_concat_non_string), got {errs:#?}"
         );
     }

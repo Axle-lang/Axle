@@ -129,6 +129,10 @@ impl<F: FnMut(&HirExpr) -> bool> HirVisit for Walk<F> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ArithOp;
+    use axle_hir::EnvTier;
+    use axle_hir::FunctionId;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -225,7 +229,7 @@ mod tests {
             decl(Some(lit(2))),
             stmt(expr(HirExprKind::Compound(HirCompoundExpr {
                 target: HirLValue::Local(LocalId::new(ID)),
-                op: CompoundOp::Arith(axle_hir::ArithOp::Add),
+                op: CompoundOp::Arith(ArithOp::Add),
                 value: Box::new(lit(1)),
             }))),
         ]);
@@ -263,14 +267,14 @@ mod tests {
             decl(Some(lit(2))),
             stmt(expr(HirExprKind::Closure(axle_hir::HirClosure {
                 escape: Default::default(),
-                fid: axle_hir::FunctionId::new(1),
+                fid: FunctionId::new(1),
                 captures: vec![Capture {
                     source: CaptureSource::Local(LocalId::new(ID)),
                     ty: HirType::I64,
                     mode: CaptureMode::ByValueCopy,
                     refcount_on_capture: false,
                 }],
-                env_tier: axle_hir::EnvTier::Stack,
+                env_tier: EnvTier::Stack,
             }))),
         ]);
         assert!(!every_written_value(&b, ID, ge_one));
@@ -283,14 +287,14 @@ mod tests {
             decl(Some(lit(2))),
             stmt(expr(HirExprKind::Closure(axle_hir::HirClosure {
                 escape: Default::default(),
-                fid: axle_hir::FunctionId::new(1),
+                fid: FunctionId::new(1),
                 captures: vec![Capture {
                     source: CaptureSource::Local(LocalId::new(ID + 1)),
                     ty: HirType::I64,
                     mode: CaptureMode::ByValueCopy,
                     refcount_on_capture: false,
                 }],
-                env_tier: axle_hir::EnvTier::Stack,
+                env_tier: EnvTier::Stack,
             }))),
         ]);
         assert!(every_written_value(&b, ID, ge_one));

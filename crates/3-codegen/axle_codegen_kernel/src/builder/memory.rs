@@ -18,6 +18,7 @@ use super::{
     expect_int, expect_int_type, expect_ptr, expect_ptr_type, Addr, Cond, FnBuilder, IrError,
     IrResult,
 };
+use crate::globals;
 
 /// A typed load was asked of an address that does not hold an integer. Named
 /// against the *address*: it is the thing that was wrong, and the value would
@@ -362,7 +363,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Propagates an inkwell [`BuilderError`].
     pub fn global_string_ptr(&self, text: &str, name: &str) -> IrResult<GlobalValue<'ctx>> {
         let global = self.builder.build_global_string_ptr(text, name)?;
-        crate::globals::mark_content_addressed(global);
+        globals::mark_content_addressed(global);
         Ok(global)
     }
 

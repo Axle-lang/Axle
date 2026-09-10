@@ -55,12 +55,16 @@ pub use type_def::{
     DeclaredKind, HirConstValue, HirEnumVariant, HirField, HirGlobal, HirTraitMethod, HirTypeDef,
 };
 
+use std::collections::{HashMap, HashSet};
+
 use axle_diagnostics::Span;
 use axle_sema_kernel::interval::Interval;
 use axle_sema_kernel::relational::Dbc;
 
 use crate::analysis::{PurityInfo, TerminationInfo};
+use crate::ids::GlobalId;
 use crate::ids::{FunctionId, HirNodeId, LambdaId, StringId, TypeId};
+use crate::stmt::{ColdArm, HirStmt};
 use crate::ty::LayoutRepr;
 
 /// Top-level HIR container. Every item is addressed by id;
@@ -109,7 +113,7 @@ pub struct HirProgram {
     /// Filled by [`Self::reserve_type`] and emptied by [`Self::set_type`], so
     /// membership means exactly "pass 3 has not reached this declaration yet".
     /// Not serialised: the stdlib blob carries only lowered definitions.
-    pub reserved_types: std::collections::HashSet<TypeId>,
+    pub reserved_types: HashSet<TypeId>,
     pub lambdas: Vec<HirLambda>,
     /// Top-level `let` / `const` bindings, addressed by [`crate::GlobalId`].
     pub globals: Vec<HirGlobal>,
@@ -120,7 +124,7 @@ pub struct HirProgram {
     /// Not part of any persisted form: `HirProgram` is never
     /// serialised; this index is purely an in-process dedup
     /// accelerator over `strings`.
-    string_index: std::collections::HashMap<String, StringId>,
+    string_index: HashMap<String, StringId>,
     /// TypeIds whose LLVM representation is a 32-bit handle (not
     /// a heap struct). Populated by `axle_sema::stdlib_class` when
     /// it synthesises stdlib classes from metadata — the native FFI
@@ -134,7 +138,7 @@ pub struct HirProgram {
     /// [`Self::add_stdlib_handle_class`] so external code
     /// can't accidentally smuggle a non-handle TypeId into the
     /// set and break the i32-vs-pointer ABI.
-    pub stdlib_handle_classes: std::collections::HashSet<TypeId>,
+    pub stdlib_handle_classes: HashSet<TypeId>,
     /// Every class `TypeId` synthesised from stdlib metadata (handle,
     /// value, or namespace). Their ctor/method bodies are compiled once
     /// into the embedded `stdlib.bc` with a **frozen** struct layout, so
@@ -143,7 +147,7 @@ pub struct HirProgram {
     /// diverge from the baked offsets and misread fields across the crate
     /// boundary. `rtti_layout` reads this to keep every stdlib class's
     /// RTTI header. Populated by `axle_sema::hir_builder::stdlib_class`.
-    pub stdlib_classes: std::collections::HashSet<TypeId>,
+    pub stdlib_classes: HashSet<TypeId>,
     /// Per handle class (a member of [`Self::stdlib_handle_classes`]) →
     /// the [`FunctionId`] of its native `close` teardown, when it declares
     /// one. Populated by `axle_sema::stdlib_class::synthesize`. Read by
@@ -154,7 +158,7 @@ pub struct HirProgram {
     /// `handles::release` double-frees an aliased `i64`). Keyed by the
     /// class TypeId; the resolved `FunctionId` is copied onto the emitted
     /// statement so codegen needs no second lookup.
-    pub stdlib_handle_teardowns: std::collections::HashMap<TypeId, FunctionId>,
+    pub stdlib_handle_teardowns: HashMap<TypeId, FunctionId>,
 
     /// Per type → the module that **declares** it (`"std/net"`), for the types
     /// whose declaration site is known.
@@ -178,7 +182,7 @@ pub struct HirProgram {
     /// Absent means "no module identity", and the reader falls back to the
     /// bare name — the behaviour of a single-module compilation, where nothing
     /// can collide.
-    pub type_modules: std::collections::HashMap<TypeId, String>,
+    pub type_modules: HashMap<TypeId, String>,
 
     /// Stdlib methods whose result carries **no ownership proof**, whatever
     /// its type: the metadata says the method has an Axle body (not an
@@ -204,7 +208,7 @@ pub struct HirProgram {
     /// no shim is affected. Populated by
     /// `axle_sema::hir_builder::stdlib_class::native_fn` from
     /// `HirFunctionExport::returns_borrowed_field`.
-    pub stdlib_opaque_returns: std::collections::HashSet<FunctionId>,
+    pub stdlib_opaque_returns: HashSet<FunctionId>,
     /// TypeIds of the *stdlib-synthesised* exception types (a subset of
     /// all [`HirTypeDef::Exception`] types — user exceptions are excluded).
     /// Throwability itself is the `Exception` variant ([`Self::class_is_throwable`]);
@@ -214,7 +218,7 @@ pub struct HirProgram {
     /// the runtime's name→id registry (`axle_native_throw`) instead of the
     /// raw id, so a `catch` matches across the crate boundary. Populated by
     /// `axle_sema::stdlib_class::synthesize`.
-    pub stdlib_exception_classes: std::collections::HashSet<TypeId>,
+    pub stdlib_exception_classes: HashSet<TypeId>,
     /// High-water mark of the program-wide [`HirNodeId`] space. Sema's
     /// `LowerCtx` mints ids during AST→HIR conversion and publishes its mark
     /// here; Phase 2 passes that introduce nodes afterwards (`inline_trivial`
@@ -244,7 +248,7 @@ pub struct HirProgram {
     /// as members of this set (they may throw arbitrarily), so an
     /// empty set just means "no analysis ran" — the codegen still
     /// instruments every call.
-    pub may_throw: std::collections::HashSet<FunctionId>,
+    pub may_throw: HashSet<FunctionId>,
 
     /// User functions whose body unconditionally terminates in a
     /// `throw` on every path — error-reporting helpers that never
@@ -254,7 +258,7 @@ pub struct HirProgram {
     /// them as unlikely. Populated by `axle_sema::hir_analyses::cold_fn`;
     /// empty just means "no analysis ran" — `cold` is advisory, so a
     /// miss only costs a layout hint, never correctness.
-    pub cold_functions: std::collections::HashSet<FunctionId>,
+    pub cold_functions: HashSet<FunctionId>,
 
     /// Per-`if` "which arm is provably always-cold" hint, keyed by the
     /// `if`'s **condition** node id. An entry is present only for an `if`
@@ -267,35 +271,35 @@ pub struct HirProgram {
     /// absent value pessimises, never miscompiles); an absent key means the
     /// conservative `ColdArm::Neither` (no weight). Rebuilt every compile;
     /// not serialised.
-    pub cold_if_arms: std::collections::HashMap<HirNodeId, crate::stmt::ColdArm>,
+    pub cold_if_arms: HashMap<HirNodeId, ColdArm>,
 
     /// Class `TypeId`s with a **synthesised** (not user-written)
     /// destructor, written by `synth_dtor::run`. The arena owned-graph
     /// promotion promotes only these (their dtor is elidable). Rebuilt
     /// every compile; not serialised.
-    pub synth_dtor_classes: std::collections::HashSet<TypeId>,
+    pub synth_dtor_classes: HashSet<TypeId>,
 
     /// Per-function memory-effect / purity summary, populated by
     /// `axle_sema::hir_analyses::purity`. Drives `memory(...)`,
     /// `nofree`, `nosync` LLVM attributes; an absent key means the
     /// conservative default.
-    pub purity: std::collections::HashMap<FunctionId, PurityInfo>,
+    pub purity: HashMap<FunctionId, PurityInfo>,
 
     /// Per-function termination summary, populated by
     /// `axle_sema::hir_analyses::termination`. Drives `willreturn` /
     /// `mustprogress`.
-    pub termination: std::collections::HashMap<FunctionId, TerminationInfo>,
+    pub termination: HashMap<FunctionId, TerminationInfo>,
 
     /// `HirNodeId`s of `Call` expressions in tail position.
     /// Codegen consults this set after `build_call` and stamps the
     /// LLVM `tail` qualifier on the call site. Sema's
     /// `analysis::tail_call::compute` is the sole writer.
-    pub tail_call_sites: std::collections::HashSet<HirNodeId>,
+    pub tail_call_sites: HashSet<HirNodeId>,
 
     /// Allocation-node ids whose constructor `ctor_inline` spliced in as
     /// field-init statements; codegen's `lower_alloc` skips `invoke_ctor`
     /// for them (still emitting alloca / zero-init / RTTI). Not serialised.
-    pub inlined_ctor_sites: std::collections::HashSet<HirNodeId>,
+    pub inlined_ctor_sites: HashSet<HirNodeId>,
 
     /// `HirNodeId`s of `ArithBinary` `Div` / `Mod` nodes whose signed UB
     /// guard (the `divisor == 0` **and** `INT_MIN / -1` overflow checks)
@@ -307,7 +311,7 @@ pub struct HirProgram {
     /// Sema's `hir_analyses::div_guard` is the sole writer; an empty set
     /// (the default, and what an un-run pass leaves) keeps every guard —
     /// correct, just unoptimised. Rebuilt every compile; not serialised.
-    pub div_guard_safe: std::collections::HashSet<HirNodeId>,
+    pub div_guard_safe: HashSet<HirNodeId>,
 
     /// Signed integer `Div` / `Mod` nodes whose **divisor is loop-invariant**
     /// (a parameter, or a local neither assigned nor address-taken inside any
@@ -318,7 +322,7 @@ pub struct HirProgram {
     /// multiply in the body. Sema's `hir_analyses::loop_invariant_divisor` is
     /// the sole writer; an empty set (the default / un-run pass) keeps the
     /// hardware `idiv` — correct, just unoptimised. Rebuilt every compile.
-    pub loop_invariant_divisors: std::collections::HashSet<HirNodeId>,
+    pub loop_invariant_divisors: HashSet<HirNodeId>,
 
     /// The full proven [`Interval`] of every integer expression the `range`
     /// analysis proved `>= 0` — loop-carried LCG values, non-negative-dividend
@@ -337,7 +341,7 @@ pub struct HirProgram {
     /// tightens what is recorded, never widens a stored bound past what was
     /// proven. Rebuilt every compile; not serialised (mirrors
     /// [`Self::div_guard_safe`]).
-    pub nonneg_values: std::collections::HashMap<HirNodeId, Interval>,
+    pub nonneg_values: HashMap<HirNodeId, Interval>,
 
     /// Per function, what its return value is proven to be **given** an interval
     /// its integer parameters stay within — a conditional summary, the condition
@@ -366,7 +370,7 @@ pub struct HirProgram {
     ///
     /// Written by `axle_sema::hir_analyses::nonneg_params`, read by
     /// `hir_analyses::range` at a `Call` node. An absent entry reads as ⊤.
-    pub fn_return_bounds: std::collections::HashMap<FunctionId, HirReturnBound>,
+    pub fn_return_bounds: HashMap<FunctionId, HirReturnBound>,
 
     /// Call-argument nodes whose proven interval codegen must **not**
     /// turn into an `llvm.assume`, because nothing in the callee can
@@ -398,7 +402,7 @@ pub struct HirProgram {
     /// it filters; a stale or colliding key can only drop an assume,
     /// never invent one. `hir_analyses::assume_utility` is the sole
     /// writer. Rebuilt every compile; not serialised.
-    pub assume_suppressed: std::collections::HashSet<HirNodeId>,
+    pub assume_suppressed: HashSet<HirNodeId>,
 
     /// The `HirNodeId` of every call whose **conditional fault** the relational
     /// engine discharged — a callee that faults (throws, returns null, traps)
@@ -420,7 +424,7 @@ pub struct HirProgram {
     /// and what an un-run pass leaves) discharges nothing — **fail-closed**, so a
     /// missing entry costs an optimisation and never a bound. Rebuilt every
     /// compile; not serialised (mirrors [`Self::nonneg_values`]).
-    pub discharged_faults: std::collections::HashSet<HirNodeId>,
+    pub discharged_faults: HashSet<HirNodeId>,
 
     /// Per class, the field relations its own methods provably maintain — see
     /// [`HirClassInvariant`]. What a container's internal `self.data[slot]` rests
@@ -432,7 +436,7 @@ pub struct HirProgram {
     /// entry costs an optimisation and never a bound. Unlike
     /// [`HirFunction::accessor`] this survives monomorphisation — an edge names
     /// field indices, and a generic class's instances share its field layout.
-    pub class_invariants: std::collections::HashMap<TypeId, Vec<HirClassInvariant>>,
+    pub class_invariants: HashMap<TypeId, Vec<HirClassInvariant>>,
 
     /// Per call site (`HirNodeId`), what the caller proves about the **actuals**,
     /// expressed over the callee's *formal interface* keys — the caller half of
@@ -450,7 +454,7 @@ pub struct HirProgram {
     ///
     /// `hir_analyses::relational` is the sole writer. Rebuilt every compile; not
     /// serialised.
-    pub call_interface_facts: std::collections::HashMap<HirNodeId, Dbc>,
+    pub call_interface_facts: HashMap<HirNodeId, Dbc>,
 
     /// Per function, the precondition it may **assume at entry**: the
     /// [`axle_sema_kernel::relational::intersect`] of
@@ -464,7 +468,7 @@ pub struct HirProgram {
     ///
     /// `hir_analyses::relational` is the sole writer. Rebuilt every compile; not
     /// serialised.
-    pub fn_entry_facts: std::collections::HashMap<FunctionId, Dbc>,
+    pub fn_entry_facts: HashMap<FunctionId, Dbc>,
 
     /// Per function, its **postcondition**: the
     /// [`axle_sema_kernel::relational::summarize`] of the state proven at its
@@ -474,7 +478,7 @@ pub struct HirProgram {
     ///
     /// `hir_analyses::relational` is the sole writer. Rebuilt every compile; not
     /// serialised.
-    pub fn_exit_summaries: std::collections::HashMap<FunctionId, Dbc>,
+    pub fn_exit_summaries: HashMap<FunctionId, Dbc>,
 
     /// Per `Call` expression (`HirNodeId`), the owned-local scope-exit
     /// cleanups that were active at that call point, in LIFO drop order.
@@ -487,14 +491,14 @@ pub struct HirProgram {
     /// Sema's `hir_passes::drop_insertion` is the sole writer; it stamps
     /// every call (the may-throw filter is codegen's existing
     /// `skip_check`, so a non-throwing call's entry is simply never read).
-    pub call_site_unwind_cleanups: std::collections::HashMap<HirNodeId, Vec<crate::stmt::HirStmt>>,
+    pub call_site_unwind_cleanups: HashMap<HirNodeId, Vec<HirStmt>>,
 
     /// For each class `TypeId`, the list of every class whose `base`
     /// chain reaches it (transitively), starting with the parent
     /// itself. Codegen's exception dispatch reads `subclass_closure[Expected]`
     /// instead of recomputing the transitive closure per catch arm.
     /// Sema's `analysis::subclass_closure::run` is the sole writer.
-    pub subclass_closure: std::collections::HashMap<TypeId, Vec<TypeId>>,
+    pub subclass_closure: HashMap<TypeId, Vec<TypeId>>,
 
     /// Trait dispatch rows, keyed by `(trait, class)`. For a
     /// class that implements `trait`, the entry lists the concrete
@@ -514,7 +518,7 @@ pub struct HirProgram {
     /// and it dies with the compilation — which is also what lets an analysis
     /// treat a trait call as a closed set of ordinary call edges
     /// (`hir_analyses::may_throw`) rather than an unresolvable indirect one.
-    pub trait_dispatch_rows: std::collections::HashMap<(TypeId, TypeId), Vec<FunctionId>>,
+    pub trait_dispatch_rows: HashMap<(TypeId, TypeId), Vec<FunctionId>>,
 
     /// For each trait `TypeId`, every concrete type whose runtime
     /// `__type_id` implements it (class implementers plus `trait_box_synth`
@@ -523,7 +527,7 @@ pub struct HirProgram {
     /// re-deriving the set from `trait_dispatch_rows` (CONV-001) — the trait-side
     /// mirror of `subclass_closure`. Sole writer: sema's
     /// `hir_analyses::trait_impl_closure`, run after `trait_box_synth`.
-    pub trait_impl_closure: std::collections::HashMap<TypeId, Vec<TypeId>>,
+    pub trait_impl_closure: HashMap<TypeId, Vec<TypeId>>,
 
     /// Classes proven **monomorphic** — never observed through their
     /// runtime `__type_id` tag (no base, no subclass, no trait, never the
@@ -535,7 +539,7 @@ pub struct HirProgram {
     /// header on every class — the safe, current behaviour. Sole writer:
     /// sema's `hir_analyses::rtti_layout`; read only through
     /// `ProgramCodegen::class_has_rtti_header`.
-    pub tagless_classes: std::collections::HashSet<TypeId>,
+    pub tagless_classes: HashSet<TypeId>,
 
     /// The layout an author *declared*, for the types that declared one.
     ///
@@ -555,7 +559,7 @@ pub struct HirProgram {
     /// Read by `hir_analyses::field_layout` (which policy to solve) and
     /// `hir_analyses::field_inline` (no child folded in, on either side of the
     /// field). Populated by `axle_sema::hir_builder::type_def`.
-    pub layout_repr: std::collections::HashMap<TypeId, LayoutRepr>,
+    pub layout_repr: HashMap<TypeId, LayoutRepr>,
 
     /// Physical slot of each field, by declaration index, for every type whose
     /// fields are laid out in an order other than the one they were written in.
@@ -576,7 +580,7 @@ pub struct HirProgram {
     /// same thing to every reader. Sole writer: `hir_analyses::field_layout`;
     /// read only through `ProgramCodegen::phys_field_index`, the single
     /// translation point between a source field index and an LLVM slot.
-    pub field_slots: std::collections::HashMap<TypeId, Vec<u32>>,
+    pub field_slots: HashMap<TypeId, Vec<u32>>,
 
     /// Fields whose class-typed child is stored **inside** its parent rather
     /// than behind a pointer to a separate allocation, by declaration index.
@@ -591,7 +595,7 @@ pub struct HirProgram {
     /// always was. Sole writer: `hir_analyses::field_inline`, whose gate is
     /// stated as a list of reasons to refuse — a field left alone costs an
     /// allocation, a field wrongly inlined is a dangling pointer.
-    pub inline_fields: std::collections::HashMap<TypeId, std::collections::HashSet<u32>>,
+    pub inline_fields: HashMap<TypeId, HashSet<u32>>,
 
     /// For each class `TypeId`, whether a fresh allocation of it needs
     /// a pre-ctor `memset(self, 0)`. `true` (the conservative value,
@@ -604,7 +608,7 @@ pub struct HirProgram {
     /// path — instead of re-combining the `constructors` index with
     /// `ctor_inits_all`. Sema's `analysis::zero_init::run` is the sole
     /// writer; it must run after `ctor_init` (it reads `ctor_inits_all`).
-    pub requires_zero_init: std::collections::HashMap<TypeId, bool>,
+    pub requires_zero_init: HashMap<TypeId, bool>,
 
     /// `true` when at least one `HirCallTarget::VectorBuiltin` exists
     /// in the program — i.e. the user code actually invokes a SIMD
@@ -707,7 +711,7 @@ pub struct HirProgram {
     /// `axle_sema::hir_analyses::address_taken`; an empty set (an un-run
     /// pass) keeps every function `ccc` — correct, just unoptimised.
     /// Rebuilt every compile; not serialised.
-    pub address_taken: std::collections::HashSet<FunctionId>,
+    pub address_taken: HashSet<FunctionId>,
 
     /// Per-analysis "has-run" flags. `assert_well_formed` consults
     /// this in debug builds to flag a HirProgram reaching codegen
@@ -734,7 +738,7 @@ pub struct HirProgram {
     /// during AST→HIR and consumed by the later `synth_dtor` pass within the
     /// same compilation; `HirProgram` is never serialised, so no persisted
     /// form carries it.
-    pub owned_string_array_fields: std::collections::HashSet<(TypeId, u32)>,
+    pub owned_string_array_fields: HashSet<(TypeId, u32)>,
 
     /// Class `TypeId`s whose `Shared<T>` handle is **proven** to never
     /// cross a `spawn` boundary — the handle is never captured into a
@@ -760,7 +764,7 @@ pub struct HirProgram {
     /// always correct, merely unoptimised. Populated by
     /// `axle_sema::hir_analyses::thread_locality`. Rebuilt every compile;
     /// not serialised.
-    pub thread_local_shared_classes: std::collections::HashSet<TypeId>,
+    pub thread_local_shared_classes: HashSet<TypeId>,
 }
 
 impl HirProgram {
@@ -944,8 +948,8 @@ impl HirProgram {
     /// failure mode of a direct `globals.push` that forgets to
     /// recompute the id, shifting the id↔slot mapping
     /// `HirExprKind::Global` reads. The incoming `g.id` is overwritten.
-    pub fn push_global(&mut self, mut g: HirGlobal) -> crate::ids::GlobalId {
-        let id = crate::ids::GlobalId::new(self.globals.len() as u32);
+    pub fn push_global(&mut self, mut g: HirGlobal) -> GlobalId {
+        let id = GlobalId::new(self.globals.len() as u32);
         g.id = id;
         self.globals.push(g);
         id
@@ -1051,7 +1055,7 @@ mod tests {
             span: Span::dummy(),
         };
         let g = |name: &str| HirGlobal {
-            id: crate::ids::GlobalId::new(999),
+            id: GlobalId::new(999),
             name: name.into(),
             ty: HirType::I32,
             init: HirConstValue::Int(0),
@@ -1059,12 +1063,12 @@ mod tests {
         };
         assert_eq!(p.push_function(f("a")), FunctionId::new(0));
         assert_eq!(p.push_type(alias("A")), TypeId::new(0));
-        assert_eq!(p.push_global(g("G")), crate::ids::GlobalId::new(0));
+        assert_eq!(p.push_global(g("G")), GlobalId::new(0));
         assert_eq!(p.push_function(f("b")), FunctionId::new(1));
         assert_eq!(p.push_function(f("c")), FunctionId::new(2));
         assert_eq!(p.push_type(alias("B")), TypeId::new(1));
         let gid = p.push_global(g("H"));
-        assert_eq!(gid, crate::ids::GlobalId::new(1));
+        assert_eq!(gid, GlobalId::new(1));
         assert_eq!(p.globals[gid.0 as usize].id, gid);
         assert_eq!(p.function(FunctionId::new(2)).name, "c");
     }

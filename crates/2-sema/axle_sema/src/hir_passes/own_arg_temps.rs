@@ -49,6 +49,8 @@
 //! root-call argument position replaced by a read of a local declared
 //! immediately before the statement.
 
+use std::mem;
+
 use axle_common::lang::Mutability;
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
 use axle_hir::{
@@ -104,7 +106,7 @@ impl Binder<'_> {
             let local = self
                 .minter
                 .fresh(|id| format!("own$arg${}", id.0), ty.clone(), span);
-            let init = std::mem::replace(
+            let init = mem::replace(
                 arg,
                 HirExpr::new(
                     self.ids.fresh(),
@@ -219,6 +221,10 @@ fn is_already_named(e: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::FunctionId;
+    use axle_hir::HirFieldExpr;
+    use axle_hir::ParamId;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirCallExpr, HirCallTarget, HirNodeId, LocalId, TypeId};
@@ -237,7 +243,7 @@ mod tests {
     fn a_call(args: Vec<HirExpr>, ty: HirType) -> HirExpr {
         node(
             HirExprKind::Call(HirCallExpr {
-                target: HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                target: HirCallTarget::Function(FunctionId::new(0)),
                 args,
                 callee_span: Span::dummy(),
                 effect: Default::default(),
@@ -258,7 +264,7 @@ mod tests {
     fn test_needs_a_name_refuses_a_value_that_already_has_one() {
         for named in [
             HirExprKind::Local(LocalId::new(0)),
-            HirExprKind::Param(axle_hir::ParamId::new(0)),
+            HirExprKind::Param(ParamId::new(0)),
             HirExprKind::SelfExpr,
         ] {
             assert!(!needs_a_name(&node(named, owned_ty())));
@@ -280,7 +286,7 @@ mod tests {
     fn test_is_inert_accepts_a_read_and_a_constant() {
         for kind in [
             HirExprKind::Local(LocalId::new(0)),
-            HirExprKind::Param(axle_hir::ParamId::new(0)),
+            HirExprKind::Param(ParamId::new(0)),
             HirExprKind::SelfExpr,
             HirExprKind::IntLiteral(3),
             HirExprKind::BoolLiteral(true),
@@ -313,7 +319,7 @@ mod tests {
     #[test]
     fn test_needs_a_name_refuses_a_field_projection() {
         let field = node(
-            HirExprKind::Field(axle_hir::HirFieldExpr::new(
+            HirExprKind::Field(HirFieldExpr::new(
                 Box::new(node(HirExprKind::SelfExpr, HirType::I64)),
                 0,
                 TypeId::new(1),

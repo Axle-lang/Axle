@@ -103,6 +103,9 @@ impl HirVisit for NonNegSeeds {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ArithOp;
+    use axle_hir::HirLenSource;
+
     use super::*;
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
@@ -150,7 +153,7 @@ mod tests {
             idx: Box::new(idx),
             idx_signedness: IndexSignedness::Signed,
             check: BoundsCheckPolicy::Checked,
-            len_source: axle_hir::HirLenSource::Unknown,
+            len_source: HirLenSource::Unknown,
         }
     }
 
@@ -270,7 +273,7 @@ mod tests {
         use axle_hir::{HirArithBinary, ScalarSignedness};
         let sum = expr(HirExprKind::ArithBinary(HirArithBinary {
             div: Default::default(),
-            op: axle_hir::ArithOp::Add,
+            op: ArithOp::Add,
             lhs: Box::new(int_lit(0)),
             rhs: Box::new(int_lit(1)),
             unified_ty: HirType::I64,

@@ -23,6 +23,7 @@ use inkwell::types::BasicTypeEnum;
 use inkwell::values::PointerValue;
 
 use axle_codegen_kernel::{TagSwitch, TagSwitchLabels};
+use axle_common::abi::symbol;
 use axle_hir::{ArrayElementCleanup, ElementOwnership, EnumPayloadDrop, HirType, LocalId, TypeId};
 
 use super::ProgramCodegen;
@@ -162,7 +163,7 @@ fn emit_field_teardown<'ctx>(
         // shape is an owning one.
         EnumPayloadDrop::None => {}
         EnumPayloadDrop::StringFree => {
-            RuntimeCall::new(cg, axle_common::abi::symbol::STRING_FREE)
+            RuntimeCall::new(cg, symbol::STRING_FREE)
                 .arg_ptr(sv)
                 .build(labels::LL_FFI_STR_FREE_CALL)?;
         }

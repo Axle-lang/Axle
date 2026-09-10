@@ -1,5 +1,6 @@
 //! Expression-level walker for the ownership lattice.
 
+use axle_hir::HirArraySegment;
 use axle_hir::{HirExpr, HirExprKind, HirLValue};
 
 use super::{meet_all, walk_block, walk_branch_body};
@@ -194,9 +195,7 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         HirExprKind::ArrayConcat { segments, .. } => {
             for seg in segments {
                 match seg {
-                    axle_hir::HirArraySegment::One(e) | axle_hir::HirArraySegment::Spread(e) => {
-                        walk_expr(t, e, state)
-                    }
+                    HirArraySegment::One(e) | HirArraySegment::Spread(e) => walk_expr(t, e, state),
                 }
             }
         }
@@ -303,6 +302,9 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
 
 #[cfg(test)]
 mod tests {
+    use crate::error::ErrorCode;
+    use axle_hir::SlotClass;
+
     use crate::hir_checks::ownership::flow::check_function;
     use crate::hir_checks::test_support::fn_with_locals;
     use axle_diagnostics::Span;
@@ -339,7 +341,7 @@ mod tests {
             name: "x".into(),
             ty: HirType::I32,
             span: sp(),
-            slot_class: axle_hir::SlotClass::default(),
+            slot_class: SlotClass::default(),
             owns_ffi_string: false,
             static_buf_count: None,
             load_nonnull: false,
@@ -368,10 +370,7 @@ mod tests {
         let f = fn_with_locals(stmts, one_local(0));
         let mut errors = Vec::new();
         check_function(&HirProgram::new(), &f, &mut errors);
-        let e0506 = errors
-            .iter()
-            .filter(|e| e.code == crate::error::ErrorCode::E0506)
-            .count();
+        let e0506 = errors.iter().filter(|e| e.code == ErrorCode::E0506).count();
         assert_eq!(e0506, 1, "expected one E0506, got: {:?}", errors);
     }
 
@@ -394,10 +393,7 @@ mod tests {
         let f = fn_with_locals(stmts, one_local(0));
         let mut errors = Vec::new();
         check_function(&HirProgram::new(), &f, &mut errors);
-        let e0506 = errors
-            .iter()
-            .filter(|e| e.code == crate::error::ErrorCode::E0506)
-            .count();
+        let e0506 = errors.iter().filter(|e| e.code == ErrorCode::E0506).count();
         assert_eq!(e0506, 1, "expected one E0506, got: {:?}", errors);
     }
 

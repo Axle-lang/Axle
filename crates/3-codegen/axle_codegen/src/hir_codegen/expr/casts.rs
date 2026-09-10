@@ -11,12 +11,14 @@ use axle_codegen_kernel::{
     expect_float, expect_float_type, expect_int, expect_int_type, get_or_declare_fn, GuardAbort,
     IntWindow, IntWrapFlags, Signedness, WindowGuardLabels,
 };
-use axle_common::abi::narrow_trap;
+use axle_common::abi::{narrow_trap, symbol};
+use axle_hir::NarrowingFit;
 use axle_hir::{CastKind, ScalarSignedness};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
+use crate::hir_codegen::{aggregates, nullable};
 use crate::labels;
 
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
@@ -51,7 +53,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // `enum → int` — unwrap the single-field `{ tag }` wrapper to its
         // discriminant, then reconcile the tag width with the target int.
         CastKind::EnumToInt => {
-            let tag = crate::hir_codegen::aggregates::unwrap_enum_tag(cg, v)?;
+            let tag = aggregates::unwrap_enum_tag(cg, v)?;
             cg.match_int_width(
                 expect_int(tag, "unwrapped enum tag is an integer discriminant")?,
                 expect_int_type(target_ty, "EnumToInt cast target is an integer type")?,
@@ -75,12 +77,12 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         CastKind::Downcast => Err(unsupported(msg::DOWNCAST_NEEDS_RTTI)),
         // `T → T | null` widening at a call boundary — lift the value
         // into the nullable representation the parameter declares.
-        CastKind::NullableWrap => crate::hir_codegen::nullable::coerce_nullable_boundary(cg, to, v),
+        CastKind::NullableWrap => nullable::coerce_nullable_boundary(cg, to, v),
         // `T | null → T` after a proven-non-null narrowing — extract the
         // payload from the tagged struct; a pointer-shaped nullable is
         // already its payload, so it passes through.
         CastKind::NullableUnwrap => match v {
-            BasicValueEnum::StructValue(_) => crate::hir_codegen::nullable::extract_value(cg, v),
+            BasicValueEnum::StructValue(_) => nullable::extract_value(cg, v),
             other => Ok(other),
         },
     }
@@ -118,7 +120,7 @@ fn narrow<'ctx, 'hir>(
     fit: axle_hir::NarrowingFit,
     signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    if fit != axle_hir::NarrowingFit::SignedValue {
+    if fit != NarrowingFit::SignedValue {
         return width_match(cg, v, target_ty, signedness);
     }
     let iv = expect_int(v, "IntTruncation cast source lowers to an integer")?;
@@ -233,7 +235,7 @@ fn narrow_trap_args<'ctx, 'hir>(
             .const_exact(i64_ty, i128::from(readings.word()))?
             .into(),
     ];
-    let panic_fn = cg.declare_runtime(axle_common::abi::symbol::PANIC_NARROW)?;
+    let panic_fn = cg.declare_runtime(symbol::PANIC_NARROW)?;
     Ok(NarrowTrap { panic_fn, words })
 }
 
@@ -442,6 +444,10 @@ fn reinterpret<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
+    use crate::error::CodegenError;
+    use axle_hir::HirTypeDef;
+    use axle_hir::ScalarSignedness;
+
     use crate::hir_codegen::expr::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -471,7 +477,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::Cast(axle_hir::HirCastExpr {
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 expr: Box::new(src),
                 to: HirType::I32,
                 kind: CastKind::Downcast,
@@ -500,7 +506,7 @@ mod tests {
         assert!(
             errs.iter().any(|e| matches!(
                 e,
-                crate::error::CodegenError::Unsupported { feature } if feature.contains("downcast")
+                CodegenError::Unsupported { feature } if feature.contains("downcast")
             )),
             "errors should be an Unsupported variant mentioning downcast: {:?}",
             errs
@@ -525,7 +531,7 @@ mod tests {
             Span::dummy(),
             to.clone(),
             HirExprKind::Cast(axle_hir::HirCastExpr {
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 expr: Box::new(src),
                 to: to.clone(),
                 kind,
@@ -595,7 +601,7 @@ mod tests {
             Span::dummy(),
             HirType::I64,
             HirExprKind::Cast(axle_hir::HirCastExpr {
-                signedness: axle_hir::ScalarSignedness::Unsigned,
+                signedness: ScalarSignedness::Unsigned,
                 expr: Box::new(src),
                 to: HirType::I64,
                 kind: CastKind::IntWidening,
@@ -651,7 +657,7 @@ mod tests {
             Span::dummy(),
             nullable_i32.clone(),
             HirExprKind::Cast(axle_hir::HirCastExpr {
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 expr: Box::new(src),
                 to: nullable_i32.clone(),
                 kind: CastKind::NullableWrap,
@@ -786,7 +792,7 @@ mod tests {
             Span::dummy(),
             HirType::F64,
             HirExprKind::Cast(axle_hir::HirCastExpr {
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 expr: Box::new(src),
                 to: HirType::F64,
                 kind: CastKind::Reinterpret,
@@ -815,7 +821,7 @@ mod tests {
             .expect_err("ptr→f64 Reinterpret must be rejected");
         assert!(
             errs.iter()
-                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
             "cross-category Reinterpret must be a typed Internal error — got {errs:?}"
         );
     }
@@ -829,7 +835,7 @@ mod tests {
     #[test]
     fn enum_to_int_unwraps_wrapper_struct_via_extractvalue() {
         let mut hir = HirProgram::new();
-        let e_id = hir.add_type(axle_hir::HirTypeDef::Enum {
+        let e_id = hir.add_type(HirTypeDef::Enum {
             name: "E".into(),
             backing: HirType::I32,
             implements: Vec::new(),
@@ -858,7 +864,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::Cast(axle_hir::HirCastExpr {
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 expr: Box::new(ctor),
                 to: HirType::I32,
                 kind: CastKind::EnumToInt,

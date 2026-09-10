@@ -120,6 +120,8 @@ pub fn intersect(summaries: &[Dbc]) -> Dbc {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
     use super::*;
     use crate::relational::query_diff;
 
@@ -331,9 +333,6 @@ mod tests {
         );
         let mut d = Dbc::new();
         edge(&mut d, 0, 1, -2);
-        assert_eq!(
-            query_diff(&intersect(std::slice::from_ref(&d)), 0, 1, 4),
-            -2
-        );
+        assert_eq!(query_diff(&intersect(slice::from_ref(&d)), 0, 1, 4), -2);
     }
 }

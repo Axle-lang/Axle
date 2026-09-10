@@ -20,6 +20,7 @@
 
 mod rules;
 
+use axle_common::IntBits;
 use axle_hir::{HirExpr, HirExprKind, HirType, HirTypeDef, TypeId};
 
 /// Detects the unsound "plain `new` into a `Shared<T>` slot" shape: a
@@ -204,10 +205,10 @@ pub fn numeric_rank(ty: &HirType) -> Option<u8> {
     // than reporting anything.
     if let Some(kind) = ty.int_kind() {
         return Some(match kind.width() {
-            axle_common::IntBits::B8 => 1,
-            axle_common::IntBits::B16 => 2,
-            axle_common::IntBits::B32 => 3,
-            axle_common::IntBits::B64 => 4,
+            IntBits::B8 => 1,
+            IntBits::B16 => 2,
+            IntBits::B32 => 3,
+            IntBits::B64 => 4,
         });
     }
     match ty {
@@ -336,6 +337,10 @@ mod promote_tests {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir::HirAllocStrategy;
+    use axle_hir::HirNodeId;
+
     use super::*;
     use HirType::*;
 
@@ -558,8 +563,8 @@ mod tests {
     /// `LowerCtx::is_assignable_in` for real subclass checks.
     #[test]
     fn user_types_only_identity_without_hierarchy() {
-        let a = User(axle_hir::TypeId::new(1));
-        let b = User(axle_hir::TypeId::new(2));
+        let a = User(TypeId::new(1));
+        let b = User(TypeId::new(2));
         for ctx in [
             AssignContext::VariableInit,
             AssignContext::CallArgument,
@@ -578,14 +583,14 @@ mod tests {
     /// `Cat → Animal` is assignable but `Animal → Cat` is not.
     #[test]
     fn user_subclass_walk_accepts_only_downcast() {
-        let animal = User(axle_hir::TypeId::new(1));
-        let cat = User(axle_hir::TypeId::new(2));
+        let animal = User(TypeId::new(1));
+        let cat = User(TypeId::new(2));
         let sub_walk = |sub: axle_hir::TypeId, sup: axle_hir::TypeId| -> bool {
             if sub == sup {
                 return true;
             }
             // Cat → Animal is the only real edge.
-            sub == axle_hir::TypeId::new(2) && sup == axle_hir::TypeId::new(1)
+            sub == TypeId::new(2) && sup == TypeId::new(1)
         };
         assert!(is_assignable_checked(
             &cat,
@@ -606,8 +611,8 @@ mod tests {
     /// (identity-only fallback).
     #[test]
     fn user_unrelated_rejected_with_or_without_hierarchy() {
-        let cat = User(axle_hir::TypeId::new(1));
-        let plane = User(axle_hir::TypeId::new(2));
+        let cat = User(TypeId::new(1));
+        let plane = User(TypeId::new(2));
         let no_base = |_: axle_hir::TypeId, _: axle_hir::TypeId| false;
         assert!(!is_assignable_checked(
             &cat,
@@ -625,14 +630,14 @@ mod tests {
     /// and silently accepted any inner User↔User pair.
     #[test]
     fn class_base_threaded_through_pointer_wrappers() {
-        let animal = User(axle_hir::TypeId::new(1));
-        let cat = User(axle_hir::TypeId::new(2));
-        let plane = User(axle_hir::TypeId::new(3));
+        let animal = User(TypeId::new(1));
+        let cat = User(TypeId::new(2));
+        let plane = User(TypeId::new(3));
         let owned_cat = HirType::HeapOwned(Box::new(cat));
         let owned_animal = HirType::HeapOwned(Box::new(animal));
         let owned_plane = HirType::HeapOwned(Box::new(plane));
         let sub_walk = |sub: axle_hir::TypeId, sup: axle_hir::TypeId| -> bool {
-            sub == sup || (sub == axle_hir::TypeId::new(2) && sup == axle_hir::TypeId::new(1))
+            sub == sup || (sub == TypeId::new(2) && sup == TypeId::new(1))
         };
         assert!(is_assignable_checked(
             &owned_cat,
@@ -662,15 +667,15 @@ mod tests {
 
     fn heap_alloc_expr(class: TypeId) -> HirExpr {
         HirExpr::new(
-            axle_hir::HirNodeId::new(0),
-            axle_diagnostics::Span::dummy(),
+            HirNodeId::new(0),
+            Span::dummy(),
             HeapOwned(Box::new(User(class))),
             HirExprKind::HeapAlloc(axle_hir::HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
                 ty: class,
                 args: vec![],
-                strategy: axle_hir::HirAllocStrategy::default(),
+                strategy: HirAllocStrategy::default(),
                 unwind: Default::default(),
             }),
         )
@@ -697,15 +702,15 @@ mod tests {
     fn plain_new_into_shared_ignores_valid_shapes() {
         let class = TypeId::new(5);
         let shared_alloc = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
-            axle_diagnostics::Span::dummy(),
+            HirNodeId::new(0),
+            Span::dummy(),
             HeapShared(Box::new(User(class))),
             HirExprKind::SharedAlloc(axle_hir::HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
                 ty: class,
                 args: vec![],
-                strategy: axle_hir::HirAllocStrategy::default(),
+                strategy: HirAllocStrategy::default(),
                 unwind: Default::default(),
             }),
         );

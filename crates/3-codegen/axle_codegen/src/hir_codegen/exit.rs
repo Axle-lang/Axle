@@ -38,11 +38,15 @@
 //! rewind would themselves be unreachable), so funnelling them
 //! through this dispatcher would only add a no-op branch.
 
+use std::mem;
+
 use inkwell::values::BasicValueEnum;
 
 use axle_common::abi::symbol;
 use axle_hir::HirType;
 
+use super::functions::prof_hooks;
+use super::nullable;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::widen_value_to_i64;
 use crate::hir_codegen::optimization::lifetime;
@@ -98,14 +102,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // those are this function's cost too, and a hook that ran before them
         // would credit them to the caller. Emits nothing unless this is a
         // profiling build.
-        super::functions::prof_hooks::emit_exit(self)?;
+        prof_hooks::emit_exit(self)?;
 
         // Close every alloca lifetime registered during body emission.
         // `mem::take` empties the vec so the
         // [`super::ctx::ScopeStacks::assert_clean`] post-condition holds
         // — a leftover slot would surface here as an "lifetime_slots
         // leaked across functions" panic in the next `EmitFnCtx::new`.
-        let slots = std::mem::take(&mut self.state.scopes.lifetime_slots);
+        let slots = mem::take(&mut self.state.scopes.lifetime_slots);
         for slot in slots {
             lifetime::emit_end(self.context, &self.mcg.module, self.ir(), slot);
         }
@@ -198,7 +202,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             return Ok(v);
         };
         let ret_ty = f.return_type.clone();
-        super::nullable::coerce_nullable_boundary(self, &ret_ty, v)
+        nullable::coerce_nullable_boundary(self, &ret_ty, v)
     }
 
     /// `Some(return_type)` when the current function is an async

@@ -7,16 +7,20 @@
 //! vector `/` `%` can never produce the poison / `±Inf` lane its scalar
 //! counterpart would have trapped on.
 
+use std::iter;
+
 use inkwell::types::VectorType;
 use inkwell::values::{IntValue, VectorValue};
 
 use axle_codegen_kernel::{
     call_site_basic, expect_int, expect_int_type, get_or_declare_fn, Cond, FloatCmp, IntCmp,
 };
+use axle_hir::HirType;
 
+use super::guard_msg;
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
-use crate::labels;
+use crate::{error, labels};
 
 /// Emit the divisor guard for a vector `Div` / `Mod`. The float and
 /// signed-int paths trap a zero divisor (and, for signed ints, the
@@ -39,7 +43,7 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
         let bad =
             cg.ir()
                 .vector_float_compare(FloatCmp::Eq, rv, zero, labels::LL_VDIV_GUARD_RZERO)?;
-        (bad, super::guard_msg::VEC_FLOAT_DIV)
+        (bad, guard_msg::VEC_FLOAT_DIV)
     } else {
         let zero = vec_ty.const_zero();
         let r_is_zero =
@@ -51,7 +55,7 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
             // values), so a zero-only guard is both sufficient and
             // necessary (the signed overflow lane would abort on valid
             // unsigned operands like `255 / 255`).
-            (r_is_zero, super::guard_msg::VEC_UNSIGNED_DIV)
+            (r_is_zero, guard_msg::VEC_UNSIGNED_DIV)
         } else {
             let elem = expect_int_type(
                 vec_ty.get_element_type(),
@@ -59,9 +63,9 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
             )?;
             let neg_one_lane = cg.ir().const_all_ones(elem);
             let width = elem.get_bit_width();
-            let int_min_lane =
-                cg.ir()
-                    .const_int_of(elem, axle_hir::HirType::int_min_u64(width), false);
+            let int_min_lane = cg
+                .ir()
+                .const_int_of(elem, HirType::int_min_u64(width), false);
             let neg_one = splat_int(neg_one_lane, lanes);
             let int_min = splat_int(int_min_lane, lanes);
 
@@ -75,7 +79,7 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
                 .ir()
                 .and(r_is_neg_one, l_is_min, labels::LL_VDIV_GUARD_OVF)?;
             let bad = cg.ir().or(r_is_zero, overflow, labels::LL_VDIV_GUARD_BAD)?;
-            (bad, super::guard_msg::VEC_SIGNED_DIV)
+            (bad, guard_msg::VEC_SIGNED_DIV)
         }
     };
 
@@ -89,7 +93,7 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
         .call(func, &[bad_vec.into()], labels::LL_VDIV_GUARD_ANY)?;
     let any_bad = Cond::assume(expect_int(
         call_site_basic(site)
-            .ok_or_else(|| crate::error::internal_err(msg::VECTOR_DIV_GUARD_NO_REDUCE_VALUE))?,
+            .ok_or_else(|| error::internal_err(msg::VECTOR_DIV_GUARD_NO_REDUCE_VALUE))?,
         "vector.reduce.or fold produces an i1 integer",
     )?);
 
@@ -106,6 +110,6 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
 /// Build a `<lanes x iN>` constant vector with every lane set to
 /// `lane` — the splat shape the guard's compare operands need.
 fn splat_int(lane: IntValue<'_>, lanes: u32) -> VectorValue<'_> {
-    let lanes_vec: Vec<IntValue<'_>> = std::iter::repeat_n(lane, lanes as usize).collect();
+    let lanes_vec: Vec<IntValue<'_>> = iter::repeat_n(lane, lanes as usize).collect();
     VectorType::const_vector(&lanes_vec)
 }

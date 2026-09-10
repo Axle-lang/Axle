@@ -23,9 +23,8 @@
 //! connection alive after the program that opened it is gone.
 
 use core::ffi::{c_int, c_long, c_void};
-use core::mem;
-use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
+use core::{mem, ptr};
 
 use axle_runtime::coro::RawSocketHandle;
 

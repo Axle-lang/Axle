@@ -4,6 +4,7 @@
 //! method, a constructor and a free function all declare an error set, and none
 //! of them goes through [`super::builder::HirFunctionBuilder`] to do it.
 
+use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
 use axle_hir::HirType;
 
@@ -13,7 +14,7 @@ use crate::hir_builder::types::resolve_type;
 /// Resolve a `throws` clause list to `HirType`s.
 pub(in super::super) fn resolve_throws(
     ctx: &mut LowerCtx,
-    throws: &[axle_ast::types::AxleType],
+    throws: &[AxleType],
     span: Span,
 ) -> Vec<HirType> {
     throws.iter().map(|t| resolve_type(ctx, t, span)).collect()

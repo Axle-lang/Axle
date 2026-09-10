@@ -15,7 +15,7 @@ use axle_hir::{HirAllocStrategy, HirExpr, HirType};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{array_storage, mem, ProgramCodegen};
 use crate::labels;
 
 /// Lower a `HeapArrayInit`. Allocates a header-bearing heap buffer
@@ -37,12 +37,12 @@ pub(in crate::hir_codegen) fn heap_array_init<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let slots = elements.len() as u64;
     let count = cg.ir().const_exact(i64_ty, i128::from(slots))?;
-    let buffer = crate::hir_codegen::mem::malloc_array_core(cg, &elem_hir, count, strategy, false)?;
+    let buffer = mem::malloc_array_core(cg, &elem_hir, count, strategy, false)?;
     let buffer_ptr = buffer.expect_pointer("heap_array_init")?;
     let elem_storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&elem_hir)?;
     for (i, e) in elements.iter().enumerate() {
         let v_raw = cg.lower_expr(e)?;
-        let v = crate::hir_codegen::array_storage::widen_to_storage(cg, v_raw, &elem_hir)?;
+        let v = array_storage::widen_to_storage(cg, v_raw, &elem_hir)?;
         let idx = cg.ir().const_exact(i64_ty, i as i128)?;
         // The buffer holds exactly `slots` elements and `i` runs below it, so
         // the in-bounds claim is one the kernel *checks* rather than one this

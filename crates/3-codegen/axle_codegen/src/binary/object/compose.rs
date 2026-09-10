@@ -20,6 +20,7 @@ use super::machine::write_module;
 use super::plan::{BinaryEmitPlan, MachineSource, ObjectEmit, TargetCpu};
 use super::scratch::{object_path, TempBuildDir};
 use crate::binary::linker::{link_to_executable, LinkConfig};
+use crate::error::msg;
 use crate::error::{emit_err, CodegenError};
 use crate::target::TargetSpec;
 use crate::timings;
@@ -108,7 +109,7 @@ pub fn ir_to_binary(ir: &str, target: &TargetSpec, output: &Path) -> Result<(), 
     let memory_buffer = MemoryBuffer::create_from_memory_range(ir.as_bytes(), IR_TEXT_BUFFER_LABEL);
     let module = context
         .create_module_from_ir(memory_buffer)
-        .map_err(|e| emit_err(crate::error::msg::parse_llvm_ir_failed(e)))?;
+        .map_err(|e| emit_err(msg::parse_llvm_ir_failed(e)))?;
     module_to_binary(&context, &module, target, output)
 }
 
@@ -141,7 +142,7 @@ fn emit_and_link(
         errors
             .into_iter()
             .next()
-            .unwrap_or_else(|| emit_err(crate::error::msg::EMIT_FAILED_WITHOUT_DETAIL.to_string()))
+            .unwrap_or_else(|| emit_err(msg::EMIT_FAILED_WITHOUT_DETAIL.to_string()))
     })
 }
 
@@ -177,6 +178,8 @@ pub fn objects_to_binary(
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+
     use super::*;
     use crate::target::{Arch, Platform};
 
@@ -186,7 +189,7 @@ mod tests {
     #[test]
     fn test_objects_to_binary_drops_the_scratch_dir_when_emission_fails() {
         let target = TargetSpec::new(Platform::Linux, Arch::X86_64);
-        let output = std::env::temp_dir().join("axle_never_linked");
+        let output = env::temp_dir().join("axle_never_linked");
         let plan = BinaryEmitPlan {
             target: &target,
             output: &output,

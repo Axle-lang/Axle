@@ -5,6 +5,7 @@
 //! graph: `canon` gives a stable cache key that the same file reached by
 //! two spellings cannot split in two.
 
+use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 /// Canonicalise for use as a stable cache key; on failure fall back to a
@@ -12,7 +13,7 @@ use std::path::{Component, Path, PathBuf};
 /// file reached once via a canonicalising path and once via a transiently
 /// failing one cannot mint two divergent keys and get merged twice.
 pub fn canon(p: &Path) -> PathBuf {
-    std::fs::canonicalize(p).unwrap_or_else(|_| lexical_normalize(p))
+    fs::canonicalize(p).unwrap_or_else(|_| lexical_normalize(p))
 }
 
 /// Deterministic lexical path normalisation used only on the

@@ -57,8 +57,10 @@
 //! So [`ReturnedStorage`] answers with the provenance, and each reader takes the
 //! half it can defend.
 
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     ArraySize, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt,
@@ -149,13 +151,13 @@ impl ReturnedStorage {
 }
 
 impl PartialOrd for ReturnedStorage {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
 
 impl Ord for ReturnedStorage {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+    fn cmp(&self, other: &Self) -> Ordering {
         fn rank(v: ReturnedStorage) -> u8 {
             match v {
                 ReturnedStorage::Unproven => 0,
@@ -198,7 +200,7 @@ fn returned_storage_under(
     let transferred = Transferred::of(f);
     let written = {
         let mut w = WrittenSlots::default();
-        axle_hir::visitor::walk_hir_block(&mut w, &f.body);
+        visitor::walk_hir_block(&mut w, &f.body);
         w
     };
     let mut ctx = PathCtx {
@@ -212,13 +214,13 @@ fn returned_storage_under(
     // written again. Collected in statement order, so a local declared from
     // another proven local is proven too.
     let mut binder = FreshLocals { ctx: &mut ctx };
-    axle_hir::visitor::walk_hir_block(&mut binder, &f.body);
+    visitor::walk_hir_block(&mut binder, &f.body);
     let mut v = FreshReturnVisitor {
         ctx: &ctx,
         verdict: ReturnedStorage::FreshAlloc,
         saw_return: false,
     };
-    axle_hir::visitor::walk_hir_block(&mut v, &f.body);
+    visitor::walk_hir_block(&mut v, &f.body);
     // The function body's own tail expression is a return value too;
     // nested block tails are intermediate values and are not.
     if let Some(tail) = &f.body.result {
@@ -335,7 +337,7 @@ struct Transferred {
 impl Transferred {
     fn of(f: &HirFunction) -> Self {
         let mut written = WrittenSlots::default();
-        axle_hir::visitor::walk_hir_block(&mut written, &f.body);
+        visitor::walk_hir_block(&mut written, &f.body);
 
         let self_param = f.receiver_param();
         let params: HashSet<u32> = f
@@ -355,7 +357,7 @@ impl Transferred {
             written: &written.locals,
             locals: HashSet::new(),
         };
-        axle_hir::visitor::walk_hir_block(&mut binder, &f.body);
+        visitor::walk_hir_block(&mut binder, &f.body);
         let locals = binder.locals;
         Self { params, locals }
     }
@@ -433,6 +435,8 @@ impl HirVisit for FreshReturnVisitor<'_, '_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::OwnershipKind;
+
     use super::*;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
@@ -679,7 +683,7 @@ mod tests {
     #[test]
     fn test_returns_fresh_returned_own_param_is_the_callers_to_free() {
         let f = owned_fn_with(
-            vec![parameter(0, axle_common::OwnershipKind::Owned)],
+            vec![parameter(0, OwnershipKind::Owned)],
             vec![return_param(0)],
         );
         assert_eq!(returned_storage(&f), ReturnedStorage::SoleOwner);
@@ -691,7 +695,7 @@ mod tests {
     #[test]
     fn test_returns_fresh_returned_borrowed_param_is_still_an_alias() {
         let f = owned_fn_with(
-            vec![parameter(0, axle_common::OwnershipKind::Borrowed)],
+            vec![parameter(0, OwnershipKind::Borrowed)],
             vec![return_param(0)],
         );
         assert_eq!(returned_storage(&f), ReturnedStorage::Unproven);
@@ -701,7 +705,7 @@ mod tests {
     #[test]
     fn test_returns_fresh_returned_mut_param_is_still_an_alias() {
         let f = owned_fn_with(
-            vec![parameter(0, axle_common::OwnershipKind::Mutable)],
+            vec![parameter(0, OwnershipKind::Mutable)],
             vec![return_param(0)],
         );
         assert_eq!(returned_storage(&f), ReturnedStorage::Unproven);
@@ -713,7 +717,7 @@ mod tests {
     #[test]
     fn test_returns_fresh_returned_self_is_never_transferred() {
         let mut f = owned_fn_with(
-            vec![parameter(0, axle_common::OwnershipKind::Owned)],
+            vec![parameter(0, OwnershipKind::Owned)],
             vec![return_self()],
         );
         f.kind = HirFunctionKind::Method {
@@ -728,7 +732,7 @@ mod tests {
     #[test]
     fn test_returns_fresh_transfer_survives_a_rebind() {
         let f = owned_fn_with(
-            vec![parameter(0, axle_common::OwnershipKind::Owned)],
+            vec![parameter(0, OwnershipKind::Owned)],
             vec![let_decl(0, param_read()), return_local(0)],
         );
         assert_eq!(returned_storage(&f), ReturnedStorage::SoleOwner);
@@ -739,7 +743,7 @@ mod tests {
     #[test]
     fn test_returns_fresh_rebind_of_a_borrowed_param_carries_nothing() {
         let f = owned_fn_with(
-            vec![parameter(0, axle_common::OwnershipKind::Borrowed)],
+            vec![parameter(0, OwnershipKind::Borrowed)],
             vec![let_decl(0, param_read()), return_local(0)],
         );
         assert_eq!(returned_storage(&f), ReturnedStorage::Unproven);
@@ -752,8 +756,8 @@ mod tests {
     fn test_returns_fresh_reassigned_own_param_is_not_transferred() {
         let f = owned_fn_with(
             vec![
-                parameter(0, axle_common::OwnershipKind::Owned),
-                parameter(1, axle_common::OwnershipKind::Borrowed),
+                parameter(0, OwnershipKind::Owned),
+                parameter(1, OwnershipKind::Borrowed),
             ],
             vec![
                 reassign_param(
@@ -777,8 +781,8 @@ mod tests {
     fn test_returns_fresh_reassigned_rebind_is_not_transferred() {
         let f = owned_fn_with(
             vec![
-                parameter(0, axle_common::OwnershipKind::Owned),
-                parameter(1, axle_common::OwnershipKind::Borrowed),
+                parameter(0, OwnershipKind::Owned),
+                parameter(1, OwnershipKind::Borrowed),
             ],
             vec![
                 let_decl(0, param_read()),
@@ -803,7 +807,7 @@ mod tests {
     #[test]
     fn test_returns_fresh_alloc_and_transfer_paths_agree() {
         let f = owned_fn_with(
-            vec![parameter(0, axle_common::OwnershipKind::Owned)],
+            vec![parameter(0, OwnershipKind::Owned)],
             vec![
                 HirStmt::new(HirStmtKind::Return(Some(heap_alloc())), sp()),
                 return_param(0),
@@ -818,7 +822,7 @@ mod tests {
     #[test]
     fn test_returns_fresh_one_alias_path_still_poisons_the_verdict() {
         let f = owned_fn_with(
-            vec![parameter(0, axle_common::OwnershipKind::Borrowed)],
+            vec![parameter(0, OwnershipKind::Borrowed)],
             vec![
                 HirStmt::new(HirStmtKind::Return(Some(heap_alloc())), sp()),
                 return_param(0),

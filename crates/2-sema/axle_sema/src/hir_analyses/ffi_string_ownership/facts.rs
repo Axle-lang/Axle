@@ -6,6 +6,7 @@
 
 use std::collections::HashSet;
 
+use axle_hir::builtins;
 use axle_hir::{HirCallTarget, HirProgram};
 use axle_hir_facts::ownership::param::capture::captured_params_with;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -132,7 +133,7 @@ impl OwnedStringFacts {
         // retaining builtin must not be silently classed as non-moving (a
         // leaked owned string).
         if let HirCallTarget::Builtin(id) = target {
-            return axle_hir::builtins::builtin_retains_arg(*id);
+            return builtins::builtin_retains_arg(*id);
         }
         // A declared `own` parameter moves whatever the body does, and an
         // `async` callee frames every argument it is handed — both read off
@@ -231,7 +232,7 @@ fn non_retaining_params(
         // (the container element acquisition) would look like it let the
         // parameter escape.
         if let HirCallTarget::Builtin(id) = target {
-            return !axle_hir::builtins::builtin_retains_arg(*id);
+            return !builtins::builtin_retains_arg(*id);
         }
         let Some(fid) = ownership.resolve(target) else {
             return false;

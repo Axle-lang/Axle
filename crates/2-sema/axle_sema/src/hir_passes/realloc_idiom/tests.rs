@@ -13,6 +13,7 @@ use axle_hir::{
     HirMallocArray, HirRangeBinary, HirType, HirTypeDef, HirVariableDecl, HirWhileStmt,
     IndexSignedness, LocalId, MallocRuntimeCheck, ParamId, TypeId,
 };
+use axle_hir::{HirLenSource, HirNodeId, RefcountAtomicity};
 
 use super::*;
 
@@ -30,7 +31,7 @@ fn arr_ty() -> HirType {
 }
 
 fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
-    HirExpr::new(axle_hir::HirNodeId::new(0), sp(), ty, kind)
+    HirExpr::new(HirNodeId::new(0), sp(), ty, kind)
 }
 
 fn local(id: u32) -> HirExpr {
@@ -157,7 +158,7 @@ fn copy_store(dst: HirExpr, src: HirExpr) -> HirStmt {
                     idx: Box::new(counter()),
                     idx_signedness: IndexSignedness::default(),
                     check: BoundsCheckPolicy::default(),
-                    len_source: axle_hir::HirLenSource::Unknown,
+                    len_source: HirLenSource::Unknown,
                 },
                 value: Box::new(expr(
                     HirType::I64,
@@ -166,7 +167,7 @@ fn copy_store(dst: HirExpr, src: HirExpr) -> HirStmt {
                         idx: Box::new(counter()),
                         idx_signedness: IndexSignedness::default(),
                         check: BoundsCheckPolicy::default(),
-                        len_source: axle_hir::HirLenSource::Unknown,
+                        len_source: HirLenSource::Unknown,
                     }),
                 )),
             }),
@@ -413,7 +414,7 @@ fn test_realloc_idiom_element_cleanup_free_is_refused() {
             bulk_copy(),
             free_old(ArrayElementCleanup::RefcountDec(
                 None,
-                axle_hir::RefcountAtomicity::Atomic,
+                RefcountAtomicity::Atomic,
             )),
         ],
         sp(),
@@ -467,7 +468,7 @@ fn test_realloc_idiom_old_buffer_read_elsewhere_is_refused() {
                 idx: Box::new(int(0)),
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::default(),
-                len_source: axle_hir::HirLenSource::Unknown,
+                len_source: HirLenSource::Unknown,
             }),
         )),
         sp(),
@@ -493,7 +494,7 @@ fn test_realloc_idiom_old_buffer_read_by_the_block_tail_is_refused() {
             idx: Box::new(int(0)),
             idx_signedness: IndexSignedness::default(),
             check: BoundsCheckPolicy::default(),
-            len_source: axle_hir::HirLenSource::Unknown,
+            len_source: HirLenSource::Unknown,
         }),
     )));
     rewrite_block(&mut block);

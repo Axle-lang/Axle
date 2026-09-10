@@ -8,6 +8,7 @@ use crate::expr::{
 };
 use crate::pattern::HirPattern;
 use crate::program::{HirFunction, HirLambda, HirProgram};
+use crate::stmt::HirElse;
 use crate::stmt::{
     HirBlock, HirCatchClause, HirForPattern, HirResourceDecl, HirStmt, HirStmtKind, NestedItemRef,
 };
@@ -118,8 +119,8 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
             v.visit_expr(&mut i.condition);
             v.visit_block(&mut i.then_block);
             match &mut i.else_arm {
-                Some(crate::stmt::HirElse::Block(b)) => v.visit_block(b),
-                Some(crate::stmt::HirElse::ElseIf(ei)) => v.visit_stmt(ei),
+                Some(HirElse::Block(b)) => v.visit_block(b),
+                Some(HirElse::ElseIf(ei)) => v.visit_stmt(ei),
                 None => {}
             }
         }

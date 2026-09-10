@@ -6,6 +6,7 @@
 //! are binary-compatible where they overlap.
 
 use std::collections::{HashMap, HashSet};
+use std::vec::Vec;
 
 use inkwell::context::Context;
 use inkwell::types::{
@@ -13,6 +14,7 @@ use inkwell::types::{
 };
 
 use axle_codegen_kernel::{array_type_of, opaque_ptr_type as kernel_opaque_ptr_type};
+use axle_hir::{nullable, HirTypeDef};
 use axle_hir::{ArraySize, HirType, TypeId};
 
 use crate::error::{internal_err, msg, CodegenError};
@@ -75,18 +77,13 @@ impl<'ctx> HirTypeMapper<'ctx> {
         self.class_value_type_ids = types
             .iter()
             .filter_map(|(id, def)| {
-                matches!(
-                    def,
-                    axle_hir::HirTypeDef::Class { .. } | axle_hir::HirTypeDef::Exception { .. }
-                )
-                .then_some(id.0)
+                matches!(def, HirTypeDef::Class { .. } | HirTypeDef::Exception { .. })
+                    .then_some(id.0)
             })
             .collect();
         self.trait_type_ids = types
             .iter()
-            .filter_map(|(id, def)| {
-                matches!(def, axle_hir::HirTypeDef::Trait { .. }).then_some(id.0)
-            })
+            .filter_map(|(id, def)| matches!(def, HirTypeDef::Trait { .. }).then_some(id.0))
             .collect();
     }
 
@@ -125,7 +122,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// [`axle_hir::nullable::is_tagged`] — the rule is stated once, in the
     /// crate that owns the type.
     pub(in crate::hir_codegen) fn nullable_is_tagged(&self, inner: &HirType) -> bool {
-        axle_hir::nullable::is_tagged(inner, &self.tagged_nullable_user_ids)
+        nullable::is_tagged(inner, &self.tagged_nullable_user_ids)
     }
 
     /// The default opaque LLVM pointer type, for a site holding the type
@@ -322,7 +319,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
         let lowered = fields
             .iter()
             .map(|f| self.map(f))
-            .collect::<Result<std::vec::Vec<_>, _>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(self
             .context
             .struct_type(&lowered, false)

@@ -12,15 +12,16 @@
 //! single transfer function keep their hand-built input, where the shape is the
 //! point.
 
+use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_sema::{analyze_with_opts, AnalyzeOptions, HirProgram, SemanticResult};
 
 /// The embedded stdlib metadata, decoded once per test binary, so a fixture
 /// sees the prelude a real compilation sees rather than an empty one.
-fn stdlib_metadata() -> &'static axle_hir::stdlib_metadata::StdlibMetadata {
+fn stdlib_metadata() -> &'static StdlibMetadata {
     use std::sync::OnceLock;
-    static CELL: OnceLock<axle_hir::stdlib_metadata::StdlibMetadata> = OnceLock::new();
+    static CELL: OnceLock<StdlibMetadata> = OnceLock::new();
     CELL.get_or_init(|| {
-        axle_hir::stdlib_metadata::StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
+        StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
             .expect("test harness: stdlib_meta.bin failed to deserialise")
     })
 }

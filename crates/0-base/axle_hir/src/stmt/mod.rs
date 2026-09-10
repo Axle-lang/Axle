@@ -36,9 +36,11 @@ pub use payloads::{
 
 use axle_diagnostics::Span;
 
-use crate::expr::HirExpr;
+use crate::expr::{EnvTier, HirExpr, OwnedEnvField};
+use crate::ids::FunctionId;
 use crate::ids::{LocalId, TypeId};
 use crate::ty::HirType;
+use crate::visitor::{self, HirVisit};
 
 /// A sequence of statements — the body of a function, block
 /// expression, `if`-branch, loop body, etc.
@@ -70,14 +72,14 @@ impl HirBlock {
         struct Counter {
             count: usize,
         }
-        impl crate::visitor::HirVisit for Counter {
+        impl HirVisit for Counter {
             fn visit_stmt(&mut self, stmt: &HirStmt) {
                 self.count += 1;
-                crate::visitor::walk_hir_stmt(self, stmt);
+                visitor::walk_hir_stmt(self, stmt);
             }
         }
         let mut c = Counter { count: 0 };
-        crate::visitor::walk_hir_block(&mut c, self);
+        visitor::walk_hir_block(&mut c, self);
         c.count
     }
 
@@ -254,7 +256,7 @@ pub enum HirStmtKind {
     /// double-free / SIGSEGV, never a silent no-op).
     CloseStdlibHandle {
         handle: HirExpr,
-        teardown: crate::ids::FunctionId,
+        teardown: FunctionId,
     },
 
     /// Compiler-inserted destructor call for a stack-promoted user
@@ -346,14 +348,14 @@ pub enum HirStmtKind {
     /// refcount (CONV-001). Empty for a scalar-only environment.
     DropClosureEnv {
         env_local: LocalId,
-        tier: crate::expr::EnvTier,
+        tier: EnvTier,
         /// The environment struct's field types, in capture order — the
         /// layout codegen builds the struct type from to GEP an owned
         /// field. Empty when no field needs a per-field decrement.
         field_tys: Vec<HirType>,
         /// The co-owned `Shared<T>` fields to `RefcountDec` before freeing
         /// the environment buffer. Empty for a scalar-only environment.
-        owned_fields: Vec<crate::expr::OwnedEnvField>,
+        owned_fields: Vec<OwnedEnvField>,
     },
 
     /// `super(args);` — inside a derived-class constructor.

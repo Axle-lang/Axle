@@ -4,20 +4,19 @@
 //! stdio streams, and receives the trailing `-- args` verbatim
 //! (appended after the module path on the `lli` command line).
 
-use std::fs;
 use std::path::Path;
-use std::process::Command;
+use std::process::{self, Command, ExitStatus};
+use std::{env, fs};
 
-use axle_cli::pipeline;
-use axle_cli::pipeline::PipelineOptions;
+use axle_cli::pipeline::{self, PipelineOptions};
+use axle_cli::project;
 
 pub(crate) fn run_command(
     input: &Path,
     opts: PipelineOptions,
     args: &[String],
 ) -> Result<(), String> {
-    let files =
-        axle_cli::project::unit_file(input, &opts.target_facts()).map_err(|_| String::new())?;
+    let files = project::unit_file(input, &opts.target_facts()).map_err(|_| String::new())?;
 
     let ir = pipeline::run_pipeline_unit(&files, opts).map_err(|_| String::new())?;
     execute_ir_with_lli(&ir, args)
@@ -26,7 +25,7 @@ pub(crate) fn run_command(
 fn execute_ir_with_lli(ir: &str, args: &[String]) -> Result<(), String> {
     // Per-process temp directory: two concurrent `axle run` invocations
     // must not clobber a shared `module.ll` or delete each other's dir.
-    let temp_dir = std::env::temp_dir().join(format!("axle_run_{}", std::process::id()));
+    let temp_dir = env::temp_dir().join(format!("axle_run_{}", process::id()));
     fs::create_dir_all(&temp_dir).map_err(|e| format!("Failed to create temp directory: {}", e))?;
 
     let outcome = write_ir_and_run(&temp_dir, ir, args);
@@ -60,7 +59,7 @@ fn execute_ir_with_lli(ir: &str, args: &[String]) -> Result<(), String> {
         }
         1
     });
-    std::process::exit(exit_code);
+    process::exit(exit_code);
 }
 
 /// Write the module IR into `dir/module.ll` and execute it with `lli`,
@@ -70,11 +69,7 @@ fn execute_ir_with_lli(ir: &str, args: &[String]) -> Result<(), String> {
 /// land after the module path, which `lli` forwards to the JIT'd
 /// `main` as its argv. Split out so the caller can clean `dir` up on
 /// both the success and failure paths.
-fn write_ir_and_run(
-    dir: &Path,
-    ir: &str,
-    args: &[String],
-) -> Result<std::process::ExitStatus, String> {
+fn write_ir_and_run(dir: &Path, ir: &str, args: &[String]) -> Result<ExitStatus, String> {
     let ll_file = dir.join("module.ll");
     fs::write(&ll_file, ir).map_err(|e| format!("Failed to write IR file: {}", e))?;
     Command::new("lli")

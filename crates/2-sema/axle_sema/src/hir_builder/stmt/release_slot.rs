@@ -29,6 +29,7 @@
 
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
+use axle_hir::HirLenSource;
 use axle_hir::{
     ArrayElementCleanup, BoundsCheckPolicy, HirExprKind, HirIndexExpr, HirStmt, HirStmtKind,
     HirType, IndexSignedness,
@@ -114,7 +115,7 @@ fn lower(ctx: &mut LowerCtx, args: &[AstExpression], span: Span) -> HirStmt {
             // The slot the caller names is one it has just probed; the
             // release addresses it exactly as an unchecked access would.
             check: BoundsCheckPolicy::Elided,
-            len_source: axle_hir::HirLenSource::Unknown,
+            len_source: HirLenSource::Unknown,
         }),
     );
     HirStmt::new(

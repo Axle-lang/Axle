@@ -1,5 +1,6 @@
 //! Top-level + nested declarations + nested functions.
 
+use axle_hir::naming;
 use axle_hir::{HirExpr, HirExprKind};
 
 use crate::error::ErrorCode;
@@ -416,7 +417,7 @@ fn test_impl_self_unresolved_receiver_slot_is_written_with_an_error_body() {
         errors.iter().any(|e| e.code == ErrorCode::E0014),
         "the unresolved receiver is the reported defect: {errors:?}"
     );
-    let key = axle_hir::naming::impl_self_fn("Doubler", 0);
+    let key = naming::impl_self_fn("Doubler", 0);
     let slot = program
         .functions
         .iter()

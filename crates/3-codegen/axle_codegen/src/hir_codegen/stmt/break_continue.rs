@@ -7,7 +7,7 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::alloc::arena_inline;
+use crate::hir_codegen::alloc::{arena_finalizer, arena_inline};
 
 /// Which of the enclosing loop's two edges an unwind is heading for.
 /// A named pair rather than a positional `bool`, so the call site says
@@ -75,7 +75,7 @@ fn unwind_to_loop_edge(cg: &mut ProgramCodegen, edge: LoopEdge) -> Result<(), Co
     // on all three or a loop that breaks early leaves a registration pointing
     // into storage the next allocation hands out.
     if let Some(at) = target.arena_finalizer_mark {
-        crate::hir_codegen::alloc::arena_finalizer::emit_run_to(cg, at)?;
+        arena_finalizer::emit_run_to(cg, at)?;
     }
     if let Some(mark) = target.arena_mark {
         arena_inline::emit_arena_reset_to_mark(cg, mark)?;

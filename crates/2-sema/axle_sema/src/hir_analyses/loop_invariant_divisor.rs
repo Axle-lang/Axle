@@ -34,6 +34,8 @@ use axle_hir::{
     HirStmt, HirStmtKind, HirType, LocalId, ParamId,
 };
 
+use super::div_facts::{self, GuardHalf};
+
 /// Entry point — rebuild `program.loop_invariant_divisors` from scratch.
 pub(crate) fn run(program: &mut HirProgram) {
     let mut stamped: HashSet<axle_hir::HirNodeId> = HashSet::new();
@@ -58,11 +60,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     // plan. Folded into the positivity half `div_guard` / `positive_range` may
     // already have proved: invariance says nothing about the divisor's sign, so
     // assigning here would re-arm a guard a positivity proof had discharged.
-    super::div_facts::refine(
-        program,
-        &stamped,
-        super::div_facts::GuardHalf::LoopInvariant,
-    );
+    div_facts::refine(program, &stamped, GuardHalf::LoopInvariant);
     program.loop_invariant_divisors = stamped;
 }
 
@@ -250,6 +248,8 @@ impl Ctx<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::visitor;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -401,7 +401,7 @@ mod tests {
                     );
                 }
             }
-            axle_hir::visitor::walk_hir_expr_mut(self, e);
+            visitor::walk_hir_expr_mut(self, e);
         }
     }
 }

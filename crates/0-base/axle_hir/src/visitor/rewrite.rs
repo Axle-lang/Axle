@@ -36,8 +36,11 @@
 //! reach those, routing each value-position block to the same `rewrite_block`,
 //! so an owning binding declared in an arm body gets its scope-exit cleanup.
 
+use std::mem;
+
 use super::visit_mut::{walk_hir_expr_mut, HirVisitMut};
 use crate::expr::{HirExpr, HirExprKind};
+use crate::stmt::HirElse;
 use crate::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 /// In-place statement-list rewriter. A pass implements only the
@@ -63,7 +66,7 @@ pub trait HirStmtRewrite {
 
 /// Default [`HirStmtRewrite::rewrite_block`] implementation.
 pub fn walk_block_rewrite<V: HirStmtRewrite + ?Sized>(v: &mut V, block: &mut HirBlock) {
-    let stmts = std::mem::take(&mut block.stmts);
+    let stmts = mem::take(&mut block.stmts);
     let mut out = Vec::with_capacity(stmts.len());
     for stmt in stmts {
         v.rewrite_stmt(stmt, &mut out);
@@ -83,8 +86,8 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
         HirStmtKind::If(i) => {
             v.rewrite_block(&mut i.then_block);
             match &mut i.else_arm {
-                Some(crate::stmt::HirElse::Block(b)) => v.rewrite_block(b),
-                Some(crate::stmt::HirElse::ElseIf(else_if)) => {
+                Some(HirElse::Block(b)) => v.rewrite_block(b),
+                Some(HirElse::ElseIf(else_if)) => {
                     // The `else if` slot holds exactly one statement, so it
                     // cannot host a prepended sibling. Rewrite the inner
                     // statement through a scratch vec and reinstall the
@@ -94,7 +97,7 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
                     // than silently dropping any extra a future rewriter
                     // might emit here.
                     let inner =
-                        std::mem::replace(else_if.as_mut(), HirStmt::new(HirStmtKind::Error, span));
+                        mem::replace(else_if.as_mut(), HirStmt::new(HirStmtKind::Error, span));
                     let mut scratch = Vec::new();
                     v.rewrite_stmt(inner, &mut scratch);
                     debug_assert!(
@@ -473,7 +476,7 @@ mod tests {
                     HirExprKind::BoolLiteral(true),
                 ),
                 then_block: block(vec![]),
-                else_arm: Some(crate::stmt::HirElse::ElseIf(Box::new(else_if))),
+                else_arm: Some(HirElse::ElseIf(Box::new(else_if))),
             }),
             Span::dummy(),
         );

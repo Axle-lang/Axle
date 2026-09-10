@@ -12,6 +12,7 @@ use axle_codegen_kernel::{
     call_site_basic, expect_int, expect_ptr, opaque_ptr_type as kernel_opaque_ptr_type, Addr, Cond,
     FnBuilder, MdBuilder,
 };
+use axle_common::abi;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -324,7 +325,7 @@ fn loaded_pointer_alignment(ty: &axle_hir::HirType) -> Option<u32> {
 
     match ty {
         HeapOwned(_) | HeapShared(_) | ArenaRef(_, _) | Borrow(_) | String => {
-            Some(axle_common::abi::PTR_ALIGN_BYTES)
+            Some(abi::PTR_ALIGN_BYTES)
         }
         // A `T | null` over a pointer inner lowers to a nullable `ptr` (8-byte
         // aligned); over a value primitive it lowers to a tagged `{ i1, T }`
@@ -332,9 +333,7 @@ fn loaded_pointer_alignment(ty: &axle_hir::HirType) -> Option<u32> {
         // verifier — so only the pointer-inner nullable earns the pointer
         // alignment. The tagged form falls through to `None`. The predicate is
         // the same one `HirTypeMapper` reads to pick the representation.
-        Nullable(inner) if !inner.is_tagged_nullable_inner() => {
-            Some(axle_common::abi::PTR_ALIGN_BYTES)
-        }
+        Nullable(inner) if !inner.is_tagged_nullable_inner() => Some(abi::PTR_ALIGN_BYTES),
         _ => None,
     }
 }

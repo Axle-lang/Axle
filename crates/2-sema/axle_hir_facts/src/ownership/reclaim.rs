@@ -362,6 +362,11 @@ impl HirVisit for CleanCollect<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ArraySize;
+    use axle_hir::CallEffect;
+    use axle_hir::FunctionId;
+    use axle_hir::TypeId;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -420,7 +425,7 @@ mod tests {
     fn dyn_array_ty() -> HirType {
         HirType::Array {
             elem: Box::new(HirType::I32),
-            size: axle_hir::ArraySize::Dynamic,
+            size: ArraySize::Dynamic,
         }
     }
 
@@ -439,7 +444,7 @@ mod tests {
     fn struct_lit(values: Vec<HirExpr>) -> HirExpr {
         typed(
             HirExprKind::StructInit(axle_hir::HirStructInit {
-                ty: axle_hir::TypeId::new(1),
+                ty: TypeId::new(1),
                 name_span: Span::dummy(),
                 fields: values
                     .into_iter()
@@ -451,7 +456,7 @@ mod tests {
                     })
                     .collect(),
             }),
-            HirType::User(axle_hir::TypeId::new(1)),
+            HirType::User(TypeId::new(1)),
         )
     }
 
@@ -520,10 +525,10 @@ mod tests {
         // none, and the direction to be wrong in is towards leaking.
         let call = typed(
             HirExprKind::Call(HirCallExpr {
-                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                target: HirCallTarget::Function(FunctionId::new(0)),
                 args: Vec::new(),
                 callee_span: Span::dummy(),
-                effect: axle_hir::CallEffect::default(),
+                effect: CallEffect::default(),
             }),
             dyn_array_ty(),
         );
@@ -654,7 +659,7 @@ mod tests {
         // storage, and there is no separate buffer to have come from anywhere.
         let inline = read_local(HirType::Array {
             elem: Box::new(HirType::I32),
-            size: axle_hir::ArraySize::Static(4),
+            size: ArraySize::Static(4),
         });
         assert!(is_fresh_owned_alloc(&struct_lit(vec![inline])));
     }
@@ -684,7 +689,7 @@ mod tests {
         ))));
         assert!(!is_fresh_owned_alloc(&expr(HirExprKind::Call(
             HirCallExpr {
-                target: HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![],
                 callee_span: Span::dummy(),
                 effect: Default::default(),

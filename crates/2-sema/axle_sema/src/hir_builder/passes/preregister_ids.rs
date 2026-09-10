@@ -9,17 +9,20 @@
 use std::collections::HashMap;
 
 use axle_ast::declaration::{ClassDecl, ClassMember, ImplSelfBody, TraitDecl, TypePattern};
+use axle_ast::declaration::{
+    EnumDecl, FunctionDecl, StructDecl, TypeAliasDecl, UseDecl, VariableDecl,
+};
 use axle_diagnostics::Span;
 use axle_hir::{naming, DeclaredKind, FunctionId, TypeId};
+use axle_hir::{GlobalId, HirFunction};
 
-use super::class_statics;
 use super::global_const_eval::eval_global_const;
 use super::register_refusals::{reject_reserved_fn_name, stdlib_path_holds};
+use super::{class_statics, xcrate};
 use super::{classify_use_bindings, reg_fn, reg_type, register_import_binding, SymbolImport};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::declaration_visitor;
-use crate::hir_builder::type_def;
+use crate::hir_builder::{declaration_visitor, function, type_def};
 
 /// Pushes a placeholder `HirTypeDef` / `HirFunction` for every reserved
 /// slot as it walks the AST. The slot is allocated up-front (not a bumped
@@ -92,7 +95,7 @@ impl RegisterVisitor<'_> {
     fn take_fn(&mut self, ctx: &mut LowerCtx, name: &str, span: Span) -> FunctionId {
         // `id` is left at its `Default`; `push_function` assigns the real
         // id (the vector length at push time), so a placeholder would mislead.
-        let placeholder = axle_hir::HirFunction::placeholder(name.to_string(), span);
+        let placeholder = HirFunction::placeholder(name.to_string(), span);
         ctx.program.push_function(placeholder)
     }
 }
@@ -102,7 +105,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         &mut self,
         ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
-        f: &axle_ast::declaration::FunctionDecl,
+        f: &FunctionDecl,
         span: Span,
     ) {
         reject_reserved_fn_name(ctx, &f.name, span);
@@ -120,7 +123,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         &mut self,
         ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
-        s: &axle_ast::declaration::StructDecl,
+        s: &StructDecl,
         span: Span,
     ) {
         self.register_type_name(ctx, DeclaredKind::Struct, &s.name, span);
@@ -153,7 +156,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         &mut self,
         ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
-        c: &axle_ast::declaration::ClassDecl,
+        c: &ClassDecl,
         span: Span,
     ) {
         // An `exception` is a `ClassDecl` carrying `is_exception`, and the two
@@ -211,7 +214,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         // initialiser has something to run in. The slot is reserved here
         // because ids are write-once and frozen before pass 3 — the lowering
         // asks the same predicate and fills exactly this slot.
-        if crate::hir_builder::function::needs_synthetic_constructor(c) {
+        if function::needs_synthetic_constructor(c) {
             let ctor = naming::ctor_of(&c.name);
             let fid = self.take_fn(ctx, &ctor, span);
             reg_fn(&mut ctx.naming.ids, &mut ctx.errors, ctor, fid, span);
@@ -223,7 +226,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         &mut self,
         ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
-        t: &axle_ast::declaration::TraitDecl,
+        t: &TraitDecl,
         span: Span,
     ) {
         // A stdlib trait may already be synthesised from metadata (a class
@@ -260,7 +263,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         &mut self,
         ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
-        e: &axle_ast::declaration::EnumDecl,
+        e: &EnumDecl,
         span: Span,
     ) {
         self.register_type_name(ctx, DeclaredKind::Enum, &e.name, span);
@@ -291,7 +294,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         &mut self,
         ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
-        a: &axle_ast::declaration::TypeAliasDecl,
+        a: &TypeAliasDecl,
         span: Span,
     ) {
         self.register_type_name(ctx, DeclaredKind::Alias, &a.name, span);
@@ -301,7 +304,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         &mut self,
         ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
-        u: &axle_ast::declaration::UseDecl,
+        u: &UseDecl,
         span: Span,
     ) {
         // Cross-crate `use <dep>::Item;` — the path root names a declared
@@ -310,7 +313,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         // import path.
         if let Some(root) = u.path.first().map(|s| s.name.clone()) {
             if ctx.dep_aliases.contains_key(&root) {
-                super::xcrate::register_xcrate_use(ctx, &root, &u.tree, span);
+                xcrate::register_xcrate_use(ctx, &root, &u.tree, span);
                 return;
             }
         }
@@ -355,7 +358,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         &mut self,
         ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
-        v: &axle_ast::declaration::VariableDecl,
+        v: &VariableDecl,
         span: Span,
     ) {
         // Reject a name already claimed in any namespace. `insert_global`
@@ -370,7 +373,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         // `push_global` mints the id from `globals.len()` in its home,
         // so the id↔slot mapping stays a single source of truth.
         let id = ctx.program.push_global(axle_hir::HirGlobal {
-            id: axle_hir::GlobalId::default(),
+            id: GlobalId::default(),
             name: v.name.clone(),
             ty: ty.clone(),
             init,

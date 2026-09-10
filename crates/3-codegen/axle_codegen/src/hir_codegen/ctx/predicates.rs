@@ -9,6 +9,8 @@
 //! owns the lookup and the note on which way its default runs. Nothing is
 //! cached or re-stored here (CONV-004).
 
+use axle_hir::RefcountAtomicity;
+
 use crate::hir_codegen::ctx::ProgramCodegen;
 use crate::hir_codegen::read;
 
@@ -34,9 +36,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         class_id: Option<axle_hir::TypeId>,
     ) -> axle_hir::RefcountAtomicity {
         if read::memory::is_thread_local_shared(self, class_id) {
-            axle_hir::RefcountAtomicity::Plain
+            RefcountAtomicity::Plain
         } else {
-            axle_hir::RefcountAtomicity::Atomic
+            RefcountAtomicity::Atomic
         }
     }
 

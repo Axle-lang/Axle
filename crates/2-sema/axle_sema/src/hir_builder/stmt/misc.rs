@@ -7,9 +7,11 @@ use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
+use axle_hir::{naming, HirTypeDef};
 use axle_hir::{HirStmt, HirStmtKind, HirType};
 
 use super::{block, convert_statement};
+use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr;
@@ -131,11 +133,7 @@ fn super_arg_check(
         return;
     }
     for (arg, pty) in args.iter_mut().zip(param_types.iter()) {
-        if !ctx.is_assignable_in(
-            &arg.ty,
-            pty,
-            crate::assignability::AssignContext::CallArgument,
-        ) {
+        if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
             ctx.err_argument_mismatch(&arg.ty, pty, arg.span);
             continue;
         }
@@ -146,13 +144,11 @@ fn super_arg_check(
 /// Resolve the base-class constructor for a `super(args)` site.
 /// Returns `None` when the surrounding context has no derived class or
 /// no base ctor is registered anywhere up the base chain.
-fn resolve_super_target(ctx: &crate::hir_builder::ctx::LowerCtx) -> Option<axle_hir::FunctionId> {
+fn resolve_super_target(ctx: &LowerCtx) -> Option<axle_hir::FunctionId> {
     let current_class = ctx.fn_ctx.current_class?;
     let (_, def) = ctx.program.types.get(current_class.0 as usize)?;
     let base = match def {
-        axle_hir::HirTypeDef::Class { base, .. } | axle_hir::HirTypeDef::Exception { base, .. } => {
-            *base
-        }
+        HirTypeDef::Class { base, .. } | HirTypeDef::Exception { base, .. } => *base,
         _ => None,
     }?;
     // Walk the base chain : the constructor may live on a more
@@ -176,7 +172,7 @@ fn resolve_super_target(ctx: &crate::hir_builder::ctx::LowerCtx) -> Option<axle_
             .sigs
             .method_tables
             .get(&c)?
-            .get(axle_hir::naming::CTOR_NAME)?
+            .get(naming::CTOR_NAME)?
             .first()
             .map(|entry| entry.function)
     })

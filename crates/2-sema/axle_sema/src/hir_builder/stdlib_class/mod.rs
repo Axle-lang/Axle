@@ -75,6 +75,8 @@ pub(in crate::hir_builder) use synthesize_trait::{
 };
 
 use axle_diagnostics::Span;
+use axle_hir::naming;
+use axle_hir::stdlib_metadata::{HirFunctionExport, HirTypeRef};
 
 use super::ctx::LowerCtx;
 
@@ -109,7 +111,7 @@ pub(super) fn synthesize_module_namespace(
     // borrowed. The submodule prefix (`std/math/`) is computed once
     // rather than re-allocated per module inside the filter.
     let sub_prefix = format!("{}/", prefix);
-    let modules: Vec<(String, Vec<axle_hir::stdlib_metadata::HirFunctionExport>)> = ctx
+    let modules: Vec<(String, Vec<HirFunctionExport>)> = ctx
         .stdlib_meta
         .modules
         .iter()
@@ -126,7 +128,7 @@ pub(super) fn synthesize_module_namespace(
             // Class methods are exported as `"Class.method"` — skip
             // them; they're reachable through `Class.method` /
             // `instance.method` paths.
-            if axle_hir::naming::is_qualified_method_key(&export.name) {
+            if naming::is_qualified_method_key(&export.name) {
                 continue;
             }
             let qualified = if suffix.is_empty() {
@@ -166,7 +168,7 @@ pub(super) fn synthesize_module_namespace(
 /// Walk an `HirTypeRef` and append every `User(name)` it carries
 /// to `out`. Used by `synthesize_module_namespace` to autocomplete
 /// the class set referenced by an import-pulled function.
-fn collect_user_class_refs(r: &axle_hir::stdlib_metadata::HirTypeRef, out: &mut Vec<String>) {
+fn collect_user_class_refs(r: &HirTypeRef, out: &mut Vec<String>) {
     use axle_hir::stdlib_metadata::HirTypeRef::*;
     match r {
         User(name) => out.push(name.clone()),

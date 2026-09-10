@@ -11,6 +11,7 @@
 //! front end's output that has to carry the cast, and a hand-built payload
 //! would only prove the test agrees with the author's model of it.
 
+use axle_hir::HirStmtKind;
 use axle_hir::{CastKind, HirExpr, HirExprKind, HirType};
 
 use crate::tests::analyze_code;
@@ -21,7 +22,7 @@ fn payload_of(source: &str) -> Vec<HirExpr> {
     let mut found = None;
     for f in &hir.functions {
         for s in &f.body.stmts {
-            if let axle_hir::HirStmtKind::VariableDecl(d) = &s.kind {
+            if let HirStmtKind::VariableDecl(d) = &s.kind {
                 if let Some(HirExprKind::EnumCtor { payload, .. }) =
                     d.init.as_ref().map(|v| &v.kind)
                 {

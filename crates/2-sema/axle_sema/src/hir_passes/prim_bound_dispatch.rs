@@ -28,6 +28,8 @@
 //! survives with a receiver that has an `impl Self` body — every such call is
 //! a static `Function` call.
 
+use std::mem;
+
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, ImplSelfMethod};
 
@@ -42,7 +44,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     // Move the table aside so the function bodies can be walked mutably while
     // the resolver reads it — the two `HirProgram` fields would otherwise
     // alias. Restored before returning.
-    let methods = std::mem::take(&mut program.impl_self_methods);
+    let methods = mem::take(&mut program.impl_self_methods);
     let mut rw = Retargeter { methods: &methods };
     for f in &mut program.functions {
         rw.visit_block(&mut f.body);

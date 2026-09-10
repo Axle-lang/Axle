@@ -437,6 +437,10 @@ impl HirVisit for ThresholdCollector<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::HirLValue;
+    use axle_hir::HirLenSource;
+    use axle_hir::ProvenRange;
+
     use super::*;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
@@ -477,7 +481,7 @@ mod tests {
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::Signed,
                 check: BoundsCheckPolicy::Checked,
-                len_source: axle_hir::HirLenSource::Const(n),
+                len_source: HirLenSource::Const(n),
             }),
         )
     }
@@ -667,7 +671,7 @@ mod tests {
         // operand and neither slot may claim anything.
         let div = div_at(
             10,
-            node_at(11, HirExprKind::Param(axle_hir::ParamId::new(0))),
+            node_at(11, HirExprKind::Param(ParamId::new(0))),
             node_at(12, HirExprKind::IntLiteral(4)),
         );
         let mut p = HirProgram::new();
@@ -678,8 +682,8 @@ mod tests {
         run(&mut p);
         assert!(p.nonneg_values.is_empty());
         let (lhs, rhs, _, _) = first_div_ranges(&p);
-        assert_eq!(*lhs, axle_hir::ProvenRange::Unknown);
-        assert_eq!(*rhs, axle_hir::ProvenRange::Unknown);
+        assert_eq!(*lhs, ProvenRange::Unknown);
+        assert_eq!(*rhs, ProvenRange::Unknown);
     }
 
     /// The other carrying position: a call's argument slots must be positional
@@ -693,9 +697,9 @@ mod tests {
             Span::dummy(),
             HirType::I64,
             HirExprKind::Call(axle_hir::HirCallExpr {
-                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![
-                    node_at(11, HirExprKind::Param(axle_hir::ParamId::new(0))),
+                    node_at(11, HirExprKind::Param(ParamId::new(0))),
                     node_at(12, HirExprKind::IntLiteral(7)),
                 ],
                 callee_span: Span::dummy(),
@@ -721,10 +725,10 @@ mod tests {
                 "argument {k} and its recorded interval disagree"
             );
         }
-        assert_eq!(c.effect.arg_range(0), axle_hir::ProvenRange::Unknown);
+        assert_eq!(c.effect.arg_range(0), ProvenRange::Unknown);
         assert_eq!(
             c.effect.arg_range(1),
-            axle_hir::ProvenRange::Proven(Interval::constant(7))
+            ProvenRange::Proven(Interval::constant(7))
         );
     }
 
@@ -782,7 +786,7 @@ mod tests {
     #[test]
     fn test_run_unknown_index_stays_checked() {
         // let x = arr[p];  with an unproven index (Param) → kept Checked.
-        let unknown = node(HirType::I64, HirExprKind::Param(axle_hir::ParamId::new(0)));
+        let unknown = node(HirType::I64, HirExprKind::Param(ParamId::new(0)));
         let body_stmt = var_decl(2, index_read(8, 1, unknown));
         let checks = run_and_collect(func(HirBlock::new(vec![body_stmt], Span::dummy())));
         assert_eq!(checks, vec![BoundsCheckPolicy::Checked]);
@@ -806,7 +810,7 @@ mod tests {
         let assign = node(
             HirType::I64,
             HirExprKind::Assign(HirAssignExpr {
-                target: axle_hir::HirLValue::Local(LocalId::new(0)),
+                target: HirLValue::Local(LocalId::new(0)),
                 value: Box::new(lcg),
             }),
         );
@@ -851,7 +855,7 @@ mod tests {
         let assign = node(
             HirType::I32,
             HirExprKind::Assign(HirAssignExpr {
-                target: axle_hir::HirLValue::Local(LocalId::new(0)),
+                target: HirLValue::Local(LocalId::new(0)),
                 value: Box::new(mul),
             }),
         );
@@ -894,7 +898,7 @@ mod tests {
         let assign = node(
             HirType::I32,
             HirExprKind::Assign(HirAssignExpr {
-                target: axle_hir::HirLValue::Local(LocalId::new(0)),
+                target: HirLValue::Local(LocalId::new(0)),
                 value: Box::new(lcg),
             }),
         );

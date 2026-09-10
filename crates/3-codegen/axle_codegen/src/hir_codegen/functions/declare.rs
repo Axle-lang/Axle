@@ -19,6 +19,7 @@ use crate::hir_codegen::optimization::attrs::call_conv;
 use crate::hir_codegen::optimization::param_attrs;
 use crate::hir_codegen::optimization::{fn_attrs, inline_hint, return_attrs, runtime_attrs};
 use crate::hir_codegen::{read, ProgramCodegen};
+use crate::units::BodyRole;
 
 /// Register the LLVM function for a `HirFunction`. Stores the
 /// resulting `FunctionValue` in `ProgramCodegen.functions`, indexed by
@@ -59,7 +60,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     // all.
     // A replicated body is defined in every codegen unit, so `internal` is what
     // keeps K copies from being K definitions of one symbol.
-    let replicated = cg.opts.unit.bodies.role(index) == crate::units::BodyRole::Replicated;
+    let replicated = cg.opts.unit.bodies.role(index) == BodyRole::Replicated;
     let linkage = if replicated
         || (cg.opts.internal_linkage_default
             && !f.is_native

@@ -1,11 +1,13 @@
 //! `axle build` — compile a `.axle` source to the requested artefact
 //! (binary / IR / bitcode / asm / object / HIR / AST dump).
 
+use std::fs;
 use std::path::Path;
 
 use axle_cli::manifest::Manifest;
-use axle_cli::pipeline;
 use axle_cli::pipeline::{EmitKind, PipelineOptions};
+use axle_cli::{build_cache, pipeline, port_audit, project};
+use axle_project::ActivePorts;
 
 pub(crate) fn build_command(
     input: &Path,
@@ -21,8 +23,7 @@ pub(crate) fn build_command(
     // roots at that project's `src/` and reaches its seams through the
     // port this build compiles. A file with no manifest above it keeps the
     // single-file behaviour it always had.
-    let files =
-        axle_cli::project::unit_file(input, &opts.target_facts()).map_err(|_| String::new())?;
+    let files = project::unit_file(input, &opts.target_facts()).map_err(|_| String::new())?;
 
     // Create the output's parent directory (`-o out/x.ll` with no `out/`)
     // before emitting, mirroring the project build.
@@ -31,8 +32,7 @@ pub(crate) fn build_command(
     // The cache key is derived from the fully-resolved source (so a sibling
     // edit is seen) plus every codegen-affecting option; a cache hit skips
     // the expensive codegen + link. A miss always rebuilds.
-    let cache_key =
-        incremental.then(|| axle_cli::build_cache::build_key(&files, output, emit, &opts));
+    let cache_key = incremental.then(|| build_cache::build_key(&files, output, emit, &opts));
     let hit = cached_emit(cache_key.as_deref(), output, || {
         pipeline::compile_emit_unit(&files, output, emit, opts).map_err(|_| String::new())
     })?;
@@ -56,13 +56,13 @@ fn cached_emit(
     emit: impl FnOnce() -> Result<(), String>,
 ) -> Result<bool, String> {
     if let Some(key) = key {
-        if axle_cli::build_cache::up_to_date(output, key) {
+        if build_cache::up_to_date(output, key) {
             return Ok(true);
         }
     }
     emit()?;
     if let Some(key) = key {
-        if let Err(e) = axle_cli::build_cache::record(output, key) {
+        if let Err(e) = build_cache::record(output, key) {
             eprintln!("warning: could not write build cache stamp: {e}");
         }
     }
@@ -115,7 +115,7 @@ fn default_project_output(name: &str, emit: EmitKind) -> String {
 /// "cannot create" wording lives in one place.
 fn ensure_output_parent(out: &str) -> Result<(), String> {
     match Path::new(out).parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => std::fs::create_dir_all(parent)
+        Some(parent) if !parent.as_os_str().is_empty() => fs::create_dir_all(parent)
             .map_err(|e| format!("cannot create output directory {}: {}", parent.display(), e)),
         _ => Ok(()),
     }
@@ -138,7 +138,7 @@ pub(crate) fn build_project_command(
 
     // The crate graph: the root package plus every transitive path
     // dependency (and `[workspace]` member), dependency-first.
-    let ws = axle_cli::project::load_workspace_with_features(project_dir, &opts.features)
+    let ws = project::load_workspace_with_features(project_dir, &opts.features)
         .map_err(|_| String::new())?;
 
     // Native libraries: the union over every crate in the build, plus the
@@ -175,37 +175,35 @@ pub(crate) fn build_project_command(
         .find(|c| c.id == ws.root)
         .ok_or_else(|| "the workspace has no root crate".to_string())?;
     let root_facts = facts.clone().with_features(root.features.clone());
-    let root_ports = axle_project::ActivePorts::select(root.ports.clone(), &root_facts)
-        .map_err(|e| axle_cli::project::describe_ports(&root.manifest_dir, &e))?;
+    let root_ports = ActivePorts::select(root.ports.clone(), &root_facts)
+        .map_err(|e| project::describe_ports(&root.manifest_dir, &e))?;
     // The checks that do not need a translation unit, over **every**
     // crate: the crate that declares the ports is usually the dependency
     // — a platform library declares them all, and the program that uses
     // it declares none.
-    axle_cli::port_audit::declared_directories(&ws)?;
-    axle_cli::port_audit::promised_coverage(&ws)?;
+    port_audit::declared_directories(&ws)?;
+    port_audit::promised_coverage(&ws)?;
 
     let hit = if ws.crates.len() == 1 {
         // Single crate, no dependencies — the legacy local-merge path,
         // byte-for-byte identical to before the workspace machinery.
         let entry = manifest.entry_path(project_dir);
         let (files, seams) =
-            axle_cli::project::unit_with_seams(&entry, &root_ports).map_err(|_| String::new())?;
-        axle_cli::port_audit::completeness(root, &root.ports, &seams)?;
-        let cache_key =
-            incremental.then(|| axle_cli::build_cache::build_key(&files, &out, emit, &opts));
+            project::unit_with_seams(&entry, &root_ports).map_err(|_| String::new())?;
+        port_audit::completeness(root, &root.ports, &seams)?;
+        let cache_key = incremental.then(|| build_cache::build_key(&files, &out, emit, &opts));
         cached_emit(cache_key.as_deref(), &out, || {
             pipeline::compile_emit_unit(&files, &out, emit, opts).map_err(|_| String::new())
         })?
     } else {
         // Multi-crate: each crate keeps its own namespace; sema resolves
         // cross-crate `use` and mangles per-crate symbols.
-        let sources =
-            axle_cli::project::resolve_workspace(&ws, &facts).map_err(|_| String::new())?;
+        let sources = project::resolve_workspace(&ws, &facts).map_err(|_| String::new())?;
         for crate_source in &sources {
             let Some(node) = ws.crates.iter().find(|c| c.id == crate_source.id) else {
                 continue;
             };
-            axle_cli::port_audit::completeness(node, &crate_source.ports, &crate_source.seams)?;
+            port_audit::completeness(node, &crate_source.ports, &crate_source.seams)?;
         }
         // Resolution runs before the cache is consulted, and that is the
         // point: the key is the crate graph as it stands on disk *now*, so an
@@ -213,7 +211,7 @@ pub(crate) fn build_project_command(
         // read and a parse per crate; the skip it guards is codegen and the
         // link.
         let cache_key = incremental.then(|| {
-            axle_cli::build_cache::workspace_key(
+            build_cache::workspace_key(
                 &sources,
                 ws.root,
                 &project_dir.to_string_lossy(),

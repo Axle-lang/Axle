@@ -12,6 +12,9 @@
 //! with a container destructor's identical release loop. Here the two samples are
 //! chosen so the expected count is exact: one call site each, one shape each.
 
+use axle_common::abi::fn_name;
+use axle_hir::builtins;
+
 use super::support::{emit_hir, workspace_root};
 
 /// A `put` whose argument is a **producer** — `I64::toString(i)`, a fresh buffer
@@ -34,7 +37,7 @@ const NAMED_THREE_WAYS: &str =
 /// table sema resolved it from rather than hard-coded — an append to `BUILTINS`
 /// must not silently turn this guard into a search for the wrong call.
 fn clone_calls_in_user_fns(hir: &str) -> usize {
-    let id = axle_hir::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE)
+    let id = builtins::id_for(fn_name::STRING_CLONE)
         .expect("the __string_clone builtin must resolve to an id")
         .0;
     let needle = format!("@builtin#BuiltinId({id})(");

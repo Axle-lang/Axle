@@ -3,6 +3,7 @@
 //! `--workspace`, a root `[workspace]` manifest plus an `app` binary
 //! and a `core` library it depends on.
 
+use std::fs;
 use std::path::Path;
 
 const MAIN_TEMPLATE: &str = "fn main() : void {\n    Console::println(\"Hello from Axle!\");\n}\n";
@@ -63,10 +64,10 @@ fn scaffold_crate(
     main_src: &str,
 ) -> Result<(), String> {
     let src = root.join("src");
-    std::fs::create_dir_all(&src).map_err(|e| format!("cannot create {}: {}", src.display(), e))?;
+    fs::create_dir_all(&src).map_err(|e| format!("cannot create {}: {}", src.display(), e))?;
 
     let manifest = root.join("axle.toml");
-    std::fs::write(&manifest, manifest_template(pkg_name, lib, deps))
+    fs::write(&manifest, manifest_template(pkg_name, lib, deps))
         .map_err(|e| format!("cannot write {}: {}", manifest.display(), e))?;
 
     let (entry_name, template) = if lib {
@@ -75,8 +76,7 @@ fn scaffold_crate(
         ("main.axle", main_src)
     };
     let entry = src.join(entry_name);
-    std::fs::write(&entry, template)
-        .map_err(|e| format!("cannot write {}: {}", entry.display(), e))?;
+    fs::write(&entry, template).map_err(|e| format!("cannot write {}: {}", entry.display(), e))?;
     Ok(())
 }
 
@@ -113,11 +113,10 @@ pub(crate) fn new_workspace_command(name: &str) -> Result<(), String> {
     if root.exists() {
         return Err(format!("`{}` already exists", name));
     }
-    std::fs::create_dir_all(root)
-        .map_err(|e| format!("cannot create {}: {}", root.display(), e))?;
+    fs::create_dir_all(root).map_err(|e| format!("cannot create {}: {}", root.display(), e))?;
 
     let manifest = root.join("axle.toml");
-    std::fs::write(&manifest, "[workspace]\nmembers = [\"app\", \"core\"]\n")
+    fs::write(&manifest, "[workspace]\nmembers = [\"app\", \"core\"]\n")
         .map_err(|e| format!("cannot write {}: {}", manifest.display(), e))?;
 
     scaffold_crate(&root.join("core"), "core", true, &[], "")?;
@@ -140,6 +139,9 @@ pub(crate) fn new_workspace_command(name: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+    use std::process;
+
     use super::*;
 
     #[test]
@@ -159,8 +161,8 @@ mod tests {
 
     #[test]
     fn scaffold_crate_writes_manifest_and_entry() {
-        let dir = std::env::temp_dir().join(format!("axle_new_scaffold_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = env::temp_dir().join(format!("axle_new_scaffold_{}", process::id()));
+        let _ = fs::remove_dir_all(&dir);
         scaffold_crate(
             &dir,
             "app",
@@ -169,10 +171,10 @@ mod tests {
             WORKSPACE_APP_TEMPLATE,
         )
         .expect("scaffold");
-        let manifest = std::fs::read_to_string(dir.join("axle.toml")).expect("manifest");
+        let manifest = fs::read_to_string(dir.join("axle.toml")).expect("manifest");
         assert!(manifest.contains("core = { path = \"../core\" }"));
-        let main = std::fs::read_to_string(dir.join("src").join("main.axle")).expect("entry");
+        let main = fs::read_to_string(dir.join("src").join("main.axle")).expect("entry");
         assert!(main.contains("use core::greet;"));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

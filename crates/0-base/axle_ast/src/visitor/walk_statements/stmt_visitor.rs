@@ -5,6 +5,8 @@
 //! Pair with [`walk_stmt_tree_with_recursion`] when child-block
 //! traversal must happen automatically.
 
+use crate::declaration::{DestructureDecl, VariableDecl};
+use crate::pattern::ForPattern;
 use crate::statement::{Block, CatchClause, ResourceDecl, Statement, StatementKind};
 
 /// Trait for traversing statements without modifying them.
@@ -28,8 +30,8 @@ use crate::statement::{Block, CatchClause, ResourceDecl, Statement, StatementKin
 /// }
 /// ```
 pub trait StatementVisitor {
-    fn visit_variable_decl(&mut self, _var: &crate::declaration::VariableDecl) {}
-    fn visit_destructure(&mut self, _decl: &crate::declaration::DestructureDecl) {}
+    fn visit_variable_decl(&mut self, _var: &VariableDecl) {}
+    fn visit_destructure(&mut self, _decl: &DestructureDecl) {}
     fn visit_expression_stmt(&mut self, _expr: &crate::Expression) {}
     fn visit_return_some(&mut self, _expr: &crate::Expression) {}
     fn visit_return_none(&mut self) {}
@@ -51,7 +53,7 @@ pub trait StatementVisitor {
     }
     fn visit_for_of(
         &mut self,
-        _pattern: &crate::pattern::ForPattern,
+        _pattern: &ForPattern,
         _iterable: &crate::Expression,
         _body: &Block,
     ) {
@@ -274,6 +276,8 @@ pub fn walk_stmt_tree(visitor: &mut dyn StatementVisitor, stmt: &Statement) {
 
 #[cfg(test)]
 mod tests {
+    use crate::declaration::Mutability;
+
     use super::*;
     use crate::expression::{Expression, ExpressionKind};
     use crate::pattern::ForPattern;
@@ -316,7 +320,7 @@ mod tests {
     }
 
     impl StatementVisitor for RecordingVisitor {
-        fn visit_variable_decl(&mut self, var: &crate::declaration::VariableDecl) {
+        fn visit_variable_decl(&mut self, var: &VariableDecl) {
             self.events.push(format!("var:{}", var.name));
         }
         fn visit_expression_stmt(&mut self, expr: &crate::Expression) {
@@ -511,11 +515,11 @@ mod tests {
     fn test_walk_stmt_tree_with_recursion_for_loop_only_recurses_into_body() {
         // `init` is handed to `visit_for_loop` as a plain reference — the
         // recursion contract only auto-descends into `body`.
-        let init_var = crate::declaration::VariableDecl {
+        let init_var = VariableDecl {
             name: "i".to_string(),
             var_type: None,
             initializer: None,
-            mutability: crate::declaration::Mutability::Mutable,
+            mutability: Mutability::Mutable,
             is_shared: false,
             is_atomic: false,
             is_volatile: false,

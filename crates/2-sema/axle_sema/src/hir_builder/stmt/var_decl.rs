@@ -12,16 +12,19 @@
 
 use axle_ast::declaration::VariableDecl as AstVarDecl;
 use axle_ast::types::AxleType;
+use axle_ast::Mutability;
 use axle_diagnostics::Span;
+use axle_hir::HirExprKind;
 use axle_hir::{HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl};
 
-use crate::assignability::AssignContext;
+use crate::assignability::{self, AssignContext};
+use crate::error::msg::types::decl_label;
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::infer;
 use crate::hir_builder::bounds::{IntRange, PlaceKey};
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr;
-use crate::hir_builder::int_eval::limits;
+use crate::hir_builder::int_eval::{self, limits};
 use crate::hir_builder::rebound::Rebind;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 use crate::hir_builder::types::resolve_type;
@@ -138,8 +141,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     // iteration. Asking the AST up front for "is this binding ever written"
     // is the version of the question one forward pass can answer, and a
     // binding nothing writes has no second value for a back edge to carry.
-    let carries_range =
-        matches!(decl.mutability, axle_ast::Mutability::Const) || rebind == Rebind::Never;
+    let carries_range = matches!(decl.mutability, Mutability::Const) || rebind == Rebind::Never;
     if carries_range {
         if let Some(init_expr) = &init {
             let r = infer::infer_range(init_expr, &ctx.fn_ctx.bounds_scope);
@@ -154,8 +156,8 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     // are these consts (`ConstEq`) can prove it covers both `true` and
     // `false`. `const` only: the match arms are matched by *name*, and a
     // never-written `let` is not one of them.
-    if matches!(decl.mutability, axle_ast::Mutability::Const) {
-        if let Some(axle_hir::HirExprKind::BoolLiteral(b)) = init.as_ref().map(|e| &e.kind) {
+    if matches!(decl.mutability, Mutability::Const) {
+        if let Some(HirExprKind::BoolLiteral(b)) = init.as_ref().map(|e| &e.kind) {
             ctx.fn_ctx.const_bool_locals.insert(local, *b);
         }
     }
@@ -215,7 +217,7 @@ fn check_assignability(
     // unsound tier jump the return path rejects. Give it the dedicated
     // `new shared` hint rather than the generic type-mismatch, and skip
     // the generic path so a single diagnostic fires.
-    if let Some(class_id) = crate::assignability::plain_new_into_shared(init, slot_ty) {
+    if let Some(class_id) = assignability::plain_new_into_shared(init, slot_ty) {
         let name = ctx.pretty_type(&HirType::User(class_id));
         ctx.err(SemanticError::plain_new_into_shared(&name, init.span));
         return;
@@ -225,7 +227,7 @@ fn check_assignability(
     }
     let declared_pretty = ctx.pretty_type(slot_ty);
     let init_pretty = ctx.pretty_type(&init.ty);
-    let label = crate::error::msg::types::decl_label::declared_as(&declared_pretty);
+    let label = decl_label::declared_as(&declared_pretty);
     ctx.err(
         SemanticError::var_decl_type_mismatch(&declared_pretty, &init_pretty, init.span)
             .with_label(decl_span, label),
@@ -238,7 +240,7 @@ fn check_assignability(
 /// this check fires for arithmetic over literals — `100 + 100` on
 /// an `i8` slot, etc. — which the literal path never sees.
 fn check_const_overflow(ctx: &mut LowerCtx, init: &axle_hir::HirExpr, slot_ty: &HirType) {
-    let Some(value) = crate::hir_builder::int_eval::try_eval(init) else {
+    let Some(value) = int_eval::try_eval(init) else {
         return;
     };
     if limits::fits(value, slot_ty) {

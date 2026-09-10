@@ -43,7 +43,10 @@ pub(in crate::hir_builder) use trait_default_value::{
 };
 pub(in crate::hir_builder) use when_methods::lower_when_methods;
 
+use std::collections::HashSet;
+
 use axle_ast::declaration::StructField;
+use axle_ast::AxleType;
 use axle_diagnostics::Span;
 use axle_hir::{HirField, TypeId};
 
@@ -91,7 +94,7 @@ pub(crate) fn ast_visibility_to_hir(v: axle_ast::Visibility) -> axle_hir::Visibi
 /// reject non-named base classes / trait references.
 pub(super) fn as_named(t: &axle_ast::AxleType) -> Option<&str> {
     match t {
-        axle_ast::AxleType::Named { name, .. } => Some(name),
+        AxleType::Named { name, .. } => Some(name),
         _ => None,
     }
 }
@@ -123,7 +126,7 @@ pub(super) fn diagnose_duplicate_fields<'a>(
     ctx: &mut LowerCtx,
     names: impl Iterator<Item = (&'a str, Span)>,
 ) {
-    let mut seen: std::collections::HashSet<&'a str> = std::collections::HashSet::new();
+    let mut seen: HashSet<&'a str> = HashSet::new();
     for (name, span) in names {
         if !seen.insert(name) {
             ctx.err(SemanticError::duplicate_declaration(name, span));
@@ -133,6 +136,8 @@ pub(super) fn diagnose_duplicate_fields<'a>(
 
 #[cfg(test)]
 mod tests {
+    use crate::error::ErrorCode;
+
     use super::*;
     use axle_ast::declaration::{
         EnumDecl, EnumVariant, Mutability, StructDecl, StructField, TypeAliasDecl, Visibility,
@@ -248,8 +253,7 @@ mod tests {
         let _ = struct_def(&mut ctx, TypeId::new(3), &decl, sp());
         let errs = ctx.take_errors();
         assert!(
-            errs.iter()
-                .any(|e| e.code == crate::error::ErrorCode::E0003),
+            errs.iter().any(|e| e.code == ErrorCode::E0003),
             "expected E0003 for the duplicate field, got {errs:?}"
         );
     }
@@ -280,8 +284,7 @@ mod tests {
         let _ = enum_def(&mut ctx, TypeId::new(3), &decl, sp());
         let errs = ctx.take_errors();
         assert!(
-            errs.iter()
-                .any(|e| e.code == crate::error::ErrorCode::E0003),
+            errs.iter().any(|e| e.code == ErrorCode::E0003),
             "expected E0003 for the duplicate enum variant, got {errs:?}"
         );
     }
@@ -308,8 +311,7 @@ mod tests {
         assert!(extends.is_empty());
         let errs = ctx.take_errors();
         assert!(
-            errs.iter()
-                .any(|e| e.code == crate::error::ErrorCode::E0001),
+            errs.iter().any(|e| e.code == ErrorCode::E0001),
             "expected E0001 for the non-trait supertype, got {errs:?}"
         );
     }

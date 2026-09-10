@@ -17,6 +17,8 @@
 //! change that lets an entry cross a block boundary must add a generation
 //! counter beside the identity.
 
+use std::mem::{self, Discriminant};
+
 use axle_codegen_kernel::{LlvmTypeId, SsaId};
 
 /// Which widening a cast emitted.
@@ -48,7 +50,7 @@ pub(crate) struct CastCacheKey {
 /// a new variant gets a fresh tag with no hand-kept table to fall behind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ArithCacheKey {
-    pub op_tag: std::mem::Discriminant<axle_hir::ArithOp>,
+    pub op_tag: Discriminant<axle_hir::ArithOp>,
     pub lhs: SsaId,
     pub rhs: SsaId,
 }
@@ -57,7 +59,7 @@ impl ArithCacheKey {
     /// Build a cache key from `(op, lhs, rhs)`.
     pub(in crate::hir_codegen) fn for_op(op: axle_hir::ArithOp, lhs: SsaId, rhs: SsaId) -> Self {
         Self {
-            op_tag: std::mem::discriminant(&op),
+            op_tag: mem::discriminant(&op),
             lhs,
             rhs,
         }

@@ -25,7 +25,7 @@
 //! the same class and the same name.
 
 use axle_ast::declaration::StructField;
-use axle_hir::naming;
+use axle_hir::{naming, GlobalId};
 
 use super::global_const_eval::eval_static_field_const;
 use crate::error::SemanticError;
@@ -47,7 +47,7 @@ pub(super) fn register(ctx: &mut LowerCtx, class_name: &str, field: &StructField
         field.span,
     );
     let id = ctx.program.push_global(axle_hir::HirGlobal {
-        id: axle_hir::GlobalId::default(),
+        id: GlobalId::default(),
         name: key.clone(),
         ty: ty.clone(),
         init,

@@ -22,6 +22,7 @@
 
 use std::collections::HashMap;
 use std::hash::Hash;
+use std::mem;
 
 /// Dense identity of one **backing** — one piece of storage, however many
 /// names reach it.
@@ -184,11 +185,7 @@ impl<K: Eq + Hash + Clone> Backings<K> {
         }
         // The absorbed set follows its names onto the survivor, after the
         // survivor's own: the canonical owner's names stay first.
-        let moved = self
-            .members
-            .get_mut(ra)
-            .map(std::mem::take)
-            .unwrap_or_default();
+        let moved = self.members.get_mut(ra).map(mem::take).unwrap_or_default();
         if let Some(set) = self.members.get_mut(rb) {
             set.extend(moved);
         }

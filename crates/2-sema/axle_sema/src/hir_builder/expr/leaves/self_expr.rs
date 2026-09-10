@@ -57,6 +57,9 @@ pub(crate) fn check(ctx: &mut LowerCtx, span: Span) -> HirExpr {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ParamId;
+    use axle_hir::TypeId;
+
     use super::*;
 
     fn sp() -> Span {
@@ -77,9 +80,9 @@ mod tests {
     #[test]
     fn self_inside_class_carries_heap_owned_user_type() {
         let mut ctx = LowerCtx::new();
-        let class_id = axle_hir::TypeId::new(3);
+        let class_id = TypeId::new(3);
         ctx.fn_ctx.current_class = Some(class_id);
-        ctx.fn_ctx.current_self_param = Some(axle_hir::ParamId::new(0));
+        ctx.fn_ctx.current_self_param = Some(ParamId::new(0));
         let e = check(&mut ctx, sp());
         assert_eq!(e.ty, HirType::HeapOwned(Box::new(HirType::User(class_id))));
         assert!(ctx.errors.is_empty());
@@ -91,7 +94,7 @@ mod tests {
     #[test]
     fn self_in_receiverless_method_emits_diagnostic_and_error_type() {
         let mut ctx = LowerCtx::new();
-        ctx.fn_ctx.current_class = Some(axle_hir::TypeId::new(3));
+        ctx.fn_ctx.current_class = Some(TypeId::new(3));
         ctx.fn_ctx.current_self_param = None;
         let e = check(&mut ctx, sp());
         assert!(matches!(e.kind, HirExprKind::SelfExpr));

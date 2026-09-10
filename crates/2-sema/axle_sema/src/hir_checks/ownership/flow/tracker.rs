@@ -16,6 +16,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use axle_hir::naming;
 use axle_hir::{HirFunction, HirParameter, HirProgram, HirStmt};
 
 use super::state::BindingKey;
@@ -49,12 +50,12 @@ impl<'a> Tracker<'a> {
                 .local_names
                 .get(&id)
                 .cloned()
-                .unwrap_or_else(|| axle_hir::naming::fallback_local_label(id)),
+                .unwrap_or_else(|| naming::fallback_local_label(id)),
             BindingKey::Param(id) => self
                 .param_names
                 .get(&id)
                 .cloned()
-                .unwrap_or_else(|| axle_hir::naming::fallback_param_label(id)),
+                .unwrap_or_else(|| naming::fallback_param_label(id)),
         }
     }
 

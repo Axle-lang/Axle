@@ -40,6 +40,7 @@
 
 use std::collections::HashSet;
 
+use axle_ast::declaration::FunctionDecl;
 use axle_ast::expression::{Expression, ExpressionKind};
 use axle_ast::statement::{Block, Statement};
 use axle_ast::types::AxleType;
@@ -79,7 +80,7 @@ struct ReboundNames {
 impl AstVisitor for ReboundNames {
     fn visit_program(&mut self, _: &Program) {}
     fn visit_declaration(&mut self, _: &Declaration) {}
-    fn visit_function(&mut self, _: &axle_ast::declaration::FunctionDecl) {}
+    fn visit_function(&mut self, _: &FunctionDecl) {}
     fn visit_statement(&mut self, _: &Statement) {}
 
     fn visit_expression(&mut self, expr: &Expression) {
@@ -115,6 +116,8 @@ impl AstVisitor for ReboundNames {
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::expression::BinaryOp;
+
     use super::*;
     use axle_ast::expression::Expression;
     use axle_ast::statement::{Statement, StatementKind};
@@ -215,7 +218,7 @@ mod tests {
         let body = block(vec![stmt(StatementKind::Expression(expr(
             ExpressionKind::CompoundAssignment {
                 target: Box::new(ident("n")),
-                op: axle_ast::expression::BinaryOp::Add,
+                op: BinaryOp::Add,
                 value: Box::new(ident("k")),
             },
         )))]);
@@ -255,7 +258,7 @@ mod tests {
                     object: Box::new(ident("a")),
                     index: Box::new(ident("i")),
                 })),
-                op: axle_ast::expression::BinaryOp::Add,
+                op: BinaryOp::Add,
                 value: Box::new(ident("v")),
             },
         )))]);

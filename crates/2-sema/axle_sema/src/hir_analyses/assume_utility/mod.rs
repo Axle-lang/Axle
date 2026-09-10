@@ -120,6 +120,9 @@ pub(super) fn peel_casts(e: &HirExpr) -> &HirExpr {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::LocalId;
+    use axle_hir::Stamped;
+
     use super::*;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
@@ -189,7 +192,7 @@ mod tests {
             HirExprKind::CmpBinary(HirCmpBinary {
                 op: CmpOp::Less,
                 lhs: Box::new(param_read(11, 0)),
-                rhs: Box::new(expr(12, HirExprKind::Local(axle_hir::LocalId::new(3)))),
+                rhs: Box::new(expr(12, HirExprKind::Local(LocalId::new(3)))),
                 unified_ty: HirType::I64,
                 signedness: Default::default(),
             }),
@@ -253,7 +256,7 @@ mod tests {
         let HirExprKind::Call(c) = &mut e.kind else {
             unreachable!("the fixture expression is a call");
         };
-        c.effect.site_mut().arg_ranges = vec![axle_hir::Stamped::new(
+        c.effect.site_mut().arg_ranges = vec![Stamped::new(
             ProvenRange::Proven(Interval::range(0, 7)),
             PassId::Range,
             Reason::ProvenNonNegativeCount,

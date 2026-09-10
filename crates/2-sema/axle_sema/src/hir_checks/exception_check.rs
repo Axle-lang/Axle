@@ -47,6 +47,7 @@ use axle_hir::{
     HirTypeDef, TypeId, TypeIndices,
 };
 
+use super::harness;
 use crate::error::SemanticError;
 
 // The identity questions this walk asks live beside it; re-exported so a
@@ -58,7 +59,7 @@ pub(super) use super::exception_taxonomy::{
 /// Entry point — called by `build_with_ctx` after the HIR is built.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let indices = TypeIndices::compute(program);
-    super::harness::for_each_user_function(program, errors, |f, errors| {
+    harness::for_each_user_function(program, errors, |f, errors| {
         // The function's own `!` set, as the `TypeId` of each declared
         // exception class — coverage is decided by id, not simple name,
         // so a same-named class from another crate cannot alias it.

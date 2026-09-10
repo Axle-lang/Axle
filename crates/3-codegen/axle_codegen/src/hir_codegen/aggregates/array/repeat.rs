@@ -13,7 +13,9 @@ use super::alloc::{malloc_array_buffer, try_calloc_buffer, try_stack_alloc_buffe
 use super::fill::fill_heap_buffer_with;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+use crate::hir_codegen::{array_storage, mem};
 use crate::hir_codegen::{read, ProgramCodegen};
+use crate::labels;
 
 /// `T[count]` / `T[count](value)` lowering. Reads the
 /// sema-finalised `strategy` and routes to the matching emitter.
@@ -65,7 +67,7 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
     // Fill value: lowered + widened to storage only on the paths that
     // actually consume it (every non-`uninit_ok` arm does).
     let v_raw = cg.lower_expr(value)?;
-    let v = crate::hir_codegen::array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
+    let v = array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
 
     // Materialise the sema-stamped fill byte (if any) as an `i8`
     // constant. `StackAlloca` and the memset arm of the malloc path
@@ -145,7 +147,7 @@ fn array_repeat_headered<'ctx, 'hir>(
     // `uninit_ok` buffer is fully overwritten by a following loop, so
     // zeroing would be dead work.
     let zero_data = zero_fill && !uninit_ok;
-    let buffer = crate::hir_codegen::mem::malloc_array(
+    let buffer = mem::malloc_array(
         cg,
         &value.ty,
         count,
@@ -168,12 +170,10 @@ fn array_repeat_headered<'ctx, 'hir>(
     // element count `malloc_array_core` stored at `ARRAY_LEN_OFFSET`.
     let len_slot = cg
         .ir()
-        .array_len_field(buffer_ptr, crate::labels::LL_ARR_HDR_LEN_GEP)?;
-    let count_v = cg
-        .ir()
-        .load_int_at(len_slot, crate::labels::LL_ARR_HDR_LEN_LOAD)?;
+        .array_len_field(buffer_ptr, labels::LL_ARR_HDR_LEN_GEP)?;
+    let count_v = cg.ir().load_int_at(len_slot, labels::LL_ARR_HDR_LEN_LOAD)?;
     let v_raw = cg.lower_expr(value)?;
-    let v = crate::hir_codegen::array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
+    let v = array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
     let fill_byte_v = fill_byte
         .map(|b| cg.ir().const_exact(cg.context.i8_type(), i128::from(b)))
         .transpose()?;

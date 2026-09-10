@@ -22,6 +22,7 @@
 
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
+use axle_hir::PointerNullability;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
 use crate::error::SemanticError;
@@ -117,7 +118,7 @@ pub(crate) fn refcount_dec(ctx: &mut LowerCtx, operand: &AstExpression, span: Sp
         span,
         ty,
         HirExprKind::RefcountDec {
-            nullability: axle_hir::PointerNullability::of_operand(&inner),
+            nullability: PointerNullability::of_operand(&inner),
             class_id,
             inner: Box::new(inner),
             atomicity: Default::default(),
@@ -135,6 +136,10 @@ fn check_heap_shared(ctx: &mut LowerCtx, ty: &HirType, span: Span) {
 
 #[cfg(test)]
 mod tests {
+    use crate::error::ErrorCode;
+    use axle_ast::Mutability;
+    use axle_hir::LocalId;
+
     use super::*;
     use axle_ast::{Expression, ExpressionKind, NodeId};
 
@@ -207,9 +212,9 @@ mod tests {
         ctx.fn_ctx.scope.declare(
             "p".into(),
             Symbol {
-                kind: SymbolKind::Local(axle_hir::LocalId::new(0)),
+                kind: SymbolKind::Local(LocalId::new(0)),
                 ty: HirType::Ptr(Some(Box::new(HirType::I8))),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             },
         );
         Expression::new(ExpressionKind::Identifier("p".into()), sp(), NodeId::new(0))
@@ -223,9 +228,7 @@ mod tests {
         let p = raw_ptr_local(&mut ctx);
         let _ = dereference(&mut ctx, &p, sp());
         assert!(
-            ctx.errors
-                .iter()
-                .any(|d| d.code == crate::error::ErrorCode::E0707),
+            ctx.errors.iter().any(|d| d.code == ErrorCode::E0707),
             "expected E0707, got {:?}",
             ctx.errors
         );
@@ -240,9 +243,7 @@ mod tests {
             let _ = dereference(ctx, &p, sp());
         });
         assert!(
-            !ctx.errors
-                .iter()
-                .any(|d| d.code == crate::error::ErrorCode::E0707),
+            !ctx.errors.iter().any(|d| d.code == ErrorCode::E0707),
             "no E0707 expected inside unsafe, got {:?}",
             ctx.errors
         );

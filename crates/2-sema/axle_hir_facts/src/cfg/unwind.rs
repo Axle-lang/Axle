@@ -106,6 +106,8 @@ fn stamped_cleanups_mut(edge: &mut UnwindEdge) -> Option<&mut [HirStmt]> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ArenaId;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -156,7 +158,7 @@ mod tests {
             expr(HirExprKind::ArenaAlloc(HirArenaAllocation {
                 ty: TypeId::new(1),
                 args: Vec::new(),
-                arena: axle_hir::ArenaId::new(0),
+                arena: ArenaId::new(0),
                 strategy: HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
                 finalizer: None,

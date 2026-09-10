@@ -6,7 +6,10 @@
 //! `merged_stdlib_metadata()` between `fuzz_sema` and `fuzz_codegen`
 //! — a change to the merge logic now lives in one place.
 
+use std::mem;
 use std::sync::OnceLock;
+
+use axle_hir::stdlib_metadata::StdlibMetadata;
 
 /// Cache the merged stdlib + runtime metadata across iterations —
 /// re-deserialising on every fuzz call would dominate the wall
@@ -17,18 +20,18 @@ use std::sync::OnceLock;
 /// `bincode::deserialize` picks bincode 1.3's fixed-int config, which
 /// silently mismatches the build-script encoder and `UnexpectedEof`s on the
 /// first byte of every blob.
-pub fn merged_stdlib_metadata() -> &'static axle_hir::stdlib_metadata::StdlibMetadata {
-    static CELL: OnceLock<axle_hir::stdlib_metadata::StdlibMetadata> = OnceLock::new();
+pub fn merged_stdlib_metadata() -> &'static StdlibMetadata {
+    static CELL: OnceLock<StdlibMetadata> = OnceLock::new();
     CELL.get_or_init(|| {
         let mut merged =
-            axle_hir::stdlib_metadata::StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
+            StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
                 .expect("fuzz harness: stdlib_meta.bin failed to deserialise");
         if !axle_runtime::RUNTIME_METADATA.is_empty() {
             if let Ok(runtime) =
-                axle_hir::stdlib_metadata::StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA)
+                StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA)
             {
                 let mut modules = runtime.modules;
-                modules.extend(std::mem::take(&mut merged.modules));
+                modules.extend(mem::take(&mut merged.modules));
                 merged.modules = modules;
             }
         }

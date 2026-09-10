@@ -2,6 +2,7 @@
 
 use std::fmt::Write;
 
+use axle_hir::HirArraySegment;
 use axle_hir::{
     CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirBitBinary,
     HirCallExpr, HirCallTarget, HirCmpBinary, HirCompoundExpr, HirConditional, HirExpr,
@@ -158,8 +159,8 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
                     out.push_str(", ");
                 }
                 match seg {
-                    axle_hir::HirArraySegment::One(e) => write_expr(out, program, e),
-                    axle_hir::HirArraySegment::Spread(e) => {
+                    HirArraySegment::One(e) => write_expr(out, program, e),
+                    HirArraySegment::Spread(e) => {
                         out.push_str("...");
                         write_expr(out, program, e);
                     }
@@ -566,6 +567,12 @@ fn write_conditional(out: &mut String, program: &HirProgram, c: &HirConditional)
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::BoundsCheckPolicy;
+    use axle_hir::HirBlock;
+    use axle_hir::HirLenSource;
+    use axle_hir::IndexSignedness;
+    use axle_hir::ScalarSignedness;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{ArithOp, HirNodeId, HirType, LambdaId, LocalId};
@@ -591,7 +598,7 @@ mod tests {
     fn test_expr_to_str_arith_binary_renders_infix() {
         let e = HirExprKind::ArithBinary(HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: ArithOp::Mul,
             lhs: Box::new(expr(HirExprKind::IntLiteral(2))),
             rhs: Box::new(expr(HirExprKind::Local(LocalId::new(0)))),
@@ -607,7 +614,7 @@ mod tests {
 
     #[test]
     fn test_expr_to_str_async_block_renders_stmt_count() {
-        let block = axle_hir::HirBlock::new(vec![], Span::dummy());
+        let block = HirBlock::new(vec![], Span::dummy());
         assert_eq!(
             s(HirExprKind::AsyncBlock(Box::new(block))),
             "async { 0 stmt(s) }"
@@ -632,9 +639,9 @@ mod tests {
         let lv = HirLValue::Index {
             receiver: Box::new(expr(HirExprKind::Local(LocalId::new(1)))),
             idx: Box::new(expr(HirExprKind::IntLiteral(2))),
-            idx_signedness: axle_hir::IndexSignedness::Signed,
-            check: axle_hir::BoundsCheckPolicy::Checked,
-            len_source: axle_hir::HirLenSource::Unknown,
+            idx_signedness: IndexSignedness::Signed,
+            check: BoundsCheckPolicy::Checked,
+            len_source: HirLenSource::Unknown,
         };
         write_lvalue(&mut out, &prog(), &lv);
         assert_eq!(out, "local#1[2]");

@@ -3,6 +3,7 @@
 //! the only thing in the module's namespace at first glance.
 
 use axle_codegen_kernel::{DEFAULT_CODE_MODEL, DEFAULT_RELOC};
+use axle_hir::{ParamAbiAttrs, SlotClass, Stamped};
 
 use super::*;
 
@@ -101,7 +102,7 @@ fn returns_fresh_alloc_stamps_return_noalias_end_to_end() {
     let make = HirFunction {
         name: "make".into(),
         return_type: HirType::HeapOwned(Box::new(HirType::I64)),
-        returns_fresh_alloc: axle_hir::Stamped::conservative(true),
+        returns_fresh_alloc: Stamped::conservative(true),
         body: HirBlock::new(vec![], sp),
         span: sp,
         ..Default::default()
@@ -140,7 +141,7 @@ fn no_fresh_alloc_stamp_omits_return_noalias_end_to_end() {
     let identity = HirFunction {
         name: "identity".into(),
         return_type: HirType::HeapOwned(Box::new(HirType::I64)),
-        returns_fresh_alloc: axle_hir::Stamped::conservative(false),
+        returns_fresh_alloc: Stamped::conservative(false),
         body: HirBlock::new(vec![], sp),
         span: sp,
         ..Default::default()
@@ -289,8 +290,8 @@ fn with_opt_level_o2_strips_redundant_alloca() {
             // `slot_class_annotate` would set Direct here, and
             // codegen must honor it. Hand-rolled fixture sets
             // it explicitly because we bypass sema.
-            slot_class: axle_hir::SlotClass::Direct,
-            abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            slot_class: SlotClass::Direct,
+            abi_attrs: ParamAbiAttrs::default(),
             container_move: Default::default(),
             rc_convention: Default::default(),
         }],

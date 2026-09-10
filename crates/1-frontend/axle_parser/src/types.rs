@@ -3,6 +3,7 @@ use axle_lexer::token::primitive_ty as prim;
 use axle_lexer::Token;
 
 use crate::error::ParseError;
+use crate::messages;
 use crate::parser::Parser;
 
 mod paren;
@@ -102,12 +103,12 @@ impl Parser {
         if self.check(&Token::Dyn) {
             self.advance();
             if self.check(&Token::Dyn) {
-                return Err(self.error(crate::messages::ERR_DYN_REPEATED));
+                return Err(self.error(messages::ERR_DYN_REPEATED));
             }
             let base = self.parse_base_type()?;
             return match base {
                 AxleType::Named { .. } => Ok(mark_dyn(base)),
-                _ => Err(self.error(crate::messages::ERR_DYN_ON_PRIMITIVE)),
+                _ => Err(self.error(messages::ERR_DYN_ON_PRIMITIVE)),
             };
         }
         match self.peek().clone() {
@@ -200,8 +201,8 @@ impl Parser {
                 } = ty
                 else {
                     return Err(self.error_hint(
-                        crate::messages::ERR_EXTERN_TYPE_NOT_A_FUNCTION,
-                        crate::messages::HINT_EXTERN_TYPE_NOT_A_FUNCTION,
+                        messages::ERR_EXTERN_TYPE_NOT_A_FUNCTION,
+                        messages::HINT_EXTERN_TYPE_NOT_A_FUNCTION,
                     ));
                 };
                 Ok(AxleType::Function {
@@ -300,7 +301,7 @@ impl Parser {
                 self.advance();
                 let kw = self.expect_identifier()?;
                 if kw != "Self" {
-                    return Err(self.error(crate::messages::ERR_EXPECTED_SELF_IN_WHERE_GUARD));
+                    return Err(self.error(messages::ERR_EXPECTED_SELF_IN_WHERE_GUARD));
                 }
                 self.expect(Token::Colon)?;
                 let mut bounds = vec![self.parse_type()?];

@@ -116,6 +116,9 @@ fn pack_lane_bits<'ctx>(
 
 #[cfg(test)]
 mod tests {
+    use crate::error::CodegenError;
+    use axle_hir::ParamId;
+
     use crate::hir_codegen::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -162,7 +165,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::I8,
-            HirExprKind::Param(axle_hir::ParamId::new(0)),
+            HirExprKind::Param(ParamId::new(0)),
         );
         let movemask = HirExpr::new(
             HirNodeId::new(0),
@@ -181,7 +184,7 @@ mod tests {
         let f = HirFunction {
             name: "f".into(),
             params: vec![axle_hir::HirParameter {
-                id: axle_hir::ParamId::new(0),
+                id: ParamId::new(0),
                 name: "p".into(),
                 ty: HirType::I8,
                 ..Default::default()
@@ -252,7 +255,7 @@ mod tests {
             .expect_err("a float-lane movemask must be rejected in codegen");
         assert!(
             errs.iter()
-                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
             "float-lane movemask must surface a typed Internal error — got {errs:?}"
         );
     }

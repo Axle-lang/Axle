@@ -3,13 +3,15 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
+use core::time::Duration;
+
+use axle_common::lang::exception_name;
 use axle_runtime::marshal::AxleException;
 use axle_runtime::os_time::monotonic_nanos;
 use axle_runtime::sync::{Condvar, Mutex};
 use axle_stdlib_macros::axle_native;
 
-use crate::native::diagnostics;
-use crate::native::handles;
+use crate::native::{diagnostics, handles};
 
 /// Single-shot barrier: `count_down` decrements the counter; `wait_for`
 /// blocks until it reaches zero. Backed by a `Mutex<i32>` + `Condvar`.
@@ -88,7 +90,7 @@ fn __axle_stdlib_concurrent_CountDownLatch_waitForWithTimeout(
             if remaining <= 0 {
                 return false;
             }
-            let remaining = core::time::Duration::from_nanos(remaining as u64);
+            let remaining = Duration::from_nanos(remaining as u64);
             // The wait reports nothing, and nothing is asked of it: a
             // timeout and a spurious wake-up are the same event to this loop,
             // which re-tests the predicate and the deadline either way.
@@ -100,7 +102,7 @@ fn __axle_stdlib_concurrent_CountDownLatch_waitForWithTimeout(
         Some(v) => v,
         None => {
             AxleException::raise(
-                axle_common::lang::exception_name::IO_EXCEPTION,
+                exception_name::IO_EXCEPTION,
                 &diagnostics::invalid_handle_for("CountDownLatch"),
             );
             false

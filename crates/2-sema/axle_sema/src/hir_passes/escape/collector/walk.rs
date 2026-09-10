@@ -6,6 +6,7 @@
 //! here and forces a read-vs-leak decision rather than being silently skipped.
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::HirArraySegment;
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirType};
 
 use super::EscapeCollector;
@@ -204,8 +205,8 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             HirExprKind::ArrayConcat { segments, .. } => {
                 for seg in segments {
                     match seg {
-                        axle_hir::HirArraySegment::One(e)
-                        | axle_hir::HirArraySegment::Spread(e) => self.mark_if_heap(e),
+                        HirArraySegment::One(e)
+                        | HirArraySegment::Spread(e) => self.mark_if_heap(e),
                     }
                 }
             }

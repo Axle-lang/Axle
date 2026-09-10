@@ -5,7 +5,9 @@
 //! `crate::binary`.
 
 use std::collections::HashSet;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
+use std::{fs, thread};
 
 use inkwell::context::Context;
 use inkwell::module::Module;
@@ -13,14 +15,15 @@ use inkwell::module::Module;
 use axle_codegen_kernel::{EmitFormat, Reloc};
 use axle_common::{timed, Profiler};
 
-use super::pipeline::HostTuning;
-use super::Compiler;
+use super::pipeline::{self, HostTuning};
+use super::{parallel, Compiler};
+use crate::binary;
 use crate::binary::{
     module_to_binary_with_cpu, module_to_binary_with_machine, object_path, objects_to_binary,
     BinaryEmitPlan, MachineSource, ObjectEmit, TargetCpu,
 };
 use crate::error::llvm_err_vec as codegen_err_vec;
-use crate::error::CodegenError;
+use crate::error::{msg, CodegenError};
 use crate::timings::{EMIT_LINK, IR_BUILD, LLVM_OPT, REACH_PROBE, STAGE_DEPTH};
 use crate::units::{self, EmittedSet, UnitPlan};
 
@@ -88,7 +91,7 @@ impl Compiler {
         let target = self.effective_target();
         // Surface a typed `RuntimeLibNotFound` before burning a full
         // codegen pass that would only blow up at lld anyway.
-        crate::binary::verify_runtime_libs_available(&target).map_err(|e| vec![e])?;
+        binary::verify_runtime_libs_available(&target).map_err(|e| vec![e])?;
         // Create the output's parent directory up-front, like the
         // object / asm / bitcode paths do. Without this, `axle build -o
         // dist/app` with a missing `dist/` would surface a low-level lld
@@ -157,7 +160,7 @@ impl Compiler {
                 plan,
             ),
         });
-        result.map_err(|e| codegen_err_vec(crate::error::msg::failed_to_emit_binary(e)))
+        result.map_err(|e| codegen_err_vec(msg::failed_to_emit_binary(e)))
     }
 
     /// The split binary path: one object per unit, built concurrently, then a
@@ -178,7 +181,7 @@ impl Compiler {
                 let objects: Vec<PathBuf> = (0..units.len())
                     .map(|index| object_path(scratch, plan.target, index))
                     .collect();
-                super::parallel::emit_units(self, hir, units, &objects, prof)?;
+                parallel::emit_units(self, hir, units, &objects, prof)?;
                 Ok(objects)
             })
         })
@@ -239,7 +242,7 @@ impl Compiler {
         // `compile_hir_to_bitcode` bypasses `prepare_user_module` (it
         // builds the very blobs user compiles later link against), so it
         // verifies through the same shared helper directly.
-        super::pipeline::verify_module(&module)?;
+        pipeline::verify_module(&module)?;
         blob.run_passes(&module, blob.pass_target_machine()?.as_ref())?;
         // `as_slice()` includes inkwell's trailing nul terminator — that is
         // the byte layout `MemoryBuffer::create_from_memory_range` expects
@@ -273,9 +276,8 @@ impl Compiler {
     ) -> Result<(), Vec<CodegenError>> {
         let bytes = self.compile_hir_to_bitcode(hir)?;
         ensure_parent_dir(output)?;
-        std::fs::write(output, &bytes).map_err(|e| {
-            codegen_err_vec(crate::error::msg::failed_to_write_file(output.display(), e))
-        })
+        fs::write(output, &bytes)
+            .map_err(|e| codegen_err_vec(msg::failed_to_write_file(output.display(), e)))
     }
 
     /// Compile HIR to a native assembly file (`.s`).
@@ -322,7 +324,7 @@ impl Compiler {
             },
             prof: None,
         };
-        crate::binary::write_module(&module, output, &emit).map_err(|e| vec![e])
+        binary::write_module(&module, output, &emit).map_err(|e| vec![e])
     }
 }
 
@@ -330,8 +332,8 @@ impl Compiler {
 /// not say, which keeps a build that cannot ask from splitting into work it
 /// has no threads for.
 fn host_parallelism() -> usize {
-    std::thread::available_parallelism()
-        .map(std::num::NonZeroUsize::get)
+    thread::available_parallelism()
+        .map(NonZeroUsize::get)
         .unwrap_or(1)
 }
 
@@ -345,8 +347,8 @@ fn ensure_parent_dir(output: &Path) -> Result<(), Vec<CodegenError>> {
     if parent.as_os_str().is_empty() {
         return Ok(());
     }
-    std::fs::create_dir_all(parent)
-        .map_err(|e| codegen_err_vec(crate::error::msg::failed_to_create_dir(parent.display(), e)))
+    fs::create_dir_all(parent)
+        .map_err(|e| codegen_err_vec(msg::failed_to_create_dir(parent.display(), e)))
 }
 
 /// The LLVM symbol of every function `module` **defines**.
@@ -366,6 +368,11 @@ fn defined_symbols(module: &Module<'_>) -> HashSet<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+    use std::fs;
+    use std::process;
+    use std::thread;
+
     use super::ensure_parent_dir;
     use crate::compiler::Compiler;
     use crate::target::{Arch, Platform, TargetSpec};
@@ -412,19 +419,19 @@ mod tests {
     /// low-level "cannot open output file" from lld.
     #[test]
     fn test_ensure_parent_dir_creates_missing_nested_parent() {
-        let tid = format!("{:?}", std::thread::current().id());
+        let tid = format!("{:?}", thread::current().id());
         let tid_num: String = tid.chars().filter(|c| c.is_ascii_digit()).collect();
-        let base = std::env::temp_dir().join(format!(
+        let base = env::temp_dir().join(format!(
             "axle_ensure_parent_dir_{}_{}",
-            std::process::id(),
+            process::id(),
             tid_num
         ));
-        let _ = std::fs::remove_dir_all(&base);
+        let _ = fs::remove_dir_all(&base);
         let output = base.join("a").join("b").join("app.exe");
 
         let result = ensure_parent_dir(&output);
         let parent_exists = output.parent().map(|p| p.is_dir()).unwrap_or(false);
-        let _ = std::fs::remove_dir_all(&base);
+        let _ = fs::remove_dir_all(&base);
 
         assert!(result.is_ok(), "ensure_parent_dir must create the chain");
         assert!(parent_exists, "the nested parent chain must exist on disk");

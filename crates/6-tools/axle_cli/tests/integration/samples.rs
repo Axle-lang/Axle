@@ -8,7 +8,8 @@
 //! cores. Keeping coverage test-file-driven means new runtime features
 //! ship as `.axle` samples rather than extra Rust tests.
 
-use std::fs;
+use std::time::{Duration, Instant};
+use std::{fs, thread};
 
 use axle_cli::pipeline::{analyze_capturing, run_check_pipeline, AnalysisOutcome};
 
@@ -38,7 +39,7 @@ struct ExitTarget {
 /// loop never terminates regardless of the ceiling — so a high bound
 /// costs nothing on a real bug yet removes the false positive on a
 /// merely contended host.
-const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+const RUN_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Compile + run outcome for one [`ExitTarget`], carrying the timings
 /// and (on mismatch) the captured output for the failure report.
@@ -77,11 +78,11 @@ fn stderr_matches(t: &ExitTarget, stderr: &[u8]) -> bool {
 fn run_exit_sample(t: &ExitTarget) -> ExitOutcome {
     use std::process::{Command, Stdio};
 
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     let exe = compile_sample_to_exe(&t.name, &t.source, &t.source_path);
     let compile_ms = started.elapsed().as_millis();
 
-    let run_started = std::time::Instant::now();
+    let run_started = Instant::now();
     let mut child = match Command::new(exe.path())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -96,13 +97,13 @@ fn run_exit_sample(t: &ExitTarget) -> ExitOutcome {
         match child.try_wait() {
             Ok(Some(_)) => break,
             Ok(None) => {
-                if std::time::Instant::now() >= deadline {
+                if Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
                     timed_out = true;
                     break;
                 }
-                std::thread::sleep(std::time::Duration::from_millis(50));
+                thread::sleep(Duration::from_millis(50));
             }
             Err(e) => panic!("wait {}: {}", exe.path().display(), e),
         }
@@ -160,7 +161,7 @@ fn compile_pass_samples_with_expected_exit_run_correctly() {
         }
     }
 
-    let total_start = std::time::Instant::now();
+    let total_start = Instant::now();
     live_log(&format!(
         "[expected_exit] {} sample(s) (compile + run, {} workers)",
         targets.len(),
@@ -252,7 +253,7 @@ fn compile_pass_samples_pass_full_pipeline() {
     }
 
     let files = collect_axle_files(&samples_dir);
-    let total_start = std::time::Instant::now();
+    let total_start = Instant::now();
     live_log(&format!(
         "[compile_pass] {} sample(s) ({} workers)",
         files.len(),
@@ -267,7 +268,7 @@ fn compile_pass_samples_pass_full_pipeline() {
         let name = relative.to_string_lossy().to_string();
         let source =
             fs::read_to_string(path).unwrap_or_else(|e| panic!("IO error reading {}: {}", name, e));
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let ok = run_check_pipeline(&source, &name).is_ok();
         (name, ok, started.elapsed().as_millis())
     });
@@ -310,7 +311,7 @@ fn compile_fail_samples_fail_as_expected() {
     }
 
     let files = collect_axle_files(&samples_dir);
-    let total_start = std::time::Instant::now();
+    let total_start = Instant::now();
     live_log(&format!(
         "[compile_fail] {} sample(s) ({} workers)",
         files.len(),
@@ -326,7 +327,7 @@ fn compile_fail_samples_fail_as_expected() {
         let source =
             fs::read_to_string(path).unwrap_or_else(|e| panic!("IO error reading {}: {}", name, e));
 
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let outcome = analyze_capturing(&source, &name);
         let elapsed_ms = started.elapsed().as_millis();
 

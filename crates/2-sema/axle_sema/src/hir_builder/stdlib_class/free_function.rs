@@ -5,9 +5,12 @@
 //! `self`; the stdlib's `HirFunctionExport.params` is used verbatim
 //! as the function's parameter list.
 
+use axle_ast::OwnershipKind;
+use axle_common::abi::symbol_dispatch;
 use axle_common::id_alloc::IdAllocator;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirFunctionExport;
+use axle_hir::{naming, HirFunctionKind};
 use axle_hir::{FunctionId, HirBlock, HirFunction, HirParameter, HirType};
 
 use super::type_ref::{lower_type_ref, resolve_throws_names};
@@ -45,7 +48,7 @@ pub(super) fn build_native_hir_function(
     span: Span,
 ) -> HirFunction {
     HirFunction {
-        kind: axle_hir::HirFunctionKind::Free,
+        kind: HirFunctionKind::Free,
         id: FunctionId::new(0),
         name: ffi_symbol,
         params,
@@ -68,7 +71,7 @@ pub(super) fn build_native_hir_function(
 fn ffi_symbol_for(module_path: &str, export: &HirFunctionExport) -> String {
     match &export.link_name {
         Some(sym) => sym.clone(),
-        None => axle_common::abi::symbol_dispatch::mangle(module_path, &export.name),
+        None => symbol_dispatch::mangle(module_path, &export.name),
     }
 }
 
@@ -98,12 +101,12 @@ fn push_native_fn(
                 .get(i)
                 .filter(|n| !n.is_empty())
                 .cloned()
-                .unwrap_or_else(|| axle_hir::naming::synthetic_arg_name(i));
+                .unwrap_or_else(|| naming::synthetic_arg_name(i));
             params.push(HirParameter::new(
                 ctx.alloc_param_id(),
                 name,
                 lower_type_ref(ctx, p_ty, span),
-                axle_ast::OwnershipKind::default(),
+                OwnershipKind::default(),
                 span,
             ));
         }
@@ -152,7 +155,7 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
     };
     // Skip class methods (shape "Class.method") — those are
     // handled by the class-synthesis path.
-    if axle_hir::naming::is_qualified_method_key(&export.name) {
+    if naming::is_qualified_method_key(&export.name) {
         return false;
     }
     let ffi_symbol = ffi_symbol_for(&module_path, &export);

@@ -12,8 +12,8 @@
 
 #![allow(dead_code)]
 
-use std::fs;
 use std::path::PathBuf;
+use std::{fs, mem};
 
 use axle_codegen::Compiler;
 use axle_hir::stdlib_metadata::StdlibMetadata;
@@ -35,7 +35,7 @@ pub fn merged_stdlib_metadata() -> StdlibMetadata {
     if !axle_runtime::RUNTIME_METADATA.is_empty() {
         if let Ok(runtime) = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA) {
             let mut modules = runtime.modules;
-            modules.extend(std::mem::take(&mut meta.modules));
+            modules.extend(mem::take(&mut meta.modules));
             meta.modules = modules;
         }
     }

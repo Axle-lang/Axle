@@ -55,12 +55,13 @@ use axle_hir::control_flow::arm_leaves_join;
 use axle_hir::{HirFunctionKind, HirProgram};
 
 use self::fields::{class_name, required_fields};
+use self::no_constructor::report_classes_with_no_constructor;
 use self::walk::CtorFieldInit;
 use crate::error::SemanticError;
 
 /// Run the rule over every constructor in `program`.
 pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    self::no_constructor::report_classes_with_no_constructor(program, errors);
+    report_classes_with_no_constructor(program, errors);
     for f in &program.functions {
         let HirFunctionKind::Constructor { class, .. } = f.kind else {
             continue;

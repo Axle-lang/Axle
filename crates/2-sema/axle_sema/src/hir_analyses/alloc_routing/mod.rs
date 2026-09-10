@@ -26,6 +26,7 @@ use axle_hir::{
     ArrayElementCleanup, HirAllocStrategy, HirExpr, HirExprKind, HirFunctionKind, HirProgram,
     TypeId,
 };
+use axle_hir::{ElementOwnership, HirType};
 
 /// Top-level entry point: visit every function body, stamping each
 /// allocation site with its finalised strategy.
@@ -70,7 +71,7 @@ impl AllocRouter {
         // particular `malloc<string>` feeds a collection, but zeroing a
         // non-owned string buffer is harmless (a defined null), so it zeroes
         // regardless — the ownership gate lives in `synth_dtor`.
-        if matches!(elem, axle_hir::HirType::String) {
+        if matches!(elem, HirType::String) {
             return true;
         }
         !matches!(
@@ -85,7 +86,7 @@ impl AllocRouter {
                 // would leave the slots uninitialised for the one caller
                 // that does prove ownership, and its walk would free
                 // whatever the allocator left behind.
-                axle_hir::ElementOwnership::owns_objects()
+                ElementOwnership::owns_objects()
             ),
             ArrayElementCleanup::None
         )

@@ -89,6 +89,8 @@ impl<'a> HirVisitMut for ReturnWidener<'a> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::LambdaId;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{CastKind, HirExpr, HirExprKind, HirFunction, HirNodeId};
@@ -165,7 +167,7 @@ mod tests {
     fn test_run_lambda_i32_return_in_i64_lambda_widened() {
         let mut p = HirProgram::new();
         p.lambdas.push(axle_hir::HirLambda {
-            id: axle_hir::LambdaId::new(0),
+            id: LambdaId::new(0),
             params: Vec::new(),
             return_type: HirType::I64,
             body: return_block(int_lit(HirType::I32, 7)),

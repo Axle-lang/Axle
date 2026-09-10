@@ -1,6 +1,9 @@
 //! Best-effort host / toolchain snapshot embedded in JSON reports.
 
+use std::env::consts;
 use std::process::Command;
+use std::time::{self, SystemTime};
+use std::{path, thread};
 
 use serde::Serialize;
 
@@ -30,13 +33,13 @@ impl Snapshot {
     pub fn capture(axle_version: &str) -> Self {
         Self {
             axle_version: axle_version.to_string(),
-            host_os: std::env::consts::OS.to_string(),
-            host_arch: std::env::consts::ARCH.to_string(),
-            cpu_count: std::thread::available_parallelism()
+            host_os: consts::OS.to_string(),
+            host_arch: consts::ARCH.to_string(),
+            cpu_count: thread::available_parallelism()
                 .map(|n| n.get() as u32)
                 .unwrap_or(0),
-            timestamp_unix: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            timestamp_unix: SystemTime::now()
+                .duration_since(time::UNIX_EPOCH)
                 .map(|d| d.as_secs())
                 .unwrap_or(0),
             tools: ToolVersions {
@@ -49,7 +52,7 @@ impl Snapshot {
 
 /// Probe `axle --version` from the binary path used to spawn child compiles.
 /// Falls back to the crate package version if probing fails.
-pub fn probe_axle_version(axle_bin: &std::path::Path) -> String {
+pub fn probe_axle_version(axle_bin: &path::Path) -> String {
     if let Ok(output) = Command::new(axle_bin).arg(FLAG_VERSION).output() {
         if output.status.success() {
             let s = String::from_utf8_lossy(&output.stdout);

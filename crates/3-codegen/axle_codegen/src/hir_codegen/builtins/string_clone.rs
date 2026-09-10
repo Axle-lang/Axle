@@ -295,6 +295,11 @@ fn call_shim<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
+    use crate::labels;
+    use axle_common::limits;
+    use axle_hir::builtins;
+    use axle_hir::ParamId;
+
     use crate::hir_codegen::compile_hir_to_module;
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
@@ -318,7 +323,7 @@ mod tests {
     /// acquisition site reads a parameter, which is exactly what
     /// `element_reclaim::store_disposition` matches on.
     fn compile_clone_of(arg: HirExpr) -> Result<String, ()> {
-        let id = axle_hir::builtins::id_for(fn_name::STRING_CLONE)
+        let id = builtins::id_for(fn_name::STRING_CLONE)
             .expect("the __string_clone builtin must resolve to an id")
             .0;
         let call = HirExpr::new(
@@ -338,7 +343,7 @@ mod tests {
         hir.push_function(HirFunction {
             name: "f".into(),
             params: vec![axle_hir::HirParameter {
-                id: axle_hir::ParamId::new(0),
+                id: ParamId::new(0),
                 name: "s".into(),
                 ty: HirType::String,
                 ..Default::default()
@@ -360,7 +365,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::String,
-            HirExprKind::Param(axle_hir::ParamId::new(0)),
+            HirExprKind::Param(ParamId::new(0)),
         )
     }
 
@@ -420,9 +425,9 @@ mod tests {
         // would happen to be.
         let total = format!(
             "%{} = add i64 %{}, {}",
-            crate::labels::LL_STR_CLONE_TOTAL,
-            crate::labels::LL_STR_CLONE_LEN,
-            axle_common::limits::STRING_ALLOC_OVERHEAD_BYTES,
+            labels::LL_STR_CLONE_TOTAL,
+            labels::LL_STR_CLONE_LEN,
+            limits::STRING_ALLOC_OVERHEAD_BYTES,
         );
         assert!(
             ir.contains(&total),

@@ -18,6 +18,7 @@
 use std::collections::HashMap;
 
 use axle_hir::{HirProgram, HirTypeDef, TypeId};
+use axle_sema_kernel::dataflow;
 
 /// Fill `program.subclass_closure` with one entry per class TypeId.
 /// Idempotent: clears the map first so repeated runs don't accumulate.
@@ -43,7 +44,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     let mut closure: HashMap<TypeId, Vec<TypeId>> = HashMap::with_capacity(class_ids.len());
     for parent in &class_ids {
         // Transitive descendants of `parent` (includes `parent` as the seed).
-        let descendants = axle_sema_kernel::dataflow::propagate([parent.0], |n| {
+        let descendants = dataflow::propagate([parent.0], |n| {
             children.get(&n).cloned().unwrap_or_default()
         });
         // Emit `parent` first, then every descendant in `program.types`
@@ -62,6 +63,8 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use super::*;
     use axle_hir::{HirProgram, HirTypeDef, TypeId};
 
@@ -75,7 +78,7 @@ mod tests {
             traits: Vec::new(),
             fields: Vec::new(),
             methods: Vec::new(),
-            span: axle_diagnostics::Span::dummy(),
+            span: Span::dummy(),
         }
     }
 

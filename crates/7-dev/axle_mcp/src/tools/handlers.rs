@@ -8,14 +8,18 @@
 //! Entry: called by the dispatcher in [`super`].
 
 use std::collections::BTreeSet;
+use std::env::consts;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::{fs, process};
 
 use serde_json::{json, Value};
 
 use axle_codegen::OptLevel;
+use axle_common::Profiler;
 use axle_hir::decision;
 
+use crate::compile::Unit;
 use crate::compile::{
     codegen_fail, compile_input, compile_input_profiled, make_compiler, parse_only,
 };
@@ -61,7 +65,7 @@ pub fn hir(args: &Value) -> Envelope {
 
 /// `axle_hir { mode: "spy" }` — resolve the `fn` + `name` args and track
 /// read/write sites of that binding. Missing args are a TOOL-class error.
-fn spy_hir(unit: &crate::compile::Unit, args: &Value) -> Envelope {
+fn spy_hir(unit: &Unit, args: &Value) -> Envelope {
     let (Some(fn_name), Some(binding)) = (
         args.get("fn").and_then(Value::as_str),
         args.get("name").and_then(Value::as_str),
@@ -97,7 +101,7 @@ pub fn ast(args: &Value) -> Envelope {
     let (source, path) = if let Some(s) = args.get("inline").and_then(Value::as_str) {
         (s.to_string(), "<inline>.axle".to_string())
     } else if let Some(f) = args.get("file").and_then(Value::as_str) {
-        match std::fs::read_to_string(f) {
+        match fs::read_to_string(f) {
             Ok(c) => (c, f.to_string()),
             Err(e) => {
                 return Envelope::new(Verdict::Fail, format!("cannot read `{f}`: {e}"))
@@ -259,7 +263,7 @@ pub fn trace(args: &Value) -> Envelope {
     let Some(recorder) = decision::recorder() else {
         return recorder_busy();
     };
-    let prof = axle_common::Profiler::new(None);
+    let prof = Profiler::new(None);
     let unit = compile_input_profiled(args, Some(&prof));
     let log = recorder.take();
     if let Err(fail) = unit {
@@ -291,19 +295,14 @@ fn resolve_out(args: &Value, emit: &str) -> Result<PathBuf, String> {
         return Ok(PathBuf::from(out));
     }
     let dir = sandbox::base_dir().join("build");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{e}"))?;
+    fs::create_dir_all(&dir).map_err(|e| format!("{e}"))?;
     let ext = match emit {
         "object" => ".o",
         "bitcode" => ".bc",
-        _ => std::env::consts::EXE_SUFFIX,
+        _ => consts::EXE_SUFFIX,
     };
     let nonce = BUILD_COUNTER.fetch_add(1, Ordering::Relaxed);
-    Ok(dir.join(format!(
-        "axle_build_{}_{}{}",
-        std::process::id(),
-        nonce,
-        ext
-    )))
+    Ok(dir.join(format!("axle_build_{}_{}{}", process::id(), nonce, ext)))
 }
 
 /// `axle_build` — full pipeline to a binary / object / bitcode artefact.
@@ -344,6 +343,8 @@ pub fn build(args: &Value) -> Envelope {
 
 #[cfg(test)]
 mod tests {
+    use crate::compile;
+
     use super::*;
 
     // ── opt_level ────────────────────────────────────────────────────
@@ -440,8 +441,8 @@ mod tests {
 
     // ── spy_hir: the fn/name presence gate ──────────────────────────────
 
-    fn tiny_unit() -> crate::compile::Unit {
-        match crate::compile::compile_once("fn main() : void {}", "<test>.axle") {
+    fn tiny_unit() -> Unit {
+        match compile::compile_once("fn main() : void {}", "<test>.axle") {
             Ok(unit) => unit,
             Err(_) => panic!("a trivial valid program must compile"),
         }
@@ -450,8 +451,8 @@ mod tests {
     /// A unit whose `main` declares a real local `x` — lets the
     /// both-args-present spy test reach a genuine binding instead of
     /// tripping the (unrelated) `E_NO_BINDING` tool error.
-    fn unit_with_local_x() -> crate::compile::Unit {
-        match crate::compile::compile_once("fn main() : void { let x : i32 = 1; }", "<test>.axle") {
+    fn unit_with_local_x() -> Unit {
+        match compile::compile_once("fn main() : void { let x : i32 = 1; }", "<test>.axle") {
             Ok(unit) => unit,
             Err(_) => panic!("a trivial valid program with a local must compile"),
         }

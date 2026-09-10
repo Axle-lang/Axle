@@ -5,6 +5,7 @@
 //! single-step [`HirProgram::class_base`]) but split out so neither file
 //! carries the other's bulk.
 
+use axle_common::limits;
 use axle_sema_kernel::graph::chain::{walk_chain, Chain};
 
 use super::HirProgram;
@@ -51,11 +52,9 @@ pub fn base_chain_of(types: &[(TypeId, HirTypeDef)], id: TypeId) -> Vec<TypeId> 
 /// naming the class a cycle closes onto, or one that must not conclude from
 /// an incomplete chain — reads the [`Chain`] instead.
 pub fn base_chain_walk(types: &[(TypeId, HirTypeDef)], id: TypeId) -> Chain<TypeId> {
-    walk_chain(
-        id,
-        axle_common::limits::MAX_INHERITANCE_DEPTH as u32,
-        |cur| class_base_of(types, cur),
-    )
+    walk_chain(id, limits::MAX_INHERITANCE_DEPTH as u32, |cur| {
+        class_base_of(types, cur)
+    })
 }
 
 impl HirProgram {

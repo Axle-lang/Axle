@@ -14,6 +14,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
+use axle_hir::UnaryOp;
 use axle_hir::{
     ArithOp, FunctionId, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram,
 };
@@ -155,9 +156,7 @@ fn is_int_constant(e: &HirExpr) -> bool {
     let e = peel_casts(e);
     match &e.kind {
         HirExprKind::IntLiteral(_) | HirExprKind::CharLiteral(_) => true,
-        HirExprKind::Unary(u) => {
-            matches!(u.op, axle_hir::UnaryOp::Neg) && is_int_constant(&u.operand)
-        }
+        HirExprKind::Unary(u) => matches!(u.op, UnaryOp::Neg) && is_int_constant(&u.operand),
         _ => false,
     }
 }

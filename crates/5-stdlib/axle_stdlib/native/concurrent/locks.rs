@@ -10,8 +10,7 @@ use axle_runtime::sync::{Condvar, Mutex};
 use axle_runtime::sync::{RawRwLock, ReentrantMutex};
 use axle_stdlib_macros::axle_native;
 
-use crate::native::diagnostics;
-use crate::native::handles;
+use crate::native::{diagnostics, handles};
 
 // ============================================================================
 // ReentrantLock

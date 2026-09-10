@@ -10,6 +10,8 @@
 //! and fold on that, changing what the program computes. So every refusal here
 //! resolves to *fewer* flags.
 
+use std::ops::BitOr;
+
 use inkwell::values::{BasicValueEnum, FastMathFlags, InstructionValue};
 
 use super::instruction_of;
@@ -59,7 +61,7 @@ impl FastMath {
     }
 }
 
-impl std::ops::BitOr for FastMath {
+impl BitOr for FastMath {
     type Output = Self;
 
     fn bitor(self, other: Self) -> Self {

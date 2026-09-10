@@ -11,13 +11,16 @@
 use tower_lsp::lsp_types::{Location, Position, Url};
 
 use axle_diagnostics::{SourceMap, Span};
+use axle_hir::HirTypeDef;
 use axle_hir::{
     walk_hir_expr, walk_hir_program, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction,
     HirFunctionKind, HirNodeId, HirProgram, HirVisit, LocalId, MethodId, ParamId, TypeId,
 };
+use axle_lexer::Token;
 
 use crate::conversions::{position_to_offset, to_tower_range};
 use crate::document::Document;
+use crate::{conversions, type_refs};
 
 /// What a cursor resolves to. Only variants we can cross-reference
 /// are tracked — opaque call targets (builtin, import, lambda)
@@ -80,7 +83,7 @@ pub fn references_at(
         .filter_map(|span| {
             Some(Location {
                 // A reference may sit in another project file.
-                uri: crate::conversions::uri_for_source(&report.source_map, span.source())
+                uri: conversions::uri_for_source(&report.source_map, span.source())
                     .unwrap_or_else(|| uri.clone()),
                 range: to_tower_range(report.source_map.span_to_lsp_range(span)?),
             })
@@ -150,7 +153,7 @@ impl HirVisit for CursorClassifier {
                 // Any expression that names a user type (`new T()`,
                 // `T { … }`, `x as T`, `x is T`, `T::Variant`) resolves to a
                 // rename-able type target.
-                _ => crate::type_refs::expr_type_target(expr).map(RefTarget::Type),
+                _ => type_refs::expr_type_target(expr).map(RefTarget::Type),
             };
             return;
         }
@@ -173,7 +176,7 @@ pub fn collect_reference_spans(
     // the dedicated collector unions the expression sites with the re-lexed
     // `: T` annotation regions.
     if let RefTarget::Type(id) = target {
-        return crate::type_refs::collect_type_spans(hir, source_map, id, include_declaration);
+        return type_refs::collect_type_spans(hir, source_map, id, include_declaration);
     }
     let mut collector = Collector {
         target,
@@ -203,7 +206,7 @@ pub fn declaration_span(
     let (raw, name) = match target {
         // A type's declaration head is already the identifier span (stamped
         // by sema); the dedicated collector narrows it.
-        RefTarget::Type(id) => return crate::type_refs::type_decl_name_span(hir, source_map, id),
+        RefTarget::Type(id) => return type_refs::type_decl_name_span(hir, source_map, id),
         RefTarget::Local { fn_id, local } => {
             let f = hir.functions.get(fn_id.0 as usize)?;
             let l = f.locals.iter().find(|l| l.id == local)?;
@@ -225,9 +228,9 @@ pub fn declaration_span(
         RefTarget::Field { origin, index } => {
             let (_, def) = hir.types.get(origin.0 as usize)?;
             let field = match def {
-                axle_hir::HirTypeDef::Class { fields, .. }
-                | axle_hir::HirTypeDef::Exception { fields, .. }
-                | axle_hir::HirTypeDef::Struct { fields, .. } => fields.get(index as usize)?,
+                HirTypeDef::Class { fields, .. }
+                | HirTypeDef::Exception { fields, .. }
+                | HirTypeDef::Struct { fields, .. } => fields.get(index as usize)?,
                 _ => return None,
             };
             (field.span, field.name.as_str())
@@ -272,8 +275,8 @@ fn method_name_span_before_body(source_map: &SourceMap, body: Span, short: &str)
     // so a closer match is this method's own head, not an enclosing one.
     let mut found = None;
     for pair in toks.windows(2) {
-        if matches!(&pair[0].token, axle_lexer::Token::Fn) {
-            if let axle_lexer::Token::Identifier(n) = &pair[1].token {
+        if matches!(&pair[0].token, Token::Fn) {
+            if let Token::Identifier(n) = &pair[1].token {
                 if n == short {
                     found = Some(Span::with_source(
                         body.source(),
@@ -305,7 +308,7 @@ fn field_name_span(source_map: &SourceMap, access: Span) -> Span {
     match toks
         .iter()
         .rev()
-        .find(|t| matches!(&t.token, axle_lexer::Token::Identifier(_)))
+        .find(|t| matches!(&t.token, Token::Identifier(_)))
     {
         Some(t) => Span::with_source(
             access.source(),
@@ -339,7 +342,7 @@ fn narrow_to_name(source_map: &SourceMap, raw: Span, name: &str) -> Span {
     };
     match toks
         .iter()
-        .find(|t| matches!(&t.token, axle_lexer::Token::Identifier(n) if n == short))
+        .find(|t| matches!(&t.token, Token::Identifier(n) if n == short))
     {
         Some(t) => Span::with_source(
             raw.source(),

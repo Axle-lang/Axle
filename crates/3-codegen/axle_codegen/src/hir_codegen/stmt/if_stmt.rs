@@ -126,6 +126,9 @@ fn seal_merge(cg: &mut ProgramCodegen<'_, '_>) -> Result<(), CodegenError> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ParamAbiAttrs;
+    use axle_hir::SlotClass;
+
     use crate::Compiler;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
@@ -167,8 +170,8 @@ mod tests {
                 ty: HirType::Bool,
                 ownership: OwnershipKind::Borrowed,
                 span: Span::dummy(),
-                slot_class: axle_hir::SlotClass::Direct,
-                abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                slot_class: SlotClass::Direct,
+                abi_attrs: ParamAbiAttrs::default(),
                 container_move: Default::default(),
                 rc_convention: Default::default(),
             }],

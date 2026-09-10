@@ -238,6 +238,8 @@ fn __axle_stdlib_process_ProcessBuilder___release(handle: i64) {
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+
     use super::*;
     use std::ptr;
 
@@ -312,7 +314,7 @@ mod tests {
         let mut threads = Vec::new();
         for i in 0..2 {
             let tx = tx.clone();
-            threads.push(std::thread::spawn(move || {
+            threads.push(thread::spawn(move || {
                 let builder = builder_for("exit 0");
                 let child = __axle_stdlib_process_ProcessBuilder_start(builder, ptr::null_mut());
                 let status = if child == 0 {

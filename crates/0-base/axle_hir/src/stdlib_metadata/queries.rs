@@ -28,6 +28,7 @@ use super::{
     exports_named, HirClassExport, HirConstExport, HirFunctionExport, HirTraitExport,
     HirTypeExport, HirTypeExportKind, StdlibKind, StdlibMetadata,
 };
+use crate::naming;
 
 impl StdlibMetadata {
     /// Locate a function by its fully-qualified name. Returns
@@ -287,7 +288,7 @@ impl StdlibMetadata {
     pub fn resolves_as_member(&self, written: &str, name: &str) -> bool {
         let canonical = self.canonical_module_path(written);
         let below = format!("{canonical}/");
-        let suffix = format!("{}{}", crate::naming::LLVM_SEP, name);
+        let suffix = format!("{}{}", naming::LLVM_SEP, name);
         self.modules
             .iter()
             .filter(|m| m.path == canonical || m.path.starts_with(&below))

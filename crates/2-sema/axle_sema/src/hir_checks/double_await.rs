@@ -34,10 +34,12 @@
 //! iterations" rule the runtime contract demands.
 
 use std::collections::{HashMap, HashSet};
+use std::mem;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, PlaceRef};
 
+use super::harness;
 use crate::error::SemanticError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -48,7 +50,7 @@ enum TaskKey {
 
 /// Run the double-await check on every function in `program`.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    super::harness::for_each_user_function(program, errors, check_function);
+    harness::for_each_user_function(program, errors, check_function);
 }
 
 fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
@@ -125,9 +127,9 @@ impl<'a> DoubleAwait<'a> {
         entry: &HashSet<TaskKey>,
         body: impl FnOnce(&mut Self),
     ) -> HashSet<TaskKey> {
-        let saved = std::mem::replace(&mut self.awaited, entry.clone());
+        let saved = mem::replace(&mut self.awaited, entry.clone());
         body(self);
-        std::mem::replace(&mut self.awaited, saved)
+        mem::replace(&mut self.awaited, saved)
     }
 }
 
@@ -378,6 +380,10 @@ impl<'a> HirVisit for DoubleAwait<'a> {
 
 #[cfg(test)]
 mod tests {
+    use crate::error::ErrorCode;
+    use axle_hir::AwaitRuntime;
+    use axle_hir::HirElse;
+
     use super::*;
     use crate::hir_checks::test_support::fn_with_locals as fn_with;
     use axle_diagnostics::Span;
@@ -420,7 +426,7 @@ mod tests {
             HirType::I32,
             HirExprKind::Await(HirAwait {
                 future: Box::new(fut),
-                runtime: axle_hir::AwaitRuntime::Thread,
+                runtime: AwaitRuntime::Thread,
                 unwind: Default::default(),
             }),
         )
@@ -436,7 +442,7 @@ mod tests {
         let mut errors = Vec::new();
         check_function(&f, &mut errors);
         assert_eq!(errors.len(), 1, "{:?}", errors);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0510);
+        assert_eq!(errors[0].code, ErrorCode::E0510);
     }
 
     #[test]
@@ -483,10 +489,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: bool_lit(),
                 then_block: HirBlock::new(vec![await_stmt(0)], sp()),
-                else_arm: Some(axle_hir::HirElse::Block(HirBlock::new(
-                    vec![await_stmt(0)],
-                    sp(),
-                ))),
+                else_arm: Some(HirElse::Block(HirBlock::new(vec![await_stmt(0)], sp()))),
             }),
             sp(),
         );
@@ -514,7 +517,7 @@ mod tests {
         let mut errors = Vec::new();
         check_function(&f, &mut errors);
         assert_eq!(errors.len(), 1, "{:?}", errors);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0510);
+        assert_eq!(errors[0].code, ErrorCode::E0510);
     }
 
     /// `if c { await x } else { await x }; await x` — `x` is awaited
@@ -528,10 +531,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: bool_lit(),
                 then_block: HirBlock::new(vec![await_stmt(0)], sp()),
-                else_arm: Some(axle_hir::HirElse::Block(HirBlock::new(
-                    vec![await_stmt(0)],
-                    sp(),
-                ))),
+                else_arm: Some(HirElse::Block(HirBlock::new(vec![await_stmt(0)], sp()))),
             }),
             sp(),
         );
@@ -539,7 +539,7 @@ mod tests {
         let mut errors = Vec::new();
         check_function(&f, &mut errors);
         assert_eq!(errors.len(), 1, "{:?}", errors);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0510);
+        assert_eq!(errors[0].code, ErrorCode::E0510);
     }
 
     fn while_loop(body: Vec<HirStmt>) -> HirStmt {
@@ -563,7 +563,7 @@ mod tests {
         let mut errors = Vec::new();
         check_function(&f, &mut errors);
         assert_eq!(errors.len(), 1, "{:?}", errors);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0510);
+        assert_eq!(errors[0].code, ErrorCode::E0510);
     }
 
     /// A single `await x` *outside* any loop stays clean — the loop
@@ -621,7 +621,7 @@ mod tests {
         let mut errors = Vec::new();
         check_function(&f, &mut errors);
         assert_eq!(errors.len(), 1, "{:?}", errors);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0510);
+        assert_eq!(errors[0].code, ErrorCode::E0510);
     }
 
     fn for_loop(update_awaits: bool, body: Vec<HirStmt>) -> HirStmt {
@@ -650,7 +650,7 @@ mod tests {
         let mut errors = Vec::new();
         check_function(&f, &mut errors);
         assert_eq!(errors.len(), 1, "{:?}", errors);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0510);
+        assert_eq!(errors[0].code, ErrorCode::E0510);
     }
 
     /// `for (; ; t.join()) { }` — the `update` clause runs every
@@ -662,7 +662,7 @@ mod tests {
         let mut errors = Vec::new();
         check_function(&f, &mut errors);
         assert_eq!(errors.len(), 1, "{:?}", errors);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0510);
+        assert_eq!(errors[0].code, ErrorCode::E0510);
     }
 
     fn for_of_loop(body: Vec<HirStmt>) -> HirStmt {
@@ -692,7 +692,7 @@ mod tests {
         let mut errors = Vec::new();
         check_function(&f, &mut errors);
         assert_eq!(errors.len(), 1, "{:?}", errors);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0510);
+        assert_eq!(errors[0].code, ErrorCode::E0510);
     }
 
     fn ternary_awaiting_both(id: u32) -> HirExpr {
@@ -733,9 +733,7 @@ mod tests {
         let mut errors = Vec::new();
         check_function(&f, &mut errors);
         assert_eq!(errors.len(), 2, "{:?}", errors);
-        assert!(errors
-            .iter()
-            .all(|e| e.code == crate::error::ErrorCode::E0510));
+        assert!(errors.iter().all(|e| e.code == ErrorCode::E0510));
     }
 
     /// `while (t.join() > 0) { }` — the loop *condition* re-executes every
@@ -759,7 +757,7 @@ mod tests {
         let mut errors = Vec::new();
         check_function(&f, &mut errors);
         assert_eq!(errors.len(), 1, "{:?}", errors);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0510);
+        assert_eq!(errors[0].code, ErrorCode::E0510);
     }
 
     /// `for (; t.join() > 0 ;) { }` — same as the `while` condition: the
@@ -781,6 +779,6 @@ mod tests {
         let mut errors = Vec::new();
         check_function(&f, &mut errors);
         assert_eq!(errors.len(), 1, "{:?}", errors);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0510);
+        assert_eq!(errors[0].code, ErrorCode::E0510);
     }
 }

@@ -24,6 +24,7 @@
 
 use inkwell::values::IntValue;
 
+use axle_common::abi;
 use axle_hir::HirType;
 
 use crate::error::{internal_err, msg, CodegenError};
@@ -272,7 +273,7 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
         labels::LL_ARR_SIZE_OVF_PANIC,
         labels::LL_ARR_SIZE_OVF_OK,
         labels::LL_ARR_SIZE_OVF_ABORT,
-        axle_common::abi::ARRAY_ALLOC_SIZE_OVERFLOW_MSG,
+        abi::ARRAY_ALLOC_SIZE_OVERFLOW_MSG,
     )?;
     Ok(total)
 }

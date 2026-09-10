@@ -46,10 +46,11 @@ use axle_codegen_kernel::{
     NullGuardLabels, SyncScope,
 };
 use axle_common::abi::{fn_name, REFCOUNT_DEC_UNDERFLOW_MSG, REFCOUNT_INC_OVERFLOW_MSG};
+use axle_common::limits;
 use axle_hir::{HirExpr, HirExprKind, RefcountAtomicity, TypeId};
 
 use super::runtime_call::{emit_runtime_guard, RuntimeCall};
-use super::ProgramCodegen;
+use super::{dtor, ProgramCodegen};
 use crate::abi_resolver::runtime_symbol;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
@@ -65,8 +66,7 @@ pub(in crate::hir_codegen) use axle_hir::PointerNullability;
 /// count just reached zero). Sourced from the cross-crate protocol constant
 /// (`axle_common::limits`) the runtime's `axle_refcount_decrement` return
 /// encodes, so the drop sentinel cannot drift between the two.
-pub(in crate::hir_codegen) const REFCOUNT_LAST_DROP: u64 =
-    axle_common::limits::REFCOUNT_LAST_DROP as u64;
+pub(in crate::hir_codegen) const REFCOUNT_LAST_DROP: u64 = limits::REFCOUNT_LAST_DROP as u64;
 
 /// The invariant the strong-count slot's width is read under.
 const COUNT_IS_AN_INT: &str = "the shared strong count is an integer field";
@@ -428,7 +428,7 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     // so without this an owning element's RAII resources leak on the last
     // drop.
     if let Some(class_id) = class_id {
-        super::dtor::emit_if_any(cg, class_id, ptr)?;
+        dtor::emit_if_any(cg, class_id, ptr)?;
     }
     RuntimeCall::new(cg, free_sym)
         .arg_ptr(ptr)

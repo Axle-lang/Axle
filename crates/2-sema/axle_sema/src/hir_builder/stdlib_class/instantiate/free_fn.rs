@@ -15,11 +15,15 @@
 //! codegen exactly like a template; the instantiation that makes the caller
 //! concrete re-specialises the call through [`super::respecialise`].
 
+use std::mem;
+
 use axle_diagnostics::Span;
+use axle_hir::TypeId;
 use axle_hir::{FunctionId, HirExpr, HirFunction, HirType};
 
 use super::body_subst::BodySubstituter;
 use super::subst::{contains_type_param, substitute};
+use super::{match_type_fold, respecialise};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 
@@ -114,7 +118,7 @@ pub(super) fn instantiate(
         .types
         .first()
         .map(|(id, _)| *id)
-        .unwrap_or_else(|| axle_hir::TypeId::new(1));
+        .unwrap_or_else(|| TypeId::new(1));
     let failures = ctx.with_node_ids(|ids| {
         let mut subst = BodySubstituter {
             args: concrete,
@@ -127,7 +131,7 @@ pub(super) fn instantiate(
         for l in &mut f.locals {
             l.ty = subst.rewrite_ty(&l.ty);
         }
-        std::mem::take(&mut subst.failures)
+        mem::take(&mut subst.failures)
     });
 
     // A concrete instance carries no type params, so codegen emits it; an
@@ -170,9 +174,9 @@ pub(super) fn instantiate(
             .program
             .functions
             .get_mut(fid.0 as usize)
-            .map(|func| std::mem::take(&mut func.body));
+            .map(|func| mem::take(&mut func.body));
         if let Some(mut body) = body {
-            super::respecialise::run(ctx, &mut body, concrete);
+            respecialise::run(ctx, &mut body, concrete);
             if let Some(func) = ctx.program.functions.get_mut(fid.0 as usize) {
                 func.body = body;
             }
@@ -181,6 +185,6 @@ pub(super) fn instantiate(
 
     // A `match type` in the body that selected an `unsupported` arm or fell
     // through at this instantiation is a sema error, not a codegen leak.
-    super::match_type_fold::emit_match_type_failures(ctx, failures);
+    match_type_fold::emit_match_type_failures(ctx, failures);
     fid
 }

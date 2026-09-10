@@ -1,9 +1,12 @@
 //! Parser infrastructure tests.
 
 use axle_ast::{BinaryOp, ExpressionKind, Span};
+use axle_ast::{ClassMember, DeclarationKind, LambdaBody};
+use axle_lexer::token::kw;
 use axle_lexer::{SpannedToken, Token};
 
 use super::Parser;
+use crate::messages;
 use crate::operator::{
     compound_to_binary_op, infix_binding_power, postfix_binding_power, prefix_binding_power,
 };
@@ -68,7 +71,7 @@ fn test_parse_lambda_block_body_produces_block() {
     };
     assert_eq!(params.len(), 1);
     assert!(
-        matches!(body, axle_ast::LambdaBody::Block(_)),
+        matches!(body, LambdaBody::Block(_)),
         "a `=> {{ … }}` lambda must carry a Block body"
     );
 }
@@ -80,7 +83,7 @@ fn test_parse_lambda_expression_body_produces_expression() {
         panic!("expected a Lambda, got {kind:?}");
     };
     assert_eq!(params.len(), 2);
-    assert!(matches!(body, axle_ast::LambdaBody::Expression(_)));
+    assert!(matches!(body, LambdaBody::Expression(_)));
 }
 
 #[test]
@@ -300,7 +303,7 @@ fn test_parse_switch_statement_rejected() {
 fn test_parse_inline_fn_sets_is_inline() {
     let tokens = axle_lexer::tokenize("inline fn f() : i32 { return 0; }").expect("tokenize");
     let prog = crate::parse(tokens).expect("parse");
-    let axle_ast::DeclarationKind::Function(fd) = &prog.declarations[0].kind else {
+    let DeclarationKind::Function(fd) = &prog.declarations[0].kind else {
         panic!("expected a function declaration");
     };
     assert!(fd.is_inline);
@@ -310,7 +313,7 @@ fn test_parse_inline_fn_sets_is_inline() {
 fn test_parse_plain_fn_is_not_inline() {
     let tokens = axle_lexer::tokenize("fn f() : i32 { return 0; }").expect("tokenize");
     let prog = crate::parse(tokens).expect("parse");
-    let axle_ast::DeclarationKind::Function(fd) = &prog.declarations[0].kind else {
+    let DeclarationKind::Function(fd) = &prog.declarations[0].kind else {
         panic!("expected a function declaration");
     };
     assert!(!fd.is_inline);
@@ -324,14 +327,14 @@ fn test_parse_plain_fn_is_not_inline() {
 fn test_parse_readonly_field_sets_flag() {
     let src = "class C { readonly x : i32, y : i32 }";
     let prog = crate::parse(axle_lexer::tokenize(src).expect("tokenize")).expect("parse");
-    let axle_ast::DeclarationKind::Class(c) = &prog.declarations[0].kind else {
+    let DeclarationKind::Class(c) = &prog.declarations[0].kind else {
         panic!("expected a class declaration");
     };
     let fields: Vec<&axle_ast::StructField> = c
         .members
         .iter()
         .filter_map(|m| match m {
-            axle_ast::ClassMember::Field(f) => Some(f),
+            ClassMember::Field(f) => Some(f),
             _ => None,
         })
         .collect();
@@ -394,7 +397,7 @@ fn test_expect_arm_arrow_errs_on_non_fat_arrow_with_canonical_message() {
     let err = parser
         .expect_arm_arrow()
         .expect_err("`:` is not the arm arrow");
-    assert_eq!(err.message, crate::messages::ERR_EXPECTED_ARM_ARROW);
+    assert_eq!(err.message, messages::ERR_EXPECTED_ARM_ARROW);
 }
 
 #[test]
@@ -437,15 +440,15 @@ fn test_expect_identifier_accepts_contextual_keywords_with_lexer_spelling() {
     // the exact lexer spelling, not a hand-typed copy that could drift.
     assert_eq!(
         one_token_parser(Token::Shared).expect_identifier().unwrap(),
-        axle_lexer::token::kw::SHARED
+        kw::SHARED
     );
     assert_eq!(
         one_token_parser(Token::Ptr).expect_identifier().unwrap(),
-        axle_lexer::token::kw::PTR
+        kw::PTR
     );
     assert_eq!(
         one_token_parser(Token::New).expect_identifier().unwrap(),
-        axle_lexer::token::kw::NEW
+        kw::NEW
     );
 }
 

@@ -1,15 +1,17 @@
 //! Integration tests for the Rust-style `use` directive parsing.
 
+use axle_ast::declaration::UseDecl;
 use axle_ast::declaration::{DeclarationKind, UseItem, UseTree};
+use axle_ast::program::Program;
 use axle_lexer::tokenize;
 use axle_parser::parse;
 
-fn parse_use(code: &str) -> axle_ast::program::Program {
+fn parse_use(code: &str) -> Program {
     let tokens = tokenize(code).expect("tokenize");
     parse(tokens).expect("parse")
 }
 
-fn first_use(program: &axle_ast::program::Program) -> &axle_ast::declaration::UseDecl {
+fn first_use(program: &Program) -> &UseDecl {
     match &program.declarations[0].kind {
         DeclarationKind::Use(u) => u,
         other => panic!("expected Use, got {:?}", other),

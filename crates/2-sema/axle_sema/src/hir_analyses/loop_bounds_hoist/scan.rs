@@ -20,9 +20,8 @@ use axle_hir::{
     HirExprKind, HirLValue, HirLenSource, HirStmt, HirStmtKind, LocalId, NodeIdAllocator,
 };
 
-use super::every_iteration;
 use super::keys::{array_key, declared_in_body, field_base, is_mutated, ArrayKey, FieldBase};
-use super::verdict;
+use super::{every_iteration, verdict};
 
 /// Finalise a hoist once the loop shape and bound are validated: keep only
 /// the arrays that are loop-invariant and live before the loop, flip their

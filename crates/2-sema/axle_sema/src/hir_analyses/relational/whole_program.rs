@@ -70,12 +70,13 @@ mod keys;
 mod propose;
 mod sites;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use keys::{exit_summary, instantiate, local_key};
 use propose::propose;
 use sites::{add_granted, call_sites_of, granted_entry_facts, site_proves};
 
+use axle_common::limits;
 use axle_hir::{FunctionId, LocalId};
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::dataflow::{
@@ -92,7 +93,7 @@ pub(super) struct Unit<'a> {
     pub(super) fid: FunctionId,
     pub(super) name: String,
     pub(super) scan: Cfg<'a>,
-    pub(super) nonneg: std::collections::HashSet<LocalId>,
+    pub(super) nonneg: HashSet<LocalId>,
     pub(super) inv: Vec<invariant::InvEdge>,
     pub(super) param_count: usize,
 }
@@ -375,7 +376,7 @@ pub(super) fn refine(
         return nothing();
     }
     trace::wp_candidates(candidates.len());
-    if candidates.len() > axle_common::limits::REL_MAX_WP_CANDIDATES {
+    if candidates.len() > limits::REL_MAX_WP_CANDIDATES {
         trace::wp_over_budget(candidates.len());
         return nothing();
     }

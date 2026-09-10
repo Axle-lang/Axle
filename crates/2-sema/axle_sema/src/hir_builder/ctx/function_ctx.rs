@@ -13,6 +13,7 @@
 //! `null_scope`) into their parent.
 
 use std::collections::{HashMap, HashSet};
+use std::mem;
 
 use axle_common::id_alloc::IdAllocator;
 use axle_hir::{HirLocal, HirType, LocalId, ParamId, TypeId};
@@ -139,7 +140,7 @@ impl FunctionCtx {
     /// snapshotted automatically without having to update
     /// `save_function_state` by hand.
     pub(crate) fn snapshot(&mut self) -> FunctionCtx {
-        std::mem::take(self)
+        mem::take(self)
     }
 
     /// Restore a previously-captured snapshot.

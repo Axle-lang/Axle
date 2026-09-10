@@ -183,6 +183,12 @@ pub fn from_codegen(errors: &[axle_codegen::CodegenError], source: &str) -> Vec<
 
 #[cfg(test)]
 mod tests {
+    use axle_codegen::CodegenError;
+    use axle_lexer::LexError;
+    use axle_parser::ParseError;
+    use axle_sema::ErrorCode;
+    use axle_sema::SemanticError;
+
     use super::*;
     use serde_json::json;
 
@@ -245,7 +251,7 @@ mod tests {
 
     #[test]
     fn test_from_lex_renders_exact_mcp_shape() {
-        let err = axle_lexer::LexError::new("unterminated string".to_string(), Span::new(2, 5));
+        let err = LexError::new("unterminated string".to_string(), Span::new(2, 5));
         let out = from_lex(&[err], "ab\"cd");
         assert_eq!(
             out,
@@ -260,8 +266,7 @@ mod tests {
 
     #[test]
     fn test_from_parse_with_hint_includes_hint_field() {
-        let err =
-            axle_parser::ParseError::with_hint("expected `)`", Span::new(1, 2), "insert `)` here");
+        let err = ParseError::with_hint("expected `)`", Span::new(1, 2), "insert `)` here");
         let out = from_parse(&[err], "(a");
         assert_eq!(
             out,
@@ -281,7 +286,7 @@ mod tests {
     /// otherwise see a spurious `Some(Null)`).
     #[test]
     fn test_from_parse_without_hint_omits_hint_key() {
-        let err = axle_parser::ParseError::new("stray token", Span::new(0, 1));
+        let err = ParseError::new("stray token", Span::new(0, 1));
         let out = from_parse(&[err], "@");
         let obj = out[0].as_object().expect("from_parse emits a JSON object");
         assert!(
@@ -292,11 +297,7 @@ mod tests {
 
     #[test]
     fn test_from_sema_renders_stable_error_code() {
-        let err = axle_sema::SemanticError::new(
-            axle_sema::ErrorCode::E0002,
-            "undefined variable `x`",
-            Span::new(0, 1),
-        );
+        let err = SemanticError::new(ErrorCode::E0002, "undefined variable `x`", Span::new(0, 1));
         let out = from_sema(&[err], "x");
         assert_eq!(
             out,
@@ -316,7 +317,7 @@ mod tests {
         // `axle_codegen::error::CodegenError::span`'s doc comment) — so
         // the zero-span fallback is the only shape `from_codegen` ever
         // actually renders in production.
-        let err = axle_codegen::CodegenError::LlvmError {
+        let err = CodegenError::LlvmError {
             message: "bad module".to_string(),
         };
         let out = from_codegen(&[err], "whatever");

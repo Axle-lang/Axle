@@ -128,13 +128,16 @@ pub(crate) fn retained_blocks() -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use std::ptr;
+    use std::thread;
+
     use super::*;
 
     /// The round-trip the two ends perform, at the size the corpus allocates
     /// three million times: a freed buffer comes straight back.
     #[test]
     fn test_pool_recycles_a_small_string_buffer() {
-        std::thread::spawn(|| {
+        thread::spawn(|| {
             // A 7-byte word: header + payload + NUL = 16.
             let total = 8 + 7 + 1;
             // SAFETY: allocated here, returned here, unreferenced after each free.
@@ -160,7 +163,7 @@ mod tests {
     /// class promises, which the NUL write then overruns.
     #[test]
     fn test_pool_keeps_classes_apart() {
-        std::thread::spawn(|| {
+        thread::spawn(|| {
             // SAFETY: as above.
             unsafe {
                 let short = axle_string_pool_alloc(16);
@@ -178,13 +181,13 @@ mod tests {
     /// the cache on both ends, and the two ends must agree that it did.
     #[test]
     fn test_pool_passes_an_oversized_buffer_through() {
-        std::thread::spawn(|| {
+        thread::spawn(|| {
             let total = NUM_CLASSES * CLASS_STEP + 8;
             // SAFETY: as above.
             unsafe {
                 let p = axle_string_pool_alloc(total);
                 assert!(!p.is_null());
-                std::ptr::write_bytes(p, 0xEE, total);
+                ptr::write_bytes(p, 0xEE, total);
                 axle_string_pool_free(p, total);
             }
         })

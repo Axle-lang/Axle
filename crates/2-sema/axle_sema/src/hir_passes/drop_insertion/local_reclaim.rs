@@ -46,6 +46,7 @@ use axle_hir_facts::ownership::reclaim::{
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
+use super::local_flow;
 use super::returns_fresh::ReturnedStorage;
 
 /// `true` for a local type whose teardown frees a single-owner allocation
@@ -223,7 +224,7 @@ pub(super) fn flow_extra_sites(
                 && !scan.wrong_tier_def.contains(id)
         })
         .collect();
-    super::local_flow::flow_sensitive_sites(f, facts, &candidates).unwrap_or_default()
+    local_flow::flow_sensitive_sites(f, facts, &candidates).unwrap_or_default()
 }
 
 /// One walk gathering, per local: whether it has a fresh-alloc initialiser
@@ -433,6 +434,12 @@ fn value_reads_local(value: &HirExpr, id: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::hir_passes::drop_insertion::returns_fresh;
+    use axle_common::OwnershipKind;
+    use axle_hir::FunctionId;
+    use axle_hir::HirCallTarget;
+    use axle_hir::ParamId;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -534,8 +541,7 @@ mod tests {
         // The real verdicts, not an empty slice: a callee that hands its
         // result over is a unique move-in, and a test running without them
         // would exercise a gate the pass never uses.
-        let returns_owned_fresh =
-            crate::hir_passes::drop_insertion::returns_fresh::compute(&p, &facts);
+        let returns_owned_fresh = returns_fresh::compute(&p, &facts);
         eligible_reassigned_locals(
             &p.functions[0],
             &facts,
@@ -554,10 +560,10 @@ mod tests {
     fn borrowing_callee() -> HirFunction {
         HirFunction {
             params: vec![axle_hir::HirParameter {
-                id: axle_hir::ParamId::new(0),
+                id: ParamId::new(0),
                 name: "b".to_string(),
                 ty: arr_ty(),
-                ownership: axle_common::OwnershipKind::Borrowed,
+                ownership: OwnershipKind::Borrowed,
                 span: sp(),
                 ..Default::default()
             }],
@@ -582,7 +588,7 @@ mod tests {
     fn owning_call() -> HirExpr {
         expr(
             HirExprKind::Call(axle_hir::HirCallExpr {
-                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(1)),
+                target: HirCallTarget::Function(FunctionId::new(1)),
                 args: vec![],
                 callee_span: sp(),
                 effect: Default::default(),
@@ -595,7 +601,7 @@ mod tests {
     fn borrow_call() -> HirExpr {
         expr(
             HirExprKind::Call(axle_hir::HirCallExpr {
-                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(1)),
+                target: HirCallTarget::Function(FunctionId::new(1)),
                 args: vec![local(0)],
                 callee_span: sp(),
                 effect: Default::default(),

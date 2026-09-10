@@ -14,10 +14,13 @@ use std::collections::HashSet;
 use axle_hir::NodeBuilder;
 use axle_hir::{HirBlock, HirExprKind, HirStmt, HirStmtKind, HirType};
 
+use super::terminates;
 use super::{
     collectors::{collect_exit_escaping_locals, collect_locals},
     CleanupEntry, ScopeSerial, Walker,
 };
+use crate::error::SemanticError;
+use crate::hir_passes::drop_insertion::CleanupScope;
 
 impl Walker<'_> {
     /// Stamp the throwing call(s) in a block's tail-expression
@@ -47,7 +50,7 @@ impl Walker<'_> {
         // never reaches the fall-through — its inner `return` already
         // flushed the decs, so appending decs here would be unreachable IR
         // (and a spurious missing-return). See [`super::terminates::stmt_exits`].
-        let ends_on_terminator = rewritten.last().is_some_and(super::terminates::stmt_exits);
+        let ends_on_terminator = rewritten.last().is_some_and(terminates::stmt_exits);
 
         // `hoist`: the tail result reads a binding this frame drops, so it
         // is evaluated *before* those decs (bound into a temp first). The
@@ -91,10 +94,8 @@ impl Walker<'_> {
             Some(s) => s,
             None => {
                 self.errors
-                    .push(crate::error::SemanticError::drop_insertion_scope_imbalance(
-                        self.fn_span,
-                    ));
-                crate::hir_passes::drop_insertion::CleanupScope {
+                    .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span));
+                CleanupScope {
                     serial: ScopeSerial(u32::MAX),
                     entries: Vec::new(),
                 }

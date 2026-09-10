@@ -8,12 +8,14 @@
 //! grafted default) and passes the receiver in the shape that body's own
 //! `self` slot declares.
 
+use axle_ast::OwnershipKind;
 use axle_common::id_alloc::IdAllocator;
 use axle_hir::{
     naming, FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
     HirField, HirFieldExpr, HirFunction, HirFunctionKind, HirLValue, HirParameter, HirStmt,
     HirStmtKind, HirTraitMethod, HirType, HirTypeDef, TraitBoxRow, TypeId, Visibility,
 };
+use axle_hir::{ClassOrigin, SelfAbiKind};
 
 use super::{type_name_of, BoxKind, Boxable};
 use crate::hir_builder::ctx::LowerCtx;
@@ -47,7 +49,7 @@ pub(super) fn synth_box(ctx: &mut LowerCtx, trait_id: TypeId, boxable: &Boxable)
         // pass mints so a primitive can satisfy `trait_id`. Stated here, where
         // the trait it stands for and the value it wraps are both in hand.
         facts: axle_hir::ClassFacts {
-            origin: axle_hir::ClassOrigin::TraitBox {
+            origin: ClassOrigin::TraitBox {
                 trait_id,
                 value_ty: boxable.field_ty.clone(),
             },
@@ -287,7 +289,7 @@ fn synth_one_shim(
         // receiver — the box pointer — so the shape is declared here, where it
         // is prepended, and `HirFunction::receiver_param` reads it.
         kind: HirFunctionKind::Free,
-        self_abi: axle_hir::SelfAbiKind::Pointer,
+        self_abi: SelfAbiKind::Pointer,
         params,
         return_type: ret,
         body,
@@ -303,8 +305,8 @@ fn synth_one_shim(
 /// the default borrow for a primitive (copied, so ownership is immaterial).
 fn field_ownership(field_ty: &HirType) -> axle_ast::OwnershipKind {
     match field_ty {
-        HirType::User(_) => axle_ast::OwnershipKind::Owned,
-        _ => axle_ast::OwnershipKind::default(),
+        HirType::User(_) => OwnershipKind::Owned,
+        _ => OwnershipKind::default(),
     }
 }
 

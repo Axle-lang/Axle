@@ -1,7 +1,12 @@
 //! Unit tests for escape analysis — covers `EscapeCollector`
 //! marking rules + `StackPromoter` rewrite contract.
 
+use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
+use axle_hir::expr::HirCallTarget;
+use axle_hir::{
+    ArraySize, BoundsCheckPolicy, HirAllocStrategy, HirFunctionKind, HirLenSource, IndexSignedness,
+};
 use axle_hir::{
     FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
     HirStmtKind, HirType, TypeId,
@@ -23,7 +28,7 @@ fn heap_node(id: u32, ty: TypeId) -> HirExpr {
             ctor: Default::default(),
             ty,
             args: vec![],
-            strategy: axle_hir::HirAllocStrategy::default(),
+            strategy: HirAllocStrategy::default(),
             unwind: Default::default(),
         }),
     )
@@ -32,7 +37,7 @@ fn heap_node(id: u32, ty: TypeId) -> HirExpr {
 fn make_program_with_body(body: HirBlock) -> HirProgram {
     let mut prog = HirProgram::new();
     prog.push_function(HirFunction {
-        kind: axle_hir::HirFunctionKind::Free,
+        kind: HirFunctionKind::Free,
         id: FunctionId::new(0),
         name: "f".into(),
         body,
@@ -162,7 +167,7 @@ fn call_arg_to_borrowed_param_promotes_to_stack() {
     let mut prog = make_program_with_body(body);
     // Push a callee `manhattan(p: Point)` with a Borrowed param.
     prog.push_function(HirFunction {
-        kind: axle_hir::HirFunctionKind::Free,
+        kind: HirFunctionKind::Free,
         id: FunctionId::new(1),
         name: "manhattan".into(),
         params: vec![HirParameter {
@@ -227,7 +232,7 @@ fn pair_wrap_prog(arg_own: axle_common::OwnershipKind) -> HirProgram {
             ctor: Default::default(),
             ty: pair,
             args: vec![inner],
-            strategy: axle_hir::HirAllocStrategy::default(),
+            strategy: HirAllocStrategy::default(),
             unwind: Default::default(),
         }),
     );
@@ -293,7 +298,7 @@ fn ctor_arg0_kind(prog: &HirProgram) -> &HirExprKind {
 /// and fell through to the (opaque) arena tier instead of the stack.
 #[test]
 fn borrow_ctor_arg_becomes_stack_alloc() {
-    let mut prog = pair_wrap_prog(axle_common::OwnershipKind::Borrowed);
+    let mut prog = pair_wrap_prog(OwnershipKind::Borrowed);
     analyse_then_promote(&mut prog);
     let kind = ctor_arg0_kind(&prog);
     assert!(
@@ -309,7 +314,7 @@ fn borrow_ctor_arg_becomes_stack_alloc() {
 /// the container escapes. It MUST stay `HeapAlloc`.
 #[test]
 fn own_ctor_arg_stays_heap_alloc() {
-    let mut prog = pair_wrap_prog(axle_common::OwnershipKind::Owned);
+    let mut prog = pair_wrap_prog(OwnershipKind::Owned);
     analyse_then_promote(&mut prog);
     let kind = ctor_arg0_kind(&prog);
     assert!(
@@ -351,7 +356,7 @@ fn call_arg_to_async_borrowed_param_stays_heap_alloc() {
     );
     let mut prog = make_program_with_body(body);
     prog.push_function(HirFunction {
-        kind: axle_hir::HirFunctionKind::Free,
+        kind: HirFunctionKind::Free,
         id: FunctionId::new(1),
         name: "fetch".into(),
         is_async: true,
@@ -410,7 +415,7 @@ fn call_arg_to_owned_param_stays_heap_alloc() {
     );
     let mut prog = make_program_with_body(body);
     prog.push_function(HirFunction {
-        kind: axle_hir::HirFunctionKind::Free,
+        kind: HirFunctionKind::Free,
         id: FunctionId::new(1),
         name: "consume".into(),
         params: vec![HirParameter {
@@ -471,9 +476,9 @@ fn assign_to_index_lvalue_keeps_alloc_on_heap() {
             target: HirLValue::Index {
                 receiver: Box::new(arr_local),
                 idx: Box::new(index_at_zero),
-                idx_signedness: axle_hir::IndexSignedness::default(),
-                check: axle_hir::BoundsCheckPolicy::default(),
-                len_source: axle_hir::HirLenSource::Unknown,
+                idx_signedness: IndexSignedness::default(),
+                check: BoundsCheckPolicy::default(),
+                len_source: HirLenSource::Unknown,
             },
             value: Box::new(alloc),
         }),
@@ -1106,7 +1111,7 @@ fn test_escape_spawned_heap_alloc_stays_heap_alloc() {
         sp(),
         HirType::Unit,
         HirExprKind::Call(axle_hir::HirCallExpr {
-            target: axle_hir::expr::HirCallTarget::Function(FunctionId::new(1)),
+            target: HirCallTarget::Function(FunctionId::new(1)),
             args: vec![heap_node(66, ty)],
             callee_span: sp(),
             effect: Default::default(),
@@ -1147,7 +1152,7 @@ fn test_escape_heap_alloc_in_array_init_stays_heap_alloc() {
         sp(),
         HirType::Array {
             elem: Box::new(HirType::HeapOwned(Box::new(HirType::User(ty)))),
-            size: axle_hir::ArraySize::Static(1),
+            size: ArraySize::Static(1),
         },
         HirExprKind::ArrayInit(vec![heap_node(69, ty)]),
     );
@@ -1255,7 +1260,7 @@ fn test_escape_async_function_body_is_not_promoted() {
     let ty = TypeId::new(0);
     let mut prog = HirProgram::new();
     prog.push_function(HirFunction {
-        kind: axle_hir::HirFunctionKind::Free,
+        kind: HirFunctionKind::Free,
         id: FunctionId::new(0),
         name: "f".into(),
         is_async: true,
@@ -1289,7 +1294,7 @@ fn test_escape_carried_body_is_not_promoted() {
     let ty = TypeId::new(0);
     let mut prog = HirProgram::new();
     prog.push_function(HirFunction {
-        kind: axle_hir::HirFunctionKind::Free,
+        kind: HirFunctionKind::Free,
         id: FunctionId::new(0),
         name: "f".into(),
         carried_body: true,

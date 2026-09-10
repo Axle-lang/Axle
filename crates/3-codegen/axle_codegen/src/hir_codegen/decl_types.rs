@@ -13,8 +13,7 @@
 //!      to an opaque LLVM pointer, so the fixup is trivially
 //!      sound.
 
-use std::collections::HashMap;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use inkwell::types::{ArrayType, BasicType, BasicTypeEnum};
 
@@ -24,6 +23,7 @@ use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
 
 use super::{read, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
+use crate::labels;
 
 pub(super) fn declare_all<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -35,7 +35,7 @@ pub(super) fn declare_all<'ctx, 'hir>(
     for (id, def) in &hir.types {
         let st = cg
             .context
-            .opaque_struct_type(&crate::labels::ll_user_struct_name(type_name(def)));
+            .opaque_struct_type(&labels::ll_user_struct_name(type_name(def)));
         cg.mcg.type_mapper.register_user_type(id.0, st);
     }
     // Phase 2 — set each concrete body. Traits carry no stored

@@ -8,6 +8,8 @@
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind};
 
+use crate::hir_analyses::relational::cfg_types::{CsEffect, PendingCall};
+use crate::hir_analyses::relational::decompose;
 use crate::hir_analyses::relational::size_ctx::SizeCtx;
 use crate::hir_analyses::relational::terms::{KeyMap, Place, Term};
 
@@ -17,10 +19,10 @@ use crate::hir_analyses::relational::terms::{KeyMap, Place, Term};
 pub(super) struct CallEffectScan<'a> {
     pub(super) ctx: &'a SizeCtx<'a>,
     pub(super) keys: &'a mut KeyMap,
-    pub(super) out: &'a mut Vec<(u32, crate::hir_analyses::relational::cfg_types::CsEffect)>,
+    pub(super) out: &'a mut Vec<(u32, CsEffect)>,
     /// Each resolved call, as a record still waiting for the id the builder
     /// will mint for the node it is being described as part of.
-    pub(super) calls: &'a mut Vec<crate::hir_analyses::relational::cfg_types::PendingCall>,
+    pub(super) calls: &'a mut Vec<PendingCall>,
     /// Whether the scanned expression contained any call at all — the barrier
     /// signal the node's kill set reads.
     pub(super) any: bool,
@@ -36,10 +38,9 @@ impl HirVisit for CallEffectScan<'_> {
             let effs = self.ctx.call_effects(c, self.keys);
             self.out.extend(effs);
             for arg in &c.args {
-                let (Some(place), Some(cap)) = (
-                    crate::hir_analyses::relational::decompose::place_of(arg),
-                    self.ctx.size_ceiling(arg),
-                ) else {
+                let (Some(place), Some(cap)) =
+                    (decompose::place_of(arg), self.ctx.size_ceiling(arg))
+                else {
                     continue;
                 };
                 if let Some(k) = self.keys.intern(Term::ContainerSize(place)) {
@@ -47,13 +48,12 @@ impl HirVisit for CallEffectScan<'_> {
                 }
             }
             if let Some((callee, args, recv_fields)) = self.ctx.call_record(c, self.keys) {
-                self.calls
-                    .push(crate::hir_analyses::relational::cfg_types::PendingCall {
-                        hir_node: e.id,
-                        callee,
-                        args,
-                        recv_fields,
-                    });
+                self.calls.push(PendingCall {
+                    hir_node: e.id,
+                    callee,
+                    args,
+                    recv_fields,
+                });
             }
         }
         walk_hir_expr(self, e);

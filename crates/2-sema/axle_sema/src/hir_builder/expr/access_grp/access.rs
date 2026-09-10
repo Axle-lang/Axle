@@ -9,6 +9,8 @@
 //! pass rather than at this lowering site.
 
 use axle_ast::Expression as AstExpression;
+use axle_ast::ExpressionKind;
+use axle_common::NodeId;
 use axle_diagnostics::Span;
 use axle_hir::builtin_properties::builtin_property;
 use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId};
@@ -18,6 +20,7 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::safe_nav;
+use crate::hir_builder::null_scope;
 use crate::hir_builder::visibility::is_visible_here;
 
 /// Placeholder "type name" passed to [`SemanticError::field_not_found`]
@@ -47,7 +50,7 @@ pub(crate) fn field_access(
     // explicit `if (x != null)` narrowing — codegen would otherwise
     // emit a load that null-derefs at runtime.
     if matches!(receiver.ty, HirType::Nullable(_))
-        && !crate::hir_builder::null_scope::receiver_is_proven_non_null(&receiver, ctx)
+        && !null_scope::receiver_is_proven_non_null(&receiver, ctx)
     {
         let pretty = ctx.pretty_type(&receiver.ty);
         ctx.err(SemanticError::field_on_nullable_receiver(
@@ -188,9 +191,9 @@ pub(crate) fn safe_field_access(
             // id and a peeled type here would be a second reading of the same
             // binding, and the one that misses the unwrap.
             let recv_ast = AstExpression::new(
-                axle_ast::ExpressionKind::Identifier(binding.name.clone()),
+                ExpressionKind::Identifier(binding.name.clone()),
                 object_span,
-                axle_common::NodeId::new(0),
+                NodeId::new(0),
             );
             let recv_read = convert_expression(ctx, &recv_ast);
             lower_builtin_property(ctx, recv_read, lowering, span)
@@ -368,6 +371,12 @@ pub(in crate::hir_builder::expr) fn require_integer_index(
 
 #[cfg(test)]
 mod tests {
+    use crate::hir_builder::scope::Symbol;
+    use crate::hir_builder::scope::SymbolKind;
+    use axle_ast::Mutability;
+    use axle_ast::Visibility;
+    use axle_hir::LocalId;
+
     use super::*;
     use axle_ast::{Expression, ExpressionKind, NodeId};
 
@@ -404,7 +413,7 @@ mod tests {
                 FieldLayoutEntry {
                     name: "x".into(),
                     ty: HirType::I32,
-                    visibility: axle_ast::Visibility::Public,
+                    visibility: Visibility::Public,
                     declared_in: Default::default(),
                     declared_by: None,
                     is_readonly: false,
@@ -413,7 +422,7 @@ mod tests {
                 FieldLayoutEntry {
                     name: "y".into(),
                     ty: HirType::I64,
-                    visibility: axle_ast::Visibility::Public,
+                    visibility: Visibility::Public,
                     declared_in: Default::default(),
                     declared_by: None,
                     is_readonly: false,
@@ -425,10 +434,10 @@ mod tests {
         // by directly building an expression.
         ctx.fn_ctx.scope.declare(
             "p".into(),
-            crate::hir_builder::scope::Symbol {
-                kind: crate::hir_builder::scope::SymbolKind::Local(axle_hir::LocalId::new(0)),
+            Symbol {
+                kind: SymbolKind::Local(LocalId::new(0)),
                 ty: HirType::User(point_id),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             },
         );
         let recv = Expression::new(ExpressionKind::Identifier("p".into()), sp(), NodeId::new(0));

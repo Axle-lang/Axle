@@ -19,6 +19,7 @@
 //! alternative is a page of unresolved C++ symbols at the final link, which
 //! names the mangled `lld::lldMain` and not the thing to install.
 
+use std::env;
 use std::path::{Path, PathBuf};
 
 /// The environment variable `llvm-sys` already reads to find LLVM; this crate
@@ -48,7 +49,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed={PREFIX_ENV}");
     println!("cargo:rerun-if-env-changed={LIBXML2_ENV}");
 
-    let prefix = PathBuf::from(std::env::var(PREFIX_ENV).unwrap_or_else(|_| {
+    let prefix = PathBuf::from(env::var(PREFIX_ENV).unwrap_or_else(|_| {
         panic!(
             "{PREFIX_ENV} is not set. It points at an LLVM 21 install root, and \
              this crate needs its headers and LLD's archives — the same variable \
@@ -67,7 +68,7 @@ fn main() {
         // `.cargo/config.toml` rather than restating it and being able to
         // disagree with it.
         .static_crt(
-            std::env::var("CARGO_CFG_TARGET_FEATURE")
+            env::var("CARGO_CFG_TARGET_FEATURE")
                 .unwrap_or_default()
                 .split(',')
                 .any(|f| f == "crt-static"),
@@ -92,7 +93,7 @@ fn main() {
     for lib in LLD_LIBS.iter().chain(LLVM_EXTRA_LIBS) {
         println!("cargo:rustc-link-lib=static={lib}");
     }
-    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     for lib in system_libs(&target_os) {
         println!("cargo:rustc-link-lib=dylib={lib}");
     }
@@ -136,7 +137,7 @@ fn link_libxml2(target_os: &str) {
     if target_os != "windows" {
         return;
     }
-    let dir = std::env::var(LIBXML2_ENV).unwrap_or_default();
+    let dir = env::var(LIBXML2_ENV).unwrap_or_default();
     let archive = Path::new(&dir).join(LIBXML2_ARCHIVE);
     if !archive.is_file() {
         panic!(

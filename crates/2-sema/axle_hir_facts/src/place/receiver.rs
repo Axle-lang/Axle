@@ -74,6 +74,8 @@ pub fn lvalue_field_key(lv: &HirLValue) -> Option<(PlaceRoot, u32)> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::LocalId;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirFieldExpr, HirNodeId, HirType, TypeId};
@@ -87,7 +89,7 @@ mod tests {
     }
 
     fn local_read(id: u32) -> HirExpr {
-        node(HirExprKind::Local(axle_hir::LocalId::new(id)))
+        node(HirExprKind::Local(LocalId::new(id)))
     }
 
     fn field_of(receiver: HirExpr, index: u32) -> HirExpr {

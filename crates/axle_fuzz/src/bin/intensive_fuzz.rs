@@ -20,10 +20,17 @@
 //! under `crates/axle_fuzz/fuzz_targets/` (requires nightly +
 //! libfuzzer-sys, currently broken on this Windows host).
 
-use std::panic::AssertUnwindSafe;
+use std::panic::{self, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::Once;
 use std::time::{Duration, Instant};
+use std::{env, fs, process, str};
+
+use inkwell::context::{self, Context};
+
+use axle_codegen::hir_codegen;
+use axle_parser::Parser;
+use axle_sema::AnalyzeOptions;
 
 // Reuse the merged-stdlib-metadata helper the nightly fuzz_targets
 // share — single source of truth for `StdlibMetadata::decode` + the
@@ -42,7 +49,7 @@ thread_local! {
     /// itself is cheap, but every codegen module interned into a
     /// fresh context leaks ~tens of MB/min over a long fuzz session
     /// (LLVM's per-context type/constant arenas don't reclaim).
-    static LLVM_CTX: inkwell::context::Context = inkwell::context::Context::create();
+    static LLVM_CTX: context::Context = Context::create();
 }
 
 /// LLVM target backends register once per process; subsequent
@@ -106,7 +113,7 @@ fn corpus_dir() -> PathBuf {
 fn load_corpus() -> Vec<Vec<u8>> {
     let dir = corpus_dir();
     let mut out = Vec::new();
-    let entries = match std::fs::read_dir(&dir) {
+    let entries = match fs::read_dir(&dir) {
         Ok(e) => e,
         Err(e) => {
             eprintln!(
@@ -114,11 +121,11 @@ fn load_corpus() -> Vec<Vec<u8>> {
                 dir.display(),
                 e
             );
-            std::process::exit(2);
+            process::exit(2);
         }
     };
     for entry in entries.flatten() {
-        if let Ok(bytes) = std::fs::read(entry.path()) {
+        if let Ok(bytes) = fs::read(entry.path()) {
             out.push(bytes);
         }
     }
@@ -127,7 +134,7 @@ fn load_corpus() -> Vec<Vec<u8>> {
             "intensive_fuzz: corpus dir {} is empty — run `bash seed_corpus.sh` first",
             dir.display()
         );
-        std::process::exit(2);
+        process::exit(2);
     }
     out
 }
@@ -138,17 +145,17 @@ fn load_corpus() -> Vec<Vec<u8>> {
 /// panic or a `module.verify()` rejection — both are real fuzz
 /// signals.
 fn run_one(input: &[u8]) -> Result<(), String> {
-    let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| -> Option<String> {
-        let src = std::str::from_utf8(input).ok()?;
+    let outcome = panic::catch_unwind(AssertUnwindSafe(|| -> Option<String> {
+        let src = str::from_utf8(input).ok()?;
         let tokens = axle_lexer::tokenize(src).ok()?;
-        let program = axle_parser::Parser::new(tokens).parse_program().ok()?;
+        let program = Parser::new(tokens).parse_program().ok()?;
         let meta = common::merged_stdlib_metadata();
-        let opts = axle_sema::AnalyzeOptions::with_stdlib(meta);
+        let opts = AnalyzeOptions::with_stdlib(meta);
         let hir = axle_sema::analyze_with_opts(&program, opts).ok()?;
         // Sema-clean — exercise codegen + verify.
         LLVM_TARGETS_READY.call_once(axle_codegen::ensure_llvm_targets_initialized);
         LLVM_CTX.with(|context| {
-            let module = axle_codegen::hir_codegen::compile_hir_to_module_with_meta(
+            let module = hir_codegen::compile_hir_to_module_with_meta(
                 &hir,
                 context,
                 "intensive_fuzz",
@@ -190,11 +197,11 @@ fn run_one(input: &[u8]) -> Result<(), String> {
 }
 
 fn main() {
-    let budget = std::env::var("FUZZ_BUDGET_SECS")
+    let budget = env::var("FUZZ_BUDGET_SECS")
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(DEFAULT_BUDGET_SECS);
-    let seed = std::env::var("FUZZ_SEED")
+    let seed = env::var("FUZZ_SEED")
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(0xCAFE_BABE_DEAD_BEEF_u64);
@@ -221,7 +228,7 @@ fn main() {
         // Track whether we got to a non-utf8 reject; not strictly
         // needed but helps confirm the harness is actually pumping
         // bytes through the pipeline.
-        if std::str::from_utf8(&mutated).is_ok() {
+        if str::from_utf8(&mutated).is_ok() {
             reached += 1;
         }
         if let Err(msg) = run_one(&mutated) {
@@ -251,7 +258,7 @@ fn main() {
     for (i, (input, msg)) in failures.iter().enumerate() {
         eprintln!("\n=== failure #{} ===", i + 1);
         eprintln!("{}", msg);
-        match std::str::from_utf8(input) {
+        match str::from_utf8(input) {
             Ok(s) => {
                 let snippet: String = s.chars().take(400).collect();
                 eprintln!("input ({} bytes utf8):\n{}", input.len(), snippet);
@@ -266,6 +273,6 @@ fn main() {
         }
     }
     if !failures.is_empty() {
-        std::process::exit(1);
+        process::exit(1);
     }
 }

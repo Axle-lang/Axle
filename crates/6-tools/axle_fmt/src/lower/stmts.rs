@@ -12,6 +12,7 @@ use axle_ast::{
 };
 
 use crate::doc::{concat, text, Doc};
+use crate::lower;
 use crate::lower::decls::{destructure_doc, lower_decl, var_decl_doc};
 use crate::lower::exprs::lower_expr;
 use crate::lower::types::type_str;
@@ -216,7 +217,7 @@ fn compact_if(
         lower_stmt(cx, stmt),
         text(" }"),
     ]);
-    match crate::lower::flat_width(&doc, cx.cfg) {
+    match lower::flat_width(&doc, cx.cfg) {
         Some(w) if w <= limit => Some(doc),
         _ => None,
     }

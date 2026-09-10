@@ -26,6 +26,7 @@
 //! the allocator dominates and there is nothing for a fold to save.
 
 use std::os::raw::c_char;
+use std::slice;
 
 use super::{axle_string_byte_len, AxleString};
 
@@ -53,12 +54,14 @@ pub extern "C" fn axle_string_clone(ptr: *const c_char) -> AxleString {
     // SAFETY: `ptr` is a live `alloc_string` payload and `len` is its own
     // header's length, clamped to `isize::MAX` by the leaf — so the slice is
     // within one allocation and within the intrinsic bound.
-    let bytes = unsafe { std::slice::from_raw_parts(ptr as *const u8, len) };
+    let bytes = unsafe { slice::from_raw_parts(ptr as *const u8, len) };
     AxleString::build(len, |buf| buf.copy_from_slice(bytes))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::ptr;
+
     use super::*;
 
     fn s(x: &str) -> AxleString {
@@ -108,6 +111,6 @@ mod tests {
     /// string rather than dereference.
     #[test]
     fn clone_of_null_source_is_empty() {
-        assert!(axle_string_clone(std::ptr::null()).is_empty());
+        assert!(axle_string_clone(ptr::null()).is_empty());
     }
 }

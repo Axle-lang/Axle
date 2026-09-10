@@ -28,6 +28,7 @@ use tower_lsp::lsp_types::{
 };
 
 use axle_diagnostics::SourceId;
+use axle_hir::{naming, HirTypeDef};
 use axle_hir::{
     walk_hir_expr, walk_hir_program, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
     HirProgram, HirVisit,
@@ -35,6 +36,7 @@ use axle_hir::{
 
 use crate::conversions::position_to_offset;
 use crate::document::Document;
+use crate::render::param_labels;
 
 pub fn signature_at(doc: &Document, position: Position) -> Option<SignatureHelp> {
     let offset = position_to_offset(&doc.rope, position)?;
@@ -102,8 +104,7 @@ fn hir_signature(doc: &Document, offset: u32) -> Option<SignatureHelp> {
 /// metadata.
 fn constructor_class_name(type_id: axle_hir::TypeId, hir: &HirProgram) -> Option<&str> {
     match hir.types.get(type_id.0 as usize)? {
-        (_, axle_hir::HirTypeDef::Class { name, .. })
-        | (_, axle_hir::HirTypeDef::Exception { name, .. }) => Some(name),
+        (_, HirTypeDef::Class { name, .. }) | (_, HirTypeDef::Exception { name, .. }) => Some(name),
         _ => None,
     }
 }
@@ -227,7 +228,7 @@ fn help_for_callee(
     doc_md: Option<String>,
     param_docs: Vec<(String, String)>,
 ) -> SignatureHelp {
-    let labels = crate::render::param_labels(hir, callee);
+    let labels = param_labels(hir, callee);
     let max_param = labels.len().saturating_sub(1) as u32;
     let active = active_raw.min(max_param);
     render(callee, hir, labels, active, doc_md, param_docs)
@@ -292,21 +293,21 @@ pub(crate) fn resolve_callee<'a>(
             // Ctor function name ends with `::__ctor` — search by name.
             let (_, def) = hir.types.get(type_id.0 as usize)?;
             let name = match def {
-                axle_hir::HirTypeDef::Class { name, .. }
-                | axle_hir::HirTypeDef::Exception { name, .. } => name,
-                axle_hir::HirTypeDef::Struct { .. }
-                | axle_hir::HirTypeDef::Trait { .. }
-                | axle_hir::HirTypeDef::Enum { .. }
-                | axle_hir::HirTypeDef::Alias { .. } => return None,
+                HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } => name,
+                HirTypeDef::Struct { .. }
+                | HirTypeDef::Trait { .. }
+                | HirTypeDef::Enum { .. }
+                | HirTypeDef::Alias { .. } => return None,
             };
-            let ctor_name = format!("{}{}", name, axle_hir::naming::CTOR_SUFFIX);
+            let ctor_name = format!("{}{}", name, naming::CTOR_SUFFIX);
             hir.functions.iter().find(|f| f.name == ctor_name)
         }
         HirCallTarget::Method { class, method } => {
             let (_, def) = hir.types.get(class.0 as usize)?;
             let methods = match def {
-                axle_hir::HirTypeDef::Class { methods, .. }
-                | axle_hir::HirTypeDef::Exception { methods, .. } => methods,
+                HirTypeDef::Class { methods, .. } | HirTypeDef::Exception { methods, .. } => {
+                    methods
+                }
                 _ => return None,
             };
             // `method` indexes into the class's method list (same

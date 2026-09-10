@@ -15,6 +15,7 @@
 //! node is stamped like a source-written `a <OP> b` before codegen reads it.
 
 use axle_common::abi::fn_name;
+use axle_hir::builtins;
 use axle_hir::{CmpOp, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType};
 
 /// `compare(a, b) <OP> 0` → `a <OP> b`, and the mirror
@@ -101,7 +102,7 @@ fn as_compare_call(expr: &HirExpr) -> Option<&HirCallExpr> {
     let HirCallTarget::Builtin(id) = call.target else {
         return None;
     };
-    if axle_hir::builtins::name_for(id) == Some(fn_name::COMPARE) {
+    if builtins::name_for(id) == Some(fn_name::COMPARE) {
         Some(call)
     } else {
         None

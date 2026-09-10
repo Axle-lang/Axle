@@ -8,11 +8,13 @@
 use inkwell::values::IntValue;
 
 use axle_codegen_kernel::{Addr, Block};
+use axle_common::abi::symbol;
 
 use super::{cleanup, ProgramCodegen};
 use crate::error::CodegenError;
-use crate::hir_codegen::dispatch_stmt;
 use crate::hir_codegen::runtime_call::RuntimeCall;
+use crate::hir_codegen::{dispatch_stmt, LoopContext};
+use crate::labels;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Emit every pending [`Cleanup`] before a function-exit
@@ -86,11 +88,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         use super::llvm_helpers::BasicValueExt;
 
         let opaque_ptr_ty = self.opaque_ptr_type();
-        let buf = self.ir().load_at(alloca, crate::labels::LL_FFI_STR_PTR)?;
+        let buf = self.ir().load_at(alloca, labels::LL_FFI_STR_PTR)?;
         let buf_ptr = buf.expect_pointer("ffi_string_free")?;
-        RuntimeCall::new(self, axle_common::abi::symbol::STRING_FREE)
+        RuntimeCall::new(self, symbol::STRING_FREE)
             .arg_ptr(buf_ptr)
-            .build(crate::labels::LL_FFI_STR_FREE_CALL)?;
+            .build(labels::LL_FFI_STR_FREE_CALL)?;
         self.ir().store_at(alloca, opaque_ptr_ty.const_null())?;
         Ok(())
     }
@@ -158,18 +160,15 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let cleanup_depth = self.current_cleanup_depth();
         let ffi_string_depth = self.state.scopes.owned_ffi_strings.len();
         let finally_depth = self.current_finally_depth();
-        self.state
-            .scopes
-            .loop_stack
-            .push(crate::hir_codegen::LoopContext {
-                continue_block,
-                break_block,
-                cleanup_depth,
-                ffi_string_depth,
-                finally_depth,
-                arena_mark,
-                arena_finalizer_mark,
-            });
+        self.state.scopes.loop_stack.push(LoopContext {
+            continue_block,
+            break_block,
+            cleanup_depth,
+            ffi_string_depth,
+            finally_depth,
+            arena_mark,
+            arena_finalizer_mark,
+        });
         ffi_string_depth
     }
 
@@ -215,6 +214,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::Mutability;
+
     use crate::hir_codegen::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -235,7 +236,7 @@ mod tests {
                 name: "s".into(),
                 ty: HirType::String,
                 init: None,
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         );

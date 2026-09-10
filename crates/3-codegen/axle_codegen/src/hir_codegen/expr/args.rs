@@ -243,6 +243,8 @@ fn array_arg_pointer<'ctx>(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::Stamped;
+
     use super::*;
     use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
     use axle_codegen_kernel::Addr;
@@ -288,7 +290,7 @@ mod tests {
     /// A `CallEffect` whose single argument carries `range`.
     fn effect_with(range: ProvenRange) -> CallEffect {
         let mut e = CallEffect::default();
-        e.site_mut().arg_ranges = vec![axle_hir::Stamped::conservative(range)];
+        e.site_mut().arg_ranges = vec![Stamped::conservative(range)];
         e
     }
 

@@ -8,9 +8,11 @@
 
 use axle_diagnostics::{SourceId, SourceMap, Span};
 use axle_hir::ids::{BuiltinId, TypeId};
+use axle_hir::{builtins, naming};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef};
 
-use crate::doc_comments::DocComments;
+use crate::doc_comments::{self, DocComments};
+use crate::{render, stdlib};
 
 /// Doc-resolution context threaded through the hover handlers: the active
 /// document's id + cached source/scan, plus the compilation-unit
@@ -82,7 +84,7 @@ pub(crate) fn stdlib_doc(expr: &HirExpr, hir: &HirProgram) -> Option<String> {
         HirExprKind::StructInit(init) => stdlib_class_doc(&type_name_of(init.ty, hir)?)?,
         _ => return None,
     };
-    Some(crate::doc_comments::render_doc_text(&raw))
+    Some(doc_comments::render_doc_text(&raw))
 }
 
 /// Raw doc text of a codegen builtin (`print` / `println` / …). These
@@ -90,11 +92,9 @@ pub(crate) fn stdlib_doc(expr: &HirExpr, hir: &HirProgram) -> Option<String> {
 /// is recovered by the builtin's bare name from whichever stdlib surface
 /// carries it — a class method (`Console`) first, then a free function.
 fn builtin_doc(id: BuiltinId) -> Option<String> {
-    let name = axle_hir::builtins::name_for(id)?;
-    let bare = name
-        .strip_prefix(axle_hir::naming::INTERNAL_PREFIX)
-        .unwrap_or(name);
-    for module in &crate::stdlib::stdlib().modules {
+    let name = builtins::name_for(id)?;
+    let bare = name.strip_prefix(naming::INTERNAL_PREFIX).unwrap_or(name);
+    for module in &stdlib::stdlib().modules {
         if let Some(doc) = module
             .hir
             .classes
@@ -115,7 +115,7 @@ fn builtin_doc(id: BuiltinId) -> Option<String> {
 /// symbol equals `hir_name`.
 fn stdlib_function_doc(hir_name: &str) -> Option<String> {
     use axle_common::abi::stdlib_symbol::mangle;
-    for module in &crate::stdlib::stdlib().modules {
+    for module in &stdlib::stdlib().modules {
         for f in &module.hir.functions {
             let matches = f.name == hir_name
                 || f.link_name.as_deref() == Some(hir_name)
@@ -134,7 +134,7 @@ fn stdlib_function_doc(hir_name: &str) -> Option<String> {
 /// name is its trailing segment, matched against the class's method
 /// table (so generic mono-dimension suffixes don't get in the way).
 fn stdlib_method_doc(class_name: &str, hir_name: &str) -> Option<String> {
-    let (_, class) = crate::stdlib::stdlib().find_class_any_module(class_name)?;
+    let (_, class) = stdlib::stdlib().find_class_any_module(class_name)?;
     class
         .methods
         .iter()
@@ -145,7 +145,7 @@ fn stdlib_method_doc(class_name: &str, hir_name: &str) -> Option<String> {
 
 /// Raw doc text of the stdlib class export named `name`.
 fn stdlib_class_doc(name: &str) -> Option<String> {
-    crate::stdlib::stdlib()
+    stdlib::stdlib()
         .find_class_any_module(name)
         .and_then(|(_, class)| class.doc.clone())
 }
@@ -174,13 +174,13 @@ pub(crate) fn type_doc(ty: &HirType, hir: &HirProgram) -> Option<String> {
     let name = type_name_of(id, hir)?;
     let base = name.split('<').next().unwrap_or(&name);
     let raw = stdlib_class_doc(&name).or_else(|| stdlib_class_doc(base))?;
-    Some(crate::doc_comments::render_doc_text(&raw))
+    Some(doc_comments::render_doc_text(&raw))
 }
 
 /// Simple name of a user/stdlib type, or `None` when the id is
 /// unregistered (so a stdlib-doc lookup doesn't run on a fallback name).
 fn type_name_of(id: TypeId, hir: &HirProgram) -> Option<String> {
-    crate::render::type_name(hir, id)
+    render::type_name(hir, id)
 }
 
 /// Declaration span of field `index` on type `origin`.

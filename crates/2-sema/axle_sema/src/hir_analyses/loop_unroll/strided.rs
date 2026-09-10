@@ -149,6 +149,9 @@ fn is_const_literal(e: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::HirLenSource;
+    use axle_hir::ScalarSignedness;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{BoundsCheckPolicy, HirNodeId, HirType, IndexSignedness};
@@ -173,7 +176,7 @@ mod tests {
                 idx: Box::new(local(idx_local)),
                 idx_signedness: IndexSignedness::Signed,
                 check: BoundsCheckPolicy::Checked,
-                len_source: axle_hir::HirLenSource::Unknown,
+                len_source: HirLenSource::Unknown,
             },
             value: Box::new(value),
         }));
@@ -184,7 +187,7 @@ mod tests {
     fn bump(target: u32, by: HirExpr) -> HirStmt {
         let add = expr(HirExprKind::ArithBinary(HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: ArithOp::Add,
             lhs: Box::new(local(target)),
             rhs: Box::new(by),

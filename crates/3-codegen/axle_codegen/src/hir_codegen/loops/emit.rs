@@ -9,6 +9,8 @@
 //! destructured. Exit: the builder at the loop's exit block, every block
 //! terminated.
 
+use alloc::{arena_finalizer, arena_inline};
+
 use inkwell::values::InstructionValue;
 
 use axle_codegen_kernel::Block;
@@ -108,14 +110,14 @@ pub(super) fn emit_body_and_latch<'ctx, 'hir>(
 
     let arena_mark = scope
         .arena_per_iteration
-        .then(|| alloc::arena_inline::emit_arena_mark(cg))
+        .then(|| arena_inline::emit_arena_mark(cg))
         .transpose()?;
     // Captured beside the bump position and gated separately: both calls land
     // in the hot loop, and a body of plain data — what the per-iteration arena
     // exists for — must keep paying nothing.
     let arena_finalizer_mark = scope
         .arena_finalizers_per_iteration
-        .then(|| alloc::arena_finalizer::emit_mark(cg))
+        .then(|| arena_finalizer::emit_mark(cg))
         .transpose()?;
 
     let ffi_string_depth = cg.push_loop_context(
@@ -137,10 +139,10 @@ pub(super) fn emit_body_and_latch<'ctx, 'hir>(
         // their objects live in the chunks it is about to hand back, and the
         // next iteration bumps into those same chunks.
         if let Some(at) = arena_finalizer_mark {
-            alloc::arena_finalizer::emit_run_to(cg, at)?;
+            arena_finalizer::emit_run_to(cg, at)?;
         }
         if let Some(mark) = arena_mark {
-            alloc::arena_inline::emit_arena_reset_to_mark(cg, mark)?;
+            arena_inline::emit_arena_reset_to_mark(cg, mark)?;
         }
     }
     cg.state.scopes.loop_stack.pop();

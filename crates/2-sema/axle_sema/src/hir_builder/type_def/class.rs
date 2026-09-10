@@ -12,10 +12,13 @@
 //! plus the field layout and method table its accesses are resolved against —
 //! each method entry carrying the rung `member_rung` settled for it.
 
+use std::collections::HashMap;
+
 use axle_ast::declaration::{ClassDecl, ClassMember};
 use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirField, HirTypeDef, TypeId};
 
+use super::{class_inherit, layout_decl, Diagnostics};
 use super::{diagnose_duplicate_fields, lower_field, record_field_layout_with_vis};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
@@ -41,7 +44,7 @@ pub(in crate::hir_builder) fn class_def(
     // The layout the declaration promises, if it promises one — read here, at
     // the single point the declaration is seen, rather than re-derived later
     // from a shape that no longer carries the marker.
-    super::layout_decl::record_declared_layout(
+    layout_decl::record_declared_layout(
         ctx,
         id,
         &decl.name,
@@ -55,7 +58,7 @@ pub(in crate::hir_builder) fn class_def(
     // prepend the base's fields. Resolving the base may lazily synthesise
     // a stdlib class — that's fine since only the base's layout matters
     // here, not the current class's.
-    let (base, traits) = super::class_inherit::lower_class_inheritance(ctx, decl, span);
+    let (base, traits) = class_inherit::lower_class_inheritance(ctx, decl, span);
 
     // A derived class inherits its base's fields *and* adds its own, so
     // `self.message` resolves on a subclass that also declares a `line`.
@@ -64,7 +67,7 @@ pub(in crate::hir_builder) fn class_def(
     // offset the native `ExceptionPayload` ABI expects even when a
     // subclass re-declares it.
     let (fields, layout) = match base {
-        Some(base_id) => super::class_inherit::prepend_base_fields(
+        Some(base_id) => class_inherit::prepend_base_fields(
             ctx,
             decl,
             base_id,
@@ -152,7 +155,7 @@ struct LoweredClassMembers {
     fields: Vec<HirField>,
     layout: Vec<FieldLayoutEntry>,
     method_ids: Vec<FunctionId>,
-    method_table: std::collections::HashMap<String, Vec<MethodEntry>>,
+    method_table: HashMap<String, Vec<MethodEntry>>,
 }
 
 /// Walk every member of a class declaration and split into:
@@ -211,7 +214,7 @@ fn lower_class_members(
         }
     }
 
-    let methods = super::class_methods(ctx, decl, span, super::Diagnostics::Emit);
+    let methods = super::class_methods(ctx, decl, span, Diagnostics::Emit);
 
     LoweredClassMembers {
         fields,

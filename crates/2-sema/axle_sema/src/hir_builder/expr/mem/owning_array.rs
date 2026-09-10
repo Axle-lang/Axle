@@ -23,6 +23,7 @@
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
+use axle_hir::HirLenSource;
 use axle_hir::{
     ArraySize, BoundsCheckPolicy, HirAllocStrategy, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
     HirLValue, HirMallocArray, HirStmt, HirStmtKind, HirType, HirVariableDecl, IndexSignedness,
@@ -165,7 +166,7 @@ fn slot_store(
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::Elided,
-                len_source: axle_hir::HirLenSource::Const(buf.count),
+                len_source: HirLenSource::Const(buf.count),
             },
             value: Box::new(elem),
         }),

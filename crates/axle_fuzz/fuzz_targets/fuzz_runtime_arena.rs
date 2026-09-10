@@ -10,7 +10,11 @@
 
 #![no_main]
 
+use std::ptr;
+
 use libfuzzer_sys::fuzz_target;
+
+use axle_runtime::arena;
 
 /// Cap a fuzzed size so a single op can't OOM the harness; large
 /// requests still cross the chunk-overflow and big-alloc paths.
@@ -21,7 +25,7 @@ fuzz_target!(|data: &[u8]| {
     // Caller-side legacy cursor triple the reset entry points write
     // through — mirrors the thread-local globals codegen passes.
     let mut cursor: i64 = 0;
-    let mut base: *mut u8 = std::ptr::null_mut();
+    let mut base: *mut u8 = ptr::null_mut();
     let mut end: i64 = 0;
 
     let mut bytes = data.iter().copied();
@@ -31,7 +35,7 @@ fuzz_target!(|data: &[u8]| {
                 let lo = bytes.next().unwrap_or(1) as usize;
                 let hi = bytes.next().unwrap_or(0) as usize;
                 let size = ((hi << 8) | lo) % MAX_ALLOC;
-                let ptr = axle_runtime::arena::axle_arena_allocate(size);
+                let ptr = arena::axle_arena_allocate(size);
                 if !ptr.is_null() && size > 0 {
                     // Touch both ends so ASan validates the whole span.
                     // SAFETY: the arena just handed out `size` bytes.
@@ -43,7 +47,7 @@ fuzz_target!(|data: &[u8]| {
             }
             // The mark carries the caller's live bump cursor, exactly as
             // codegen's entry-block `@axle_arena_cursor` load does.
-            1 => marks.push(axle_runtime::arena::axle_arena_mark(cursor)),
+            1 => marks.push(arena::axle_arena_mark(cursor)),
             2 => {
                 // Only marks obtained from `axle_arena_mark` on this
                 // thread are valid — a foreign value is documented UB,
@@ -53,7 +57,7 @@ fuzz_target!(|data: &[u8]| {
                     // SAFETY: mark from this thread; out params are
                     // valid distinct locals.
                     unsafe {
-                        axle_runtime::arena::axle_arena_reset_to_mark(
+                        arena::axle_arena_reset_to_mark(
                             mark,
                             &mut cursor,
                             &mut base,
@@ -62,8 +66,8 @@ fuzz_target!(|data: &[u8]| {
                             // (which reads the live counts off the state), so
                             // it doesn't drive the inlined count globals — skip
                             // the writeback.
-                            std::ptr::null_mut(),
-                            std::ptr::null_mut(),
+                            ptr::null_mut(),
+                            ptr::null_mut(),
                         );
                     }
                 }
@@ -73,15 +77,15 @@ fuzz_target!(|data: &[u8]| {
                 marks.clear();
                 // SAFETY: out params are valid distinct locals.
                 unsafe {
-                    axle_runtime::arena::axle_arena_reset(&mut cursor, &mut base, &mut end);
+                    arena::axle_arena_reset(&mut cursor, &mut base, &mut end);
                 }
             }
             _ => {
                 marks.clear();
-                axle_runtime::arena::axle_arena_free_all();
+                arena::axle_arena_free_all();
             }
         }
     }
     // Leave a clean arena for the next input.
-    axle_runtime::arena::axle_arena_free_all();
+    arena::axle_arena_free_all();
 });

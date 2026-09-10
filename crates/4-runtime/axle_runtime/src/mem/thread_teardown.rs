@@ -44,6 +44,9 @@
 //! does not reintroduce it, an embedder that spawns its own threads and calls
 //! into Axle from them is outside what this module reclaims.
 
+use crate::exception::native_throw;
+use crate::{arena, coro_scheduler, frame_pool, io_poller, shared_cache, string_cache};
+
 /// Hand back every per-thread cache of the calling thread.
 ///
 /// The order runs one way: a participant that releases *into* another's cache
@@ -52,20 +55,20 @@
 /// last, or they would retain again on the way out.
 pub(crate) fn run() {
     // Releases into the string recycler, so it goes first — see above.
-    crate::exception::native_throw::teardown();
+    native_throw::teardown();
     // The reactor: its event queue holds an OS descriptor, and the ready
     // set is what the queue fills.
-    crate::coro_scheduler::teardown();
-    crate::io_poller::teardown();
+    coro_scheduler::teardown();
+    io_poller::teardown();
     // The registry of this thread's live tasks, then the allocation
     // caches that outlive individual tasks.
     crate::thread::teardown();
-    crate::arena::teardown();
-    crate::frame_pool::teardown();
+    arena::teardown();
+    frame_pool::teardown();
     // The size-classed recyclers: the depth cap bounds what one live thread
     // retains, this bounds what a program's dead threads retain.
-    crate::shared_cache::teardown();
-    crate::string_cache::teardown();
+    shared_cache::teardown();
+    string_cache::teardown();
 }
 
 #[cfg(test)]

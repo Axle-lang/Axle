@@ -9,6 +9,7 @@ use axle_hir::{
 };
 
 use super::*;
+use crate::tests;
 
 fn buffer_local(id: u32, count: u64) -> HirLocal {
     HirLocal {
@@ -133,7 +134,7 @@ fn test_buf_count_dropped_when_the_write_is_nested_in_a_loop() {
 #[test]
 fn test_buf_count_survives_and_is_dropped_through_the_front_end() {
     let counts = |src: &str| -> Vec<Option<u64>> {
-        let program = crate::tests::analyze_code(src).expect("fixture must analyse");
+        let program = tests::analyze_code(src).expect("fixture must analyse");
         program
             .functions
             .iter()

@@ -18,9 +18,8 @@ use crate::hir_analyses::relational::fault_lower::recognise::{peel_cast, Bounded
 use crate::hir_analyses::relational::fault_lower::splice::{binding, call_fid, idx_binding};
 use crate::hir_analyses::relational::fault_lower::write::BoundedWrite;
 use crate::hir_analyses::relational::fault_lower::{Binding, LenGuard, Lower};
-use crate::hir_analyses::relational::interface;
 use crate::hir_analyses::relational::terms::{Place, Term};
-use crate::hir_analyses::relational::MAX_HOPS;
+use crate::hir_analyses::relational::{interface, MAX_HOPS};
 
 /// The upper-bound target a recognised bounded accessor checks its index
 /// against — the `(class, length-field, index width)` triple both the read

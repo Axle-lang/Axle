@@ -19,6 +19,7 @@
 
 use axle_common::lang::Mutability;
 use axle_diagnostics::Span;
+use axle_hir::ScalarSignedness;
 use axle_hir::{
     CmpOp, HirBlock, HirCmpBinary, HirConditional, HirExpr, HirExprKind, HirStmt, HirStmtKind,
     HirType, HirVariableDecl, LocalId,
@@ -94,7 +95,7 @@ fn null_guard_ternary(
         span,
         HirType::Bool,
         HirExprKind::CmpBinary(HirCmpBinary {
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: CmpOp::Eq,
             lhs: Box::new(recv_read),
             rhs: Box::new(null_lit),

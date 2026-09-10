@@ -11,6 +11,7 @@ use std::collections::HashMap;
 
 use axle_hir::HirFunction;
 use axle_sema_kernel::dataflow::lattice::Lifted;
+use axle_sema_kernel::interval;
 use axle_sema_kernel::relational::{query_diff, Dbc, DiffKey, MaxBound};
 
 use crate::hir_analyses::relational::cfg::Cfg;
@@ -117,7 +118,7 @@ pub(super) fn field_edges(keys: &KeyMap, d: &Dbc) -> Vec<InvEdge> {
                 continue;
             };
             let c = query_diff(d, hk, lk, MAX_HOPS);
-            if c != axle_sema_kernel::interval::POS_INF {
+            if c != interval::POS_INF {
                 edges.push((hi, lo, c));
                 // Widening candidate `hi <= lo` (c = 0): the *tight* bound
                 // `hi <= lo + c` (c < 0) holds only at the constructor for a

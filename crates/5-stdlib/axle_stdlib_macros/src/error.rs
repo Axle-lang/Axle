@@ -5,6 +5,7 @@
 //! codegen (`error::msg::*`) follow.
 
 use proc_macro::TokenStream;
+use syn::Error;
 
 pub(crate) const ERR_ASYNC: &str =
     "#[axle_native] cannot wrap an `async fn` — `extern \"C\"` has no async ABI";
@@ -17,7 +18,7 @@ pub(crate) const ERR_DUP_NO_MANGLE: &str =
 /// diagnostic lands on the offending part of the user's function rather
 /// than the macro call site.
 pub(crate) fn compile_error(tokens: impl quote::ToTokens, message: &str) -> TokenStream {
-    syn::Error::new_spanned(tokens, message)
+    Error::new_spanned(tokens, message)
         .to_compile_error()
         .into()
 }

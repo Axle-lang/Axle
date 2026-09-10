@@ -32,6 +32,8 @@ impl<'a> HirVisit for BareReturnChecker<'a> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::HirFunctionKind;
+
     use super::*;
     use crate::error::ErrorCode;
     use axle_diagnostics::Span;
@@ -45,7 +47,7 @@ mod tests {
     /// declared return type here is `i32`.
     fn fun(body: HirBlock) -> HirFunction {
         HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
+            kind: HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             params: vec![],

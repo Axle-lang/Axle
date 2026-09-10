@@ -19,19 +19,21 @@
 mod unused;
 
 use std::collections::HashMap;
+use std::mem;
 
 use tower_lsp::lsp_types::{
     CodeAction, CodeActionKind, CodeActionOrCommand, CodeActionParams, NumberOrString, Position,
     Range, TextEdit, Url, WorkspaceEdit,
 };
 
-use axle_hir::HirProgram;
+use axle_hir::{naming, HirProgram};
 use axle_lexer::token::kw;
 use axle_sema::{ErrorCode, SemanticErrorData};
 
 use crate::document::Document;
-use crate::imports::module_use_path;
+use crate::imports::{self, module_use_path};
 use crate::stdlib::stdlib;
+use crate::{code_actions_gen, conversions, lints};
 
 const MAX_LEVENSHTEIN_DISTANCE: usize = 3;
 const MAX_SUGGESTIONS: usize = 3;
@@ -46,7 +48,7 @@ pub fn actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeActionOrCom
         .and_then(|r| r.analysis.as_ref())
         .or(doc.last_good_analysis.as_ref())
         .map(|a| &a.hir);
-    let import_at = crate::imports::insert_position(&doc.rope);
+    let import_at = imports::insert_position(&doc.rope);
 
     let mut out = Vec::new();
     for diag in &params.context.diagnostics {
@@ -54,14 +56,14 @@ pub fn actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeActionOrCom
             continue;
         };
         // `let` → `const` quick fix for the prefer-const lint.
-        if code_str == crate::lints::PREFER_CONST {
+        if code_str == lints::PREFER_CONST {
             if let Some(action) = prefer_const_action(doc, diag, &params.text_document.uri) {
                 out.push(CodeActionOrCommand::CodeAction(action));
             }
             continue;
         }
         // `_`-prefix / remove fixes for the unused-binding lint.
-        if code_str == crate::lints::UNUSED {
+        if code_str == lints::UNUSED {
             for action in unused::actions(doc, diag, &params.text_document.uri) {
                 out.push(CodeActionOrCommand::CodeAction(action));
             }
@@ -82,7 +84,7 @@ pub fn actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeActionOrCom
     // Generative fixes (fill args, generate constructor, implement trait
     // methods) are cursor-driven, not diagnostic-driven, so they're collected
     // independently of the diagnostics loop above.
-    out.extend(crate::code_actions_gen::context_actions(doc, params));
+    out.extend(code_actions_gen::context_actions(doc, params));
     out
 }
 
@@ -102,7 +104,7 @@ fn prefer_const_action(
         return None;
     }
     let line_start = doc.rope.line_to_byte(line_idx);
-    let diag_off = crate::conversions::position_to_offset(&doc.rope, diag.range.start)? as usize;
+    let diag_off = conversions::position_to_offset(&doc.rope, diag.range.start)? as usize;
     if diag_off < line_start {
         return None;
     }
@@ -271,7 +273,7 @@ fn import_action(
         uri.clone(),
         vec![TextEdit {
             range: Range { start: at, end: at },
-            new_text: crate::imports::use_line(module_path, name),
+            new_text: imports::use_line(module_path, name),
         }],
     );
     let use_path = module_use_path(module_path);
@@ -299,7 +301,7 @@ fn suggest_replacements(
 ) -> Vec<CodeAction> {
     let mut candidates: Vec<(usize, String)> = Vec::new();
     for f in &hir.functions {
-        if axle_hir::naming::is_synthetic_function(&f.name) {
+        if naming::is_synthetic_function(&f.name) {
             continue;
         }
         let d = levenshtein(undefined, &f.name);
@@ -375,7 +377,7 @@ fn levenshtein(a: &str, b: &str) -> usize {
             let cost = if a[i - 1] == b[j - 1] { 0 } else { 1 };
             curr[j] = (prev[j] + 1).min(curr[j - 1] + 1).min(prev[j - 1] + cost);
         }
-        std::mem::swap(&mut prev, &mut curr);
+        mem::swap(&mut prev, &mut curr);
     }
     prev[m]
 }

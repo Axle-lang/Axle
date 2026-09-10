@@ -122,6 +122,7 @@ mod walker_ops;
 pub(crate) use walker_ops::collect_throwing_site_ids;
 
 use std::collections::{HashMap, HashSet};
+use std::mem;
 
 use collectors::{
     collect_explicit_freed, collect_locals, collect_moved_out, collect_owning_enums,
@@ -131,13 +132,16 @@ use release::{Backed, FieldReaders, ReleasePlan, Withheld};
 use returns_fresh::ReturnedStorage;
 
 use axle_diagnostics::Span;
+use axle_hir::visitor::{self, HirVisitMut};
 use axle_hir::visitor::{HirStmtRewrite, HirVisit};
-use axle_hir::NodeBuilder;
+use axle_hir::{EnvTier, HirTypeDef, NodeBuilder, PassId, Reason, Stamped};
 use axle_hir::{
     FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirNodeId,
     HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, TypeId, TypeIndices,
 };
+use axle_hir_facts::cfg::unwind;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::place::writes;
 use axle_sema_kernel::ownership::ReleaseLedger;
 
 use crate::error::SemanticError;
@@ -216,26 +220,26 @@ struct ClosureReturnWalk {
     returned: Vec<ClosureEnvDrop>,
 }
 
-impl axle_hir::visitor::HirVisit for ClosureReturnWalk {
+impl HirVisit for ClosureReturnWalk {
     fn visit_block(&mut self, block: &HirBlock) {
         if let Some(tail) = &block.result {
             self.note(tail);
         }
-        axle_hir::visitor::walk_hir_block(self, block);
+        visitor::walk_hir_block(self, block);
     }
 
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::Return(Some(e)) = &stmt.kind {
             self.note(e);
         }
-        axle_hir::visitor::walk_hir_stmt(self, stmt);
+        visitor::walk_hir_stmt(self, stmt);
     }
 }
 
 impl ClosureReturnWalk {
     fn note(&mut self, e: &HirExpr) {
         if let HirExprKind::Closure(c) = &e.kind {
-            if matches!(c.env_tier, axle_hir::EnvTier::Heap) {
+            if matches!(c.env_tier, EnvTier::Heap) {
                 self.returned.push(closure_env_drop(c));
             }
         }
@@ -347,13 +351,13 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         // whose return slot it does not describe.
         let object_return = matches!(f.return_type, HirType::HeapOwned(_));
         f.returns_fresh_alloc = if object_return && storage.is_fresh_alloc() {
-            axle_hir::Stamped::new(
+            Stamped::new(
                 true,
-                axle_hir::PassId::DropInsertion,
-                axle_hir::Reason::EveryReturnPathFreshAlloc,
+                PassId::DropInsertion,
+                Reason::EveryReturnPathFreshAlloc,
             )
         } else {
-            axle_hir::Stamped::conservative(false)
+            Stamped::conservative(false)
         };
     }
     // Enums with a resource-owning payload field (`string` or an owning
@@ -368,7 +372,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     let struct_values: HashSet<TypeId> = program
         .types
         .iter()
-        .filter(|(_, def)| matches!(def, axle_hir::HirTypeDef::Struct { .. }))
+        .filter(|(_, def)| matches!(def, HirTypeDef::Struct { .. }))
         .map(|(tid, _)| *tid)
         .collect();
     // The `close` teardown FunctionId of every handle class — read here
@@ -427,7 +431,7 @@ fn stamp_node_unwind_cleanups(program: &mut HirProgram, stamps: &HashMap<HirNode
     }
     let mut w = UnwindStamper { stamps };
     for f in &mut program.functions {
-        axle_hir::visitor::walk_hir_block_mut(&mut w, &mut f.body);
+        visitor::walk_hir_block_mut(&mut w, &mut f.body);
     }
 }
 
@@ -435,12 +439,12 @@ struct UnwindStamper<'a> {
     stamps: &'a HashMap<HirNodeId, Vec<HirStmt>>,
 }
 
-impl axle_hir::visitor::HirVisitMut for UnwindStamper<'_> {
+impl HirVisitMut for UnwindStamper<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         if let Some(stmts) = self.stamps.get(&expr.id) {
-            axle_hir_facts::cfg::unwind::set_node_unwind_cleanups(expr, stmts);
+            unwind::set_node_unwind_cleanups(expr, stmts);
         }
-        axle_hir::visitor::walk_hir_expr_mut(self, expr);
+        visitor::walk_hir_expr_mut(self, expr);
     }
 }
 
@@ -562,7 +566,7 @@ fn rewrite_function(
     // value reclaimed — the new holder is still reading it.
     // Computed here rather than at the Walker literal below: the move set
     // reads the same fact, so both see one answer.
-    let rebound_locals = axle_hir_facts::place::writes::written_locals(&f.body);
+    let rebound_locals = writes::written_locals(&f.body);
     let moved_out = collect_moved_out(
         &f.body,
         tables.facts,
@@ -737,7 +741,7 @@ pub(super) struct Walker<'a> {
     /// nothing rebinds those are the same object; for a rebound one they are
     /// not, and the destructor runs over storage this declaration never
     /// allocated — possibly of another tier entirely.
-    pub(super) rebound_locals: std::collections::HashSet<u32>,
+    pub(super) rebound_locals: HashSet<u32>,
     /// Container locals whose scope-exit destructor is **elided** (the escape
     /// passes promoted their whole owned graph off the heap). `handle_decl`
     /// files no `StackDtor` release for these.
@@ -915,14 +919,14 @@ impl HirStmtRewrite for Walker<'_> {
         self.next_scope_serial = self.next_scope_serial.next();
 
         let mut rewritten: Vec<HirStmt> = Vec::with_capacity(block.stmts.len() + 2);
-        let stmts = std::mem::take(&mut block.stmts);
+        let stmts = mem::take(&mut block.stmts);
         for mut stmt in stmts {
             // Reach the value-position blocks (a `match` arm body, a block
             // expression) that `walk_stmt_rewrite` skips, so their owning
             // bindings get scope-exit cleanup. Each inner block is rewritten
             // through its own pushed scope frame (balanced), so this never
             // disturbs the enclosing scope stack.
-            axle_hir::visitor::rewrite_value_blocks_in_stmt(self, &mut stmt);
+            visitor::rewrite_value_blocks_in_stmt(self, &mut stmt);
             self.rewrite_stmt(stmt, &mut rewritten);
         }
         // The tail result may itself host a value-position block
@@ -930,7 +934,7 @@ impl HirStmtRewrite for Walker<'_> {
         // enclosing-binding hoist for the result is handled by
         // `finalize_block_tail`.
         if let Some(result) = block.result.as_mut() {
-            axle_hir::visitor::rewrite_value_blocks(self, result);
+            visitor::rewrite_value_blocks(self, result);
         }
 
         // A tail-position reassignment (`if { s = malloc }`, `{ …; s = m }`)
@@ -971,6 +975,11 @@ impl HirStmtRewrite for Walker<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::AllocEscape;
+    use axle_hir::HirCallTarget;
+    use axle_hir::ParamId;
+    use axle_hir::UnaryOp;
+
     use super::*;
     use axle_common::Mutability;
     use axle_hir::{
@@ -1610,7 +1619,7 @@ mod tests {
                 sp(),
                 HirType::Unit,
                 HirExprKind::Unary(axle_hir::HirUnaryExpr {
-                    op: axle_hir::UnaryOp::Neg,
+                    op: UnaryOp::Neg,
                     operand: Box::new(assign),
                 }),
             )),
@@ -1952,10 +1961,10 @@ mod tests {
         // transformation re-routes them, and only a named rule does that.
         assert_eq!(
             prog.functions[0].returns_fresh_alloc,
-            axle_hir::Stamped::new(
+            Stamped::new(
                 true,
-                axle_hir::PassId::DropInsertion,
-                axle_hir::Reason::EveryReturnPathFreshAlloc
+                PassId::DropInsertion,
+                Reason::EveryReturnPathFreshAlloc
             ),
             "a proven freshness must name the rule it was proved under"
         );
@@ -1971,7 +1980,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             box_owned_ty(),
-            HirExprKind::Param(axle_hir::ParamId::new(0)),
+            HirExprKind::Param(ParamId::new(0)),
         );
         let f = HirFunction {
             name: "id".into(),
@@ -1994,7 +2003,7 @@ mod tests {
         );
         assert_eq!(
             prog.functions[0].returns_fresh_alloc,
-            axle_hir::Stamped::conservative(false),
+            Stamped::conservative(false),
             "an unproven freshness reads as the default, under no rule"
         );
     }
@@ -2007,7 +2016,7 @@ mod tests {
             sp(),
             HirType::I32,
             HirExprKind::Call(axle_hir::HirCallExpr {
-                target: axle_hir::HirCallTarget::Function(FunctionId::new(0)),
+                target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![],
                 callee_span: sp(),
                 effect: Default::default(),
@@ -2139,7 +2148,7 @@ mod tests {
             sp(),
             box_owned_ty(),
             HirExprKind::HeapAlloc(HirAllocation {
-                escape: axle_hir::AllocEscape::Confined,
+                escape: AllocEscape::Confined,
                 ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
@@ -2194,7 +2203,7 @@ mod tests {
     /// frees it, and registering it too would double-free.
     #[test]
     fn test_sync_fn_escaping_heap_alloc_is_not_registered() {
-        let mut prog = bare_heap_alloc_program(axle_hir::AllocEscape::Escapes);
+        let mut prog = bare_heap_alloc_program(AllocEscape::Escapes);
         let mut errors = Vec::new();
         run_analysed(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
@@ -2213,7 +2222,7 @@ mod tests {
     /// wherever the promotion did not rewrite a confined allocation.
     #[test]
     fn test_sync_fn_confined_heap_alloc_is_registered() {
-        let mut prog = bare_heap_alloc_program(axle_hir::AllocEscape::Confined);
+        let mut prog = bare_heap_alloc_program(AllocEscape::Confined);
         let mut errors = Vec::new();
         run_analysed(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
@@ -2234,7 +2243,7 @@ mod tests {
     /// refuses".
     #[test]
     fn test_sync_fn_unstamped_heap_alloc_is_refused() {
-        let mut prog = bare_heap_alloc_program(axle_hir::AllocEscape::Unproven);
+        let mut prog = bare_heap_alloc_program(AllocEscape::Unproven);
         let mut errors = Vec::new();
         run_analysed(&mut prog, &mut errors);
         assert_eq!(
@@ -2253,7 +2262,7 @@ mod tests {
     /// fault, distinct from one allocation nobody answered for.
     #[test]
     fn test_drop_insertion_is_refused_when_the_escape_analysis_did_not_run() {
-        let mut prog = bare_heap_alloc_program(axle_hir::AllocEscape::Confined);
+        let mut prog = bare_heap_alloc_program(AllocEscape::Confined);
         let mut errors = Vec::new();
         run(&mut prog, &mut errors);
         assert_eq!(

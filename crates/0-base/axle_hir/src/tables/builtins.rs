@@ -9,7 +9,7 @@
 
 use axle_common::abi::fn_name;
 
-use crate::BuiltinId;
+use crate::{naming, BuiltinId, HirType};
 
 /// Argument-count contract for a builtin. Mirrored onto the codegen
 /// kernel's own `Arity` at the L3 registration point (the kernel keeps a
@@ -132,119 +132,119 @@ pub const BUILTINS: &[BuiltinSpec] = &[
     BuiltinSpec {
         name: fn_name::HASH_KEY,
         arity: Arity::Exact(1),
-        ret: Some(crate::HirType::I64),
+        ret: Some(HirType::I64),
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::CTTZ_I32,
         arity: Arity::Exact(1),
-        ret: Some(crate::HirType::I32),
+        ret: Some(HirType::I32),
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::CTTZ_I64,
         arity: Arity::Exact(1),
-        ret: Some(crate::HirType::I64),
+        ret: Some(HirType::I64),
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::CTLZ_I32,
         arity: Arity::Exact(1),
-        ret: Some(crate::HirType::I32),
+        ret: Some(HirType::I32),
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::CTLZ_I64,
         arity: Arity::Exact(1),
-        ret: Some(crate::HirType::I64),
+        ret: Some(HirType::I64),
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::POPCNT_I32,
         arity: Arity::Exact(1),
-        ret: Some(crate::HirType::I32),
+        ret: Some(HirType::I32),
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::POPCNT_I64,
         arity: Arity::Exact(1),
-        ret: Some(crate::HirType::I64),
+        ret: Some(HirType::I64),
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::STRING_BYTE_AT,
         arity: Arity::Exact(2),
-        ret: Some(crate::HirType::I32),
+        ret: Some(HirType::I32),
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::STRING_WORD_AT,
         arity: Arity::Exact(2),
-        ret: Some(crate::HirType::I64),
+        ret: Some(HirType::I64),
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::STRING_BYTE_LEN,
         arity: Arity::Exact(1),
-        ret: Some(crate::HirType::I64),
+        ret: Some(HirType::I64),
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::BITREVERSE_I64,
         arity: Arity::Exact(1),
-        ret: Some(crate::HirType::I64),
+        ret: Some(HirType::I64),
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::BSWAP_I64,
         arity: Arity::Exact(1),
-        ret: Some(crate::HirType::I64),
+        ret: Some(HirType::I64),
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::ROTL_I64,
         arity: Arity::Exact(2),
-        ret: Some(crate::HirType::I64),
+        ret: Some(HirType::I64),
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::ROTR_I64,
         arity: Arity::Exact(2),
-        ret: Some(crate::HirType::I64),
+        ret: Some(HirType::I64),
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::COMPARE,
         arity: Arity::Exact(2),
-        ret: Some(crate::HirType::I32),
+        ret: Some(HirType::I32),
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::SORT_KEY,
         arity: Arity::Exact(1),
-        ret: Some(crate::HirType::I64),
+        ret: Some(HirType::I64),
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
     },
     BuiltinSpec {
         name: fn_name::STRING_CLONE,
         arity: Arity::Exact(1),
-        ret: Some(crate::HirType::String),
+        ret: Some(HirType::String),
         // Borrows its source and writes only the fresh buffer it returns,
         // which no caller can observe until it is handed back. `retains_arg`
         // is the load-bearing half: a container's element acquisition clones
@@ -331,7 +331,7 @@ pub fn id_for(name: &str) -> Option<BuiltinId> {
 pub fn id_for_method(method: &str) -> Option<BuiltinId> {
     BUILTINS
         .iter()
-        .position(|spec| spec.name.strip_prefix(crate::naming::INTERNAL_PREFIX) == Some(method))
+        .position(|spec| spec.name.strip_prefix(naming::INTERNAL_PREFIX) == Some(method))
         .map(|i| BuiltinId::new(i as u32))
 }
 
@@ -348,8 +348,7 @@ pub fn bare_prelude_id_for(name: &str) -> Option<BuiltinId> {
     BUILTINS
         .iter()
         .position(|spec| {
-            spec.bare_prelude
-                && spec.name.strip_prefix(crate::naming::INTERNAL_PREFIX) == Some(name)
+            spec.bare_prelude && spec.name.strip_prefix(naming::INTERNAL_PREFIX) == Some(name)
         })
         .map(|i| BuiltinId::new(i as u32))
 }
@@ -414,11 +413,11 @@ mod tests {
         assert_eq!(return_type_for(id_for(fn_name::ABS).unwrap()), None);
         assert_eq!(
             return_type_for(id_for(fn_name::HASH_KEY).unwrap()),
-            Some(crate::HirType::I64)
+            Some(HirType::I64)
         );
         assert_eq!(
             return_type_for(id_for(fn_name::COMPARE).unwrap()),
-            Some(crate::HirType::I32)
+            Some(HirType::I32)
         );
     }
 

@@ -36,16 +36,17 @@
 //! ends up identical to what instcombine would emit.
 
 use std::collections::HashSet;
+use std::mem;
 
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::visitor::{
     walk_hir_expr_mut, walk_hir_function_mut, walk_hir_lambda_mut, HirVisitMut,
 };
-use axle_hir::NodeBuilder;
 use axle_hir::{
     ArithOp, BitOp, CastKind, HirBitBinary, HirExpr, HirExprKind, HirFunction, HirLambda,
     HirProgram, HirUnaryExpr, LocalId, NodeIdAllocator, UnaryOp,
 };
+use axle_hir::{NodeBuilder, ScalarSignedness};
 
 use crate::hir_analyses::index_signedness::compute_nonneg_locals;
 
@@ -113,7 +114,7 @@ impl StrengthReducer<'_> {
             HirExprKind::Cast(c) if c.kind == CastKind::Reinterpret && c.expr.ty == c.to
         );
         if is_reinterpret_identity {
-            if let HirExprKind::Cast(c) = std::mem::replace(&mut expr.kind, HirExprKind::Error) {
+            if let HirExprKind::Cast(c) = mem::replace(&mut expr.kind, HirExprKind::Error) {
                 *expr = *c.expr;
             }
             return;
@@ -346,7 +347,7 @@ impl StrengthReducer<'_> {
         let var_node = self.build_expr(span, var_ty, var_kind);
         expr.kind = HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: ArithOp::Mul,
             lhs: Box::new(var_node),
             rhs: Box::new(lit_node),
@@ -431,7 +432,7 @@ mod tests {
             ty.clone(),
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -730,7 +731,7 @@ mod tests {
                 expr: Box::new(inner),
                 to,
                 kind: CastKind::Reinterpret,
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 narrowing_fit: Default::default(),
             }),
         )
@@ -767,7 +768,7 @@ mod tests {
                 expr: Box::new(var()),
                 to: HirType::I32,
                 kind: CastKind::IntWidening,
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 narrowing_fit: Default::default(),
             }),
         );

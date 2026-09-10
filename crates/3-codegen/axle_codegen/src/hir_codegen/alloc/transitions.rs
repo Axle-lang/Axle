@@ -37,10 +37,11 @@ use inkwell::AtomicOrdering;
 
 use axle_codegen_kernel::{expect_ptr, CondBranch, CondBranchLabels, SyncScope};
 use axle_common::abi::{fn_name, symbol};
+use axle_hir::RefcountAtomicity;
 use axle_hir::{HirExpr, HirType};
 
 use super::runtime_call::RuntimeCall;
-use super::ProgramCodegen;
+use super::{refcount, ProgramCodegen};
 use crate::abi_resolver::runtime_symbol;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
@@ -144,7 +145,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     // denies), and a shape is a fact sema states (CONV-001). Stamped on the
     // node by the lowering that built it.
     let nullability = recovery.nullability;
-    let is_unique = super::refcount::emit_dec_is_last(cg, shared, atomicity, nullability)?;
+    let is_unique = refcount::emit_dec_is_last(cg, shared, atomicity, nullability)?;
 
     let unique_arm = CondBranch::open(
         &cg.ir(),
@@ -166,7 +167,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     // below sees the latest payload bytes (the `Arc::drop` discipline).
     // `RefcountAtomicity::Plain` never had a cross-thread writer to
     // synchronise with, so the fence is skipped.
-    if atomicity == axle_hir::RefcountAtomicity::Atomic {
+    if atomicity == RefcountAtomicity::Atomic {
         cg.ir().fence(AtomicOrdering::Acquire, SyncScope::System)?;
     }
     let own = cg.emit_struct_malloc(st)?;

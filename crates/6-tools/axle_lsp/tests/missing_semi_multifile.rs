@@ -4,9 +4,8 @@
 //! parameter inlay hints for the rest of the function. Mirrors the real
 //! `analyze_project` path the editor runs (not single-file `analyze_once`).
 
-use std::fs;
 use std::path::PathBuf;
-use std::process;
+use std::{env, fs, process};
 
 use tower_lsp::lsp_types::{InlayHintLabel, Position, Range};
 
@@ -16,7 +15,7 @@ use axle_lsp::{inlay_hints, semantic_tokens};
 use axle_project::discover;
 
 fn scratch_src(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir()
+    let dir = env::temp_dir()
         .join(format!("axle_lsp_semi_{}_{}", process::id(), tag))
         .join("src");
     fs::create_dir_all(&dir).expect("create scratch src");

@@ -11,6 +11,8 @@
 //! exists is a reference that works. Only a target that resolves to nothing
 //! at all is a finding.
 
+use std::collections::BTreeMap;
+use std::path::Component;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -139,10 +141,10 @@ fn normalise(p: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for part in p.components() {
         match part {
-            std::path::Component::ParentDir => {
+            Component::ParentDir => {
                 out.pop();
             }
-            std::path::Component::CurDir => {}
+            Component::CurDir => {}
             other => out.push(other.as_os_str()),
         }
     }
@@ -187,10 +189,7 @@ fn reference_re() -> &'static Regex {
 /// A link to a **directory** reaches every page directly inside it: that is
 /// what a reader following `](language/)` sees, so modelling it as reaching
 /// nothing would report a dozen well-linked pages as unreachable.
-pub fn outgoing_pages<'a>(
-    page: &Page,
-    index: &std::collections::BTreeMap<&std::path::PathBuf, &'a Page>,
-) -> Vec<&'a str> {
+pub fn outgoing_pages<'a>(page: &Page, index: &BTreeMap<&PathBuf, &'a Page>) -> Vec<&'a str> {
     let mut out = Vec::new();
     for (_, target) in links_of(page) {
         if is_external(&target) {

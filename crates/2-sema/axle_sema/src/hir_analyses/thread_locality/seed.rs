@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, TypeId};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_kernel::dataflow;
 
 use crate::hir_analyses::thread_locality::{
     collect_nested_class_ids, collect_shared_weak_class_ids, type_field_types,
@@ -237,10 +238,9 @@ pub(super) fn close_over_field_graph(
     reachable: &mut HashSet<TypeId>,
     worklist: &mut Vec<TypeId>,
 ) {
-    let reached =
-        axle_sema_kernel::dataflow::propagate(worklist.drain(..).map(|class| class.0), |raw| {
-            field_successors(program, TypeId::new(raw))
-        });
+    let reached = dataflow::propagate(worklist.drain(..).map(|class| class.0), |raw| {
+        field_successors(program, TypeId::new(raw))
+    });
 
     for &raw in &reached {
         for base in program.base_chain(TypeId::new(raw)) {

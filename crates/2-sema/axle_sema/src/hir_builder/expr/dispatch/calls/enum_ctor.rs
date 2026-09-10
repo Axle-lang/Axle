@@ -5,9 +5,11 @@
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
+use axle_hir::HirTypeDef;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
 use super::signature::{wrap_implicit_widening, wrap_nullable_param};
+use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
@@ -36,7 +38,7 @@ pub(super) fn try_path(
             .types
             .get(ns_id.0 as usize)
             .and_then(|(_, d)| match d {
-                axle_hir::HirTypeDef::Enum {
+                HirTypeDef::Enum {
                     name: enum_name,
                     variants,
                     ..
@@ -106,11 +108,7 @@ fn lower_enum_ctor(
         if matches!(arg.ty, HirType::Error) {
             continue;
         }
-        if !ctx.is_assignable_in(
-            &arg.ty,
-            fty,
-            crate::assignability::AssignContext::VariableInit,
-        ) {
+        if !ctx.is_assignable_in(&arg.ty, fty, AssignContext::VariableInit) {
             let expected = ctx.pretty_type(fty);
             let got = ctx.pretty_type(&arg.ty);
             ctx.err(SemanticError::enum_ctor_arg_type(

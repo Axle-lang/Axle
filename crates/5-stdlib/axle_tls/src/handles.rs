@@ -78,6 +78,8 @@ pub(crate) fn release(handle: i64) {
 
 #[cfg(test)]
 mod tests {
+    use std::net::TcpListener;
+
     use super::*;
 
     #[test]
@@ -103,7 +105,7 @@ mod tests {
     /// to register a stream against.
     #[test]
     fn test_the_registry_lock_is_released_before_a_stream_is_worked() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback listener");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback listener");
         let port = listener.local_addr().expect("local_addr").port();
         let handle =
             register(TlsStream::connect("127.0.0.1", port, 500).expect("lazy handshake connects"));

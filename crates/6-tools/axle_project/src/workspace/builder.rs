@@ -2,15 +2,17 @@
 //! emit the crates dependency-first so a `CrateId` is a position.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::mem;
 use std::path::{Path, PathBuf};
 
-use axle_common::target::TargetFacts;
+use axle_common::target::{self, TargetFacts};
 use axle_hir::CrateId;
 
 use super::model::{CrateNode, Workspace, WorkspaceError, MAX_DEP_GRAPH_DEPTH};
 use crate::graph::canon;
 use crate::manifest::{CrateKind, Manifest};
 use crate::ports::{fold_features, PortError, PortTable};
+use crate::{layout, manifest};
 
 /// The targets a manifest promises, as facts.
 ///
@@ -28,7 +30,7 @@ fn triples_as_facts(
                 .map(|facts| facts.with_features(features.clone()))
                 .ok_or_else(|| PortError::UnknownTarget {
                     target: triple.clone(),
-                    valid: axle_common::target::all_triples()
+                    valid: target::all_triples()
                         .into_iter()
                         .map(str::to_string)
                         .collect(),
@@ -128,7 +130,7 @@ impl Builder {
         let node = RawNode {
             name: manifest.package.name.clone(),
             manifest_dir: key.clone(),
-            root: dir.join(crate::layout::SRC_DIR),
+            root: dir.join(layout::SRC_DIR),
             entry: manifest.entry_path(dir),
             kind: manifest.crate_kind(dir),
             deps: Vec::new(),
@@ -161,7 +163,7 @@ impl Builder {
         let mut edges = Vec::new();
         for (name, dep) in &manifest.dependencies {
             let dep_dir = dir.join(dep.path());
-            if !dep_dir.join(crate::manifest::MANIFEST_FILE).is_file() {
+            if !dep_dir.join(manifest::MANIFEST_FILE).is_file() {
                 return Err(WorkspaceError::MissingDependency {
                     from: dir.to_path_buf(),
                     name: name.clone(),
@@ -247,7 +249,7 @@ impl Builder {
 
         let mut crates = Vec::with_capacity(order.len());
         for &raw in &order {
-            let node = std::mem::replace(
+            let node = mem::replace(
                 &mut self.nodes[raw],
                 RawNode {
                     name: String::new(),
@@ -329,6 +331,8 @@ enum Color {
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+
     use super::*;
     use crate::workspace::{load_workspace, load_workspace_with_features};
     use std::fs;
@@ -337,7 +341,7 @@ mod tests {
     /// Build a throwaway workspace tree under the OS temp dir; the caller
     /// removes its parent.
     fn scratch(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("axle_ws_{}_{}", process::id(), tag));
+        let dir = env::temp_dir().join(format!("axle_ws_{}_{}", process::id(), tag));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("create scratch ws");
         dir

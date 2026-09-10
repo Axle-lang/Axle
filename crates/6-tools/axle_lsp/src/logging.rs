@@ -4,6 +4,8 @@
 //! Respects `RUST_LOG` when present so local dev can crank up
 //! verbosity without rebuilding; falls back to `axle_lsp=info`.
 
+use std::io;
+
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 /// Install the global subscriber. Safe to call exactly once at
@@ -16,7 +18,7 @@ pub fn init() {
         .with(filter)
         .with(
             fmt::layer()
-                .with_writer(std::io::stderr)
+                .with_writer(io::stderr)
                 .with_target(false)
                 .without_time(),
         )

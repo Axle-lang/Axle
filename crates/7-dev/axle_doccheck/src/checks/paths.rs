@@ -17,10 +17,13 @@
 //! check catches only the half that is mechanically decidable — a line number
 //! past the end of the file — which is the half that is certainly wrong.
 
+use std::fs;
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use regex::Regex;
 
+use crate::corpus::Page;
 use crate::report::{Finding, Rule};
 use crate::Scan;
 
@@ -37,7 +40,7 @@ const ROOTS: [&str; 7] = [
 /// its author meant, and reporting it as missing would be reporting the
 /// reader's convention back at them. So the crate directory is tried second,
 /// and only for a page that lives in one.
-fn resolve(scan: &Scan, page: &crate::corpus::Page, path: &str) -> std::path::PathBuf {
+fn resolve(scan: &Scan, page: &Page, path: &str) -> PathBuf {
     let repo_relative = scan.repo.join(path);
     if repo_relative.exists() {
         return repo_relative;
@@ -90,7 +93,7 @@ pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
                 continue;
             }
             let Some(n) = wanted_line else { continue };
-            let Ok(text) = std::fs::read_to_string(&full) else {
+            let Ok(text) = fs::read_to_string(&full) else {
                 continue;
             };
             let have = text.lines().count();

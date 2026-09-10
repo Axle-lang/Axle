@@ -13,7 +13,10 @@
 //! bound a traced run on Windows. A program with a main loop must be stopped
 //! by hand under ETW, or profiled without it — where the deadline does apply.
 
+use std::path::PathBuf;
 use std::process::Command;
+use std::time::Instant;
+use std::{env, fs};
 
 use tempfile::TempDir;
 
@@ -24,8 +27,7 @@ use crate::consts::{
     FLAG_OPT_SHORT, FLAG_OUTPUT_SHORT, LANG_AXLE, PROFILED_BIN_NAME_WIN, SCHEMA_VERSION,
     SYMSRV_CACHE_DIR_AXLE, SYMSRV_CACHE_DIR_SYMBOLS, SYMSRV_URL,
 };
-use crate::error::msg;
-use crate::error::BenchError;
+use crate::error::{msg, BenchError};
 
 pub(super) fn profile(spec: ProfileSpec<'_>) -> Result<ProfileReport, BenchError> {
     let tmp = TempDir::new()?;
@@ -70,7 +72,7 @@ pub(super) fn profile(spec: ProfileSpec<'_>) -> Result<ProfileReport, BenchError
 
     let mut traced = Command::new(&bin_path);
     traced.args(spec.program_args);
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     let trace = match blondie::trace_command(traced, false) {
         Ok(trace) => trace,
         Err(e) => {
@@ -152,18 +154,18 @@ const BLONDIE_BACKEND: &str = "blondie ETW";
 /// `%LOCALAPPDATA%\axle\symbols` to avoid re-downloading across
 /// runs. No-op when the user already set the variable.
 fn seed_nt_symbol_path() {
-    if std::env::var_os(ENV_NT_SYMBOL_PATH).is_some() {
+    if env::var_os(ENV_NT_SYMBOL_PATH).is_some() {
         return;
     }
-    let cache_dir = std::env::var_os(ENV_LOCALAPPDATA)
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
+    let cache_dir = env::var_os(ENV_LOCALAPPDATA)
+        .map(PathBuf::from)
+        .unwrap_or_else(env::temp_dir)
         .join(SYMSRV_CACHE_DIR_AXLE)
         .join(SYMSRV_CACHE_DIR_SYMBOLS);
-    let _ = std::fs::create_dir_all(&cache_dir);
+    let _ = fs::create_dir_all(&cache_dir);
     let symbol_path = format!("srv*{}*{}", cache_dir.display(), SYMSRV_URL);
     // SAFETY: setting an env var in a single-threaded section before
     // spawning blondie's child. No other thread reads the variable
     // concurrently.
-    unsafe { std::env::set_var(ENV_NT_SYMBOL_PATH, &symbol_path) };
+    unsafe { env::set_var(ENV_NT_SYMBOL_PATH, &symbol_path) };
 }

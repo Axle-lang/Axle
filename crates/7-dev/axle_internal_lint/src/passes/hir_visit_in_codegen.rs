@@ -15,7 +15,8 @@
 //! The import tree is walked instead, and the impl's trait path is read, so all
 //! of them are one case.
 
-use syn::visit::Visit;
+use syn::visit::{self, Visit};
+use syn::{Item, UseTree};
 
 use super::{impl_item_is_test_gated, item_is_test_gated, line_of, Pass};
 use crate::corpus::Corpus;
@@ -63,15 +64,15 @@ struct Walk {
 /// the same as a plain one.
 fn use_tree_names(tree: &syn::UseTree, out: &mut Vec<(String, proc_macro2::Span)>) {
     match tree {
-        syn::UseTree::Path(p) => use_tree_names(&p.tree, out),
-        syn::UseTree::Name(n) => out.push((n.ident.to_string(), n.ident.span())),
-        syn::UseTree::Rename(r) => out.push((r.ident.to_string(), r.ident.span())),
-        syn::UseTree::Group(g) => {
+        UseTree::Path(p) => use_tree_names(&p.tree, out),
+        UseTree::Name(n) => out.push((n.ident.to_string(), n.ident.span())),
+        UseTree::Rename(r) => out.push((r.ident.to_string(), r.ident.span())),
+        UseTree::Group(g) => {
             for t in &g.items {
                 use_tree_names(t, out);
             }
         }
-        syn::UseTree::Glob(_) => {}
+        UseTree::Glob(_) => {}
     }
 }
 
@@ -81,7 +82,7 @@ impl<'ast> Visit<'ast> for Walk {
             return;
         }
         match item {
-            syn::Item::Use(u) => {
+            Item::Use(u) => {
                 let mut names = Vec::new();
                 use_tree_names(&u.tree, &mut names);
                 for (name, span) in names {
@@ -90,7 +91,7 @@ impl<'ast> Visit<'ast> for Walk {
                     }
                 }
             }
-            syn::Item::Impl(i) => {
+            Item::Impl(i) => {
                 if let Some((path, _)) = &i.trait_ {
                     if let Some(last) = path.segments.last() {
                         let name = last.ident.to_string();
@@ -103,13 +104,13 @@ impl<'ast> Visit<'ast> for Walk {
             }
             _ => {}
         }
-        syn::visit::visit_item(self, item);
+        visit::visit_item(self, item);
     }
 
     fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
         if impl_item_is_test_gated(item) {
             return;
         }
-        syn::visit::visit_impl_item(self, item);
+        visit::visit_impl_item(self, item);
     }
 }

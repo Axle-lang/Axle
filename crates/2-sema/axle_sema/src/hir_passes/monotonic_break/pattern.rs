@@ -5,6 +5,8 @@
 //! that's never reset to `false` and never address-of'd. Everything
 //! here is pure — no HIR mutation.
 
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
     CaptureSource, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue,
@@ -24,7 +26,7 @@ use axle_hir::{
 /// Any of these disqualifies the local from the monotonic-flag
 /// transform.
 pub(super) struct ForbiddenLocals {
-    forbidden: std::collections::HashSet<u32>,
+    forbidden: HashSet<u32>,
     /// Locals captured by a `HirExprKind::Closure` environment (fed from
     /// each capture's `CaptureSource::Local`). A captured local is
     /// disqualified from the monotonic-flag transform: even though Stage-1
@@ -36,7 +38,7 @@ pub(super) struct ForbiddenLocals {
     /// function — is the precision this buys: a monotonic flag that no
     /// closure captures stays optimisable even when the body builds an
     /// unrelated closure.
-    lambda_captured: std::collections::HashSet<u32>,
+    lambda_captured: HashSet<u32>,
     /// `true` when an opaque `HirExprKind::Lambda` — a function value with
     /// no materialised capture set — was seen. Such a node carries no
     /// capture information (its body lives out-of-line in
@@ -50,8 +52,8 @@ pub(super) struct ForbiddenLocals {
 impl ForbiddenLocals {
     pub(super) fn scan(body: &HirBlock) -> Self {
         let mut s = ForbiddenLocals {
-            forbidden: std::collections::HashSet::new(),
-            lambda_captured: std::collections::HashSet::new(),
+            forbidden: HashSet::new(),
+            lambda_captured: HashSet::new(),
             opaque_lambda: false,
         };
         s.visit_block(body);
@@ -71,8 +73,8 @@ impl ForbiddenLocals {
     #[cfg(test)]
     pub(super) fn for_tests(false_assigned: &[u32], addr_taken: &[u32]) -> Self {
         let mut s = ForbiddenLocals {
-            forbidden: std::collections::HashSet::new(),
-            lambda_captured: std::collections::HashSet::new(),
+            forbidden: HashSet::new(),
+            lambda_captured: HashSet::new(),
             opaque_lambda: false,
         };
         for id in false_assigned.iter().chain(addr_taken.iter()) {

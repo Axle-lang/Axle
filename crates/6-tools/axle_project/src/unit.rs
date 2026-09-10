@@ -26,10 +26,15 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use axle_common::redact::redact;
+use axle_common::target::TargetFacts;
 
+use crate::graph;
 use crate::graph::{disk_read, parse_file, visit, FileInfo, ReadFn, ResolveError};
-use crate::ports::ActivePorts;
+use crate::manifest::CrateKind;
+use crate::model::{self, ProjectModel};
+use crate::ports::{ActivePorts, PortTable};
 use crate::qualifiers::blank_qualifiers;
+use crate::workspace::Workspace;
 
 /// One file of the compilation unit, in dependency-first order.
 #[derive(Debug)]
@@ -83,11 +88,8 @@ fn render(
         let Some(info) = cache.get(path) else {
             continue;
         };
-        let blank = crate::graph::suppressed_use_ranges(
-            &info.uses,
-            seen_use,
-            cross_crate == CrossCrateUse::Kept,
-        );
+        let blank =
+            graph::suppressed_use_ranges(&info.uses, seen_use, cross_crate == CrossCrateUse::Kept);
         let sema_source = blank_qualifiers(&redact(&info.source, blank), &info.aliases);
         out.push(UnitFile {
             path: path.clone(),
@@ -160,7 +162,7 @@ pub struct CrateUnit {
     /// Package name — the stable identity for symbol mangling.
     pub name: String,
     /// Whether the crate builds to a binary or a library.
-    pub kind: crate::manifest::CrateKind,
+    pub kind: CrateKind,
     /// `(alias, target)` for each direct dependency.
     pub deps: Vec<(String, axle_hir::CrateId)>,
     /// The crate's files, dependency-first.
@@ -170,7 +172,7 @@ pub struct CrateUnit {
     /// Native library search paths this crate adds.
     pub lib_paths: Vec<String>,
     /// The ports this crate declares, for the completeness check.
-    pub ports: crate::ports::PortTable,
+    pub ports: PortTable,
     /// The seams this crate's portable code reached through its active
     /// port — what R8 compares every port against.
     pub seams: BTreeSet<(PathBuf, String)>,
@@ -182,8 +184,8 @@ pub struct CrateUnit {
 /// [`ResolveError`] when a crate's port table cannot be selected for
 /// `facts`, or when one of its modules cannot be lexed / parsed / read.
 pub fn workspace_units(
-    ws: &crate::workspace::Workspace,
-    facts: &axle_common::target::TargetFacts,
+    ws: &Workspace,
+    facts: &TargetFacts,
 ) -> Result<Vec<CrateUnit>, ResolveError> {
     ws.crates
         .iter()
@@ -229,11 +231,11 @@ pub fn workspace_units(
 /// `read` lets the caller serve the active file from its unsaved rope.
 /// Dependency-first, canonical, de-duplicated.
 pub fn compilation_unit(
-    model: &crate::model::ProjectModel,
+    model: &ProjectModel,
     extra_roots: &[PathBuf],
     read: &ReadFn<'_>,
 ) -> Result<Vec<UnitFile>, ResolveError> {
-    let (order, cache) = crate::model::build_unit(model, extra_roots, read)?;
+    let (order, cache) = model::build_unit(model, extra_roots, read)?;
     let mut seen_use: HashSet<String> = HashSet::new();
     // Cross-crate imports fold in like locals here: the editor's model
     // holds every crate in one namespace, so `use <dep>::…` has nothing

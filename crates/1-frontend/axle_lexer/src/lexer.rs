@@ -2,9 +2,9 @@ use std::fmt;
 
 use logos::Logos;
 
-use axle_diagnostics::Span;
+use axle_diagnostics::{SourceId, Span};
 
-use crate::error::LexError;
+use crate::error::{msg, LexError};
 use crate::token::Token;
 
 /// Token with its position in source code
@@ -53,7 +53,7 @@ fn saturate_usize_to_u32(pos: usize) -> u32 {
 /// assert_eq!(tokens.last().unwrap().token, Token::Eof);
 /// ```
 pub fn tokenize(source: &str) -> Result<Vec<SpannedToken>, Vec<LexError>> {
-    tokenize_with_source(source, axle_diagnostics::SourceId::ANONYMOUS)
+    tokenize_with_source(source, SourceId::ANONYMOUS)
 }
 
 /// Tokenize `source`, tagging every emitted span with `source_id`.
@@ -107,9 +107,9 @@ pub fn tokenize_recovering(
                 // (overflow) — report it instead of letting it lex to 0.
                 let slice = &source[lexer_span.start..lexer_span.end];
                 let message = if slice.as_bytes().first().is_some_and(u8::is_ascii_digit) {
-                    crate::error::msg::number_literal_out_of_range(slice)
+                    msg::number_literal_out_of_range(slice)
                 } else {
-                    crate::error::msg::unexpected_character(&format_error_char(source, start, end))
+                    msg::unexpected_character(&format_error_char(source, start, end))
                 };
                 errors.push(LexError::new(message, span));
             }

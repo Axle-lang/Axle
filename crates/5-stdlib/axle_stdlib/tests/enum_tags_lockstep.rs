@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use axle_hir::stdlib_metadata::{HirTypeExportKind, StdlibMetadata};
 use axle_hir::HirTypeDef;
+use axle_sema::AnalyzeOptions;
 
 /// The module path the build gives a stdlib file: the directory chain under
 /// `axle/` plus the stem, with a stem that repeats its directory collapsed
@@ -75,7 +76,7 @@ fn test_enum_tags_lockstep_every_exported_table_matches_the_owning_lowering() {
         let tokens = axle_lexer::tokenize(&text).expect("a stdlib module lexes");
         let program = axle_parser::parse(tokens).expect("a stdlib module parses");
         let module_path = module_path_of(&root, file);
-        let opts = axle_sema::AnalyzeOptions::for_stdlib_with(&meta).in_module(&module_path);
+        let opts = AnalyzeOptions::for_stdlib_with(&meta).in_module(&module_path);
         let hir = axle_sema::analyze_with_opts(&program, opts)
             .unwrap_or_else(|errs| panic!("sema rejected {}: {errs:?}", file.display()));
 

@@ -30,11 +30,13 @@
 //! wall-clock belongs to a build with the flag off. Reading a stats run's
 //! duration as the program's duration is the one misuse this module invites.
 
+use core::fmt::{self, Display, Formatter};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use libc::c_void;
 
 use crate::alloc_track::{track_alloc, track_free, FOREIGN_FREES};
+use crate::{diag, memory, profile, string_cache};
 
 /// One bucket per power of two, `[2^i, 2^(i+1))`, plus bucket 0 for a
 /// zero-byte request. Sizes at or above `2^(BUCKETS-1)` land in the last
@@ -159,7 +161,7 @@ pub unsafe extern "C" fn __axle_stats_free(ptr: *mut c_void) {
 #[no_mangle]
 pub unsafe extern "C" fn __axle_stats_huge_alloc(size: usize) -> *mut c_void {
     note_alloc(size as u64);
-    let p = crate::memory::__axle_runtime_huge_alloc(size);
+    let p = memory::__axle_runtime_huge_alloc(size);
     track_alloc(p, size as u64);
     p
 }
@@ -173,7 +175,7 @@ pub unsafe extern "C" fn __axle_stats_huge_alloc(size: usize) -> *mut c_void {
 pub unsafe extern "C" fn __axle_stats_huge_calloc(nmemb: usize, size: usize) -> *mut c_void {
     let bytes = (nmemb as u64).saturating_mul(size as u64);
     note_alloc(bytes);
-    let p = crate::memory::__axle_runtime_huge_calloc(nmemb, size);
+    let p = memory::__axle_runtime_huge_calloc(nmemb, size);
     track_alloc(p, bytes);
     p
 }
@@ -192,7 +194,7 @@ pub unsafe extern "C" fn __axle_stats_huge_free(ptr: *mut c_void, size: usize) {
     FREE_CALLS.fetch_add(1, Ordering::Relaxed);
     FREED_BYTES.fetch_add(size as u64, Ordering::Relaxed);
     track_free(ptr);
-    crate::memory::__axle_runtime_huge_free(ptr, size)
+    memory::__axle_runtime_huge_free(ptr, size)
 }
 
 /// Counting stand-in for the string-buffer recycler's allocation.
@@ -209,7 +211,7 @@ pub unsafe extern "C" fn __axle_stats_huge_free(ptr: *mut c_void, size: usize) {
 pub unsafe extern "C" fn __axle_stats_string_pool_alloc(total: usize) -> *mut c_void {
     note_alloc(total as u64);
     // SAFETY: forwarded verbatim.
-    unsafe { crate::string_cache::axle_string_pool_alloc(total) as *mut c_void }
+    unsafe { string_cache::axle_string_pool_alloc(total) as *mut c_void }
 }
 
 /// Counting stand-in for the string-buffer recycler's release. Sized, like the
@@ -223,7 +225,7 @@ pub unsafe extern "C" fn __axle_stats_string_pool_free(base: *mut c_void, total:
     FREE_CALLS.fetch_add(1, Ordering::Relaxed);
     FREED_BYTES.fetch_add(total as u64, Ordering::Relaxed);
     // SAFETY: forwarded verbatim.
-    unsafe { crate::string_cache::axle_string_pool_free(base as *mut u8, total) }
+    unsafe { string_cache::axle_string_pool_free(base as *mut u8, total) }
 }
 
 /// Write the tally to stderr, or nothing at all when no shim ever ran.
@@ -247,7 +249,7 @@ pub fn report() {
     // charge each call path, and its own report supersedes this tally. Two
     // reports of the same run, in different shapes, on the same stream is
     // noise on top of an answer.
-    if crate::profile::is_active() {
+    if profile::is_active() {
         return;
     }
     let calls = ALLOC_CALLS.load(Ordering::Relaxed);
@@ -260,7 +262,7 @@ pub fn report() {
     // a different graph: `__axle_stats_exit` names `report` whether or not
     // anything calls it, so an `std::io::stderr` here is an undefined `std`
     // symbol in every program's link.
-    crate::diag::diag_eprint(format_args!(
+    diag::diag_eprint(format_args!(
         "axle-alloc-stats: allocs={} bytes={} frees={} reallocs={} mean_bytes={} \
          sized_freed_bytes={}",
         calls,
@@ -276,13 +278,13 @@ pub fn report() {
         // counted shim having never been handed out by one is a fact about
         // *coverage*, not about the program's balance, and reading it as a
         // double free is exactly the mistake this counter exists to prevent.
-        crate::diag::diag_eprint(format_args!("axle-alloc-stats: foreign_frees={foreign}"));
+        diag::diag_eprint(format_args!("axle-alloc-stats: foreign_frees={foreign}"));
     }
     // Built by `Display`, not by pushing onto a `String`: the histogram line
     // travels the same non-allocating path as the one above, and a `String`
     // here would restore the link edge to the allocator that the first line
     // just left.
-    crate::diag::diag_eprint(format_args!("axle-alloc-stats: hist{}", Histogram));
+    diag::diag_eprint(format_args!("axle-alloc-stats: hist{}", Histogram));
 }
 
 /// The non-empty buckets of [`HISTOGRAM`], rendered on demand.
@@ -291,8 +293,8 @@ pub fn report() {
 /// only the occupied bands print.
 struct Histogram;
 
-impl core::fmt::Display for Histogram {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+impl Display for Histogram {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         for (i, slot) in HISTOGRAM.iter().enumerate() {
             let n = slot.load(Ordering::Relaxed);
             if n == 0 {

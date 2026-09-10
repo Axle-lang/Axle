@@ -80,6 +80,7 @@ use pattern::{detect_monotonic_flag_pattern, ForbiddenLocals};
 use rewrite::rewrite_body_with_break;
 
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
+use axle_hir::{HirExprKind, HirLValue};
 use axle_hir::{HirFunction, HirProgram, HirStmt, HirStmtKind, NodeIdAllocator};
 
 /// Public entry: walk every function in `program` and apply the
@@ -183,19 +184,25 @@ fn header_owns_its_induction(fl: &axle_hir::HirForLoopStmt) -> bool {
 /// would run fewer times under the early break.
 fn update_writes_only(update: &axle_hir::HirExpr, induction: axle_hir::LocalId) -> bool {
     let (target, value) = match &update.kind {
-        axle_hir::HirExprKind::Assign(a) => (&a.target, Some(&*a.value)),
-        axle_hir::HirExprKind::Compound(c) => (&c.target, Some(&*c.value)),
-        axle_hir::HirExprKind::IncDec(i) => (&i.target, None),
+        HirExprKind::Assign(a) => (&a.target, Some(&*a.value)),
+        HirExprKind::Compound(c) => (&c.target, Some(&*c.value)),
+        HirExprKind::IncDec(i) => (&i.target, None),
         _ => return false,
     };
     if value.is_some_and(|v| !v.is_read_only_expr()) {
         return false;
     }
-    matches!(target, axle_hir::HirLValue::Local(l) if *l == induction)
+    matches!(target, HirLValue::Local(l) if *l == induction)
 }
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::Mutability;
+    use axle_hir::visitor::HirVisitMut;
+    use axle_hir::HirCallTarget;
+    use axle_hir::HirElse;
+    use axle_hir::LambdaId;
+
     use super::pattern::{detect_monotonic_flag_pattern, ForbiddenLocals};
     use super::{header_owns_its_induction, Rewriter};
     use axle_diagnostics::Span;
@@ -281,7 +288,7 @@ mod tests {
         let if_stmt = HirIfStmt {
             condition: not_local(0),
             then_block,
-            else_arm: else_block.map(axle_hir::HirElse::Block),
+            else_arm: else_block.map(HirElse::Block),
         };
         let body = HirBlock::new(vec![HirStmt::new(HirStmtKind::If(if_stmt), sp())], sp());
         let f = ForbiddenLocals::for_tests(&[], &[]);
@@ -410,7 +417,7 @@ mod tests {
                 name: format!("i{id}"),
                 ty: HirType::I32,
                 init: Some(int_lit(0)),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             sp(),
         )
@@ -478,7 +485,7 @@ mod tests {
             sp(),
             HirType::I32,
             HirExprKind::Call(axle_hir::HirCallExpr {
-                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                target: HirCallTarget::Function(axle_hir::FunctionId::new(0)),
                 args: Vec::new(),
                 callee_span: sp(),
                 effect: Default::default(),
@@ -498,7 +505,7 @@ mod tests {
             sp(),
             HirType::Bool,
             HirExprKind::Call(axle_hir::HirCallExpr {
-                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                target: HirCallTarget::Function(axle_hir::FunctionId::new(0)),
                 args: Vec::new(),
                 callee_span: sp(),
                 effect: Default::default(),
@@ -538,7 +545,7 @@ mod tests {
             forbidden: &forbidden,
             ids: &mut ids,
         };
-        axle_hir::visitor::HirVisitMut::visit_stmt(&mut rw, &mut stmt);
+        HirVisitMut::visit_stmt(&mut rw, &mut stmt);
 
         let HirStmtKind::ForLoop(fl) = &stmt.kind else {
             panic!("still a for-loop");
@@ -577,7 +584,7 @@ mod tests {
             forbidden: &forbidden,
             ids: &mut ids,
         };
-        axle_hir::visitor::HirVisitMut::visit_stmt(&mut rw, &mut stmt);
+        HirVisitMut::visit_stmt(&mut rw, &mut stmt);
 
         let HirStmtKind::ForLoop(fl) = &stmt.kind else {
             panic!("still a for-loop");
@@ -705,7 +712,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::Unit,
-            HirExprKind::Lambda(axle_hir::LambdaId::new(0)),
+            HirExprKind::Lambda(LambdaId::new(0)),
         );
         let body = HirBlock::new(vec![expr_stmt(lambda)], sp());
         let f = ForbiddenLocals::scan(&body);

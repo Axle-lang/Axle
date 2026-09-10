@@ -8,6 +8,9 @@
 //! lives one layer up in [`crate::hir_analyses::relational::decompose`]; this file only defines the terms
 //! those edges are stated over and the interning table that keys them.
 
+use std::iter;
+
+use axle_common::limits;
 use axle_sema_kernel::relational::KeyIntern;
 
 /// A tracked term — the subject of a difference relation. Kept deliberately
@@ -95,7 +98,7 @@ pub(super) struct KeyMap {
 impl KeyMap {
     pub(super) fn new() -> Self {
         KeyMap {
-            keys: KeyIntern::new(Term::Zero, axle_common::limits::REL_MAX_KEYS),
+            keys: KeyIntern::new(Term::Zero, limits::REL_MAX_KEYS),
         }
     }
 
@@ -215,7 +218,7 @@ impl KeyMap {
             Term::Param(id) => Some(Place::Param(id)),
             _ => None,
         };
-        std::iter::once(binding)
+        iter::once(binding)
             .chain(related)
             .filter_map(|t| self.get(t))
             .chain(place.into_iter().flat_map(|p| self.place_field_keys(p)))
@@ -293,7 +296,7 @@ mod tests {
                 minted += 1;
             }
         }
-        assert_eq!(minted, axle_common::limits::REL_MAX_KEYS);
+        assert_eq!(minted, limits::REL_MAX_KEYS);
         assert_eq!(m.intern(Term::Field(1)), None);
     }
 }

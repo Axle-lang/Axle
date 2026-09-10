@@ -142,6 +142,10 @@ fn lower_body(ctx: &mut LowerCtx, body: &MatchTypeBody, span: Span) -> HirExpr {
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::Expression;
+    use axle_ast::ExpressionKind;
+    use axle_ast::NodeId;
+
     use super::*;
     use axle_ast::AxleType;
 
@@ -178,19 +182,19 @@ mod tests {
         let arms = vec![
             MatchTypeArm {
                 pattern: TypePattern::Type(AxleType::I32),
-                body: MatchTypeBody::Expr(Box::new(axle_ast::Expression::new(
-                    axle_ast::ExpressionKind::IntLiteral(1),
+                body: MatchTypeBody::Expr(Box::new(Expression::new(
+                    ExpressionKind::IntLiteral(1),
                     sp(),
-                    axle_ast::NodeId::new(0),
+                    NodeId::new(0),
                 ))),
                 span: sp(),
             },
             MatchTypeArm {
                 pattern: TypePattern::Wildcard,
-                body: MatchTypeBody::Expr(Box::new(axle_ast::Expression::new(
-                    axle_ast::ExpressionKind::IntLiteral(0),
+                body: MatchTypeBody::Expr(Box::new(Expression::new(
+                    ExpressionKind::IntLiteral(0),
                     sp(),
-                    axle_ast::NodeId::new(0),
+                    NodeId::new(0),
                 ))),
                 span: sp(),
             },
@@ -215,10 +219,10 @@ mod tests {
             },
             MatchTypeArm {
                 pattern: TypePattern::Type(AxleType::I32),
-                body: MatchTypeBody::Expr(Box::new(axle_ast::Expression::new(
-                    axle_ast::ExpressionKind::IntLiteral(1),
+                body: MatchTypeBody::Expr(Box::new(Expression::new(
+                    ExpressionKind::IntLiteral(1),
                     sp(),
-                    axle_ast::NodeId::new(0),
+                    NodeId::new(0),
                 ))),
                 span: sp(),
             },
@@ -240,10 +244,10 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let arms = vec![MatchTypeArm {
             pattern: TypePattern::Type(AxleType::Boolean),
-            body: MatchTypeBody::Expr(Box::new(axle_ast::Expression::new(
-                axle_ast::ExpressionKind::IntLiteral(1),
+            body: MatchTypeBody::Expr(Box::new(Expression::new(
+                ExpressionKind::IntLiteral(1),
                 sp(),
-                axle_ast::NodeId::new(0),
+                NodeId::new(0),
             ))),
             span: sp(),
         }];

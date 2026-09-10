@@ -24,6 +24,7 @@ pub(crate) use pipeline::module_link_error;
 use axle_codegen_kernel::{NativeIrLeaf, NativeIrRegistry, Reloc, DEFAULT_RELOC};
 use axle_hir::stdlib_metadata::StdlibMetadata;
 
+use crate::binary::LinkConfig;
 use crate::config::OptLevel;
 use crate::target::TargetSpec;
 
@@ -216,8 +217,8 @@ impl Compiler {
 
     /// The external-library link configuration assembled from
     /// `with_link_lib` / `with_lib_path`.
-    fn link_config(&self) -> crate::binary::LinkConfig {
-        crate::binary::LinkConfig {
+    fn link_config(&self) -> LinkConfig {
+        LinkConfig {
             libs: self.link_libs.clone(),
             paths: self.lib_paths.clone(),
         }

@@ -77,6 +77,8 @@
 mod invariance;
 mod load_hoist;
 
+use std::mem;
+
 use invariance::{HoistFacts, LoopDeps};
 
 use axle_diagnostics::Span;
@@ -86,6 +88,7 @@ use axle_hir::{
 };
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 
+use crate::hir_analyses::{may_throw, purity};
 use crate::hir_passes::LocalMinter;
 
 /// Hoist loop-invariant scalar `let`s, pure non-throwing calls, and
@@ -97,8 +100,8 @@ pub(super) fn run(program: &mut HirProgram) {
     // canonical analyses. `run_analyses` recomputes both afterward on the
     // final post-transform HIR, superseding this snapshot for every
     // downstream (codegen) reader.
-    crate::hir_analyses::purity::run(program);
-    crate::hir_analyses::may_throw::compute(program);
+    purity::run(program);
+    may_throw::compute(program);
     let purity = program.purity.clone();
     let may_throw = program.may_throw.clone();
     let mut ids = program.take_node_id_allocator();
@@ -316,7 +319,7 @@ fn drain_hoistable(
 ) -> Vec<HirStmt> {
     let mut hoisted = Vec::new();
     let mut kept = Vec::with_capacity(body.stmts.len());
-    for stmt in std::mem::take(&mut body.stmts) {
+    for stmt in mem::take(&mut body.stmts) {
         if is_candidate(&stmt, deps, loads_hoistable, facts) {
             if let HirStmtKind::VariableDecl(vd) = &stmt.kind {
                 deps.body_decls.remove(&vd.local);
@@ -361,6 +364,15 @@ fn is_candidate(stmt: &HirStmt, deps: &LoopDeps, loads_hoistable: bool, facts: H
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ArraySize;
+    use axle_hir::BoundsCheckPolicy;
+    use axle_hir::HirCallTarget;
+    use axle_hir::HirLenSource;
+    use axle_hir::IndexSignedness;
+    use axle_hir::LoadAbiAttrs;
+    use axle_hir::ScalarSignedness;
+    use axle_hir::TypeId;
+
     use super::*;
     use std::collections::{HashMap, HashSet};
 
@@ -388,7 +400,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: ArithOp::Mul,
                 lhs: Box::new(a),
                 rhs: Box::new(b),
@@ -623,8 +635,8 @@ mod tests {
             HirExprKind::Field(axle_hir::HirFieldExpr {
                 receiver: Box::new(receiver),
                 index: 0,
-                origin: axle_hir::TypeId::new(1),
-                load_attrs: axle_hir::LoadAbiAttrs::default(),
+                origin: TypeId::new(1),
+                load_attrs: LoadAbiAttrs::default(),
             }),
         )
     }
@@ -633,7 +645,7 @@ mod tests {
         HirExpr::new(
             HirNodeId::new(0),
             Span::new(0, 1),
-            HirType::HeapOwned(Box::new(HirType::User(axle_hir::TypeId::new(1)))),
+            HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1)))),
             HirExprKind::Local(LocalId::new(id)),
         )
     }
@@ -660,9 +672,9 @@ mod tests {
                     target: HirLValue::Index {
                         receiver: Box::new(local(9)),
                         idx: Box::new(local(8)),
-                        idx_signedness: axle_hir::IndexSignedness::default(),
-                        check: axle_hir::BoundsCheckPolicy::default(),
-                        len_source: axle_hir::HirLenSource::Unknown,
+                        idx_signedness: IndexSignedness::default(),
+                        check: BoundsCheckPolicy::default(),
+                        len_source: HirLenSource::Unknown,
                     },
                     value: Box::new(local(7)),
                 }),
@@ -685,7 +697,7 @@ mod tests {
                 Span::new(0, 1),
                 HirType::Unit,
                 HirExprKind::Call(axle_hir::HirCallExpr {
-                    target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                    target: HirCallTarget::Function(axle_hir::FunctionId::new(0)),
                     args: Vec::new(),
                     callee_span: Span::new(0, 1),
                     effect: Default::default(),
@@ -841,7 +853,7 @@ mod tests {
         // disturb drop / refcount timing the scalar gate protects against.
         let array_ty = HirType::Array {
             elem: Box::new(HirType::I32),
-            size: axle_hir::ArraySize::Dynamic,
+            size: ArraySize::Dynamic,
         };
         let out = run_block(vec![while_loop(vec![let_stmt_typed(
             5,
@@ -1023,7 +1035,7 @@ mod tests {
             Span::new(0, 1),
             HirType::I32,
             HirExprKind::Call(axle_hir::HirCallExpr {
-                target: axle_hir::HirCallTarget::Function(FunctionId::new(id)),
+                target: HirCallTarget::Function(FunctionId::new(id)),
                 args,
                 callee_span: Span::new(0, 1),
                 effect: Default::default(),
@@ -1154,7 +1166,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(a),
                 rhs: Box::new(b),

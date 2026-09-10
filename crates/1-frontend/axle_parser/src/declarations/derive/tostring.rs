@@ -10,6 +10,7 @@ use axle_ast::{AxleType, Expression, StringPart};
 
 use super::build::{field_names, has_method, implement_trait};
 use crate::error::ParseError;
+use crate::messages;
 use crate::parser::Parser;
 
 impl Parser {
@@ -21,7 +22,7 @@ impl Parser {
         span: axle_ast::Span,
     ) -> Result<(), ParseError> {
         if has_method(class, "toString") {
-            return Err(self.error_at(crate::messages::ERR_DERIVE_TOSTRING_COLLISION, span));
+            return Err(self.error_at(messages::ERR_DERIVE_TOSTRING_COLLISION, span));
         }
         let class_name = class.name.clone();
         let fields = field_names(class);

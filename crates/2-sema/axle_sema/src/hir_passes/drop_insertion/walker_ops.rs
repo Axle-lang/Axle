@@ -9,20 +9,24 @@
 
 use std::collections::HashSet;
 
+use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, HirStmtRewrite, HirVisit};
+use axle_hir::{build, naming};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl,
     LocalId,
 };
+use axle_hir_facts::cfg::unwind;
 
+use super::terminates;
 use super::{collectors::collect_locals, CleanupEntry, Walker};
 
 /// The id-derived name a hoisted return-value temp carries. Single-sourced
 /// so [`Walker::hoist_into_temp`] reconstructs it from the id alone instead
 /// of reading the just-minted local back out of the minter.
 fn ret_temp_name(id: LocalId) -> String {
-    axle_hir::naming::return_temp_name(id.0)
+    naming::return_temp_name(id.0)
 }
 
 impl Walker<'_> {
@@ -70,8 +74,8 @@ impl Walker<'_> {
                 // takes fresh node ids: a fact keyed by `HirNodeId` must name
                 // one statement, and two copies sharing an id would have the
                 // same entry answer for both.
-                axle_hir::build::refresh_stmt_ids(&mut body, self.ids);
-                let exits = super::terminates::stmt_exits(&body);
+                build::refresh_stmt_ids(&mut body, self.ids);
+                let exits = terminates::stmt_exits(&body);
                 out.push(body);
                 exits
             }
@@ -187,7 +191,7 @@ impl Walker<'_> {
                 name,
                 ty,
                 init: Some(init),
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             span,
         );
@@ -310,7 +314,7 @@ impl HirVisit for CallIdCollector {
         // The set of raising shapes is the one
         // `axle_hir_facts::cfg::unwind` names, so the table's keys and
         // the node-borne carriers can never cover different sites.
-        if axle_hir_facts::cfg::unwind::carries_unwind_edge(expr) {
+        if unwind::carries_unwind_edge(expr) {
             self.ids.push(expr.id);
         }
         walk_hir_expr(self, expr);
@@ -341,6 +345,10 @@ pub(crate) fn collect_throwing_site_ids(block: &HirBlock) -> HashSet<HirNodeId> 
 
 #[cfg(test)]
 mod tests {
+    use crate::hir_passes::drop_insertion::CleanupScope;
+    use crate::hir_passes::drop_insertion::ClosureEnvDrop;
+    use axle_sema_kernel::ownership::ReleaseLedger;
+
     use super::super::returns_fresh::ReturnedStorage;
     use super::super::ScopeSerial;
     use super::*;
@@ -489,7 +497,7 @@ mod tests {
         struct_values: HashSet<TypeId>,
         facts: OwnershipFacts,
         returns_owned_fresh: Vec<ReturnedStorage>,
-        returns_owned_closure: Vec<Option<crate::hir_passes::drop_insertion::ClosureEnvDrop>>,
+        returns_owned_closure: Vec<Option<ClosureEnvDrop>>,
         unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>>,
         handle_teardowns: HashMap<axle_hir::TypeId, axle_hir::FunctionId>,
         native_fns: HashSet<u32>,
@@ -519,15 +527,13 @@ mod tests {
             scopes: Vec<Vec<LocalId>>,
             local_tys: Vec<(LocalId, HirType)>,
         ) -> Walker<'_> {
-            let scopes: Vec<crate::hir_passes::drop_insertion::CleanupScope> = scopes
+            let scopes: Vec<CleanupScope> = scopes
                 .into_iter()
                 .enumerate()
-                .map(
-                    |(i, entries)| crate::hir_passes::drop_insertion::CleanupScope {
-                        serial: ScopeSerial(i as u32),
-                        entries: entries.into_iter().map(CleanupEntry::Release).collect(),
-                    },
-                )
+                .map(|(i, entries)| CleanupScope {
+                    serial: ScopeSerial(i as u32),
+                    entries: entries.into_iter().map(CleanupEntry::Release).collect(),
+                })
                 .collect();
             Walker {
                 ids: &mut self.ids,
@@ -547,7 +553,7 @@ mod tests {
                 rebound_locals: HashSet::new(),
                 dtor_elided_containers: HashSet::new(),
                 minter: LocalMinter::from_seed(0),
-                releases: axle_sema_kernel::ownership::ReleaseLedger::new(),
+                releases: ReleaseLedger::new(),
                 owning_enums: &self.owning_enums,
                 struct_values: &self.struct_values,
                 sole_use_temps: Default::default(),

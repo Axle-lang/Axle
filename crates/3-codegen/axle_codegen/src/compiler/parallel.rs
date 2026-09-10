@@ -13,7 +13,7 @@
 //! reports.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use inkwell::context::Context;
 
@@ -91,16 +91,16 @@ fn emit_one_unit(
 ) -> Result<UnitTimings, Vec<CodegenError>> {
     let mut timings = UnitTimings::default();
 
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     let module = compiler.prepare_user_module(hir, context, plan)?;
     timings.ir_build = started.elapsed();
 
     let machine = compiler.pass_target_machine()?;
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     compiler.run_passes(&module, machine.as_ref())?;
     timings.llvm_opt = started.elapsed();
 
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     let emit = ObjectEmit::object(
         match &machine {
             Some(m) => MachineSource::Shared(m),

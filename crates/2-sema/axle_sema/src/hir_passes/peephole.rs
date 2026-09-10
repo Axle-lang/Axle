@@ -69,6 +69,7 @@
 //! alone because neither side is itself a literal.
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
+use axle_hir::ScalarSignedness;
 use axle_hir::{
     ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirProgram, HirType, HirUnaryExpr, UnaryOp,
 };
@@ -302,7 +303,7 @@ fn try_rewrite_bool_pattern(expr: &mut HirExpr) {
                     let rhs = inner.rhs.clone();
                     let unified_ty = inner.unified_ty.clone();
                     expr.kind = HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
-                        signedness: axle_hir::ScalarSignedness::default(),
+                        signedness: ScalarSignedness::default(),
                         op: inverted,
                         lhs,
                         rhs,
@@ -390,6 +391,10 @@ fn is_droppable_arith(expr: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::builtins;
+    use axle_hir::CallEffect;
+    use axle_hir::FunctionId;
+
     use super::*;
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
@@ -420,7 +425,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -444,7 +449,7 @@ mod tests {
             Span::dummy(),
             HirType::Bool,
             HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(local_of(unified_ty.clone())),
                 rhs: Box::new(local_of(unified_ty.clone())),
@@ -594,7 +599,7 @@ mod tests {
             Span::dummy(),
             HirType::Bool,
             HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -673,10 +678,10 @@ mod tests {
             Span::dummy(),
             HirType::Bool,
             HirExprKind::Call(axle_hir::HirCallExpr {
-                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                target: axle_hir::HirCallTarget::Function(FunctionId::new(0)),
                 args: Vec::new(),
                 callee_span: Span::dummy(),
-                effect: axle_hir::CallEffect::default(),
+                effect: CallEffect::default(),
             }),
         );
         let mut e = logic(LogicOp::And, call, bool_lit(false));
@@ -926,8 +931,7 @@ mod tests {
     /// `compare(a, b)` where `a` / `b` are locals of `ty`, wrapped so the
     /// three-way fold can match it against a literal `0`.
     fn compare_call(ty: HirType) -> HirExpr {
-        let id =
-            axle_hir::builtins::id_for(fn_name::COMPARE).expect("compare builtin is registered");
+        let id = builtins::id_for(fn_name::COMPARE).expect("compare builtin is registered");
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -936,7 +940,7 @@ mod tests {
                 target: HirCallTarget::Builtin(id),
                 args: vec![local_of(ty.clone()), local_of(ty)],
                 callee_span: Span::dummy(),
-                effect: axle_hir::CallEffect::default(),
+                effect: CallEffect::default(),
             }),
         )
     }
@@ -947,7 +951,7 @@ mod tests {
             Span::dummy(),
             HirType::Bool,
             HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -1011,7 +1015,7 @@ mod tests {
     /// `Call`, so the -1/0/1 assumption is applied to `compare` alone.
     #[test]
     fn test_three_way_non_compare_builtin_is_not_folded() {
-        let id = axle_hir::builtins::id_for(fn_name::HASH_KEY).expect("hash_key is registered");
+        let id = builtins::id_for(fn_name::HASH_KEY).expect("hash_key is registered");
         let other = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -1020,7 +1024,7 @@ mod tests {
                 target: HirCallTarget::Builtin(id),
                 args: vec![local_of(HirType::I32), local_of(HirType::I32)],
                 callee_span: Span::dummy(),
-                effect: axle_hir::CallEffect::default(),
+                effect: CallEffect::default(),
             }),
         );
         let mut e = bool_cmp_i32(CmpOp::Less, other, lit(0));

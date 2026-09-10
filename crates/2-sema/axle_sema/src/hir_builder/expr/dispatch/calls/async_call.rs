@@ -11,6 +11,7 @@
 
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
+use axle_hir::ArraySize;
 use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirJoinCreate, HirType};
 
 use crate::error::SemanticError;
@@ -99,7 +100,7 @@ pub(crate) fn build_join_create(
     // type, which `JoinCreate.futures` carries separately).
     let ty = HirType::Future(Box::new(HirType::Array {
         elem: Box::new(elem.clone()),
-        size: axle_hir::ArraySize::Dynamic,
+        size: ArraySize::Dynamic,
     }));
     ctx.make_expr(
         span,

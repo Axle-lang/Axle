@@ -14,6 +14,8 @@ use std::ffi::CString;
 
 use libfuzzer_sys::fuzz_target;
 
+use axle_runtime::exception;
+
 /// A fuzzed, NUL-free C string of bounded length.
 fn cstring_from(bytes: &mut impl Iterator<Item = u8>) -> CString {
     let len = bytes.next().unwrap_or(0) as usize % 64;
@@ -34,21 +36,21 @@ fuzz_target!(|data: &[u8]| {
                 // SAFETY: both pointers are valid NUL-terminated
                 // strings for the duration of the call.
                 unsafe {
-                    axle_runtime::exception::axle_native_throw(kind.as_ptr(), msg.as_ptr());
+                    exception::axle_native_throw(kind.as_ptr(), msg.as_ptr());
                 }
             }
             1 => {
                 // SAFETY: no preconditions (thread-local read).
-                let _ = unsafe { axle_runtime::exception::axle_has_exception() };
+                let _ = unsafe { exception::axle_has_exception() };
             }
             2 => {
                 // SAFETY: no preconditions; a null return (no pending
                 // exception) is part of the contract.
-                let _ = unsafe { axle_runtime::exception::axle_take_exception() };
+                let _ = unsafe { exception::axle_take_exception() };
             }
             3 => {
                 // SAFETY: thread-local read.
-                let _ = unsafe { axle_runtime::exception::axle_current_exception_class_id() };
+                let _ = unsafe { exception::axle_current_exception_class_id() };
             }
             _ => {
                 let name = cstring_from(&mut bytes);
@@ -56,12 +58,12 @@ fuzz_target!(|data: &[u8]| {
                 // SAFETY: `name` is a valid NUL-terminated string for
                 // the duration of the call.
                 unsafe {
-                    axle_runtime::exception::axle_register_exception_class(name.as_ptr(), class_id);
+                    exception::axle_register_exception_class(name.as_ptr(), class_id);
                 }
             }
         }
     }
     // Drain any pending exception so the next input starts clean.
     // SAFETY: thread-local take, no preconditions.
-    let _ = unsafe { axle_runtime::exception::axle_take_exception() };
+    let _ = unsafe { exception::axle_take_exception() };
 });

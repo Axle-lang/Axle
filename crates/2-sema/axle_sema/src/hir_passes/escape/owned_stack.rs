@@ -43,6 +43,7 @@
 //! stores alike, so the gate reads every write a field receives.
 
 use std::collections::{HashMap, HashSet};
+use std::mem;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_expr_mut, walk_hir_stmt, HirVisit, HirVisitMut};
 use axle_hir::{
@@ -234,7 +235,7 @@ impl HirVisitMut for ChildPromoter {
             return;
         }
         if matches!(a.value.kind, HirExprKind::HeapAlloc(_)) {
-            let old = std::mem::replace(&mut a.value.kind, HirExprKind::Error);
+            let old = mem::replace(&mut a.value.kind, HirExprKind::Error);
             if let HirExprKind::HeapAlloc(alloc) = old {
                 // Type annotation stays `HeapOwned`: codegen dispatches on
                 // kind, and a stack-allocated instance is still an owned value.
@@ -246,6 +247,11 @@ impl HirVisitMut for ChildPromoter {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::Mutability;
+    use axle_hir::HirAllocStrategy;
+    use axle_hir::HirFunctionKind;
+    use axle_hir::HirLocal;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -295,7 +301,7 @@ mod tests {
             ctor: Default::default(),
             ty,
             args: vec![],
-            strategy: axle_hir::HirAllocStrategy::default(),
+            strategy: HirAllocStrategy::default(),
             unwind: Default::default(),
         };
         let kind = if stack {
@@ -379,14 +385,14 @@ mod tests {
                 name: "p".into(),
                 ty: HirType::HeapOwned(Box::new(HirType::User(PAIR))),
                 init: Some(alloc(CONTAINER_SITE, PAIR, true)),
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             sp(),
         )];
         body_stmts.extend(stores);
 
         prog.push_function(HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
+            kind: HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             body: HirBlock::new(body_stmts, sp()),
@@ -394,7 +400,7 @@ mod tests {
             // is stamped on it, so a body without one is a shape sema never
             // produces — and a test built that way would report the verdict
             // missing whatever the pass decided.
-            locals: vec![axle_hir::HirLocal::new(
+            locals: vec![HirLocal::new(
                 LocalId::new(0),
                 "p".into(),
                 HirType::HeapOwned(Box::new(HirType::User(PAIR))),
@@ -406,7 +412,7 @@ mod tests {
         // A synth dtor for the Pair container (it owns Wrap fields) — present
         // in the real pipeline; irrelevant to the child gate but realistic.
         prog.push_function(HirFunction {
-            kind: axle_hir::HirFunctionKind::Destructor {
+            kind: HirFunctionKind::Destructor {
                 class: PAIR,
                 self_param: ParamId::new(0),
             },
@@ -418,7 +424,7 @@ mod tests {
         });
         if wrap_has_dtor {
             prog.push_function(HirFunction {
-                kind: axle_hir::HirFunctionKind::Destructor {
+                kind: HirFunctionKind::Destructor {
                     class: WRAP,
                     self_param: ParamId::new(0),
                 },
@@ -531,8 +537,7 @@ mod tests {
             unreachable!("fixture inserted a VariableDecl first");
         };
         let init = d.init.as_mut().expect("fixture set an init");
-        let HirExprKind::StackAlloc(a) = std::mem::replace(&mut init.kind, HirExprKind::Error)
-        else {
+        let HirExprKind::StackAlloc(a) = mem::replace(&mut init.kind, HirExprKind::Error) else {
             unreachable!("fixture built a StackAlloc container");
         };
         init.kind = HirExprKind::HeapAlloc(a);

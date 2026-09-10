@@ -46,10 +46,10 @@ use axle_runtime::marshal::{AxleException, AxleString};
 use axle_stdlib_macros::axle_native;
 
 use super::addr::SocketAddr;
-use super::connect;
+use super::socket::Socket;
 use super::socket::{LockedServerSocket, LockedSocket, SERVER_SOCKET_CLASS};
 use super::sys::{self, Lookup, Sock};
-use super::timeout;
+use super::{connect, timeout};
 use crate::native::handles;
 
 /// Stack-buffer ceiling for the eager `readAsync` fast path — one page,
@@ -345,7 +345,7 @@ impl IoPollable for AcceptOp {
                 Some(0)
             }
             Some(Some(Ok((sock, addr)))) => {
-                let socket = super::socket::Socket::from_accepted(sock, addr);
+                let socket = Socket::from_accepted(sock, addr);
                 Some(handles::register_locked(socket))
             }
             Some(Some(Err(e))) if e.is_would_block() => None,

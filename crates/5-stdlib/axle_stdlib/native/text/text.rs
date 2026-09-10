@@ -24,6 +24,9 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
+use std::fmt::{self, Write};
+use std::{slice, str};
+
 use axle_common::lang::exception_name as exception_class_name;
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_stdlib_macros::axle_native;
@@ -135,12 +138,12 @@ fn __axle_stdlib_text_stringFromBytes(buf: *const u8, len: i64) -> AxleString {
     // bytes (the buffer a libc `read` just filled); `len > 0` is checked
     // above. The bytes are copied into an owned `String`, so no aliasing
     // outlives this call.
-    let slice = unsafe { std::slice::from_raw_parts(buf, len as usize) };
+    let slice = unsafe { slice::from_raw_parts(buf, len as usize) };
     // Fast path: already-valid UTF-8 (StringBuilder content, ASCII, a
     // text file) builds the owned string in one allocation. Only
     // genuinely invalid bytes (a binary read) pay the lossy
     // re-encoding's extra String allocation.
-    match std::str::from_utf8(slice) {
+    match str::from_utf8(slice) {
         Ok(_) => AxleString::from_bytes(slice),
         Err(_) => AxleString::from_rust(String::from_utf8_lossy(slice).into_owned()),
     }
@@ -265,12 +268,12 @@ struct StackBuf<'a> {
     len: usize,
 }
 
-impl std::fmt::Write for StackBuf<'_> {
-    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+impl Write for StackBuf<'_> {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
         let bytes = s.as_bytes();
         let end = self.len + bytes.len();
         if end > self.buf.len() {
-            return Err(std::fmt::Error);
+            return Err(fmt::Error);
         }
         self.buf[self.len..end].copy_from_slice(bytes);
         self.len = end;
@@ -315,6 +318,8 @@ fn __axle_stdlib_text___f64ToString(v: f64) -> AxleString {
 
 #[cfg(test)]
 mod tests {
+    use std::f64::consts;
+
     use super::*;
 
     fn s(x: &str) -> AxleString {
@@ -407,7 +412,7 @@ mod tests {
             -0.0,
             1.5,
             -1.5,
-            std::f64::consts::PI,
+            consts::PI,
             f64::MAX,
             f64::MIN,
             f64::MIN_POSITIVE,

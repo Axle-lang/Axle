@@ -14,10 +14,12 @@
 
 #![no_main]
 
+use std::str;
+
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
-    let Ok(src) = std::str::from_utf8(data) else {
+    let Ok(src) = str::from_utf8(data) else {
         return;
     };
     let result = axle_lexer::tokenize(src);

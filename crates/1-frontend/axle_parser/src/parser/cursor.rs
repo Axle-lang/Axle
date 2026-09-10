@@ -1,11 +1,15 @@
 //! Token-stream navigation: `peek`, `advance`, `check`, `match_token`,
 //! `expect`, span helpers, and type/variable-decl predicates.
 
+use std::mem;
+
 use axle_ast::{BinaryOp, Span};
+use axle_lexer::token::kw;
 use axle_lexer::{SpannedToken, Token};
 
 use super::Parser;
 use crate::error::ParseError;
+use crate::messages;
 
 impl Parser {
     /// Convert token to binary operator with proper error handling (with span).
@@ -37,7 +41,7 @@ impl Parser {
             Token::DotDot => Ok(BinaryOp::Range),
             Token::DotDotEq => Ok(BinaryOp::RangeInclusive),
             Token::QuestionQuestion => Ok(BinaryOp::NullCoalesce),
-            _ => Err(self.error(&crate::messages::not_a_binary_operator(token))),
+            _ => Err(self.error(&messages::not_a_binary_operator(token))),
         }
     }
 
@@ -81,7 +85,7 @@ impl Parser {
 
     /// Check if the current token matches the expected token without consuming.
     pub(crate) fn check(&self, expected: &Token) -> bool {
-        std::mem::discriminant(&self.peek()) == std::mem::discriminant(expected)
+        mem::discriminant(&self.peek()) == mem::discriminant(expected)
     }
 
     /// Check if current token is any identifier (without consuming).
@@ -105,7 +109,7 @@ impl Parser {
             Ok(self.advance())
         } else {
             Err(ParseError::new(
-                crate::messages::expected_token(&expected, &self.peek()),
+                messages::expected_token(&expected, &self.peek()),
                 self.current_span(),
             ))
         }
@@ -137,7 +141,7 @@ impl Parser {
             Token::UShrAssign => Token::ShrAssign,
             other => {
                 return Err(ParseError::new(
-                    crate::messages::expected_token(&Token::Greater, &other),
+                    messages::expected_token(&Token::Greater, &other),
                     self.current_span(),
                 ));
             }
@@ -161,7 +165,7 @@ impl Parser {
         if self.check(&Token::FatArrow) {
             Ok(self.advance())
         } else {
-            Err(self.error(crate::messages::ERR_EXPECTED_ARM_ARROW))
+            Err(self.error(messages::ERR_EXPECTED_ARM_ARROW))
         }
     }
 
@@ -180,26 +184,26 @@ impl Parser {
             // updates one place).
             Token::Shared => {
                 self.advance();
-                Ok(axle_lexer::token::kw::SHARED.to_string())
+                Ok(kw::SHARED.to_string())
             }
             Token::Ptr => {
                 self.advance();
-                Ok(axle_lexer::token::kw::PTR.to_string())
+                Ok(kw::PTR.to_string())
             }
             Token::Volatile => {
                 self.advance();
-                Ok(axle_lexer::token::kw::VOLATILE.to_string())
+                Ok(kw::VOLATILE.to_string())
             }
             Token::New => {
                 self.advance();
-                Ok(axle_lexer::token::kw::NEW.to_string())
+                Ok(kw::NEW.to_string())
             }
             Token::SelfKw => {
                 self.advance();
-                Ok(axle_lexer::token::kw::SELF.to_string())
+                Ok(kw::SELF.to_string())
             }
             _ => Err(ParseError::new(
-                crate::messages::expected_identifier(&self.peek()),
+                messages::expected_identifier(&self.peek()),
                 self.current_span(),
             )),
         }
@@ -214,14 +218,11 @@ impl Parser {
                 Ok(name)
             }
             Token::Identifier(name) => Err(ParseError::new(
-                crate::messages::expected_named_identifier(
-                    expected,
-                    &Token::Identifier(name.clone()),
-                ),
+                messages::expected_named_identifier(expected, &Token::Identifier(name.clone())),
                 self.current_span(),
             )),
             _ => Err(ParseError::new(
-                crate::messages::expected_named_identifier(expected, &self.peek()),
+                messages::expected_named_identifier(expected, &self.peek()),
                 self.current_span(),
             )),
         }

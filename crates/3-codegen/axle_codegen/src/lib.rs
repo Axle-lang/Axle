@@ -49,7 +49,10 @@ pub mod units;
 /// Re-exported so drivers can name the relocation model for
 /// [`Compiler::with_reloc_mode`] without a direct `inkwell` dependency
 /// (e.g. the CLI's `--pie` escape hatch forcing `Reloc::Pic`).
+use std::sync::{Once, OnceLock};
+
 use axle_codegen_kernel::{build_machine, DEFAULT_CODE_MODEL, DEFAULT_RELOC};
+use axle_common::SimdCapabilities;
 
 pub use axle_codegen_kernel::Reloc;
 pub use binary::{ir_to_binary, module_to_binary, runtime_lib_paths, ENV_AXLE_DEBUG_INFO};
@@ -77,10 +80,10 @@ pub fn host_simd_capabilities() -> axle_common::SimdCapabilities {
     // the process, so the LLVM CPU-feature scrape runs once instead of
     // per call (repeated test/CLI invocations run many programs
     // back-to-back).
-    static CACHE: std::sync::OnceLock<axle_common::SimdCapabilities> = std::sync::OnceLock::new();
+    static CACHE: OnceLock<axle_common::SimdCapabilities> = OnceLock::new();
     *CACHE.get_or_init(|| {
         let raw = inkwell::targets::TargetMachine::get_host_cpu_features();
-        axle_common::SimdCapabilities::from_feature_string(&raw.to_string())
+        SimdCapabilities::from_feature_string(&raw.to_string())
     })
 }
 
@@ -89,7 +92,7 @@ pub fn host_simd_capabilities() -> axle_common::SimdCapabilities {
 /// setup instead of every target LLVM was configured with, which is startup
 /// time a short-lived `axle build` cannot amortise.
 pub fn ensure_llvm_targets_initialized() {
-    static INIT: std::sync::Once = std::sync::Once::new();
+    static INIT: Once = Once::new();
     INIT.call_once(|| {
         // The `Result` is deliberately dropped: this is a `pub fn -> ()`
         // the CLI calls without error handling. A host-init failure is
@@ -124,7 +127,7 @@ pub fn ensure_targets_for_triple(triple: &str) {
 /// inkwell carries only the `target-x86` / `target-aarch64` backends, so
 /// the wider all-targets init isn't available and isn't needed.
 fn ensure_cross_targets_initialized() {
-    static INIT: std::sync::Once = std::sync::Once::new();
+    static INIT: Once = Once::new();
     INIT.call_once(|| {
         let config = inkwell::targets::InitializationConfig::default();
         inkwell::targets::Target::initialize_x86(&config);
@@ -135,7 +138,7 @@ fn ensure_cross_targets_initialized() {
 /// Host triple as a `&'static str`, cached once per process — used to
 /// branch host vs cross-compile init paths without re-allocating.
 fn host_triple_str() -> &'static str {
-    static HOST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    static HOST: OnceLock<String> = OnceLock::new();
     HOST.get_or_init(|| {
         inkwell::targets::TargetMachine::get_default_triple()
             .as_str()

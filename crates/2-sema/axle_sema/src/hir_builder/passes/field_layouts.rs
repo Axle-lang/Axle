@@ -141,6 +141,9 @@ fn ensure_layout(
 
 #[cfg(test)]
 mod tests {
+    use crate::error::ErrorCode;
+    use axle_ast::Visibility;
+
     use super::*;
     use axle_ast::declaration::StructField;
     use axle_ast::AxleType;
@@ -155,7 +158,7 @@ mod tests {
             name: name.to_string(),
             field_type: AxleType::I32,
             annotations: Vec::new(),
-            visibility: axle_ast::Visibility::Public,
+            visibility: Visibility::Public,
             is_shared: false,
             mutability: Default::default(),
             is_volatile: false,
@@ -209,9 +212,7 @@ mod tests {
             0,
         );
         assert!(
-            ctx.errors
-                .iter()
-                .any(|e| e.code == crate::error::ErrorCode::E0742),
+            ctx.errors.iter().any(|e| e.code == ErrorCode::E0742),
             "a base with no recorded layout must be reported, not defaulted"
         );
         assert!(

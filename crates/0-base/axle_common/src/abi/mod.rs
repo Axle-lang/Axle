@@ -31,6 +31,8 @@
 //! capture the user-facing → mangled mapping the codegen extern
 //! emission applies.
 
+use crate::IntKind;
+
 pub mod crate_symbol;
 pub mod fn_name;
 pub mod host_symbol;
@@ -85,7 +87,7 @@ pub const EXCEPTION_MESSAGE_FIELD_INDEX: u32 = 0;
 /// beside the payload. Named here, beside the sentinel that has to fit in it,
 /// so the slot codegen allocates, the constants it mints and the argument it
 /// passes all read the same number instead of each spelling `i32`.
-pub const EXCEPTION_CLASS_ID_KIND: crate::IntKind = crate::IntKind::U32;
+pub const EXCEPTION_CLASS_ID_KIND: crate::IntKind = IntKind::U32;
 
 /// Sentinel class id meaning "no class" — a non-class throw, or a
 /// native throw of a class absent from the runtime registry. Shared by
@@ -222,6 +224,8 @@ macro_rules! declare_stdlib_symbols {
 
         #[cfg(test)]
         mod generated_symbol_tests {
+    use std::collections::HashSet;
+
             /// Every constant carries the `__` internal prefix the stdlib
             /// reserves for names user code cannot reach, so a program
             /// spelling one directly surfaces as `E0002 Undefined function`
@@ -240,7 +244,7 @@ macro_rules! declare_stdlib_symbols {
             /// and hide a copy-paste at the moment it is introduced.
             #[test]
             fn test_declared_symbols_are_distinct() {
-                let mut seen = std::collections::HashSet::new();
+                let mut seen = HashSet::new();
                 for s in super::ALL {
                     assert!(seen.insert(*s), "duplicate symbol: {s}");
                 }

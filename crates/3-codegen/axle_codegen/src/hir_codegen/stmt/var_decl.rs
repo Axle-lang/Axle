@@ -9,9 +9,11 @@
 use inkwell::values::BasicValueEnum;
 
 use axle_codegen_kernel::Addr;
+use axle_hir::SlotClass;
 
 use super::{numeric, slot, HeapPtrSlot, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::nullable;
 
 pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -24,15 +26,13 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
     // function. A binding absent from the table — a match-arm binder never
     // goes through `var_decl` — defaults to `Alloca` and non-owning.
     let hir_local = cg.current_local(local);
-    let slot_class = hir_local
-        .map(|l| l.slot_class)
-        .unwrap_or(axle_hir::SlotClass::Alloca);
+    let slot_class = hir_local.map(|l| l.slot_class).unwrap_or(SlotClass::Alloca);
     let owns_ffi_string = hir_local.map(|l| l.owns_ffi_string).unwrap_or(false);
 
     // An owned-`AxleString` local is forced to `Alloca` whatever sema said:
     // the exit-path free needs a stable pointer to load from, which a
     // `Direct` SSA binding does not provide.
-    if matches!(slot_class, axle_hir::SlotClass::Direct) && !owns_ffi_string {
+    if matches!(slot_class, SlotClass::Direct) && !owns_ffi_string {
         return bind_direct(cg, local, name, ty, init);
     }
 
@@ -151,7 +151,7 @@ fn lower_init<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let v = cg.lower_expr(init_expr)?;
     let v = numeric::coerce_numeric(cg, v, ty)?;
-    crate::hir_codegen::nullable::coerce_nullable_boundary(cg, ty, v)
+    nullable::coerce_nullable_boundary(cg, ty, v)
 }
 
 // The constant element count of a static array is stamped on

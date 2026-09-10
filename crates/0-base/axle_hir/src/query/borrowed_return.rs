@@ -18,6 +18,7 @@
 //! mixed-return method would free a field on the path that returns one. A
 //! wrongly-`true` method leaks its result instead.
 
+use crate::visitor;
 use crate::visitor::{walk_hir_function, HirVisit};
 use crate::{HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
 
@@ -47,7 +48,7 @@ impl HirVisit for Finder {
         if let HirStmtKind::Return(Some(value)) = &stmt.kind {
             self.found |= reads_receiver_field(value);
         }
-        crate::visitor::walk_hir_stmt(self, stmt);
+        visitor::walk_hir_stmt(self, stmt);
     }
 }
 

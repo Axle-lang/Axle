@@ -10,8 +10,10 @@ use dashmap::DashMap;
 use tower_lsp::lsp_types::{Location, SymbolInformation, SymbolKind, Url};
 
 use axle_diagnostics::SourceMap;
+use axle_hir::naming;
 use axle_hir::{HirProgram, HirTypeDef};
 
+use crate::conversions;
 use crate::document::Document;
 
 const MAX_RESULTS: usize = 200;
@@ -49,7 +51,7 @@ fn collect_symbols(
         if f.span.source().is_anonymous() {
             continue;
         }
-        if axle_hir::naming::is_synthetic_function(&f.name) {
+        if naming::is_synthetic_function(&f.name) {
             continue;
         }
         if !name_matches(&f.name, needle) {
@@ -114,8 +116,7 @@ fn location_from_span(
     let range = source_map.span_to_lsp_range(span)?;
     Some(Location {
         // A symbol may be defined in another project file.
-        uri: crate::conversions::uri_for_source(source_map, span.source())
-            .unwrap_or_else(|| uri.clone()),
-        range: crate::conversions::to_tower_range(range),
+        uri: conversions::uri_for_source(source_map, span.source()).unwrap_or_else(|| uri.clone()),
+        range: conversions::to_tower_range(range),
     })
 }

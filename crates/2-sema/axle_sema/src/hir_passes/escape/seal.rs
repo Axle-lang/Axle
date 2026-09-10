@@ -172,7 +172,7 @@ mod tests {
 
     fn alloc_expr(id: u32) -> HirExpr {
         HirExpr::new(
-            axle_hir::HirNodeId::new(id),
+            HirNodeId::new(id),
             Span::dummy(),
             HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1)))),
             HirExprKind::HeapAlloc(HirAllocation {

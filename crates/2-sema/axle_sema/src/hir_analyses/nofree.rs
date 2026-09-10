@@ -303,6 +303,9 @@ impl HirVisit for LocalFree {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::analysis::MemoryEffect;
+    use axle_hir::analysis::PurityInfo;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::HirCallTarget;
@@ -440,8 +443,8 @@ mod tests {
         let mut p = program_of(vec![f0, f1]);
         p.purity.insert(
             FunctionId::new(0),
-            axle_hir::analysis::PurityInfo {
-                memory_effect: axle_hir::analysis::MemoryEffect::None,
+            PurityInfo {
+                memory_effect: MemoryEffect::None,
                 no_free: true,
                 no_sync: true,
             },

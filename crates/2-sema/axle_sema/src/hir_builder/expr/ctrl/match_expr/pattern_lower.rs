@@ -16,8 +16,7 @@ use super::pattern_variant::{bare_name_is_enum_variant, convert_variant_pattern}
 use crate::error::msg::pattern as pat_msg;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::access;
-use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::expr::{access, convert_expression};
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 
 /// Convert an AST pattern to a HIR pattern. Shapes that codegen

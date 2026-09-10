@@ -2,8 +2,10 @@
 //! method / constructor entry points.
 
 use axle_ast::declaration::Parameter;
+use axle_ast::Mutability;
 use axle_hir::HirParameter;
 
+use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 use crate::hir_builder::types::resolve_type;
@@ -27,9 +29,7 @@ pub(in super::super) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> HirPar
     // code with other "same name twice" errors.
     let is_duplicate = ctx.fn_ctx.scope.has_in_top_frame(&p.name);
     if is_duplicate {
-        ctx.err(crate::error::SemanticError::duplicate_parameter(
-            &p.name, p.span,
-        ));
+        ctx.err(SemanticError::duplicate_parameter(&p.name, p.span));
     }
     // Parameters bind like `let`: mutable by default. Axle has no
     // by-reference parameter passing today — every callee receives a
@@ -39,7 +39,7 @@ pub(in super::super) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> HirPar
     // patterns (`while (n > 0) { … n = n / 10; }`). `OwnershipKind`
     // still carries the calling convention; only the writeability of
     // the local copy is relaxed here.
-    let mutability = axle_ast::Mutability::Mutable;
+    let mutability = Mutability::Mutable;
     // Skip the declaration on duplicate so the first occurrence
     // remains the canonical binding for the rest of the body —
     // otherwise the second param would silently overwrite it and

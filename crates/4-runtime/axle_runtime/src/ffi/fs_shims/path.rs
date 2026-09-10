@@ -160,6 +160,8 @@ impl CPath {
 
 #[cfg(test)]
 mod tests {
+    use std::ptr;
+
     use super::*;
 
     fn c(s: &str) -> Vec<c_char> {
@@ -178,7 +180,7 @@ mod tests {
     #[test]
     fn test_from_c_of_null_reports_absent() {
         // SAFETY: a null pointer is the documented input for this branch.
-        assert!(unsafe { CPath::from_c(std::ptr::null()) }.is_none());
+        assert!(unsafe { CPath::from_c(ptr::null()) }.is_none());
     }
 
     /// Refused, never cut: a truncated path names a different file.

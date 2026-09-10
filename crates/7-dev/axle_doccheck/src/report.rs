@@ -15,6 +15,9 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use crate::coverage::Coverage;
+use crate::mesh::Mesh;
+
 /// The check that produced a finding. Stable strings — they are the key an
 /// exception entry is written against, so renaming one silently reactivates
 /// every exception that named it (the fixtures pin the spelling).
@@ -88,8 +91,8 @@ impl Finding {
 #[derive(Debug, Default, Serialize)]
 pub struct Report {
     pub findings: Vec<Finding>,
-    pub mesh: Option<crate::mesh::Mesh>,
-    pub coverage: Option<crate::coverage::Coverage>,
+    pub mesh: Option<Mesh>,
+    pub coverage: Option<Coverage>,
     /// Exception entries that matched nothing this run — a silenced finding
     /// that no longer exists is an exception nobody will ever remove.
     pub stale_exceptions: Vec<String>,

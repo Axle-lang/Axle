@@ -14,6 +14,7 @@ use axle_hir::{
     HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTryCatchStmt, HirType, LocalId, TypeId,
 };
 
+use crate::error::{msg, CodegenError};
 use crate::hir_codegen::compile_hir_to_module;
 use crate::hir_codegen::test_support::fn_from_stmts;
 use crate::labels;
@@ -162,8 +163,8 @@ fn test_dispatch_chain_non_class_catch_type_is_internal_err() {
     assert!(
         errs.iter().any(|e| matches!(
             e,
-            crate::error::CodegenError::Internal { message }
-                if message == crate::error::msg::CATCH_NON_CLASS_TYPE
+            CodegenError::Internal { message }
+                if message == msg::CATCH_NON_CLASS_TYPE
         )),
         "expected the CATCH_NON_CLASS_TYPE internal error, got: {errs:?}"
     );

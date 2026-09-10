@@ -48,6 +48,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
+use axle_hir::HirTypeDef;
 use axle_hir::{
     HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, TypeId,
 };
@@ -121,12 +122,12 @@ fn string_typed_fields(program: &HirProgram) -> HashSet<FieldKey> {
     let mut out = HashSet::new();
     for (tid, def) in program.types.iter() {
         let fields = match def {
-            axle_hir::HirTypeDef::Struct { fields, .. }
-            | axle_hir::HirTypeDef::Class { fields, .. }
-            | axle_hir::HirTypeDef::Exception { fields, .. } => fields,
-            axle_hir::HirTypeDef::Trait { .. }
-            | axle_hir::HirTypeDef::Enum { .. }
-            | axle_hir::HirTypeDef::Alias { .. } => continue,
+            HirTypeDef::Struct { fields, .. }
+            | HirTypeDef::Class { fields, .. }
+            | HirTypeDef::Exception { fields, .. } => fields,
+            HirTypeDef::Trait { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => {
+                continue
+            }
         };
         for (i, f) in fields.iter().enumerate() {
             if matches!(f.ty, HirType::String) {

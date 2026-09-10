@@ -12,8 +12,9 @@
 //! - the **syntax** itself, for actuals the caller's term vocabulary cannot
 //!   name at all — an inline `f(v, v.size())`, and an integer literal.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
+use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
     FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram,
@@ -37,7 +38,7 @@ use crate::hir_analyses::relational::terms::{Place, Term};
 pub(super) fn site_facts(
     site: &CallArgs,
     harvested: &HashMap<HirNodeId, Dbc>,
-    accessors: &std::collections::HashSet<FunctionId>,
+    accessors: &HashSet<FunctionId>,
     table: &MethodTable,
 ) -> Dbc {
     let mut facts = harvested.get(&site.node_id).cloned().unwrap_or_default();
@@ -93,7 +94,7 @@ impl CallArgs {
         &self,
         size_param: usize,
         recv_param: usize,
-        accessors: &std::collections::HashSet<FunctionId>,
+        accessors: &HashSet<FunctionId>,
         table: &MethodTable,
     ) -> bool {
         let (Some(size_arg), Some(recv_arg)) =
@@ -145,7 +146,7 @@ pub(super) fn collect_call_sites(
     let mut scan = Scan { table, out };
     for f in program.iter_user_functions() {
         for s in &f.body.stmts {
-            axle_hir::visitor::walk_hir_stmt(&mut scan, s);
+            visitor::walk_hir_stmt(&mut scan, s);
         }
         if let Some(r) = &f.body.result {
             scan.visit_expr(r);

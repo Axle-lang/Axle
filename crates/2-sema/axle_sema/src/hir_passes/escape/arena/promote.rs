@@ -2,8 +2,10 @@
 //! **not** in the frame-escape set to a `HirExprKind::ArenaAlloc`.
 
 use std::collections::{HashMap, HashSet};
+use std::mem;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
+use axle_hir::HirAllocStrategy;
 use axle_hir::{
     ArenaId, Finalization, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirNodeId,
     TypeId,
@@ -91,7 +93,7 @@ impl<'h> HirVisitMut for ArenaPromoter<'h> {
             }
         };
 
-        let old = std::mem::replace(&mut expr.kind, HirExprKind::Error);
+        let old = mem::replace(&mut expr.kind, HirExprKind::Error);
         if let HirExprKind::HeapAlloc(HirAllocation {
             ty, args, unwind, ..
         }) = old
@@ -103,7 +105,7 @@ impl<'h> HirVisitMut for ArenaPromoter<'h> {
                 // `arena` field and uses the one `arena_allocate`
                 // lowering, so id 0 is the only valid value.
                 arena: ArenaId::new(0),
-                strategy: axle_hir::HirAllocStrategy::ArenaBump,
+                strategy: HirAllocStrategy::ArenaBump,
                 // The tier changes; the raising site does not. Rebuilding the
                 // node with a fresh edge would drop whatever cleanups the
                 // frame owes when this constructor throws.

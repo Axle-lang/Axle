@@ -7,6 +7,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::OnceLock;
 
 use inkwell::context::Context;
 use inkwell::module::Module;
@@ -21,9 +22,10 @@ use axle_hir::stdlib_metadata::StdlibMetadata;
 
 use super::Compiler;
 use crate::error::llvm_err_vec as codegen_err_vec;
-use crate::error::CodegenError;
+use crate::error::{msg, CodegenError};
 use crate::post_link::{internalize_post_link, link_visible_symbols, prune_dead_externals};
 use crate::units::UnitPlan;
+use crate::{hir_codegen, post_link, TargetSpec};
 
 /// Whether a compile may tune for the machine it is running on.
 ///
@@ -65,7 +67,7 @@ impl Compiler {
                 &default_meta
             }
         };
-        crate::hir_codegen::compile_hir_to_module_with_meta_and_opts(
+        hir_codegen::compile_hir_to_module_with_meta_and_opts(
             hir,
             context,
             &self.module_name,
@@ -144,7 +146,7 @@ impl Compiler {
         // and never on the reproducible `stdlib.bc` / `runtime.bc` blobs
         // (they bypass `prepare_user_module` via `compile_hir_to_bitcode`).
         if self.effective_target().is_linux() {
-            crate::post_link::apply_section_partitioning(&module);
+            post_link::apply_section_partitioning(&module);
         }
         // Every user-facing emit path (binary / ir / object / asm)
         // inherits this single verification: invalid-but-linkable IR
@@ -229,8 +231,7 @@ impl Compiler {
         // `NativeIrRegistry`. The gate below is the Axle decision (only
         // `-O ≥ 1` runs the inliner; the IR carries the host layout/triple)
         // and stays here.
-        if !self.opt_level.enables_passes() || self.effective_target() != crate::TargetSpec::host()
-        {
+        if !self.opt_level.enables_passes() || self.effective_target() != TargetSpec::host() {
             return Ok(());
         }
         if !self.native_ir.is_empty() {
@@ -342,7 +343,7 @@ impl Compiler {
     /// the one place the question is asked. Two copies of a predicate whose
     /// failure has no diagnostic is two chances to answer it differently.
     pub(super) fn host_tuning(&self) -> HostTuning {
-        if self.opt_level.enables_passes() && self.effective_target() == crate::TargetSpec::host() {
+        if self.opt_level.enables_passes() && self.effective_target() == TargetSpec::host() {
             HostTuning::Allowed
         } else {
             HostTuning::Refused
@@ -379,8 +380,8 @@ impl Compiler {
 /// the LLVM detail but not the back-end's message wording — CONV-008).
 pub(crate) fn module_link_error(name: &str, e: ModuleLinkError) -> String {
     match e {
-        ModuleLinkError::Parse(detail) => crate::error::msg::failed_to_parse_bitcode(name, detail),
-        ModuleLinkError::Link(detail) => crate::error::msg::llvm_link_of_failed(name, detail),
+        ModuleLinkError::Parse(detail) => msg::failed_to_parse_bitcode(name, detail),
+        ModuleLinkError::Link(detail) => msg::llvm_link_of_failed(name, detail),
     }
 }
 
@@ -390,10 +391,10 @@ pub(crate) fn module_link_error(name: &str, e: ModuleLinkError) -> String {
 fn pass_manager_machine_error(e: TargetMachineError) -> String {
     match e {
         TargetMachineError::UnknownTriple(detail) => {
-            crate::error::msg::pass_manager_target_resolution_failed(detail)
+            msg::pass_manager_target_resolution_failed(detail)
         }
         TargetMachineError::MachineUnavailable => {
-            crate::error::msg::pass_manager_target_machine_failed().to_string()
+            msg::pass_manager_target_machine_failed().to_string()
         }
     }
 }
@@ -404,9 +405,9 @@ fn pass_manager_machine_error(e: TargetMachineError) -> String {
 /// leaves codegen) and by `prepare_user_module`, so every user-facing
 /// emit path (binary / ir / object / asm) is verified too.
 pub(super) fn verify_module(module: &Module<'_>) -> Result<(), Vec<CodegenError>> {
-    module.verify().map_err(|errors| {
-        codegen_err_vec(crate::error::msg::module_verify_failed(errors.to_string()))
-    })
+    module
+        .verify()
+        .map_err(|errors| codegen_err_vec(msg::module_verify_failed(errors.to_string())))
 }
 
 thread_local! {
@@ -427,8 +428,7 @@ thread_local! {
 /// matters in long-running consumers (LSP, test harnesses driving many
 /// compiles).
 fn host_cpu_attrs() -> (Option<String>, Option<String>) {
-    static CACHE: std::sync::OnceLock<(Option<String>, Option<String>)> =
-        std::sync::OnceLock::new();
+    static CACHE: OnceLock<(Option<String>, Option<String>)> = OnceLock::new();
     CACHE
         .get_or_init(|| {
             let cpu = TargetMachine::get_host_cpu_name().to_string();
@@ -444,6 +444,7 @@ fn host_cpu_attrs() -> (Option<String>, Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::{verify_module, Compiler};
+    use crate::target::TargetSpec;
     use inkwell::context::Context;
     use std::rc::Rc;
 
@@ -454,8 +455,7 @@ mod tests {
     /// rather than merely compiling.
     #[test]
     fn test_generic_target_machine_reuses_the_cached_allocation() {
-        let compiler =
-            Compiler::new("generic_machine_cache_test").with_target(crate::TargetSpec::host());
+        let compiler = Compiler::new("generic_machine_cache_test").with_target(TargetSpec::host());
         let first = compiler
             .generic_target_machine()
             .expect("the host triple must resolve to a generic target machine");

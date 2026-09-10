@@ -11,6 +11,7 @@
 //! whose definition is a `Struct` is wrapped — every other receiver shape
 //! is returned verbatim.
 
+use axle_hir::HirTypeDef;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
 use crate::hir_builder::ctx::LowerCtx;
@@ -24,7 +25,7 @@ pub(super) fn value_receiver_as_ptr(ctx: &mut LowerCtx, receiver: HirExpr) -> Hi
     };
     let is_struct = matches!(
         ctx.program.types.get(id.0 as usize).map(|(_, d)| d),
-        Some(axle_hir::HirTypeDef::Struct { .. })
+        Some(HirTypeDef::Struct { .. })
     );
     if !is_struct {
         return receiver;

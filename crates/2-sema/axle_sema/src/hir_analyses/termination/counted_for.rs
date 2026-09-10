@@ -24,6 +24,7 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
+use axle_hir::HirStmtKind;
 use axle_hir::{
     ArithOp, CmpOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirLValue,
     IncDecOp, LocalId, ParamId,
@@ -85,7 +86,7 @@ pub(super) fn is_bounded_counted_for(fl: &HirForLoopStmt, addr_taken: &HashSet<R
 fn induction_local(fl: &HirForLoopStmt) -> Option<LocalId> {
     let init = fl.init.as_ref()?;
     match &init.kind {
-        axle_hir::HirStmtKind::VariableDecl(vd) => Some(vd.local),
+        HirStmtKind::VariableDecl(vd) => Some(vd.local),
         _ => None,
     }
 }

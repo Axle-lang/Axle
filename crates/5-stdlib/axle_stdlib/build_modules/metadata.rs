@@ -6,10 +6,17 @@
 //! `axle/prelude.toml`, and the `internal_functions` map of intrinsic
 //! roles to their stdlib symbols.
 
-use std::fs;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::{env, fs};
 
+use axle_common::abi::stdlib_symbol;
+use axle_diagnostics::Span;
 use axle_hir::query::borrowed_return::returns_receiver_field;
+use axle_hir::stdlib_metadata::{
+    GenericBodyRefs, HirClassExport, HirFieldExport, HirTypeRef, InternalRole, StdlibMetadata,
+};
+use axle_hir::{naming, visitor, ArraySize, HirFunctionKind, HirLValue, HirTypeDef, HirVisit};
 
 use super::generic_body_refs::collect_generic_body_refs;
 use super::{doc_index, exported_rung, ModuleOwnNames, ModuleRungs, ModuleThrows};
@@ -21,9 +28,9 @@ use super::{doc_index, exported_rung, ModuleOwnNames, ModuleRungs, ModuleThrows}
 /// `axle_cli` embeds the bincode blob.
 pub(crate) fn build_stdlib_metadata(
     compiled: &[(String, axle_hir::HirProgram, ModuleThrows, ModuleRungs)],
-    own_by_module: &std::collections::HashMap<String, ModuleOwnNames>,
-    docs_by_module: &std::collections::HashMap<String, doc_index::ModuleDocs>,
-) -> axle_hir::stdlib_metadata::StdlibMetadata {
+    own_by_module: &HashMap<String, ModuleOwnNames>,
+    docs_by_module: &HashMap<String, doc_index::ModuleDocs>,
+) -> StdlibMetadata {
     use axle_hir::stdlib_metadata::{
         HirClassExport, HirFunctionExport, HirModuleExport, HirTraitExport, HirTraitMethodExport,
         HirTypeExport, HirTypeExportKind, PreludeSpec, QualifiedName, StdlibMetadata, StdlibModule,
@@ -49,7 +56,7 @@ pub(crate) fn build_stdlib_metadata(
         // synthesising a sibling-module class — drop them, the real
         // declaration owns the symbol elsewhere.
         let is_own_fn = |hir_name: &str| -> bool {
-            if hir_name.starts_with(axle_common::abi::stdlib_symbol::PREFIX) {
+            if hir_name.starts_with(stdlib_symbol::PREFIX) {
                 return false;
             }
             own.functions.contains(hir_name)
@@ -61,7 +68,7 @@ pub(crate) fn build_stdlib_metadata(
         // body included — travels in the metadata so a user compilation can
         // monomorphise the class locally for any type argument, with no
         // hand-written per-(K, V) factory shim in `stdlib.bc`.
-        let generic_method_names: std::collections::HashSet<String> = hir
+        let generic_method_names: HashSet<String> = hir
             .types
             .iter()
             .filter_map(|(_, def)| match def {
@@ -111,7 +118,7 @@ pub(crate) fn build_stdlib_metadata(
                     // declared `throws` contract alive for `may_throw`.
                     throws: throws_by_fn.get(&f.name).cloned().unwrap_or_default(),
                     is_native: f.is_native,
-                    is_static: matches!(f.kind, axle_hir::HirFunctionKind::StaticMethod { .. }),
+                    is_static: matches!(f.kind, HirFunctionKind::StaticMethod { .. }),
                     ffi_symbol: Some(f.name.clone()),
                     link_name: f.link_name.clone(),
                     visibility: exported_rung(rungs_by_fn.get(&f.name).copied()),
@@ -178,7 +185,7 @@ pub(crate) fn build_stdlib_metadata(
                                 params: m
                                     .params
                                     .iter()
-                                    .filter(|p| p.name != axle_hir::naming::SELF_PARAM_NAME)
+                                    .filter(|p| p.name != naming::SELF_PARAM_NAME)
                                     .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
                                     .collect(),
                                 return_type: hir_type_to_ref_with_hir(hir, &m.return_type),
@@ -345,7 +352,7 @@ fn class_export(
     def: &axle_hir::HirTypeDef,
     module_docs: Option<&doc_index::ModuleDocs>,
     throws_by_fn: &ModuleThrows,
-) -> Option<axle_hir::stdlib_metadata::HirClassExport> {
+) -> Option<HirClassExport> {
     // Exceptions export through the same class-shaped metadata entry so
     // user sema can `use` and catch them; which circuit the declaration
     // belongs to travels as `is_exception`, because `HirTypeDef` itself is
@@ -353,7 +360,7 @@ fn class_export(
     // Exceptions carry no generics, so `type_params` is empty.
     let empty_type_params: Vec<String> = Vec::new();
     let (name, fields, base, traits, methods, type_params, is_exception) = match def {
-        axle_hir::HirTypeDef::Class {
+        HirTypeDef::Class {
             name,
             fields,
             base,
@@ -362,7 +369,7 @@ fn class_export(
             type_params,
             ..
         } => (name, fields, base, traits, methods, type_params, false),
-        axle_hir::HirTypeDef::Exception {
+        HirTypeDef::Exception {
             name,
             fields,
             base,
@@ -386,7 +393,7 @@ fn class_export(
         .map(|m| module_docs.and_then(|d| d.for_method(name, m)))
         .collect();
     let ctor = class_ctor(hir, methods, throws_by_fn);
-    Some(axle_hir::stdlib_metadata::HirClassExport {
+    Some(HirClassExport {
         name: name.clone(),
         fields: export_fields(hir, fields),
         methods: method_names,
@@ -407,13 +414,10 @@ fn class_export(
     })
 }
 
-fn export_fields(
-    hir: &axle_hir::HirProgram,
-    fields: &[axle_hir::HirField],
-) -> Vec<axle_hir::stdlib_metadata::HirFieldExport> {
+fn export_fields(hir: &axle_hir::HirProgram, fields: &[axle_hir::HirField]) -> Vec<HirFieldExport> {
     fields
         .iter()
-        .map(|f| axle_hir::stdlib_metadata::HirFieldExport {
+        .map(|f| HirFieldExport {
             name: f.name.clone(),
             ty: hir_type_to_ref_with_hir(hir, &f.ty),
             // The true source visibility, carried on the HIR field
@@ -434,8 +438,8 @@ fn class_method_names(hir: &axle_hir::HirProgram, methods: &[axle_hir::FunctionI
     methods
         .iter()
         .filter_map(|&mid| hir.functions.get(mid.0 as usize))
-        .filter(|f| !f.name.ends_with(axle_hir::naming::CTOR_SUFFIX))
-        .filter(|f| f.name != axle_hir::naming::CTOR_NAME)
+        .filter(|f| !f.name.ends_with(naming::CTOR_SUFFIX))
+        .filter(|f| f.name != naming::CTOR_NAME)
         .map(|f| {
             f.name
                 .split_once('.')
@@ -453,7 +457,7 @@ fn class_method_names(hir: &axle_hir::HirProgram, methods: &[axle_hir::FunctionI
 #[derive(Default)]
 struct CtorExport {
     /// Parameter types, `self` dropped.
-    params: Vec<axle_hir::stdlib_metadata::HirTypeRef>,
+    params: Vec<HirTypeRef>,
     /// Their source names, index-aligned with `params`.
     param_names: Vec<String>,
     /// Exception class names declared after the `!`.
@@ -479,7 +483,7 @@ fn class_ctor(
     let Some(ctor) = methods
         .iter()
         .filter_map(|&mid| hir.functions.get(mid.0 as usize))
-        .find(|f| matches!(f.kind, axle_hir::HirFunctionKind::Constructor { .. }))
+        .find(|f| matches!(f.kind, HirFunctionKind::Constructor { .. }))
     else {
         return CtorExport::default();
     };
@@ -487,7 +491,7 @@ fn class_ctor(
         .params
         .iter()
         .enumerate()
-        .filter(|(i, p)| *i != 0 || p.name != axle_hir::naming::SELF_PARAM_NAME)
+        .filter(|(i, p)| *i != 0 || p.name != naming::SELF_PARAM_NAME)
         .map(|(_, p)| p)
         .collect();
     CtorExport {
@@ -513,7 +517,7 @@ fn generic_method_slots(
     let mut slots = vec![String::new(); methods.len()];
     for (slot, &fid) in methods.iter().enumerate() {
         if let Some(f) = hir.functions.get(fid.0 as usize) {
-            slots[slot] = axle_hir::naming::short_method_name(&f.name).to_string();
+            slots[slot] = naming::short_method_name(&f.name).to_string();
         }
     }
     slots
@@ -533,12 +537,12 @@ fn synthesize_generic_body_spans(mut f: axle_hir::HirFunction) -> axle_hir::HirF
     // The function declaration itself, its parameters and its locals
     // are not reached by `HirVisitMut` (which descends only the body),
     // so re-root them explicitly.
-    f.span = axle_diagnostics::Span::RuntimeSynth { function };
+    f.span = Span::RuntimeSynth { function };
     for p in &mut f.params {
-        p.span = axle_diagnostics::Span::RuntimeSynth { function };
+        p.span = Span::RuntimeSynth { function };
     }
     for l in &mut f.locals {
-        l.span = axle_diagnostics::Span::RuntimeSynth { function };
+        l.span = Span::RuntimeSynth { function };
     }
     GenericBodySpanSynth { function }.visit_function(&mut f);
     f
@@ -561,10 +565,7 @@ fn synthesize_generic_body_spans(mut f: axle_hir::HirFunction) -> axle_hir::HirF
 fn trait_default_body_export(
     hir: &axle_hir::HirProgram,
     method_name: &str,
-) -> (
-    Option<axle_hir::HirFunction>,
-    Option<axle_hir::stdlib_metadata::GenericBodyRefs>,
-) {
+) -> (Option<axle_hir::HirFunction>, Option<GenericBodyRefs>) {
     let Some(graft) = hir
         .trait_default_impls
         .iter()
@@ -602,7 +603,7 @@ fn trait_default_body_export(
 /// miscompile.
 fn default_body_graftable(body: &axle_hir::HirFunction) -> bool {
     let mut chk = GraftableCheck { ok: true };
-    axle_hir::HirVisit::visit_block(&mut chk, &body.body);
+    HirVisit::visit_block(&mut chk, &body.body);
     chk.ok
 }
 
@@ -627,7 +628,7 @@ impl axle_hir::HirVisit for GraftableCheck {
             | S::Continue => {}
             _ => self.ok = false,
         }
-        axle_hir::visitor::walk_hir_stmt(self, stmt);
+        visitor::walk_hir_stmt(self, stmt);
     }
 
     fn visit_expr(&mut self, expr: &axle_hir::HirExpr) {
@@ -652,14 +653,14 @@ impl axle_hir::HirVisit for GraftableCheck {
             // re-map; reject conservatively (a future variant lands here too).
             _ => self.ok = false,
         }
-        axle_hir::visitor::walk_hir_expr(self, expr);
+        visitor::walk_hir_expr(self, expr);
     }
 
     fn visit_lvalue(&mut self, lvalue: &axle_hir::HirLValue) {
-        if let axle_hir::HirLValue::Field { .. } = lvalue {
+        if let HirLValue::Field { .. } = lvalue {
             self.ok = false;
         }
-        axle_hir::visitor::walk_hir_lvalue(self, lvalue);
+        visitor::walk_hir_lvalue(self, lvalue);
     }
 
     fn visit_call_target(&mut self, _target: &axle_hir::HirCallTarget) {
@@ -675,21 +676,21 @@ struct GenericBodySpanSynth {
 
 impl axle_hir::HirVisitMut for GenericBodySpanSynth {
     fn visit_block(&mut self, block: &mut axle_hir::HirBlock) {
-        block.span = axle_diagnostics::Span::RuntimeSynth {
+        block.span = Span::RuntimeSynth {
             function: self.function,
         };
         axle_hir::walk_hir_block_mut(self, block);
     }
 
     fn visit_stmt(&mut self, stmt: &mut axle_hir::HirStmt) {
-        stmt.span = axle_diagnostics::Span::RuntimeSynth {
+        stmt.span = Span::RuntimeSynth {
             function: self.function,
         };
         axle_hir::walk_hir_stmt_mut(self, stmt);
     }
 
     fn visit_expr(&mut self, expr: &mut axle_hir::HirExpr) {
-        expr.span = axle_diagnostics::Span::RuntimeSynth {
+        expr.span = Span::RuntimeSynth {
             function: self.function,
         };
         axle_hir::walk_hir_expr_mut(self, expr);
@@ -701,12 +702,12 @@ impl axle_hir::HirVisitMut for GenericBodySpanSynth {
 /// "opaque" and downgrade to `Void` in the exported type ref.
 pub(crate) fn type_name_of(hir: &axle_hir::HirProgram, id: axle_hir::TypeId) -> Option<String> {
     hir.types.get(id.0 as usize).map(|(_, def)| match def {
-        axle_hir::HirTypeDef::Class { name, .. }
-        | axle_hir::HirTypeDef::Exception { name, .. }
-        | axle_hir::HirTypeDef::Struct { name, .. }
-        | axle_hir::HirTypeDef::Trait { name, .. }
-        | axle_hir::HirTypeDef::Enum { name, .. }
-        | axle_hir::HirTypeDef::Alias { name, .. } => name.clone(),
+        HirTypeDef::Class { name, .. }
+        | HirTypeDef::Exception { name, .. }
+        | HirTypeDef::Struct { name, .. }
+        | HirTypeDef::Trait { name, .. }
+        | HirTypeDef::Enum { name, .. }
+        | HirTypeDef::Alias { name, .. } => name.clone(),
     })
 }
 
@@ -728,8 +729,7 @@ fn transitive_extends(hir: &axle_hir::HirProgram, base: Option<axle_hir::TypeId>
         match hir.types.get(id.0 as usize) {
             Some((
                 _,
-                axle_hir::HirTypeDef::Class { name, base, .. }
-                | axle_hir::HirTypeDef::Exception { name, base, .. },
+                HirTypeDef::Class { name, base, .. } | HirTypeDef::Exception { name, base, .. },
             )) => {
                 out.push(name.clone());
                 cur = *base;
@@ -744,10 +744,7 @@ fn transitive_extends(hir: &axle_hir::HirProgram, base: Option<axle_hir::TypeId>
 /// `HirTypeRef::User(name)` by looking the id up in the HIR. Used
 /// for fields/params/returns of exported classes so
 /// cross-class references don't collapse to `Void`.
-fn hir_type_to_ref_with_hir(
-    hir: &axle_hir::HirProgram,
-    ty: &axle_hir::HirType,
-) -> axle_hir::stdlib_metadata::HirTypeRef {
+fn hir_type_to_ref_with_hir(hir: &axle_hir::HirProgram, ty: &axle_hir::HirType) -> HirTypeRef {
     use axle_hir::stdlib_metadata::HirTypeRef as R;
     use axle_hir::HirType as T;
     match ty {
@@ -764,8 +761,8 @@ fn hir_type_to_ref_with_hir(
         T::Nullable(inner) => R::Nullable(Box::new(hir_type_to_ref_with_hir(hir, inner))),
         T::Array { elem, size } => {
             let size = match size {
-                axle_hir::ArraySize::Static(n) => Some(*n),
-                axle_hir::ArraySize::Dynamic => None,
+                ArraySize::Static(n) => Some(*n),
+                ArraySize::Dynamic => None,
             };
             R::Array {
                 elem: Box::new(hir_type_to_ref_with_hir(hir, elem)),
@@ -827,7 +824,7 @@ fn hir_type_to_ref_with_hir(
 /// numeric id (which is session-local) and falls back to an empty
 /// name — downstream consumers only care about primitive /
 /// pointer / array shapes today.
-fn hir_type_to_ref(ty: &axle_hir::HirType) -> axle_hir::stdlib_metadata::HirTypeRef {
+fn hir_type_to_ref(ty: &axle_hir::HirType) -> HirTypeRef {
     use axle_hir::stdlib_metadata::HirTypeRef as R;
     use axle_hir::HirType as T;
     match ty {
@@ -856,8 +853,8 @@ fn hir_type_to_ref(ty: &axle_hir::HirType) -> axle_hir::stdlib_metadata::HirType
         T::Nullable(inner) => R::Nullable(Box::new(hir_type_to_ref(inner))),
         T::Array { elem, size } => {
             let size = match size {
-                axle_hir::ArraySize::Static(n) => Some(*n),
-                axle_hir::ArraySize::Dynamic => None,
+                ArraySize::Static(n) => Some(*n),
+                ArraySize::Dynamic => None,
             };
             R::Array {
                 elem: Box::new(hir_type_to_ref(elem)),
@@ -908,8 +905,8 @@ pub(crate) struct PreludeToml {
 /// without adding a dep, and the file format is trivially
 /// regular (header + `k = "v"` lines).
 pub(crate) fn load_prelude_toml() -> Result<PreludeToml, String> {
-    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")
-        .map_err(|_| "CARGO_MANIFEST_DIR not set".to_string())?;
+    let manifest_dir =
+        env::var("CARGO_MANIFEST_DIR").map_err(|_| "CARGO_MANIFEST_DIR not set".to_string())?;
     let path = PathBuf::from(manifest_dir)
         .join("axle")
         .join("prelude.toml");
@@ -956,7 +953,7 @@ pub(crate) fn load_prelude_toml() -> Result<PreludeToml, String> {
 /// any future intrinsic needs both a TOML entry and a match arm
 /// here — the build fails fast if a TOML entry has no
 /// corresponding role.
-fn internal_role_for(name: &str) -> Option<axle_hir::stdlib_metadata::InternalRole> {
+fn internal_role_for(name: &str) -> Option<InternalRole> {
     use axle_hir::stdlib_metadata::InternalRole as R;
     Some(match name {
         "__string_concat" => R::StringConcat,

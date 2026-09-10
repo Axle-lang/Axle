@@ -32,8 +32,10 @@ use axle_runtime::sync::Mutex;
 use axle_stdlib_macros::axle_native;
 
 use super::addr::SocketAddr;
+use super::server_socket::ServerSocket;
 use super::stream::{SocketInputStream, SocketOutputStream};
 use super::sys::{Shutdown, Sock, SysError};
+use super::timeout;
 use crate::native::errors::{AxleError, AxleResult};
 use crate::native::handles;
 
@@ -41,7 +43,7 @@ pub(crate) const SOCKET_CLASS: &str = "Socket";
 pub(crate) const SERVER_SOCKET_CLASS: &str = "ServerSocket";
 
 pub(crate) type LockedSocket = Mutex<Socket>;
-pub(crate) type LockedServerSocket = Mutex<super::server_socket::ServerSocket>;
+pub(crate) type LockedServerSocket = Mutex<ServerSocket>;
 
 /// How much a blocking `getInputStream()` reads in one call.
 const READ_CHUNK_BYTES: usize = 4096;
@@ -139,7 +141,7 @@ impl Socket {
 
     /// Connect to the remote host, under the default net deadline.
     pub fn connect(&mut self) -> AxleResult<()> {
-        self.connect_within(super::timeout::default_timeout())
+        self.connect_within(timeout::default_timeout())
     }
 
     /// Connect under `timeout`, which bounds **both** phases: name resolution
@@ -148,7 +150,7 @@ impl Socket {
     /// wait — a request bounded at a fraction of a second that spends the
     /// default net deadline resolving a name has not been bounded at all.
     pub fn connect_within(&mut self, timeout: Duration) -> AxleResult<()> {
-        let addrs = super::timeout::resolve_with_timeout(&self.host, self.port, timeout)
+        let addrs = timeout::resolve_with_timeout(&self.host, self.port, timeout)
             .map_err(|e| self.network_error("resolve", &e.to_string()))?;
         let mut last: Option<SysError> = None;
         for addr in addrs {
@@ -273,7 +275,7 @@ fn __axle_stdlib_net_Socket_connectWithin(handle: i64, millis: i32, _err: *mut A
     let timeout = if millis > 0 {
         Duration::from_millis(millis as u64)
     } else {
-        super::timeout::default_timeout()
+        timeout::default_timeout()
     };
     handles::with_or_raise::<LockedSocket, _, _>(
         handle,
@@ -365,6 +367,8 @@ fn __axle_stdlib_net_Socket___release(handle: i64) {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::*;
     use crate::native::net::server_socket::ServerSocket;
     use std::ptr;
@@ -476,7 +480,7 @@ mod tests {
             .set_timeout_millis(150)
             .expect("a connected socket accepts a deadline");
 
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let read = client.get_input_stream();
         assert!(
             read.is_err(),

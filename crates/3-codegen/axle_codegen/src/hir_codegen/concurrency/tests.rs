@@ -12,6 +12,7 @@ use inkwell::context::Context;
 use axle_codegen_kernel::Abi64Encoding;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir::HirTypeDef;
 use axle_hir::{ArenaId, ArraySize, HirProgram, HirType};
 
 use super::abi64_map::abi64_encoding_of;
@@ -151,7 +152,7 @@ fn test_widen_narrow_void_result_widens_to_zero_and_narrows_to_unit() {
 #[test]
 fn test_widen_narrow_stdlib_handle_class_passes_raw_i64_through() {
     let mut hir = HirProgram::new();
-    let id = hir.add_type(axle_hir::HirTypeDef::Class {
+    let id = hir.add_type(HirTypeDef::Class {
         name: "Socket".into(),
         base: None,
         traits: vec![],

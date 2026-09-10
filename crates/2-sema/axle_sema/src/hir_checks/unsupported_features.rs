@@ -30,11 +30,12 @@ use axle_hir::{
     NestedItemRef,
 };
 
+use super::harness;
 use crate::error::SemanticError;
 
 /// Walk the HIR program and push an error per unlowered shape.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    super::harness::for_each_user_function(program, errors, |f, errors| {
+    harness::for_each_user_function(program, errors, |f, errors| {
         let mut visitor = UnsupportedCheck { errors, program };
         walk_hir_block(&mut visitor, &f.body);
     });

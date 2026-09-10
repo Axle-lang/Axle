@@ -8,6 +8,7 @@ use axle_diagnostics::Span;
 use super::LoopUnrollDirective;
 use super::{HirBlock, HirStmt};
 use crate::expr::{HirExpr, HirRangeBinary};
+use crate::ids::FunctionId;
 use crate::ids::{LocalId, TypeId};
 use crate::ty::HirType;
 
@@ -321,7 +322,7 @@ pub struct HirSuperCall {
     /// Resolved base-class constructor. `None` when the surrounding
     /// context has no base or the base has no `__ctor` registered;
     /// codegen falls back to the `constructors` index on that path.
-    pub base_ctor: Option<crate::ids::FunctionId>,
+    pub base_ctor: Option<FunctionId>,
 }
 
 /// `for i of lo..hi { dst[i] = fill; }` payload — a memset idiom. The
@@ -498,6 +499,6 @@ pub struct HirResourceDecl {
 /// via the respective id — only one of the optional ids is set.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum NestedItemRef {
-    Function(crate::ids::FunctionId),
-    Type(crate::ids::TypeId),
+    Function(FunctionId),
+    Type(TypeId),
 }

@@ -27,6 +27,7 @@ use inkwell::builder::BuilderError;
 use inkwell::context::Context;
 
 use super::i64_fn_fixture;
+use crate::ElemGep;
 use crate::{FnBuilder, IrError};
 
 #[test]
@@ -296,7 +297,7 @@ fn test_element_gep_inline_emits_two_index_gep_on_the_array_type() {
     let fb = FnBuilder::new(&ctx, &builder);
 
     let base = fb.alloca_in_entry(arr_ty, "arr").unwrap();
-    let shape = crate::ElemGep::Inline(arr_ty);
+    let shape = ElemGep::Inline(arr_ty);
     // SAFETY (test): `base` is a 4-element allocation; index 2 is inside it.
     let elem = unsafe { fb.element_gep(shape, base, i64t.const_int(2, false), "e") }.unwrap();
     fb.store_at(elem, i64t.const_int(7, false)).unwrap();
@@ -330,7 +331,7 @@ fn test_element_gep_flat_emits_single_index_gep_on_the_element_type() {
         "loaded a pointer",
     )
     .unwrap();
-    let shape = crate::ElemGep::Flat(i64t.into());
+    let shape = ElemGep::Flat(i64t.into());
     // SAFETY (test): the address is formed but never dereferenced.
     let elem = unsafe { fb.element_gep(shape, buf, i64t.const_int(3, false), "e") }.unwrap();
     let _ = fb.store_at(elem, i64t.const_int(7, false));

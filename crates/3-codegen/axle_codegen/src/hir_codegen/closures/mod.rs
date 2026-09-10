@@ -26,8 +26,11 @@ use inkwell::values::BasicValueEnum;
 use axle_codegen_kernel::{expect_ptr, expect_struct, nth_param};
 use axle_hir::{CaptureSource, EnvTier, HirClosure, HirType, LocalId};
 
+use super::expr::leaves::locals;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::alloc::refcount::{self, PointerNullability};
+use crate::hir_codegen::alloc::tier_resolver;
 use crate::hir_codegen::read;
 use crate::labels;
 
@@ -84,16 +87,8 @@ pub(in crate::hir_codegen) fn lower_closure<'ctx, 'hir>(
             // exactly `HeapShared(_)` (never `Nullable`, see
             // `escape::promoter::StackPromoter`), so its static type always
             // proves non-null here too.
-            let nullability =
-                crate::hir_codegen::alloc::refcount::PointerNullability::of_direct_type(
-                    &capture.ty,
-                );
-            crate::hir_codegen::alloc::refcount::emit_refcount_inc_ptr(
-                cg,
-                atomicity,
-                shared_ptr,
-                nullability,
-            )?;
+            let nullability = PointerNullability::of_direct_type(&capture.ty);
+            refcount::emit_refcount_inc_ptr(cg, atomicity, shared_ptr, nullability)?;
         }
     }
 
@@ -167,7 +162,7 @@ pub(in crate::hir_codegen) fn lower_drop_closure_env<'ctx, 'hir>(
         EnvTier::Heap => {
             // Load the closure's fat value from the binding, split off the
             // `env` half, and free that single heap allocation.
-            let fat_val = super::expr::leaves::locals::load_local(cg, env_local.0)?;
+            let fat_val = locals::load_local(cg, env_local.0)?;
             let fat = expect_struct(fat_val, "closure binding holds a fat function value")?;
             let (_code, env) =
                 cg.ir()
@@ -201,11 +196,8 @@ pub(in crate::hir_codegen) fn lower_drop_closure_env<'ctx, 'hir>(
                     // typed exactly `HeapShared(_)`, never `Nullable` — ends
                     // up in `owned_fields` (see `drop_insertion::closure_env_drop`),
                     // so this field's static type always proves non-null.
-                    let nullability =
-                        crate::hir_codegen::alloc::refcount::PointerNullability::of_direct_type(
-                            field_ty,
-                        );
-                    crate::hir_codegen::alloc::refcount::emit_refcount_dec_with_drop(
+                    let nullability = PointerNullability::of_direct_type(field_ty);
+                    refcount::emit_refcount_dec_with_drop(
                         cg,
                         shared,
                         field.class_id,
@@ -214,7 +206,7 @@ pub(in crate::hir_codegen) fn lower_drop_closure_env<'ctx, 'hir>(
                     )?;
                 }
             }
-            crate::hir_codegen::alloc::tier_resolver::emit_buffer_free(cg, env, None)
+            tier_resolver::emit_buffer_free(cg, env, None)
         }
     }
 }
@@ -242,8 +234,8 @@ fn read_capture_source<'ctx, 'hir>(
     source: &CaptureSource,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     match source {
-        CaptureSource::Local(id) => super::expr::leaves::locals::load_local(cg, id.0),
-        CaptureSource::Param(id) => super::expr::leaves::locals::load_param(cg, id.0),
+        CaptureSource::Local(id) => locals::load_local(cg, id.0),
+        CaptureSource::Param(id) => locals::load_param(cg, id.0),
         CaptureSource::SelfRecv => Err(internal_err(msg::ENV_CAPTURE_OUTSIDE_CLOSURE)),
     }
 }

@@ -7,6 +7,7 @@ use axle_ast::{Expression, ExpressionKind, MatchTypeArm, MatchTypeBody, Span};
 use axle_lexer::Token;
 
 use crate::error::ParseError;
+use crate::messages;
 use crate::parser::Parser;
 
 impl Parser {
@@ -59,7 +60,7 @@ impl Parser {
                 self.advance();
                 return Ok(MatchTypeBody::Unsupported(msg));
             }
-            return Err(self.error(crate::messages::ERR_EXPECTED_MESSAGE_AFTER_UNSUPPORTED));
+            return Err(self.error(messages::ERR_EXPECTED_MESSAGE_AFTER_UNSUPPORTED));
         }
         Ok(MatchTypeBody::Expr(Box::new(self.parse_expression()?)))
     }

@@ -7,6 +7,7 @@ use axle_ast::{Expression, ExpressionKind, LambdaBody, LambdaParam, Span};
 use axle_lexer::Token;
 
 use crate::error::ParseError;
+use crate::messages;
 use crate::parser::Parser;
 
 impl Parser {
@@ -49,7 +50,7 @@ impl Parser {
         if !matches!(self.peek(), Token::Identifier(_))
             || !matches!(self.peek_ahead(1), Token::FatArrow)
         {
-            return Err(self.error(crate::messages::ERR_NOT_A_LAMBDA));
+            return Err(self.error(messages::ERR_NOT_A_LAMBDA));
         }
         let name = self.expect_identifier()?;
         self.finish_lambda(
@@ -64,7 +65,7 @@ impl Parser {
     /// Try to parse multi-parameter lambda: `(x) => expr`, `(x, y) => expr`, `() => expr`
     pub(super) fn try_parse_lambda_multi(&mut self, start: Span) -> Result<Expression, ParseError> {
         if !self.check(&Token::LParen) {
-            return Err(self.error(crate::messages::ERR_NOT_A_LAMBDA));
+            return Err(self.error(messages::ERR_NOT_A_LAMBDA));
         }
         self.with_speculation(|p| {
             p.advance();
@@ -72,7 +73,7 @@ impl Parser {
             if !p.check(&Token::RParen) {
                 loop {
                     let Token::Identifier(name) = p.peek() else {
-                        return Err(p.error(crate::messages::ERR_EXPECTED_LAMBDA_PARAM_NAME));
+                        return Err(p.error(messages::ERR_EXPECTED_LAMBDA_PARAM_NAME));
                     };
                     let name = name.clone();
                     p.advance();
@@ -92,7 +93,7 @@ impl Parser {
             }
             p.expect(Token::RParen)?;
             if !p.check(&Token::FatArrow) {
-                return Err(p.error(crate::messages::ERR_NOT_A_LAMBDA));
+                return Err(p.error(messages::ERR_NOT_A_LAMBDA));
             }
             p.finish_lambda(params, start)
         })

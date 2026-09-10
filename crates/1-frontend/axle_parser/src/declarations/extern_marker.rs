@@ -12,6 +12,7 @@
 //! thing a call across the boundary cannot afford to get wrong; writing
 //! it also means a second ABI needs no new syntax, only a new spelling.
 
+use axle_ast::{AxleType, Block, ExternLink, Visibility};
 use axle_ast::{Declaration, DeclarationKind, ExternAbi};
 use axle_lexer::Token;
 
@@ -75,29 +76,27 @@ impl Parser {
         let return_type = if self.match_token(&Token::Colon) {
             self.parse_type()?
         } else {
-            axle_ast::AxleType::Void
+            AxleType::Void
         };
         self.expect(Token::Semicolon)?;
-        Ok(axle_ast::DeclarationKind::Function(
-            axle_ast::FunctionDecl {
-                extern_from: None,
-                name,
-                params,
-                return_type,
-                body: axle_ast::Block::empty(self.previous_span()),
-                throws: Vec::new(),
-                is_synchronized: false,
-                is_async: false,
-                extern_link: Some(axle_ast::ExternLink::Import(abi)),
-                is_inline: false,
-                is_static: false,
-                generic_params,
-                annotations: Vec::new(),
-                // No marker is written on a block member; the rung the author
-                // wrote sits on the `extern` block's own declaration.
-                visibility: axle_ast::Visibility::Private,
-            },
-        ))
+        Ok(DeclarationKind::Function(axle_ast::FunctionDecl {
+            extern_from: None,
+            name,
+            params,
+            return_type,
+            body: Block::empty(self.previous_span()),
+            throws: Vec::new(),
+            is_synchronized: false,
+            is_async: false,
+            extern_link: Some(ExternLink::Import(abi)),
+            is_inline: false,
+            is_static: false,
+            generic_params,
+            annotations: Vec::new(),
+            // No marker is written on a block member; the rung the author
+            // wrote sits on the `extern` block's own declaration.
+            visibility: Visibility::Private,
+        }))
     }
 
     /// Whether an `extern "<abi>" from "<lib>" {` block starts here.

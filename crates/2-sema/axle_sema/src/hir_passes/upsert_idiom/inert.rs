@@ -151,6 +151,14 @@ fn target_is_watched(target: &HirLValue, is_watched: impl Fn(LocalId) -> bool) -
 
 #[cfg(test)]
 mod tests {
+    use axle_common::Mutability;
+    use axle_hir::ArithOp;
+    use axle_hir::CompoundOp;
+    use axle_hir::FunctionId;
+    use axle_hir::HirCallTarget;
+    use axle_hir::StringId;
+    use axle_hir::UnaryOp;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirNodeId, HirType, TypeId};
@@ -196,7 +204,7 @@ mod tests {
 
     fn call() -> HirExpr {
         ex(HirExprKind::Call(axle_hir::HirCallExpr {
-            target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(3)),
+            target: HirCallTarget::Function(FunctionId::new(3)),
             args: vec![],
             callee_span: sp(),
             effect: Default::default(),
@@ -221,7 +229,7 @@ mod tests {
                 name: "t".into(),
                 ty: HirType::I64,
                 init: Some(local(8)),
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             sp(),
         );
@@ -256,7 +264,7 @@ mod tests {
     #[test]
     fn test_inert_refuses_the_receiver_nested_in_an_expression() {
         let nested = ex(HirExprKind::Unary(axle_hir::HirUnaryExpr {
-            op: axle_hir::UnaryOp::Neg,
+            op: UnaryOp::Neg,
             operand: Box::new(local(RECV)),
         }));
         assert!(!inert(stmt(nested)));
@@ -299,7 +307,7 @@ mod tests {
     #[test]
     fn test_inert_refuses_a_compound_assignment_to_the_receiver() {
         let c = ex(HirExprKind::Compound(axle_hir::HirCompoundExpr {
-            op: axle_hir::CompoundOp::Arith(axle_hir::ArithOp::Add),
+            op: CompoundOp::Arith(ArithOp::Add),
             target: HirLValue::Local(LocalId::new(RECV)),
             value: Box::new(local(9)),
         }));
@@ -344,9 +352,9 @@ mod tests {
         assert!(!inert(stmt(ex(HirExprKind::StringConcat {
             parts: vec![local(9)],
         }))));
-        assert!(!inert(stmt(ex(HirExprKind::StringLiteral(
-            axle_hir::StringId::new(0)
-        )))));
+        assert!(!inert(stmt(ex(HirExprKind::StringLiteral(StringId::new(
+            0
+        ))))));
     }
 
     /// A loop is not on the allowlist: its body could hold anything, and the
@@ -389,7 +397,7 @@ mod tests {
     #[test]
     fn test_computes_in_place_admits_arithmetic() {
         let sum = ex(HirExprKind::ArithBinary(axle_hir::HirArithBinary {
-            op: axle_hir::ArithOp::Add,
+            op: ArithOp::Add,
             lhs: Box::new(local(2)),
             rhs: Box::new(ex(HirExprKind::IntLiteral(1))),
             unified_ty: HirType::I64,
@@ -412,7 +420,7 @@ mod tests {
     #[test]
     fn test_computes_in_place_refuses_a_nested_call() {
         let sum = ex(HirExprKind::ArithBinary(axle_hir::HirArithBinary {
-            op: axle_hir::ArithOp::Add,
+            op: ArithOp::Add,
             lhs: Box::new(local(2)),
             rhs: Box::new(call()),
             unified_ty: HirType::I64,

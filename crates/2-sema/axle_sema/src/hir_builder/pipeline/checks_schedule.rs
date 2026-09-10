@@ -21,6 +21,7 @@
 use axle_common::Profiler;
 use axle_hir::HirProgram;
 use axle_sema_kernel::error::KernelError;
+use axle_sema_kernel::pass::ScheduledPass;
 use axle_sema_kernel::pass::{
     always, no_hook, Changed, FnPass, OrderSpec, PassTier, Pipeline, PipelineEntry, RewritePass,
     VerifyPass,
@@ -77,7 +78,7 @@ fn row(
     label: &'static str,
     tier: PassTier,
     requires: &'static [&'static str],
-    pass: Box<dyn axle_sema_kernel::pass::ScheduledPass<HirProgram, Vec<SemanticError>, FactSet>>,
+    pass: Box<dyn ScheduledPass<HirProgram, Vec<SemanticError>, FactSet>>,
 ) -> CheckEntry {
     PipelineEntry {
         label,

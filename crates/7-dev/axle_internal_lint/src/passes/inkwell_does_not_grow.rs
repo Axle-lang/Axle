@@ -31,7 +31,10 @@
 //! left above what the tree holds is slack the next change spends without
 //! anyone deciding to.
 
-use syn::visit::Visit;
+use std::path::{Path, PathBuf};
+
+use syn::visit::{self, Visit};
+use syn::{Item, UseTree};
 
 use super::{impl_item_is_test_gated, item_is_test_gated, line_of, Pass};
 use crate::corpus::Corpus;
@@ -88,7 +91,7 @@ impl Pass for InkwellDoesNotGrow {
     }
 
     fn run(&self, corpus: &Corpus, report: &mut Report) {
-        let mut per_folder: Vec<(String, usize, std::path::PathBuf, usize)> = Vec::new();
+        let mut per_folder: Vec<(String, usize, PathBuf, usize)> = Vec::new();
         for file in corpus.production() {
             if file.crate_name() != Some(CRATE) {
                 continue;
@@ -131,7 +134,7 @@ impl Pass for InkwellDoesNotGrow {
 
 /// The folder a source belongs to: the path under `src/`, one level deep, with
 /// a file at the crate root keyed on its own name.
-fn folder_of(path: &std::path::Path) -> Option<String> {
+fn folder_of(path: &Path) -> Option<String> {
     let rel = path.to_string_lossy().replace('\\', "/");
     let after = rel.split("/src/").nth(1)?;
     let parts: Vec<&str> = after.split('/').collect();
@@ -160,28 +163,28 @@ impl Walk {
 /// same as a plain one.
 fn use_tree_segments(tree: &syn::UseTree, out: &mut Vec<proc_macro2::Span>) {
     match tree {
-        syn::UseTree::Path(p) => {
+        UseTree::Path(p) => {
             if p.ident == NAME {
                 out.push(p.ident.span());
             }
             use_tree_segments(&p.tree, out);
         }
-        syn::UseTree::Name(n) => {
+        UseTree::Name(n) => {
             if n.ident == NAME {
                 out.push(n.ident.span());
             }
         }
-        syn::UseTree::Rename(r) => {
+        UseTree::Rename(r) => {
             if r.ident == NAME {
                 out.push(r.ident.span());
             }
         }
-        syn::UseTree::Group(g) => {
+        UseTree::Group(g) => {
             for t in &g.items {
                 use_tree_segments(t, out);
             }
         }
-        syn::UseTree::Glob(_) => {}
+        UseTree::Glob(_) => {}
     }
 }
 
@@ -190,21 +193,21 @@ impl<'ast> Visit<'ast> for Walk {
         if item_is_test_gated(item) {
             return;
         }
-        if let syn::Item::Use(u) = item {
+        if let Item::Use(u) = item {
             let mut spans = Vec::new();
             use_tree_segments(&u.tree, &mut spans);
             for s in spans {
                 self.hit(s);
             }
         }
-        syn::visit::visit_item(self, item);
+        visit::visit_item(self, item);
     }
 
     fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
         if impl_item_is_test_gated(item) {
             return;
         }
-        syn::visit::visit_impl_item(self, item);
+        visit::visit_impl_item(self, item);
     }
 
     fn visit_path(&mut self, path: &'ast syn::Path) {
@@ -213,6 +216,6 @@ impl<'ast> Visit<'ast> for Walk {
                 self.hit(seg.ident.span());
             }
         }
-        syn::visit::visit_path(self, path);
+        visit::visit_path(self, path);
     }
 }

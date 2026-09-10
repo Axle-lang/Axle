@@ -28,6 +28,7 @@
 //! right one at release time possible at all.
 
 use std::alloc::{GlobalAlloc, Layout};
+use std::{mem, ptr};
 
 /// What `malloc` guarantees: an alignment suitable for any fundamental
 /// type, which every C library this runtime builds against defines as two
@@ -37,7 +38,7 @@ use std::alloc::{GlobalAlloc, Layout};
 /// literal would over-promise on a 32-bit target, sending a `Layout` that
 /// asks for 16 down the plain `malloc` path to come back misaligned. The
 /// failure would be a wrong answer from a SIMD load, on one platform only.
-const MALLOC_ALIGN: usize = 2 * std::mem::size_of::<usize>();
+const MALLOC_ALIGN: usize = 2 * mem::size_of::<usize>();
 
 /// libc's heap, installed as Rust's.
 pub struct LibcAlloc;
@@ -70,7 +71,7 @@ unsafe impl GlobalAlloc for LibcAlloc {
         let p = unsafe { sys::alloc_aligned(layout) };
         if !p.is_null() {
             // SAFETY: `p` is a fresh block of exactly `layout.size()`.
-            unsafe { std::ptr::write_bytes(p, 0, layout.size()) };
+            unsafe { ptr::write_bytes(p, 0, layout.size()) };
         }
         p
     }
@@ -94,7 +95,7 @@ unsafe impl GlobalAlloc for LibcAlloc {
         }
         // No portable aligned `realloc`: allocate, copy what fits, free.
         let Ok(next) = Layout::from_size_align(new_size, layout.align()) else {
-            return std::ptr::null_mut();
+            return ptr::null_mut();
         };
         // SAFETY: `next` has the same (valid) alignment as `layout`.
         let fresh = unsafe { sys::alloc_aligned(next) };
@@ -106,7 +107,7 @@ unsafe impl GlobalAlloc for LibcAlloc {
         // SAFETY: both blocks are live and the copy is bounded by the
         // smaller of the two sizes.
         unsafe {
-            std::ptr::copy_nonoverlapping(ptr, fresh, layout.size().min(new_size));
+            ptr::copy_nonoverlapping(ptr, fresh, layout.size().min(new_size));
             sys::dealloc_aligned(ptr);
         }
         fresh
@@ -184,6 +185,8 @@ compile_error!(
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
     use super::*;
 
     /// Allocate, write every byte, read it back, release. Run for a
@@ -201,7 +204,7 @@ mod tests {
                 0,
                 "size {size} align {align} came back misaligned"
             );
-            std::ptr::write_bytes(p, 0xA5, size);
+            ptr::write_bytes(p, 0xA5, size);
             assert_eq!(*p, 0xA5);
             assert_eq!(*p.add(size - 1), 0xA5);
             LibcAlloc.dealloc(p, layout);
@@ -226,7 +229,7 @@ mod tests {
             unsafe {
                 let p = LibcAlloc.alloc_zeroed(layout);
                 assert!(!p.is_null());
-                let bytes = std::slice::from_raw_parts(p, 8192);
+                let bytes = slice::from_raw_parts(p, 8192);
                 assert!(
                     bytes.iter().all(|&b| b == 0),
                     "align {align} was not zeroed"
@@ -266,7 +269,7 @@ mod tests {
         unsafe {
             let p = LibcAlloc.alloc(layout);
             assert!(!p.is_null());
-            std::ptr::write_bytes(p, 0x5A, 4096);
+            ptr::write_bytes(p, 0x5A, 4096);
             let shrunk = LibcAlloc.realloc(p, layout, 32);
             assert!(!shrunk.is_null());
             assert_eq!(*shrunk, 0x5A);

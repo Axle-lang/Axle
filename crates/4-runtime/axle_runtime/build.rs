@@ -14,10 +14,17 @@
 //! collection `axle_codegen` folds into a user module as
 //! `available_externally` so these hot leaves inline at their call sites.
 
-use std::fs;
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::{env, fs};
 
+use axle_codegen::OptLevel;
+use axle_common::abi::runtime_symbol;
 use axle_hir::query::borrowed_return::returns_receiver_field;
+use axle_hir::stdlib_metadata::HirTypeRef;
+use axle_hir::{naming, ArraySize, HirFunctionKind, HirType, HirTypeDef};
+use axle_sema::AnalyzeOptions;
 
 /// Self-contained native hot leaves compiled to inlinable LLVM IR, as
 /// `(source relative to the crate, output file in $OUT_DIR, leaf name)`.
@@ -125,13 +132,13 @@ fn main() {
 /// never a correctness one).
 fn emit_native_ir_leaves() {
     let (Ok(manifest_dir), Ok(out_dir), Ok(target)) = (
-        std::env::var("CARGO_MANIFEST_DIR"),
-        std::env::var("OUT_DIR"),
-        std::env::var("TARGET"),
+        env::var("CARGO_MANIFEST_DIR"),
+        env::var("OUT_DIR"),
+        env::var("TARGET"),
     ) else {
         return;
     };
-    let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
+    let rustc = env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
     for (src_rel, out_file, _name) in NATIVE_IR_LEAVES {
         let src = PathBuf::from(&manifest_dir).join(src_rel);
         let out = PathBuf::from(&out_dir).join(out_file);
@@ -171,7 +178,7 @@ fn emit_native_ir_leaves() {
 /// than one exact string, and `cargo:warning`s loudly if a non-empty leaf
 /// yields nothing to purify — the signal to re-check the leaf's real effects.
 fn purify_pure_leaf_ir(path: &PathBuf) {
-    let Ok(text) = std::fs::read_to_string(path) else {
+    let Ok(text) = fs::read_to_string(path) else {
         return;
     };
     // `rustc` stamps a `memory(inaccessiblemem: <access>)` summary (its
@@ -208,7 +215,7 @@ fn purify_pure_leaf_ir(path: &PathBuf) {
             path.display()
         );
     }
-    let _ = std::fs::write(path, out);
+    let _ = fs::write(path, out);
 }
 
 /// Generate the `RUNTIME_NATIVE_IR: &[(&str, &[u8])]` array `src/lib.rs`
@@ -218,7 +225,7 @@ fn purify_pure_leaf_ir(path: &PathBuf) {
 /// `include_bytes!`, so a leaf added to [`NATIVE_IR_LEAVES`] needs no
 /// matching edit anywhere else.
 fn generate_native_ir_registry() -> Result<(), String> {
-    let out_dir = std::env::var_os("OUT_DIR")
+    let out_dir = env::var_os("OUT_DIR")
         .map(PathBuf::from)
         .ok_or_else(|| "OUT_DIR not set".to_string())?;
 
@@ -260,7 +267,7 @@ fn generate_native_ir_registry() -> Result<(), String> {
 /// asserts a NUL-terminated buffer; rustc's `.ll` ends in a newline, so the
 /// terminator is appended once here).
 fn emit_one_native_ir(rustc: &str, target: &str, src: &PathBuf, out: &PathBuf) {
-    let status = std::process::Command::new(rustc)
+    let status = Command::new(rustc)
         .args(NATIVE_IR_RUSTC_FLAGS)
         .arg(RUSTC_TARGET_FLAG)
         .arg(target)
@@ -271,10 +278,10 @@ fn emit_one_native_ir(rustc: &str, target: &str, src: &PathBuf, out: &PathBuf) {
 
     match status {
         Ok(s) if s.success() => {
-            if let Ok(mut ir) = std::fs::read(out) {
+            if let Ok(mut ir) = fs::read(out) {
                 if ir.last() != Some(&0) {
                     ir.push(0);
-                    let _ = std::fs::write(out, ir);
+                    let _ = fs::write(out, ir);
                 }
             }
         }
@@ -294,10 +301,10 @@ fn emit_one_native_ir(rustc: &str, target: &str, src: &PathBuf, out: &PathBuf) {
 }
 
 fn run_pipeline() -> Result<(), String> {
-    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")
-        .map_err(|_| "CARGO_MANIFEST_DIR not set".to_string())?;
+    let manifest_dir =
+        env::var("CARGO_MANIFEST_DIR").map_err(|_| "CARGO_MANIFEST_DIR not set".to_string())?;
     let axle_dir = PathBuf::from(&manifest_dir).join("axle");
-    let out_dir = std::env::var_os("OUT_DIR")
+    let out_dir = env::var_os("OUT_DIR")
         .map(PathBuf::from)
         .ok_or_else(|| "OUT_DIR not set".to_string())?;
 
@@ -326,11 +333,8 @@ fn run_pipeline() -> Result<(), String> {
     // `HirType::Unit`, losing the name — so the HIR can't recover it, but
     // the AST still has `Named { name: "IOException" }`.
     #[allow(clippy::type_complexity)]
-    let mut compiled: Vec<(
-        String,
-        axle_hir::HirProgram,
-        std::collections::HashMap<String, Vec<String>>,
-    )> = Vec::new();
+    let mut compiled: Vec<(String, axle_hir::HirProgram, HashMap<String, Vec<String>>)> =
+        Vec::new();
 
     let entries = match fs::read_dir(&axle_dir) {
         Ok(it) => it,
@@ -392,15 +396,9 @@ fn run_pipeline() -> Result<(), String> {
 
 #[allow(clippy::type_complexity)]
 fn parse_to_hir(
-    path: &std::path::Path,
+    path: &Path,
     module_path: &str,
-) -> Result<
-    (
-        axle_hir::HirProgram,
-        std::collections::HashMap<String, Vec<String>>,
-    ),
-    String,
-> {
+) -> Result<(axle_hir::HirProgram, HashMap<String, Vec<String>>), String> {
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let tokens = axle_lexer::tokenize(&text).map_err(|e| format!("{:?}", e))?;
     let program = axle_parser::parse(tokens).map_err(|e| format!("{:?}", e))?;
@@ -411,7 +409,7 @@ fn parse_to_hir(
     // Name the module so every type declared here carries its declaration
     // site into the bitcode, the same way each stdlib module does — the blobs
     // are merged, and a bare class name would let LLVM equate two layouts.
-    let opts = axle_sema::AnalyzeOptions::for_stdlib().in_module(module_path);
+    let opts = AnalyzeOptions::for_stdlib().in_module(module_path);
     let hir = axle_sema::analyze_with_opts(&program, opts).map_err(|e| format!("{:?}", e))?;
     Ok((hir, trait_throws))
 }
@@ -421,11 +419,9 @@ fn parse_to_hir(
 /// the runtime metadata export can't read these off the HIR because a
 /// forward-referenced throw type (e.g. `Closeable.close() ! IOException`,
 /// where `IOException` is a stdlib type) is unresolved at the runtime build.
-fn collect_trait_throws(
-    program: &axle_ast::Program,
-) -> std::collections::HashMap<String, Vec<String>> {
+fn collect_trait_throws(program: &axle_ast::Program) -> HashMap<String, Vec<String>> {
     use axle_ast::{AxleType, DeclarationKind};
-    let mut map = std::collections::HashMap::new();
+    let mut map = HashMap::new();
     for decl in &program.declarations {
         if let DeclarationKind::Trait(t) = &decl.kind {
             for m in &t.methods {
@@ -448,11 +444,7 @@ fn collect_trait_throws(
 
 #[allow(clippy::type_complexity)]
 fn emit_bitcode(
-    compiled: &[(
-        String,
-        axle_hir::HirProgram,
-        std::collections::HashMap<String, Vec<String>>,
-    )],
+    compiled: &[(String, axle_hir::HirProgram, HashMap<String, Vec<String>>)],
 ) -> Result<Vec<u8>, String> {
     use axle_codegen::Compiler;
 
@@ -476,7 +468,7 @@ fn emit_bitcode(
     }
     let refs: Vec<&[u8]> = per_module.iter().map(|v| v.as_slice()).collect();
     Compiler::new("axle_runtime")
-        .with_opt_level(axle_codegen::OptLevel::O3)
+        .with_opt_level(OptLevel::O3)
         .merge_bitcodes(&refs)
         .map_err(|errs| format!("merge_bitcodes: {:?}", errs))
 }
@@ -484,20 +476,16 @@ fn emit_bitcode(
 fn rewrite_runtime_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
     for f in hir.functions.iter_mut() {
         if let Some((class, method)) = f.name.split_once('.') {
-            f.name = axle_common::abi::runtime_symbol::mangle_method(module_path, class, method);
+            f.name = runtime_symbol::mangle_method(module_path, class, method);
         } else {
-            f.name = axle_common::abi::runtime_symbol::mangle(module_path, &f.name);
+            f.name = runtime_symbol::mangle(module_path, &f.name);
         }
     }
 }
 
 #[allow(clippy::type_complexity)]
 fn emit_metadata(
-    compiled: &[(
-        String,
-        axle_hir::HirProgram,
-        std::collections::HashMap<String, Vec<String>>,
-    )],
+    compiled: &[(String, axle_hir::HirProgram, HashMap<String, Vec<String>>)],
 ) -> Result<Vec<u8>, String> {
     use axle_hir::stdlib_metadata::{
         HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTraitExport,
@@ -521,7 +509,7 @@ fn emit_metadata(
                 return_type: hir_type_to_ref_with_hir(hir, &f.return_type),
                 throws: Vec::new(),
                 is_native: f.is_native,
-                is_static: matches!(f.kind, axle_hir::HirFunctionKind::StaticMethod { .. }),
+                is_static: matches!(f.kind, HirFunctionKind::StaticMethod { .. }),
                 ffi_symbol: Some(f.name.clone()),
                 link_name: f.link_name.clone(),
                 visibility: Visibility::Public,
@@ -580,8 +568,8 @@ fn emit_metadata(
                     let method_names: Vec<String> = methods
                         .iter()
                         .filter_map(|&mid| hir.functions.get(mid.0 as usize))
-                        .filter(|f| !f.name.ends_with(axle_hir::naming::CTOR_SUFFIX))
-                        .filter(|f| f.name != axle_hir::naming::CTOR_NAME)
+                        .filter(|f| !f.name.ends_with(naming::CTOR_SUFFIX))
+                        .filter(|f| f.name != naming::CTOR_NAME)
                         .map(|f| {
                             f.name
                                 .split_once('.')
@@ -622,7 +610,7 @@ fn emit_metadata(
                             params: m
                                 .params
                                 .iter()
-                                .filter(|p| p.name != axle_hir::naming::SELF_PARAM_NAME)
+                                .filter(|p| p.name != naming::SELF_PARAM_NAME)
                                 .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
                                 .collect(),
                             return_type: hir_type_to_ref_with_hir(hir, &m.return_type),
@@ -639,7 +627,7 @@ fn emit_metadata(
                                     m.throws
                                         .iter()
                                         .filter_map(|t| match t {
-                                            axle_hir::HirType::User(id) => hir
+                                            HirType::User(id) => hir
                                                 .types
                                                 .get(id.0 as usize)
                                                 .and_then(|(_, d)| match d {
@@ -700,7 +688,7 @@ fn emit_metadata(
     m.encode().map_err(|e| format!("serialize: {}", e))
 }
 
-fn validate_axle(path: &std::path::Path) -> Result<(), String> {
+fn validate_axle(path: &Path) -> Result<(), String> {
     let text = fs::read_to_string(path).map_err(|e| format!("{}: {}", path.display(), e))?;
     let tokens = axle_lexer::tokenize(&text)
         .map_err(|errs| format!("{} lex: {:?}", path.display(), errs))?;
@@ -711,19 +699,16 @@ fn validate_axle(path: &std::path::Path) -> Result<(), String> {
 
 fn type_name_of(hir: &axle_hir::HirProgram, id: axle_hir::TypeId) -> Option<String> {
     hir.types.get(id.0 as usize).map(|(_, def)| match def {
-        axle_hir::HirTypeDef::Class { name, .. }
-        | axle_hir::HirTypeDef::Exception { name, .. }
-        | axle_hir::HirTypeDef::Struct { name, .. }
-        | axle_hir::HirTypeDef::Trait { name, .. }
-        | axle_hir::HirTypeDef::Enum { name, .. }
-        | axle_hir::HirTypeDef::Alias { name, .. } => name.clone(),
+        HirTypeDef::Class { name, .. }
+        | HirTypeDef::Exception { name, .. }
+        | HirTypeDef::Struct { name, .. }
+        | HirTypeDef::Trait { name, .. }
+        | HirTypeDef::Enum { name, .. }
+        | HirTypeDef::Alias { name, .. } => name.clone(),
     })
 }
 
-fn hir_type_to_ref_with_hir(
-    hir: &axle_hir::HirProgram,
-    ty: &axle_hir::HirType,
-) -> axle_hir::stdlib_metadata::HirTypeRef {
+fn hir_type_to_ref_with_hir(hir: &axle_hir::HirProgram, ty: &axle_hir::HirType) -> HirTypeRef {
     use axle_hir::stdlib_metadata::HirTypeRef as R;
     use axle_hir::HirType as T;
     match ty {
@@ -738,8 +723,8 @@ fn hir_type_to_ref_with_hir(
         T::Nullable(inner) => R::Nullable(Box::new(hir_type_to_ref_with_hir(hir, inner))),
         T::Array { elem, size } => {
             let size = match size {
-                axle_hir::ArraySize::Static(n) => Some(*n),
-                axle_hir::ArraySize::Dynamic => None,
+                ArraySize::Static(n) => Some(*n),
+                ArraySize::Dynamic => None,
             };
             R::Array {
                 elem: Box::new(hir_type_to_ref_with_hir(hir, elem)),

@@ -16,6 +16,7 @@ mod input;
 
 pub use input::{compile_input, compile_input_profiled};
 
+use std::mem;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -143,7 +144,7 @@ fn stdlib_metadata() -> Option<&'static StdlibMetadata> {
         if !axle_runtime::RUNTIME_METADATA.is_empty() {
             let runtime = StdlibMetadata::decode_checked(axle_runtime::RUNTIME_METADATA).ok()?;
             let mut runtime_modules = runtime.modules;
-            runtime_modules.extend(std::mem::take(&mut merged.modules));
+            runtime_modules.extend(mem::take(&mut merged.modules));
             merged.modules = runtime_modules;
         }
         Some(merged)

@@ -20,7 +20,7 @@
 //! `CountedLoop` came to sit unused beside three hand-rolled copies of its own
 //! shape. Each entry names what its branch does that a region does not.
 
-use syn::visit::Visit;
+use syn::visit::{self, Visit};
 
 use super::{impl_item_is_test_gated, item_is_test_gated, line_of, Pass};
 use crate::corpus::Corpus;
@@ -108,20 +108,20 @@ impl<'ast> Visit<'ast> for Walk {
         if item_is_test_gated(item) {
             return;
         }
-        syn::visit::visit_item(self, item);
+        visit::visit_item(self, item);
     }
 
     fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
         if impl_item_is_test_gated(item) {
             return;
         }
-        syn::visit::visit_impl_item(self, item);
+        visit::visit_impl_item(self, item);
     }
 
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
         if call.method == BRANCH {
             self.out.push(line_of(call.method.span()));
         }
-        syn::visit::visit_expr_method_call(self, call);
+        visit::visit_expr_method_call(self, call);
     }
 }

@@ -27,6 +27,7 @@
 
 use crate::ids::TypeId;
 use crate::ty::HirType;
+use crate::RefcountAtomicity;
 
 /// Per-element cleanup discriminator for [`HirStmtKind::FreeArray`].
 ///
@@ -166,7 +167,7 @@ impl ArrayElementCleanup {
             // Carry the inner class id only when it owns a destructor, so
             // codegen runs it before `axle_shared_free` on the last drop.
             let class = elem.peel_class_id().filter(|&c| has_dtor(c));
-            return Self::RefcountDec(class, crate::RefcountAtomicity::default());
+            return Self::RefcountDec(class, RefcountAtomicity::default());
         }
         // A `Weak<U>` element is a non-owning weak reference: release its weak
         // count only (`axle_weak_decrement`), never a strong dtor/free. This
@@ -221,7 +222,7 @@ mod tests {
             ArrayElementCleanup::classify(&elem, |c| c == class, ElementOwnership::owns_objects());
         assert_eq!(
             got,
-            ArrayElementCleanup::RefcountDec(Some(class), crate::RefcountAtomicity::default())
+            ArrayElementCleanup::RefcountDec(Some(class), RefcountAtomicity::default())
         );
     }
 
@@ -233,7 +234,7 @@ mod tests {
         let got = ArrayElementCleanup::classify(&elem, |_| false, ElementOwnership::borrowed());
         assert_eq!(
             got,
-            ArrayElementCleanup::RefcountDec(None, crate::RefcountAtomicity::default())
+            ArrayElementCleanup::RefcountDec(None, RefcountAtomicity::default())
         );
     }
 

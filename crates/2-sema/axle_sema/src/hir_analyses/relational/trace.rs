@@ -11,6 +11,8 @@
 //! `size ≤ recv.size()` edge is lost (established pre-loop, dropped at a header
 //! merge) before a fix is written.
 
+use std::env;
+use std::fmt::Debug;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
@@ -30,7 +32,7 @@ pub(super) fn enabled() -> bool {
         0 => false,
         1 => true,
         _ => {
-            let on = std::env::var_os(TRACE_ENV).is_some();
+            let on = env::var_os(TRACE_ENV).is_some();
             STATE.store(on as u8, Ordering::Relaxed);
             on
         }
@@ -208,7 +210,7 @@ pub(super) fn bounds_unlifted(fname: &str, seq: usize, node: usize, hir_node: Hi
 /// alone says how many assumptions held; this says *which*, which is the only
 /// way to tell a candidate that was never proposed from one that was proposed
 /// and refuted — two failures needing opposite fixes.
-pub(super) fn wp_survivor(fname: &str, c: &impl std::fmt::Debug) {
+pub(super) fn wp_survivor(fname: &str, c: &impl Debug) {
     rel_trace!("survivor `{fname}` {c:?}");
 }
 

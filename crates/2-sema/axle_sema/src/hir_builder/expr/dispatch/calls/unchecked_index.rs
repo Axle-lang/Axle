@@ -42,6 +42,7 @@
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
+use axle_hir::HirLenSource;
 use axle_hir::{
     BoundsCheckPolicy, HirAssignExpr, HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirType,
     IndexSignedness,
@@ -151,7 +152,7 @@ fn lower_unchecked_get(
             // codegen's `zext` / `sext` choice reads that stamp (CONV-001).
             idx_signedness: IndexSignedness::default(),
             check: BoundsCheckPolicy::Waived,
-            len_source: axle_hir::HirLenSource::Unknown,
+            len_source: HirLenSource::Unknown,
         }),
     )
 }
@@ -185,7 +186,7 @@ fn lower_unchecked_set(
         check: BoundsCheckPolicy::Waived,
         // An `unsafe` unchecked store: the guard is gone by the caller's own
         // assertion, so there is no length for anything to read.
-        len_source: axle_hir::HirLenSource::Unknown,
+        len_source: HirLenSource::Unknown,
     };
     // Typed from the **element**, as a checked `arr[i] = v` is typed from its
     // lvalue (`expr::assignment::lower`). Codegen hands this type to `typed_store`
@@ -206,6 +207,8 @@ fn lower_unchecked_set(
 
 #[cfg(test)]
 mod tests {
+    use crate::tests::analyze_code;
+
     use crate::error::{ErrorCode, SemanticError};
 
     fn codes(errs: &[SemanticError]) -> Vec<ErrorCode> {
@@ -220,7 +223,7 @@ mod tests {
         let src = "\
 fn getUnchecked(x : i32) : i32 { return x + 1; }
 fn main() : i32 { return 0; }";
-        let errs = crate::tests::analyze_code(src).expect_err("reserved name must be rejected");
+        let errs = analyze_code(src).expect_err("reserved name must be rejected");
         assert!(codes(&errs).contains(&ErrorCode::E0003), "{errs:?}");
         assert!(!codes(&errs).contains(&ErrorCode::E0708), "{errs:?}");
     }
@@ -231,7 +234,7 @@ fn main() : i32 { return 0; }";
         let src = "\
 fn setUnchecked(x : i32) : i32 { return x; }
 fn main() : i32 { return 0; }";
-        let errs = crate::tests::analyze_code(src).expect_err("reserved name must be rejected");
+        let errs = analyze_code(src).expect_err("reserved name must be rejected");
         assert!(codes(&errs).contains(&ErrorCode::E0003), "{errs:?}");
     }
 
@@ -249,6 +252,6 @@ fn main() : i32 {
     }
     return v as i32;
 }";
-        crate::tests::analyze_code(src).expect("scalar unchecked access must be accepted");
+        analyze_code(src).expect("scalar unchecked access must be accepted");
     }
 }

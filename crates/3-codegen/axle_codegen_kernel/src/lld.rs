@@ -17,6 +17,7 @@
 //! caller would report success beside a page of complaints.
 
 use std::ffi::{c_char, CStr, CString, OsStr};
+use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -124,7 +125,7 @@ pub fn link(flavor: Flavor, args: &[impl AsRef<OsStr>]) -> Result<(), LldError> 
 
     let owned = c_argv(flavor, args)?;
     let argv: Vec<*const c_char> = owned.iter().map(|a| a.as_ptr()).collect();
-    let mut report: *mut c_char = std::ptr::null_mut();
+    let mut report: *mut c_char = ptr::null_mut();
     let mut can_run_again: i32 = 1;
 
     // SAFETY: `argv` holds one pointer per live `CString` in `owned`, which

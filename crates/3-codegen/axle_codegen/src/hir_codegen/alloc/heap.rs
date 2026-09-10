@@ -30,6 +30,7 @@ use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, IntValue, PointerV
 use axle_codegen_kernel::expect_ptr;
 use axle_hir::{HirExpr, HirNodeId, HirTypeDef, TypeId};
 
+use super::arena_finalizer;
 use super::{arena_alloc, exceptions, ProgramCodegen};
 use crate::abi_resolver::runtime_symbol;
 use crate::error::{internal_err, msg, CodegenError};
@@ -128,7 +129,7 @@ fn lower_alloc<'ctx, 'hir>(
     // The unwind edge inside `construct_into` propagates before reaching here,
     // so a throwing constructor registers nothing.
     if let Some(dtor) = finalizer {
-        super::arena_finalizer::emit_push(cg, ptr, dtor)?;
+        arena_finalizer::emit_push(cg, ptr, dtor)?;
     }
     Ok(ptr.into())
 }

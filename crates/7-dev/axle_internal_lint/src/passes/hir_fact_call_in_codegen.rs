@@ -27,7 +27,8 @@
 
 use std::collections::BTreeSet;
 
-use syn::visit::Visit;
+use syn::visit::{self, Visit};
+use syn::{Expr, FnArg, ImplItem, Item, Type, Visibility};
 
 use super::{impl_item_is_test_gated, item_is_test_gated, line_of, Pass};
 use crate::corpus::Corpus;
@@ -94,20 +95,20 @@ fn walk_items(items: &[syn::Item], out: &mut BTreeSet<String>) {
             continue;
         }
         match item {
-            syn::Item::Fn(f) => {
-                if matches!(f.vis, syn::Visibility::Public(_)) && takes_hir_expr(&f.sig) {
+            Item::Fn(f) => {
+                if matches!(f.vis, Visibility::Public(_)) && takes_hir_expr(&f.sig) {
                     out.insert(f.sig.ident.to_string());
                 }
             }
-            syn::Item::Mod(m) => {
+            Item::Mod(m) => {
                 if let Some((_, inner)) = &m.content {
                     walk_items(inner, out);
                 }
             }
-            syn::Item::Impl(i) => {
+            Item::Impl(i) => {
                 for it in &i.items {
-                    if let syn::ImplItem::Fn(f) = it {
-                        if matches!(f.vis, syn::Visibility::Public(_)) && takes_hir_expr(&f.sig) {
+                    if let ImplItem::Fn(f) = it {
+                        if matches!(f.vis, Visibility::Public(_)) && takes_hir_expr(&f.sig) {
                             out.insert(f.sig.ident.to_string());
                         }
                     }
@@ -120,15 +121,15 @@ fn walk_items(items: &[syn::Item], out: &mut BTreeSet<String>) {
 
 fn takes_hir_expr(sig: &syn::Signature) -> bool {
     sig.inputs.iter().any(|a| match a {
-        syn::FnArg::Typed(t) => references_hir_expr(&t.ty),
-        syn::FnArg::Receiver(_) => false,
+        FnArg::Typed(t) => references_hir_expr(&t.ty),
+        FnArg::Receiver(_) => false,
     })
 }
 
 fn references_hir_expr(ty: &syn::Type) -> bool {
     match ty {
-        syn::Type::Reference(r) => match &*r.elem {
-            syn::Type::Path(p) => p.path.segments.last().is_some_and(|s| s.ident == "HirExpr"),
+        Type::Reference(r) => match &*r.elem {
+            Type::Path(p) => p.path.segments.last().is_some_and(|s| s.ident == "HirExpr"),
             other => references_hir_expr(other),
         },
         _ => false,
@@ -145,18 +146,18 @@ impl<'ast> Visit<'ast> for Walk<'_> {
         if item_is_test_gated(item) {
             return;
         }
-        syn::visit::visit_item(self, item);
+        visit::visit_item(self, item);
     }
 
     fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
         if impl_item_is_test_gated(item) {
             return;
         }
-        syn::visit::visit_impl_item(self, item);
+        visit::visit_impl_item(self, item);
     }
 
     fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
-        if let syn::Expr::Path(p) = &*call.func {
+        if let Expr::Path(p) = &*call.func {
             if let Some(last) = p.path.segments.last() {
                 let name = last.ident.to_string();
                 if self.names.contains(&name) {
@@ -164,7 +165,7 @@ impl<'ast> Visit<'ast> for Walk<'_> {
                 }
             }
         }
-        syn::visit::visit_expr_call(self, call);
+        visit::visit_expr_call(self, call);
     }
 
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
@@ -172,6 +173,6 @@ impl<'ast> Visit<'ast> for Walk<'_> {
         if self.names.contains(&name) {
             self.out.push((line_of(call.method.span()), name));
         }
-        syn::visit::visit_expr_method_call(self, call);
+        visit::visit_expr_method_call(self, call);
     }
 }

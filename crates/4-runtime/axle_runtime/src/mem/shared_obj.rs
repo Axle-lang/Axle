@@ -35,6 +35,7 @@
 //! `const` assertion so a divergence fails the build.
 
 use std::alloc::{handle_alloc_error, Layout};
+use std::ptr;
 use std::sync::atomic::{fence, AtomicU32, Ordering};
 
 // The thread-local block cache, referenced by stable `#[no_mangle]` name so
@@ -126,7 +127,7 @@ pub(crate) fn layout_for(user_size: usize) -> Option<Layout> {
 #[no_mangle]
 pub extern "C" fn axle_shared_alloc(size: usize) -> *mut u8 {
     if size == 0 {
-        return std::ptr::null_mut();
+        return ptr::null_mut();
     }
     let Some(layout) = layout_for(size) else {
         // `HEADER_SIZE + size` overflowed `usize` — a request no allocator can
@@ -277,7 +278,7 @@ pub extern "C" fn axle_shared_dealloc(user_ptr: *mut u8) {
 #[no_mangle]
 pub extern "C" fn axle_shared_downgrade(user_ptr: *mut u8) -> *mut u8 {
     if user_ptr.is_null() {
-        return std::ptr::null_mut();
+        return ptr::null_mut();
     }
     // SAFETY: `user_ptr` originated from `axle_shared_alloc` (caller
     // guarantees a live `Shared<T>` handle), and `libc_abort` does not return.
@@ -303,7 +304,7 @@ pub extern "C" fn axle_shared_downgrade(user_ptr: *mut u8) -> *mut u8 {
 #[no_mangle]
 pub extern "C" fn axle_weak_upgrade(user_ptr: *mut u8) -> *mut u8 {
     if user_ptr.is_null() {
-        return std::ptr::null_mut();
+        return ptr::null_mut();
     }
     // SAFETY: `user_ptr` originated from `axle_shared_alloc`, and `libc_abort`
     // does not return.
@@ -313,7 +314,7 @@ pub extern "C" fn axle_weak_upgrade(user_ptr: *mut u8) -> *mut u8 {
         let mut cur = strong.load(Ordering::Relaxed);
         loop {
             if cur == 0 {
-                return std::ptr::null_mut();
+                return ptr::null_mut();
             }
             let Some(next) = cur.checked_add(1) else {
                 libc_abort()
@@ -328,6 +329,10 @@ pub extern "C" fn axle_weak_upgrade(user_ptr: *mut u8) -> *mut u8 {
 
 #[cfg(test)]
 mod tests {
+    use crate::refcount;
+    use std::env;
+    use std::process::Command;
+
     use super::*;
     use crate::halt;
 
@@ -380,8 +385,8 @@ mod tests {
     #[test]
     fn test_downgrade_weak_overflow_aborts_in_every_build() {
         const TRIGGER: &str = "AXLE_RT_TEST_DOWNGRADE_OVERFLOW";
-        if std::env::var(TRIGGER).is_ok() {
-            let p = crate::refcount::axle_shared_alloc(16);
+        if env::var(TRIGGER).is_ok() {
+            let p = refcount::axle_shared_alloc(16);
             // SAFETY: `p` is live; overwrite the header's weak counter to
             // simulate the saturated state without 2^32 real downgrades.
             unsafe {
@@ -392,8 +397,8 @@ mod tests {
                                       // Unreachable in a correct build.
             halt::exit(0);
         }
-        let exe = std::env::current_exe().expect("test binary path");
-        let status = std::process::Command::new(exe)
+        let exe = env::current_exe().expect("test binary path");
+        let status = Command::new(exe)
             .args([
                 "--exact",
                 "shared_obj::tests::test_downgrade_weak_overflow_aborts_in_every_build",

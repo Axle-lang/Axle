@@ -21,6 +21,7 @@
 //! `±Inf`, never traps).
 
 use axle_diagnostics::Span;
+use axle_hir::ScalarSignedness;
 use axle_hir::{ArithOp, HirArithBinary, HirExpr, HirExprKind, HirType};
 
 use crate::assignability::{join_numeric, promote_numeric, NumericJoin};
@@ -142,7 +143,7 @@ pub(crate) fn check(
         ty,
         HirExprKind::ArithBinary(HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
@@ -222,6 +223,9 @@ fn is_literal_zero(e: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::error::ErrorCode;
+    use axle_hir::HirNodeId;
+
     use super::*;
     use crate::hir_builder::expr::leaves::literals;
     use axle_hir::HirType;
@@ -264,13 +268,13 @@ mod tests {
     fn literal_arithmetic_overflow_emits_e0001() {
         let mut ctx = LowerCtx::new();
         let lhs = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
+            HirNodeId::new(0),
             sp(),
             HirType::I8,
             HirExprKind::IntLiteral(100),
         );
         let rhs = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
+            HirNodeId::new(0),
             sp(),
             HirType::I8,
             HirExprKind::IntLiteral(100),
@@ -278,7 +282,7 @@ mod tests {
         let _ = check(&mut ctx, ArithOp::Add, lhs, rhs, sp());
         let codes: Vec<_> = ctx.errors.iter().map(|e| e.code).collect();
         assert!(
-            codes.contains(&crate::error::ErrorCode::E0001),
+            codes.contains(&ErrorCode::E0001),
             "expected E0001 for i8 100+100, got {:?}",
             codes
         );
@@ -288,13 +292,13 @@ mod tests {
     fn i8_plus_i64_widens_to_i64() {
         let mut ctx = LowerCtx::new();
         let lhs = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
+            HirNodeId::new(0),
             sp(),
             HirType::I8,
             HirExprKind::IntLiteral(1),
         );
         let rhs = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
+            HirNodeId::new(0),
             sp(),
             HirType::I64,
             HirExprKind::IntLiteral(2),
@@ -323,13 +327,13 @@ mod tests {
     fn test_arith_division_overflow_min_by_neg_one_emits_diagnostic() {
         let mut ctx = LowerCtx::new();
         let lhs = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
+            HirNodeId::new(0),
             sp(),
             HirType::I32,
             HirExprKind::IntLiteral(i32::MIN as i128),
         );
         let rhs = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
+            HirNodeId::new(0),
             sp(),
             HirType::I32,
             HirExprKind::IntLiteral(-1),
@@ -348,13 +352,13 @@ mod tests {
     fn test_arith_literal_overflow_past_i64_emits_e0001() {
         let mut ctx = LowerCtx::new();
         let lhs = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
+            HirNodeId::new(0),
             sp(),
             HirType::I64,
             HirExprKind::IntLiteral(i128::from(i64::MAX)),
         );
         let rhs = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
+            HirNodeId::new(0),
             sp(),
             HirType::I64,
             HirExprKind::IntLiteral(2),
@@ -362,7 +366,7 @@ mod tests {
         let _ = check(&mut ctx, ArithOp::Mul, lhs, rhs, sp());
         let codes: Vec<_> = ctx.errors.iter().map(|e| e.code).collect();
         assert!(
-            codes.contains(&crate::error::ErrorCode::E0001),
+            codes.contains(&ErrorCode::E0001),
             "i64::MAX * 2 (overflows i64) must emit E0001, got {:?}",
             codes
         );
@@ -375,13 +379,13 @@ mod tests {
     fn test_arith_literal_in_range_i64_is_clean() {
         let mut ctx = LowerCtx::new();
         let lhs = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
+            HirNodeId::new(0),
             sp(),
             HirType::I64,
             HirExprKind::IntLiteral(i128::from(i64::MAX) / 2),
         );
         let rhs = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
+            HirNodeId::new(0),
             sp(),
             HirType::I64,
             HirExprKind::IntLiteral(2),

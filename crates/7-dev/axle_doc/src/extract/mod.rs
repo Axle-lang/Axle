@@ -167,6 +167,8 @@ fn clean_doc_line(raw: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use axle_parser::Parser;
+
     use super::*;
 
     #[test]
@@ -214,7 +216,7 @@ mod tests {
                    constructor(code : i32) { self.code = code; }
 }";
         let tokens = axle_lexer::tokenize(src).expect("lex");
-        axle_parser::Parser::new(tokens)
+        Parser::new(tokens)
             .parse_program()
             .expect("the coincidence sample must stay parser-valid");
         let module = extract_module("std/test", src).expect("extract");

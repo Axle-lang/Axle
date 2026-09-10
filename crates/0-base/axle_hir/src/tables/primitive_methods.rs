@@ -282,6 +282,8 @@ pub fn numeric_method(receiver: &HirType, method: &str) -> Option<(&'static str,
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
 
     /// The contract stated on [`admits_receiver`]: it answers for the type as
@@ -431,7 +433,7 @@ mod tests {
     /// declaration order — a silent choice between two symbols.
     #[test]
     fn test_primitive_method_rows_are_unique_per_receiver() {
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         for e in NUMERIC_METHODS {
             assert!(
                 seen.insert((format!("{:?}", e.receiver), e.name)),
@@ -440,7 +442,7 @@ mod tests {
                 e.name
             );
         }
-        let mut names = std::collections::HashSet::new();
+        let mut names = HashSet::new();
         for e in STRING_METHODS {
             assert!(names.insert(e.name), "duplicate string row: {}", e.name);
         }

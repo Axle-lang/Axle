@@ -7,6 +7,8 @@
 //! Convention: constants are named `LL_<CONTEXT>` (no dots in Rust idents —
 //! the dots are preserved inside the string value for readability in `.ll`).
 
+use axle_common::abi::llvm_md;
+
 // ── Module flags (relocation-model coherence) ───────────────────────────────
 /// LLVM module-flag key recording the position-independent-code level.
 /// Set alongside the PIC `TargetMachine` every emit site builds so the
@@ -730,7 +732,7 @@ pub fn ll_user_struct_name(name: &str) -> String {
 /// relies on to disjoin one type's fields from another's; a name is the
 /// only spelling of that identity which survives the merge.
 pub fn ll_tbaa_struct_node(name: &str) -> String {
-    format!("{}.{}", axle_common::abi::llvm_md::TBAA_STRUCT_PREFIX, name)
+    format!("{}.{}", llvm_md::TBAA_STRUCT_PREFIX, name)
 }
 
 // ── Fixed-name LLVM intrinsics ───────────────────────────────────────────────
@@ -1353,7 +1355,7 @@ mod tests {
     fn test_ll_tbaa_struct_node_names_the_type() {
         assert_eq!(
             ll_tbaa_struct_node("Point"),
-            format!("{}.Point", axle_common::abi::llvm_md::TBAA_STRUCT_PREFIX)
+            format!("{}.Point", llvm_md::TBAA_STRUCT_PREFIX)
         );
     }
 

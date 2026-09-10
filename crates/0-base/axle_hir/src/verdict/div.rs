@@ -112,6 +112,10 @@ impl DivGuard {
 
 #[cfg(test)]
 mod tests {
+    use crate::stamp::PassId;
+    use crate::stamp::Reason;
+    use axle_sema_kernel::interval::Interval;
+
     use super::*;
 
     #[test]
@@ -150,15 +154,15 @@ mod tests {
         // monomorphised copy lands in.
         let cfg = bincode::config::standard();
         let f = DivFacts {
-            guard: crate::stamp::Stamped::new(
+            guard: Stamped::new(
                 DivGuard::ProvenPositiveDivisor,
-                crate::stamp::PassId::DivGuard,
-                crate::stamp::Reason::ProvenPositiveDivisorRange,
+                PassId::DivGuard,
+                Reason::ProvenPositiveDivisorRange,
             ),
-            rhs_range: crate::stamp::Stamped::new(
-                ProvenRange::Proven(axle_sema_kernel::interval::Interval::range(1, 8)),
-                crate::stamp::PassId::Range,
-                crate::stamp::Reason::ProvenPositiveDivisorRange,
+            rhs_range: Stamped::new(
+                ProvenRange::Proven(Interval::range(1, 8)),
+                PassId::Range,
+                Reason::ProvenPositiveDivisorRange,
             ),
             ..Default::default()
         };

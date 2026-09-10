@@ -10,6 +10,7 @@
 //! point), and [`super::seal`] owns the alias fixpoint that closes over the
 //! reassignment edges both promotion stages record.
 
+use axle_hir::HirType;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::seal::{seal, ReassignSource, SealPlan};
@@ -123,7 +124,7 @@ impl<'a> EscapeCollector<'a> {
             if self.facts.ctor_retains_arg(class.0, i) {
                 self.mark_if_heap(arg);
             }
-            if matches!(arg.ty, axle_hir::HirType::Function(_)) {
+            if matches!(arg.ty, HirType::Function(_)) {
                 self.mark_if_heap(arg);
             }
         }

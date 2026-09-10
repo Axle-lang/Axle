@@ -19,6 +19,7 @@ use axle_common::abi::{
 use axle_hir::{HirCoroCreate, HirType};
 
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::alloc::dtor;
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
@@ -181,7 +182,7 @@ fn result_drop_descriptor<'ctx, 'hir>(
         HirType::HeapOwned(_) => (ASYNC_RESULT_DROP_OWNED, peeled.peel_class_id()),
         _ => (ASYNC_RESULT_DROP_NONE, None),
     };
-    let dtor_ptr = crate::hir_codegen::alloc::dtor::fn_ptr_or_null(cg, class_id, ptr_ty)?;
+    let dtor_ptr = dtor::fn_ptr_or_null(cg, class_id, ptr_ty)?;
     Ok((kind, dtor_ptr))
 }
 

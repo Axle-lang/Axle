@@ -92,8 +92,8 @@ pub(in crate::hir_codegen) fn inlined_child(
         _ => return None,
     };
     match &fields.get(logical as usize)?.ty {
-        axle_hir::HirType::HeapOwned(inner) => match inner.as_ref() {
-            axle_hir::HirType::User(child) => Some(*child),
+        HirType::HeapOwned(inner) => match inner.as_ref() {
+            HirType::User(child) => Some(*child),
             _ => None,
         },
         _ => None,

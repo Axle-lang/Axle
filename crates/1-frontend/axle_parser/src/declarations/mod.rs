@@ -228,6 +228,8 @@ impl Parser {
 
 #[cfg(test)]
 mod visibility_tests {
+    use axle_ast::ClassMember;
+
     use crate::Parser;
     use axle_ast::{DeclarationKind, Visibility};
     use axle_lexer::tokenize;
@@ -276,7 +278,7 @@ mod visibility_tests {
             .members
             .iter()
             .filter_map(|m| match m {
-                axle_ast::ClassMember::Field(f) => Some(f.visibility),
+                ClassMember::Field(f) => Some(f.visibility),
                 _ => None,
             })
             .collect();

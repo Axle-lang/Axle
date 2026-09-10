@@ -24,10 +24,14 @@
 //! through, purely because of where the author put the declaration. Here
 //! the program is whole.
 
+use std::iter;
+
 use axle_diagnostics::Span;
 use axle_hir::{HirProgram, HirType, HirTypeDef};
 
+use super::harness;
 use crate::error::SemanticError;
+use crate::pretty;
 
 /// Reject every `T | null` whose `T` is a resource-owning value type.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
@@ -36,7 +40,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             report_unrepresentable(program, &field.ty, field.span, errors);
         }
     }
-    super::harness::for_each_user_function(program, errors, |f, errors| {
+    harness::for_each_user_function(program, errors, |f, errors| {
         for p in &f.params {
             report_unrepresentable(program, &p.ty, p.span, errors);
         }
@@ -79,7 +83,7 @@ fn report_unrepresentable(
     if let HirType::Nullable(inner) = ty {
         if let HirType::User(id) = inner.as_ref() {
             if program.is_value_type(*id) && !program.is_inert_value_type(*id) {
-                let pretty = crate::pretty::pretty_type(&program.types, inner);
+                let pretty = pretty::pretty_type(&program.types, inner);
                 errors.push(SemanticError::nullable_owning_value_type(&pretty, span));
             }
         }
@@ -111,7 +115,7 @@ fn type_children(ty: &HirType) -> Vec<&HirType> {
         HirType::Function(sig) => sig
             .params
             .iter()
-            .chain(std::iter::once(sig.return_type.as_ref()))
+            .chain(iter::once(sig.return_type.as_ref()))
             .collect(),
         HirType::I8
         | HirType::I16

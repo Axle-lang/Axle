@@ -22,6 +22,9 @@
 //! (`hir_analyses::nonneg_facts`): it refuses the ⊥ that a guard contradicting
 //! the converged loop head leaves behind — a reachability claim, not a bound.
 
+use std::mem;
+
+use axle_hir::HirArraySegment;
 use axle_hir::{
     ArithOp, CastKind, CompoundOp, HirCallTarget, HirExpr, HirExprKind, HirLValue, IncDecOp,
     UnaryOp,
@@ -31,11 +34,10 @@ use axle_hir_facts::int::ty_range::{fit_or_top, int_type_range};
 use axle_sema_kernel::interval::Interval;
 
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
-use crate::hir_analyses::range::carry;
 use crate::hir_analyses::range::env::{env_get, env_set, join_env, Env};
 use crate::hir_analyses::range::interp::exec_block;
 use crate::hir_analyses::range::place::{maybe_elide, stamp_lvalue};
-use crate::hir_analyses::range::RangeCtx;
+use crate::hir_analyses::range::{carry, RangeCtx};
 
 /// Descend into an operand whose *result* the interval domain cannot bound —
 /// a dereference, a handle probe, an `arr.length`. The walk still matters (the
@@ -268,7 +270,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
 
         // Blocks in value position — thread the env through; block value ⊤.
         HirExprKind::Block(b) | HirExprKind::AsyncBlock(b) => {
-            let out = exec_block(ctx, b, std::mem::take(env), stamp);
+            let out = exec_block(ctx, b, mem::take(env), stamp);
             *env = out;
             Interval::top()
         }
@@ -320,7 +322,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         HirExprKind::ArrayConcat { segments, .. } => {
             for seg in segments {
                 match seg {
-                    axle_hir::HirArraySegment::One(e) | axle_hir::HirArraySegment::Spread(e) => {
+                    HirArraySegment::One(e) | HirArraySegment::Spread(e) => {
                         eval(ctx, env, e, stamp);
                     }
                 }
@@ -426,6 +428,12 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ArraySize;
+    use axle_hir::FunctionId;
+    use axle_hir::HirLenSource;
+    use axle_hir::IndexSignedness;
+    use axle_sema_kernel::interval;
+
     use super::*;
     use crate::hir_analyses::range::RangeCtx;
     use axle_diagnostics::Span;
@@ -526,17 +534,17 @@ mod tests {
                     Span::dummy(),
                     HirType::Array {
                         elem: Box::new(HirType::I32),
-                        size: axle_hir::ArraySize::Static(8),
+                        size: ArraySize::Static(8),
                     },
                     HirExprKind::Local(LocalId::new(0)),
                 )),
                 idx: Box::new(node_at(22, HirExprKind::Local(LocalId::new(1)))),
-                idx_signedness: axle_hir::IndexSignedness::Signed,
+                idx_signedness: IndexSignedness::Signed,
                 check: BoundsCheckPolicy::Checked,
                 // The stamp lowering gives a static `i32[8]` receiver. The
                 // pass reads it, so a fixture without one would exercise a
                 // shape sema never produces.
-                len_source: axle_hir::HirLenSource::Const(8),
+                len_source: HirLenSource::Const(8),
             }),
         );
         eval(&ctx, &mut env, &mut e, true);
@@ -577,10 +585,7 @@ mod tests {
         // With `seed` proven `[0, +inf)`, `seed % 20000` is `[0, 19999]`.
         let ctx = ctx();
         let mut env = Env::new();
-        env.set(
-            LocalId::new(0),
-            Interval::range(0, axle_sema_kernel::interval::POS_INF),
-        );
+        env.set(LocalId::new(0), Interval::range(0, interval::POS_INF));
         let mut e = node(HirExprKind::ArithBinary(HirArithBinary {
             div: Default::default(),
             op: ArithOp::Mod,
@@ -610,7 +615,7 @@ mod tests {
     /// `Call` arm exercises the `nonneg_values` recording path under test.
     fn call_with_arg(arg: HirExpr) -> HirExpr {
         node(HirExprKind::Call(axle_hir::HirCallExpr {
-            target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+            target: HirCallTarget::Function(FunctionId::new(0)),
             args: vec![arg],
             callee_span: Span::dummy(),
             effect: Default::default(),
@@ -650,17 +655,14 @@ mod tests {
         // proven non-negative but with no finite upper bound to assume.
         let ctx = ctx();
         let mut env = Env::new();
-        env.set(
-            LocalId::new(0),
-            Interval::range(0, axle_sema_kernel::interval::POS_INF),
-        );
+        env.set(LocalId::new(0), Interval::range(0, interval::POS_INF));
         let arg = node(HirExprKind::Local(LocalId::new(0)));
         let arg_id = arg.id;
         let mut call = call_with_arg(arg);
         eval(&ctx, &mut env, &mut call, true);
         assert_eq!(
             ctx.nonneg.borrow().get(&arg_id).copied(),
-            Some(Interval::range(0, axle_sema_kernel::interval::POS_INF)),
+            Some(Interval::range(0, interval::POS_INF)),
             "an unmasked non-negative value keeps an unbounded hi"
         );
     }

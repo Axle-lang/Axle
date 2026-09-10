@@ -8,6 +8,7 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::CaptureSource;
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
 
 use super::{place_root, CapturePolicy};
@@ -108,15 +109,15 @@ impl HirVisit for ParamCaptureWalk<'_> {
             K::Closure(c) => {
                 for cap in &c.captures {
                     match cap.source {
-                        axle_hir::CaptureSource::Param(pid) => {
+                        CaptureSource::Param(pid) => {
                             self.captured.insert(pid.0);
                         }
-                        axle_hir::CaptureSource::SelfRecv => {
+                        CaptureSource::SelfRecv => {
                             if let Some(s) = self.self_id {
                                 self.captured.insert(s);
                             }
                         }
-                        axle_hir::CaptureSource::Local(_) => {}
+                        CaptureSource::Local(_) => {}
                     }
                 }
             }

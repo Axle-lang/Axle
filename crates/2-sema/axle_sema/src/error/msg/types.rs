@@ -4,21 +4,22 @@ use axle_ast::Span;
 use axle_hir::HirType;
 
 use crate::error::diag::def_error;
-use crate::error::SemanticError;
+use crate::error::{ErrorCode, SemanticError};
+use crate::pretty;
 
 impl SemanticError {
     /// Generic "expected X, got Y" used by callers that compose
     /// their own message; prefer one of the named factories below
     /// when it fits.
     pub fn type_mismatch(message: impl Into<String>, span: Span) -> Self {
-        Self::new(crate::error::ErrorCode::E0001, message, span)
+        Self::new(ErrorCode::E0001, message, span)
     }
 
     /// E0001 — class base reference is not a named type (trait /
     /// class). Raised by `type_def::class::resolve_inherited_type`.
     pub fn class_base_not_named(span: Span) -> Self {
         Self::new(
-            crate::error::ErrorCode::E0001,
+            ErrorCode::E0001,
             "class base must be a named type (traits or classes)",
             span,
         )
@@ -28,7 +29,7 @@ impl SemanticError {
     /// Raised by `types::resolve_type` on the `Vec<elem, lanes>` form.
     pub fn simd_lane_not_numeric(span: Span) -> Self {
         Self::new(
-            crate::error::ErrorCode::E0001,
+            ErrorCode::E0001,
             "SIMD vector lane must be a numeric primitive (i8..i64 / f32 / f64)",
             span,
         )
@@ -242,7 +243,7 @@ impl SemanticError {
     /// loop that would never terminate.
     pub fn array_repeat_non_const(span: Span) -> Self {
         Self::new(
-            crate::error::ErrorCode::E0001,
+            ErrorCode::E0001,
             "Array repeat count must be a non-negative integer literal",
             span,
         )
@@ -251,7 +252,7 @@ impl SemanticError {
     /// `narrowChecked` written with anything but one type argument and one value.
     pub fn checked_narrow_shape(span: Span) -> Self {
         Self::with_hint(
-            crate::error::ErrorCode::E0001,
+            ErrorCode::E0001,
             "`narrowChecked` takes one target type and one value: `narrowChecked<i8>(x)`"
                 .to_string(),
             span,
@@ -264,7 +265,7 @@ impl SemanticError {
     /// comparison against `T`'s range, which only an integer has.
     pub fn checked_narrow_not_integer(from: &str, to: &str, span: Span) -> Self {
         Self::with_hint(
-            crate::error::ErrorCode::E0001,
+            ErrorCode::E0001,
             format!("`narrowChecked` converts between integers, not `{from}` to `{to}`"),
             span,
             "Use `as` for a float or a pointer conversion; a checked narrowing \
@@ -276,7 +277,7 @@ impl SemanticError {
     /// could not fire, so the reader's belief that one is checked is wrong.
     pub fn checked_narrow_is_lossless(from: &str, to: &str, span: Span) -> Self {
         Self::with_hint(
-            crate::error::ErrorCode::E0001,
+            ErrorCode::E0001,
             format!("`narrowChecked<{to}>` checks nothing here: `{to}` holds every `{from}`"),
             span,
             "Drop the `narrowChecked` — the conversion is lossless — or narrow to a \
@@ -292,9 +293,9 @@ impl SemanticError {
         range: (i128, i128),
         span: Span,
     ) -> Self {
-        let ty_name = crate::pretty::pretty_type(&[], ty);
+        let ty_name = pretty::pretty_type(&[], ty);
         Self::with_hint(
-            crate::error::ErrorCode::E0001,
+            ErrorCode::E0001,
             format!(
                 "`narrowChecked<{}>` always traps here: the operand is {}, and `{}` \
                  holds {}..={}",
@@ -327,9 +328,9 @@ impl SemanticError {
         window: (i128, i128),
         span: Span,
     ) -> Self {
-        let ty_name = crate::pretty::pretty_type(&[], ty);
+        let ty_name = pretty::pretty_type(&[], ty);
         Self::with_hint(
-            crate::error::ErrorCode::E0001,
+            ErrorCode::E0001,
             format!(
                 "Cast to `{}` cannot represent the operand: it is {}, and no \
                  {}-bit value is in that range (`{}..={}`, read signed or \
@@ -349,7 +350,7 @@ impl SemanticError {
     /// identity is a decision its author makes.
     pub fn equality_on_aggregate(ty: &str, span: Span) -> Self {
         Self::with_hint(
-            crate::error::ErrorCode::E0761,
+            ErrorCode::E0761,
             format!("`{ty}` has no equality: it is compared as a whole value, and only scalars, addresses, strings and enum tags are"),
             span,
             "Compare the parts that make up the identity (`a.x == b.x && a.y == b.y`), \
@@ -373,9 +374,9 @@ impl SemanticError {
         // `<sized int>` for every type it had not been taught, which names
         // neither the type the user wrote nor why the range is what it is.
         // No type table is needed — a primitive int consults none.
-        let ty_name = crate::pretty::pretty_type(&[], ty);
+        let ty_name = pretty::pretty_type(&[], ty);
         Self::with_hint(
-            crate::error::ErrorCode::E0001,
+            ErrorCode::E0001,
             format!(
                 "Integer literal `{}` is out of range for `{}` (valid: {}..={})",
                 value, ty_name, range.0, range.1

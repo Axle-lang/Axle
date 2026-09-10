@@ -31,7 +31,7 @@ use axle_hir::{
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{mem, ProgramCodegen};
 use crate::labels;
 
 /// Entry point for `HirStmtKind::ArrayFill`. Sema's `array_idioms`
@@ -289,7 +289,7 @@ fn resolve_array_buffer_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    match crate::hir_codegen::mem::receiver_base_ptr(cg, receiver, labels::LL_ARR_TMP) {
+    match mem::receiver_base_ptr(cg, receiver, labels::LL_ARR_TMP) {
         Ok(p) => Ok(p),
         Err(_) => {
             let v = cg.lower_expr(receiver)?;
@@ -400,6 +400,11 @@ fn is_zero_constant(v: IntValue) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::OwnershipKind;
+    use axle_hir::array_fill;
+    use axle_hir::HirBlock;
+    use axle_hir::LocalId;
+    use axle_hir::RangeSignedness;
 
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirType};
@@ -411,27 +416,18 @@ mod tests {
     #[test]
     fn non_replicable_i32_returns_none() {
         let e = lit(HirExprKind::IntLiteral(0x12345678), HirType::I32);
-        assert_eq!(
-            axle_hir::array_fill::extract_fill_byte(&e, &HirType::I32),
-            None
-        );
+        assert_eq!(array_fill::extract_fill_byte(&e, &HirType::I32), None);
     }
 
     #[test]
     fn replicable_i32_returns_byte() {
         let e = lit(HirExprKind::IntLiteral(0x01010101), HirType::I32);
-        assert_eq!(
-            axle_hir::array_fill::extract_fill_byte(&e, &HirType::I32),
-            Some(0x01)
-        );
+        assert_eq!(array_fill::extract_fill_byte(&e, &HirType::I32), Some(0x01));
         let z = lit(HirExprKind::IntLiteral(0), HirType::I64);
-        assert_eq!(
-            axle_hir::array_fill::extract_fill_byte(&z, &HirType::I64),
-            Some(0)
-        );
+        assert_eq!(array_fill::extract_fill_byte(&z, &HirType::I64), Some(0));
         let neg1 = lit(HirExprKind::IntLiteral(-1), HirType::I8);
         assert_eq!(
-            axle_hir::array_fill::extract_fill_byte(&neg1, &HirType::I8),
+            array_fill::extract_fill_byte(&neg1, &HirType::I8),
             Some(0xFF)
         );
     }
@@ -439,33 +435,21 @@ mod tests {
     #[test]
     fn bool_literal_is_replicable() {
         let t = lit(HirExprKind::BoolLiteral(true), HirType::Bool);
-        assert_eq!(
-            axle_hir::array_fill::extract_fill_byte(&t, &HirType::Bool),
-            Some(1)
-        );
+        assert_eq!(array_fill::extract_fill_byte(&t, &HirType::Bool), Some(1));
         let f = lit(HirExprKind::BoolLiteral(false), HirType::Bool);
-        assert_eq!(
-            axle_hir::array_fill::extract_fill_byte(&f, &HirType::Bool),
-            Some(0)
-        );
+        assert_eq!(array_fill::extract_fill_byte(&f, &HirType::Bool), Some(0));
     }
 
     #[test]
     fn null_literal_is_replicable_zero() {
         let n = lit(HirExprKind::NullLiteral, HirType::I64);
-        assert_eq!(
-            axle_hir::array_fill::extract_fill_byte(&n, &HirType::I64),
-            Some(0)
-        );
+        assert_eq!(array_fill::extract_fill_byte(&n, &HirType::I64), Some(0));
     }
 
     #[test]
     fn non_literal_expression_returns_none() {
-        let local = lit(HirExprKind::Local(axle_hir::LocalId::new(0)), HirType::I32);
-        assert_eq!(
-            axle_hir::array_fill::extract_fill_byte(&local, &HirType::I32),
-            None
-        );
+        let local = lit(HirExprKind::Local(LocalId::new(0)), HirType::I32);
+        assert_eq!(array_fill::extract_fill_byte(&local, &HirType::I32), None);
     }
 
     /// A reversed *dynamic* range (`hi < lo` at runtime) must lower to a
@@ -494,7 +478,7 @@ mod tests {
             id,
             name: name.into(),
             ty,
-            ownership: axle_common::OwnershipKind::Borrowed,
+            ownership: OwnershipKind::Borrowed,
             span,
             ..Default::default()
         };
@@ -505,7 +489,7 @@ mod tests {
                 inclusive: false,
                 lo: Box::new(mk_expr(HirExprKind::Param(ParamId::new(1)), HirType::I32)),
                 hi: Box::new(mk_expr(HirExprKind::Param(ParamId::new(2)), HirType::I32)),
-                signedness: axle_hir::RangeSignedness::default(),
+                signedness: RangeSignedness::default(),
             },
             value: mk_expr(HirExprKind::IntLiteral(0), HirType::I32),
             fill_byte: FillByte::Const(0),
@@ -518,10 +502,7 @@ mod tests {
                 param(ParamId::new(1), "lo", HirType::I32),
                 param(ParamId::new(2), "hi", HirType::I32),
             ],
-            body: axle_hir::HirBlock::new(
-                vec![HirStmt::new(HirStmtKind::ArrayFill(fill), span)],
-                span,
-            ),
+            body: HirBlock::new(vec![HirStmt::new(HirStmtKind::ArrayFill(fill), span)], span),
             ..Default::default()
         };
 
@@ -563,7 +544,7 @@ mod tests {
             id,
             name: name.into(),
             ty,
-            ownership: axle_common::OwnershipKind::Borrowed,
+            ownership: OwnershipKind::Borrowed,
             span,
             ..Default::default()
         };
@@ -575,7 +556,7 @@ mod tests {
                 inclusive: false,
                 lo: Box::new(mk_expr(HirExprKind::IntLiteral(0), HirType::I64)),
                 hi: Box::new(mk_expr(HirExprKind::IntLiteral(8), HirType::I64)),
-                signedness: axle_hir::RangeSignedness::default(),
+                signedness: RangeSignedness::default(),
             },
             value: byte_val.clone(),
             fill_byte: FillByte::Runtime(byte_val),
@@ -587,10 +568,7 @@ mod tests {
                 param(ParamId::new(0), "arr", arr_ty),
                 param(ParamId::new(1), "b", HirType::I8),
             ],
-            body: axle_hir::HirBlock::new(
-                vec![HirStmt::new(HirStmtKind::ArrayFill(fill), span)],
-                span,
-            ),
+            body: HirBlock::new(vec![HirStmt::new(HirStmtKind::ArrayFill(fill), span)], span),
             ..Default::default()
         };
 
@@ -630,7 +608,7 @@ mod tests {
             id,
             name: name.into(),
             ty,
-            ownership: axle_common::OwnershipKind::Borrowed,
+            ownership: OwnershipKind::Borrowed,
             span,
             ..Default::default()
         };
@@ -643,7 +621,7 @@ mod tests {
                 inclusive: false,
                 lo: Box::new(mk_expr(HirExprKind::IntLiteral(0), HirType::I64)),
                 hi: Box::new(mk_expr(HirExprKind::IntLiteral(7), HirType::I64)),
-                signedness: axle_hir::RangeSignedness::default(),
+                signedness: RangeSignedness::default(),
             },
             dst_offset: 0,
             src_offset: 1,
@@ -652,10 +630,7 @@ mod tests {
             name: "f".into(),
             return_type: HirType::Unit,
             params: vec![param(ParamId::new(0), "arr", arr_ty)],
-            body: axle_hir::HirBlock::new(
-                vec![HirStmt::new(HirStmtKind::ArrayMove(mv), span)],
-                span,
-            ),
+            body: HirBlock::new(vec![HirStmt::new(HirStmtKind::ArrayMove(mv), span)], span),
             ..Default::default()
         };
 

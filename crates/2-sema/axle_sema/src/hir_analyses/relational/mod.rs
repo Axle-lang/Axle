@@ -82,14 +82,13 @@ mod whole_program;
 
 use axle_hir::HirProgram;
 use axle_sema_kernel::bounds::{Intervals, Stores};
+use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::relational::Dbc;
 
 use crate::hir_analyses::relational::read_solved::solve;
 // Both feed the `#[cfg(test)]` hooks at the foot of this module (the
 // entry-fact and whole-program-verified probes); the production path reads the
 // solved state through `read_solved`.
-#[cfg(test)]
-use axle_sema_kernel::dataflow::lattice::Lifted;
 #[cfg(test)]
 use axle_sema_kernel::relational::query_diff;
 use std::collections::{HashMap, HashSet};
@@ -124,7 +123,7 @@ pub(super) use axle_common::limits::REL_MAX_HOPS as MAX_HOPS;
 /// distinction it encodes is load-bearing: an unreached node is *not* a node
 /// reached with contradictory facts, and only the former may be the identity of
 /// the merge.
-type St = axle_sema_kernel::dataflow::lattice::Lifted<Dbc>;
+type St = Lifted<Dbc>;
 
 /// Entry point — stamp `BoundsCheckPolicy::Elided` on every relationally-proven
 /// index access across the program's user functions. Skips native / async /
@@ -303,6 +302,8 @@ pub(crate) use test_support::*;
 
 #[cfg(test)]
 mod test_support {
+    use crate::hir_analyses::index_signedness;
+
     use super::flow::{node_kills, run_dataflow};
     use super::*;
     use axle_sema_kernel::relational::{tighten, DiffKey};
@@ -393,7 +394,7 @@ mod test_support {
         ) else {
             return false;
         };
-        let mut nonneg = crate::hir_analyses::index_signedness::compute_nonneg_locals(&body);
+        let mut nonneg = index_signedness::compute_nonneg_locals(&body);
         nonneg.extend(nonneg::nonneg_locals(&body));
         let grow_keys = grow::node_grow_keys(&mut scan, &helpers, &table);
         let nonneg_edges = consume::nonneg_edges(&scan.keys, &nonneg);

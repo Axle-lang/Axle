@@ -11,6 +11,7 @@
 //! valid pointers (e.g., string literals for format strings). Callers are responsible
 //! for ensuring pointer validity.
 
+use crate::alloc_stats;
 use crate::{halt, os_time};
 
 // ============ System Functions (available to lli) ============
@@ -40,7 +41,7 @@ pub extern "C" fn __axle_exit(code: i32) -> ! {
 /// deciding at codegen lets the linker drop the chain.
 #[no_mangle]
 pub extern "C" fn __axle_stats_exit(code: i32) -> ! {
-    crate::alloc_stats::report();
+    alloc_stats::report();
     // Through [`crate::halt`], for the reason `__axle_exit` gives — and it
     // matters more here, because this function shares a codegen unit with that
     // one: an undefined `std::process::exit` in this object is followed by the

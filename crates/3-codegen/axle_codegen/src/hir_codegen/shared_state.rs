@@ -13,7 +13,8 @@
 
 use axle_common::abi::symbol;
 
-use super::ProgramCodegen;
+use super::alloc::arena_inline;
+use super::{builtins, ProgramCodegen};
 use crate::error::CodegenError;
 use crate::labels::{LL_HASH_SEED_HI, LL_HASH_SEED_LO};
 
@@ -36,6 +37,6 @@ pub(crate) const SYMBOLS: [&str; 7] = [
 pub(in crate::hir_codegen) fn define_owned(
     cg: &mut ProgramCodegen<'_, '_>,
 ) -> Result<(), CodegenError> {
-    super::alloc::arena_inline::define_shared_state(cg)?;
-    super::builtins::define_shared_hash_seed(cg)
+    arena_inline::define_shared_state(cg)?;
+    builtins::define_shared_hash_seed(cg)
 }

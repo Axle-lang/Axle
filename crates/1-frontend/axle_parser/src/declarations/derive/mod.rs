@@ -29,6 +29,7 @@ use axle_ast::declaration::ClassDecl;
 use axle_ast::{Annotation, AnnotationArg, DeclarationKind, ExpressionKind, Span};
 
 use crate::error::ParseError;
+use crate::messages;
 use crate::parser::Parser;
 
 /// One derivable trait: the `@derive` name and the synthesiser that injects
@@ -85,7 +86,7 @@ impl Parser {
         // synthesised members to carry the class's own type arguments, which
         // the derive synthesiser does not thread through.
         if !class.generic_params.is_empty() {
-            return Err(self.error_at(crate::messages::ERR_DERIVE_ON_GENERIC_CLASS, class_span));
+            return Err(self.error_at(messages::ERR_DERIVE_ON_GENERIC_CLASS, class_span));
         }
         for name in traits {
             match DERIVABLES.iter().find(|d| d.name == name) {
@@ -125,11 +126,7 @@ impl Parser {
                 };
                 match &expr.kind {
                     ExpressionKind::Identifier(name) => out.push(name.clone()),
-                    _ => {
-                        return Err(
-                            self.error_at(crate::messages::ERR_DERIVE_ARG_NOT_TRAIT, class_span)
-                        )
-                    }
+                    _ => return Err(self.error_at(messages::ERR_DERIVE_ARG_NOT_TRAIT, class_span)),
                 }
             }
         }
@@ -139,6 +136,8 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::AxleType;
+
     use crate::Parser;
     use axle_ast::{ClassMember, DeclarationKind};
     use axle_lexer::tokenize;
@@ -169,7 +168,7 @@ mod tests {
         c.traits
             .iter()
             .filter_map(|t| match t {
-                axle_ast::AxleType::Named { name, .. } => Some(name.clone()),
+                AxleType::Named { name, .. } => Some(name.clone()),
                 _ => None,
             })
             .collect()

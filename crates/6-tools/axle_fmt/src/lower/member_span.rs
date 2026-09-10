@@ -14,7 +14,7 @@
 //! Split from the renderers because it is a different question: they decide
 //! what a member looks like, this decides where the previous one stopped.
 
-use axle_ast::ClassMember;
+use axle_ast::{ClassMember, ExternLink};
 
 use super::aggregates::StructItem;
 
@@ -82,7 +82,7 @@ pub(super) fn decl_start(src: &str, anchor: u32) -> u32 {
 /// comment in between).
 fn method_start(src: &str, fd: &axle_ast::FunctionDecl) -> u32 {
     let anchor = fd.body.span.start();
-    if matches!(fd.extern_link, Some(axle_ast::ExternLink::Import(_))) {
+    if matches!(fd.extern_link, Some(ExternLink::Import(_))) {
         prev_boundary(src, anchor)
     } else {
         anchor

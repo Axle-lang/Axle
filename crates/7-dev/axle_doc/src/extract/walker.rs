@@ -3,6 +3,8 @@
 //! `parse_class`, `parse_trait`, the two `_body` variants, and
 //! `parse_ctor_or_dtor`).
 
+use std::mem;
+
 use axle_lexer::Token;
 
 use super::{clean_doc_line, Class, Function, Module, Trait, Walker};
@@ -71,7 +73,7 @@ impl<'a> Walker<'a> {
                     // discard it (it didn't attach to anything we
                     // recognise).
                     if !self.module_doc_consumed && !self.pending_doc.is_empty() {
-                        module.doc = std::mem::take(&mut self.pending_doc);
+                        module.doc = mem::take(&mut self.pending_doc);
                         self.module_doc_consumed = true;
                     } else {
                         self.pending_doc.clear();
@@ -83,7 +85,7 @@ impl<'a> Walker<'a> {
         // Trailing pending_doc with no attachment — only used at
         // module top level (a `///` run that never reached a decl).
         if !self.module_doc_consumed && !self.pending_doc.is_empty() {
-            module.doc = std::mem::take(&mut self.pending_doc);
+            module.doc = mem::take(&mut self.pending_doc);
         }
     }
 
@@ -199,7 +201,7 @@ impl<'a> Walker<'a> {
             self.idx += 1;
         }
         let signature = self.signature_until_body_or_semi()?;
-        let doc = std::mem::take(&mut self.pending_doc);
+        let doc = mem::take(&mut self.pending_doc);
         // Skip body (`{ ... }`) or terminator (`;`).
         self.skip_body_or_semi();
         Some(Function {
@@ -217,7 +219,7 @@ impl<'a> Walker<'a> {
         // verbatim so the rendered header can surface it.
         let header = self.consume_until_lbrace();
         let mut class = Class {
-            doc: std::mem::take(&mut self.pending_doc),
+            doc: mem::take(&mut self.pending_doc),
             name,
             generics,
             header,
@@ -245,7 +247,7 @@ impl<'a> Walker<'a> {
         self.idx += 1; // consume `exception`
         let name = self.consume_identifier()?;
         let generics = self.consume_generics();
-        let doc = std::mem::take(&mut self.pending_doc);
+        let doc = mem::take(&mut self.pending_doc);
 
         // `: Base [, Trait…]` (explicit) or the implicit `Exception` base.
         // `consume_until_lbrace` also consumes the opening `{`, entering
@@ -280,7 +282,7 @@ impl<'a> Walker<'a> {
         let generics = self.consume_generics();
         let header = self.consume_until_lbrace();
         let mut iface = Trait {
-            doc: std::mem::take(&mut self.pending_doc),
+            doc: mem::take(&mut self.pending_doc),
             name,
             generics,
             header,
@@ -368,7 +370,7 @@ impl<'a> Walker<'a> {
                     // strand a `/** … */` block.
                     if let Some(sig) = self.try_parse_iface_method() {
                         iface.methods.push(Function {
-                            doc: std::mem::take(&mut self.pending_doc),
+                            doc: mem::take(&mut self.pending_doc),
                             native: false,
                             signature: sig,
                         });
@@ -412,7 +414,7 @@ impl<'a> Walker<'a> {
         let sig_src = self.source.get(start..end).unwrap_or("").trim();
         let mut signature = format!("{name}{}", sig_src.trim_start_matches("constructor"));
         signature = signature.trim().to_string();
-        let doc = std::mem::take(&mut self.pending_doc);
+        let doc = mem::take(&mut self.pending_doc);
         self.skip_body_or_semi();
         Some(Function {
             doc,

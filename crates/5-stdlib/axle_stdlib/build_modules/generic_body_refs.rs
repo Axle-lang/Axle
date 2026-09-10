@@ -14,6 +14,13 @@
 //! `_` arm), so a new id-bearing variant breaks the build on both sides
 //! simultaneously.
 
+use std::collections::BTreeMap;
+
+use axle_hir::stdlib_metadata::GenericBodyRefs;
+use axle_hir::stmt::{ArrayElementCleanup, HirCatchClause, HirResourceDecl};
+use axle_hir::visitor::{self, HirVisit};
+use axle_hir::{HirLValue, HirMatchTypePattern};
+
 use super::metadata::type_name_of;
 
 /// Collect the names of every stdlib-build id reachable from a generic
@@ -28,7 +35,7 @@ use super::metadata::type_name_of;
 pub(crate) fn collect_generic_body_refs(
     hir: &axle_hir::HirProgram,
     f: &axle_hir::HirFunction,
-) -> axle_hir::stdlib_metadata::GenericBodyRefs {
+) -> GenericBodyRefs {
     use std::collections::BTreeMap;
     let mut c = BodyRefCollector {
         hir,
@@ -51,7 +58,7 @@ pub(crate) fn collect_generic_body_refs(
     if let Some(class) = f.kind.class() {
         c.note_tid(class);
     }
-    axle_hir::visitor::HirVisit::visit_block(&mut c, &f.body);
+    HirVisit::visit_block(&mut c, &f.body);
     if !c.unportable.is_empty() {
         panic!(
             "generic stdlib method `{}` carries a body the user-side id remapper \
@@ -62,7 +69,7 @@ pub(crate) fn collect_generic_body_refs(
             c.unportable.join(", ")
         );
     }
-    axle_hir::stdlib_metadata::GenericBodyRefs {
+    GenericBodyRefs {
         types: c.types.into_iter().collect(),
         fns: c.fns.into_iter().collect(),
         strings: c.strings.into_iter().collect(),
@@ -73,9 +80,9 @@ pub(crate) fn collect_generic_body_refs(
 /// and keeps a deterministic order so the blob is reproducible.
 struct BodyRefCollector<'a> {
     hir: &'a axle_hir::HirProgram,
-    types: std::collections::BTreeMap<u32, String>,
-    fns: std::collections::BTreeMap<u32, String>,
-    strings: std::collections::BTreeMap<u32, String>,
+    types: BTreeMap<u32, String>,
+    fns: BTreeMap<u32, String>,
+    strings: BTreeMap<u32, String>,
     /// Id sites with no portable name representation (lambda / global). A
     /// non-empty list fails the build via [`collect_generic_body_refs`].
     unportable: Vec<&'static str>,
@@ -114,7 +121,7 @@ impl<'a> BodyRefCollector<'a> {
         }
     }
 
-    fn note_array_cleanup(&mut self, cleanup: &axle_hir::stmt::ArrayElementCleanup) {
+    fn note_array_cleanup(&mut self, cleanup: &ArrayElementCleanup) {
         use axle_hir::stmt::ArrayElementCleanup as A;
         match cleanup {
             A::RefcountDec(t, _) => self.note_tid_opt(*t),
@@ -152,7 +159,7 @@ impl<'a> BodyRefCollector<'a> {
     }
 }
 
-impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
+impl<'a> HirVisit for BodyRefCollector<'a> {
     fn visit_expr(&mut self, expr: &axle_hir::HirExpr) {
         use axle_hir::HirExprKind as K;
         self.note_type(&expr.ty);
@@ -188,13 +195,13 @@ impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
                 self.note_type(&mt.scrutinee_ty);
                 for arm in &mt.arms {
                     match &arm.pattern {
-                        axle_hir::HirMatchTypePattern::Exact(p) => self.note_type(p),
+                        HirMatchTypePattern::Exact(p) => self.note_type(p),
                         // An alternation names one type per branch, each
                         // rewritten like an `Exact` — so each is noted.
-                        axle_hir::HirMatchTypePattern::AnyOf(ps) => {
+                        HirMatchTypePattern::AnyOf(ps) => {
                             ps.iter().for_each(|p| self.note_type(p));
                         }
-                        axle_hir::HirMatchTypePattern::Wildcard => {}
+                        HirMatchTypePattern::Wildcard => {}
                     }
                 }
             }
@@ -274,7 +281,7 @@ impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
             | K::EnvCapture(_)
             | K::Error => {}
         }
-        axle_hir::visitor::walk_hir_expr(self, expr);
+        visitor::walk_hir_expr(self, expr);
     }
 
     fn visit_call_target(&mut self, target: &axle_hir::HirCallTarget) {
@@ -292,10 +299,10 @@ impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
     }
 
     fn visit_lvalue(&mut self, lvalue: &axle_hir::HirLValue) {
-        if let axle_hir::HirLValue::Field { origin, .. } = lvalue {
+        if let HirLValue::Field { origin, .. } = lvalue {
             self.note_tid(*origin);
         }
-        axle_hir::visitor::walk_hir_lvalue(self, lvalue);
+        visitor::walk_hir_lvalue(self, lvalue);
     }
 
     fn visit_stmt(&mut self, stmt: &axle_hir::HirStmt) {
@@ -343,25 +350,25 @@ impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
             | S::NestedItem(_)
             | S::Error => {}
         }
-        axle_hir::visitor::walk_hir_stmt(self, stmt);
+        visitor::walk_hir_stmt(self, stmt);
     }
 
     fn visit_match_arm(&mut self, arm: &axle_hir::HirMatchArm) {
         self.note_pattern(&arm.pattern);
-        axle_hir::visitor::walk_hir_match_arm(self, arm);
+        visitor::walk_hir_match_arm(self, arm);
     }
 
-    fn visit_catch_clause(&mut self, clause: &axle_hir::stmt::HirCatchClause) {
+    fn visit_catch_clause(&mut self, clause: &HirCatchClause) {
         clause
             .exception_types
             .iter()
             .for_each(|t| self.note_type(t));
-        axle_hir::visitor::walk_hir_catch_clause(self, clause);
+        visitor::walk_hir_catch_clause(self, clause);
     }
 
-    fn visit_resource_decl(&mut self, resource: &axle_hir::stmt::HirResourceDecl) {
+    fn visit_resource_decl(&mut self, resource: &HirResourceDecl) {
         self.note_type(&resource.ty);
-        axle_hir::visitor::walk_hir_resource_decl(self, resource);
+        visitor::walk_hir_resource_decl(self, resource);
     }
 }
 

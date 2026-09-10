@@ -23,6 +23,7 @@
 
 use axle_hir::decision::Blocker;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
+use axle_hir::CompoundOp;
 use axle_hir::{
     ArithOp, CmpOp, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirWhileStmt,
     IncDecOp, LocalId, NodeIdAllocator,
@@ -131,7 +132,7 @@ fn is_positive_step(e: &HirExpr, i: LocalId) -> bool {
         }
         HirExprKind::Compound(c) => {
             is_lvalue_local(&c.target, i)
-                && matches!(c.op, axle_hir::CompoundOp::Arith(ArithOp::Add))
+                && matches!(c.op, CompoundOp::Arith(ArithOp::Add))
                 && matches!(nonneg_literal(&c.value), Some(v) if v >= 1)
         }
         HirExprKind::IncDec(d) => {
@@ -218,6 +219,8 @@ impl HirVisit for LocalUse {
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::Mutability;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -273,7 +276,7 @@ mod tests {
                 name: "i".into(),
                 ty: HirType::I32,
                 init: Some(int(0)),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         );

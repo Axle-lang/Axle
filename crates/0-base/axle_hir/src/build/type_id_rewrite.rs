@@ -19,7 +19,7 @@
 
 use crate::expr::HirLValue;
 use crate::stmt::{ArrayElementCleanup, HirCatchClause, HirResourceDecl, HirStmtKind};
-use crate::visitor::HirVisitMut;
+use crate::visitor::{self, HirVisitMut};
 use crate::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirMatchArm, HirMatchTypePattern, HirPattern,
     HirStmt, HirType, NodeIdAllocator, StringId, TypeId,
@@ -235,7 +235,7 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             | HirExprKind::EnvCapture(_)
             | HirExprKind::Error => {}
         }
-        crate::visitor::walk_hir_expr_mut(self, expr);
+        visitor::walk_hir_expr_mut(self, expr);
     }
 
     fn visit_stmt(&mut self, stmt: &mut HirStmt) {
@@ -304,14 +304,14 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::Error => {}
         }
-        crate::visitor::walk_hir_stmt_mut(self, stmt);
+        visitor::walk_hir_stmt_mut(self, stmt);
     }
 
     fn visit_lvalue(&mut self, lvalue: &mut HirLValue) {
         if let HirLValue::Field { origin, .. } = lvalue {
             *origin = self.tid(*origin);
         }
-        crate::visitor::walk_hir_lvalue_mut(self, lvalue);
+        visitor::walk_hir_lvalue_mut(self, lvalue);
     }
 
     fn visit_call_target(&mut self, target: &mut HirCallTarget) {
@@ -334,22 +334,39 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
         for t in &mut clause.exception_types {
             *t = self.ty(t);
         }
-        crate::visitor::walk_hir_catch_clause_mut(self, clause);
+        visitor::walk_hir_catch_clause_mut(self, clause);
     }
 
     fn visit_match_arm(&mut self, arm: &mut HirMatchArm) {
         self.remap_pattern(&mut arm.pattern);
-        crate::visitor::walk_hir_match_arm_mut(self, arm);
+        visitor::walk_hir_match_arm_mut(self, arm);
     }
 
     fn visit_resource_decl(&mut self, resource: &mut HirResourceDecl) {
         resource.ty = self.ty(&resource.ty);
-        crate::visitor::walk_hir_resource_decl_mut(self, resource);
+        visitor::walk_hir_resource_decl_mut(self, resource);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::expr::Capture;
+    use crate::expr::CaptureMode;
+    use crate::expr::CaptureSource;
+    use crate::expr::EnvTier;
+    use crate::expr::OwnedEnvField;
+    use crate::ids::ArenaId;
+    use crate::ids::BuiltinId;
+    use crate::ops::CastKind;
+    use crate::ArithOp;
+    use crate::ArrayBulkMode;
+    use crate::CmpOp;
+    use crate::FillByte;
+    use crate::HirAllocStrategy;
+    use crate::MallocRuntimeCheck;
+    use crate::RefcountAtomicity;
+    use crate::ScalarSignedness;
+
     use super::*;
     use crate::{HirBlock, HirExprKind, HirNodeId, LocalId, MethodId};
     use axle_diagnostics::Span;
@@ -519,11 +536,11 @@ mod tests {
             HirType::User(tid(3)),
             HirExprKind::ArithBinary(crate::HirArithBinary {
                 div: Default::default(),
-                op: crate::ArithOp::Add,
+                op: ArithOp::Add,
                 lhs: user3(HirExprKind::SelfExpr),
                 rhs: user3(HirExprKind::SelfExpr),
                 unified_ty: HirType::User(tid(3)),
-                signedness: crate::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
             }),
         );
         let mut block = HirBlock::empty(Span::dummy());
@@ -532,11 +549,11 @@ mod tests {
             Span::dummy(),
             HirType::Bool,
             HirExprKind::CmpBinary(crate::HirCmpBinary {
-                op: crate::CmpOp::Eq,
+                op: CmpOp::Eq,
                 lhs: Box::new(arith),
                 rhs: user3(HirExprKind::SelfExpr),
                 unified_ty: HirType::User(tid(3)),
-                signedness: crate::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
             }),
         )));
         let mut ids = NodeIdAllocator::new(0);
@@ -563,7 +580,7 @@ mod tests {
             HirType::User(tid(3)),
             HirExprKind::SelfExpr,
         );
-        let stmt = crate::HirStmt::new(
+        let stmt = HirStmt::new(
             crate::HirStmtKind::ReclaimSlot {
                 place,
                 cleanup: crate::ArrayElementCleanup::DtorThenFree(tid(3)),
@@ -667,7 +684,7 @@ mod tests {
                 ptr: dummy_expr(HirType::I32),
                 element_cleanup: crate::ArrayElementCleanup::RefcountDec(
                     Some(tid(3)),
-                    crate::RefcountAtomicity::default(),
+                    RefcountAtomicity::default(),
                 ),
             },
             Span::dummy(),
@@ -682,10 +699,7 @@ mod tests {
         };
         assert_eq!(
             *element_cleanup,
-            crate::ArrayElementCleanup::RefcountDec(
-                Some(tid(11)),
-                crate::RefcountAtomicity::default()
-            )
+            crate::ArrayElementCleanup::RefcountDec(Some(tid(11)), RefcountAtomicity::default())
         );
     }
 
@@ -724,7 +738,7 @@ mod tests {
                     signedness: Default::default(),
                 },
                 value: dummy_expr(HirType::I32),
-                fill_byte: crate::FillByte::Const(0),
+                fill_byte: FillByte::Const(0),
             }),
             Span::dummy(),
         );
@@ -749,7 +763,7 @@ mod tests {
                     hi: Box::new(dummy_expr(HirType::I32)),
                     signedness: Default::default(),
                 },
-                lower_mode: crate::ArrayBulkMode::RuntimeIntrinsic,
+                lower_mode: ArrayBulkMode::RuntimeIntrinsic,
             }),
             Span::dummy(),
         );
@@ -832,14 +846,14 @@ mod tests {
         let mut stmt = HirStmt::new(
             HirStmtKind::DropClosureEnv {
                 env_local: LocalId::new(0),
-                tier: crate::expr::EnvTier::Heap,
+                tier: EnvTier::Heap,
                 field_tys: vec![HirType::User(tid(3)), HirType::I32],
                 owned_fields: vec![
-                    crate::expr::OwnedEnvField {
+                    OwnedEnvField {
                         index: 0,
                         class_id: Some(tid(3)),
                     },
-                    crate::expr::OwnedEnvField {
+                    OwnedEnvField {
                         index: 1,
                         class_id: None,
                     },
@@ -932,14 +946,12 @@ mod tests {
     /// otherwise mutate them.
     #[test]
     fn test_rewrite_leaves_builtin_call_target_untouched() {
-        let mut target = HirCallTarget::Builtin(crate::ids::BuiltinId::new(4));
+        let mut target = HirCallTarget::Builtin(BuiltinId::new(4));
         let mut ids = NodeIdAllocator::new(0);
         with_full_rewrite(&mut ids, false, false, true, |rw| {
             rw.visit_call_target(&mut target)
         });
-        assert!(
-            matches!(target, HirCallTarget::Builtin(id) if id == crate::ids::BuiltinId::new(4))
-        );
+        assert!(matches!(target, HirCallTarget::Builtin(id) if id == BuiltinId::new(4)));
     }
 
     #[test]
@@ -1081,7 +1093,7 @@ mod tests {
                 ctor: Default::default(),
                 ty: tid(3),
                 args: Vec::new(),
-                strategy: crate::HirAllocStrategy::default(),
+                strategy: HirAllocStrategy::default(),
                 unwind: Default::default(),
                 escape: Default::default(),
             }),
@@ -1104,8 +1116,8 @@ mod tests {
             HirExprKind::ArenaAlloc(crate::HirArenaAllocation {
                 ty: tid(3),
                 args: Vec::new(),
-                arena: crate::ids::ArenaId::new(0),
-                strategy: crate::HirAllocStrategy::ArenaBump,
+                arena: ArenaId::new(0),
+                strategy: HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
                 finalizer: None,
             }),
@@ -1147,8 +1159,8 @@ mod tests {
             HirExprKind::MallocArray(crate::HirMallocArray {
                 elem: HirType::User(tid(3)),
                 count: Box::new(dummy_expr(HirType::I32)),
-                strategy: crate::HirAllocStrategy::default(),
-                runtime_check: crate::MallocRuntimeCheck::default(),
+                strategy: HirAllocStrategy::default(),
+                runtime_check: MallocRuntimeCheck::default(),
                 zero_data: false,
                 supersedes: None,
             }),
@@ -1210,7 +1222,7 @@ mod tests {
             HirExprKind::Cast(crate::HirCastExpr {
                 expr: Box::new(dummy_expr(HirType::I32)),
                 to: HirType::User(tid(3)),
-                kind: crate::ops::CastKind::Reinterpret,
+                kind: CastKind::Reinterpret,
                 signedness: Default::default(),
                 narrowing_fit: Default::default(),
             }),
@@ -1265,7 +1277,7 @@ mod tests {
     #[test]
     fn test_rewrite_retargets_string_pattern_via_sid_map() {
         let mut arm = crate::HirMatchArm {
-            pattern: crate::HirPattern::StringLiteral {
+            pattern: HirPattern::StringLiteral {
                 value: StringId::new(2),
                 scrutinee_nullable: false,
             },
@@ -1282,7 +1294,7 @@ mod tests {
         with_full_rewrite(&mut ids, false, true, true, |rw| {
             rw.visit_match_arm(&mut arm)
         });
-        let crate::HirPattern::StringLiteral { value, .. } = &arm.pattern else {
+        let HirPattern::StringLiteral { value, .. } = &arm.pattern else {
             unreachable!("test fixture built a StringLiteral pattern above");
         };
         assert_eq!(*value, StringId::new(9));
@@ -1364,7 +1376,7 @@ mod tests {
                 nullability: Default::default(),
                 class_id: Some(tid(3)),
                 inner: Box::new(dummy_expr(HirType::User(tid(3)))),
-                atomicity: crate::RefcountAtomicity::default(),
+                atomicity: RefcountAtomicity::default(),
             },
         );
         let mut ids = NodeIdAllocator::new(0);
@@ -1385,7 +1397,7 @@ mod tests {
                 nullability: Default::default(),
                 class_id: None,
                 inner: Box::new(dummy_expr(HirType::Unit)),
-                atomicity: crate::RefcountAtomicity::default(),
+                atomicity: RefcountAtomicity::default(),
             },
         );
         let mut ids = NodeIdAllocator::new(0);
@@ -1442,13 +1454,13 @@ mod tests {
             HirExprKind::Closure(crate::HirClosure {
                 escape: Default::default(),
                 fid: FunctionId::new(5),
-                captures: vec![crate::expr::Capture {
-                    source: crate::expr::CaptureSource::Local(LocalId::new(0)),
+                captures: vec![Capture {
+                    source: CaptureSource::Local(LocalId::new(0)),
                     ty: HirType::User(tid(3)),
-                    mode: crate::expr::CaptureMode::ByValueCopy,
+                    mode: CaptureMode::ByValueCopy,
                     refcount_on_capture: false,
                 }],
-                env_tier: crate::expr::EnvTier::Stack,
+                env_tier: EnvTier::Stack,
             }),
         );
         let mut ids = NodeIdAllocator::new(0);

@@ -14,9 +14,13 @@
 //! `axle_printf_*` has already flushed, so nothing is lost by leaving
 //! through libc.
 
+use core::fmt::{self, Display, Formatter};
+use std::{slice, str};
+
 use axle_common::abi::narrow_trap::Readings;
 
 use super::{registry, slot};
+use crate::arena;
 use crate::diag::diag_eprint;
 
 /// Terminal abort path. Called by the codegen epilogue when an exception
@@ -57,7 +61,7 @@ pub unsafe extern "C" fn axle_unhandled_exception() -> ! {
     // (valgrind, ASAN, heap-track) don't flag the freelist chunks as
     // still-reachable. The kernel reclaims on exit anyway, but staying
     // quiet under the leak-check tools is worth the one extra call.
-    crate::arena::axle_arena_free_all();
+    arena::axle_arena_free_all();
     // SAFETY: libc's `exit`, which does not return.
     unsafe { libc::exit(1) }
 }
@@ -85,8 +89,8 @@ pub unsafe extern "C" fn axle_panic_msg(msg: *const u8) -> ! {
         while len < MAX_LEN && *msg.add(len) != 0 {
             len += 1;
         }
-        let bytes = std::slice::from_raw_parts(msg, len);
-        let mut s = std::str::from_utf8(bytes)
+        let bytes = slice::from_raw_parts(msg, len);
+        let mut s = str::from_utf8(bytes)
             .unwrap_or("axle: panic (non-utf8 message)")
             .to_string();
         if len == MAX_LEN {
@@ -152,8 +156,8 @@ pub unsafe extern "C" fn axle_panic_narrow(value: i64, lo: i64, hi: i64, unsigne
 /// A 64-bit word and the reading its type gives it.
 struct Word(i64, bool);
 
-impl core::fmt::Display for Word {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+impl Display for Word {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self.1 {
             true => write!(f, "{}", self.0 as u64),
             false => write!(f, "{}", self.0),

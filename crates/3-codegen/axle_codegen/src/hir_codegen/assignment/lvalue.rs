@@ -14,12 +14,12 @@
 //! write path never agrees with.
 
 use axle_codegen_kernel::{expect_ptr, Addr};
+use axle_hir::TypeId;
 use axle_hir::{HirExpr, HirLValue};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
-use crate::hir_codegen::mem;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{mem, ProgramCodegen};
 use crate::labels;
 
 /// Resolve a `HirLValue` to the address it writes through, carrying the type
@@ -90,7 +90,7 @@ pub(super) fn field_place_ptr<'ctx, 'hir>(
     index: u32,
     origin: u32,
 ) -> Result<Addr<'ctx>, CodegenError> {
-    let origin_ty = axle_hir::TypeId::new(origin);
+    let origin_ty = TypeId::new(origin);
     let st = cg.resolve_struct_type(origin_ty)?;
     let recv_ptr = mem::place_base_ptr(cg, receiver, labels::LL_LV_RECV_TMP)?;
     // Shift past the class `__type_id` header (no-op for structs), then

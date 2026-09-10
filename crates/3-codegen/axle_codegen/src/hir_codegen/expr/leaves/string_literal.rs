@@ -19,9 +19,12 @@
 //! lets LLVM / lld fold equal-content globals, and `string_globals`
 //! caches by `HirStringId` so a re-lowered id reuses its global.
 
+use std::ffi::CString;
+
 use inkwell::values::{BasicValueEnum, GlobalValue, PointerValue};
 
 use axle_codegen_kernel::define_content_addressed;
+use axle_common::limits;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -29,7 +32,7 @@ use crate::hir_codegen::read;
 use crate::labels;
 
 /// Byte size of the length header that precedes every string payload.
-const STRING_HEADER: u64 = axle_common::limits::STRING_HEADER_SIZE;
+const STRING_HEADER: u64 = limits::STRING_HEADER_SIZE;
 
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -44,8 +47,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // `CString::new` rejects an interior NUL (it would truncate the C
     // view) and appends the terminator; the bytes are valid UTF-8 because
     // the interner holds `String`s.
-    let cstr = std::ffi::CString::new(s.as_bytes())
-        .map_err(|e| internal_err(msg::interior_nul_in_string(e)))?;
+    let cstr =
+        CString::new(s.as_bytes()).map_err(|e| internal_err(msg::interior_nul_in_string(e)))?;
     let data = cstr.as_bytes_with_nul(); // payload + NUL
     let byte_len = (data.len() - 1) as u64;
 
@@ -61,7 +64,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // (`STRING_STATIC_LEN_TAG`) marks this buffer static so a later
     // `axle_string_free` on it no-ops instead of `libc::free`-ing
     // read-only data — the readers mask the tag back off.
-    let tagged_len = byte_len | axle_common::limits::STRING_STATIC_LEN_TAG;
+    let tagged_len = byte_len | limits::STRING_STATIC_LEN_TAG;
     let init = cg.context.const_struct(
         &[
             i64_ty.const_int(tagged_len, false).into(),

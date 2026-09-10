@@ -73,6 +73,8 @@ pub(crate) type FxBuildHasher = BuildHasherDefault<FxI64Hasher>;
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
     use std::collections::HashMap;
     use std::hash::Hash;
@@ -121,7 +123,7 @@ mod tests {
         // Every alignment an allocator here hands back, including the wide
         // ones a cache-line-padded object gets.
         for align in [8usize, 16, 32, 64] {
-            let occupied: std::collections::HashSet<u64> = (0..BUCKETS)
+            let occupied: HashSet<u64> = (0..BUCKETS)
                 .map(|i| hash_of(&(0x1_0000 + (i as usize) * align)) % BUCKETS)
                 .collect();
             assert!(

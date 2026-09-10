@@ -257,6 +257,11 @@ pub(super) fn references_local(expr: &HirExpr, target: LocalId) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ArithOp;
+    use axle_hir::BoundsCheckPolicy;
+    use axle_hir::HirLenSource;
+    use axle_hir::ScalarSignedness;
+
     use super::*;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
@@ -408,8 +413,8 @@ mod tests {
                         )),
                         idx: Box::new(local(idx_id, HirType::I64)),
                         idx_signedness: IndexSignedness::default(),
-                        check: axle_hir::BoundsCheckPolicy::default(),
-                        len_source: axle_hir::HirLenSource::Unknown,
+                        check: BoundsCheckPolicy::default(),
+                        len_source: HirLenSource::Unknown,
                     },
                     value: Box::new(value),
                 }),
@@ -480,8 +485,8 @@ mod tests {
                 receiver: Box::new(local(0, HirType::HeapOwned(Box::new(HirType::I32)))),
                 idx: Box::new(local(1, HirType::I64)),
                 idx_signedness: IndexSignedness::default(),
-                check: axle_hir::BoundsCheckPolicy::default(),
-                len_source: axle_hir::HirLenSource::Unknown,
+                check: BoundsCheckPolicy::default(),
+                len_source: HirLenSource::Unknown,
             }),
         );
         let body = store_index(0, 1, rhs);
@@ -505,8 +510,8 @@ mod tests {
                         receiver: Box::new(local(dst_id, HirType::HeapOwned(Box::new(elem)))),
                         idx: Box::new(local(idx_id, HirType::I64)),
                         idx_signedness: IndexSignedness::default(),
-                        check: axle_hir::BoundsCheckPolicy::default(),
-                        len_source: axle_hir::HirLenSource::Unknown,
+                        check: BoundsCheckPolicy::default(),
+                        len_source: HirLenSource::Unknown,
                     },
                     value: Box::new(value),
                 }),
@@ -645,8 +650,8 @@ mod tests {
                         HirType::I32,
                         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
                             div: Default::default(),
-                            signedness: axle_hir::ScalarSignedness::default(),
-                            op: axle_hir::ArithOp::Add,
+                            signedness: ScalarSignedness::default(),
+                            op: ArithOp::Add,
                             lhs: Box::new(local(count_id, HirType::I32)),
                             rhs: Box::new(int_lit(1)),
                             unified_ty: HirType::I32,

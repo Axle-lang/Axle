@@ -7,7 +7,10 @@
 //! Entry invariant: a resolved [`HirExpr`] kind from the analysed HIR.
 //! Exit invariant: a short, source-flavoured label string.
 
+use axle_hir::{builtins, naming};
 use axle_hir::{HirCallTarget, HirExprKind, HirProgram};
+
+use crate::render;
 
 /// Human-readable classification of the expression's kind, shown
 /// under the type tooltip.
@@ -39,7 +42,7 @@ pub(super) fn describe_kind(kind: &HirExprKind, hir: &HirProgram) -> String {
         ScopedPath { namespace, name } => {
             format!(
                 "scoped path — {}::{}",
-                crate::render::render_type_id(hir, *namespace),
+                render::render_type_id(hir, *namespace),
                 name
             )
         }
@@ -58,10 +61,7 @@ pub(super) fn describe_kind(kind: &HirExprKind, hir: &HirProgram) -> String {
         HeapAlloc(_) => "heap allocation (own)".into(),
         SharedAlloc(_) => "shared allocation (refcounted)".into(),
         MallocArray(_) => "malloc'd array".into(),
-        StructInit(s) => format!(
-            "struct literal — {}",
-            crate::render::render_type_id(hir, s.ty)
-        ),
+        StructInit(s) => format!("struct literal — {}", render::render_type_id(hir, s.ty)),
         ArrayInit(_) => "array literal".into(),
         HeapArrayInit { .. } => "dynamic array literal".into(),
         ArrayConcat { .. } => "array concatenation".into(),
@@ -111,26 +111,19 @@ fn describe_call_target(target: &HirCallTarget, hir: &HirProgram) -> String {
             .get(id.0 as usize)
             .map(|f| format!("call — fn {}", f.name))
             .unwrap_or_else(|| "call — fn <unknown>".into()),
-        Method { class, .. } => format!(
-            "call — method on {}",
-            crate::render::render_type_id(hir, *class)
-        ),
+        Method { class, .. } => format!("call — method on {}", render::render_type_id(hir, *class)),
         TraitMethod { trait_id, .. } => format!(
             "call — trait method on {}",
-            crate::render::render_type_id(hir, *trait_id)
+            render::render_type_id(hir, *trait_id)
         ),
-        Builtin(id) => match axle_hir::builtins::name_for(*id) {
+        Builtin(id) => match builtins::name_for(*id) {
             Some(n) => format!(
                 "builtin `{}`",
-                n.strip_prefix(axle_hir::naming::INTERNAL_PREFIX)
-                    .unwrap_or(n)
+                n.strip_prefix(naming::INTERNAL_PREFIX).unwrap_or(n)
             ),
             None => "builtin".into(),
         },
-        Constructor(id) => format!(
-            "call — constructor {}",
-            crate::render::render_type_id(hir, *id)
-        ),
+        Constructor(id) => format!("call — constructor {}", render::render_type_id(hir, *id)),
         VectorBuiltin { shape, op } => format!("call — SIMD {}.{}", shape.name(), op.method_name()),
         Indirect(_) => "call — indirect (function value)".into(),
         Import(_) => "call — imported symbol".into(),

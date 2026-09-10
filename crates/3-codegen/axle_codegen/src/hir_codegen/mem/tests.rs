@@ -5,7 +5,13 @@
 
 use inkwell::context::Context;
 
+use axle_common::abi::symbol;
+use axle_common::{Mutability, OwnershipKind};
 use axle_diagnostics::Span;
+use axle_hir::{
+    ArithOp, ArrayElementCleanup, BoundsCheckPolicy, HirAllocStrategy, HirLenSource,
+    IndexSignedness, MallocRuntimeCheck, ParamAbiAttrs, ParamId, ScalarSignedness, SlotClass,
+};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirField, HirFieldInit, HirFunction, HirNodeId, HirProgram,
     HirStmt, HirStmtKind, HirType, HirTypeDef, Visibility,
@@ -138,24 +144,24 @@ fn heap_alloc_invokes_registered_constructor() {
         name: "Box::__ctor".into(),
         params: vec![
             HirParameter {
-                id: axle_hir::ParamId::new(0),
+                id: ParamId::new(0),
                 name: naming::SELF_PARAM_NAME.into(),
                 ty: HirType::HeapOwned(Box::new(HirType::User(box_id))),
-                ownership: axle_common::OwnershipKind::Borrowed,
+                ownership: OwnershipKind::Borrowed,
                 span: Span::dummy(),
-                slot_class: axle_hir::SlotClass::default(),
-                abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                slot_class: SlotClass::default(),
+                abi_attrs: ParamAbiAttrs::default(),
                 container_move: Default::default(),
                 rc_convention: Default::default(),
             },
             HirParameter {
-                id: axle_hir::ParamId::new(1),
+                id: ParamId::new(1),
                 name: "v".into(),
                 ty: HirType::I32,
-                ownership: axle_common::OwnershipKind::Borrowed,
+                ownership: OwnershipKind::Borrowed,
                 span: Span::dummy(),
-                slot_class: axle_hir::SlotClass::default(),
-                abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                slot_class: SlotClass::default(),
+                abi_attrs: ParamAbiAttrs::default(),
                 container_move: Default::default(),
                 rc_convention: Default::default(),
             },
@@ -176,7 +182,7 @@ fn heap_alloc_invokes_registered_constructor() {
             ctor: Default::default(),
             ty: box_id,
             args: vec![int(7)],
-            strategy: axle_hir::HirAllocStrategy::default(),
+            strategy: HirAllocStrategy::default(),
             unwind: Default::default(),
             escape: Default::default(),
         }),
@@ -216,11 +222,11 @@ fn malloc_array_lowers_to_heap_not_stack() {
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
             elem: HirType::I32,
             count: Box::new(int(16)),
-            strategy: axle_hir::HirAllocStrategy::LibcMalloc,
+            strategy: HirAllocStrategy::LibcMalloc,
             // Literal-positive count: sema's alloc_routing would
             // stamp `None`; the test bypasses the analysis pass so
             // we mirror the decision here.
-            runtime_check: axle_hir::MallocRuntimeCheck::None,
+            runtime_check: MallocRuntimeCheck::None,
             zero_data: false,
             supersedes: None,
         }),
@@ -274,8 +280,8 @@ fn malloc_array_writes_capacity_length_header() {
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
             elem: HirType::I32,
             count: Box::new(int(16)),
-            strategy: axle_hir::HirAllocStrategy::LibcMalloc,
-            runtime_check: axle_hir::MallocRuntimeCheck::None,
+            strategy: HirAllocStrategy::LibcMalloc,
+            runtime_check: MallocRuntimeCheck::None,
             zero_data: false,
             supersedes: None,
         }),
@@ -345,9 +351,9 @@ fn malloc_array_dynamic_count_emits_overflow_guard() {
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
             elem: HirType::I32,
             count: Box::new(count),
-            strategy: axle_hir::HirAllocStrategy::LibcMalloc,
+            strategy: HirAllocStrategy::LibcMalloc,
             // A runtime count: sema stamps `RequireNonNegative`.
-            runtime_check: axle_hir::MallocRuntimeCheck::RequireNonNegative,
+            runtime_check: MallocRuntimeCheck::RequireNonNegative,
             zero_data: false,
             supersedes: None,
         }),
@@ -407,8 +413,8 @@ fn malloc_array_huge_strategy_uses_huge_allocator() {
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
             elem: HirType::I64,
             count: Box::new(int(300_000)),
-            strategy: axle_hir::HirAllocStrategy::HugeAlloc,
-            runtime_check: axle_hir::MallocRuntimeCheck::None,
+            strategy: HirAllocStrategy::HugeAlloc,
+            runtime_check: MallocRuntimeCheck::None,
             zero_data: false,
             supersedes: None,
         }),
@@ -433,7 +439,7 @@ fn malloc_array_huge_strategy_uses_huge_allocator() {
     module.verify().unwrap();
     let ir = module.print_to_string().to_string();
     assert!(
-        ir.contains(axle_common::abi::symbol::HUGE_ALLOC),
+        ir.contains(symbol::HUGE_ALLOC),
         "HugeAlloc malloc<T>(N) must call __axle_runtime_huge_alloc — IR was:\n{}",
         ir,
     );
@@ -456,8 +462,8 @@ fn malloc_array_libc_strategy_uses_libc_malloc() {
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
             elem: HirType::I32,
             count: Box::new(int(8)),
-            strategy: axle_hir::HirAllocStrategy::LibcMalloc,
-            runtime_check: axle_hir::MallocRuntimeCheck::None,
+            strategy: HirAllocStrategy::LibcMalloc,
+            runtime_check: MallocRuntimeCheck::None,
             zero_data: false,
             supersedes: None,
         }),
@@ -487,7 +493,7 @@ fn malloc_array_libc_strategy_uses_libc_malloc() {
         ir,
     );
     assert!(
-        !ir.contains(axle_common::abi::symbol::HUGE_ALLOC),
+        !ir.contains(symbol::HUGE_ALLOC),
         "LibcMalloc malloc<T>(N) must NOT route through the huge allocator — IR was:\n{}",
         ir,
     );
@@ -517,12 +523,12 @@ fn index_array_uses_two_index_gep() {
         HirExprKind::Index(HirIndexExpr {
             receiver: Box::new(arr_init),
             idx: Box::new(int(2)),
-            idx_signedness: axle_hir::IndexSignedness::default(),
-            check: axle_hir::BoundsCheckPolicy::default(),
+            idx_signedness: IndexSignedness::default(),
+            check: BoundsCheckPolicy::default(),
             // The stamp sema writes for a static `i32[4]` receiver: codegen's
             // guard reads this and nothing else, so a fixture left at the default
             // would be testing an unguarded access.
-            len_source: axle_hir::HirLenSource::Const(4),
+            len_source: HirLenSource::Const(4),
         }),
     );
     let f = HirFunction {
@@ -581,9 +587,9 @@ fn static_index_ir(check: axle_hir::BoundsCheckPolicy) -> String {
         HirExprKind::Index(HirIndexExpr {
             receiver: Box::new(arr_init),
             idx: Box::new(idx),
-            idx_signedness: axle_hir::IndexSignedness::default(),
+            idx_signedness: IndexSignedness::default(),
             check,
-            len_source: axle_hir::HirLenSource::Const(4),
+            len_source: HirLenSource::Const(4),
         }),
     );
     let f = HirFunction {
@@ -614,7 +620,7 @@ fn static_index_ir(check: axle_hir::BoundsCheckPolicy) -> String {
 /// bounds compare and the `axle_panic_oob` trap before the GEP.
 #[test]
 fn checked_static_index_emits_bounds_guard() {
-    let ir = static_index_ir(axle_hir::BoundsCheckPolicy::Checked);
+    let ir = static_index_ir(BoundsCheckPolicy::Checked);
     assert!(
         ir.contains("icmp uge"),
         "Checked static index must emit an unsigned bounds compare — IR:\n{}",
@@ -630,7 +636,7 @@ fn checked_static_index_emits_bounds_guard() {
 /// An `Elided` index emits no guard — the bare GEP only.
 #[test]
 fn elided_static_index_has_no_bounds_guard() {
-    let ir = static_index_ir(axle_hir::BoundsCheckPolicy::Elided);
+    let ir = static_index_ir(BoundsCheckPolicy::Elided);
     assert!(
         !ir.contains("@axle_panic_oob"),
         "Elided index must not emit a bounds trap — IR:\n{}",
@@ -667,8 +673,8 @@ fn heap_ptr_load_is_cached_within_block() {
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
             elem: HirType::I32,
             count: Box::new(int(2)),
-            strategy: axle_hir::HirAllocStrategy::LibcMalloc,
-            runtime_check: axle_hir::MallocRuntimeCheck::None,
+            strategy: HirAllocStrategy::LibcMalloc,
+            runtime_check: MallocRuntimeCheck::None,
             zero_data: false,
             supersedes: None,
         }),
@@ -686,12 +692,12 @@ fn heap_ptr_load_is_cached_within_block() {
                     HirExprKind::Local(arr_local),
                 )),
                 idx: Box::new(int(i128::from(i))),
-                idx_signedness: axle_hir::IndexSignedness::default(),
-                check: axle_hir::BoundsCheckPolicy::default(),
+                idx_signedness: IndexSignedness::default(),
+                check: BoundsCheckPolicy::default(),
                 // `malloc<i32>(2)`: lowering sees no `Array` marker on the
                 // `HeapOwned` type, and the `len_source` analysis folds in the
                 // declaring local's `static_buf_count` — which is this 2.
-                len_source: axle_hir::HirLenSource::Const(2),
+                len_source: HirLenSource::Const(2),
             }),
         )
     };
@@ -701,8 +707,8 @@ fn heap_ptr_load_is_cached_within_block() {
         HirType::I32,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
-            op: axle_hir::ArithOp::Add,
+            signedness: ScalarSignedness::default(),
+            op: ArithOp::Add,
             lhs: Box::new(read(0)),
             rhs: Box::new(read(1)),
             unified_ty: HirType::I32,
@@ -715,7 +721,7 @@ fn heap_ptr_load_is_cached_within_block() {
                 name: "arr".into(),
                 ty: arr_ty.clone(),
                 init: Some(alloc),
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         ),
@@ -780,12 +786,12 @@ fn checked_dynamic_index_reads_header_length() {
         HirExprKind::Index(HirIndexExpr {
             receiver: Box::new(recv),
             idx: Box::new(idx),
-            idx_signedness: axle_hir::IndexSignedness::default(),
-            check: axle_hir::BoundsCheckPolicy::Checked,
+            idx_signedness: IndexSignedness::default(),
+            check: BoundsCheckPolicy::Checked,
             // A dynamic `i32[]` parameter: its count lives in the
             // `[capacity | length]` header, which is what this test asserts is
             // loaded.
-            len_source: axle_hir::HirLenSource::Header,
+            len_source: HirLenSource::Header,
         }),
     );
     let f = HirFunction {
@@ -840,7 +846,7 @@ fn checked_dynamic_index_reads_header_length() {
 /// that's what preserves the static size info for SCEV.
 #[test]
 fn test_gep_const_len_source_uses_typed_two_index_gep() {
-    let ir = const_count_buffer_ir(axle_hir::HirLenSource::Const(8));
+    let ir = const_count_buffer_ir(HirLenSource::Const(8));
     assert!(
         ir.contains("getelementptr inbounds [8 x i32]"),
         "a Const length source must GEP through the typed [N x elem] source — IR:\n{}",
@@ -860,7 +866,7 @@ fn test_gep_const_len_source_uses_typed_two_index_gep() {
 /// smaller than 8, which is precisely the case the re-bind opened.
 #[test]
 fn test_gep_header_len_source_uses_flat_gep_despite_static_buf_count() {
-    let ir = const_count_buffer_ir(axle_hir::HirLenSource::Header);
+    let ir = const_count_buffer_ir(HirLenSource::Header);
     assert!(
         !ir.contains("getelementptr inbounds [8 x i32]"),
         "a Header length source must not resurrect the typed [N x elem] GEP — IR:\n{}",
@@ -888,8 +894,8 @@ fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
             elem: HirType::I32,
             count: Box::new(int(8)),
-            strategy: axle_hir::HirAllocStrategy::LibcMalloc,
-            runtime_check: axle_hir::MallocRuntimeCheck::None,
+            strategy: HirAllocStrategy::LibcMalloc,
+            runtime_check: MallocRuntimeCheck::None,
             zero_data: false,
             supersedes: None,
         }),
@@ -906,8 +912,8 @@ fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
                 HirExprKind::Local(arr_local),
             )),
             idx: Box::new(int(3)),
-            idx_signedness: axle_hir::IndexSignedness::default(),
-            check: axle_hir::BoundsCheckPolicy::Elided,
+            idx_signedness: IndexSignedness::default(),
+            check: BoundsCheckPolicy::Elided,
             len_source,
         }),
     );
@@ -918,7 +924,7 @@ fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
                 name: "arr".into(),
                 ty: arr_ty.clone(),
                 init: Some(alloc),
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         ),
@@ -980,9 +986,9 @@ fn known_nonneg_index_widens_with_zext() {
         HirExprKind::Index(HirIndexExpr {
             receiver: Box::new(arr_init),
             idx: Box::new(idx),
-            idx_signedness: axle_hir::IndexSignedness::KnownNonNeg,
-            check: axle_hir::BoundsCheckPolicy::Elided,
-            len_source: axle_hir::HirLenSource::Unknown,
+            idx_signedness: IndexSignedness::KnownNonNeg,
+            check: BoundsCheckPolicy::Elided,
+            len_source: HirLenSource::Unknown,
         }),
     );
     let f = HirFunction {
@@ -1035,8 +1041,8 @@ fn reclaim_slot_ir(cleanup: axle_hir::ArrayElementCleanup) -> String {
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
             elem: HirType::String,
             count: Box::new(int(2)),
-            strategy: axle_hir::HirAllocStrategy::LibcMalloc,
-            runtime_check: axle_hir::MallocRuntimeCheck::None,
+            strategy: HirAllocStrategy::LibcMalloc,
+            runtime_check: MallocRuntimeCheck::None,
             zero_data: true,
             supersedes: None,
         }),
@@ -1053,9 +1059,9 @@ fn reclaim_slot_ir(cleanup: axle_hir::ArrayElementCleanup) -> String {
                 HirExprKind::Local(arr_local),
             )),
             idx: Box::new(int(0)),
-            idx_signedness: axle_hir::IndexSignedness::default(),
-            check: axle_hir::BoundsCheckPolicy::Elided,
-            len_source: axle_hir::HirLenSource::Unknown,
+            idx_signedness: IndexSignedness::default(),
+            check: BoundsCheckPolicy::Elided,
+            len_source: HirLenSource::Unknown,
         }),
     );
     let stmts = vec![
@@ -1065,7 +1071,7 @@ fn reclaim_slot_ir(cleanup: axle_hir::ArrayElementCleanup) -> String {
                 name: "arr".into(),
                 ty: arr_ty,
                 init: Some(alloc),
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         ),
@@ -1094,7 +1100,7 @@ fn reclaim_slot_ir(cleanup: axle_hir::ArrayElementCleanup) -> String {
 /// module `verify()` inside the harness is the proof of that exit invariant).
 #[test]
 fn reclaim_slot_free_string_emits_null_guarded_cleanup() {
-    let ir = reclaim_slot_ir(axle_hir::ArrayElementCleanup::FreeString);
+    let ir = reclaim_slot_ir(ArrayElementCleanup::FreeString);
     assert!(
         ir.contains("reclaim.is_null")
             && ir.contains("reclaim.cleanup")
@@ -1103,7 +1109,7 @@ fn reclaim_slot_free_string_emits_null_guarded_cleanup() {
         ir,
     );
     assert!(
-        ir.contains(axle_common::abi::symbol::STRING_FREE),
+        ir.contains(symbol::STRING_FREE),
         "FreeString reclaim must call the string free shim — IR:\n{}",
         ir,
     );
@@ -1114,7 +1120,7 @@ fn reclaim_slot_free_string_emits_null_guarded_cleanup() {
 /// defensively by returning before it even loads the slot.
 #[test]
 fn reclaim_slot_none_emits_no_control_flow() {
-    let ir = reclaim_slot_ir(axle_hir::ArrayElementCleanup::None);
+    let ir = reclaim_slot_ir(ArrayElementCleanup::None);
     assert!(
         !ir.contains("reclaim."),
         "None reclaim must emit no cleanup/cont blocks — IR:\n{}",
@@ -1436,9 +1442,9 @@ fn index_non_indexable_receiver_is_internal_error() {
             // A bare `i32` value is not a pointer / array.
             receiver: Box::new(int(99)),
             idx: Box::new(int(0)),
-            idx_signedness: axle_hir::IndexSignedness::default(),
-            check: axle_hir::BoundsCheckPolicy::Elided,
-            len_source: axle_hir::HirLenSource::Unknown,
+            idx_signedness: IndexSignedness::default(),
+            check: BoundsCheckPolicy::Elided,
+            len_source: HirLenSource::Unknown,
         }),
     );
     let f = HirFunction {
@@ -1493,13 +1499,13 @@ mod struct_init_field_slot {
     /// would exercise the coercion against a case that never reaches it.
     fn i32_param() -> axle_hir::HirParameter {
         axle_hir::HirParameter {
-            id: axle_hir::ParamId::new(0),
+            id: ParamId::new(0),
             name: "n".into(),
             ty: HirType::I32,
-            ownership: axle_common::OwnershipKind::Borrowed,
+            ownership: OwnershipKind::Borrowed,
             span: Span::dummy(),
-            slot_class: axle_hir::SlotClass::default(),
-            abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            slot_class: SlotClass::default(),
+            abi_attrs: ParamAbiAttrs::default(),
             container_move: Default::default(),
             rc_convention: Default::default(),
         }
@@ -1510,7 +1516,7 @@ mod struct_init_field_slot {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Param(axle_hir::ParamId::new(0)),
+            HirExprKind::Param(ParamId::new(0)),
         )
     }
 

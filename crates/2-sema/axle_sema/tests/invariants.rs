@@ -6,27 +6,29 @@
 //! invariant. A future refactor that breaks the invariant fails
 //! one of these tests with a pointed error message.
 
+use std::mem;
+
+use axle_common::abi::fn_name;
+use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir::{builtins, visitor, ArraySize, Finalization, HirStmtKind, HirType, HirTypeDef};
 use axle_lexer::tokenize;
 use axle_parser::Parser;
 use axle_sema::{analyze_with_opts, AnalyzeOptions};
 
-fn stdlib_metadata() -> &'static axle_hir::stdlib_metadata::StdlibMetadata {
+fn stdlib_metadata() -> &'static StdlibMetadata {
     use std::sync::OnceLock;
-    static CELL: OnceLock<axle_hir::stdlib_metadata::StdlibMetadata> = OnceLock::new();
+    static CELL: OnceLock<StdlibMetadata> = OnceLock::new();
     CELL.get_or_init(|| {
-        let mut merged =
-            axle_hir::stdlib_metadata::StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
-                .expect("test harness: stdlib_meta.bin failed to deserialise");
+        let mut merged = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
+            .expect("test harness: stdlib_meta.bin failed to deserialise");
         // Mirror the CLI / LSP merge so the root of the throwable
         // circuit (`Exception`, defined in `runtime/lang.axle`) is
         // visible to invariant tests that declare user exception
         // subclasses.
         if !axle_runtime::RUNTIME_METADATA.is_empty() {
-            if let Ok(runtime) =
-                axle_hir::stdlib_metadata::StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA)
-            {
+            if let Ok(runtime) = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA) {
                 let mut modules = runtime.modules;
-                modules.extend(std::mem::take(&mut merged.modules));
+                modules.extend(mem::take(&mut merged.modules));
                 merged.modules = modules;
             }
         }
@@ -152,7 +154,7 @@ fn escape_runs_before_slot_class() {
     // NOT silently dropped.
     use axle_hir::HirExprKind;
     let body_uses_stack_alloc = local_only.body.stmts.iter().any(|s| {
-        if let axle_hir::HirStmtKind::VariableDecl(decl) = &s.kind {
+        if let HirStmtKind::VariableDecl(decl) = &s.kind {
             matches!(
                 decl.init.as_ref().map(|e| &e.kind),
                 Some(HirExprKind::StackAlloc(_))
@@ -231,7 +233,7 @@ fn container_move_arg_not_stack_promoted() {
     }
     let mut scan = Unfolded(false);
     for stmt in &main.body.stmts {
-        axle_hir::visitor::walk_hir_stmt(&mut scan, stmt);
+        visitor::walk_hir_stmt(&mut scan, stmt);
     }
     assert!(
         !scan.0,
@@ -555,8 +557,7 @@ fn base_edges_never_cross_the_class_exception_circuits() {
     let mut checked = 0usize;
     for (id, def) in &hir.types {
         let base = match def {
-            axle_hir::HirTypeDef::Class { base, .. }
-            | axle_hir::HirTypeDef::Exception { base, .. } => *base,
+            HirTypeDef::Class { base, .. } | HirTypeDef::Exception { base, .. } => *base,
             _ => continue,
         };
         let Some(base) = base else { continue };
@@ -592,9 +593,7 @@ fn clones_a_string_element(hir: &axle_hir::HirProgram) -> bool {
                     // Compared against the resolved id, not the printed name:
                     // the dump spells a builtin by index, and the `BUILTINS`
                     // table is the only place that mapping lives.
-                    if axle_hir::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE)
-                        == Some(id)
-                    {
+                    if builtins::id_for(fn_name::STRING_CLONE) == Some(id) {
                         self.found = true;
                     }
                 }
@@ -670,8 +669,8 @@ fn array_spread_lowers_to_dynamic_array_concat() {
     assert!(
         matches!(
             concats[0].0,
-            axle_hir::HirType::Array {
-                size: axle_hir::ArraySize::Dynamic,
+            HirType::Array {
+                size: ArraySize::Dynamic,
                 ..
             }
         ),
@@ -897,7 +896,7 @@ fn every_class_agrees_on_whether_its_teardown_does_anything() {
             continue;
         };
         let has_dtor = facts.dtor.function().is_some();
-        let does_work = facts.finalization != axle_hir::Finalization::Trivial;
+        let does_work = facts.finalization != Finalization::Trivial;
         assert_eq!(
             has_dtor, does_work,
             "TypeId({}): `dtor` says {has_dtor} and `finalization` says \

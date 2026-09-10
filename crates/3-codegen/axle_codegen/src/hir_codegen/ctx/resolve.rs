@@ -10,6 +10,7 @@ use inkwell::types::{BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
 
 use axle_codegen_kernel::{expect_ptr, AbiLayout};
+use axle_hir::HirTypeDef;
 use axle_hir::{LocalId, ParamId};
 
 use super::ProgramCodegen;
@@ -77,9 +78,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         id: axle_hir::TypeId,
     ) -> Option<&'hir axle_hir::HirTypeDef> {
         match self.type_def(id) {
-            Some(
-                def @ (axle_hir::HirTypeDef::Class { .. } | axle_hir::HirTypeDef::Exception { .. }),
-            ) => Some(def),
+            Some(def @ (HirTypeDef::Class { .. } | HirTypeDef::Exception { .. })) => Some(def),
             _ => None,
         }
     }
@@ -222,10 +221,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .copied()
             .ok_or_else(|| internal_err(msg::class_type_not_found(class)))?;
         let methods = match def {
-            axle_hir::HirTypeDef::Class { methods, .. }
-            | axle_hir::HirTypeDef::Exception { methods, .. }
-            | axle_hir::HirTypeDef::Struct { methods, .. }
-            | axle_hir::HirTypeDef::Enum { methods, .. } => methods,
+            HirTypeDef::Class { methods, .. }
+            | HirTypeDef::Exception { methods, .. }
+            | HirTypeDef::Struct { methods, .. }
+            | HirTypeDef::Enum { methods, .. } => methods,
             _ => return Err(internal_err(msg::type_id_not_class(class))),
         };
         let fn_id = methods

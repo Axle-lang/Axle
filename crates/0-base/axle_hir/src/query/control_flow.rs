@@ -20,6 +20,7 @@
 //! ORs a bare-`break`/`continue` check on top of [`stmt_terminates`].
 
 use crate::expr::{ControlFlowRef, HirExpr, HirExprKind};
+use crate::stmt::HirElseRef;
 use crate::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 /// `true` when every path through `block` leaves the function via
@@ -57,8 +58,8 @@ pub fn stmt_terminates(stmt: &HirStmt, tail_is_exit: bool) -> bool {
         HirStmtKind::If(i) => {
             let then_ok = block_terminates(&i.then_block, tail_is_exit);
             let else_ok = match i.else_branch() {
-                Some(crate::stmt::HirElseRef::Block(b)) => block_terminates(b, tail_is_exit),
-                Some(crate::stmt::HirElseRef::ElseIf(ei)) => stmt_terminates(ei, tail_is_exit),
+                Some(HirElseRef::Block(b)) => block_terminates(b, tail_is_exit),
+                Some(HirElseRef::ElseIf(ei)) => stmt_terminates(ei, tail_is_exit),
                 None => false,
             };
             then_ok && else_ok
@@ -255,8 +256,8 @@ fn stmt_leaves_via_jump(stmt: &HirStmt) -> bool {
         HirStmtKind::If(i) => {
             arm_leaves_join(&i.then_block)
                 && match i.else_branch() {
-                    Some(crate::stmt::HirElseRef::Block(b)) => arm_leaves_join(b),
-                    Some(crate::stmt::HirElseRef::ElseIf(ei)) => stmt_leaves_join(ei),
+                    Some(HirElseRef::Block(b)) => arm_leaves_join(b),
+                    Some(HirElseRef::ElseIf(ei)) => stmt_leaves_join(ei),
                     None => false,
                 }
         }
@@ -431,6 +432,12 @@ fn expr_can_break(expr: &HirExpr, also_continue: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::ids::LocalId;
+    use crate::ids::TypeId;
+    use crate::stmt::HirCatchClause;
+    use crate::stmt::HirTryCatchStmt;
+    use crate::stmt::HirWhileStmt;
+
     use super::*;
     use crate::expr::{
         HirConditional, HirExpr, HirExprKind, HirMatch, HirMatchArm, HirNullCoalesce,
@@ -465,10 +472,10 @@ mod tests {
         HirBlock::new(stmts, Span::dummy())
     }
 
-    fn catch_clause(body: HirBlock) -> crate::stmt::HirCatchClause {
-        crate::stmt::HirCatchClause {
-            exception_types: vec![HirType::User(crate::ids::TypeId::new(1))],
-            variable: crate::ids::LocalId::new(0),
+    fn catch_clause(body: HirBlock) -> HirCatchClause {
+        HirCatchClause {
+            exception_types: vec![HirType::User(TypeId::new(1))],
+            variable: LocalId::new(0),
             variable_name: "e".into(),
             body,
             span: Span::dummy(),
@@ -479,11 +486,11 @@ mod tests {
 
     fn try_catch(
         try_block: HirBlock,
-        catches: Vec<crate::stmt::HirCatchClause>,
+        catches: Vec<HirCatchClause>,
         finally_block: Option<HirBlock>,
     ) -> HirStmt {
         HirStmt::new(
-            HirStmtKind::TryCatch(crate::stmt::HirTryCatchStmt {
+            HirStmtKind::TryCatch(HirTryCatchStmt {
                 try_block,
                 catches,
                 finally_block,
@@ -595,7 +602,7 @@ mod tests {
     #[test]
     fn test_stmt_terminates_infinite_while_no_break_is_true() {
         let w = HirStmt::new(
-            HirStmtKind::While(crate::stmt::HirWhileStmt {
+            HirStmtKind::While(HirWhileStmt {
                 condition: wrap(HirExprKind::BoolLiteral(true)),
                 body: block_of(vec![]),
                 bounds_prechecks: Vec::new(),
@@ -611,7 +618,7 @@ mod tests {
     #[test]
     fn test_stmt_terminates_infinite_while_with_break_is_false() {
         let w = HirStmt::new(
-            HirStmtKind::While(crate::stmt::HirWhileStmt {
+            HirStmtKind::While(HirWhileStmt {
                 condition: wrap(HirExprKind::BoolLiteral(true)),
                 body: block_of(vec![break_stmt()]),
                 bounds_prechecks: Vec::new(),
@@ -645,7 +652,7 @@ mod tests {
     fn test_stmt_terminates_infinite_while_with_tail_result_break_is_false() {
         let break_in_result = wrap(HirExprKind::Block(Box::new(block_of(vec![break_stmt()]))));
         let w = HirStmt::new(
-            HirStmtKind::While(crate::stmt::HirWhileStmt {
+            HirStmtKind::While(HirWhileStmt {
                 condition: wrap(HirExprKind::BoolLiteral(true)),
                 body: HirBlock::with_result(vec![], break_in_result, Span::dummy()),
                 bounds_prechecks: Vec::new(),

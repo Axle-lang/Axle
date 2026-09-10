@@ -39,6 +39,9 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 
 #[cfg(test)]
 mod tests {
+    use crate::error::ErrorCode;
+    use axle_hir::HirBlock;
+
     use super::*;
     use axle_hir::{FunctionId, HirFunction, HirParameter, HirType};
 
@@ -49,7 +52,7 @@ mod tests {
             name: "main".into(),
             params,
             return_type,
-            body: axle_hir::HirBlock::new(vec![], Span::dummy()),
+            body: HirBlock::new(vec![], Span::dummy()),
             span: Span::dummy(),
             ..Default::default()
         }
@@ -107,7 +110,7 @@ mod tests {
         let mut errors = Vec::new();
         check(&program, &mut errors);
         assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0001);
+        assert_eq!(errors[0].code, ErrorCode::E0001);
     }
 
     /// A program whose only `main` takes parameters is still treated as
@@ -119,6 +122,6 @@ mod tests {
         let mut errors = Vec::new();
         check(&program, &mut errors);
         assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0001);
+        assert_eq!(errors[0].code, ErrorCode::E0001);
     }
 }

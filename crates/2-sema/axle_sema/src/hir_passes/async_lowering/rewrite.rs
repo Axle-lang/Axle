@@ -288,6 +288,8 @@ pub(super) fn rewrite_unwind_cleanups(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::LocalId;
+
     use super::*;
     use crate::hir_passes::async_lowering::frame::build_for;
     use axle_diagnostics::Span;
@@ -410,7 +412,7 @@ mod tests {
             name: "f".to_string(),
             is_async: true,
             locals: vec![axle_hir::HirLocal {
-                id: axle_hir::LocalId::new(0),
+                id: LocalId::new(0),
                 name: "r".to_string(),
                 ty: HirType::I32,
                 span: sp(),
@@ -449,7 +451,7 @@ mod tests {
     #[test]
     fn test_rewrite_unwind_cleanups_scopes_to_call_site_ids() {
         let (mut p, layout) = async_frame_with_one_local();
-        let local = axle_hir::LocalId::new(0);
+        let local = LocalId::new(0);
         let owned_call = HirNodeId::new(100);
         let foreign_call = HirNodeId::new(200);
         p.call_site_unwind_cleanups

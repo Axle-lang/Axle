@@ -29,9 +29,9 @@ use axle_codegen_kernel::{
 use axle_hir::{HirAllocStrategy, HirArraySegment, HirExpr, HirType, RefcountAtomicity, TypeId};
 
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::alloc::refcount::PointerNullability;
+use crate::hir_codegen::alloc::refcount::{self, PointerNullability};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{array_storage, mem, ProgramCodegen};
 use crate::labels;
 
 /// The per-slot co-owning increment a copied element takes: the stamped
@@ -61,12 +61,7 @@ fn emit_copy_inc<'ctx, 'hir>(
         return Ok(());
     }
     let ptr = expect_ptr(v, "a Shared concat element is a pointer")?;
-    crate::hir_codegen::alloc::refcount::emit_refcount_inc_ptr(
-        cg,
-        inc.atomicity,
-        ptr,
-        inc.nullability,
-    )
+    refcount::emit_refcount_inc_ptr(cg, inc.atomicity, ptr, inc.nullability)
 }
 
 /// A pre-evaluated segment: operands are lowered once, in source order,
@@ -109,7 +104,7 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
 
     let prepared = prepare_segments(cg, segments, &elem_hir)?;
     let total = total_length(cg, &prepared)?;
-    let buffer = crate::hir_codegen::mem::malloc_array_core(cg, &elem_hir, total, strategy, false)?;
+    let buffer = mem::malloc_array_core(cg, &elem_hir, total, strategy, false)?;
     let base = buffer.expect_pointer("array concat buffer")?;
 
     copy_into(cg, prepared, &elem_hir, base, inc)?;
@@ -132,7 +127,7 @@ fn prepare_segments<'ctx, 'hir>(
         match seg {
             HirArraySegment::One(e) => {
                 let raw = cg.lower_expr(e)?;
-                let v = crate::hir_codegen::array_storage::widen_to_storage(cg, raw, elem_hir)?;
+                let v = array_storage::widen_to_storage(cg, raw, elem_hir)?;
                 prepared.push(Prepared::One(v));
             }
             HirArraySegment::Spread(s) => {

@@ -21,12 +21,13 @@
 
 use std::collections::HashSet;
 
+use axle_common::limits;
 use axle_hir::LocalId;
 use axle_sema_kernel::relational::{query_diff, scale_bound, tighten, Dbc, DiffKey, MaxBound};
 
 use crate::hir_analyses::relational::invariant::InvEdge;
 use crate::hir_analyses::relational::terms::{KeyMap, Term};
-use crate::hir_analyses::relational::MAX_HOPS;
+use crate::hir_analyses::relational::{trace, MAX_HOPS};
 
 /// The class invariant as keyed difference edges over a method's keymap. Only an
 /// edge whose *both* terms the method already interned is kept — an invariant
@@ -142,8 +143,8 @@ pub(super) fn close_products(d: &mut Dbc, products: &[(u32, u32, i128, i128)]) {
             k,
             c,
             MAX_HOPS,
-            axle_common::limits::REL_PRODUCT_CEILING_HOPS,
+            limits::REL_PRODUCT_CEILING_HOPS,
         );
-        crate::hir_analyses::relational::trace::product_gate(target, base, k, c, outcome);
+        trace::product_gate(target, base, k, c, outcome);
     }
 }

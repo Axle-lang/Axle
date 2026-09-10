@@ -13,6 +13,7 @@
 use inkwell::values::{FloatValue, IntValue};
 
 use axle_codegen_kernel::{FloatCmp, IntCmp};
+use axle_hir::HirType;
 use axle_hir::{ArithOp, HirArithBinary, Interval, ProvenRange, ScalarSignedness};
 
 use super::guard_msg;
@@ -149,7 +150,7 @@ fn emit_signed_div_guard<'ctx, 'hir>(
     // `HirType::int_min_u64` so the scalar and vector guards agree.
     let int_min = cg
         .ir()
-        .const_int_of(int_ty, axle_hir::HirType::int_min_u64(width), false);
+        .const_int_of(int_ty, HirType::int_min_u64(width), false);
 
     let r_is_zero = cg
         .ir()

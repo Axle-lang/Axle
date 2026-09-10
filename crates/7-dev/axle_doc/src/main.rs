@@ -28,8 +28,8 @@
 mod extract;
 mod render;
 
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::{fs, process};
 
 use clap::Parser;
 
@@ -52,7 +52,7 @@ fn main() {
     let args = Args::parse();
     if let Err(e) = run(&args) {
         eprintln!("axle_doc: {e}");
-        std::process::exit(1);
+        process::exit(1);
     }
 }
 

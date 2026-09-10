@@ -23,6 +23,7 @@
 //! it.
 
 use std::ops::Deref;
+use std::slice::Iter;
 
 use super::HirType;
 
@@ -86,7 +87,7 @@ impl Deref for TupleShape {
 /// rewriting form, and it carries them across.
 impl<'a> IntoIterator for &'a TupleShape {
     type Item = &'a HirType;
-    type IntoIter = std::slice::Iter<'a, HirType>;
+    type IntoIter = Iter<'a, HirType>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.elems.iter()

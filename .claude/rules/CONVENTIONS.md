@@ -857,7 +857,7 @@ copy to keep true.
 
 ## 13. Generic Rust hygiene
 
-These six hold across the workspace but are not Axle-specific and carry no
+These seven hold across the workspace but are not Axle-specific and carry no
 watchdog — they are judgement calls the `reviewer` agent enforces. (Everything
 mechanically gated lives in §1–§12 above.)
 
@@ -908,4 +908,41 @@ file with work left in it. Keeping it in its own group above the workspace
 crates is what makes that visible at a glance instead of by grepping.
 
 One `use` per path prefix: a second line naming a prefix the block already has
-is a merge nobody made. Migration state: [`§88`](../roadmap/refactor.md).
+is a merge nobody made — `use core::ptr;` beside `use core::str;` makes a reader
+scan two lines to learn what this file takes from `core`.
+
+### G-7 — A path stops where the name starts speaking
+The `use` carries the addressing; the call site keeps the part that says *what
+the thing is*. Read the segments right to left and cut at the first one that
+means something to a reader of this compiler:
+
+| the path names | the call site keeps | example |
+|---|---|---|
+| a type or a trait | the bare name | `TypeId::new(1)`, `IntType` |
+| an associated fn or a variant | its owner | `HirTypeDef::Class`, `Signedness::Signed` |
+| a free fn or a const | its **module** | `mem::take`, `limits::ARRAY_CAP_OFFSET` |
+
+The third row is the one that looks inconsistent and is not: a module is what
+tells `mem::take` from `fs::write` from a local `take`, so dropping it costs the
+reader the answer. A type name carries its own domain and needs no help.
+
+Two cases override the table, and both are the same judgement — *precision where
+the name alone would mislead*:
+
+- **A leaf that several crates define keeps the segment that separates them.**
+  Three `Span` types live here, so `axle_diagnostics::Span` and `axle_ast::Span`
+  stay spelled; `fmt::Result` and `io::Result` likewise, and `syn::Item` against
+  std's. A name that resolves to one thing workspace-wide does not need this.
+- **A module whose own name repeats the item's does not earn the qualifier
+  twice**, unless something else claims the short name — `pretty::pretty_type`
+  keeps its module because the enclosing method is *also* `pretty_type`, and
+  dropping it would read as a recursive call.
+
+A module calling its own function calls it by name: `super::front::parse_unit`
+written inside `front.rs` is addressing taking the long way round.
+
+**Why**: the level is the only thing in the line that answers "where does this
+come from". Too much of it and the reader steps over addressing to reach the
+verb; too little and they have to go and look. Neither is a formatting
+preference — one costs a line's width at every use, the other costs a lookup.
+**Enforcement**: `reviewer`.

@@ -1,11 +1,11 @@
 //! Inferno fold + flamegraph SVG renderer, shared by the Linux and
 //! Windows profilers.
 
+use std::fs::{self, File};
 use std::path::Path;
 
 use crate::consts::FLAMEGRAPH_TITLE;
-use crate::error::msg;
-use crate::error::BenchError;
+use crate::error::{msg, BenchError};
 
 #[cfg(target_os = "linux")]
 pub(super) fn fold_perf_script(perf_output: &[u8]) -> Result<String, BenchError> {
@@ -38,10 +38,10 @@ pub fn render_svg(folded: &str, out: &Path) -> Result<(), BenchError> {
 
     if let Some(parent) = out.parent() {
         if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)?;
+            fs::create_dir_all(parent)?;
         }
     }
-    let file = std::fs::File::create(out)?;
+    let file = File::create(out)?;
     let mut opts = Options::default();
     opts.title = FLAMEGRAPH_TITLE.to_string();
     let lines = folded.lines();

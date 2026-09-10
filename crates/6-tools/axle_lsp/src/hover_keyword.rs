@@ -157,6 +157,8 @@ const KEYWORD_DOCS: &[(&str, &str)] = &[
 
 #[cfg(test)]
 mod tests {
+    use axle_lexer::Token;
+
     use super::*;
 
     /// Every doc-table key must be a real token spelling — re-lex it and
@@ -168,10 +170,7 @@ mod tests {
         for (key, _) in KEYWORD_DOCS {
             let toks = axle_lexer::tokenize(key).expect("doc key must lex");
             assert!(
-                !matches!(
-                    toks.first().map(|t| &t.token),
-                    Some(axle_lexer::Token::Identifier(_))
-                ),
+                !matches!(toks.first().map(|t| &t.token), Some(Token::Identifier(_))),
                 "doc key `{key}` lexes as an identifier — not a keyword / operator"
             );
         }

@@ -120,7 +120,7 @@ fn stream_spec(
 /// coerced to the wrapper's ABI shape, and — for a nullable — the `i1` that is
 /// true when the value is absent.
 type PrintArg<'ctx> = (
-    &'static axle_common::abi::printf_spec::PrintfSpec,
+    &'static PrintfSpec,
     BasicValueEnum<'ctx>,
     Option<Cond<'ctx>>,
 );

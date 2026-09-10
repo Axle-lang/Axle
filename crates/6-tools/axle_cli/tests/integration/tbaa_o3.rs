@@ -22,7 +22,9 @@
 //! asserts on reassembled *content* rather than on a length.
 
 use std::path::Path;
-use std::process::Command;
+use std::process::{self, Command};
+use std::time::{self, SystemTime};
+use std::{env, fs};
 
 use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
 use axle_codegen::OptLevel;
@@ -55,21 +57,21 @@ const FIELD_SAMPLES: &[&str] = &[
 /// error string on a compile / spawn failure.
 fn build_o3_and_run(sample: &Path) -> Result<Option<i32>, String> {
     let source =
-        std::fs::read_to_string(sample).map_err(|e| format!("read {}: {e}", sample.display()))?;
+        fs::read_to_string(sample).map_err(|e| format!("read {}: {e}", sample.display()))?;
     let stem = sample
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("tbaa_o3");
-    let out_dir = std::env::temp_dir().join("axle_tbaa_o3");
-    let _ = std::fs::create_dir_all(&out_dir);
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let out_dir = env::temp_dir().join("axle_tbaa_o3");
+    let _ = fs::create_dir_all(&out_dir);
+    let nonce = SystemTime::now()
+        .duration_since(time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let exe_name = if cfg!(windows) {
-        format!("{stem}_{}_{nonce}.exe", std::process::id())
+        format!("{stem}_{}_{nonce}.exe", process::id())
     } else {
-        format!("{stem}_{}_{nonce}", std::process::id())
+        format!("{stem}_{}_{nonce}", process::id())
     };
     let exe = out_dir.join(exe_name);
     let opts = PipelineOptions {
@@ -86,7 +88,7 @@ fn build_o3_and_run(sample: &Path) -> Result<Option<i32>, String> {
     let status = Command::new(&exe)
         .status()
         .map_err(|e| format!("spawn {}: {e}", exe.display()))?;
-    let _ = std::fs::remove_file(&exe);
+    let _ = fs::remove_file(&exe);
     Ok(status.code())
 }
 

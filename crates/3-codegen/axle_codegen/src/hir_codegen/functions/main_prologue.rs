@@ -28,9 +28,8 @@ use axle_common::abi::symbol;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
-use crate::hir_codegen::read;
 use crate::hir_codegen::runtime::call_builder::RuntimeCall;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
 
 /// Emit `__axle_simd_init()` at the very top of `main` so the SIMD

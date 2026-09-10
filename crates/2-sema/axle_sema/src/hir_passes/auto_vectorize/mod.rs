@@ -137,6 +137,8 @@ use axle_hir::{
     VectorShape,
 };
 
+use crate::hir_passes;
+
 /// Rewrite every vectorisable element-wise loop in the program, choosing
 /// the lane count from what `caps` says the target executes natively.
 pub(super) fn run(program: &mut HirProgram, caps: SimdCapabilities) {
@@ -147,7 +149,7 @@ pub(super) fn run(program: &mut HirProgram, caps: SimdCapabilities) {
     // C-style loop counter). `f.locals` and `f.body` are disjoint
     // fields, so both borrow concurrently.
     for f in &mut program.functions {
-        let next_local = crate::hir_passes::mint_seed(f);
+        let next_local = hir_passes::mint_seed(f);
         let fp_mode = f.fp_mode;
         let mut v = Vectorizer {
             ids: &mut ids,
@@ -194,7 +196,7 @@ impl HirVisitMut for Vectorizer<'_> {
             // Only a loop is a candidate; anything else is not a refusal.
             let candidate = matches!(
                 block.stmts[i].kind,
-                axle_hir::HirStmtKind::ForOf(_) | axle_hir::HirStmtKind::ForLoop(_)
+                HirStmtKind::ForOf(_) | HirStmtKind::ForLoop(_)
             );
             let attempt = self.try_vectorize(&block.stmts[i]);
             if candidate {

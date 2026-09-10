@@ -13,8 +13,7 @@
 //! require pointee size data the load site does not always carry today,
 //! and are tracked separately.
 
-use inkwell::values::BasicValueEnum;
-use inkwell::values::InstructionOpcode;
+use inkwell::values::{BasicValueEnum, InstructionOpcode};
 
 use axle_codegen_kernel::MdBuilder;
 use axle_common::abi::llvm_md;

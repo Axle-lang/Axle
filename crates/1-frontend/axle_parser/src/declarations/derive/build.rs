@@ -7,6 +7,7 @@
 //! to just their folding logic.
 
 use axle_ast::declaration::{ClassDecl, ClassMember};
+use axle_ast::Visibility;
 use axle_ast::{
     AxleType, BinaryOp, Block, Expression, ExpressionKind, FunctionDecl, OwnershipKind, Parameter,
     Span, Statement, StatementKind, StringPart,
@@ -182,7 +183,7 @@ impl Parser {
             // A derived method exists so code outside the class can call it —
             // an `@derive` that generated an unreachable `equals` would
             // satisfy the trait and serve nobody.
-            visibility: axle_ast::Visibility::Public,
+            visibility: Visibility::Public,
         };
         class.members.push(ClassMember::Method(method));
     }

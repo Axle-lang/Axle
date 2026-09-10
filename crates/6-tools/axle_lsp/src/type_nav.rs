@@ -14,6 +14,7 @@ use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, HirType
 
 use crate::conversions::{position_to_offset, to_tower_range, uri_for_source};
 use crate::document::Document;
+use crate::goto;
 
 /// Navigate to the declaration of the cursor expression's type.
 pub fn type_definition_at(doc: &Document, uri: &Url, position: Position) -> Option<Location> {
@@ -23,7 +24,7 @@ pub fn type_definition_at(doc: &Document, uri: &Url, position: Position) -> Opti
     let node = analysis
         .span_index
         .smallest_enclosing(report.source_id, offset)?;
-    let (expr, _) = crate::goto::find_expr_with_fn(&analysis.hir, node)?;
+    let (expr, _) = goto::find_expr_with_fn(&analysis.hir, node)?;
     let id = user_type_id(&expr.ty)?;
     let span = analysis.hir.type_def_span(id)?;
     Some(Location {
@@ -41,7 +42,7 @@ pub fn implementation_at(doc: &Document, uri: &Url, position: Position) -> Optio
     let node = analysis
         .span_index
         .smallest_enclosing(report.source_id, offset)?;
-    let (expr, _) = crate::goto::find_expr_with_fn(&analysis.hir, node)?;
+    let (expr, _) = goto::find_expr_with_fn(&analysis.hir, node)?;
     let target = named_type_id(&expr).or_else(|| user_type_id(&expr.ty))?;
 
     let out: Vec<Location> = implementors(&analysis.hir, target)

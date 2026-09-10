@@ -64,7 +64,7 @@ use std::collections::HashSet;
 
 use axle_common::OwnershipKind;
 use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
-use axle_hir::Reason;
+use axle_hir::{nullable, Reason};
 use axle_hir::{HirProgram, HirType, HirTypeDef, ParamAbiAttrs, TypeId};
 
 /// Stamp `abi_attrs` on every parameter of every function in
@@ -233,7 +233,7 @@ pub(crate) fn param_lowers_to_pointer(ty: &HirType, ids: &AbiTypeIds) -> bool {
         // LLVM type with, because an attribute describing a slot the
         // emitter did not emit is a wrong attribute, not a missing one.
         HirType::Nullable(inner) => {
-            !axle_hir::nullable::is_tagged(inner, &ids.tagged_nullable)
+            !nullable::is_tagged(inner, &ids.tagged_nullable)
                 && !wraps_handle_class(inner, &ids.handle)
         }
         HirType::ArenaRef(inner, _) => !wraps_handle_class(inner, &ids.handle),
@@ -368,6 +368,10 @@ pub(super) fn derive(ty: &HirType, noalias: bool) -> ParamAbiAttrs {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::decision;
+    use axle_hir::FnAbi;
+    use axle_hir::ParamId;
+
     use super::*;
     use axle_hir::{ArenaId, HirType, TypeId};
 
@@ -417,7 +421,7 @@ mod tests {
         assert!(!derive(&ty, false).nonnull);
     }
 
-    fn class_set(ids: &[u32]) -> std::collections::HashSet<TypeId> {
+    fn class_set(ids: &[u32]) -> HashSet<TypeId> {
         ids.iter().map(|&i| TypeId::new(i)).collect()
     }
 
@@ -428,7 +432,7 @@ mod tests {
         AbiTypeIds {
             class_ptr: class_set(classes),
             handle: class_set(handles),
-            tagged_nullable: std::collections::HashSet::new(),
+            tagged_nullable: HashSet::new(),
         }
     }
 
@@ -519,7 +523,7 @@ mod tests {
     #[test]
     fn lone_shared_owned_pointer_param_gets_no_structural_noalias() {
         let p = axle_hir::HirParameter {
-            id: axle_hir::ParamId::new(0),
+            id: ParamId::new(0),
             ownership: OwnershipKind::Owned,
             ty: HirType::HeapShared(Box::new(HirType::I32)),
             ..Default::default()
@@ -543,7 +547,7 @@ mod tests {
             HirType::Nullable(Box::new(HirType::HeapShared(Box::new(HirType::I32)))),
         ] {
             let p = axle_hir::HirParameter {
-                id: axle_hir::ParamId::new(0),
+                id: ParamId::new(0),
                 ownership: OwnershipKind::Owned,
                 ty: ty.clone(),
                 ..Default::default()
@@ -583,7 +587,7 @@ mod tests {
             return_type: Box::new(HirType::Unit),
             is_async: false,
             is_variadic: false,
-            abi: axle_hir::FnAbi::Axle,
+            abi: FnAbi::Axle,
         });
         assert!(!param_lowers_to_pointer(&f, &ids));
         assert!(param_carries_pointer(&f, &ids));
@@ -647,7 +651,7 @@ mod tests {
 
     fn own_ptr_param(id: u32) -> axle_hir::HirParameter {
         axle_hir::HirParameter {
-            id: axle_hir::ParamId::new(id),
+            id: ParamId::new(id),
             ownership: OwnershipKind::Owned,
             ty: HirType::HeapOwned(Box::new(HirType::I32)),
             ..Default::default()
@@ -696,7 +700,7 @@ mod tests {
 
     fn value_param(id: u32) -> axle_hir::HirParameter {
         axle_hir::HirParameter {
-            id: axle_hir::ParamId::new(id),
+            id: ParamId::new(id),
             ty: HirType::I32,
             ..Default::default()
         }
@@ -731,7 +735,7 @@ mod tests {
     #[test]
     fn test_journal_distinguishes_an_aliasable_pointee() {
         let shared = axle_hir::HirParameter {
-            id: axle_hir::ParamId::new(0),
+            id: ParamId::new(0),
             ty: HirType::HeapShared(Box::new(HirType::I32)),
             ..Default::default()
         };
@@ -785,9 +789,9 @@ mod tests {
     #[test]
     fn test_journal_asks_about_ownership_before_the_sibling() {
         let borrowed = axle_hir::HirParameter {
-            id: axle_hir::ParamId::new(0),
+            id: ParamId::new(0),
             ty: HirType::HeapOwned(Box::new(HirType::I32)),
-            ownership: axle_common::OwnershipKind::Borrowed,
+            ownership: OwnershipKind::Borrowed,
             ..Default::default()
         };
         let log = journal(vec![borrowed, own_ptr_param(1)]);
@@ -820,7 +824,7 @@ mod tests {
     /// Nothing is built when no one is recording.
     #[test]
     fn test_journal_costs_nothing_when_not_recording() {
-        assert!(!axle_hir::decision::recording());
+        assert!(!decision::recording());
         let _ = stamp_one_function(vec![own_ptr_param(0)]);
     }
 }

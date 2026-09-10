@@ -33,6 +33,7 @@
 //! Entry: the initialiser as the author wrote it, transparent wrappers
 //! included. Exit: an [`Acquisition`], or `None`.
 
+use axle_hir::HirStmtKind;
 use axle_hir::{HirExpr, HirExprKind, HirType, LocalId};
 use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc, is_fresh_owned_alloc_with};
 use axle_hir_facts::place::alias::peel_transparent;
@@ -165,7 +166,7 @@ impl Walker<'_> {
         };
         let decl_init = |id: &axle_hir::LocalId| {
             block.stmts.iter().find_map(|s| match &s.kind {
-                axle_hir::HirStmtKind::VariableDecl(d) if d.local == *id => d.init.as_ref(),
+                HirStmtKind::VariableDecl(d) if d.local == *id => d.init.as_ref(),
                 _ => None,
             })
         };

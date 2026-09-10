@@ -8,6 +8,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunction, HirFunctionKind, HirProgram, HirTypeDef};
+use axle_lexer::Token;
 
 use super::collector::TokenCollector;
 use super::legend::{Mod, Tok};
@@ -141,7 +142,7 @@ fn binding_name_span(c: &TokenCollector, decl_span: Span, name: &str) -> Option<
     let toks = axle_lexer::tokenize(&slice).ok()?;
     let ident = toks
         .iter()
-        .find(|t| matches!(&t.token, axle_lexer::Token::Identifier(n) if n == name))?;
+        .find(|t| matches!(&t.token, Token::Identifier(n) if n == name))?;
     Some(Span::with_source(
         decl_span.source(),
         start as u32 + ident.span.start(),
@@ -183,14 +184,12 @@ fn color_generic_params(c: &mut TokenCollector, name_span: Span, type_params: &[
             // The `<` opening the parameter list — everything up to its `>`
             // is the declaration. The leading name identifier precedes it,
             // so `inside` guards against colouring the name itself.
-            axle_lexer::Token::Less if !inside => inside = true,
+            Token::Less if !inside => inside = true,
             // The list closes at `>`; `(` / `{` bound the scan when the
             // source is malformed and the `>` is absent, so a same-named
             // identifier further into the signature is never reached.
-            axle_lexer::Token::Greater | axle_lexer::Token::LParen | axle_lexer::Token::LBrace => {
-                break
-            }
-            axle_lexer::Token::Identifier(n) if inside && type_params.iter().any(|p| p == n) => {
+            Token::Greater | Token::LParen | Token::LBrace => break,
+            Token::Identifier(n) if inside && type_params.iter().any(|p| p == n) => {
                 let span = Span::with_source(
                     name_span.source(),
                     start as u32 + t.span.start(),
@@ -252,7 +251,7 @@ fn name_span(c: &TokenCollector, f: &HirFunction) -> Option<Span> {
     let toks = axle_lexer::tokenize(&slice).ok()?;
     let name = toks
         .iter()
-        .find(|t| matches!(t.token, axle_lexer::Token::Identifier(_)))?;
+        .find(|t| matches!(t.token, Token::Identifier(_)))?;
     Some(Span::with_source(
         f.span.source(),
         start as u32 + name.span.start(),

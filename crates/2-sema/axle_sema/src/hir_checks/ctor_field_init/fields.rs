@@ -8,6 +8,7 @@ use axle_diagnostics::Span;
 use axle_hir::{HirProgram, HirTypeDef, TypeId};
 
 use super::super::zero_init_owner::zero_init_is_a_dangling_owner;
+use crate::pretty;
 
 /// One field the constructor must assign: its layout index, name, and a
 /// rendered type (for the diagnostic).
@@ -45,7 +46,7 @@ pub(super) fn required_fields(program: &HirProgram, class: TypeId) -> Vec<Requir
         .map(|(i, f)| RequiredField {
             index: i as u32,
             name: f.name.clone(),
-            ty: crate::pretty::pretty_type(&program.types, &f.ty),
+            ty: pretty::pretty_type(&program.types, &f.ty),
             span: f.span,
         })
         .collect()

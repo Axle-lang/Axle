@@ -14,7 +14,12 @@
 
 #![no_main]
 
+use std::str;
+
 use libfuzzer_sys::fuzz_target;
+
+use axle_parser::Parser;
+use axle_sema::AnalyzeOptions;
 
 #[path = "common.rs"]
 mod common;
@@ -23,16 +28,16 @@ mod common;
 mod invariants;
 
 fuzz_target!(|data: &[u8]| {
-    let Ok(src) = std::str::from_utf8(data) else {
+    let Ok(src) = str::from_utf8(data) else {
         return;
     };
     let Ok(tokens) = axle_lexer::tokenize(src) else {
         return;
     };
-    let Ok(program) = axle_parser::Parser::new(tokens).parse_program() else {
+    let Ok(program) = Parser::new(tokens).parse_program() else {
         return;
     };
-    let opts = axle_sema::AnalyzeOptions::with_stdlib(common::merged_stdlib_metadata());
+    let opts = AnalyzeOptions::with_stdlib(common::merged_stdlib_metadata());
     // `analyze_with_opts` must return Ok or Err — never panic; an Ok
     // HIR must additionally pass the structural well-formedness oracle.
     if let Ok(hir) = axle_sema::analyze_with_opts(&program, opts) {

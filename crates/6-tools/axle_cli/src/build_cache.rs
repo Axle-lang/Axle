@@ -46,6 +46,7 @@
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+use std::{env, fs, io, thread};
 
 use axle_hir::CrateId;
 use axle_project::{CrateKind, CrateUnit};
@@ -97,7 +98,7 @@ fn emit_tag(emit: EmitKind) -> &'static str {
 /// (a shared constant still differs across genuinely different inputs, and
 /// the caller treats any read failure as "rebuild" elsewhere).
 fn compiler_identity() -> u64 {
-    let Ok(exe) = std::env::current_exe() else {
+    let Ok(exe) = env::current_exe() else {
         return 0;
     };
     file_mtime_nanos(&exe).unwrap_or(0)
@@ -105,7 +106,7 @@ fn compiler_identity() -> u64 {
 
 /// mtime of `path` as nanoseconds since the Unix epoch, if readable.
 fn file_mtime_nanos(path: &Path) -> Option<u64> {
-    let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
+    let modified = fs::metadata(path).and_then(|m| m.modified()).ok()?;
     let dur = modified.duration_since(SystemTime::UNIX_EPOCH).ok()?;
     u64::try_from(dur.as_nanos()).ok()
 }
@@ -156,7 +157,7 @@ fn fold_archives(mut hash: u64, opts: &PipelineOptions) -> u64 {
 /// direction: a doubt is a rebuild.
 fn fold_file_identity(hash: u64, path: &Path) -> u64 {
     let hash = field(hash, &file_mtime_nanos(path).unwrap_or(0).to_le_bytes());
-    let len = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    let len = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     field(hash, &len.to_le_bytes())
 }
 
@@ -165,7 +166,7 @@ fn fold_file_identity(hash: u64, path: &Path) -> u64 {
 fn effective_codegen_units(opts: &PipelineOptions) -> u64 {
     match opts.codegen_units {
         Some(pinned) => pinned as u64,
-        None => std::thread::available_parallelism().map_or(0, |n| n.get() as u64),
+        None => thread::available_parallelism().map_or(0, |n| n.get() as u64),
     }
 }
 
@@ -173,7 +174,7 @@ fn effective_codegen_units(opts: &PipelineOptions) -> u64 {
 /// Read here rather than folded as a raw variable so the one environment the
 /// link line depends on is named once.
 fn debug_info_requested() -> bool {
-    std::env::var_os(axle_codegen::ENV_AXLE_DEBUG_INFO).is_some()
+    env::var_os(axle_codegen::ENV_AXLE_DEBUG_INFO).is_some()
 }
 
 /// The unit: each file's path and the text the compiler consumes.
@@ -345,7 +346,7 @@ pub fn up_to_date(output: &str, key: &str) -> bool {
     if !Path::new(output).exists() {
         return false;
     }
-    match std::fs::read_to_string(stamp_path(output)) {
+    match fs::read_to_string(stamp_path(output)) {
         Ok(stored) => stored.trim() == key,
         Err(_) => false,
     }
@@ -359,21 +360,26 @@ pub fn up_to_date(output: &str, key: &str) -> bool {
 ///
 /// The `io::Error` from creating the cache directory or writing the stamp
 /// file, so the caller can warn without failing an otherwise-good build.
-pub fn record(output: &str, key: &str) -> std::io::Result<()> {
+pub fn record(output: &str, key: &str) -> io::Result<()> {
     let stamp = stamp_path(output);
     if let Some(parent) = stamp.parent() {
-        std::fs::create_dir_all(parent)?;
+        fs::create_dir_all(parent)?;
     }
-    std::fs::write(stamp, key)
+    fs::write(stamp, key)
 }
 
 #[cfg(test)]
 mod tests {
+    use axle_codegen::OptLevel;
+    use std::fs::File;
+    use std::process;
+    use std::time::Duration;
+
     use axle_codegen::TargetSpec;
     /// A one-file unit, which is what every key test compares.
     fn unit_of(src: &str) -> Vec<axle_project::UnitFile> {
         vec![axle_project::UnitFile {
-            path: std::path::PathBuf::from("m.axle"),
+            path: PathBuf::from("m.axle"),
             original: src.to_string(),
             sema_source: src.to_string(),
         }]
@@ -391,19 +397,19 @@ mod tests {
     /// binary is served that was linked against the previous archive.
     #[test]
     fn test_fold_file_identity_moves_with_size_and_with_mtime() {
-        let dir = std::env::temp_dir().join(format!("axle_cache_identity_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = env::temp_dir().join(format!("axle_cache_identity_{}", process::id()));
+        fs::create_dir_all(&dir).expect("temp dir");
         let path = dir.join("libaxle_runtime.a");
 
-        std::fs::write(&path, b"one").expect("write");
+        fs::write(&path, b"one").expect("write");
         let first = fold_file_identity(FNV_OFFSET_BASIS, &path);
 
-        std::fs::write(&path, b"one-longer").expect("rewrite");
+        fs::write(&path, b"one-longer").expect("rewrite");
         let grown = fold_file_identity(FNV_OFFSET_BASIS, &path);
         assert_ne!(first, grown, "a size change must move the fold");
 
-        let later = SystemTime::now() + std::time::Duration::from_secs(120);
-        std::fs::File::options()
+        let later = SystemTime::now() + Duration::from_secs(120);
+        File::options()
             .write(true)
             .open(&path)
             .and_then(|f| f.set_modified(later))
@@ -419,7 +425,7 @@ mod tests {
             absent,
             fold_file_identity(FNV_OFFSET_BASIS, &dir.join("gone.a"))
         );
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// A pinned count and a derived one that happen to be the same number
@@ -461,7 +467,7 @@ mod tests {
     #[test]
     fn test_build_key_changes_when_opt_level_changes() {
         let mut hi = base_opts();
-        hi.opt_level = axle_codegen::OptLevel::O3;
+        hi.opt_level = OptLevel::O3;
         let a = build_key(&unit_of("s"), "m", EmitKind::Binary, &base_opts());
         let b = build_key(&unit_of("s"), "m", EmitKind::Binary, &hi);
         assert_ne!(a, b, "-O change must invalidate the key");
@@ -682,7 +688,7 @@ mod tests {
     fn test_workspace_key_changes_when_the_opt_level_changes() {
         let crates = two_crates();
         let mut hi = base_opts();
-        hi.opt_level = axle_codegen::OptLevel::O3;
+        hi.opt_level = OptLevel::O3;
         let a = workspace_key(
             &crates,
             CrateId(1),
@@ -747,10 +753,10 @@ mod tests {
 
     #[test]
     fn test_record_then_up_to_date_roundtrips() {
-        let dir = std::env::temp_dir().join(format!("axle-cache-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = env::temp_dir().join(format!("axle-cache-test-{}", process::id()));
+        fs::create_dir_all(&dir).expect("temp dir");
         let output = dir.join("prog");
-        std::fs::write(&output, b"binary").expect("write artefact");
+        fs::write(&output, b"binary").expect("write artefact");
         let out = output.to_string_lossy().to_string();
         let key = "deadbeefcafef00d";
 
@@ -763,8 +769,8 @@ mod tests {
         );
 
         // Removing the artefact but keeping the stamp must not skip.
-        std::fs::remove_file(&output).expect("rm artefact");
+        fs::remove_file(&output).expect("rm artefact");
         assert!(!up_to_date(&out, key), "missing artefact forces a rebuild");
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -6,6 +6,8 @@
 //! traits, aliases) appears at the root. Symbols defined in
 //! anonymous source ids (synthetic ctors, etc.) are skipped.
 
+use std::collections::HashSet;
+
 use tower_lsp::lsp_types::{DocumentSymbol, SymbolKind};
 
 use axle_diagnostics::{SourceMap, Span};
@@ -14,6 +16,7 @@ use axle_hir::{HirFunction, HirProgram, HirTypeDef};
 
 use crate::conversions::to_tower_range;
 use crate::document::Document;
+use crate::render;
 
 #[allow(deprecated)] // DocumentSymbol.deprecated — required field on the wire.
 pub fn symbols(doc: &Document) -> Vec<DocumentSymbol> {
@@ -33,7 +36,7 @@ pub fn symbols(doc: &Document) -> Vec<DocumentSymbol> {
     let mut out = Vec::new();
     // Classes own their methods; collect method function-ids first
     // so we can skip them when listing top-level functions.
-    let mut method_fn_ids = std::collections::HashSet::new();
+    let mut method_fn_ids = HashSet::new();
     for (_, def) in &analysis.hir.types {
         if let HirTypeDef::Class { methods, .. } | HirTypeDef::Exception { methods, .. } = def {
             for m in methods {
@@ -185,7 +188,7 @@ fn function_symbol(
     let range = to_tower_range(source_map.span_to_lsp_range(f.span)?);
     Some(DocumentSymbol {
         name: f.name.clone(),
-        detail: Some(crate::render::function_signature(hir, f)),
+        detail: Some(render::function_signature(hir, f)),
         kind,
         tags: None,
         deprecated: None,

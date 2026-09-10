@@ -27,6 +27,8 @@ pub(crate) fn fits(value: i128, ty: &HirType) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::TypeId;
+
     use super::*;
 
     #[test]
@@ -83,10 +85,7 @@ mod tests {
     #[test]
     fn test_fits_passes_through_composite_non_int() {
         // A pointer / user type carries no range → no constraint.
-        assert!(fits(
-            i128::from(i64::MAX),
-            &HirType::User(axle_hir::TypeId::new(3))
-        ));
+        assert!(fits(i128::from(i64::MAX), &HirType::User(TypeId::new(3))));
         assert!(fits(i128::from(i64::MIN), &HirType::F64));
     }
 }

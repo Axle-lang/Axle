@@ -7,14 +7,15 @@
 //! body. Without this, every recursive call would surface as
 //! `E0006 Wrong number of arguments`.
 
-use axle_ast::declaration::ClassMember;
+use axle_ast::declaration::{ClassDecl, ClassMember, FunctionDecl, Parameter};
+use axle_ast::AxleType;
 use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunctionKind, ParamId};
+use axle_hir::{HirParameter, HirType};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::declaration_visitor;
-use crate::hir_builder::types;
+use crate::hir_builder::{declaration_visitor, types};
 
 pub(super) struct SignatureVisitor;
 
@@ -36,7 +37,7 @@ impl SignatureVisitor {
         ctx: &mut LowerCtx,
         fn_name: &str,
         return_ty: axle_hir::HirType,
-        ast_params: &[axle_ast::declaration::Parameter],
+        ast_params: &[Parameter],
         span: Span,
         is_async: bool,
     ) {
@@ -72,13 +73,13 @@ impl SignatureVisitor {
         let mut hir_params: Vec<axle_hir::HirParameter> =
             Vec::with_capacity(desc.ast_params.len() + usize::from(desc.self_class.is_some()));
         if let Some(class_id) = desc.self_class {
-            hir_params.push(axle_hir::HirParameter::self_param(class_id, desc.span));
+            hir_params.push(HirParameter::self_param(class_id, desc.span));
         }
         for p in desc.ast_params {
             let ty = types::resolve_type_silent(ctx, &p.param_type, p.span);
             // Source `@noalias` annotation; preserved by `param_abi_attrs::run`.
             hir_params.push(
-                axle_hir::HirParameter::new(
+                HirParameter::new(
                     ParamId::new(hir_params.len() as u32),
                     p.name.clone(),
                     ty,
@@ -126,7 +127,7 @@ impl SignatureVisitor {
 struct SignatureDesc<'a> {
     fn_name: &'a str,
     return_ty: axle_hir::HirType,
-    ast_params: &'a [axle_ast::declaration::Parameter],
+    ast_params: &'a [Parameter],
     span: Span,
     self_class: Option<axle_hir::TypeId>,
     /// What pass 3 will settle this function as. Recorded here because
@@ -156,7 +157,7 @@ fn record_member(
             ctx,
             SignatureDesc {
                 fn_name: &naming::ctor_of(class_name),
-                return_ty: axle_hir::HirType::Unit,
+                return_ty: HirType::Unit,
                 ast_params: &ctor.params,
                 span,
                 self_class,
@@ -168,7 +169,7 @@ fn record_member(
             ctx,
             SignatureDesc {
                 fn_name: &naming::dtor_of(class_name),
-                return_ty: axle_hir::HirType::Unit,
+                return_ty: HirType::Unit,
                 ast_params: &[],
                 span,
                 self_class,
@@ -220,12 +221,12 @@ fn record_method(
     class_name: &str,
     self_class: Option<axle_hir::TypeId>,
     span: Span,
-    meth: &axle_ast::declaration::FunctionDecl,
+    meth: &FunctionDecl,
 ) {
     let ty = types::resolve_type_silent(ctx, &meth.return_type, span);
     let key = naming::qualify(class_name, &meth.name);
     let has_self = meth.params.first().is_some_and(|p| {
-        p.name == naming::SELF_PARAM_NAME && matches!(p.param_type, axle_ast::AxleType::Inferred)
+        p.name == naming::SELF_PARAM_NAME && matches!(p.param_type, AxleType::Inferred)
     });
     let is_instance = has_self && !meth.is_static;
     let member_self = if is_instance { self_class } else { None };
@@ -258,7 +259,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         &mut self,
         ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
-        f: &axle_ast::declaration::FunctionDecl,
+        f: &FunctionDecl,
         span: Span,
     ) {
         // Bind a generic free function's type parameters so `T` in the
@@ -276,7 +277,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         &mut self,
         ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
-        c: &axle_ast::declaration::ClassDecl,
+        c: &ClassDecl,
         span: Span,
     ) {
         // Class methods / ctors / dtors all take an implicit `self`.

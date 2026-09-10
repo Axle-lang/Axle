@@ -29,10 +29,13 @@
 //!   safe side of the same question and costs it promotions, never soundness.
 
 use std::collections::{HashMap, HashSet};
+use std::mem;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{HirArraySegment, HirType};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_kernel::dataflow;
 
 use super::frame_util::{alias_source_local, is_heap_owned_object};
 use crate::hir_passes::escape::seal::{seal, ReassignSource, SealPlan};
@@ -187,8 +190,7 @@ impl<'a> FrameWalker<'a> {
         // rule the stack stage applies in `collector::mark_retained_ctor_args`
         // — escaping it costs an allocation tier, not escaping one that is
         // stored is a call through a reset arena.
-        if self.facts.ctor_retains_arg(class, i) || matches!(arg.ty, axle_hir::HirType::Function(_))
-        {
+        if self.facts.ctor_retains_arg(class, i) || matches!(arg.ty, HirType::Function(_)) {
             self.mark_frame(arg);
         } else {
             self.add_alloc_dep(container, arg);
@@ -297,7 +299,7 @@ impl<'a> HirVisit for FrameWalker<'a> {
         // arm; if it is discarded (a statement block) it cannot escape. This
         // lets `let x = { …; new T() }` arena-promote the alloc when `x`
         // does not escape.
-        if std::mem::replace(&mut self.is_fn_body_tail, false) {
+        if mem::replace(&mut self.is_fn_body_tail, false) {
             if let Some(tail) = &block.result {
                 self.mark_frame(tail);
             }
@@ -389,7 +391,7 @@ impl<'a> HirVisit for FrameWalker<'a> {
                 for (i, arg) in c.args.iter().enumerate() {
                     if self.facts.retains_arg_async(&c.target, i)
                         || self.facts.moves_into_container(&c.target, i)
-                        || matches!(arg.ty, axle_hir::HirType::Function(_))
+                        || matches!(arg.ty, HirType::Function(_))
                     {
                         self.mark_frame(arg);
                     }
@@ -447,8 +449,8 @@ impl<'a> HirVisit for FrameWalker<'a> {
             HirExprKind::ArrayConcat { segments, .. } => {
                 for seg in segments {
                     match seg {
-                        axle_hir::HirArraySegment::One(e)
-                        | axle_hir::HirArraySegment::Spread(e) => self.place_child(e),
+                        HirArraySegment::One(e)
+                        | HirArraySegment::Spread(e) => self.place_child(e),
                     }
                 }
             }
@@ -598,7 +600,7 @@ pub(super) fn collect_frame_escape(block: &HirBlock, facts: &OwnershipFacts) -> 
     for (local, origin) in local_origins.iter_locals() {
         origin_to_locals.entry(origin).or_default().push(local);
     }
-    axle_sema_kernel::dataflow::propagate(direct.iter().map(|n| n.0), |n| {
+    dataflow::propagate(direct.iter().map(|n| n.0), |n| {
         let node = HirNodeId::from(n);
         let mut succ: Vec<u32> = Vec::new();
         if let Some(children) = held_by_alloc.get(&node) {

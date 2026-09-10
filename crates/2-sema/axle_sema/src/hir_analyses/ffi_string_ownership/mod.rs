@@ -450,6 +450,9 @@ fn disqualified_locals(
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::Mutability;
+    use axle_hir::MethodId;
+
     use super::*;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
@@ -534,7 +537,7 @@ mod tests {
                 name: format!("l{}", local),
                 ty,
                 init: Some(init),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             sp(),
         )
@@ -937,7 +940,7 @@ mod tests {
             HirExprKind::Call(HirCallExpr {
                 target: HirCallTarget::Method {
                     class: TypeId::new(class),
-                    method: axle_hir::MethodId::new(method),
+                    method: MethodId::new(method),
                 },
                 args: vec![
                     HirExpr::new(

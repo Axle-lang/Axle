@@ -39,11 +39,13 @@ pub(crate) use trait_methods::{
 use builder::{HirFunctionBuilder, KindTemplate};
 use throws::resolve_throws;
 
+use axle_ast::declaration::Parameter;
 use axle_ast::declaration::{
     Annotation, AnnotationArg, ConstructorDecl, FunctionDecl as AstFunctionDecl,
 };
 use axle_ast::expression::ExpressionKind;
 use axle_ast::statement::Block as AstBlock;
+use axle_ast::{ExternLink, OwnershipKind};
 use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunction, HirType, TypeId};
 
@@ -130,14 +132,8 @@ pub(crate) fn convert(
             .with_return_type(return_type)
             .with_throws(throws)
             .async_flag(decl.is_async)
-            .native_flag(matches!(
-                decl.extern_link,
-                Some(axle_ast::ExternLink::Import(_))
-            ))
-            .c_export_flag(
-                decl.extern_link
-                    .is_some_and(axle_ast::ExternLink::is_export),
-            )
+            .native_flag(matches!(decl.extern_link, Some(ExternLink::Import(_))))
+            .c_export_flag(decl.extern_link.is_some_and(ExternLink::is_export))
             .inline_flag(decl.is_inline)
             .with_link_name(link_name)
             .declared(declared)
@@ -174,7 +170,7 @@ pub(crate) fn convert_method(
     let is_instance = decl.is_instance_method();
     // Strip the receiver from the user-visible params: an instance
     // method's real arguments start after `self`.
-    let user_params: &[axle_ast::declaration::Parameter] = if is_instance {
+    let user_params: &[Parameter] = if is_instance {
         &decl.params[1..]
     } else {
         &decl.params
@@ -182,7 +178,7 @@ pub(crate) fn convert_method(
     let self_ownership = if is_instance {
         decl.params[0].ownership
     } else {
-        axle_ast::OwnershipKind::Borrowed
+        OwnershipKind::Borrowed
     };
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = resolve_throws(ctx, &decl.throws, span);
@@ -192,14 +188,8 @@ pub(crate) fn convert_method(
         .with_return_type(return_type)
         .with_throws(throws)
         .async_flag(decl.is_async)
-        .native_flag(matches!(
-            decl.extern_link,
-            Some(axle_ast::ExternLink::Import(_))
-        ))
-        .c_export_flag(
-            decl.extern_link
-                .is_some_and(axle_ast::ExternLink::is_export),
-        )
+        .native_flag(matches!(decl.extern_link, Some(ExternLink::Import(_))))
+        .c_export_flag(decl.extern_link.is_some_and(ExternLink::is_export))
         .inline_flag(decl.is_inline)
         .declared(declared)
         .pin_class(mc.class_type_id);
@@ -245,7 +235,7 @@ pub(crate) fn convert_struct_method(
     let is_instance = decl.is_instance_method();
     // The receiver is stripped from the user-visible parameter list: an
     // instance method's real arguments start after `self`.
-    let user_params: &[axle_ast::declaration::Parameter] = if is_instance {
+    let user_params: &[Parameter] = if is_instance {
         &decl.params[1..]
     } else {
         &decl.params
@@ -258,21 +248,15 @@ pub(crate) fn convert_struct_method(
         .with_return_type(return_type)
         .with_throws(throws)
         .async_flag(decl.is_async)
-        .native_flag(matches!(
-            decl.extern_link,
-            Some(axle_ast::ExternLink::Import(_))
-        ))
-        .c_export_flag(
-            decl.extern_link
-                .is_some_and(axle_ast::ExternLink::is_export),
-        )
+        .native_flag(matches!(decl.extern_link, Some(ExternLink::Import(_))))
+        .c_export_flag(decl.extern_link.is_some_and(ExternLink::is_export))
         .inline_flag(decl.is_inline)
         .declared(declared)
         .pin_class(mc.class_type_id);
     let self_ownership = if is_instance {
         decl.params[0].ownership
     } else {
-        axle_ast::OwnershipKind::Borrowed
+        OwnershipKind::Borrowed
     };
     let builder = if is_instance {
         builder
@@ -309,7 +293,7 @@ pub(crate) fn convert_enum_method(
     let is_instance = decl.is_instance_method();
     // The receiver is stripped from the user-visible parameter list: an
     // instance method's real arguments start after `self`.
-    let user_params: &[axle_ast::declaration::Parameter] = if is_instance {
+    let user_params: &[Parameter] = if is_instance {
         &decl.params[1..]
     } else {
         &decl.params
@@ -321,14 +305,8 @@ pub(crate) fn convert_enum_method(
         .with_return_type(return_type)
         .with_throws(throws)
         .async_flag(decl.is_async)
-        .native_flag(matches!(
-            decl.extern_link,
-            Some(axle_ast::ExternLink::Import(_))
-        ))
-        .c_export_flag(
-            decl.extern_link
-                .is_some_and(axle_ast::ExternLink::is_export),
-        )
+        .native_flag(matches!(decl.extern_link, Some(ExternLink::Import(_))))
+        .c_export_flag(decl.extern_link.is_some_and(ExternLink::is_export))
         .inline_flag(decl.is_inline);
     let builder = if is_instance {
         // A by-value enum receiver: `self` is the enum value, not a pointer.
@@ -381,7 +359,7 @@ pub(crate) fn convert_constructor(
         // A constructor initialises the fresh object — an implicitly mutable
         // receiver (it writes every field), never subject to the `self`
         // read-only rule.
-        .with_self(class_type_id, true, axle_ast::OwnershipKind::Mutable)
+        .with_self(class_type_id, true, OwnershipKind::Mutable)
         .with_params(&decl.params)
         .with_return_type(HirType::Unit)
         .with_throws(throws)
@@ -419,7 +397,7 @@ pub(crate) fn convert_destructor(
     HirFunctionBuilder::new(ctx, naming::dtor_of(class_name), span)
         // The destructor finalises the object — an implicitly mutable
         // receiver, never subject to the `self` read-only rule.
-        .with_self(class_type_id, true, axle_ast::OwnershipKind::Mutable)
+        .with_self(class_type_id, true, OwnershipKind::Mutable)
         .with_return_type(HirType::Unit)
         .pin_class(class_type_id)
         .with_kind(KindTemplate::Destructor(class_type_id))
@@ -428,6 +406,8 @@ pub(crate) fn convert_destructor(
 
 #[cfg(test)]
 mod tests {
+    use crate::error::ErrorCode;
+
     use super::*;
     use axle_ast::declaration::{Mutability, Parameter, VariableDecl};
     use axle_ast::expression::{Expression, ExpressionKind};
@@ -642,8 +622,7 @@ mod tests {
         let _ = convert(&mut ctx, &f, &ann, sp());
         let errs = ctx.take_errors();
         assert!(
-            errs.iter()
-                .any(|e| e.code == crate::error::ErrorCode::E0001),
+            errs.iter().any(|e| e.code == ErrorCode::E0001),
             "expected E0001 for the malformed @link_name, got {errs:?}"
         );
     }
@@ -729,8 +708,7 @@ mod tests {
         assert!(matches!(hf.kind, HirFunctionKind::Free));
         let errs = ctx.take_errors();
         assert!(
-            errs.iter()
-                .any(|e| e.code == crate::error::ErrorCode::E0014),
+            errs.iter().any(|e| e.code == ErrorCode::E0014),
             "expected E0014 for the unresolved ctor class, got {errs:?}"
         );
     }

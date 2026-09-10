@@ -5,6 +5,7 @@
 
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
+use axle_hir::PointerNullability;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
 use crate::error::SemanticError;
@@ -65,7 +66,7 @@ pub(super) fn shared_transition_call(
                 span,
                 result_ty,
                 HirExprKind::TryUnwrapShared(Box::new(axle_hir::HirTryUnwrap {
-                    nullability: axle_hir::PointerNullability::of_operand(&inner),
+                    nullability: PointerNullability::of_operand(&inner),
                     inner: Box::new(inner),
                 })),
             ))

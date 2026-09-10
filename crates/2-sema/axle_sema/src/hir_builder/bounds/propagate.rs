@@ -165,6 +165,10 @@ fn negate_cmp(op: CmpOp) -> CmpOp {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::HirLenSource;
+    use axle_hir::ParamId;
+    use axle_hir::ScalarSignedness;
+
     use super::*;
     use crate::hir_builder::bounds::IntRange;
     use axle_diagnostics::Span;
@@ -184,7 +188,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Param(axle_hir::ParamId::new(id)),
+            HirExprKind::Param(ParamId::new(id)),
         )
     }
 
@@ -215,7 +219,7 @@ mod tests {
             Span::dummy(),
             HirType::Bool,
             HirExprKind::CmpBinary(HirCmpBinary {
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -433,7 +437,7 @@ mod tests {
             HirType::I64,
             HirExprKind::ArrayLen(axle_hir::HirArrayLen {
                 receiver: Box::new(arr),
-                len_source: axle_hir::HirLenSource::default(),
+                len_source: HirLenSource::default(),
             }),
         );
         let mut s = BoundsScope::new();

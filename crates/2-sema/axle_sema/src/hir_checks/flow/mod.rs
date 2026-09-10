@@ -26,15 +26,16 @@ pub mod break_continue;
 pub mod definite_assignment;
 pub mod reachable_return;
 
-use axle_hir::HirProgram;
+use axle_hir::{HirProgram, HirType};
 
+use super::harness;
 use crate::error::SemanticError;
 
 /// Run every control-flow rule against `program`. Mirrors the
 /// loop in `return_type::check`; called alongside it from
 /// `build_with_ctx`.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    super::harness::for_each_user_function(program, errors, |f, errors| {
+    harness::for_each_user_function(program, errors, |f, errors| {
         if is_non_unit(&f.return_type) {
             bare_return::check_function(f, errors);
             reachable_return::check_function(f, &program.types, errors);
@@ -56,7 +57,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 /// error (the same `Error` short-circuit the rest of `flow` already
 /// applies — `bool_condition`, `match_expr` exhaustiveness).
 fn is_non_unit(ty: &axle_hir::HirType) -> bool {
-    !matches!(ty, axle_hir::HirType::Unit | axle_hir::HirType::Error)
+    !matches!(ty, HirType::Unit | HirType::Error)
 }
 
 #[cfg(test)]

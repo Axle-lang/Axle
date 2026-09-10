@@ -31,9 +31,12 @@
 //!   default-constructed (`handle = 0`) instance fails cleanly
 //!   instead of dereferencing null.
 
+use std::fmt::Display;
+
 use axle_common::lang::exception_name as exception_class_name;
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_runtime::sync::Mutex;
+use axle_runtime::thread;
 
 use crate::native::diagnostics;
 
@@ -181,7 +184,7 @@ pub fn with_or_raise<T, R, E>(
 ) -> R
 where
     T: 'static,
-    E: std::fmt::Display,
+    E: Display,
 {
     match with::<T, Result<R, E>>(handle, f) {
         Some(Ok(v)) => v,
@@ -256,7 +259,7 @@ pub fn with_mut<T: 'static, R>(handle: i64, f: impl FnOnce(&mut T) -> R) -> Opti
     if handle == 0 {
         return None;
     }
-    if axle_runtime::thread::threads_spawned() {
+    if thread::threads_spawned() {
         // SAFETY: live `Mutex<T>` address; shared `&` + real lock.
         let m = unsafe { &*(handle as *const Mutex<T>) };
         Some(f(&mut m.lock()))

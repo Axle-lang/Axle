@@ -8,6 +8,7 @@
 
 use std::collections::HashSet;
 
+use axle_hir::PointerNullability;
 use axle_hir::{
     ArrayElementCleanup, ArraySize, ElementOwnership, HirExpr, HirExprKind, HirFieldExpr, HirStmt,
     HirStmtKind, HirType, NodeIdAllocator, ParamId, SlotOwnership, TypeId,
@@ -261,7 +262,7 @@ pub(crate) fn field_cleanup_stmt_with_receiver(
                     // `nullable: true`, and the array walk with its per-slot
                     // null skip; it was the one release of the four that did
                     // not, so an unset `Shared` field faulted at every teardown.
-                    nullability: axle_hir::PointerNullability::MaybeNull,
+                    nullability: PointerNullability::MaybeNull,
                     class_id: field.ty.peel_class_id(),
                     inner: Box::new(field_expr),
                     atomicity: Default::default(),
@@ -300,6 +301,9 @@ pub(crate) fn field_cleanup_stmt_with_receiver(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ArenaId;
+    use axle_hir::FnAbi;
+
     use super::*;
     use axle_hir::{ArraySize, FunctionSig, HirType, TypeId};
 
@@ -395,10 +399,7 @@ mod tests {
     #[test]
     fn test_an_arena_field_is_not_released() {
         // The arena frees its own; a per-field release would free it twice.
-        let ty = HirType::ArenaRef(
-            Box::new(HirType::User(TypeId::new(1))),
-            axle_hir::ArenaId::new(0),
-        );
+        let ty = HirType::ArenaRef(Box::new(HirType::User(TypeId::new(1))), ArenaId::new(0));
         assert!(cleanup(&ty).is_none());
     }
 
@@ -452,7 +453,7 @@ mod tests {
                 return_type: Box::new(HirType::Unit),
                 is_async: false,
                 is_variadic: false,
-                abi: axle_hir::FnAbi::default(),
+                abi: FnAbi::default(),
             }),
             HirType::TypeParam(0),
             HirType::Error,

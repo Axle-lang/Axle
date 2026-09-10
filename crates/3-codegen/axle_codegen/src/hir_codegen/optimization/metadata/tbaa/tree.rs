@@ -17,6 +17,7 @@ use axle_hir::AliasClass;
 
 use super::class::{leaf_label, FieldDesc};
 use crate::error::CodegenError;
+use crate::labels;
 
 /// The layout facts needed to stamp a path-aware `!tbaa` on one field
 /// access. Built by [`super::plan::field_tbaa_plan`] (which reads
@@ -141,9 +142,7 @@ impl<'ctx> TbaaTree<'ctx> {
         if let Some(v) = self.struct_nodes.get(type_name) {
             return (v.fields == fields).then_some(v.node);
         }
-        let name = self
-            .md
-            .string(&crate::labels::ll_tbaa_struct_node(type_name));
+        let name = self.md.string(&labels::ll_tbaa_struct_node(type_name));
         let mut ops: Vec<BasicMetadataValueEnum<'ctx>> = Vec::with_capacity(1 + fields.len() * 2);
         ops.push(name.into());
         for d in fields {
@@ -519,8 +518,8 @@ mod tests {
     #[test]
     fn test_one_type_name_always_produces_one_label() {
         assert_eq!(
-            crate::labels::ll_tbaa_struct_node("HttpBody"),
-            crate::labels::ll_tbaa_struct_node("HttpBody"),
+            labels::ll_tbaa_struct_node("HttpBody"),
+            labels::ll_tbaa_struct_node("HttpBody"),
         );
     }
 
@@ -529,8 +528,8 @@ mod tests {
     #[test]
     fn test_two_type_names_get_two_labels() {
         assert_ne!(
-            crate::labels::ll_tbaa_struct_node("HttpBody"),
-            crate::labels::ll_tbaa_struct_node("HttpHead"),
+            labels::ll_tbaa_struct_node("HttpBody"),
+            labels::ll_tbaa_struct_node("HttpHead"),
         );
     }
 
@@ -539,7 +538,7 @@ mod tests {
     /// the same declaration cannot disagree.
     #[test]
     fn test_the_label_names_the_type() {
-        let label = crate::labels::ll_tbaa_struct_node("HttpBody");
+        let label = labels::ll_tbaa_struct_node("HttpBody");
         assert!(label.ends_with("HttpBody"), "{label}");
         // The literal, deliberately: this pins the wire spelling that a
         // reader of the emitted IR sees, so a rename of the constant

@@ -12,7 +12,7 @@ use axle_codegen_kernel::{expect_array_type, ElemGep};
 use axle_hir::{HirExpr, HirType};
 
 use crate::error::CodegenError;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{array_storage, ProgramCodegen};
 use crate::labels;
 
 /// Lower an `[a, b, c]` array literal to its `[N x T]` aggregate value.
@@ -51,7 +51,7 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
     for e in elements {
         let v_raw = cg.lower_expr(e)?;
         values.push(match elem_hir {
-            Some(et) => crate::hir_codegen::array_storage::widen_to_storage(cg, v_raw, et)?,
+            Some(et) => array_storage::widen_to_storage(cg, v_raw, et)?,
             None => v_raw,
         });
     }

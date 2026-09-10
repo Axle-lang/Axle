@@ -19,6 +19,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_sema_kernel::bounds::{verdict, Bound, Index, Intervals, Obligation};
 use axle_sema_kernel::dataflow::lattice::Lifted;
+use axle_sema_kernel::interval;
 use axle_sema_kernel::relational::{query_diff, tighten, Dbc, DiffKey};
 
 use crate::hir_analyses::relational::flow::in_state;
@@ -188,7 +189,7 @@ fn interface_facts_at(fname: &str, cs: &cfg_types::CallSiteRec, d: &Dbc) -> Dbc 
                 continue;
             }
             let c = query_diff(d, hi_caller, lo_caller, MAX_HOPS);
-            if c < axle_sema_kernel::interval::POS_INF {
+            if c < interval::POS_INF {
                 trace::interface_edge(fname, cs.hir_node, hi_iface, lo_iface, c);
                 tighten(&mut out, DiffKey::new(hi_iface, lo_iface), c);
             }

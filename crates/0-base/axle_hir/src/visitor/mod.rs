@@ -34,6 +34,14 @@ pub use visit_mut::{
 
 #[cfg(test)]
 mod tests {
+    use crate::expr::HirArithBinary;
+    use crate::expr::HirAwaitTimeout;
+    use crate::expr::HirNullCoalesce;
+    use crate::expr::ScalarSignedness;
+    use crate::ops::ArithOp;
+    use crate::HirAllocStrategy;
+    use crate::HirLenSource;
+
     use super::*;
     use crate::expr::{HirExpr, HirExprKind};
     use crate::ids::HirNodeId;
@@ -73,10 +81,10 @@ mod tests {
             HirNodeId::new(2),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::ArithBinary(crate::expr::HirArithBinary {
+            HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: crate::expr::ScalarSignedness::default(),
-                op: crate::ops::ArithOp::Add,
+                signedness: ScalarSignedness::default(),
+                op: ArithOp::Add,
                 lhs: Box::new(one),
                 rhs: Box::new(two),
                 unified_ty: HirType::I32,
@@ -146,10 +154,10 @@ mod tests {
             HirNodeId::new(12),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::ArithBinary(crate::expr::HirArithBinary {
+            HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: crate::expr::ScalarSignedness::default(),
-                op: crate::ops::ArithOp::Add,
+                signedness: ScalarSignedness::default(),
+                op: ArithOp::Add,
                 lhs: Box::new(one),
                 rhs: Box::new(two),
                 unified_ty: HirType::I32,
@@ -211,7 +219,7 @@ mod tests {
         // AwaitTimeout(future=1, millis=2)
         let await_timeout = wrap(
             10,
-            HirExprKind::AwaitTimeout(crate::expr::HirAwaitTimeout {
+            HirExprKind::AwaitTimeout(HirAwaitTimeout {
                 future: Box::new(leaf(1)),
                 millis: Box::new(leaf(2)),
                 unwind: Default::default(),
@@ -224,7 +232,7 @@ mod tests {
                 value: Box::new(leaf(3)),
                 count: Box::new(leaf(4)),
                 uninit_ok: false,
-                strategy: crate::HirAllocStrategy::default(),
+                strategy: HirAllocStrategy::default(),
                 fill_byte: None,
                 headered: false,
             },
@@ -232,7 +240,7 @@ mod tests {
         // NullCoalesce(lhs=AwaitTimeout, rhs=ArrayRepeat)
         wrap(
             12,
-            HirExprKind::NullCoalesce(crate::expr::HirNullCoalesce {
+            HirExprKind::NullCoalesce(HirNullCoalesce {
                 lhs: Box::new(await_timeout),
                 rhs: Box::new(array_repeat),
                 branchless: false,
@@ -260,7 +268,7 @@ mod tests {
     fn descends_into_both_await_timeout_fields() {
         let e = wrap(
             0,
-            HirExprKind::AwaitTimeout(crate::expr::HirAwaitTimeout {
+            HirExprKind::AwaitTimeout(HirAwaitTimeout {
                 future: Box::new(leaf(1)),
                 millis: Box::new(leaf(2)),
                 unwind: Default::default(),
@@ -279,7 +287,7 @@ mod tests {
                 value: Box::new(leaf(1)),
                 count: Box::new(leaf(2)),
                 uninit_ok: false,
-                strategy: crate::HirAllocStrategy::default(),
+                strategy: HirAllocStrategy::default(),
                 fill_byte: None,
                 headered: false,
             },
@@ -293,7 +301,7 @@ mod tests {
     fn descends_into_both_null_coalesce_operands() {
         let e = wrap(
             0,
-            HirExprKind::NullCoalesce(crate::expr::HirNullCoalesce {
+            HirExprKind::NullCoalesce(HirNullCoalesce {
                 lhs: Box::new(leaf(1)),
                 rhs: Box::new(leaf(2)),
                 branchless: false,
@@ -314,7 +322,7 @@ mod tests {
                 idx: Box::new(leaf(2)),
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::default(),
-                len_source: crate::HirLenSource::Unknown,
+                len_source: HirLenSource::Unknown,
             }),
         );
         let mut c = IntCounter::default();

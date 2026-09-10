@@ -13,6 +13,8 @@
 //! `alloc_param_id`) and the `begin_function` shorthand also live
 //! here — they're operationally part of the function-lifecycle dance.
 
+use std::ops::{Deref, DerefMut};
+
 use axle_hir::{HirNodeId, LocalId, NodeIdAllocator, ParamId};
 
 use super::function_ctx::FunctionCtx;
@@ -142,14 +144,14 @@ impl<'a> LowerFnCtx<'a> {
     }
 }
 
-impl<'a> std::ops::Deref for LowerFnCtx<'a> {
+impl<'a> Deref for LowerFnCtx<'a> {
     type Target = LowerCtx;
     fn deref(&self) -> &LowerCtx {
         self.ctx
     }
 }
 
-impl<'a> std::ops::DerefMut for LowerFnCtx<'a> {
+impl<'a> DerefMut for LowerFnCtx<'a> {
     fn deref_mut(&mut self) -> &mut LowerCtx {
         self.ctx
     }

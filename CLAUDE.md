@@ -279,6 +279,8 @@ renames, test counts. The git tag annotation may carry that detail.
   `super::super::` chain. A type used only in `#[cfg(test)]` is imported *there*.
   Four groups, blank-line separated: `std`, third-party crates (`inkwell`, …),
   workspace crates (`axle_*`), then local — one `use` per path prefix (G-6).
+  A path stops where the name starts speaking: a type bare, a variant with its
+  owner, a free function with its module (`mem::take`) — G-7.
 - **Split by responsibility** (rule 8). A file is one responsibility with a `//!`
   that names it. The cap is a symptom; mixed responsibilities are the defect.
 - **Leave no shadow.** No dead code kept "in case", no half-applied rename, no

@@ -1,4 +1,5 @@
 use super::{walk_block, AstVisitor};
+use crate::expression::MatchTypeBody;
 use crate::expression::{Expression, ExpressionKind, LambdaBody, StringPart};
 use crate::types::AxleType;
 
@@ -173,7 +174,7 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
             walk_type(visitor, scrutinee);
             for arm in arms {
                 super::walk_type_pattern(visitor, &arm.pattern);
-                if let crate::expression::MatchTypeBody::Expr(e) = &arm.body {
+                if let MatchTypeBody::Expr(e) = &arm.body {
                     walk_expression(visitor, e);
                 }
             }
@@ -273,6 +274,16 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
 
 #[cfg(test)]
 mod tests {
+    use crate::declaration::ClassDecl;
+    use crate::declaration::StructDecl;
+    use crate::declaration::TypePattern;
+    use crate::expression::BinaryOp;
+    use crate::expression::FieldInit;
+    use crate::expression::MatchTypeArm;
+    use crate::expression::UnaryOp;
+    use crate::program::Program;
+    use crate::statement::MatchArm;
+
     use super::*;
     use crate::declaration::{Declaration, FunctionDecl};
     use crate::pattern::Pattern;
@@ -286,11 +297,11 @@ mod tests {
     }
 
     impl AstVisitor for CountingVisitor {
-        fn visit_program(&mut self, _: &crate::program::Program) {}
+        fn visit_program(&mut self, _: &Program) {}
         fn visit_declaration(&mut self, _: &Declaration) {}
         fn visit_function(&mut self, _: &FunctionDecl) {}
-        fn visit_class(&mut self, _: &crate::declaration::ClassDecl) {}
-        fn visit_struct(&mut self, _: &crate::declaration::StructDecl) {}
+        fn visit_class(&mut self, _: &ClassDecl) {}
+        fn visit_struct(&mut self, _: &StructDecl) {}
         fn visit_statement(&mut self, _: &crate::statement::Statement) {}
         fn visit_expression(&mut self, _: &Expression) {
             self.expression_count += 1;
@@ -396,11 +407,11 @@ mod tests {
     }
 
     impl AstVisitor for TaggingVisitor {
-        fn visit_program(&mut self, _: &crate::program::Program) {}
+        fn visit_program(&mut self, _: &Program) {}
         fn visit_declaration(&mut self, _: &Declaration) {}
         fn visit_function(&mut self, _: &FunctionDecl) {}
-        fn visit_class(&mut self, _: &crate::declaration::ClassDecl) {}
-        fn visit_struct(&mut self, _: &crate::declaration::StructDecl) {}
+        fn visit_class(&mut self, _: &ClassDecl) {}
+        fn visit_struct(&mut self, _: &StructDecl) {}
         fn visit_statement(&mut self, _: &crate::statement::Statement) {
             self.events.push("stmt".to_string());
         }
@@ -437,7 +448,7 @@ mod tests {
         let expr = Expression::new(
             ExpressionKind::Binary {
                 left: Box::new(int(1)),
-                op: crate::expression::BinaryOp::Add,
+                op: BinaryOp::Add,
                 right: Box::new(int(2)),
             },
             Span::new(0, 1),
@@ -455,7 +466,7 @@ mod tests {
     fn test_walk_expression_unary_visits_operand() {
         let expr = Expression::new(
             ExpressionKind::Unary {
-                op: crate::expression::UnaryOp::Negate,
+                op: UnaryOp::Negate,
                 operand: Box::new(int(5)),
             },
             Span::new(0, 1),
@@ -626,12 +637,12 @@ mod tests {
                 name_span: Span::new(0, 1),
                 spread: None,
                 fields: vec![
-                    crate::expression::FieldInit {
+                    FieldInit {
                         name: "x".to_string(),
                         value: int(1),
                         span: Span::new(0, 1),
                     },
-                    crate::expression::FieldInit {
+                    FieldInit {
                         name: "y".to_string(),
                         value: int(2),
                         span: Span::new(0, 1),
@@ -787,7 +798,7 @@ mod tests {
         let compound = Expression::new(
             ExpressionKind::CompoundAssignment {
                 target: Box::new(ident("y")),
-                op: crate::expression::BinaryOp::Add,
+                op: BinaryOp::Add,
                 value: Box::new(int(2)),
             },
             Span::new(0, 1),
@@ -1006,7 +1017,7 @@ mod tests {
         let expr = Expression::new(
             ExpressionKind::Match {
                 value: Box::new(ident("x")),
-                arms: vec![crate::statement::MatchArm {
+                arms: vec![MatchArm {
                     pattern: Pattern::Literal(int(1)),
                     guard: None,
                     body: int(2),
@@ -1037,7 +1048,7 @@ mod tests {
         let expr = Expression::new(
             ExpressionKind::Match {
                 value: Box::new(ident("x")),
-                arms: vec![crate::statement::MatchArm {
+                arms: vec![MatchArm {
                     pattern: Pattern::Binding("n".to_string()),
                     guard: Some(ident("cond")),
                     body: int(2),
@@ -1066,14 +1077,14 @@ mod tests {
             ExpressionKind::MatchType {
                 scrutinee: Box::new(AxleType::I32),
                 arms: vec![
-                    crate::expression::MatchTypeArm {
-                        pattern: crate::declaration::TypePattern::Type(AxleType::I32),
-                        body: crate::expression::MatchTypeBody::Expr(Box::new(int(1))),
+                    MatchTypeArm {
+                        pattern: TypePattern::Type(AxleType::I32),
+                        body: MatchTypeBody::Expr(Box::new(int(1))),
                         span: Span::new(0, 1),
                     },
-                    crate::expression::MatchTypeArm {
-                        pattern: crate::declaration::TypePattern::Wildcard,
-                        body: crate::expression::MatchTypeBody::Unsupported("nope".to_string()),
+                    MatchTypeArm {
+                        pattern: TypePattern::Wildcard,
+                        body: MatchTypeBody::Unsupported("nope".to_string()),
                         span: Span::new(0, 1),
                     },
                 ],

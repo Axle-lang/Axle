@@ -17,13 +17,14 @@
 //! decs are emitted by `emit_loop_exit_decs`), so they count as a last
 //! statement that exits even though they do not leave the function.
 
+use axle_hir::control_flow;
 use axle_hir::{HirStmt, HirStmtKind};
 
 /// `true` when control cannot fall through past `stmt` to the point where
 /// `rewrite_block` would append scope-exit decs.
 pub(super) fn stmt_exits(stmt: &HirStmt) -> bool {
     matches!(stmt.kind, HirStmtKind::Break | HirStmtKind::Continue)
-        || axle_hir::control_flow::stmt_terminates(stmt, false)
+        || control_flow::stmt_terminates(stmt, false)
 }
 
 #[cfg(test)]

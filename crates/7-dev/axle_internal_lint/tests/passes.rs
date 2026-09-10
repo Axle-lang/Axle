@@ -13,6 +13,7 @@
 //! say in a `&str`.
 
 use std::fs;
+use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
@@ -56,7 +57,7 @@ fn tree_at(sources: &[(&str, &str)]) -> TempDir {
 /// corpus declines — which is what `findings`' non-vacuity assertion caught
 /// as soon as that rule applies, rather than a suite quietly passing over
 /// nothing.
-fn write_manifest(root: &std::path::Path, rel: &str) {
+fn write_manifest(root: &Path, rel: &str) {
     let parts: Vec<&str> = rel.split('/').collect();
     if parts.len() < 4 || parts[0] != "crates" {
         return;
@@ -1662,8 +1663,8 @@ fn test_the_repository_itself_honours_every_rule() {
 
 /// The two markers `axle_doccheck` uses, so the tools cannot disagree about
 /// where the repository starts.
-fn repo_root() -> Option<std::path::PathBuf> {
-    let mut here = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+fn repo_root() -> Option<PathBuf> {
+    let mut here = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     loop {
         if here.join("Cargo.toml").is_file() && here.join(".claude").is_dir() {
             return Some(here);

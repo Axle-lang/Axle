@@ -37,13 +37,15 @@ use ropey::Rope;
 use tower_lsp::lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position, Range};
 
 use axle_diagnostics::{SourceId, Span};
+use axle_hir::naming;
 use axle_hir::{
     walk_hir_program, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
     HirFunction, HirLambda, HirParameter, HirStmt, HirStmtKind, HirTypeDef, HirVisit, TypeId,
 };
 
-use crate::conversions::to_tower_range;
+use crate::conversions::{self, to_tower_range};
 use crate::document::Document;
+use crate::{render, signature_help};
 
 mod anchors;
 use anchors::{build_hint, lambda_param_region, name_end_anchor, starts_with_paren};
@@ -83,7 +85,7 @@ pub fn hints_in_range(doc: &Document, range: Range) -> Vec<InlayHint> {
 /// the UTF-16 `character` column is decoded to a UTF-8 byte column — adding
 /// it raw drifts every hint after the first multi-byte char on a line.
 fn position_to_byte_offset(rope: &Rope, pos: Position) -> u32 {
-    crate::conversions::position_to_offset(rope, pos)
+    conversions::position_to_offset(rope, pos)
         .unwrap_or_else(|| u32::try_from(rope.len_bytes()).unwrap_or(u32::MAX))
 }
 
@@ -193,10 +195,10 @@ impl<'a> Collector<'a> {
             | HirCallTarget::Indirect(_)
             | HirCallTarget::Import(_) => return,
         };
-        let Some(callee) = crate::signature_help::resolve_callee(call, self.hir) else {
+        let Some(callee) = signature_help::resolve_callee(call, self.hir) else {
             return;
         };
-        let names = crate::render::param_names(self.hir, callee);
+        let names = render::param_names(self.hir, callee);
         let Some(user_args) = call.args.get(arg_offset..) else {
             return;
         };
@@ -234,7 +236,7 @@ impl<'a> Collector<'a> {
         let names: Vec<String> = m
             .params
             .iter()
-            .filter(|p| p.name != axle_hir::naming::SELF_PARAM_NAME)
+            .filter(|p| p.name != naming::SELF_PARAM_NAME)
             .map(|p| p.name.clone())
             .collect();
         // Receiver occupies args[0]; user args begin at 1.
@@ -326,7 +328,7 @@ impl<'a> Collector<'a> {
     fn lambda_type_hint(&self, param: &HirParameter, anchor_byte: u32) -> Option<InlayHint> {
         let anchor = Span::with_source(self.source, anchor_byte, anchor_byte);
         let range_start = to_tower_range(self.source_map.span_to_lsp_range(anchor)?).start;
-        let ty_str = crate::render::render_type(self.hir, &param.ty);
+        let ty_str = render::render_type(self.hir, &param.ty);
         Some(InlayHint {
             position: Position {
                 line: range_start.line,

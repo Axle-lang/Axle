@@ -23,7 +23,9 @@
 //! `HirStmtKind::…` is the decision the rule is about, whatever the scrutinee
 //! looks like and however the lines fall.
 
-use syn::visit::Visit;
+use proc_macro2::TokenTree;
+use syn::visit::{self, Visit};
+use syn::Pat;
 
 use super::{impl_item_is_test_gated, item_is_test_gated, line_of, Pass};
 use crate::corpus::Corpus;
@@ -106,13 +108,13 @@ fn names_a_shape_variant(pat: &syn::Pat) -> bool {
             .any(|s| SHAPE_ENUMS.contains(&s.ident.to_string().as_str()))
     }
     match pat {
-        syn::Pat::Path(p) => path_is_shape(&p.path),
-        syn::Pat::TupleStruct(t) => path_is_shape(&t.path),
-        syn::Pat::Struct(s) => path_is_shape(&s.path),
-        syn::Pat::Reference(r) => names_a_shape_variant(&r.pat),
-        syn::Pat::Paren(p) => names_a_shape_variant(&p.pat),
-        syn::Pat::Or(o) => o.cases.iter().any(names_a_shape_variant),
-        syn::Pat::Ident(i) => i
+        Pat::Path(p) => path_is_shape(&p.path),
+        Pat::TupleStruct(t) => path_is_shape(&t.path),
+        Pat::Struct(s) => path_is_shape(&s.path),
+        Pat::Reference(r) => names_a_shape_variant(&r.pat),
+        Pat::Paren(p) => names_a_shape_variant(&p.pat),
+        Pat::Or(o) => o.cases.iter().any(names_a_shape_variant),
+        Pat::Ident(i) => i
             .subpat
             .as_ref()
             .is_some_and(|(_, p)| names_a_shape_variant(p)),
@@ -125,14 +127,14 @@ impl<'ast> Visit<'ast> for Walk {
         if item_is_test_gated(item) {
             return;
         }
-        syn::visit::visit_item(self, item);
+        visit::visit_item(self, item);
     }
 
     fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
         if impl_item_is_test_gated(item) {
             return;
         }
-        syn::visit::visit_impl_item(self, item);
+        visit::visit_impl_item(self, item);
     }
 
     fn visit_expr_match(&mut self, m: &'ast syn::ExprMatch) {
@@ -142,7 +144,7 @@ impl<'ast> Visit<'ast> for Walk {
                 "match on a HIR expr/stmt kind".to_string(),
             ));
         }
-        syn::visit::visit_expr_match(self, m);
+        visit::visit_expr_match(self, m);
     }
 
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
@@ -152,7 +154,7 @@ impl<'ast> Visit<'ast> for Walk {
         // invocation is the same shape.
         if mac.path.is_ident("matches") {
             let names_shape = mac.tokens.clone().into_iter().any(|t| {
-                matches!(&t, proc_macro2::TokenTree::Ident(i)
+                matches!(&t, TokenTree::Ident(i)
                     if SHAPE_ENUMS.contains(&i.to_string().as_str()))
             });
             if names_shape {
@@ -162,6 +164,6 @@ impl<'ast> Visit<'ast> for Walk {
                 ));
             }
         }
-        syn::visit::visit_macro(self, mac);
+        visit::visit_macro(self, mac);
     }
 }

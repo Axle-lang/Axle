@@ -5,6 +5,7 @@
 
 use axle_ast::Span;
 use axle_hir::stdlib_metadata::HirTypeRef;
+use axle_hir::{ArenaId, ArraySize, FnAbi};
 use axle_hir::{HirType, TupleShape};
 
 use super::LowerCtx;
@@ -53,17 +54,16 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
             }
         }
         HeapShared(inner) => HirType::HeapShared(Box::new(lower_type_ref(ctx, inner, span))),
-        ArenaRef(inner) => HirType::ArenaRef(
-            Box::new(lower_type_ref(ctx, inner, span)),
-            axle_hir::ArenaId::new(0),
-        ),
+        ArenaRef(inner) => {
+            HirType::ArenaRef(Box::new(lower_type_ref(ctx, inner, span)), ArenaId::new(0))
+        }
         Borrow(inner) => HirType::Borrow(Box::new(lower_type_ref(ctx, inner, span))),
         Nullable(inner) => HirType::Nullable(Box::new(lower_type_ref(ctx, inner, span))),
         Array { elem, size } => HirType::Array {
             elem: Box::new(lower_type_ref(ctx, elem, span)),
             size: match size {
-                Some(n) => axle_hir::ArraySize::Static(*n),
-                None => axle_hir::ArraySize::Dynamic,
+                Some(n) => ArraySize::Static(*n),
+                None => ArraySize::Dynamic,
             },
         },
         Tuple(parts) => HirType::Tuple(TupleShape::unlabelled(
@@ -91,7 +91,7 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
             // The stdlib metadata carries no ABI: every function type it
             // describes is one the stdlib itself declared, and the stdlib
             // is Axle on both sides of every signature it exports.
-            abi: axle_hir::FnAbi::Axle,
+            abi: FnAbi::Axle,
         }),
     }
 }
@@ -275,7 +275,7 @@ mod tests {
         );
         assert_eq!(
             got,
-            HirType::ArenaRef(Box::new(HirType::I32), axle_hir::ArenaId::new(0))
+            HirType::ArenaRef(Box::new(HirType::I32), ArenaId::new(0))
         );
     }
 

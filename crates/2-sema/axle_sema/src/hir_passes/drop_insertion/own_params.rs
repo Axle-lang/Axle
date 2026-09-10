@@ -25,9 +25,10 @@
 //! `own` parameter of a released type carries a ledger verdict, and a name
 //! reaching one can only get that verdict.
 
-use axle_hir::NodeBuilder;
+use axle_common::Mutability;
+use axle_hir::{naming, NodeBuilder};
 use axle_hir::{HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, HirVariableDecl, ParamId};
-use axle_hir_facts::ownership::param::capture::CapturePolicy;
+use axle_hir_facts::ownership::param::capture::{self, CapturePolicy};
 use axle_sema_kernel::ownership::Origin;
 
 use super::release::{Backed, Withheld};
@@ -64,7 +65,7 @@ use super::{is_drop_owned_object, Walker};
 /// handle class is a copied `i64` registry index whose transfer the `close`
 /// gate decides.
 pub(super) fn owned_param_verdicts(f: &HirFunction) -> Vec<OwnedParam> {
-    let captured = axle_hir_facts::ownership::param::capture::captured_params_policy(
+    let captured = capture::captured_params_policy(
         &f.body,
         f.receiver_param().map(|p| p.0),
         CapturePolicy {
@@ -138,7 +139,7 @@ impl Walker<'_> {
                 continue;
             }
             let span = self.fn_span;
-            let name = axle_hir::naming::owned_param_binding_name(&p.name);
+            let name = naming::owned_param_binding_name(&p.name);
             let local = self.minter.fresh(|_| name.clone(), p.ty.clone(), span);
             self.local_tys.insert(local, p.ty.clone());
             self.adopted_params.insert(local);
@@ -160,7 +161,7 @@ impl Walker<'_> {
                     name,
                     ty: p.ty.clone(),
                     init: Some(init),
-                    mutability: axle_common::Mutability::Const,
+                    mutability: Mutability::Const,
                 }),
                 span,
             ));

@@ -8,6 +8,7 @@ use inkwell::values::BasicValueEnum;
 use axle_codegen_kernel::{CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge};
 use axle_hir::{HirBlock, HirExpr, HirNullCoalesce, HirType};
 
+use super::numeric;
 use super::{dispatch_stmt, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::nullable::{self, NullTest};
@@ -48,7 +49,7 @@ fn null_coalesce_select<'ctx, 'hir>(
     // Coerce the fallback to the result width (`i64_null ?? -1` widens the
     // i32 `-1`); a no-op for pointer-shaped results (string `?? "default"`).
     let rhs_val = cg.lower_expr(rhs)?;
-    let rhs_val = super::numeric::coerce_numeric(cg, rhs_val, result_ty)?;
+    let rhs_val = numeric::coerce_numeric(cg, rhs_val, result_ty)?;
     let (present, live_lhs) = nullable::test_and_value(cg, &lhs.ty, lhs_val, NullTest::Present)?;
     Ok(cg
         .ir()
@@ -89,7 +90,7 @@ fn null_coalesce_branch<'ctx, 'hir>(
     // Sema accepts a narrower fallback (`i64_null ?? -1`, the `-1` an i32) by
     // widening it to the result type; the φ needs both incomings at the exact
     // result width. A no-op for pointer-shaped results.
-    let rhs_val = super::numeric::coerce_numeric(cg, rhs_val, result_ty)?;
+    let rhs_val = numeric::coerce_numeric(cg, rhs_val, result_ty)?;
 
     let ty = cg.mcg.type_mapper.map(result_ty)?;
     Ok(guard.seal(&cg.ir(), ty, rhs_val, live_lhs, labels::LL_IFX_PHI)?)
@@ -152,8 +153,8 @@ fn lower_arm<'ctx, 'hir>(
         return Ok(None);
     }
 
-    let val = super::numeric::coerce_numeric(cg, val, result_ty)?;
-    let val = crate::hir_codegen::nullable::coerce_nullable_boundary(cg, result_ty, val)?;
+    let val = numeric::coerce_numeric(cg, val, result_ty)?;
+    let val = nullable::coerce_nullable_boundary(cg, result_ty, val)?;
     Ok(Some(val))
 }
 
@@ -225,6 +226,8 @@ pub(in crate::hir_codegen) fn block_expr<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::StringId;
+
     use crate::hir_codegen::expr::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -297,7 +300,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::String,
-            HirExprKind::StringLiteral(axle_hir::StringId::new(0)),
+            HirExprKind::StringLiteral(StringId::new(0)),
         );
         // rhs = { return; } — a String-typed block-expr that never
         // reaches the merge because it returns out of the function.

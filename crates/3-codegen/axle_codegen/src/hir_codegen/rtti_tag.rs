@@ -59,6 +59,7 @@ use axle_codegen_kernel::Addr;
 use axle_common::abi;
 use axle_hir::{HirTypeDef, TypeId};
 
+use super::read::class;
 use super::{read, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
@@ -123,7 +124,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // Two independent displacements, composed in the only order that makes
         // sense: sema's packing permutes the *user* fields among themselves,
         // and the header (when there is one) sits in front of all of them.
-        super::read::class::field_slot(self, ty, logical) + self.class_header_slots(ty)
+        class::field_slot(self, ty, logical) + self.class_header_slots(ty)
     }
 
     /// How many slots precede the user fields — one for a normal class's

@@ -409,6 +409,8 @@ pub extern "C" fn axle_arena_free_all() {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::abi::symbol;
+
     use super::*;
     // Reached only from the assertions below, so imported here rather than at
     // file scope, where it would read as a production dependency of the wiring.
@@ -644,7 +646,7 @@ mod tests {
     /// alignment the runtime enforces.
     #[test]
     fn abi_align_matches() {
-        assert_eq!(ALIGN as u64, axle_common::abi::symbol::ARENA_ALIGN);
+        assert_eq!(ALIGN as u64, symbol::ARENA_ALIGN);
     }
 
     #[test]

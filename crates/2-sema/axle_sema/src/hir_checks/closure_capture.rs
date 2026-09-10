@@ -20,11 +20,12 @@
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirType};
 
+use super::harness;
 use crate::error::SemanticError;
 
 /// Run the capturing-closure concurrency check on every user function.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    super::harness::for_each_user_function(program, errors, check_function);
+    harness::for_each_user_function(program, errors, check_function);
 }
 
 fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
@@ -78,6 +79,8 @@ impl HirVisit for ClosureConcurrencyWalk<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::FnAbi;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -98,7 +101,7 @@ mod tests {
                 return_type: Box::new(HirType::I32),
                 is_async: false,
                 is_variadic: false,
-                abi: axle_hir::FnAbi::Axle,
+                abi: FnAbi::Axle,
             }),
             HirExprKind::Closure(HirClosure {
                 escape: Default::default(),

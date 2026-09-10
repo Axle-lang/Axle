@@ -3,12 +3,14 @@
 
 use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
 
+use axle_common::limits;
 use axle_hir::{
     naming, primitive_methods, HirExpr, HirProgram, HirType, HirTypeDef, HirVisit, TypeId,
 };
 
+use super::context;
 use crate::document::Document;
-use crate::render;
+use crate::{imports, render};
 
 /// `snippets` is the client's `completionItem.snippetSupport` capability;
 /// when set, each method item carries a `name(${1:p})$0` call snippet.
@@ -45,7 +47,7 @@ pub(super) fn member_items(
 /// acceptable while the file is broken.
 fn member_items_by_name(doc: &Document, receiver_end: u32, snippets: bool) -> Vec<CompletionItem> {
     let prefix = doc.rope.byte_slice(..receiver_end as usize).to_string();
-    let name = super::context::trailing_identifier(&prefix);
+    let name = context::trailing_identifier(&prefix);
     if name.is_empty() {
         return Vec::new();
     }
@@ -90,7 +92,7 @@ fn items_for_type(ty: &HirType, hir: &HirProgram, snippets: bool) -> Vec<Complet
     match ty {
         HirType::User(id) => collect_user_type_members(*id, hir, &mut out, 0, snippets),
         HirType::String => collect_primitive_methods(
-            axle_hir::primitive_methods::STRING_METHODS
+            primitive_methods::STRING_METHODS
                 .iter()
                 .map(|e| (e.name, &e.ret)),
             hir,
@@ -151,7 +153,7 @@ fn collect_builtin_properties(ty: &HirType, hir: &HirProgram, out: &mut Vec<Comp
         out.push(CompletionItem {
             label: name.into(),
             kind: Some(CompletionItemKind::FIELD),
-            detail: Some(format!(": {}", crate::render::render_type(hir, &ret))),
+            detail: Some(format!(": {}", render::render_type(hir, &ret))),
             ..Default::default()
         });
     }
@@ -167,7 +169,7 @@ fn collect_user_type_members(
     // Inheritance walk cap — guards against malformed cycles. Shares the
     // compiler's own inheritance limit so completion never cuts off a
     // hierarchy the compiler would still accept.
-    if depth as usize > axle_common::limits::MAX_INHERITANCE_DEPTH {
+    if depth as usize > limits::MAX_INHERITANCE_DEPTH {
         return;
     }
     let Some((_, def)) = hir.types.get(id.0 as usize) else {
@@ -227,7 +229,7 @@ fn collect_user_type_members(
                     item,
                     snippets,
                     bare,
-                    &crate::render::param_names(hir, f),
+                    &render::param_names(hir, f),
                 ));
             }
             if let Some(base_id) = base {
@@ -294,7 +296,7 @@ pub(super) fn bare_method_name(qualified: &str) -> &str {
     if let Some((_, rest)) = qualified.rsplit_once(naming::LLVM_SEP) {
         return rest;
     }
-    if let Some((_, rest)) = qualified.rsplit_once(crate::imports::PATH_SEP) {
+    if let Some((_, rest)) = qualified.rsplit_once(imports::PATH_SEP) {
         return rest;
     }
     qualified
@@ -316,7 +318,7 @@ fn collect_primitive_methods<'a>(
         let item = CompletionItem {
             label: name.into(),
             kind: Some(CompletionItemKind::METHOD),
-            detail: Some(format!(": {}", crate::render::render_type(hir, ret))),
+            detail: Some(format!(": {}", render::render_type(hir, ret))),
             ..Default::default()
         };
         // The primitive-method table carries no parameter info, so the

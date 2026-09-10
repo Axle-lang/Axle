@@ -21,6 +21,7 @@
 
 use std::collections::HashMap;
 
+use axle_common::limits;
 use axle_hir::{DtorOrigin, Finalization, HirFunctionKind, HirProgram, HirTypeDef, TypeId};
 
 /// Record on each class definition where its destructor comes from.
@@ -120,7 +121,7 @@ fn stamp_finalization(program: &mut HirProgram) {
             let mut walked = 0;
             while let Some(b) = probe {
                 walked += 1;
-                if walked > axle_common::limits::MAX_INHERITANCE_DEPTH {
+                if walked > limits::MAX_INHERITANCE_DEPTH {
                     acc = Finalization::UserEffecting;
                     break;
                 }

@@ -197,6 +197,10 @@ fn mark_self_field_write(expr: &HirExpr, class: axle_hir::TypeId, written: &mut 
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ArithOp;
+    use axle_hir::CompoundOp;
+    use axle_hir::LocalId;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::Visibility;
@@ -601,7 +605,7 @@ mod tests {
             sp(),
             HirType::Unit,
             HirExprKind::Compound(axle_hir::HirCompoundExpr {
-                op: axle_hir::CompoundOp::Arith(axle_hir::ArithOp::Add),
+                op: CompoundOp::Arith(ArithOp::Add),
                 target,
                 value: Box::new(value),
             }),
@@ -616,7 +620,7 @@ mod tests {
                 HirNodeId::new(0),
                 sp(),
                 HirType::HeapOwned(Box::new(HirType::User(class))),
-                HirExprKind::Local(axle_hir::LocalId::new(0)),
+                HirExprKind::Local(LocalId::new(0)),
             )),
             index,
             origin: class,

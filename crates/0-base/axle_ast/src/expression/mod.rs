@@ -19,6 +19,7 @@ pub use parts::{FieldInit, StringPart};
 use axle_common::NodeId;
 use axle_diagnostics::Span;
 
+use crate::declaration::TypePattern;
 use crate::statement::{Block, MatchArm};
 use crate::types::AxleType;
 
@@ -408,7 +409,7 @@ pub enum ExpressionKind {
 /// One arm of a [`ExpressionKind::MatchType`].
 #[derive(Debug, Clone)]
 pub struct MatchTypeArm {
-    pub pattern: crate::declaration::TypePattern,
+    pub pattern: TypePattern,
     pub body: MatchTypeBody,
     pub span: Span,
 }

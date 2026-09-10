@@ -67,8 +67,9 @@ pub(super) fn wrap_class_or_handle(ctx: &LowerCtx, id: TypeId) -> HirType {
 /// path as a generic class and its instance is looked up by the same name.
 pub(crate) fn type_name(ctx: &LowerCtx, id: TypeId) -> Option<String> {
     match ctx.program.types.get(id.0 as usize).map(|(_, def)| def) {
-        Some(axle_hir::HirTypeDef::Class { name, .. })
-        | Some(axle_hir::HirTypeDef::Struct { name, .. }) => Some(name.clone()),
+        Some(HirTypeDef::Class { name, .. }) | Some(HirTypeDef::Struct { name, .. }) => {
+            Some(name.clone())
+        }
         _ => None,
     }
 }

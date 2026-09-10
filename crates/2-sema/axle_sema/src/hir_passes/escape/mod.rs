@@ -52,6 +52,8 @@ mod stamp;
 mod tests;
 
 use arena::promote_arena_allocations;
+
+use axle_hir::HirExprKind;
 pub(in crate::hir_passes) use origin::{OriginMap, OriginVariants};
 
 use axle_hir::{HirProgram, HirVisitMut};
@@ -85,8 +87,8 @@ pub(super) fn peel_escape_receiver(expr: &axle_hir::HirExpr) -> Option<&axle_hir
         return None;
     }
     match &expr.kind {
-        axle_hir::HirExprKind::Field(f) | axle_hir::HirExprKind::SafeField(f) => Some(&f.receiver),
-        axle_hir::HirExprKind::Index(i) => Some(&i.receiver),
+        HirExprKind::Field(f) | HirExprKind::SafeField(f) => Some(&f.receiver),
+        HirExprKind::Index(i) => Some(&i.receiver),
         _ => None,
     }
 }

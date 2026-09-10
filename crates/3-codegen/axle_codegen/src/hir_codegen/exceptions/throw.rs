@@ -12,9 +12,8 @@ use super::unwind::emit_unwind_terminator;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::cleanup::unwind_chain;
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
-use crate::hir_codegen::read;
 use crate::hir_codegen::runtime_call::RuntimeCall;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
 
 // The native-throw message load reads from the exception pointer's base

@@ -85,6 +85,8 @@ pub(super) fn lower_shuffle<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ParamId;
+
     use crate::hir_codegen::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -212,7 +214,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             f32x4.vec(),
-            HirExprKind::Param(axle_hir::ParamId::new(0)),
+            HirExprKind::Param(ParamId::new(0)),
         );
         let shuffle = HirExpr::new(
             HirNodeId::new(0),
@@ -231,7 +233,7 @@ mod tests {
         let f = HirFunction {
             name: "f".into(),
             params: vec![axle_hir::HirParameter {
-                id: axle_hir::ParamId::new(0),
+                id: ParamId::new(0),
                 name: "v".into(),
                 ty: f32x4.vec(),
                 ..Default::default()

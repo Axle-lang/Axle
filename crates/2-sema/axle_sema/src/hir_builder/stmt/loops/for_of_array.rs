@@ -32,14 +32,17 @@
 //! owns something.
 
 use axle_ast::statement::Block as AstBlock;
+use axle_ast::Mutability;
 use axle_common::VectorizeHint;
 use axle_diagnostics::Span;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind, HirType, LocalId,
 };
+use axle_hir::{HirLoopMeta, RangeSignedness};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::access_grp::builtin_property_lowering::array_len_of;
+use crate::hir_builder::expr::mem::collections;
 
 /// The slot holding a computed iterable, evaluated once before the loop.
 const ITER_NAME: &str = "__for_iter";
@@ -107,7 +110,7 @@ pub(super) fn desugar(
                 // Default false; populated by `analysis::loop_shape::run`
                 // once the body is final.
                 has_outer_continue: false,
-                meta: axle_hir::HirLoopMeta::from_source_hint(vectorize_hint),
+                meta: HirLoopMeta::from_source_hint(vectorize_hint),
             }),
             span,
         );
@@ -175,7 +178,7 @@ fn index_range(ctx: &mut LowerCtx, iter: &IterSource, span: Span) -> HirExpr {
             inclusive: false,
             lo: Box::new(lo),
             hi: Box::new(len),
-            signedness: axle_hir::RangeSignedness::default(),
+            signedness: RangeSignedness::default(),
         }),
     )
 }
@@ -190,7 +193,7 @@ fn index_element(
 ) -> HirExpr {
     let receiver = iter.read(ctx, span);
     let idx = ctx.make_expr(span, HirType::I64, HirExprKind::Local(index_local));
-    crate::hir_builder::expr::mem::collections::index_of_lowered(ctx, receiver, idx, span)
+    collections::index_of_lowered(ctx, receiver, idx, span)
 }
 
 /// Allocate and register a compiler-written local. The `__` prefix is the
@@ -216,7 +219,7 @@ fn let_stmt(
             name: name.to_string(),
             ty: ty.clone(),
             init,
-            mutability: axle_ast::Mutability::Const,
+            mutability: Mutability::Const,
         }),
         span,
     )

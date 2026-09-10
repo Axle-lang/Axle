@@ -22,7 +22,7 @@ use super::after_store::{after_store, attach_field_tbaa_load, Written};
 use super::assign::apply_arith_op;
 use super::lvalue::lvalue_ptr;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{array_storage, ProgramCodegen};
 use crate::labels;
 
 pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
@@ -32,7 +32,7 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let addr = lvalue_ptr(cg, target)?;
-    let is_array_elem = crate::hir_codegen::array_storage::is_array_element_target(target);
+    let is_array_elem = array_storage::is_array_element_target(target);
     // Load through the array's storage shape and narrow to the HIR shape,
     // keeping read↔write in lock-step on the storage form exactly like
     // `compound` / `assign`. `inc_dec` only reaches numeric element types
@@ -46,7 +46,7 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
     // aliasing info the optimiser uses.
     let loaded = cg.typed_load(addr, result_ty, labels::LL_ID_LOAD)?;
     attach_field_tbaa_load(cg, target, loaded)?;
-    let current = crate::hir_codegen::array_storage::narrow_to_hir(cg, loaded, result_ty)?;
+    let current = array_storage::narrow_to_hir(cg, loaded, result_ty)?;
     // The load consumed the slot's most recent store; drop it from the
     // pending-store DSE tracker so the upcoming increment store doesn't
     // erase the init store this read depends on (a raw `build_load` on
@@ -68,7 +68,7 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
     // slot is written at its full storage width (no-op for the numeric
     // element types `inc_dec` actually reaches).
     let stored = if is_array_elem {
-        crate::hir_codegen::array_storage::widen_to_storage(cg, new_val, result_ty)?
+        array_storage::widen_to_storage(cg, new_val, result_ty)?
     } else {
         new_val
     };

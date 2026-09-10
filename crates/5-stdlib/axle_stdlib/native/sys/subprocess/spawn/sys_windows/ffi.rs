@@ -7,6 +7,7 @@
 //! still declared, because a struct's *size* is part of what
 //! `CreateProcessW` is promised.
 
+use core::{mem, ptr};
 use std::os::raw::c_void;
 
 /// A Win32 kernel object handle.
@@ -87,10 +88,10 @@ pub(super) struct StartupInfoW {
 impl Default for StartupInfoW {
     fn default() -> StartupInfoW {
         StartupInfoW {
-            cb: core::mem::size_of::<StartupInfoW>() as u32,
-            reserved: core::ptr::null_mut(),
-            desktop: core::ptr::null_mut(),
-            title: core::ptr::null_mut(),
+            cb: mem::size_of::<StartupInfoW>() as u32,
+            reserved: ptr::null_mut(),
+            desktop: ptr::null_mut(),
+            title: ptr::null_mut(),
             x: 0,
             y: 0,
             x_size: 0,
@@ -101,10 +102,10 @@ impl Default for StartupInfoW {
             flags: 0,
             show_window: 0,
             cb_reserved2: 0,
-            reserved2: core::ptr::null_mut(),
-            std_input: core::ptr::null_mut(),
-            std_output: core::ptr::null_mut(),
-            std_error: core::ptr::null_mut(),
+            reserved2: ptr::null_mut(),
+            std_input: ptr::null_mut(),
+            std_output: ptr::null_mut(),
+            std_error: ptr::null_mut(),
         }
     }
 }
@@ -129,8 +130,8 @@ impl Default for ProcessInformation {
     /// success, and null is what the failure path must not close.
     fn default() -> ProcessInformation {
         ProcessInformation {
-            process: core::ptr::null_mut(),
-            thread: core::ptr::null_mut(),
+            process: ptr::null_mut(),
+            thread: ptr::null_mut(),
             process_id: 0,
             thread_id: 0,
         }

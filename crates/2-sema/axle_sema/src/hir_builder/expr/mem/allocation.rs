@@ -16,6 +16,7 @@
 use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
+use axle_hir::MallocRuntimeCheck;
 use axle_hir::{
     ArenaId, ArraySize, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind,
     HirType, TypeId,
@@ -293,7 +294,7 @@ pub(crate) fn malloc(
             elem,
             count: Box::new(count_hir),
             strategy: HirAllocStrategy::default(),
-            runtime_check: axle_hir::MallocRuntimeCheck::default(),
+            runtime_check: MallocRuntimeCheck::default(),
             // Stamped by `alloc_routing` once the concrete element type is
             // known and the dtor set is built.
             zero_data: false,

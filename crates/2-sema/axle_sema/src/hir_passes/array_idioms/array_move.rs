@@ -175,6 +175,9 @@ fn const_int_leaf(expr: &HirExpr) -> Option<i128> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::BoundsCheckPolicy;
+    use axle_hir::HirLenSource;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -235,8 +238,8 @@ mod tests {
                 receiver: Box::new(local(array_local, arr_ty())),
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::default(),
-                check: axle_hir::BoundsCheckPolicy::default(),
-                len_source: axle_hir::HirLenSource::Unknown,
+                check: BoundsCheckPolicy::default(),
+                len_source: HirLenSource::Unknown,
             }),
             HirType::I32,
         )

@@ -18,6 +18,7 @@ use inkwell::attributes::AttributeLoc;
 use inkwell::context::Context;
 use inkwell::module::{Linkage, Module};
 
+use crate::builder;
 use crate::link::{
     import_bitcode_as_available_externally, import_ir_as_available_externally,
     import_ir_as_linkonce_odr, link_bitcode_module, ModuleLinkError, LL_ATTR_TARGET_CPU,
@@ -55,8 +56,8 @@ fn dest_calling_leaf(ctx: &Context) -> Module<'_> {
     let call = builder
         .build_call(leaf, &[i64t.const_int(1, false).into()], "c")
         .expect("a direct call to a declared function builds");
-    let v = crate::builder::call_site_basic(call)
-        .expect("leaf returns i64, so the call yields a basic value");
+    let v =
+        builder::call_site_basic(call).expect("leaf returns i64, so the call yields a basic value");
     builder.build_return(Some(&v)).expect("ret builds");
     dest
 }

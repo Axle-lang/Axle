@@ -56,9 +56,10 @@ pub(super) use rewrite::rewrite;
 
 use verify::uses_are_rewritable;
 
+use axle_hir::ArraySize;
 use axle_hir::{FunctionId, HirField, HirType, HirTypeDef, TypeId, Visibility};
 
-use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
 use crate::hir_builder::module_key::ModuleKey;
 
 /// The element type of a template field declared `T[]` over a type parameter,
@@ -213,7 +214,7 @@ pub(super) fn plan(
         name: "entries".into(),
         ty: HirType::Array {
             elem: Box::new(HirType::User(entry_ty)),
-            size: axle_hir::ArraySize::Dynamic,
+            size: ArraySize::Dynamic,
         },
         span,
         visibility: Visibility::Private,
@@ -246,7 +247,7 @@ pub(super) fn install_field_layout(ctx: &mut LowerCtx, instance_id: TypeId, plan
     let layout: Vec<_> = plan
         .fields
         .iter()
-        .map(|f| crate::hir_builder::ctx::FieldLayoutEntry {
+        .map(|f| FieldLayoutEntry {
             name: f.name.clone(),
             ty: f.ty.clone(),
             visibility: axle_ast::Visibility::Private,
@@ -279,7 +280,7 @@ mod tests {
     fn arr(elem: HirType) -> HirType {
         HirType::Array {
             elem: Box::new(elem),
-            size: axle_hir::ArraySize::Dynamic,
+            size: ArraySize::Dynamic,
         }
     }
 

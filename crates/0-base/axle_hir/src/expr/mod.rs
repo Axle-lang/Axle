@@ -69,6 +69,7 @@ pub use writes::ExprWrite;
 use axle_diagnostics::Span;
 
 use crate::ids::{FunctionId, GlobalId, HirNodeId, LambdaId, LocalId, ParamId, StringId, TypeId};
+use crate::stmt::HirBlock;
 use crate::ty::HirType;
 
 /// A typed expression node.
@@ -302,7 +303,7 @@ pub enum HirExprKind {
     },
 
     // === Control flow as expression ===
-    Block(Box<crate::stmt::HirBlock>),
+    Block(Box<HirBlock>),
     /// `c ? a : b` — the only conditional in value position. An `if` in
     /// value position is lowered to this same variant by the front-end;
     /// the statement form lives in `HirStmtKind::If`. There is no
@@ -423,7 +424,7 @@ pub enum HirExprKind {
 
     // === Concurrency ===
     Spawn(Box<HirExpr>),
-    AsyncBlock(Box<crate::stmt::HirBlock>),
+    AsyncBlock(Box<HirBlock>),
     Await(HirAwait),
     /// `task.isAlive()` — non-consuming liveness peek on a
     /// `Task<T>` handle. Lowered by sema's Task-method dispatch;

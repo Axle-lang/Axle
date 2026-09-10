@@ -38,6 +38,17 @@ pub(super) use emit_body::emit_body;
 
 #[cfg(test)]
 mod tests {
+    use axle_common::Mutability;
+    use axle_common::OwnershipKind;
+    use axle_hir::ArenaId;
+    use axle_hir::HirAllocStrategy;
+    use axle_hir::HirTypeDef;
+    use axle_hir::LocalId;
+    use axle_hir::ParamAbiAttrs;
+    use axle_hir::ParamId;
+    use axle_hir::SelfAbiKind;
+    use axle_hir::SlotClass;
+
     use crate::hir_codegen::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirFunction, HirProgram, HirType, Visibility};
@@ -89,7 +100,7 @@ mod tests {
         let ctx = Context::create();
         // Use a Struct so codegen has fields to work with for the alloc.
         let mut hir = HirProgram::new();
-        let ty = hir.push_type(axle_hir::HirTypeDef::Struct {
+        let ty = hir.push_type(HirTypeDef::Struct {
             name: "Point".into(),
             fields: vec![axle_hir::HirField {
                 name: "x".into(),
@@ -104,7 +115,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
         });
-        let arena_id = axle_hir::ArenaId::new(0);
+        let arena_id = ArenaId::new(0);
         let arena_alloc = HirExpr::new(
             HirNodeId::new(1),
             Span::dummy(),
@@ -113,7 +124,7 @@ mod tests {
                 ty,
                 arena: arena_id,
                 args: vec![],
-                strategy: axle_hir::HirAllocStrategy::ArenaBump,
+                strategy: HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
                 finalizer: None,
             }),
@@ -240,7 +251,7 @@ mod tests {
     fn let_and_load_roundtrip_compiles() {
         // fn f() : i32 { let x : i32 = 7; return x; }
         let ctx = Context::create();
-        let local = axle_hir::LocalId::new(0);
+        let local = LocalId::new(0);
         let stmts = vec![
             HirStmt::new(
                 HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
@@ -248,7 +259,7 @@ mod tests {
                     name: "x".into(),
                     ty: HirType::I32,
                     init: Some(int_literal(7)),
-                    mutability: axle_common::Mutability::Mutable,
+                    mutability: Mutability::Mutable,
                 }),
                 Span::dummy(),
             ),
@@ -314,13 +325,13 @@ mod tests {
 
     fn param(idx: u32, name: &str, ty: HirType) -> axle_hir::HirParameter {
         axle_hir::HirParameter {
-            id: axle_hir::ParamId::new(idx),
+            id: ParamId::new(idx),
             name: name.into(),
             ty,
-            ownership: axle_common::OwnershipKind::default(),
+            ownership: OwnershipKind::default(),
             span: Span::dummy(),
-            slot_class: axle_hir::SlotClass::default(),
-            abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            slot_class: SlotClass::default(),
+            abi_attrs: ParamAbiAttrs::default(),
             container_move: Default::default(),
             rc_convention: Default::default(),
         }
@@ -328,7 +339,7 @@ mod tests {
 
     /// Build the handle class `File` and register it as a stdlib handle.
     fn handle_class(hir: &mut HirProgram) -> axle_hir::TypeId {
-        let ty = hir.push_type(axle_hir::HirTypeDef::Struct {
+        let ty = hir.push_type(HirTypeDef::Struct {
             name: "File".into(),
             fields: vec![axle_hir::HirField {
                 name: "handle".into(),
@@ -363,7 +374,7 @@ mod tests {
         let name = "__axle_stdlib_fs_File_new";
         let mut f = bare_fn(name, HirType::User(handle_ty));
         f.is_native = true;
-        f.self_abi = axle_hir::SelfAbiKind::SynthesizedNotPassed;
+        f.self_abi = SelfAbiKind::SynthesizedNotPassed;
         f.params = vec![
             param(0, "self", HirType::User(handle_ty)),
             param(1, "path", HirType::String),
@@ -415,10 +426,7 @@ mod tests {
     /// `self`.
     #[test]
     fn test_passed_receiver_abis_keep_the_receiver_slot() {
-        for abi in [
-            axle_hir::SelfAbiKind::Pointer,
-            axle_hir::SelfAbiKind::HandleIndex,
-        ] {
+        for abi in [SelfAbiKind::Pointer, SelfAbiKind::HandleIndex] {
             let ctx = Context::create();
             let mut hir = HirProgram::new();
             let handle_ty = handle_class(&mut hir);
@@ -446,15 +454,15 @@ mod tests {
     fn param_passthrough_compiles() {
         // fn id(x: i32) : i32 { return x; }
         let ctx = Context::create();
-        let param_id = axle_hir::ParamId::new(0);
+        let param_id = ParamId::new(0);
         let param = axle_hir::HirParameter {
             id: param_id,
             name: "x".into(),
             ty: HirType::I32,
-            ownership: axle_common::OwnershipKind::default(),
+            ownership: OwnershipKind::default(),
             span: Span::dummy(),
-            slot_class: axle_hir::SlotClass::default(),
-            abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            slot_class: SlotClass::default(),
+            abi_attrs: ParamAbiAttrs::default(),
             container_move: Default::default(),
             rc_convention: Default::default(),
         };

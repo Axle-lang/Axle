@@ -6,12 +6,15 @@
 //! still needs a `HirFunction` slot so calls type-check and codegen
 //! has somewhere to attach the FFI signature.
 
+use axle_ast::OwnershipKind;
+use axle_common::abi::symbol_dispatch;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirFunctionExport;
+use axle_hir::{naming, HirFunctionKind, SelfAbiKind};
 use axle_hir::{FunctionId, HirBlock, HirFunction, HirParameter, HirType, TypeId};
 
 use super::type_ref::{lower_type_ref, resolve_throws_names};
-use super::LowerCtx;
+use super::{free_function, LowerCtx};
 
 /// How the receiver of a native stdlib method crosses the ABI — the contract
 /// behind the `User(class_id)` receiver type [`make_native_params`] gives it.
@@ -22,11 +25,11 @@ use super::LowerCtx;
 /// `static fn` declares no receiver at all, which is the default.
 fn method_self_abi(ctx: &LowerCtx, class_id: TypeId, is_static: bool) -> axle_hir::SelfAbiKind {
     if is_static {
-        axle_hir::SelfAbiKind::None
+        SelfAbiKind::None
     } else if ctx.program.stdlib_handle_classes.contains(&class_id) {
-        axle_hir::SelfAbiKind::HandleIndex
+        SelfAbiKind::HandleIndex
     } else {
-        axle_hir::SelfAbiKind::Pointer
+        SelfAbiKind::Pointer
     }
 }
 
@@ -54,8 +57,8 @@ pub(super) fn make_native_params(
         let is_self_slot = i == 0 && !export.is_static;
         let (name, ownership, ty) = if is_self_slot {
             (
-                axle_hir::naming::SELF_PARAM_NAME.to_string(),
-                axle_ast::OwnershipKind::Borrowed,
+                naming::SELF_PARAM_NAME.to_string(),
+                OwnershipKind::Borrowed,
                 HirType::User(class_id),
             )
         } else {
@@ -69,10 +72,10 @@ pub(super) fn make_native_params(
                 .get(i)
                 .filter(|n| !n.is_empty())
                 .cloned()
-                .unwrap_or_else(|| axle_hir::naming::synthetic_arg_name(user_idx));
+                .unwrap_or_else(|| naming::synthetic_arg_name(user_idx));
             (
                 name,
-                axle_ast::OwnershipKind::default(),
+                OwnershipKind::default(),
                 lower_type_ref(ctx, p_ty, span),
             )
         };
@@ -106,8 +109,7 @@ pub(super) fn synthesise_native_fn(
     // emitting bitcode (see `rewrite_stdlib_names` in
     // `axle_stdlib/build.rs`). Recompute it here so the extern
     // decl's name matches the compiled bitcode's symbol.
-    let ffi_symbol =
-        axle_common::abi::symbol_dispatch::mangle_method(module_path, class_name, method_name);
+    let ffi_symbol = symbol_dispatch::mangle_method(module_path, class_name, method_name);
 
     // `synthesise_native_fn` can run mid-lowering of a real function
     // (e.g. `new HashMap()` / `m.put(...)` inside `main`), and
@@ -116,7 +118,7 @@ pub(super) fn synthesise_native_fn(
     // `next_param_id` (and restarts params at 0) so the synthesised fn
     // cannot zero the caller's counters and collide a later `let` on
     // `LocalId(0)` — one invariant, one helper.
-    super::free_function::with_saved_fn_counters(ctx, |ctx| {
+    free_function::with_saved_fn_counters(ctx, |ctx| {
         let params = make_native_params(ctx, class_id, export, span);
         let return_type = lower_type_ref(ctx, &export.return_type, span);
         // Carry the declared `throws` contract into the synthesised HIR
@@ -132,9 +134,9 @@ pub(super) fn synthesise_native_fn(
         // carries class-grouping metadata and never drives call-site
         // behaviour.
         let kind = if export.is_static {
-            axle_hir::HirFunctionKind::StaticMethod { class: class_id }
+            HirFunctionKind::StaticMethod { class: class_id }
         } else {
-            axle_hir::HirFunctionKind::Free
+            HirFunctionKind::Free
         };
         // `name` carries the *source* spelling (`sin`, `put`) so every
         // surface that renders it — LSP hover / signature help / outline,

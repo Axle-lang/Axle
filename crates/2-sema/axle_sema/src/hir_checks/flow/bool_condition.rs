@@ -67,6 +67,9 @@ fn require_bool(
 
 #[cfg(test)]
 mod tests {
+    use crate::error::ErrorCode;
+    use axle_hir::HirFunctionKind;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -84,7 +87,7 @@ mod tests {
 
     fn fun(body: HirBlock) -> HirFunction {
         HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
+            kind: HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             params: vec![],
@@ -118,7 +121,7 @@ mod tests {
     fn test_bool_condition_while_int_cond_reports_e0001() {
         let errs = check(HirBlock::new(vec![while_stmt(cond(HirType::I32))], sp()));
         assert_eq!(errs.len(), 1);
-        assert_eq!(errs[0].code, crate::error::ErrorCode::E0001);
+        assert_eq!(errs[0].code, ErrorCode::E0001);
     }
 
     /// A `while` with a genuine bool condition is accepted silently.
@@ -141,7 +144,7 @@ mod tests {
         );
         let errs = check(HirBlock::new(vec![if_stmt], sp()));
         assert_eq!(errs.len(), 1);
-        assert_eq!(errs[0].code, crate::error::ErrorCode::E0001);
+        assert_eq!(errs[0].code, ErrorCode::E0001);
     }
 
     /// A condition whose type already resolved to `HirType::Error` (its
@@ -171,7 +174,7 @@ mod tests {
         );
         let errs = check(HirBlock::new(vec![dw], sp()));
         assert_eq!(errs.len(), 1);
-        assert_eq!(errs[0].code, crate::error::ErrorCode::E0001);
+        assert_eq!(errs[0].code, ErrorCode::E0001);
     }
 
     /// A C-style `for` with a non-bool condition fires E0001; the
@@ -190,7 +193,7 @@ mod tests {
         );
         let errs = check(HirBlock::new(vec![fl], sp()));
         assert_eq!(errs.len(), 1);
-        assert_eq!(errs[0].code, crate::error::ErrorCode::E0001);
+        assert_eq!(errs[0].code, ErrorCode::E0001);
     }
 
     /// A C-style `for` with no condition (the `for (;;)` form) is

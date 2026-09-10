@@ -20,6 +20,7 @@ use tower_lsp::lsp_types::{
 use axle_diagnostics::{SourceId, Span};
 use axle_hir::{walk_hir_program, walk_hir_stmt, HirProgram, HirStmt, HirStmtKind, HirVisit};
 
+use crate::conversions;
 use crate::document::Document;
 
 /// Which binding the lint flagged — read from the message wording. A
@@ -93,9 +94,9 @@ fn prefix_action(diag: &Diagnostic, uri: &Url) -> CodeAction {
 fn remove_action(doc: &Document, diag: &Diagnostic, uri: &Url, name: &str) -> Option<CodeAction> {
     let report = doc.report.as_ref()?;
     let analysis = report.analysis.as_ref()?;
-    let offset = crate::conversions::position_to_offset(&doc.rope, diag.range.start)?;
+    let offset = conversions::position_to_offset(&doc.rope, diag.range.start)?;
     let stmt_span = find_decl_span(&analysis.hir, report.source_id, offset, name)?;
-    let range = crate::conversions::to_tower_range(report.source_map.span_to_lsp_range(stmt_span)?);
+    let range = conversions::to_tower_range(report.source_map.span_to_lsp_range(stmt_span)?);
     let edit = TextEdit {
         range,
         new_text: String::new(),

@@ -148,6 +148,13 @@ impl HirVisitMut for Invalidator {
 
 #[cfg(test)]
 mod tests {
+    use crate::expr::CallEffect;
+    use crate::expr::HirArithBinary;
+    use crate::expr::HirCallExpr;
+    use crate::expr::HirCallTarget;
+    use crate::verdict::DivFacts;
+    use axle_sema_kernel::interval::Interval;
+
     use super::*;
     use crate::ids::{FunctionId, HirNodeId};
     use crate::ops::ArithOp;
@@ -173,13 +180,13 @@ mod tests {
             HirNodeId::new(10),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::ArithBinary(crate::expr::HirArithBinary {
+            HirExprKind::ArithBinary(HirArithBinary {
                 op: ArithOp::Div,
                 lhs: Box::new(int(1)),
                 rhs: Box::new(int(2)),
                 unified_ty: HirType::I32,
                 signedness: Default::default(),
-                div: Some(Box::new(crate::verdict::DivFacts {
+                div: Some(Box::new(DivFacts {
                     guard: Stamped::new(
                         DivGuard::ProvenPositiveDivisor,
                         PassId::DivGuard,
@@ -249,10 +256,7 @@ mod tests {
         p.inlined_ctor_sites.insert(HirNodeId::new(1));
         p.assume_suppressed.insert(HirNodeId::new(1));
         p.tail_call_sites.insert(HirNodeId::new(1));
-        p.nonneg_values.insert(
-            HirNodeId::new(1),
-            axle_sema_kernel::interval::Interval::top(),
-        );
+        p.nonneg_values.insert(HirNodeId::new(1), Interval::top());
         p.call_site_unwind_cleanups
             .insert(HirNodeId::new(1), Vec::new());
 
@@ -286,12 +290,12 @@ mod tests {
             HirNodeId::new(20),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Call(crate::expr::HirCallExpr {
-                target: crate::expr::HirCallTarget::Function(FunctionId::new(0)),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![],
                 callee_span: Span::dummy(),
                 effect: {
-                    let mut e = crate::expr::CallEffect::default();
+                    let mut e = CallEffect::default();
                     e.site_mut().fault = Stamped::new(
                         CallFaultDisposition::DischargedByRelation,
                         PassId::Relational,

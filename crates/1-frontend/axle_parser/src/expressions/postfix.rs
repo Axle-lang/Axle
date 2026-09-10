@@ -5,6 +5,7 @@ use axle_ast::{Expression, ExpressionKind, Span};
 use axle_lexer::Token;
 
 use crate::error::ParseError;
+use crate::messages;
 use crate::parser::Parser;
 
 impl Parser {
@@ -23,7 +24,7 @@ impl Parser {
             self.advance();
             let span = start.merge(self.previous_span());
             if !(0..=i128::from(u32::MAX)).contains(&n) {
-                return Err(self.error(crate::messages::ERR_TUPLE_INDEX_TOO_LARGE));
+                return Err(self.error(messages::ERR_TUPLE_INDEX_TOO_LARGE));
             }
             return Ok(self.make_expr(
                 ExpressionKind::TupleAccess {
@@ -37,7 +38,7 @@ impl Parser {
         // float after `.` can only be this mistake — point the user
         // at the `(x.0).1` form rather than a cryptic parse error.
         if matches!(self.peek(), Token::FloatLiteral(_)) {
-            return Err(self.error(crate::messages::ERR_TUPLE_CHAINED_ACCESS_AMBIGUOUS));
+            return Err(self.error(messages::ERR_TUPLE_CHAINED_ACCESS_AMBIGUOUS));
         }
         let field = self.expect_identifier()?;
         let field_span = self.previous_span();
@@ -154,7 +155,7 @@ impl Parser {
                     span,
                 ))
             }
-            _ => Err(self.error(crate::messages::ERR_UNEXPECTED_POSTFIX)),
+            _ => Err(self.error(messages::ERR_UNEXPECTED_POSTFIX)),
         }
     }
 

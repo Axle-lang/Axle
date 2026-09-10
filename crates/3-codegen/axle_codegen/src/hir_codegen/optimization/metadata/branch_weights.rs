@@ -174,6 +174,9 @@ fn stamp<'ctx>(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ParamAbiAttrs;
+    use axle_hir::SlotClass;
+
     use super::*;
 
     use std::num::NonZeroU32;
@@ -280,8 +283,8 @@ mod tests {
                     ty: HirType::Nullable(Box::new(HirType::String)),
                     ownership: OwnershipKind::Borrowed,
                     span: sp,
-                    slot_class: axle_hir::SlotClass::Direct,
-                    abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                    slot_class: SlotClass::Direct,
+                    abi_attrs: ParamAbiAttrs::default(),
                     container_move: Default::default(),
                     rc_convention: Default::default(),
                 },
@@ -291,8 +294,8 @@ mod tests {
                     ty: HirType::String,
                     ownership: OwnershipKind::Borrowed,
                     span: sp,
-                    slot_class: axle_hir::SlotClass::Direct,
-                    abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                    slot_class: SlotClass::Direct,
+                    abi_attrs: ParamAbiAttrs::default(),
                     container_move: Default::default(),
                     rc_convention: Default::default(),
                 },

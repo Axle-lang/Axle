@@ -19,8 +19,7 @@
 //! rather than a misread address.
 
 use core::ffi::c_int;
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
 
 use super::ffi;
 use crate::native::net::addr::{IpAddr, SocketAddr};

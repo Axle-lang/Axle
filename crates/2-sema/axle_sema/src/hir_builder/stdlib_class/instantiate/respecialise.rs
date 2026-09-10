@@ -26,6 +26,7 @@
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirBlock, HirCallTarget, HirExpr, HirExprKind, HirType};
 
+use super::free_fn;
 use crate::hir_builder::ctx::LowerCtx;
 
 /// Retarget every call in `body` whose callee still carries `type_params` to
@@ -57,8 +58,7 @@ impl HirVisitMut for Respecialise<'_> {
             .get(fid.0 as usize)
             .is_some_and(|f| !f.type_params.is_empty());
         if still_generic {
-            call.target =
-                HirCallTarget::Function(super::free_fn::instantiate(self.ctx, fid, self.args));
+            call.target = HirCallTarget::Function(free_fn::instantiate(self.ctx, fid, self.args));
         }
     }
 }

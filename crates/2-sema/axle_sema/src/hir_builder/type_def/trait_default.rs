@@ -32,6 +32,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_ast::declaration::{ClassDecl, ClassMember, TraitDecl, TraitMethod};
 use axle_diagnostics::Span;
+use axle_hir::visitor;
 use axle_hir::{
     naming, FunctionId, HirExpr, HirFunction, HirFunctionKind, HirType, HirVisitMut,
     NodeIdAllocator, TraitDefaultImpl, TypeId,
@@ -367,7 +368,7 @@ impl HirVisitMut for MetaBodyRemap<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         expr.id = self.ids.fresh();
         expr.ty = remap_type(&expr.ty, self.type_map);
-        axle_hir::visitor::walk_hir_expr_mut(self, expr);
+        visitor::walk_hir_expr_mut(self, expr);
     }
 }
 
@@ -406,6 +407,11 @@ fn ast_class_provides_method(
 
 #[cfg(test)]
 mod tests {
+    use crate::tests::analyze_code;
+    use axle_hir::HirExprKind;
+    use axle_hir::HirFunctionKind;
+    use axle_hir::HirStmtKind;
+
     use axle_hir::{HirTypeDef, TraitDefaultImpl};
 
     /// Find the `TypeId` of the class named `name` in the lowered program.
@@ -447,7 +453,7 @@ class Shape : Area {\n\
 }\n\
 fn use_it(s : Shape) : i32 { return s.describe(); }\n\
 ";
-        let hir = crate::tests::analyze_code(src).expect("graft-eligible program compiles");
+        let hir = analyze_code(src).expect("graft-eligible program compiles");
         let shape = class_id(&hir, "Shape");
         let grafts = grafts_for(&hir, shape);
         assert_eq!(
@@ -458,7 +464,7 @@ fn use_it(s : Shape) : i32 { return s.describe(); }\n\
         assert_eq!(grafts[0].method_name, "describe");
         let grafted_fn = hir.function(grafts[0].function);
         assert!(
-            matches!(grafted_fn.kind, axle_hir::HirFunctionKind::Method { .. }),
+            matches!(grafted_fn.kind, HirFunctionKind::Method { .. }),
             "the graft must be rebound onto the class as a Method, got {:?}",
             grafted_fn.kind
         );
@@ -484,7 +490,7 @@ class Shape : Area {\n\
     fn describe(self) : i32 { return 100; }\n\
 }\n\
 ";
-        let hir = crate::tests::analyze_code(src).expect("overriding program compiles");
+        let hir = analyze_code(src).expect("overriding program compiles");
         let shape = class_id(&hir, "Shape");
         assert!(
             grafts_for(&hir, shape).is_empty(),
@@ -534,7 +540,7 @@ class Circle : Shape, Area {\n\
     fn base(self) : i32 { return 6; }\n\
 }\n\
 ";
-        let hir = crate::tests::analyze_code(src).expect("base-provides program compiles");
+        let hir = analyze_code(src).expect("base-provides program compiles");
         let circle = class_id(&hir, "Circle");
         assert_eq!(
             grafts_for(&hir, circle).len(),
@@ -564,7 +570,7 @@ class Combo : A, B {\n\
     fn base(self) : i32 { return 1; }\n\
 }\n\
 ";
-        let hir = crate::tests::analyze_code(src).expect("diamond program compiles");
+        let hir = analyze_code(src).expect("diamond program compiles");
         let combo = class_id(&hir, "Combo");
         let grafts = grafts_for(&hir, combo);
         assert_eq!(
@@ -600,14 +606,14 @@ class Combo : A, B {
     constructor() {}
 }
 ";
-        let hir = crate::tests::analyze_code(src).expect("diamond program compiles");
+        let hir = analyze_code(src).expect("diamond program compiles");
         let combo = class_id(&hir, "Combo");
         let grafts = grafts_for(&hir, combo);
         assert_eq!(grafts.len(), 1, "expected one graft, got {grafts:?}");
         let grafted_fn = hir.function(grafts[0].function);
         let literal = grafted_fn.body.stmts.iter().find_map(|st| match &st.kind {
-            axle_hir::HirStmtKind::Return(Some(e)) => match e.kind {
-                axle_hir::HirExprKind::IntLiteral(v) => Some(v),
+            HirStmtKind::Return(Some(e)) => match e.kind {
+                HirExprKind::IntLiteral(v) => Some(v),
                 _ => None,
             },
             _ => None,
@@ -639,7 +645,7 @@ class Impl : Sub {\n\
     fn y(self) : i32 { return 2; }\n\
 }\n\
 ";
-        let hir = crate::tests::analyze_code(src).expect("supertrait program compiles");
+        let hir = analyze_code(src).expect("supertrait program compiles");
         let impl_id = class_id(&hir, "Impl");
         let grafts = grafts_for(&hir, impl_id);
         assert_eq!(
@@ -666,7 +672,7 @@ class Ranked : Rankable {\n\
     constructor() {}\n\
 }\n\
 ";
-        let hir = crate::tests::analyze_code(src).expect("Rankable-implementing program compiles");
+        let hir = analyze_code(src).expect("Rankable-implementing program compiles");
         let ranked = class_id(&hir, "Ranked");
         let grafts = grafts_for(&hir, ranked);
         assert_eq!(
@@ -681,7 +687,7 @@ class Ranked : Rankable {\n\
             "a metadata-reconstructed default body must be marked `carried_body`"
         );
         match &grafted_fn.kind {
-            axle_hir::HirFunctionKind::Method { class, .. } => {
+            HirFunctionKind::Method { class, .. } => {
                 assert_eq!(
                     *class, ranked,
                     "the reconstructed body must be rebound onto the user class, not the \
@@ -696,8 +702,8 @@ class Ranked : Rankable {\n\
         let returns_zero = grafted_fn.body.stmts.iter().any(|s| {
             matches!(
                 &s.kind,
-                axle_hir::HirStmtKind::Return(Some(e))
-                    if matches!(e.kind, axle_hir::HirExprKind::IntLiteral(0))
+                HirStmtKind::Return(Some(e))
+                    if matches!(e.kind, HirExprKind::IntLiteral(0))
             )
         });
         assert!(
@@ -719,7 +725,7 @@ class Ranked : Rankable {\n\
     fn rank(self) : i32 { return 7; }\n\
 }\n\
 ";
-        let hir = crate::tests::analyze_code(src).expect("overriding Rankable program compiles");
+        let hir = analyze_code(src).expect("overriding Rankable program compiles");
         let ranked = class_id(&hir, "Ranked");
         assert!(
             grafts_for(&hir, ranked).is_empty(),

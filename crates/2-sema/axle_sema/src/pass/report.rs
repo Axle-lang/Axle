@@ -34,6 +34,8 @@ pub(crate) fn report_mandatory_transform(
 
 #[cfg(test)]
 mod tests {
+    use crate::Transform;
+
     use super::*;
 
     #[test]
@@ -55,10 +57,7 @@ mod tests {
     #[test]
     fn test_report_mandatory_transform_names_the_pass_and_its_tier() {
         let mut errors = Vec::new();
-        report_mandatory_transform(
-            &mut errors,
-            &MandatoryTransform(crate::Transform::EscapePromote),
-        );
+        report_mandatory_transform(&mut errors, &MandatoryTransform(Transform::EscapePromote));
         assert_eq!(errors.len(), 1);
         assert!(errors[0].message.contains("internal"));
         assert!(errors[0].message.contains("escape_promote"));

@@ -14,6 +14,8 @@
 //!   type declarations, non-Range for-of, …). Surface as
 //!   [`crate::error::CodegenError::Unsupported`].
 
+use std::fmt::{Debug, Display};
+
 /// Two `HirLocal`s of one function carry the same `LocalId` — a sema-side
 /// write-once violation, the shape a minter seeded from `locals.len()`
 /// produces over a table with holes. Refused in every build profile: the
@@ -28,14 +30,14 @@ pub fn duplicate_local_id(fn_name: &str, id: u32, first: u32, second: u32) -> St
 }
 
 /// Index lvalue whose receiver isn't a pointer / array.
-pub fn index_lvalue_non_indexable(other: impl std::fmt::Debug) -> String {
+pub fn index_lvalue_non_indexable(other: impl Debug) -> String {
     format!("Index lvalue over non-indexable type: {:?}", other)
 }
 
 /// Index receiver that isn't a pointer / array at all — shared
 /// by the read and write paths through
 /// [`crate::hir_codegen::mem::compute_index_gep`].
-pub fn index_receiver_not_indexable(other: impl std::fmt::Debug) -> String {
+pub fn index_receiver_not_indexable(other: impl Debug) -> String {
     format!("Index receiver is not a pointer or array: {:?}", other)
 }
 
@@ -94,7 +96,7 @@ pub fn stdlib_class_no_new_ctor(class_name: &str) -> String {
 
 /// `HirCallTarget` variant the codegen doesn't lower yet
 /// (Lambda / Import).
-pub fn call_target_not_implemented(discrim: impl std::fmt::Debug) -> String {
+pub fn call_target_not_implemented(discrim: impl Debug) -> String {
     format!(
         "hir_codegen: call target not yet implemented: {:?}",
         discrim
@@ -103,18 +105,18 @@ pub fn call_target_not_implemented(discrim: impl std::fmt::Debug) -> String {
 
 /// `StringId` overran the program's interned-string table —
 /// HIR / codegen out-of-sync.
-pub fn string_id_out_of_range(id: impl std::fmt::Display) -> String {
+pub fn string_id_out_of_range(id: impl Display) -> String {
     format!("string id {} out of range", id)
 }
 
 /// String literal contained a NUL the LLVM `CString` wrapper
 /// can't carry.
-pub fn interior_nul_in_string(err: impl std::fmt::Display) -> String {
+pub fn interior_nul_in_string(err: impl Display) -> String {
     format!("interior NUL in string literal: {}", err)
 }
 
 /// `IntLiteral` carries a non-integer `HirType`.
-pub fn int_literal_non_integer_type(ty: impl std::fmt::Debug) -> String {
+pub fn int_literal_non_integer_type(ty: impl Debug) -> String {
     format!("IntLiteral with non-integer HirType: {:?}", ty)
 }
 
@@ -163,7 +165,7 @@ pub const PREFETCH_HOST_QUERY_NO_VALUE: &str =
     "internal: the host cache-size query must answer an i64";
 
 /// `FloatLiteral` carries a non-float `HirType`.
-pub fn float_literal_non_float_type(ty: impl std::fmt::Debug) -> String {
+pub fn float_literal_non_float_type(ty: impl Debug) -> String {
     format!("FloatLiteral with non-float HirType: {:?}", ty)
 }
 
@@ -551,7 +553,7 @@ pub const REFCOUNT_OP_NOT_POINTER: &str = "refcount inc/dec lowered with a non-p
 /// actual LLVM type. The HIR invariant for every site that calls
 /// `expect_pointer` is "the operand lowers to a pointer" ; reaching
 /// this branch always points at a sema/HIR drift.
-pub fn expected_pointer_at(site: &'static str, ty: impl std::fmt::Debug) -> String {
+pub fn expected_pointer_at(site: &'static str, ty: impl Debug) -> String {
     format!(
         "{site}: expected a pointer SSA value, got {ty:?} \
          — sema invariant violated"
@@ -579,10 +581,7 @@ pub const REFCOUNT_DEC_VOID_RETURN: &str =
 /// `widen_value_to_i64` (spawn thunk return widening) caught a
 /// `(value, fut_ty)` pair that doesn't match any of the explicitly
 /// enumerated cases.
-pub fn spawn_widen_value_unmatched(
-    value_kind: impl std::fmt::Debug,
-    fut_ty: impl std::fmt::Debug,
-) -> String {
+pub fn spawn_widen_value_unmatched(value_kind: impl Debug, fut_ty: impl Debug) -> String {
     format!(
         "spawn thunk: widen_value_to_i64 caught an unhandled \
          (value kind, future type) pair: ({:?}, {:?})",
@@ -605,7 +604,7 @@ pub const IS_CHECK_NON_CLASS_TYPEDEF: &str =
 /// `is-check receiver isn't a class type: <ty>` — sema accepted a
 /// non-class scrutinee for `x is T`. Should be caught by
 /// `type_ops::type_check` before reaching codegen.
-pub fn is_check_receiver_not_class(ty: impl std::fmt::Debug) -> String {
+pub fn is_check_receiver_not_class(ty: impl Debug) -> String {
     format!("is-check receiver isn't a class type: {:?}", ty)
 }
 
@@ -642,7 +641,7 @@ pub fn direct_local_no_initialiser(name: &str) -> String {
 }
 
 /// SIMD vector type whose element type is not a numeric scalar.
-pub fn vec_non_scalar_elem(elem: impl std::fmt::Debug) -> String {
+pub fn vec_non_scalar_elem(elem: impl Debug) -> String {
     format!(
         "HirType::Vec elem must be a numeric scalar (i8..i64 / f32 / f64), got {:?}",
         elem

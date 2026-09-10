@@ -12,6 +12,8 @@
 //! the guard of each elided access, so every operation here is a no-op there and
 //! the frontier it hands back is never read.
 
+use std::mem;
+
 use axle_hir::HirExpr;
 use axle_sema_kernel::graph::build::{Frontier, LoopOpening, LoopPlan, Shape};
 
@@ -24,7 +26,7 @@ use crate::hir_analyses::relational::terms::Rel;
 impl Cfg<'_> {
     /// The payload described so far, cleared for the next node.
     pub(super) fn take_payload(&mut self) -> Payload {
-        std::mem::take(&mut self.cur)
+        mem::take(&mut self.cur)
     }
 
     /// Wire one construct from `from` and return the frontier that follows.

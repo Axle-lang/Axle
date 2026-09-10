@@ -9,7 +9,7 @@ use inkwell::values::PointerValue;
 use axle_codegen_kernel::{Addr, LlvmTypeIdentity, SsaIdentity};
 
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ctx::GepIndex;
+use crate::hir_codegen::ctx::{GepCacheKey, GepIndex};
 use crate::hir_codegen::ProgramCodegen;
 
 /// Build (or reuse) the struct-field GEP for `(recv_ptr, struct_ty, index)`.
@@ -36,7 +36,7 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
     let holds = struct_ty
         .get_field_type_at_index(index)
         .ok_or_else(|| internal_err(msg::safe_field_unknown_field(struct_ty.get_name(), index)))?;
-    let key = crate::hir_codegen::ctx::GepCacheKey {
+    let key = GepCacheKey {
         base: recv_ptr.ssa_id(),
         index: GepIndex::Field(index),
         elem_ty: struct_ty.llvm_type_id(),

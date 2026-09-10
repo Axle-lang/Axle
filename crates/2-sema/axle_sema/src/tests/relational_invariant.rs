@@ -9,7 +9,7 @@
 //! the computation's correctness ahead of the consuming stage.
 
 use super::analyze_code;
-use crate::hir_analyses::relational::verified_invariant_edges;
+use crate::hir_analyses::relational::{self, verified_invariant_edges};
 
 /// `bump`-free: `peek` only reads `self`, so the constructor's `mask == cap - 1`
 /// survives verification.
@@ -162,7 +162,7 @@ fn main() : i32 {
 fn test_tail_statement_rebind_is_verified_so_no_false_nonpositive_invariant() {
     let program = analyze_code(TAIL_REBIND).expect("the Bag container compiles");
     assert!(
-        !crate::hir_analyses::relational::claims_a_field_nonpositive(&program),
+        !relational::claims_a_field_nonpositive(&program),
         "no growing self-field may be claimed `<= 0`: `add`'s tail-statement \
          `self.len = self.len + 1` must be verified, dropping the constructor-only `len == 0`"
     );

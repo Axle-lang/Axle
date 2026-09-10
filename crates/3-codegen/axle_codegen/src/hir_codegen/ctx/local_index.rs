@@ -13,7 +13,7 @@
 //! HIR-stamped fact" contract holds — `current_local` returns a borrow
 //! straight off `hir.functions[..].locals`.
 
-use axle_hir::HirLocal;
+use axle_hir::{HirLocal, ParamRcConvention};
 
 use super::emit_state::LOCAL_INDEX_NONE;
 use super::ProgramCodegen;
@@ -69,7 +69,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// bump. Reads the sema stamp — sema decides, codegen reads.
     pub(in crate::hir_codegen) fn param_is_borrows(&self, id: axle_hir::ParamId) -> bool {
         self.current_param(id)
-            .is_some_and(|p| p.rc_convention == axle_hir::ParamRcConvention::Borrows)
+            .is_some_and(|p| p.rc_convention == ParamRcConvention::Borrows)
     }
 
     /// Rebuild the per-function `LocalId.0 → f.locals position` index

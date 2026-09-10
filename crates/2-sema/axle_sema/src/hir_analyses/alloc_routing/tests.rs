@@ -4,6 +4,7 @@
 
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 use axle_diagnostics::Span;
+use axle_hir::LocalId;
 use axle_hir::{
     HirAllocStrategy, HirExpr, HirExprKind, HirMallocArray, HirNodeId, HirType, MallocRuntimeCheck,
 };
@@ -150,7 +151,7 @@ fn dynamic_count_routes_libc_malloc() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I64,
-        HirExprKind::Local(axle_hir::LocalId::new(0)),
+        HirExprKind::Local(LocalId::new(0)),
     );
     assert_eq!(
         decide_array_repeat(&value, &count, false, false),
@@ -191,7 +192,7 @@ fn malloc_array_dynamic_count_keeps_runtime_check() {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Local(axle_hir::LocalId::new(0)),
+            HirExprKind::Local(LocalId::new(0)),
         )),
         strategy: HirAllocStrategy::default(),
         runtime_check: MallocRuntimeCheck::default(),
@@ -223,6 +224,8 @@ fn malloc_array_huge_total_routes_huge_alloc() {
 // variant and materialise the exhaustiveness invariant of the router.
 
 mod router {
+    use std::collections::HashSet;
+
     use super::super::AllocRouter;
     use axle_diagnostics::Span;
     use axle_hir::visitor::HirVisitMut;
@@ -245,7 +248,7 @@ mod router {
     fn route(kind: HirExprKind) -> HirExpr {
         let mut e = HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind);
         let mut router = AllocRouter {
-            has_dtor: std::collections::HashSet::new(),
+            has_dtor: HashSet::new(),
         };
         router.visit_expr(&mut e);
         e

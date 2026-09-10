@@ -14,7 +14,8 @@
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 use axle_codegen_kernel::{expect_int, GuardAbort, GuardLabels, InBounds};
-use axle_hir::HirExpr;
+use axle_common::abi::symbol;
+use axle_hir::{HirExpr, HirLenSource};
 
 use super::receiver;
 use crate::error::{internal_err, msg, CodegenError};
@@ -55,7 +56,7 @@ pub(in crate::hir_codegen) fn array_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     len: &axle_hir::HirArrayLen,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    if let axle_hir::HirLenSource::Const(n) = len.len_source {
+    if let HirLenSource::Const(n) = len.len_source {
         return Ok(cg
             .ir()
             .const_exact(cg.context.i64_type(), i128::from(n))?
@@ -81,16 +82,12 @@ pub(in crate::hir_codegen) fn stamped_array_len<'ctx, 'hir>(
     len_source: axle_hir::HirLenSource,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     match len_source {
-        axle_hir::HirLenSource::Const(n) => {
-            Ok(cg.ir().const_exact(cg.context.i64_type(), i128::from(n))?)
-        }
-        axle_hir::HirLenSource::Header => {
+        HirLenSource::Const(n) => Ok(cg.ir().const_exact(cg.context.i64_type(), i128::from(n))?),
+        HirLenSource::Header => {
             let base_ptr = receiver::receiver_base_ptr(cg, receiver, labels::LL_IDX_LEN_GEP)?;
             load_dynamic_array_len(cg, base_ptr)
         }
-        axle_hir::HirLenSource::Unknown => {
-            Err(internal_err(msg::HOISTED_PRECHECK_LENGTH_UNSTAMPED))
-        }
+        HirLenSource::Unknown => Err(internal_err(msg::HOISTED_PRECHECK_LENGTH_UNSTAMPED)),
     }
 }
 
@@ -107,7 +104,7 @@ pub(in crate::hir_codegen) fn emit_bounds_trap<'ctx, 'hir>(
     idx_i64: IntValue<'ctx>,
     len_v: IntValue<'ctx>,
 ) -> Result<InBounds<'ctx>, CodegenError> {
-    let panic_fn = cg.declare_runtime(axle_common::abi::symbol::PANIC_OOB)?;
+    let panic_fn = cg.declare_runtime(symbol::PANIC_OOB)?;
     let (proof, br) = cg.ir().guard_index(
         idx_i64,
         len_v,

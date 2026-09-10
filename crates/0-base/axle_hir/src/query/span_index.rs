@@ -139,6 +139,8 @@ impl HirVisit for Collector {
 
 #[cfg(test)]
 mod tests {
+    use crate::HirFunctionKind;
+
     use super::*;
     use crate::{
         FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
@@ -173,7 +175,7 @@ mod tests {
         let stmt = HirStmt::new(HirStmtKind::Return(Some(lit)), sp(src, 0, 8));
         let body = HirBlock::new(vec![stmt], sp(src, 0, 8));
         let f = HirFunction {
-            kind: crate::HirFunctionKind::Free,
+            kind: HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             return_type: HirType::I32,
@@ -204,7 +206,7 @@ mod tests {
         let stmt = HirStmt::new(HirStmtKind::Return(Some(lit)), Span::new(0, 2));
         let body = HirBlock::new(vec![stmt], Span::new(0, 2));
         let f = HirFunction {
-            kind: crate::HirFunctionKind::Free,
+            kind: HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             return_type: HirType::I32,

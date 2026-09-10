@@ -368,6 +368,9 @@ impl DomElision {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::HirLoopMeta;
+    use axle_hir::IndexSignedness;
+
     use super::*;
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
@@ -452,7 +455,7 @@ mod tests {
             HirExprKind::Index(HirIndexExpr {
                 receiver: Box::new(recv),
                 idx: Box::new(idx),
-                idx_signedness: axle_hir::IndexSignedness::default(),
+                idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::Checked,
                 len_source,
             }),
@@ -469,7 +472,7 @@ mod tests {
                 target: HirLValue::Index {
                     receiver: Box::new(recv),
                     idx: Box::new(idx),
-                    idx_signedness: axle_hir::IndexSignedness::default(),
+                    idx_signedness: IndexSignedness::default(),
                     check: BoundsCheckPolicy::Checked,
                     len_source,
                 },
@@ -958,7 +961,7 @@ mod tests {
                 condition: node(HirType::Bool, HirExprKind::BoolLiteral(true)),
                 body: block(vec![expr_stmt(index(a(), i()))]),
                 bounds_prechecks: Vec::new(),
-                meta: axle_hir::HirLoopMeta::default(),
+                meta: HirLoopMeta::default(),
             })),
         ]);
         run_on_block(&mut b);

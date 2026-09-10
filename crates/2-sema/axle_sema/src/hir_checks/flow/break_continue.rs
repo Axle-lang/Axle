@@ -132,6 +132,12 @@ impl<'a> HirVisit for BreakContinueChecker<'a> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::HirExprKind;
+    use axle_hir::HirForPattern;
+    use axle_hir::HirFunctionKind;
+    use axle_hir::HirType;
+    use axle_hir::LocalId;
+
     use super::*;
     use crate::error::ErrorCode;
     use axle_diagnostics::Span;
@@ -145,11 +151,11 @@ mod tests {
 
     fn fun(body: HirBlock) -> HirFunction {
         HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
+            kind: HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             params: vec![],
-            return_type: axle_hir::HirType::Unit,
+            return_type: HirType::Unit,
             body,
             span: sp(),
             ..Default::default()
@@ -170,8 +176,8 @@ mod tests {
         HirExpr::new(
             HirNodeId::new(0),
             sp(),
-            axle_hir::HirType::Bool,
-            axle_hir::HirExprKind::BoolLiteral(true),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
         )
     }
 
@@ -262,8 +268,8 @@ mod tests {
         let break_block = HirExpr::new(
             HirNodeId::new(0),
             sp(),
-            axle_hir::HirType::Unit,
-            axle_hir::HirExprKind::Block(Box::new(HirBlock::new(vec![break_stmt()], sp()))),
+            HirType::Unit,
+            HirExprKind::Block(Box::new(HirBlock::new(vec![break_stmt()], sp()))),
         );
         let for_loop = HirStmt::new(
             HirStmtKind::ForLoop(HirForLoopStmt {
@@ -290,12 +296,12 @@ mod tests {
         let break_block = HirExpr::new(
             HirNodeId::new(0),
             sp(),
-            axle_hir::HirType::Unit,
-            axle_hir::HirExprKind::Block(Box::new(HirBlock::new(vec![break_stmt()], sp()))),
+            HirType::Unit,
+            HirExprKind::Block(Box::new(HirBlock::new(vec![break_stmt()], sp()))),
         );
         let for_of = HirStmt::new(
             HirStmtKind::ForOf(axle_hir::HirForOfStmt {
-                pattern: axle_hir::HirForPattern::Identifier(axle_hir::LocalId::new(0)),
+                pattern: HirForPattern::Identifier(LocalId::new(0)),
                 iterable: break_block,
                 body: HirBlock::new(vec![], sp()),
                 meta: Default::default(),
@@ -318,8 +324,8 @@ mod tests {
         let break_block = HirExpr::new(
             HirNodeId::new(0),
             sp(),
-            axle_hir::HirType::Bool,
-            axle_hir::HirExprKind::Block(Box::new(HirBlock::new(vec![break_stmt()], sp()))),
+            HirType::Bool,
+            HirExprKind::Block(Box::new(HirBlock::new(vec![break_stmt()], sp()))),
         );
         let while_stmt = HirStmt::new(
             HirStmtKind::While(HirWhileStmt {

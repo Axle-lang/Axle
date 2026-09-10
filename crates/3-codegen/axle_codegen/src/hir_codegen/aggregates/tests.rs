@@ -6,6 +6,7 @@
 use inkwell::context::Context;
 
 use axle_diagnostics::Span;
+use axle_hir::HirAllocStrategy;
 use axle_hir::{
     HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
     HirStmtKind, HirType, HirTypeDef,
@@ -260,7 +261,7 @@ fn array_repeat_zero_init_small_uses_stack_alloca() {
         HirType::Bool,
         HirExprKind::BoolLiteral(false),
         500,
-        axle_hir::HirAllocStrategy::StackAlloca,
+        HirAllocStrategy::StackAlloca,
         Some(0),
     );
     assert!(
@@ -290,7 +291,7 @@ fn array_repeat_zero_init_large_uses_calloc() {
         HirType::Bool,
         HirExprKind::BoolLiteral(false),
         40_000,
-        axle_hir::HirAllocStrategy::LibcCalloc,
+        HirAllocStrategy::LibcCalloc,
         Some(0),
     );
     assert!(
@@ -374,7 +375,7 @@ fn test_array_repeat_huge_calloc_uses_huge_allocator() {
         HirType::I32,
         HirExprKind::IntLiteral(0),
         1_000_000,
-        axle_hir::HirAllocStrategy::HugeCalloc,
+        HirAllocStrategy::HugeCalloc,
         Some(0),
     );
     assert!(
@@ -399,7 +400,7 @@ fn test_array_repeat_huge_alloc_uses_huge_allocator() {
         // 0x01020304 is not byte-replicable → malloc + fill path.
         HirExprKind::IntLiteral(0x0102_0304),
         1_000_000,
-        axle_hir::HirAllocStrategy::HugeAlloc,
+        HirAllocStrategy::HugeAlloc,
         None,
     );
     assert!(
@@ -424,7 +425,7 @@ fn test_array_repeat_malloc_nonreplicable_uses_fill_loop() {
         HirType::I32,
         HirExprKind::IntLiteral(0x0102_0304),
         40_000,
-        axle_hir::HirAllocStrategy::LibcMalloc,
+        HirAllocStrategy::LibcMalloc,
         None,
     );
     assert!(
@@ -453,7 +454,7 @@ fn test_array_repeat_uninit_huge_skips_fill() {
         HirType::I32,
         HirExprKind::IntLiteral(0),
         1_000_000,
-        axle_hir::HirAllocStrategy::HugeAlloc,
+        HirAllocStrategy::HugeAlloc,
         true,
     );
     assert!(
@@ -493,7 +494,7 @@ fn test_array_repeat_arena_strategy_is_internal_error() {
             value: Box::new(value_e),
             count: Box::new(count_e),
             uninit_ok: false,
-            strategy: axle_hir::HirAllocStrategy::ArenaBump,
+            strategy: HirAllocStrategy::ArenaBump,
             // Rejected on the strategy before any fill is emitted.
             fill_byte: None,
             headered: false,
@@ -744,7 +745,7 @@ fn test_array_repeat_dynamic_count_uses_checked_size_and_fill_loop() {
             value: Box::new(value_e),
             count: Box::new(count_e),
             uninit_ok: false,
-            strategy: axle_hir::HirAllocStrategy::LibcMalloc,
+            strategy: HirAllocStrategy::LibcMalloc,
             fill_byte: None,
             headered: false,
         },
@@ -804,7 +805,7 @@ fn test_array_repeat_memset_fill_at_threshold_uses_inline_memset() {
         HirType::Bool,
         HirExprKind::BoolLiteral(false),
         64,
-        axle_hir::HirAllocStrategy::LibcMalloc,
+        HirAllocStrategy::LibcMalloc,
         Some(0),
     );
     assert!(
@@ -826,7 +827,7 @@ fn test_array_repeat_memset_fill_above_threshold_uses_regular_memset_not_inline(
         HirType::Bool,
         HirExprKind::BoolLiteral(false),
         20_000,
-        axle_hir::HirAllocStrategy::LibcMalloc,
+        HirAllocStrategy::LibcMalloc,
         Some(0),
     );
     assert!(

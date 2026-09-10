@@ -13,6 +13,7 @@ use crate::hir_codegen::ctx::TryScope;
 use crate::hir_codegen::exceptions::unwind::{emit_unwind_propagation, emit_unwind_terminator};
 use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::runtime_call::RuntimeCall;
+use crate::hir_codegen::stmt::dispatcher;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
@@ -225,7 +226,7 @@ fn emit_call_site_unwind_cleanups(
     stmts: &[HirStmt],
 ) -> Result<(), CodegenError> {
     for stmt in stmts {
-        crate::hir_codegen::stmt::dispatcher::lower(cg, stmt)?;
+        dispatcher::lower(cg, stmt)?;
         if cg.current_block_is_terminated() {
             break;
         }

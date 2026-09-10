@@ -8,18 +8,20 @@
 //! idea.
 
 use axle_ast::statement::{Block as AstBlock, CatchClause, ResourceDecl};
+use axle_ast::{AxleType, Mutability};
 use axle_ast::{Expression as AstExpression, ExpressionKind};
+use axle_common::lang::exception_name;
 use axle_diagnostics::Span;
+use axle_hir::HirBlock;
 use axle_hir::{HirCatchClause, HirExpr, HirResourceDecl, HirStmt, HirStmtKind, HirType};
 
-use super::block;
-use super::convert_statement_seq;
+use super::{block, convert_statement_seq};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr;
 use crate::hir_builder::expr::mem::allocation::new_expr;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 use crate::hir_builder::types::resolve_type;
+use crate::hir_builder::{expr, stdlib_class};
 
 pub(crate) fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> HirStmt {
     // Flip the program-wide exception flag so codegen's
@@ -80,7 +82,7 @@ fn lower_thrown(ctx: &mut LowerCtx, value: &AstExpression) -> HirExpr {
                     // guessing; a name the metadata does not know never
                     // reaches here. Idempotent for one already synthesised.
                     if ctx.naming.ids.lookup_type(name).is_none() {
-                        let _ = crate::hir_builder::stdlib_class::synthesize(ctx, name, value.span);
+                        let _ = stdlib_class::synthesize(ctx, name, value.span);
                     }
                     return new_expr(ctx, name, args, generic_args, false, value.span);
                 }
@@ -146,7 +148,7 @@ pub(crate) fn try_resources(
             .iter()
             .flat_map(|s| convert_statement_seq(ctx, s))
             .collect();
-        let body_hir = axle_hir::HirBlock::new(stmts, body.span);
+        let body_hir = HirBlock::new(stmts, body.span);
         (hir_resources, body_hir)
     });
     HirStmt::new(
@@ -173,8 +175,8 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
     } else {
         resolve_type(
             ctx,
-            &axle_ast::AxleType::Named {
-                name: axle_common::lang::exception_name::BASE.to_string(),
+            &AxleType::Named {
+                name: exception_name::BASE.to_string(),
                 generic_args: vec![],
                 is_dyn: false,
             },
@@ -195,7 +197,7 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
             Symbol {
                 kind: SymbolKind::Local(local),
                 ty: exc_ty.clone(),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             },
         );
         block::convert(ctx, &c.body)
@@ -225,7 +227,7 @@ fn lower_resource(ctx: &mut LowerCtx, r: &ResourceDecl) -> HirResourceDecl {
         Symbol {
             kind: SymbolKind::Local(local),
             ty: ty.clone(),
-            mutability: axle_ast::Mutability::Mutable,
+            mutability: Mutability::Mutable,
         },
     );
     // Mirror `var_decl`: push onto `current_locals` so codegen sees

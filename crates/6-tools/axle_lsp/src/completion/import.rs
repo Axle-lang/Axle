@@ -2,12 +2,14 @@
 //! and the project's own local module folders / files.
 
 use std::collections::HashSet;
+use std::fs;
 use std::path::Path;
 
 use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
 
 use axle_hir::naming;
 use axle_hir::stdlib_metadata::{HirFunctionExport, StdlibModule, Visibility};
+use axle_project::layout;
 
 use super::type_ref::format_type_ref;
 use super::{class_data, fn_data, ranked, type_data, CompletionRank};
@@ -160,7 +162,7 @@ fn append_import_symbols(
 fn append_local_module_items(out: &mut Vec<CompletionItem>, segments: &[String], active: &Path) {
     if segments
         .first()
-        .map(|s| s == axle_project::layout::SEG_STD)
+        .map(|s| s == layout::SEG_STD)
         .unwrap_or(false)
     {
         return; // the stdlib branch owns `std::…`
@@ -171,10 +173,7 @@ fn append_local_module_items(out: &mut Vec<CompletionItem>, segments: &[String],
 
     let base_dir = if segs.is_empty() {
         // `use |` — offer the crate root plus the active file's siblings.
-        out.push(local_module_item(
-            axle_project::layout::SEG_CRATE,
-            "module root",
-        ));
+        out.push(local_module_item(layout::SEG_CRATE, "module root"));
         file_dir.to_path_buf()
     } else {
         match axle_project::module_dir_for(file_dir, &model.root, &segs) {
@@ -188,7 +187,7 @@ fn append_local_module_items(out: &mut Vec<CompletionItem>, segments: &[String],
 /// Push a MODULE completion for each subfolder and `.axle` file directly
 /// under `dir`, skipping the active file itself. Deduped by label.
 fn list_local_modules(out: &mut Vec<CompletionItem>, dir: &Path, active: &Path) {
-    let entries = match std::fs::read_dir(dir) {
+    let entries = match fs::read_dir(dir) {
         Ok(e) => e,
         Err(_) => return,
     };
@@ -203,7 +202,7 @@ fn list_local_modules(out: &mut Vec<CompletionItem>, dir: &Path, active: &Path) 
             }
         } else if p
             .extension()
-            .map(|x| x == axle_project::layout::AXLE_EXT)
+            .map(|x| x == layout::AXLE_EXT)
             .unwrap_or(false)
             && p != active
         {

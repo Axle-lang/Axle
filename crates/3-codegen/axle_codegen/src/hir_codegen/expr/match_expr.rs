@@ -14,6 +14,7 @@ use axle_codegen_kernel::{Addr, Block};
 use axle_hir::{HirExpr, HirType};
 
 use super::match_pattern::pattern_matches;
+use super::numeric;
 use super::{slot, ProgramCodegen};
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::runtime::call_builder;
@@ -128,7 +129,7 @@ fn store_arm_result<'ctx, 'hir>(
     if cg.current_block_is_terminated() {
         return Ok(());
     }
-    let coerced = super::numeric::coerce_numeric(cg, body_val, layout.result_ty)?;
+    let coerced = numeric::coerce_numeric(cg, body_val, layout.result_ty)?;
     cg.ir().store_at(layout.merge_slot, coerced)?;
     cg.ir().br(layout.merge_bb)?;
     Ok(())

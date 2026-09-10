@@ -18,8 +18,7 @@
 //! The decoding is not: a family the group does not speak answers `None`
 //! rather than a misread address.
 
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
 
 use crate::native::net::addr::{IpAddr, SocketAddr};
 

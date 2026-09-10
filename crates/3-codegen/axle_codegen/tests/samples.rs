@@ -1,7 +1,7 @@
 //! Test code generator on all sample files from /tests/samples/
 
-use std::fs;
 use std::path::PathBuf;
+use std::{fs, mem};
 
 fn get_samples_dir() -> PathBuf {
     // A crate lives three deep — `crates/<subsystem>/<crate>` (e.g.
@@ -79,7 +79,7 @@ fn test_codegen_compile_pass_samples() {
     if !axle_runtime::RUNTIME_METADATA.is_empty() {
         if let Ok(runtime) = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA) {
             let mut modules = runtime.modules;
-            modules.extend(std::mem::take(&mut stdlib_meta.modules));
+            modules.extend(mem::take(&mut stdlib_meta.modules));
             stdlib_meta.modules = modules;
         }
     }

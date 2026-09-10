@@ -416,6 +416,11 @@ fn subst_self(ty: &HirType, iface_id: TypeId, self_ty: &HirType) -> HirType {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::limits;
+    use axle_hir::naming;
+    use axle_hir::ParamId;
+    use std::iter;
+
     use super::*;
     use crate::error::ErrorCode;
     use axle_diagnostics::Span;
@@ -427,7 +432,7 @@ mod tests {
 
     fn method_fn(class: &str, method: &str, params: Vec<HirType>, ret: HirType) -> HirFunction {
         let self_param = HirParameter {
-            id: axle_hir::ParamId::new(0),
+            id: ParamId::new(0),
             name: "self".into(),
             ty: HirType::User(TypeId::new(0)),
             ownership: Default::default(),
@@ -441,7 +446,7 @@ mod tests {
             .into_iter()
             .enumerate()
             .map(|(i, ty)| HirParameter {
-                id: axle_hir::ParamId::new((i + 1) as u32),
+                id: ParamId::new((i + 1) as u32),
                 name: format!("p{i}"),
                 ty,
                 ownership: Default::default(),
@@ -453,8 +458,8 @@ mod tests {
             })
             .collect();
         HirFunction {
-            name: axle_hir::naming::llvm_name(class, method),
-            params: std::iter::once(self_param).chain(rest).collect(),
+            name: naming::llvm_name(class, method),
+            params: iter::once(self_param).chain(rest).collect(),
             return_type: ret,
             body: HirBlock::empty(sp()),
             ..Default::default()
@@ -491,7 +496,7 @@ mod tests {
             params: params
                 .into_iter()
                 .map(|ty| HirParameter {
-                    id: axle_hir::ParamId::new(0),
+                    id: ParamId::new(0),
                     name: "p".into(),
                     ty,
                     ownership: Default::default(),
@@ -598,7 +603,7 @@ mod tests {
         // Any margin ≥ 1 exercises the "width exceeds the depth cap" case;
         // 4 gives a comfortable buffer without inflating the fixture.
         const WIDTH_MARGIN: usize = 4;
-        let count = axle_common::limits::MAX_INHERITANCE_DEPTH + WIDTH_MARGIN;
+        let count = limits::MAX_INHERITANCE_DEPTH + WIDTH_MARGIN;
         let mut parents = Vec::new();
         for i in 0..count {
             let m = contract(&format!("m{i}"), vec![], HirType::I32);

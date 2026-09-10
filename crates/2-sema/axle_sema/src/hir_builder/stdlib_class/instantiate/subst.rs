@@ -204,6 +204,9 @@ pub(crate) fn rebind_kind_class(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ParamId;
+    use std::panic;
+
     use super::*;
     use axle_hir::ArraySize;
 
@@ -223,7 +226,7 @@ mod tests {
     fn test_substitute_type_param_out_of_range_yields_error() {
         // `i >= args.len()` falls back to `Error` (debug_assert fires
         // only in debug builds; the fallback is the production contract).
-        let out = std::panic::catch_unwind(|| substitute(&HirType::TypeParam(5), &[HirType::I32]));
+        let out = panic::catch_unwind(|| substitute(&HirType::TypeParam(5), &[HirType::I32]));
         // In a release-style test the call returns `Error`; in debug it
         // would panic on the assert. Accept either: the contract is "no
         // silent `_value()` on a bad index".
@@ -350,7 +353,7 @@ mod tests {
     #[test]
     fn test_rebind_kind_class_method_keeps_self_param_retargets_class() {
         use axle_hir::HirFunctionKind;
-        let self_param = axle_hir::ParamId::new(3);
+        let self_param = ParamId::new(3);
         let kind = HirFunctionKind::Method {
             class: tid(1),
             self_param,
@@ -395,7 +398,7 @@ mod tests {
     #[test]
     fn test_rebind_kind_class_constructor_keeps_self_param_retargets_class() {
         use axle_hir::HirFunctionKind;
-        let self_param = axle_hir::ParamId::new(4);
+        let self_param = ParamId::new(4);
         let kind = HirFunctionKind::Constructor {
             class: tid(1),
             self_param,
@@ -418,7 +421,7 @@ mod tests {
     #[test]
     fn test_rebind_kind_class_destructor_keeps_self_param_retargets_class() {
         use axle_hir::HirFunctionKind;
-        let self_param = axle_hir::ParamId::new(5);
+        let self_param = ParamId::new(5);
         let kind = HirFunctionKind::Destructor {
             class: tid(1),
             self_param,

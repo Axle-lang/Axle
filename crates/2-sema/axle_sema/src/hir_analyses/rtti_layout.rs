@@ -44,6 +44,7 @@
 //! `subclass_closure` name, not by reading the object tag.
 
 use std::collections::HashSet;
+use std::mem;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef, RttiLayout, TypeId};
@@ -86,7 +87,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// unanalysed class would lose its tag slot and every `is` check would read the
 /// first field as a type id.
 fn stamp_layouts(program: &mut HirProgram) {
-    let tagless = std::mem::take(&mut program.tagless_classes);
+    let tagless = mem::take(&mut program.tagless_classes);
     for (id, def) in program.types.iter_mut() {
         if let Some(facts) = def.class_facts_mut() {
             facts.rtti = if tagless.contains(id) {
@@ -168,6 +169,9 @@ impl HirVisit for TypeCheckScanner<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::HirFunctionKind;
+    use axle_hir::LocalId;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -265,7 +269,7 @@ mod tests {
             HirNodeId::new(1),
             Span::dummy(),
             HirType::HeapOwned(Box::new(HirType::User(checked))),
-            HirExprKind::Local(axle_hir::LocalId::new(0)),
+            HirExprKind::Local(LocalId::new(0)),
         );
         let check = HirExpr::new(
             HirNodeId::new(2),
@@ -281,7 +285,7 @@ mod tests {
             Span::dummy(),
         );
         p.push_function(HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
+            kind: HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             body,
@@ -312,7 +316,7 @@ mod tests {
                 continue;
             };
             assert_eq!(
-                matches!(facts.rtti, axle_hir::RttiLayout::Tagless),
+                matches!(facts.rtti, RttiLayout::Tagless),
                 p.tagless_classes.contains(id),
                 "class {id:?}: the field and the set must agree"
             );
@@ -329,14 +333,14 @@ mod tests {
         run(&mut p);
         assert!(matches!(
             p.type_def(leaf).class_facts().map(|f| f.rtti),
-            Some(axle_hir::RttiLayout::Tagless)
+            Some(RttiLayout::Tagless)
         ));
         p.is_stdlib_build = true;
         run(&mut p);
         assert!(
             matches!(
                 p.type_def(leaf).class_facts().map(|f| f.rtti),
-                Some(axle_hir::RttiLayout::Tagged)
+                Some(RttiLayout::Tagged)
             ),
             "the stdlib build keeps every header, and the field says so"
         );

@@ -9,6 +9,7 @@
 use inkwell::values::{BasicValueEnum, IntValue};
 
 use axle_codegen_kernel::{expect_float, expect_int};
+use axle_hir::ScalarSignedness;
 use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirLValue, HirType};
 
 use super::after_store::{after_store, attach_field_tbaa_load, Written};
@@ -16,7 +17,9 @@ use super::lvalue::lvalue_ptr;
 use super::store_shape::{reconcile_store_shape, StoreShape};
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::numeric::coerce_numeric;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::ops::{self, SignedDivGuard};
+use crate::hir_codegen::read::class;
+use crate::hir_codegen::{array_storage, ProgramCodegen};
 use crate::labels;
 
 /// Lower `target = value`: resolve the lvalue pointer, coerce the RHS
@@ -39,7 +42,7 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
         origin,
     } = target
     {
-        if crate::hir_codegen::read::class::inlined_child(cg, *origin, *index).is_some() {
+        if class::inlined_child(cg, *origin, *index).is_some() {
             return super::assign_into_inlined_field(cg, receiver, *index, *origin, value);
         }
     }
@@ -59,7 +62,7 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     // both sides while the slot holds an `i32`. The binding's own declared type
     // is what the slot was made from, and that is what the address reports.
     // Ledger §46.
-    let v = if matches!(value.ty, axle_hir::HirType::Unit) && v.get_type() != addr.holds() {
+    let v = if matches!(value.ty, HirType::Unit) && v.get_type() != addr.holds() {
         cg.zero_of(addr.holds())
     } else {
         v
@@ -71,8 +74,8 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     // Widen `Bool` to its array storage shape (i8) when writing to an
     // array element so LLVM sees consecutive byte-wide stores and can
     // vectorise / memset / memcpy them.
-    let stored = if crate::hir_codegen::array_storage::is_array_element_target(target) {
-        crate::hir_codegen::array_storage::widen_to_storage(cg, v, target_ty)?
+    let stored = if array_storage::is_array_element_target(target) {
+        array_storage::widen_to_storage(cg, v, target_ty)?
     } else {
         v
     };
@@ -114,7 +117,7 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     // Single `lvalue_ptr` call: any side effects in the target's
     // index / field path (e.g. `arr[f()] |= 1`) are evaluated once.
     let addr = lvalue_ptr(cg, target)?;
-    let is_array_elem = crate::hir_codegen::array_storage::is_array_element_target(target);
+    let is_array_elem = array_storage::is_array_element_target(target);
     // The read width is the address's — for an element it is the *storage*
     // shape (`Bool` → i8) the `ElemGep` was computed through, which is what
     // read↔write staying in lock-step means. Deriving it a second time here
@@ -123,7 +126,7 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     // `result_ty`, not a width.
     let loaded = cg.typed_load(addr, result_ty, labels::LL_CPD_LOAD)?;
     attach_field_tbaa_load(cg, target, loaded)?;
-    let current = crate::hir_codegen::array_storage::narrow_to_hir(cg, loaded, result_ty)?;
+    let current = array_storage::narrow_to_hir(cg, loaded, result_ty)?;
     // The load consumed the slot's most recent store, so it can no
     // longer be treated as a dead pending store. Without this the
     // upcoming compound store records a new pending store and erases
@@ -143,7 +146,7 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     // forwarding cache is seeded with the same storage-shaped value the
     // read seeder expects to `narrow_to_hir`.
     let stored = if is_array_elem {
-        crate::hir_codegen::array_storage::widen_to_storage(cg, combined, result_ty)?
+        array_storage::widen_to_storage(cg, combined, result_ty)?
     } else {
         combined
     };
@@ -231,13 +234,7 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
     // panic inside inkwell on a `VectorValue`, so this branch must come
     // first.
     if let HirType::Vec { elem, .. } = result_ty {
-        return crate::hir_codegen::ops::arith_vector(
-            cg,
-            op,
-            lhs,
-            rhs,
-            elem.scalar_signedness().is_signed(),
-        );
+        return ops::arith_vector(cg, op, lhs, rhs, elem.scalar_signedness().is_signed());
     }
     let lhs = coerce_numeric(cg, lhs, result_ty)?;
     let rhs = coerce_numeric(cg, rhs, result_ty)?;
@@ -247,7 +244,7 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
         // the shared helper owns the canonical per-op label.
         let l = expect_float(lhs, msg::COMPOUND_ARITH_NON_FLOAT)?;
         let r = expect_float(rhs, msg::COMPOUND_ARITH_NON_FLOAT)?;
-        let out = crate::hir_codegen::ops::arith_float(cg, op, l, r)?;
+        let out = ops::arith_float(cg, op, l, r)?;
         Ok(out.into())
     } else {
         // Delegate to the standalone arith path so the signed-div /
@@ -259,14 +256,7 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
         let r = expect_int(rhs, msg::COMPOUND_ARITH_NON_INTEGER)?;
         // A compound target carries no per-node `div_guard` stamp, so the
         // signed-div / -rem guard always fires on `x /= y` / `x %= y`.
-        let out = crate::hir_codegen::ops::arith_int(
-            cg,
-            op,
-            l,
-            r,
-            axle_hir::ScalarSignedness::Signed,
-            crate::hir_codegen::ops::SignedDivGuard::Emit,
-        )?;
+        let out = ops::arith_int(cg, op, l, r, ScalarSignedness::Signed, SignedDivGuard::Emit)?;
         Ok(out.into())
     }
 }

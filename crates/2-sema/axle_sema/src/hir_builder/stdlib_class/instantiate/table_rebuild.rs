@@ -9,8 +9,7 @@ use std::collections::HashMap;
 use axle_hir::{HirType, TypeId};
 
 use super::subst::substitute;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::ctx::MethodEntry;
+use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
 
 /// Clone the template's field layout into the instantiation, mapping
 /// each entry type through the type-argument substitution.
@@ -25,7 +24,7 @@ pub(super) fn clone_field_layout(
     };
     let substituted_layout: Vec<_> = layout
         .into_iter()
-        .map(|entry| crate::hir_builder::ctx::FieldLayoutEntry {
+        .map(|entry| FieldLayoutEntry {
             name: entry.name,
             ty: substitute(&entry.ty, resolved_args),
             visibility: entry.visibility,

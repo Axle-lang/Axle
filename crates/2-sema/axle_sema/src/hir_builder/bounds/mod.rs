@@ -25,6 +25,7 @@ pub mod scope;
 pub(crate) use scope::{place_key_of, BoundsScope, IntRange, PlaceKey};
 
 use axle_diagnostics::Span;
+use axle_hir::{ArraySize, HirLenSource};
 use axle_hir::{HirExpr, HirType};
 
 use crate::error::SemanticError;
@@ -81,13 +82,13 @@ pub(crate) struct IndexAccessFacts {
 pub(crate) fn len_source_of(ty: &HirType) -> axle_hir::HirLenSource {
     match ty {
         HirType::Array {
-            size: axle_hir::ArraySize::Static(n),
+            size: ArraySize::Static(n),
             elem: _,
-        } => axle_hir::HirLenSource::Const(*n),
+        } => HirLenSource::Const(*n),
         HirType::Array {
-            size: axle_hir::ArraySize::Dynamic,
+            size: ArraySize::Dynamic,
             elem: _,
-        } => axle_hir::HirLenSource::Header,
+        } => HirLenSource::Header,
         // No length of its own. A pointer wrapper is deliberately not peeled:
         // `HeapOwned(elem)` is a pointer to one `elem` — the headerless
         // `T[N](v)` buffer, a single `new T()`, an `&x` — so answering `Header`
@@ -121,7 +122,7 @@ pub(crate) fn len_source_of(ty: &HirType) -> axle_hir::HirLenSource {
         | HirType::Vec { .. }
         | HirType::User(_)
         | HirType::TypeParam(_)
-        | HirType::Error => axle_hir::HirLenSource::Unknown,
+        | HirType::Error => HirLenSource::Unknown,
     }
 }
 
@@ -146,11 +147,11 @@ pub(crate) fn check_index_access(
     // codegen index lowering with no compile-time guarantee.
     let static_len = match &receiver.ty {
         HirType::Array {
-            size: axle_hir::ArraySize::Static(n),
+            size: ArraySize::Static(n),
             elem: _,
         } => Some(*n),
         HirType::Array {
-            size: axle_hir::ArraySize::Dynamic,
+            size: ArraySize::Dynamic,
             elem: _,
         } => None,
         // Non-array receiver: codegen never emits the typed `[N x T]`
@@ -236,6 +237,8 @@ fn proves_len_bound(receiver: &HirExpr, idx: &HirExpr, scope: &BoundsScope) -> b
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ParamId;
+
     use super::scope::PlaceKey;
     use super::*;
     use axle_hir::{ArraySize, BoundsCheckPolicy, HirExprKind, HirNodeId, LocalId};
@@ -309,28 +312,19 @@ mod tests {
 
     #[test]
     fn test_len_source_static_array_is_the_constant_count() {
-        assert_eq!(
-            stamped_len_source(&static_arr(8)),
-            axle_hir::HirLenSource::Const(8)
-        );
+        assert_eq!(stamped_len_source(&static_arr(8)), HirLenSource::Const(8));
     }
 
     #[test]
     fn test_len_source_dynamic_array_is_the_header() {
-        assert_eq!(
-            stamped_len_source(&dyn_arr()),
-            axle_hir::HirLenSource::Header
-        );
+        assert_eq!(stamped_len_source(&dyn_arr()), HirLenSource::Header);
     }
 
     #[test]
     fn test_len_source_non_array_receiver_is_unknown() {
         // The conservative value, and the one that keeps a consumer from
         // moving a check that reads a length which may not be there.
-        assert_eq!(
-            stamped_len_source(&HirType::I64),
-            axle_hir::HirLenSource::Unknown
-        );
+        assert_eq!(stamped_len_source(&HirType::I64), HirLenSource::Unknown);
     }
 
     #[test]
@@ -479,7 +473,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             dyn_arr(),
-            HirExprKind::Param(axle_hir::ParamId::new(3)),
+            HirExprKind::Param(ParamId::new(3)),
         );
         let mut errs = Vec::new();
         let p = check_index_access(&recv, &local(1), &s, &mut errs, Span::dummy());

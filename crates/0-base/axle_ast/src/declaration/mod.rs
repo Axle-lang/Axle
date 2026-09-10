@@ -32,6 +32,8 @@ pub use type_alias::TypeAliasDecl;
 pub use use_decl::{PathSegment, UseDecl, UseItem, UseTree};
 pub use variable::{DestructureBinding, DestructureDecl, Mutability, OwnershipKind, VariableDecl};
 
+use std::fmt::{self, Display, Formatter};
+
 use axle_common::NodeId;
 use axle_diagnostics::Span;
 
@@ -90,8 +92,8 @@ impl Visibility {
     }
 }
 
-impl std::fmt::Display for Visibility {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl Display for Visibility {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         // The source spelling, so a diagnostic quotes what the author
         // would have to write to change the answer. The unmarked rung has
         // no spelling, and saying so is the honest rendering — naming a

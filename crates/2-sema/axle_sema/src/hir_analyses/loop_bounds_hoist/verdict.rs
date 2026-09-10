@@ -71,6 +71,8 @@ pub(super) fn loop_declined(bound: &HirExpr, blocker: Blocker, detail: &'static 
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::decision;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirExprKind, HirNodeId, HirType};
@@ -115,7 +117,7 @@ mod tests {
     /// bound it was posed against.
     #[test]
     fn test_loop_declined_files_the_premise_at_the_bound() {
-        let r = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        let r = decision::recorder().expect("a fresh thread is not recording");
         loop_declined(&bound(11), Blocker::LoopContainsCall, "a call in the body");
         let log = r.take();
         assert_eq!(log.len(), 1);

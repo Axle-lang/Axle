@@ -50,6 +50,8 @@ pub(super) fn is_vector_main_body(body: &HirBlock) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::LocalId;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -127,14 +129,14 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             vec_ty.clone(),
-            HirExprKind::Local(axle_hir::LocalId::new(1)),
+            HirExprKind::Local(LocalId::new(1)),
         );
         let assign = HirExpr::new(
             HirNodeId::new(1),
             Span::dummy(),
             vec_ty,
             HirExprKind::Assign(axle_hir::HirAssignExpr {
-                target: HirLValue::Local(axle_hir::LocalId::new(1)),
+                target: HirLValue::Local(LocalId::new(1)),
                 value: Box::new(acc),
             }),
         );
@@ -155,14 +157,14 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Local(axle_hir::LocalId::new(1)),
+            HirExprKind::Local(LocalId::new(1)),
         );
         let assign = HirExpr::new(
             HirNodeId::new(1),
             Span::dummy(),
             HirType::I32,
             HirExprKind::Assign(axle_hir::HirAssignExpr {
-                target: HirLValue::Local(axle_hir::LocalId::new(1)),
+                target: HirLValue::Local(LocalId::new(1)),
                 value: Box::new(acc),
             }),
         );

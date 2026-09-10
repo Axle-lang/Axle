@@ -13,6 +13,8 @@
 //! helper signature (`fn foo(cg: &mut ProgramCodegen)` etc.)
 //! callable through the guard via `&mut *emit`.
 
+use std::ops::{Deref, DerefMut};
+
 use super::program_codegen::ProgramCodegen;
 
 pub(crate) struct EmitFnCtx<'cg, 'ctx, 'hir> {
@@ -34,14 +36,14 @@ impl<'cg, 'ctx, 'hir> EmitFnCtx<'cg, 'ctx, 'hir> {
     }
 }
 
-impl<'cg, 'ctx, 'hir> std::ops::Deref for EmitFnCtx<'cg, 'ctx, 'hir> {
+impl<'cg, 'ctx, 'hir> Deref for EmitFnCtx<'cg, 'ctx, 'hir> {
     type Target = ProgramCodegen<'ctx, 'hir>;
     fn deref(&self) -> &Self::Target {
         self.cg
     }
 }
 
-impl<'cg, 'ctx, 'hir> std::ops::DerefMut for EmitFnCtx<'cg, 'ctx, 'hir> {
+impl<'cg, 'ctx, 'hir> DerefMut for EmitFnCtx<'cg, 'ctx, 'hir> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         self.cg
     }

@@ -60,6 +60,10 @@ pub fn root_binding_of_expr(expr: &HirExpr) -> Option<RootBinding> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::BoundsCheckPolicy;
+    use axle_hir::HirLenSource;
+    use axle_hir::IndexSignedness;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -95,9 +99,9 @@ mod tests {
             HirExprKind::Index(HirIndexExpr {
                 receiver: Box::new(receiver),
                 idx: Box::new(local(99)),
-                idx_signedness: axle_hir::IndexSignedness::default(),
-                check: axle_hir::BoundsCheckPolicy::default(),
-                len_source: axle_hir::HirLenSource::Unknown,
+                idx_signedness: IndexSignedness::default(),
+                check: BoundsCheckPolicy::default(),
+                len_source: HirLenSource::Unknown,
             }),
             HirType::I32,
         )
@@ -134,9 +138,9 @@ mod tests {
         let lv = HirLValue::Index {
             receiver: Box::new(param(2)),
             idx: Box::new(local(0)),
-            idx_signedness: axle_hir::IndexSignedness::default(),
-            check: axle_hir::BoundsCheckPolicy::default(),
-            len_source: axle_hir::HirLenSource::Unknown,
+            idx_signedness: IndexSignedness::default(),
+            check: BoundsCheckPolicy::default(),
+            len_source: HirLenSource::Unknown,
         };
         assert_eq!(root_binding_of_lvalue(&lv), Some(RootBinding::Param(2)));
     }

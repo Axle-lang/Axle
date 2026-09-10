@@ -28,7 +28,9 @@
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{AxleType, Expression as AstExpression, Mutability};
 use axle_common::abi::runtime_fn::never_returns_axle;
+use axle_common::lang::exception_name;
 use axle_diagnostics::Span;
+use axle_hir::HirCallTarget;
 use axle_hir::{
     HirAssignExpr, HirBlock, HirCatchClause, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
     HirTryCatchStmt, HirType, HirVariableDecl, LocalId,
@@ -86,7 +88,7 @@ pub(crate) fn catch_expr(
     let exc_ty = resolve_type(
         ctx,
         &AxleType::Named {
-            name: axle_common::lang::exception_name::BASE.to_string(),
+            name: exception_name::BASE.to_string(),
             generic_args: vec![],
             is_dyn: false,
         },
@@ -155,7 +157,7 @@ fn never_returns_call(ctx: &LowerCtx, e: &HirExpr) -> bool {
     let HirExprKind::Call(call) = &e.kind else {
         return false;
     };
-    let axle_hir::HirCallTarget::Function(fid) = &call.target else {
+    let HirCallTarget::Function(fid) = &call.target else {
         return false;
     };
     ctx.program
@@ -276,10 +278,9 @@ mod tests {
     /// so `resolve_type` resolves the catch binding cleanly.
     fn ctx_with_exception() -> LowerCtx {
         let mut ctx = LowerCtx::new();
-        ctx.naming.ids.insert_type(
-            axle_common::lang::exception_name::BASE.into(),
-            TypeId::new(0),
-        );
+        ctx.naming
+            .ids
+            .insert_type(exception_name::BASE.into(), TypeId::new(0));
         ctx
     }
 

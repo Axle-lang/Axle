@@ -20,6 +20,7 @@ use crate::analysis::Analysis;
 use crate::conversions::position_to_offset;
 use crate::document::Document;
 use crate::hover_docs::{stdlib_doc, type_doc, user_doc, user_type_doc, DocCtx};
+use crate::{goto, hover_keyword, memory, render};
 
 /// Compute the hover payload for `position` in `doc`.
 pub fn hover_at(doc: &Document, position: Position) -> Option<Hover> {
@@ -47,7 +48,7 @@ pub fn hover_at(doc: &Document, position: Position) -> Option<Hover> {
     // 0. An operator under the cursor (`??`, `as`, `..`, `>>>`, …). Its
     //    construct doc beats the enclosing expression — punctuation has no
     //    useful value hover, and the operands already show their types.
-    let keyword = crate::hover_keyword::resolve(doc, offset);
+    let keyword = hover_keyword::resolve(doc, offset);
     if let Some(k) = &keyword {
         if k.is_operator {
             return Some(k.hover.clone());
@@ -59,7 +60,7 @@ pub fn hover_at(doc: &Document, position: Position) -> Option<Hover> {
         .span_index
         .smallest_enclosing(report.source_id, offset)
     {
-        if let Some((expr, enclosing)) = crate::goto::find_expr_with_fn(&analysis.hir, node) {
+        if let Some((expr, enclosing)) = goto::find_expr_with_fn(&analysis.hir, node) {
             // Documentation for the declaration the cursor's expression
             // refers to: a user declaration in this document, or a stdlib
             // symbol from the embedded metadata.
@@ -73,7 +74,7 @@ pub fn hover_at(doc: &Document, position: Position) -> Option<Hover> {
                 .or_else(|| type_doc(&expr.ty, &analysis.hir));
             // How the compiler treats a local / parameter (tier, ownership,
             // mutation, slot), read off sema's stamps in the enclosing fn.
-            let memory_md = enclosing.and_then(|f| crate::memory::describe(&expr.kind, f));
+            let memory_md = enclosing.and_then(|f| memory::describe(&expr.kind, f));
             // The parameter this expression fills, when it is a call
             // argument — what the callee expects in this slot.
             let param_md = arguments::expected_param_block(
@@ -125,13 +126,13 @@ fn hover_declaration(hir: &HirProgram, offset: u32, ctx: &DocCtx) -> Option<Hove
     for f in &hir.functions {
         for p in &f.params {
             if span_contains(p.span, source, offset) {
-                let mem = crate::memory::describe(&HirExprKind::Param(p.id), f);
+                let mem = memory::describe(&HirExprKind::Param(p.id), f);
                 return Some(binding_hover(hir, &p.ty, "parameter", mem, ctx));
             }
         }
         for l in &f.locals {
             if span_contains(l.span, source, offset) {
-                let mem = crate::memory::describe(&HirExprKind::Local(l.id), f);
+                let mem = memory::describe(&HirExprKind::Local(l.id), f);
                 return Some(binding_hover(hir, &l.ty, "local binding", mem, ctx));
             }
         }
@@ -148,7 +149,7 @@ fn hover_declaration(hir: &HirProgram, offset: u32, ctx: &DocCtx) -> Option<Hove
         if span.source() != source {
             continue;
         }
-        let name = crate::render::type_name(hir, *id).unwrap_or_default();
+        let name = render::type_name(hir, *id).unwrap_or_default();
         let head_end = head_through_name(ctx.src_text, span, &name);
         if offset < span.start() || offset >= head_end {
             continue;
@@ -190,7 +191,7 @@ fn hover_member(hir: &HirProgram, offset: u32, ctx: &DocCtx) -> Option<Hover> {
                         let mut value = format!(
                             "```axle\n{} : {}\n```\n\n*field*",
                             f.name,
-                            crate::render::render_type(hir, &f.ty)
+                            render::render_type(hir, &f.ty)
                         );
                         if let Some(md) =
                             user_type_doc(&f.ty, hir, ctx).or_else(|| type_doc(&f.ty, hir))
@@ -247,7 +248,7 @@ fn binding_hover(
 ) -> Hover {
     let mut value = format!(
         "```axle\n{}\n```\n\n*{}*",
-        crate::render::render_type(hir, ty),
+        render::render_type(hir, ty),
         kind
     );
     // The axle-doc of the binding's type — a user class/trait/struct/enum
@@ -300,7 +301,7 @@ fn render_hover(
     let signature = callable_signature(expr, hir);
     let code = signature
         .clone()
-        .unwrap_or_else(|| crate::render::render_type(hir, &expr.ty));
+        .unwrap_or_else(|| render::render_type(hir, &expr.ty));
     let mut value = format!("```axle\n{code}\n```");
     // A subtle role line — only when the fence isn't already a signature
     // (which names the callable itself). Italic keeps it subordinate.
@@ -334,7 +335,7 @@ fn callable_signature(expr: &HirExpr, hir: &HirProgram) -> Option<String> {
         HirCallTarget::Method { class, method } => hir.resolve_method(*class, *method)?,
         _ => return None,
     };
-    Some(crate::render::function_signature(hir, f))
+    Some(render::function_signature(hir, f))
 }
 
 #[cfg(test)]

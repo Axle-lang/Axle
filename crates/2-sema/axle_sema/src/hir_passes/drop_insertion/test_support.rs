@@ -10,12 +10,15 @@ use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, LocalId, NodeIdAllocator};
+use axle_hir::{HirNodeId, HirType};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_kernel::ownership::ReleaseLedger;
 
 use super::returns_fresh::ReturnedStorage;
-use super::ScopeSerial;
-use super::Walker;
+use super::{ScopeSerial, Walker};
 use crate::error::SemanticError;
+use crate::hir_passes::drop_insertion::ClosureEnvDrop;
+use crate::hir_passes::LocalMinter;
 
 /// Build a bare walker over owned scratch state, hand it to `body`, and
 /// return whatever diagnostics it recorded. The walker borrows half a
@@ -29,8 +32,7 @@ pub(super) fn with_walker(body: impl FnOnce(&mut Walker<'_>)) -> Vec<SemanticErr
     let struct_values = HashSet::new();
     let facts = OwnershipFacts::from_tables(Vec::new(), Vec::new());
     let returns_owned_fresh: Vec<ReturnedStorage> = Vec::new();
-    let returns_owned_closure: Vec<Option<crate::hir_passes::drop_insertion::ClosureEnvDrop>> =
-        Vec::new();
+    let returns_owned_closure: Vec<Option<ClosureEnvDrop>> = Vec::new();
     let mut unwind_stamps = HashMap::new();
     let handle_teardowns: HashMap<axle_hir::TypeId, axle_hir::FunctionId> = HashMap::new();
     let native_fns: HashSet<u32> = HashSet::new();
@@ -47,13 +49,13 @@ pub(super) fn with_walker(body: impl FnOnce(&mut Walker<'_>)) -> Vec<SemanticErr
         loop_scope_depth: Vec::new(),
         decl_scope: HashMap::new(),
         handed_on: HashSet::new(),
-        field_aliases: std::collections::HashMap::new(),
+        field_aliases: HashMap::new(),
         handle_teardowns: &handle_teardowns,
         destructors: &destructors,
         rebound_locals: HashSet::new(),
         dtor_elided_containers: HashSet::new(),
-        minter: crate::hir_passes::LocalMinter::from_seed(0),
-        releases: axle_sema_kernel::ownership::ReleaseLedger::new(),
+        minter: LocalMinter::from_seed(0),
+        releases: ReleaseLedger::new(),
         owning_enums: &owning_enums,
         struct_values: &struct_values,
         sole_use_temps: Default::default(),
@@ -75,9 +77,9 @@ pub(super) fn with_walker(body: impl FnOnce(&mut Walker<'_>)) -> Vec<SemanticErr
 /// A `Local` operand, the shape a `free(a)` carries.
 pub(super) fn local_operand(slot: u32) -> HirExpr {
     HirExpr::new(
-        axle_hir::HirNodeId::new(slot),
+        HirNodeId::new(slot),
         Span::new(0, 1),
-        axle_hir::HirType::HeapOwned(Box::new(axle_hir::HirType::I8)),
+        HirType::HeapOwned(Box::new(HirType::I8)),
         HirExprKind::Local(LocalId::new(slot)),
     )
 }

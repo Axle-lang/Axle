@@ -10,7 +10,7 @@
 //! to `false`.
 
 use crate::expr::HirExpr;
-use crate::ids::LocalId;
+use crate::ids::{LocalId, StringId, TypeId};
 
 /// A pattern that appears as the left-hand side of a match arm.
 ///
@@ -49,7 +49,7 @@ pub enum HirPattern {
     /// guard is required is a fact about the *type*, and it is sema's
     /// to decide (CONV-001).
     StringLiteral {
-        value: crate::ids::StringId,
+        value: StringId,
         scrutinee_nullable: bool,
     },
     /// `null` — matches a null pointer scrutinee. Lowered as
@@ -101,7 +101,7 @@ pub enum HirPattern {
     /// Missing fields are implicit `Wildcard` — they don't
     /// constrain the match.
     Struct {
-        class_id: crate::ids::TypeId,
+        class_id: TypeId,
         fields: Vec<(u32, HirPattern)>,
     },
     /// `Color::Red` / `Some(x)` — match an enum variant. `discriminant`
@@ -118,7 +118,7 @@ pub enum HirPattern {
     /// only while this field cannot hold a refutable sub-pattern — widening
     /// it to a `HirPattern` moves the coverage proof with it.
     EnumVariant {
-        enum_ty: crate::ids::TypeId,
+        enum_ty: TypeId,
         variant_index: u32,
         discriminant: i64,
         bindings: Vec<(u32, LocalId)>,

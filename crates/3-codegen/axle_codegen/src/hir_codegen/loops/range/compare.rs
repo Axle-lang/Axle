@@ -10,7 +10,7 @@ use axle_hir::HirExpr;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{numeric, ProgramCodegen};
 use crate::labels;
 
 /// Step 1 — destructure for-of pattern + RangeBinary iterable.
@@ -63,7 +63,7 @@ pub(super) fn emit_range_compare<'ctx, 'hir, 'a>(
     cmp: RangeCompare<'ctx, 'a>,
 ) -> Result<(), CodegenError> {
     let hi_val = cg.lower_expr(cmp.hi_expr)?;
-    let hi_val = crate::hir_codegen::numeric::coerce_numeric(cg, hi_val, cmp.elem_ty)?;
+    let hi_val = numeric::coerce_numeric(cg, hi_val, cmp.elem_ty)?;
     // Two facts, and a 2x2 table of predicates is what it took to spell them as
     // one LLVM token: the bound's inclusivity is the relation, and whether both
     // ends are proven non-negative is the reading.

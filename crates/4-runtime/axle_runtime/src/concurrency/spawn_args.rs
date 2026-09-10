@@ -13,6 +13,11 @@
 //! only owns the memory the two sides pass through, and a coroutine frame
 //! never involves a thread at all.
 
+use std::os::raw;
+use std::ptr;
+
+use crate::{diag, frame_pool, marshal};
+
 /// 8-byte-aligned raw heap allocation used by the codegen to ferry
 /// an args struct from a spawn site into its worker thread. Mirror
 /// of `std::alloc::alloc` with a C-stable signature.
@@ -24,19 +29,19 @@
 #[no_mangle]
 pub unsafe extern "C" fn axle_spawn_args_alloc(size: i64) -> *mut u8 {
     if size <= 0 {
-        return std::ptr::null_mut();
+        return ptr::null_mut();
     }
     // SAFETY: `size > 0` (checked); the pool hands back a block of
     // exactly `size` bytes, recycling a thread-local parked one when
     // available and falling through to `std::alloc` otherwise.
-    let p = crate::frame_pool::alloc(size as usize);
+    let p = frame_pool::alloc(size as usize);
     if p.is_null() {
         // Codegen writes through this block immediately (the `__state`
         // store), so a null would be an unconditional segfault. An
         // allocator failure here is unrecoverable — abort
         // deterministically, the same contract as `next_handle`'s
         // overflow guard, rather than hand back a null.
-        crate::diag::abort_with_diag(format_args!(
+        diag::abort_with_diag(format_args!(
             "Axle runtime: out of memory allocating a {size}-byte coroutine/spawn frame"
         ));
     }
@@ -58,7 +63,7 @@ pub unsafe extern "C" fn axle_spawn_args_free(ptr: *mut u8, size: i64) {
     // SAFETY: `ptr` came from `axle_spawn_args_alloc` (→ the pool) with
     // this exact `size`; the caller relinquishes ownership. The pool
     // parks it for reuse or releases it when its bucket is full.
-    crate::frame_pool::free(ptr, size as usize);
+    frame_pool::free(ptr, size as usize);
 }
 
 /// Tear down a finished or cancelled coroutine frame: free its owned
@@ -93,9 +98,9 @@ pub(crate) unsafe fn teardown_coro_frame(
             // `i64::MAX` (the very corruption this defends against) would
             // otherwise wrap negative and slip past the `<= frame_size` test.
             if off >= 0 && off.checked_add(8).is_some_and(|end| end <= frame_size) {
-                let slot = frame.add(off as usize) as *mut *const std::os::raw::c_char;
-                crate::marshal::axle_string_free(*slot);
-                *slot = std::ptr::null();
+                let slot = frame.add(off as usize) as *mut *const raw::c_char;
+                marshal::axle_string_free(*slot);
+                *slot = ptr::null();
             }
         }
     }
@@ -129,7 +134,7 @@ mod tests {
             // Zero the frame so any erroneously-followed slot would read a
             // null pointer (a benign free) rather than garbage — keeps the
             // test about the bound, not about heap contents.
-            std::ptr::write_bytes(frame, 0, frame_size as usize);
+            ptr::write_bytes(frame, 0, frame_size as usize);
             // off == frame_size: slot fully past the end.
             // off == frame_size - 4: slot (8 bytes) straddles the end.
             // off way past the end: clearly out of bounds.

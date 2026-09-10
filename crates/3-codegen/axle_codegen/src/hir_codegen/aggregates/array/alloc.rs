@@ -20,6 +20,7 @@ use inkwell::types::StructType;
 use inkwell::values::{IntValue, PointerValue};
 
 use axle_codegen_kernel::array_type_of;
+use axle_common::abi::symbol;
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 use axle_hir::{HirAllocStrategy, HirType};
 
@@ -290,7 +291,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         size_bytes: IntValue<'ctx>,
         align: u32,
     ) -> Result<PointerValue<'ctx>, CodegenError> {
-        let malloc = self.declare_runtime(axle_common::abi::symbol::MALLOC)?;
+        let malloc = self.declare_runtime(symbol::MALLOC)?;
         // Through the checked allocator: it yields a pointer already branched
         // on, with `align` and — for a constant request — the
         // `dereferenceable_or_null(N)` byte count LLVM needs to hoist and

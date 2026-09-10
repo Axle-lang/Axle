@@ -10,8 +10,9 @@
 //! (`hir_checks::ownership::receiver_mut`) treats the graft as the contract
 //! intends.
 
-use axle_ast::declaration::TraitMethod;
+use axle_ast::declaration::{Parameter, TraitMethod};
 use axle_ast::statement::Block as AstBlock;
+use axle_ast::{AxleType, OwnershipKind};
 use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunction, HirType, TypeId};
 
@@ -25,11 +26,9 @@ use crate::hir_builder::types::resolve_type;
 /// receiver separately). A trait instance-method contract is spelled
 /// `fn f(self, …)`; the parser encodes the receiver as the `self`-named,
 /// `AxleType::Inferred` sentinel.
-pub(super) fn trait_method_user_params(
-    method: &TraitMethod,
-) -> &[axle_ast::declaration::Parameter] {
+pub(super) fn trait_method_user_params(method: &TraitMethod) -> &[Parameter] {
     let has_receiver = method.params.first().is_some_and(|p| {
-        p.name == naming::SELF_PARAM_NAME && matches!(p.param_type, axle_ast::AxleType::Inferred)
+        p.name == naming::SELF_PARAM_NAME && matches!(p.param_type, AxleType::Inferred)
     });
     if has_receiver {
         &method.params[1..]
@@ -46,12 +45,9 @@ fn trait_method_self_ownership(method: &TraitMethod) -> axle_ast::OwnershipKind 
     method
         .params
         .first()
-        .filter(|p| {
-            p.name == naming::SELF_PARAM_NAME
-                && matches!(p.param_type, axle_ast::AxleType::Inferred)
-        })
+        .filter(|p| p.name == naming::SELF_PARAM_NAME && matches!(p.param_type, AxleType::Inferred))
         .map(|p| p.ownership)
-        .unwrap_or(axle_ast::OwnershipKind::Borrowed)
+        .unwrap_or(OwnershipKind::Borrowed)
 }
 
 /// Lower a trait `impl Self` branch into a free `HirFunction` keyed by `key`,

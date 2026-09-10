@@ -38,6 +38,7 @@ pub use mem::{allocation, collections};
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
+use axle_hir::HirArraySegment;
 use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirType, IncDecOp, LogicOp};
 
 use super::ctx::LowerCtx;
@@ -101,9 +102,7 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         // expression so its own diagnostics / node ids are minted.
         ExpressionKind::Spread(inner) => {
             let _ = convert_expression(ctx, inner);
-            ctx.err(crate::error::SemanticError::spread_outside_array_literal(
-                expr.span,
-            ));
+            ctx.err(SemanticError::spread_outside_array_literal(expr.span));
             ctx.make_error(expr.span, HirType::Error)
         }
         ExpressionKind::ArrayRepeat { value, count } => {
@@ -363,16 +362,14 @@ fn check_null_coalesce(ctx: &mut LowerCtx, lhs: HirExpr, rhs: HirExpr, span: Spa
         ty if ty.is_pointer_like() => ty.clone(),
         other => {
             let found = ctx.pretty_type(other);
-            ctx.err(crate::error::SemanticError::null_coalesce_lhs_not_nullable(
-                &found, span,
-            ));
+            ctx.err(SemanticError::null_coalesce_lhs_not_nullable(&found, span));
             return ctx.make_error(span, HirType::Error);
         }
     };
     if !ctx.is_assignable_in(&rhs.ty, &result_ty, AssignContext::TernaryBranch) {
         let expected = ctx.pretty_type(&result_ty);
         let actual = ctx.pretty_type(&rhs.ty);
-        ctx.err(crate::error::SemanticError::null_coalesce_rhs_mismatch(
+        ctx.err(SemanticError::null_coalesce_rhs_mismatch(
             &expected, &actual, span,
         ));
         return ctx.make_error(span, result_ty);
@@ -422,18 +419,13 @@ fn route_add(ctx: &mut LowerCtx, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirE
         if lhs_arr && rhs_arr {
             return mem::array_concat::build_array_concat(
                 ctx,
-                vec![
-                    axle_hir::HirArraySegment::Spread(lhs),
-                    axle_hir::HirArraySegment::Spread(rhs),
-                ],
+                vec![HirArraySegment::Spread(lhs), HirArraySegment::Spread(rhs)],
                 span,
             );
         }
         let non_array = if lhs_arr { &rhs.ty } else { &lhs.ty };
         let found = ctx.pretty_type(non_array);
-        ctx.err(crate::error::SemanticError::spread_operand_not_array(
-            &found, span,
-        ));
+        ctx.err(SemanticError::spread_operand_not_array(&found, span));
         return ctx.make_error(span, HirType::Error);
     }
     arith_binary::check(ctx, ArithOp::Add, lhs, rhs, span)

@@ -14,6 +14,7 @@ use inkwell::values::{BasicValueEnum, IntValue};
 use axle_codegen_kernel::{expect_int, Cond, IntCmp, OrderRel};
 use axle_hir::{HirPattern, HirType};
 
+use super::leaves::string_literal;
 use super::match_enum::match_enum_variant;
 use super::{mem, slot, ProgramCodegen};
 use crate::error::{internal_err, msg, unsupported, CodegenError};
@@ -87,9 +88,7 @@ pub(super) fn pattern_matches<'ctx, 'hir>(
             binds,
             bindings,
         ),
-        HirPattern::Unsupported(what) => Err(unsupported(
-            crate::error::msg::match_arm_pattern_unsupported(what),
-        )),
+        HirPattern::Unsupported(what) => Err(unsupported(msg::match_arm_pattern_unsupported(what))),
     }
 }
 
@@ -226,7 +225,7 @@ fn match_string_literal<'ctx, 'hir>(
     value: axle_hir::StringId,
     scrutinee_nullable: bool,
 ) -> Result<Cond<'ctx>, CodegenError> {
-    let literal = super::leaves::string_literal::lower(cg, value.0)?;
+    let literal = string_literal::lower(cg, value.0)?;
     let nullability = StringNullability::from_stamp(scrutinee_nullable);
     string_equals_maybe_null(cg, scrutinee, literal, nullability)
 }

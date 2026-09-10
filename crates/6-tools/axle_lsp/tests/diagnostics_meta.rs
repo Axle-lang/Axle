@@ -1,6 +1,8 @@
 //! A diagnostic carries a docs link (`code_description`) and surfaces a
 //! sema error's secondary labels as navigable `relatedInformation`.
 
+use std::env;
+
 use tower_lsp::lsp_types::NumberOrString;
 
 use axle_lsp::analysis::analyze_once;
@@ -12,7 +14,7 @@ use axle_lsp::diagnostics;
 /// a Unix `/tmp/...` literal is not absolute on Windows, so the path must
 /// come from the platform's own temp dir.
 fn scratch_path() -> String {
-    std::env::temp_dir()
+    env::temp_dir()
         .join("scratch.axle")
         .to_string_lossy()
         .into_owned()

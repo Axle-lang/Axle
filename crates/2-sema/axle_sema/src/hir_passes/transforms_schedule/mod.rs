@@ -34,6 +34,7 @@ use pre_check::pre_check_schedule;
 use axle_common::{Profiler, SimdCapabilities};
 use axle_hir::HirProgram;
 use axle_sema_kernel::error::KernelError;
+use axle_sema_kernel::pass::ScheduledPass;
 use axle_sema_kernel::pass::{
     no_hook, Changed, FnPass, OrderSpec, PassTier, Pipeline, PipelineEntry, RewritePass,
 };
@@ -134,7 +135,7 @@ fn with_pass(
     tier: PassTier,
     requires: &'static [&'static str],
     gate: fn(&TransformsToggle, &XformInputs) -> bool,
-    pass: Box<dyn axle_sema_kernel::pass::ScheduledPass<HirProgram, XformInputs, FactSet>>,
+    pass: Box<dyn ScheduledPass<HirProgram, XformInputs, FactSet>>,
 ) -> XformEntry {
     PipelineEntry {
         label,
@@ -226,6 +227,8 @@ pub(crate) fn post_check_order_specs() -> Result<Vec<OrderSpec>, KernelError> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ScalarSignedness;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -256,7 +259,7 @@ mod tests {
             HirType::I64,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(x),
                 rhs: Box::new(zero),

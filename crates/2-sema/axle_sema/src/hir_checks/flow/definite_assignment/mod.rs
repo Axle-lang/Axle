@@ -39,10 +39,11 @@ mod assign_target;
 mod collect;
 
 use std::collections::{HashMap, HashSet};
+use std::mem;
 
 use axle_hir::control_flow::{arm_leaves_join, body_can_break_or_continue, stmt_leaves_join};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::LocalId;
+use axle_hir::{visitor, LocalId};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
 
 use crate::error::SemanticError;
@@ -105,7 +106,7 @@ impl<'a> DefiniteAssignment<'a> {
     fn run_branch(&mut self, body: impl FnOnce(&mut Self)) -> HashSet<LocalId> {
         let saved = self.assigned.clone();
         body(self);
-        std::mem::replace(&mut self.assigned, saved)
+        mem::replace(&mut self.assigned, saved)
     }
 
     /// Visit a statement-position block (a fresh lexical scope), then
@@ -233,7 +234,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             // The body's own assignments do not leak into the main flow.
             HirStmtKind::Defer(inner) => {
                 let baseline = self.assigned_anywhere.clone();
-                let saved = std::mem::replace(&mut self.assigned, baseline);
+                let saved = mem::replace(&mut self.assigned, baseline);
                 self.visit_stmt(inner);
                 self.assigned = saved;
             }
@@ -297,7 +298,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::DropClosureEnv { .. }
-            | HirStmtKind::Error => axle_hir::visitor::walk_hir_stmt(self, stmt),
+            | HirStmtKind::Error => visitor::walk_hir_stmt(self, stmt),
         }
     }
 
@@ -432,6 +433,10 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
 
 #[cfg(test)]
 mod tests {
+    use crate::tests::analyze_code;
+    use axle_hir::HirElse;
+    use axle_hir::HirFunctionKind;
+
     use super::*;
     use crate::error::ErrorCode;
     use axle_ast::Mutability;
@@ -507,7 +512,7 @@ mod tests {
 
     fn fun(stmts: Vec<HirStmt>, locals: Vec<HirLocal>) -> HirFunction {
         HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
+            kind: HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             params: vec![],
@@ -598,7 +603,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: cond,
                 then_block: HirBlock::new(vec![assign_local(0, int_lit(1))], sp()),
-                else_arm: Some(axle_hir::HirElse::Block(HirBlock::new(
+                else_arm: Some(HirElse::Block(HirBlock::new(
                     vec![assign_local(0, int_lit(2))],
                     sp(),
                 ))),
@@ -658,10 +663,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: cond,
                 then_block: HirBlock::new(vec![assign_local(0, int_lit(1))], sp()),
-                else_arm: Some(axle_hir::HirElse::Block(HirBlock::new(
-                    vec![ret(int_lit(0))],
-                    sp(),
-                ))),
+                else_arm: Some(HirElse::Block(HirBlock::new(vec![ret(int_lit(0))], sp()))),
             }),
             sp(),
         );
@@ -718,7 +720,7 @@ fn choose(c : bool) : i32 {\n\
     return x;\n\
 }\n\
 ";
-        let errs = crate::tests::analyze_code(src).expect_err("must reject the uninit read");
+        let errs = analyze_code(src).expect_err("must reject the uninit read");
         assert_eq!(codes_of(&errs), vec![ErrorCode::E0010], "{errs:?}");
     }
 
@@ -734,7 +736,7 @@ fn choose(c : i32 | null) : i32 {\n\
     return x;\n\
 }\n\
 ";
-        let errs = crate::tests::analyze_code(src).expect_err("must reject the uninit read");
+        let errs = analyze_code(src).expect_err("must reject the uninit read");
         assert_eq!(codes_of(&errs), vec![ErrorCode::E0010], "{errs:?}");
     }
 
@@ -755,7 +757,7 @@ fn attempt() : i32 {\n\
     return x;\n\
 }\n\
 ";
-        let errs = crate::tests::analyze_code(src).expect_err("must reject the uninit read");
+        let errs = analyze_code(src).expect_err("must reject the uninit read");
         assert_eq!(codes_of(&errs), vec![ErrorCode::E0010], "{errs:?}");
     }
 
@@ -776,7 +778,7 @@ fn attempt() : i32 {\n\
     return x;\n\
 }\n\
 ";
-        let hir = crate::tests::analyze_code(src);
+        let hir = analyze_code(src);
         assert!(
             hir.is_ok(),
             "assigned on every try/catch path must pass, got {:?}",
@@ -802,7 +804,7 @@ fn choose(n : i32) : i32 {\n\
     return x;\n\
 }\n\
 ";
-        let errs = crate::tests::analyze_code(src).expect_err("must reject the uninit read");
+        let errs = analyze_code(src).expect_err("must reject the uninit read");
         assert_eq!(codes_of(&errs), vec![ErrorCode::E0010], "{errs:?}");
     }
 
@@ -821,7 +823,7 @@ fn f() : i32 {\n\
     return sink;\n\
 }\n\
 ";
-        let hir = crate::tests::analyze_code(src);
+        let hir = analyze_code(src);
         assert!(
             hir.is_ok(),
             "a defer read of a locally-later-assigned local must pass, got {:?}",
@@ -843,7 +845,7 @@ fn f() : i32 {\n\
     return sink;\n\
 }\n\
 ";
-        let errs = crate::tests::analyze_code(src).expect_err("must reject the uninit read");
+        let errs = analyze_code(src).expect_err("must reject the uninit read");
         assert_eq!(codes_of(&errs), vec![ErrorCode::E0010], "{errs:?}");
     }
 
@@ -861,7 +863,7 @@ fn f(c : bool) : i32 {\n\
     return x;\n\
 }\n\
 ";
-        let errs = crate::tests::analyze_code(src).expect_err("must reject the uninit read");
+        let errs = analyze_code(src).expect_err("must reject the uninit read");
         assert_eq!(codes_of(&errs), vec![ErrorCode::E0010], "{errs:?}");
     }
 }

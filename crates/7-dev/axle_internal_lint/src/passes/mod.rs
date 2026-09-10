@@ -7,6 +7,10 @@
 //! would make those the exception rather than the ordinary case. The corpus is
 //! walked and parsed once either way, which is where the cost was.
 
+use proc_macro2::TokenTree;
+use syn::visit::{self, Visit};
+use syn::{Expr, ImplItem, Item, Lit};
+
 use crate::corpus::Corpus;
 use crate::report::{Report, Rule};
 
@@ -96,10 +100,8 @@ pub fn is_test_gated(attrs: &[syn::Attribute]) -> bool {
 fn predicate_is_test_only(tokens: proc_macro2::TokenStream) -> bool {
     let toks: Vec<proc_macro2::TokenTree> = tokens.into_iter().collect();
     match toks.as_slice() {
-        [proc_macro2::TokenTree::Ident(i)] => i == "test",
-        [proc_macro2::TokenTree::Ident(head), proc_macro2::TokenTree::Group(g)]
-            if head == "all" =>
-        {
+        [TokenTree::Ident(i)] => i == "test",
+        [TokenTree::Ident(head), TokenTree::Group(g)] if head == "all" => {
             split_top_level(g.stream())
                 .into_iter()
                 .any(predicate_is_test_only)
@@ -114,7 +116,7 @@ fn split_top_level(tokens: proc_macro2::TokenStream) -> Vec<proc_macro2::TokenSt
     let mut current = Vec::new();
     for t in tokens {
         match &t {
-            proc_macro2::TokenTree::Punct(p) if p.as_char() == ',' => {
+            TokenTree::Punct(p) if p.as_char() == ',' => {
                 out.push(current.drain(..).collect());
             }
             _ => current.push(t),
@@ -136,23 +138,23 @@ pub fn line_of(span: proc_macro2::Span) -> usize {
 
 pub fn item_is_test_gated(item: &syn::Item) -> bool {
     match item {
-        syn::Item::Mod(m) => is_test_gated(&m.attrs),
-        syn::Item::Fn(f) => is_test_gated(&f.attrs),
-        syn::Item::Impl(i) => is_test_gated(&i.attrs),
-        syn::Item::Const(c) => is_test_gated(&c.attrs),
-        syn::Item::Static(s) => is_test_gated(&s.attrs),
-        syn::Item::Struct(s) => is_test_gated(&s.attrs),
-        syn::Item::Enum(e) => is_test_gated(&e.attrs),
-        syn::Item::Trait(t) => is_test_gated(&t.attrs),
-        syn::Item::Use(u) => is_test_gated(&u.attrs),
+        Item::Mod(m) => is_test_gated(&m.attrs),
+        Item::Fn(f) => is_test_gated(&f.attrs),
+        Item::Impl(i) => is_test_gated(&i.attrs),
+        Item::Const(c) => is_test_gated(&c.attrs),
+        Item::Static(s) => is_test_gated(&s.attrs),
+        Item::Struct(s) => is_test_gated(&s.attrs),
+        Item::Enum(e) => is_test_gated(&e.attrs),
+        Item::Trait(t) => is_test_gated(&t.attrs),
+        Item::Use(u) => is_test_gated(&u.attrs),
         _ => false,
     }
 }
 
 pub fn impl_item_is_test_gated(item: &syn::ImplItem) -> bool {
     match item {
-        syn::ImplItem::Fn(f) => is_test_gated(&f.attrs),
-        syn::ImplItem::Const(c) => is_test_gated(&c.attrs),
+        ImplItem::Fn(f) => is_test_gated(&f.attrs),
+        ImplItem::Const(c) => is_test_gated(&c.attrs),
         _ => false,
     }
 }
@@ -163,7 +165,7 @@ pub fn impl_item_is_test_gated(item: &syn::ImplItem) -> bool {
 /// `dummy()` off an imported `Span` are the same construction; matching the
 /// tail is what makes the qualification a spelling rather than a hole.
 pub fn call_path_ends_with(call: &syn::ExprCall, tail: &[&str]) -> bool {
-    let syn::Expr::Path(p) = &*call.func else {
+    let Expr::Path(p) = &*call.func else {
         return false;
     };
     let segs = &p.path.segments;
@@ -178,10 +180,10 @@ pub fn call_path_ends_with(call: &syn::ExprCall, tail: &[&str]) -> bool {
 
 /// `true` when an expression is exactly the given integer literal.
 pub fn is_int_literal(expr: &syn::Expr, want: u64) -> bool {
-    let syn::Expr::Lit(l) = expr else {
+    let Expr::Lit(l) = expr else {
         return false;
     };
-    let syn::Lit::Int(i) = &l.lit else {
+    let Lit::Int(i) = &l.lit else {
         return false;
     };
     i.base10_parse::<u64>().is_ok_and(|v| v == want)
@@ -206,25 +208,25 @@ impl<F: FnMut(&syn::ExprCall) -> Option<String>> CallWalk<F> {
     }
 }
 
-impl<'ast, F: FnMut(&syn::ExprCall) -> Option<String>> syn::visit::Visit<'ast> for CallWalk<F> {
+impl<'ast, F: FnMut(&syn::ExprCall) -> Option<String>> Visit<'ast> for CallWalk<F> {
     fn visit_item(&mut self, item: &'ast syn::Item) {
         if item_is_test_gated(item) {
             return;
         }
-        syn::visit::visit_item(self, item);
+        visit::visit_item(self, item);
     }
 
     fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
         if impl_item_is_test_gated(item) {
             return;
         }
-        syn::visit::visit_impl_item(self, item);
+        visit::visit_impl_item(self, item);
     }
 
     fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
         if let Some(found) = (self.accept)(call) {
             let line = match &*call.func {
-                syn::Expr::Path(p) => p
+                Expr::Path(p) => p
                     .path
                     .segments
                     .last()
@@ -234,6 +236,6 @@ impl<'ast, F: FnMut(&syn::ExprCall) -> Option<String>> syn::visit::Visit<'ast> f
             };
             self.out.push((line, found));
         }
-        syn::visit::visit_expr_call(self, call);
+        visit::visit_expr_call(self, call);
     }
 }

@@ -193,7 +193,7 @@ pub fn collect_local_reads(expr: &HirExpr) -> HashSet<LocalId> {
         fn visit_capture_source(&mut self, source: &crate::CaptureSource) {
             // A closure captures its source binding by reading it in the
             // creating frame — count a captured local as a read.
-            if let crate::CaptureSource::Local(id) = source {
+            if let CaptureSource::Local(id) = source {
                 self.0.insert(*id);
             }
         }
@@ -282,6 +282,11 @@ pub fn collect_binding_writes(block: &HirBlock) -> (HashSet<LocalId>, HashSet<Pa
 
 #[cfg(test)]
 mod tests {
+    use crate::expr::HirFieldExpr;
+    use crate::ids::TypeId;
+    use crate::HirStmt;
+    use crate::HirStmtKind;
+
     use super::*;
     use crate::{HirNodeId, HirType};
     use axle_diagnostics::Span;
@@ -304,10 +309,7 @@ mod tests {
 
     fn block_with(e: HirExpr) -> HirBlock {
         HirBlock {
-            stmts: vec![crate::HirStmt::new(
-                crate::HirStmtKind::Expression(e),
-                Span::dummy(),
-            )],
+            stmts: vec![HirStmt::new(HirStmtKind::Expression(e), Span::dummy())],
             result: None,
             span: Span::dummy(),
         }
@@ -335,10 +337,10 @@ mod tests {
         // `binding.f` extracts a field value; the object pointer is contained.
         let field = expr(
             2,
-            HirExprKind::Field(crate::expr::HirFieldExpr::new(
+            HirExprKind::Field(HirFieldExpr::new(
                 Box::new(expr(1, HirExprKind::Local(LocalId::new(7)))),
                 0,
-                crate::ids::TypeId::new(1),
+                TypeId::new(1),
             )),
         );
         let body = block_with(field);

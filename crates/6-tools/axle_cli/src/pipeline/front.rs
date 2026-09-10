@@ -25,7 +25,7 @@ use axle_lexer::{tokenize_with_source, SpannedToken};
 use axle_project::UnitFile;
 
 use super::{stdlib_metadata, AnalyzeOptions, OptLevel};
-use crate::errors;
+use crate::{errors, project};
 
 /// One file's identity, for framing a diagnostic against its own text.
 pub(crate) struct FileFrame {
@@ -70,7 +70,7 @@ pub(crate) fn parse_unit(
             id: map.add_file(f.path.clone(), f.original.clone()),
             // The readable form, so a report reads the way `axle ports`
             // and every refusal already do. The map keeps the real path.
-            path: crate::project::readable(&f.path),
+            path: project::readable(&f.path),
             original: f.original.clone(),
         })
         .collect();

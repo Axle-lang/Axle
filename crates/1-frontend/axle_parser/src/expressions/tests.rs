@@ -3,6 +3,8 @@
 #[cfg(test)]
 #[allow(clippy::module_inception)]
 mod tests {
+    use crate::messages;
+
     use crate::parser::Parser;
     use axle_ast::{Expression, ExpressionKind};
     use axle_lexer::tokenize;
@@ -214,10 +216,7 @@ mod tests {
         let err = Parser::new(tokens)
             .parse_expression()
             .expect_err("a trailing `!` has no lowering");
-        assert_eq!(
-            err.message,
-            crate::messages::ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED
-        );
+        assert_eq!(err.message, messages::ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED);
     }
 
     #[test]

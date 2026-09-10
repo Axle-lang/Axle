@@ -7,11 +7,13 @@
 //! `#[token("…")]` rule; the exhaustiveness of the `match` (no `_` arm)
 //! makes the compiler flag any token added without a spelling.
 
+use std::fmt::{self, Display, Formatter};
+
 use crate::token::{kw, primitive_ty};
 use crate::Token;
 
-impl std::fmt::Display for Token {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl Display for Token {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let spelling = match self {
             // Literals carry their value — show it directly.
             Token::Identifier(s) => return write!(f, "`{s}`"),

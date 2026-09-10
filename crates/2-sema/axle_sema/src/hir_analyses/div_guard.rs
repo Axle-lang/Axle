@@ -39,6 +39,8 @@ use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::Reason;
 use axle_hir::{ArithOp, HirExpr, HirExprKind, HirNodeId, HirProgram};
 
+use super::div_facts;
+
 /// Entry point — stamp `program.div_guard_safe` and each node's own
 /// `DivGuard` for every function. Idempotent: both are rebuilt from scratch
 /// each run, which is why the node write is an assignment
@@ -49,7 +51,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
         let mut stamper = DivGuardStamper { safe: &mut safe };
         stamper.visit_block(&f.body);
     }
-    super::div_facts::stamp_proven_positive(program, &safe);
+    div_facts::stamp_proven_positive(program, &safe);
     program.div_guard_safe = safe;
 }
 
@@ -109,6 +111,11 @@ impl HirVisit for DivGuardStamper<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::DivGuard;
+    use axle_hir::FunctionId;
+    use axle_hir::HirCallTarget;
+    use axle_hir::ParamId;
+
     use super::*;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
@@ -158,7 +165,7 @@ mod tests {
             id,
             HirType::I64,
             HirExprKind::Call(axle_hir::HirCallExpr {
-                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![arg],
                 callee_span: Span::dummy(),
                 effect: Default::default(),
@@ -324,11 +331,7 @@ mod tests {
     /// program and a `SIGFPE`.
     #[test]
     fn test_div_guard_param_divisor_is_not_stamped() {
-        let p = node(
-            3,
-            HirType::I64,
-            HirExprKind::Param(axle_hir::ParamId::new(0)),
-        );
+        let p = node(3, HirType::I64, HirExprKind::Param(ParamId::new(0)));
         let div = div_mod(10, ArithOp::Div, int_lit(1, 100), p);
         assert!(run(fn_with(vec![ret(div)])).is_empty());
     }
@@ -450,9 +453,9 @@ mod tests {
         assert_eq!(seen.len(), 2, "both divisions are visited");
         for (id, guard) in seen {
             let expected = if p.div_guard_safe.contains(&id) {
-                axle_hir::DivGuard::ProvenPositiveDivisor
+                DivGuard::ProvenPositiveDivisor
             } else {
-                axle_hir::DivGuard::Checked
+                DivGuard::Checked
             };
             assert_eq!(guard, expected, "node {id:?} disagrees with the table");
         }
@@ -463,17 +466,13 @@ mod tests {
     /// not as a proof `div_guard` never made.
     #[test]
     fn test_div_guard_unproven_divisor_keeps_the_conservative_default_stamp() {
-        let p = node(
-            3,
-            HirType::I64,
-            HirExprKind::Param(axle_hir::ParamId::new(0)),
-        );
+        let p = node(3, HirType::I64, HirExprKind::Param(ParamId::new(0)));
         let div = div_mod(10, ArithOp::Div, int_lit(1, 100), p);
         let prog = run_program(fn_with(vec![ret(div)]));
         assert!(prog.div_guard_safe.is_empty());
         assert_eq!(
             div_guards(&prog),
-            vec![(HirNodeId::new(10), axle_hir::DivGuard::Checked)]
+            vec![(HirNodeId::new(10), DivGuard::Checked)]
         );
     }
 
@@ -488,10 +487,7 @@ mod tests {
         compute(&mut p);
         assert_eq!(
             div_guards(&p),
-            vec![(
-                HirNodeId::new(10),
-                axle_hir::DivGuard::ProvenPositiveDivisor
-            )]
+            vec![(HirNodeId::new(10), DivGuard::ProvenPositiveDivisor)]
         );
         // Rewrite the divisor to a value the rule declines, then re-run.
         let HirStmtKind::Return(Some(e)) = &mut p.functions[0].body.stmts[0].kind else {
@@ -505,7 +501,7 @@ mod tests {
         assert!(p.div_guard_safe.is_empty());
         assert_eq!(
             div_guards(&p),
-            vec![(HirNodeId::new(10), axle_hir::DivGuard::Checked)]
+            vec![(HirNodeId::new(10), DivGuard::Checked)]
         );
     }
 

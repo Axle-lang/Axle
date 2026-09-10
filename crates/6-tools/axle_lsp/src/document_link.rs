@@ -15,6 +15,7 @@ use tower_lsp::lsp_types::{DocumentLink, Position, Range, Url};
 use axle_project::{canon, module_dir_for, ProjectModel};
 
 use crate::document::Document;
+use crate::imports;
 
 /// Resolve every importable `use`-path in `doc` to its module file.
 pub fn links(doc: &Document) -> Vec<DocumentLink> {
@@ -46,8 +47,8 @@ fn link_for_line(
     model: &ProjectModel,
 ) -> Option<DocumentLink> {
     let trimmed_start = line.len() - line.trim_start().len();
-    let after_use = line.trim_start().strip_prefix(crate::imports::USE_PREFIX)?;
-    let path_start = trimmed_start + crate::imports::USE_PREFIX.len();
+    let after_use = line.trim_start().strip_prefix(imports::USE_PREFIX)?;
+    let path_start = trimmed_start + imports::USE_PREFIX.len();
 
     // The module path is everything up to the first `{` (grouped import),
     // `;`, or whitespace — and never includes the trailing symbol's
@@ -59,7 +60,7 @@ fn link_for_line(
     if path_text.is_empty() {
         return None;
     }
-    let segs: Vec<&str> = path_text.split(crate::imports::PATH_SEP).collect();
+    let segs: Vec<&str> = path_text.split(imports::PATH_SEP).collect();
 
     let (target, covered_segs) = resolve_module_file(dir, model, &segs)?;
     let target_uri = Url::from_file_path(target).ok()?;
@@ -67,7 +68,7 @@ fn link_for_line(
     // Cover from the path start to the end of the segments that form the
     // module (dropping a trailing symbol leaf when the module is shorter).
     let covered_len: usize = covered_segs.iter().map(|s| s.len()).sum::<usize>()
-        + crate::imports::PATH_SEP.len() * covered_segs.len().saturating_sub(1);
+        + imports::PATH_SEP.len() * covered_segs.len().saturating_sub(1);
     let start_col = path_start as u32;
     let end_col = (path_start + covered_len.min(path_text.len())) as u32;
 

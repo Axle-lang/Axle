@@ -20,7 +20,7 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{self, Command};
 use std::time::{Duration, Instant};
 
 use crate::support::workspace_root;
@@ -39,7 +39,7 @@ const PATIENCE: Duration = Duration::from_secs(180);
 fn fixture() -> PathBuf {
     let base = workspace_root()
         .join("target")
-        .join(format!("it_profile_{}", std::process::id()));
+        .join(format!("it_profile_{}", process::id()));
     let _ = fs::remove_dir_all(&base);
     fs::create_dir_all(base.join("src")).expect("src dir");
     fs::write(
@@ -129,7 +129,7 @@ fn test_profile_of_a_program_that_never_exits_returns_on_its_deadline() {
 fn test_profile_names_the_functions_in_its_call_tree() {
     let base = workspace_root()
         .join("target")
-        .join(format!("it_profile_named_{}", std::process::id()));
+        .join(format!("it_profile_named_{}", process::id()));
     let _ = fs::remove_dir_all(&base);
     fs::create_dir_all(base.join("src")).expect("src dir");
     fs::write(

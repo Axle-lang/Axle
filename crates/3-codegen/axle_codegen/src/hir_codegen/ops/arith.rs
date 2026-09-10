@@ -15,10 +15,9 @@ use super::div_guard::{self, SignedDivGuard};
 use super::vector_div_guard::emit_vector_div_guard;
 use crate::error::CodegenError;
 use crate::hir_codegen::numeric::coerce_numeric;
-use crate::hir_codegen::ops::const_div;
-use crate::hir_codegen::ops::magic_div;
+use crate::hir_codegen::ops::{const_div, magic_div};
 use crate::hir_codegen::optimization::fast_math;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{ArithCacheKey, ProgramCodegen};
 use crate::labels;
 
 /// Lower an arithmetic binary op. Dispatches on whether both operands
@@ -195,12 +194,8 @@ fn record_int_arith_cache<'ctx, 'hir>(
 /// [`std::mem::discriminant`] (see [`crate::hir_codegen::ArithCacheKey`])
 /// so a new `ArithOp` variant gets a distinct tag automatically; the
 /// operand keys are SSA pointer-identity (`LLVMValueRef as u64`).
-fn arith_cache_key<'ctx>(
-    op: ArithOp,
-    lhs: IntValue<'ctx>,
-    rhs: IntValue<'ctx>,
-) -> crate::hir_codegen::ArithCacheKey {
-    crate::hir_codegen::ArithCacheKey::for_op(op, lhs.ssa_id(), rhs.ssa_id())
+fn arith_cache_key<'ctx>(op: ArithOp, lhs: IntValue<'ctx>, rhs: IntValue<'ctx>) -> ArithCacheKey {
+    ArithCacheKey::for_op(op, lhs.ssa_id(), rhs.ssa_id())
 }
 
 /// Lower an integer arithmetic op with the shared div / rem UB guard.

@@ -36,6 +36,8 @@ pub use legend::{legend, token_modifiers, token_types};
 use collector::TokenCollector;
 use tower_lsp::lsp_types::{Range, SemanticTokens};
 
+use axle_hir::HirVisit;
+
 use crate::document::Document;
 
 /// `textDocument/semanticTokens/full` — every classifiable token in the
@@ -64,7 +66,7 @@ fn build(doc: &Document, range: Option<Range>) -> SemanticTokens {
     let mut collector = TokenCollector::new(report.source_id, &analysis.hir, &doc.rope);
     // Drive through `visit_program` (not the free `walk_hir_program`) so the
     // collector's override colours type-defs / globals before the body walk.
-    axle_hir::HirVisit::visit_program(&mut collector, &analysis.hir);
+    HirVisit::visit_program(&mut collector, &analysis.hir);
     SemanticTokens {
         result_id: None,
         data: encode::encode_tokens(&collector.raw, &report.source_map, range),

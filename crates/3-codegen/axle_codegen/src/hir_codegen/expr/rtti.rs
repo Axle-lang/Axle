@@ -35,6 +35,7 @@
 use inkwell::values::{BasicValueEnum, PointerValue};
 
 use axle_codegen_kernel::{expect_int, Addr, Cond, IntCmp};
+use axle_common::limits;
 use axle_hir::{HirExpr, HirTypeDef, TypeId};
 
 use super::ProgramCodegen;
@@ -145,7 +146,7 @@ fn collect_descendants(cg: &ProgramCodegen, target: TypeId) -> Vec<TypeId> {
 fn reaches(cg: &ProgramCodegen, start: TypeId, target: TypeId) -> bool {
     let mut cur = start;
     let mut depth = 0;
-    while depth < axle_common::limits::MAX_INHERITANCE_DEPTH {
+    while depth < limits::MAX_INHERITANCE_DEPTH {
         depth += 1;
         match read::class::base(cg, cur) {
             Some(base) if base == target => return true,

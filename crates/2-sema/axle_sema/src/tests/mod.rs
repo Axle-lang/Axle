@@ -12,6 +12,7 @@
 //!   (every `Expression.resolved_type` is populated, span collisions
 //!   don't leak, …).
 
+use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_lexer::tokenize;
 use axle_parser::parse;
 
@@ -23,12 +24,12 @@ use crate::{analyze_with_opts, AnalyzeOptions, HirProgram, SemanticResult};
 /// auto-loaded, `[builtin_classes]` mapping live, …). Without
 /// this, tests calling `Console::println(x)` etc. fail with
 /// `Undefined variable: Console` because the prelude is empty.
-fn stdlib_metadata() -> &'static axle_hir::stdlib_metadata::StdlibMetadata {
+fn stdlib_metadata() -> &'static StdlibMetadata {
     use std::sync::OnceLock;
 
-    static CELL: OnceLock<axle_hir::stdlib_metadata::StdlibMetadata> = OnceLock::new();
+    static CELL: OnceLock<StdlibMetadata> = OnceLock::new();
     CELL.get_or_init(|| {
-        axle_hir::stdlib_metadata::StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
+        StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
             .expect("test harness: stdlib_meta.bin failed to deserialise")
     })
 }

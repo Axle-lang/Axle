@@ -175,6 +175,9 @@ impl HirExpr {
 
 #[cfg(test)]
 mod tests {
+    use crate::HirLenSource;
+    use crate::TypeId;
+
     use super::*;
     use crate::expr::{HirFieldExpr, HirIndexExpr};
     use crate::ty::HirType;
@@ -193,7 +196,7 @@ mod tests {
         expr(HirExprKind::Field(HirFieldExpr::new(
             Box::new(receiver),
             0,
-            crate::TypeId::new(1),
+            TypeId::new(1),
         )))
     }
 
@@ -203,7 +206,7 @@ mod tests {
             idx: Box::new(idx),
             idx_signedness: Default::default(),
             check: Default::default(),
-            len_source: crate::HirLenSource::Unknown,
+            len_source: HirLenSource::Unknown,
         }))
     }
 

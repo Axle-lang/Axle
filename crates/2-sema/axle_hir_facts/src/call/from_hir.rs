@@ -46,6 +46,7 @@
 //! policy is named by the pass that holds it.
 
 use std::collections::{HashMap, HashSet};
+use std::mem;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{FunctionId, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, TypeId};
@@ -112,7 +113,7 @@ pub fn build(program: &HirProgram, traits: TraitPolicy<'_>) -> Result<CallSites,
             unresolved: Vec::new(),
         };
         walk_hir_block(&mut scan, &f.body);
-        for callee in std::mem::take(&mut scan.callees) {
+        for callee in mem::take(&mut scan.callees) {
             // A callee the table cannot situate is opaque *to this graph*:
             // reported, not dropped. Dropping it would read as "calls
             // nothing", and a pass whose verdict turns on an unknown callee
@@ -127,7 +128,7 @@ pub fn build(program: &HirProgram, traits: TraitPolicy<'_>) -> Result<CallSites,
             graph.add_edge(caller, callee)?;
         }
         if let Some(slot) = unresolved.get_mut(caller) {
-            *slot = std::mem::take(&mut scan.unresolved);
+            *slot = mem::take(&mut scan.unresolved);
         }
     }
     Ok(CallSites { graph, unresolved })

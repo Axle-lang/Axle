@@ -30,6 +30,8 @@
 //! owns them — `@llvm.assume` in `expr::args`, which is
 //! control-dependent by construction — and never stamped here.
 
+use std::num::NonZeroU32;
+
 use inkwell::values::InstructionOpcode;
 use inkwell::values::{BasicValueEnum, InstructionValue};
 
@@ -73,7 +75,7 @@ pub(in crate::hir_codegen) fn attach_int_range<'ctx>(
     // site (only `i1`/`i8`/`i16`/`i32`/`i64` reach here), so the
     // unwrap path is unreachable in practice; surface as a no-op
     // attach-failure rather than a panic.
-    let Some(nz_bits) = std::num::NonZeroU32::new(bit_width) else {
+    let Some(nz_bits) = NonZeroU32::new(bit_width) else {
         return Ok(());
     };
     // `const_int` silently truncates an out-of-width value, and a
@@ -196,7 +198,7 @@ mod int_range_tests {
         let module = context.create_module("int_range_guard_test");
         let builder = context.create_builder();
         let int_ty = context
-            .custom_width_int_type(std::num::NonZeroU32::new(bit_width).expect("non-zero width"))
+            .custom_width_int_type(NonZeroU32::new(bit_width).expect("non-zero width"))
             .expect("valid integer width");
         let ptr_ty = context.ptr_type(AddressSpace::default());
         let fn_ty = int_ty.fn_type(&[ptr_ty.into()], false);
@@ -289,7 +291,7 @@ mod int_range_tests {
         let module = context.create_module("hir_load_range_test");
         let builder = context.create_builder();
         let int_ty = context
-            .custom_width_int_type(std::num::NonZeroU32::new(bit_width).expect("non-zero width"))
+            .custom_width_int_type(NonZeroU32::new(bit_width).expect("non-zero width"))
             .expect("valid integer width");
         let ptr_ty = context.ptr_type(AddressSpace::default());
         let fn_ty = int_ty.fn_type(&[ptr_ty.into()], false);

@@ -18,7 +18,8 @@
 //! around it, which is why this is a pass and not a grep — the crate README
 //! tells the story that paid for the distinction.
 
-use syn::visit::Visit;
+use syn::visit::{self, Visit};
+use syn::{Expr, Member};
 
 use super::{impl_item_is_test_gated, item_is_test_gated, line_of, Pass};
 use crate::corpus::Corpus;
@@ -81,19 +82,19 @@ impl Pass for RawBuilderInCodegen {
 /// `.mcg.builder`, so a finding points at the field and not at the head of the
 /// chain — which is a different line once rustfmt has split it.
 fn builder_field(expr: &syn::Expr) -> Option<proc_macro2::Span> {
-    let syn::Expr::Field(outer) = expr else {
+    let Expr::Field(outer) = expr else {
         return None;
     };
-    let syn::Member::Named(name) = &outer.member else {
+    let Member::Named(name) = &outer.member else {
         return None;
     };
     if name != BUILDER {
         return None;
     }
-    let syn::Expr::Field(inner) = &*outer.base else {
+    let Expr::Field(inner) = &*outer.base else {
         return None;
     };
-    matches!(&inner.member, syn::Member::Named(c) if c == CARRIER).then(|| name.span())
+    matches!(&inner.member, Member::Named(c) if c == CARRIER).then(|| name.span())
 }
 
 struct Walk {
@@ -105,20 +106,20 @@ impl<'ast> Visit<'ast> for Walk {
         if item_is_test_gated(item) {
             return;
         }
-        syn::visit::visit_item(self, item);
+        visit::visit_item(self, item);
     }
 
     fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
         if impl_item_is_test_gated(item) {
             return;
         }
-        syn::visit::visit_impl_item(self, item);
+        visit::visit_impl_item(self, item);
     }
 
     fn visit_expr(&mut self, expr: &'ast syn::Expr) {
         // A method call on the builder is judged as a whole, so the receiver is
         // not visited a second time and reported again as a bare access.
-        if let syn::Expr::MethodCall(call) = expr {
+        if let Expr::MethodCall(call) = expr {
             if builder_field(&call.receiver).is_some() {
                 let method = call.method.to_string();
                 if !UNSAFE_GEP.contains(&method.as_str()) {
@@ -138,6 +139,6 @@ impl<'ast> Visit<'ast> for Walk {
                 .push((line_of(span), format!("{CARRIER}.{BUILDER}")));
             return;
         }
-        syn::visit::visit_expr(self, expr);
+        visit::visit_expr(self, expr);
     }
 }

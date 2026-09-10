@@ -53,6 +53,12 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use std::os::raw::c_char;
+use std::{ptr, slice, str};
+
+use axle_common::lang::exception_name;
+use axle_common::limits;
+
+use crate::string_cache;
 
 mod exception;
 pub use exception::raise;
@@ -64,32 +70,30 @@ pub use exception::raise;
 // to the canonical limits so a divergence fails the build.
 mod string_free;
 pub use string_free::axle_string_free;
-const _: () = assert!(string_free::HEADER == axle_common::limits::STRING_HEADER_SIZE as usize);
-const _: () = assert!(string_free::STATIC_LEN_TAG == axle_common::limits::STRING_STATIC_LEN_TAG);
+const _: () = assert!(string_free::HEADER == limits::STRING_HEADER_SIZE as usize);
+const _: () = assert!(string_free::STATIC_LEN_TAG == limits::STRING_STATIC_LEN_TAG);
 // The total a release keys its size class on. It is the one constant here that
 // is not merely read back but *computed* on both ends — the allocation adds it,
 // this leaf adds it again from the length header — so a divergence would not
 // show as a wrong value but as a block returned to a class that promises more
 // room than it has, on the lengths that straddle a class boundary.
-const _: () = assert!(
-    string_free::ALLOC_OVERHEAD == axle_common::limits::STRING_ALLOC_OVERHEAD_BYTES as usize
-);
+const _: () = assert!(string_free::ALLOC_OVERHEAD == limits::STRING_ALLOC_OVERHEAD_BYTES as usize);
 
 // `axle_string_byte_len` — the O(1) header read — is likewise single-sourced in
 // `string_len` so the one body serves both the staticlib symbol and the
 // inlinable IR leaf folded into user code.
 mod string_len;
 pub use string_len::axle_string_byte_len;
-const _: () = assert!(string_len::HEADER == axle_common::limits::STRING_HEADER_SIZE as usize);
-const _: () = assert!(string_len::STATIC_LEN_TAG == axle_common::limits::STRING_STATIC_LEN_TAG);
+const _: () = assert!(string_len::HEADER == limits::STRING_HEADER_SIZE as usize);
+const _: () = assert!(string_len::STATIC_LEN_TAG == limits::STRING_STATIC_LEN_TAG);
 
 // `axle_string_byte_at` — the bounds-checked byte read `String.byteAt`
 // needs — is likewise single-sourced in `byte_at` so the one body serves
 // both the staticlib symbol and the inlinable IR leaf folded into user code.
 mod byte_at;
 pub use byte_at::axle_string_byte_at;
-const _: () = assert!(byte_at::HEADER == axle_common::limits::STRING_HEADER_SIZE as usize);
-const _: () = assert!(byte_at::STATIC_LEN_TAG == axle_common::limits::STRING_STATIC_LEN_TAG);
+const _: () = assert!(byte_at::HEADER == limits::STRING_HEADER_SIZE as usize);
+const _: () = assert!(byte_at::STATIC_LEN_TAG == limits::STRING_STATIC_LEN_TAG);
 
 // `axle_string_char_count_prefix` — the UTF-8 codepoint count backing
 // `String.length` / `indexOf` / `substring` — reuses `string_len`'s
@@ -112,7 +116,7 @@ mod string_clone;
 pub use string_clone::axle_string_clone;
 
 /// Byte size of the length header that precedes every string payload.
-const HEADER: usize = axle_common::limits::STRING_HEADER_SIZE as usize;
+const HEADER: usize = limits::STRING_HEADER_SIZE as usize;
 
 /// Allocate a length-prefixed, NUL-terminated string buffer and return a
 /// pointer to its **first data byte**.
@@ -132,10 +136,7 @@ pub(crate) unsafe fn alloc_string(bytes: &[u8]) -> *const c_char {
     if ptr.is_null() {
         // Surface OOM as a catchable Axle exception (matching the arena /
         // shared allocators) rather than returning garbage.
-        raise(
-            axle_common::lang::exception_name::ILLEGAL_STATE,
-            "AxleString: out of memory",
-        );
+        raise(exception_name::ILLEGAL_STATE, "AxleString: out of memory");
     }
     ptr
 }
@@ -150,9 +151,9 @@ pub(crate) unsafe fn alloc_string(bytes: &[u8]) -> *const c_char {
 pub(crate) unsafe fn alloc_string_raw(bytes: &[u8]) -> *const c_char {
     let data = alloc_string_uninit(bytes.len());
     if data.is_null() {
-        return std::ptr::null();
+        return ptr::null();
     }
-    std::ptr::copy_nonoverlapping(bytes.as_ptr(), data, bytes.len());
+    ptr::copy_nonoverlapping(bytes.as_ptr(), data, bytes.len());
     data as *const c_char
 }
 
@@ -174,22 +175,22 @@ pub(crate) unsafe fn alloc_string_uninit(len: usize) -> *mut u8 {
     // return, not a heap overrun. The bound is shared with codegen's inlined
     // clone fast path, which routes anything above it here — so it lives in
     // `axle_common::limits`, not at either site.
-    if len as u64 > axle_common::limits::STRING_MAX_PAYLOAD_BYTES {
-        return std::ptr::null_mut();
+    if len as u64 > limits::STRING_MAX_PAYLOAD_BYTES {
+        return ptr::null_mut();
     }
     // `HEADER + len + 1`, spelled once in `axle_common::limits`: this total is
     // the recycler's size class, and a site that computes it a byte differently
     // keys a different class for exactly the lengths that straddle a boundary.
-    let total = len + axle_common::limits::STRING_ALLOC_OVERHEAD_BYTES as usize;
+    let total = len + limits::STRING_ALLOC_OVERHEAD_BYTES as usize;
     // The thread-local recycler, not `libc::malloc`: this is the single
     // allocation site of the string layout, and `axle_string_free` is its
     // single release, so both ends of every buffer go through the same size
     // classes — the invariant that makes a recycled block physically as large
     // as its class claims. It returns null on failure exactly as `malloc` did,
     // which is what keeps an OOM a raised `IllegalStateException`.
-    let base = crate::string_cache::axle_string_pool_alloc(total);
+    let base = string_cache::axle_string_pool_alloc(total);
     if base.is_null() {
-        return std::ptr::null_mut();
+        return ptr::null_mut();
     }
     // Native-endian `i64` length header — read back as a plain `i64` load
     // at `ptr - 8` by codegen and by [`AxleString::len`].
@@ -230,16 +231,14 @@ impl AxleString {
     pub fn from_rust(s: String) -> Self {
         if s.contains('\0') {
             raise(
-                axle_common::lang::exception_name::ILLEGAL_ARGUMENT,
+                exception_name::ILLEGAL_ARGUMENT,
                 "AxleString: interior NUL byte not permitted",
             );
             // Return the null sentinel directly rather than routing through
             // `empty()` (which allocates): a second OOM there would clobber
             // the `IllegalArgumentException` the caller is about to catch —
             // the same precaution `build` takes.
-            return Self {
-                ptr: std::ptr::null(),
-            };
+            return Self { ptr: ptr::null() };
         }
         // SAFETY: `alloc_string` mallocs the header + bytes + NUL and hands
         // ownership to the caller (freed via `axle_string_free`).
@@ -258,14 +257,12 @@ impl AxleString {
     pub fn from_bytes(bytes: &[u8]) -> Self {
         if bytes.contains(&0) {
             raise(
-                axle_common::lang::exception_name::ILLEGAL_ARGUMENT,
+                exception_name::ILLEGAL_ARGUMENT,
                 "AxleString: interior NUL byte not permitted",
             );
             // Null sentinel directly (see `from_rust`) — never re-allocate
             // on the error path and risk clobbering the raised exception.
-            return Self {
-                ptr: std::ptr::null(),
-            };
+            return Self { ptr: ptr::null() };
         }
         // SAFETY: `alloc_string` writes the header + bytes + NUL in one
         // allocation; ownership transfers to the caller.
@@ -294,15 +291,10 @@ impl AxleString {
                 // Raise once and return the null sentinel directly — routing
                 // through `empty()` (which allocates) could fail and raise a
                 // second OOM, clobbering the exception the caller will catch.
-                raise(
-                    axle_common::lang::exception_name::ILLEGAL_STATE,
-                    "AxleString: out of memory",
-                );
-                return Self {
-                    ptr: std::ptr::null(),
-                };
+                raise(exception_name::ILLEGAL_STATE, "AxleString: out of memory");
+                return Self { ptr: ptr::null() };
             }
-            fill(std::slice::from_raw_parts_mut(data, len));
+            fill(slice::from_raw_parts_mut(data, len));
             Self {
                 ptr: data as *const c_char,
             }
@@ -335,8 +327,8 @@ impl AxleString {
         let len = self.len();
         // SAFETY: header invariant — `len` bytes follow `ptr` (built by
         // `alloc_string`). UTF-8 validity is checked below, not assumed.
-        let bytes = unsafe { std::slice::from_raw_parts(self.ptr as *const u8, len) };
-        match std::str::from_utf8(bytes) {
+        let bytes = unsafe { slice::from_raw_parts(self.ptr as *const u8, len) };
+        match str::from_utf8(bytes) {
             Ok(s) => s,
             // On invalid UTF-8, return the valid prefix rather than
             // collapsing the entire payload to a single replacement char:
@@ -350,7 +342,7 @@ impl AxleString {
                 let valid = e.valid_up_to();
                 // SAFETY: `bytes[..valid]` is valid UTF-8 by the contract
                 // of `Utf8Error::valid_up_to`.
-                unsafe { std::str::from_utf8_unchecked(&bytes[..valid]) }
+                unsafe { str::from_utf8_unchecked(&bytes[..valid]) }
             }
         }
     }
@@ -367,7 +359,7 @@ impl AxleString {
         let len = self.len();
         // SAFETY: header invariant — `len` bytes follow `ptr` (built by
         // `alloc_string` / `build`); the borrow is tied to `&self`.
-        unsafe { std::slice::from_raw_parts(self.ptr as *const u8, len) }
+        unsafe { slice::from_raw_parts(self.ptr as *const u8, len) }
     }
 
     /// Byte length (not codepoint count) — an O(1) `i64` load of the
@@ -415,6 +407,8 @@ pub struct AxleException;
 
 #[cfg(test)]
 mod tests {
+    use std::mem;
+
     use super::*;
 
     #[test]
@@ -427,9 +421,7 @@ mod tests {
 
     #[test]
     fn axle_string_empty_is_safe() {
-        let s = AxleString {
-            ptr: std::ptr::null(),
-        };
+        let s = AxleString { ptr: ptr::null() };
         assert_eq!(s.as_str(), "");
         assert_eq!(s.len(), 0);
         assert!(s.is_empty());
@@ -536,7 +528,7 @@ mod tests {
         let s = AxleString::from_rust("héllo".to_string()); // 'é' is 2 bytes → 6
         assert_eq!(axle_string_byte_len(s.ptr), 6);
         assert_eq!(s.len(), 6);
-        assert_eq!(axle_string_byte_len(std::ptr::null()), 0);
+        assert_eq!(axle_string_byte_len(ptr::null()), 0);
         // SAFETY: `s.ptr` came from `alloc_string` via `from_rust`.
         unsafe { axle_string_free(s.ptr) };
     }
@@ -548,7 +540,7 @@ mod tests {
         assert_eq!(axle_string_byte_at(s.ptr, 1), 0xA9);
         assert_eq!(axle_string_byte_at(s.ptr, 2), -1, "at length is OOB");
         assert_eq!(axle_string_byte_at(s.ptr, -1), -1, "negative index");
-        assert_eq!(axle_string_byte_at(std::ptr::null(), 0), -1);
+        assert_eq!(axle_string_byte_at(ptr::null(), 0), -1);
         // SAFETY: `s.ptr` came from `alloc_string` via `from_rust`.
         unsafe { axle_string_free(s.ptr) };
     }
@@ -571,7 +563,7 @@ mod tests {
             "clamps to length"
         );
         assert_eq!(axle_string_char_count_prefix(s.ptr, -1), 0, "floors at 0");
-        assert_eq!(axle_string_char_count_prefix(std::ptr::null(), 6), 0);
+        assert_eq!(axle_string_char_count_prefix(ptr::null(), 6), 0);
         // SAFETY: `s.ptr` came from `alloc_string` via `from_rust`.
         unsafe { axle_string_free(s.ptr) };
     }
@@ -581,8 +573,8 @@ mod tests {
         // ABI invariant. If this breaks, every native FFI call
         // returning a string segfaults on Windows x64.
         assert_eq!(
-            std::mem::size_of::<AxleString>(),
-            std::mem::size_of::<*const c_char>()
+            mem::size_of::<AxleString>(),
+            mem::size_of::<*const c_char>()
         );
     }
 
@@ -600,6 +592,6 @@ mod tests {
     fn axle_exception_is_zero_sized() {
         // ABI invariant. Non-zero size would re-introduce the unsafe
         // write through a garbage `*mut AxleException` from codegen.
-        assert_eq!(std::mem::size_of::<AxleException>(), 0);
+        assert_eq!(mem::size_of::<AxleException>(), 0);
     }
 }

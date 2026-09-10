@@ -38,6 +38,8 @@
 //!    the operators whose compound lowering is bit-identical to the
 //!    stand-alone one, at a width the two forms agree on.
 
+use core::mem;
+
 use axle_hir::{ArithOp, CompoundOp, HirExpr, HirExprKind, HirLValue, HirType};
 
 /// Rebuild `rhs` as the value half of a read-modify-write when the plain
@@ -53,7 +55,7 @@ pub(crate) fn fold(lv: &HirLValue, lv_ty: &HirType, rhs: &mut HirExpr) -> Option
     // families below. The `Error` husk is a transient placeholder: the
     // non-binary arm puts the original kind straight back, so no `Error`
     // node can survive this function.
-    let operand = match core::mem::replace(&mut rhs.kind, HirExprKind::Error) {
+    let operand = match mem::replace(&mut rhs.kind, HirExprKind::Error) {
         HirExprKind::ArithBinary(b) => b.rhs,
         HirExprKind::BitBinary(b) => b.rhs,
         restored => {
@@ -203,6 +205,11 @@ fn same_expr(a: &HirExpr, b: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ArraySize;
+    use axle_hir::CallEffect;
+    use axle_hir::FunctionId;
+    use axle_hir::ScalarSignedness;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -226,10 +233,10 @@ mod tests {
         node(
             HirType::I32,
             HirExprKind::Call(HirCallExpr {
-                target: HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![],
                 callee_span: Span::new(0, 1),
-                effect: axle_hir::CallEffect::default(),
+                effect: CallEffect::default(),
             }),
         )
     }
@@ -262,7 +269,7 @@ mod tests {
             id,
             HirType::Array {
                 elem: Box::new(HirType::I32),
-                size: axle_hir::ArraySize::Static(4),
+                size: ArraySize::Static(4),
             },
         )
     }
@@ -276,7 +283,7 @@ mod tests {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: HirType::I32,
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
             }),
         )
     }
@@ -357,7 +364,7 @@ mod tests {
                 lhs: Box::new(index_read(arr(1), local(2, HirType::I32))),
                 rhs: Box::new(int(2)),
                 unified_ty: HirType::I32,
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
             }),
         );
         assert_eq!(fold(&lv, &HirType::I32, &mut rhs), None);

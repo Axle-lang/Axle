@@ -1,6 +1,8 @@
 //! Small render helpers: signature splitting, and the one name the JSON
 //! emitter calls to turn a doc comment into the HTML the site renders.
 
+use super::markdown;
+
 /// Pieces extracted from a raw signature string so the JSON emitter can
 /// expose the bare name, return type and a plain-text signature.
 pub(super) struct SignatureParts<'a> {
@@ -78,5 +80,5 @@ impl<'a> SignatureParts<'a> {
 /// and what that means is decided in one place rather than at nine call
 /// sites.
 pub(super) fn inline_md_html(s: &str) -> String {
-    super::markdown::doc_html(s)
+    markdown::doc_html(s)
 }

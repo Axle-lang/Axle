@@ -10,6 +10,7 @@ use axle_hir::{
     MethodId, TypeId,
 };
 
+use super::inert;
 use super::roles::UpsertOps;
 
 /// One recognised pair, with everything the rewrite needs read out of it.
@@ -95,7 +96,7 @@ pub(super) fn at<'a>(ops: &UpsertOps, stmts: &'a [HirStmt], i: usize) -> Option<
             }
             // And it is computed there with the slot already taken, so a call
             // inside it runs while the slot is carried.
-            if !super::inert::computes_in_place(updated) {
+            if !inert::computes_in_place(updated) {
                 return None;
             }
             return Some(Upsert {
@@ -111,7 +112,7 @@ pub(super) fn at<'a>(ops: &UpsertOps, stmts: &'a [HirStmt], i: usize) -> Option<
                 update_at,
             });
         }
-        if !super::inert::between(stmt, *map, *key_local) {
+        if !inert::between(stmt, *map, *key_local) {
             return None;
         }
     }

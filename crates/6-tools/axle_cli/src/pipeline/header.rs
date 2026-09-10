@@ -263,6 +263,8 @@ fn type_name(hir: &HirProgram, id: TypeId) -> String {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::FnAbi;
+
     use super::*;
 
     #[test]
@@ -314,7 +316,7 @@ mod tests {
             return_type: Box::new(HirType::I32),
             is_async: false,
             is_variadic: false,
-            abi: axle_hir::FnAbi::C,
+            abi: FnAbi::C,
         });
         assert_eq!(declarator(&hir, &ty, "f"), "int32_t (*f)(int32_t)");
     }

@@ -42,6 +42,8 @@
 //! (which runs after this post-check pass) re-stamps the narrowed `Field`
 //! node's load attributes from its type.
 
+use std::mem;
+
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirProgram};
 
@@ -73,9 +75,7 @@ impl HirVisitMut for SafeFieldNarrow {
         // `Field`; the placeholder is overwritten in the same breath, so
         // it never reaches a consumer. Everything else (receiver, index,
         // origin, load_attrs, and `expr.ty`) is preserved verbatim.
-        if let HirExprKind::SafeField(f) =
-            std::mem::replace(&mut expr.kind, HirExprKind::NullLiteral)
-        {
+        if let HirExprKind::SafeField(f) = mem::replace(&mut expr.kind, HirExprKind::NullLiteral) {
             expr.kind = HirExprKind::Field(f);
         }
     }

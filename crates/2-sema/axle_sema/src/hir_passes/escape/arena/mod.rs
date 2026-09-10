@@ -97,6 +97,13 @@ pub(super) fn promote_arena_allocations(program: &mut HirProgram, facts: &Owners
 
 #[cfg(test)]
 mod tests {
+    use crate::hir_builder::synth_dtor;
+    use axle_ast::Mutability;
+    use axle_hir::HirAllocStrategy;
+    use axle_hir::HirFunctionKind;
+    use axle_hir::HirTypeDef;
+    use axle_hir::LocalId;
+
     use super::*;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
@@ -120,7 +127,7 @@ mod tests {
                 ctor: Default::default(),
                 ty,
                 args: vec![],
-                strategy: axle_hir::HirAllocStrategy::default(),
+                strategy: HirAllocStrategy::default(),
                 unwind: Default::default(),
             }),
         )
@@ -129,7 +136,7 @@ mod tests {
     fn make_program(body: HirBlock) -> HirProgram {
         let mut prog = HirProgram::new();
         prog.push_function(HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
+            kind: HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             body,
@@ -212,7 +219,7 @@ mod tests {
         );
         let mut prog = HirProgram::new();
         prog.push_function(HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
+            kind: HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             body,
@@ -262,7 +269,7 @@ mod tests {
         push_empty_class(&mut prog, 0, "Foo");
         // Register a destructor for the class.
         prog.push_function(HirFunction {
-            kind: axle_hir::HirFunctionKind::Destructor {
+            kind: HirFunctionKind::Destructor {
                 class: ty,
                 self_param: ParamId::new(0),
             },
@@ -365,7 +372,7 @@ mod tests {
         );
         let mut prog = make_program(body);
         prog.push_function(HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
+            kind: HirFunctionKind::Free,
             id: FunctionId::new(1),
             name: "fetch".into(),
             is_async: true,
@@ -400,7 +407,7 @@ mod tests {
     fn push_empty_class(prog: &mut HirProgram, idx: u32, name: &str) {
         prog.types.push((
             TypeId::new(idx),
-            axle_hir::HirTypeDef::Class {
+            HirTypeDef::Class {
                 name: name.into(),
                 base: None,
                 traits: Vec::new(),
@@ -424,7 +431,7 @@ mod tests {
     /// below would be asserting against a model of sema rather than against
     /// sema — the failure mode the repo's doctrine names for hand-built HIR.
     fn promote_like_the_pipeline(prog: &mut HirProgram) {
-        crate::hir_builder::synth_dtor::run(prog);
+        synth_dtor::run(prog);
         let facts = OwnershipFacts::build(prog);
         promote_arena_allocations(prog, &facts);
     }
@@ -434,7 +441,7 @@ mod tests {
     fn push_ctor(prog: &mut HirProgram, fid: u32, class: TypeId, value_own: OwnershipKind) {
         use axle_hir::{HirParameter, ParamId};
         prog.push_function(HirFunction {
-            kind: axle_hir::HirFunctionKind::Constructor {
+            kind: HirFunctionKind::Constructor {
                 class,
                 self_param: ParamId::new(0),
             },
@@ -499,7 +506,7 @@ mod tests {
         {
             use axle_hir::ParamId;
             prog.push_function(HirFunction {
-                kind: axle_hir::HirFunctionKind::Destructor {
+                kind: HirFunctionKind::Destructor {
                     class: box_ty,
                     self_param: ParamId::new(0),
                 },
@@ -603,11 +610,11 @@ mod tests {
         let init = block_value(heap_node(1, ty), obj_ty.clone());
         let decl = HirStmt::new(
             HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
-                local: axle_hir::LocalId::new(0),
+                local: LocalId::new(0),
                 name: "x".into(),
                 ty: obj_ty,
                 init: Some(init),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             sp(),
         );
@@ -765,7 +772,7 @@ mod tests {
         // The callee: `borrow` by convention, yet it stores the argument into
         // a container slot it owns.
         prog.push_function(HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
+            kind: HirFunctionKind::Free,
             id: FunctionId::new(1),
             name: "push".into(),
             params: vec![HirParameter {

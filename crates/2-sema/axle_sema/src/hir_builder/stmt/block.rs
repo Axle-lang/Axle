@@ -12,7 +12,7 @@
 use axle_ast::statement::{Block as AstBlock, Statement as AstStatement, StatementKind};
 use axle_hir::{HirBlock, HirStmt};
 
-use super::convert_statement_seq;
+use super::{convert_statement_seq, release_slot};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
@@ -107,7 +107,7 @@ fn split_trailing_expr(
         // trailing expression. Parked as one it reaches `convert_expression`,
         // which knows nothing about it and reports a call to an undefined
         // function — so it would work everywhere except last in its block.
-        StatementKind::Expression(e) if super::release_slot::is_release_slot(e) => (stmts, None),
+        StatementKind::Expression(e) if release_slot::is_release_slot(e) => (stmts, None),
         StatementKind::Expression(e) => (&stmts[..stmts.len() - 1], Some(e)),
         _ => (stmts, None),
     }
@@ -115,6 +115,9 @@ fn split_trailing_expr(
 
 #[cfg(test)]
 mod tests {
+    use crate::error::ErrorCode;
+    use axle_ast::types::AxleType;
+
     use super::*;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::statement::{Statement, StatementKind};
@@ -171,9 +174,7 @@ mod tests {
         let b = AstBlock::new(vec![ret, tail], sp());
         let _ = convert(&mut ctx, &b);
         assert!(
-            ctx.errors
-                .iter()
-                .any(|e| e.code == crate::error::ErrorCode::E0021),
+            ctx.errors.iter().any(|e| e.code == ErrorCode::E0021),
             "a trailing expression after `return` must emit E0021, got {:?}",
             ctx.errors
         );
@@ -187,7 +188,7 @@ mod tests {
         // Simulate a block containing a `let x: i32 = ...` statement.
         let decl = VariableDecl {
             name: "x".into(),
-            var_type: Some(axle_ast::types::AxleType::I32),
+            var_type: Some(AxleType::I32),
             initializer: None,
             mutability: Mutability::Mutable,
             is_shared: false,

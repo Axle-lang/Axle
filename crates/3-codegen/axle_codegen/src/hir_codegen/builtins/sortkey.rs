@@ -180,6 +180,10 @@ fn order_preserving<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
+    use crate::error::CodegenError;
+    use axle_hir::builtins;
+    use axle_hir::StringId;
+
     use crate::hir_codegen::compile_hir_to_module;
     use crate::hir_codegen::test_support::fn_from_stmts;
     use axle_common::abi::fn_name;
@@ -195,7 +199,7 @@ mod tests {
     }
 
     fn builtin_id(name: &str) -> u32 {
-        axle_hir::builtins::id_for(name)
+        builtins::id_for(name)
             .expect("builtin name must resolve to an id")
             .0
     }
@@ -359,7 +363,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::String,
-            HirExprKind::StringLiteral(axle_hir::StringId::new(0)),
+            HirExprKind::StringLiteral(StringId::new(0)),
         );
         let stmts = vec![HirStmt::new(
             HirStmtKind::Return(Some(call_sort_key(arg))),
@@ -401,7 +405,7 @@ mod tests {
             compile_hir_to_module(&hir, &ctx, "t").expect_err("sortKey() with no args must error");
         assert!(
             errs.iter()
-                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
             "sortKey arity mismatch must be a typed Internal error — got {errs:?}"
         );
     }

@@ -5,7 +5,10 @@
 //! between iterations so a fresh `let b = …` rebind doesn't smear
 //! iter N's terminal state into iter N+1's entry.
 
+use std::env;
+
 use axle_hir::{HirBlock, HirStmt, HirStmtKind};
+use axle_sema_kernel::dataflow;
 
 use super::walk_block;
 use crate::hir_checks::ownership::flow::state::{dedupe_errors_from, State};
@@ -72,13 +75,12 @@ pub(super) fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, stat
     // and branch-joins with the entry state via `meet` — so bindings that
     // disagree across iterations widen to `MaybeConsumed` (or `Dropped` /
     // etc., per `meet`).
-    let outcome =
-        axle_sema_kernel::dataflow::iterate_to_fixpoint(state.clone(), MAX_LOOP_ITERS, |prev| {
-            let mut next = prev.clone();
-            walk_block(t, body, &mut next);
-            next.forget_local_keys(&body_locals);
-            next.meet(prev)
-        });
+    let outcome = dataflow::iterate_to_fixpoint(state.clone(), MAX_LOOP_ITERS, |prev| {
+        let mut next = prev.clone();
+        walk_block(t, body, &mut next);
+        next.forget_local_keys(&body_locals);
+        next.meet(prev)
+    });
     *state = outcome.state;
     // Hitting the cap without converging is sound: the lattice widens to
     // the last computed state — it may miss a diagnostic but never reports
@@ -86,7 +88,7 @@ pub(super) fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, stat
     // logs to stderr so a user can confirm whether the cap ever fires.
     if !outcome.converged
         && outcome.iterations == MAX_LOOP_ITERS
-        && std::env::var_os(DEBUG_FIXPOINT_ENV).is_some()
+        && env::var_os(DEBUG_FIXPOINT_ENV).is_some()
     {
         eprintln!(
             "axle: ownership flow lattice widened after {} iterations \

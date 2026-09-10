@@ -4,8 +4,10 @@
 //! lowering choice, and method tables wired through
 //! [`super::register`].
 
+use axle_common::abi;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirClassExport;
+use axle_hir::{naming, HirType};
 use axle_hir::{ClassOrigin, HirTypeDef, TypeId};
 
 use super::definition::{abandon_dispatch, lower_fields, placeholder, stamp_origin};
@@ -19,6 +21,7 @@ use super::register::{
 use super::register_methods::register_methods;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::type_def::layout;
 
 /// Synthesise the class named `class_name` if the stdlib metadata
 /// knows about it. Returns the newly-allocated [`TypeId`] on hit
@@ -166,12 +169,8 @@ fn materialise(
     // message]`, …): the metadata infers a `message` field from every
     // `self.message = …` ctor in the chain. Keeps `message` at the single
     // stable offset the native `ExceptionPayload` ABI depends on.
-    let (fields, layout) = crate::hir_builder::type_def::layout::flatten_inherited_layout(
-        &parent_layout,
-        own_fields,
-        own_layout,
-        span,
-    );
+    let (fields, layout) =
+        layout::flatten_inherited_layout(&parent_layout, own_fields, own_layout, span);
 
     // Re-link the traits the metadata records this class as
     // implementing, resolving each name to its `TypeId` (synthesising
@@ -303,9 +302,9 @@ fn materialise(
     // root `Object`, or a user class `extends Object` — has no message and
     // keeps its zero-argument constructor.
     let message_field_index = fields
-        .get(axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX as usize)
-        .filter(|f| matches!(f.ty, axle_hir::HirType::String))
-        .map(|_| axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX as usize);
+        .get(abi::EXCEPTION_MESSAGE_FIELD_INDEX as usize)
+        .filter(|f| matches!(f.ty, HirType::String))
+        .map(|_| abi::EXCEPTION_MESSAGE_FIELD_INDEX as usize);
     let ctor_fid = if is_exception_heap {
         match message_field_index {
             Some(idx) => Some(register_exception_ctor(
@@ -341,7 +340,7 @@ fn materialise(
         // `__ctor` compiled into `stdlib.bc`.
         let ctor_export = ctx
             .stdlib_meta
-            .lookup_function(&module_path, &axle_hir::naming::ctor_of(class_name))
+            .lookup_function(&module_path, &naming::ctor_of(class_name))
             .cloned();
         match ctor_export {
             Some(export) if export.generic_body.is_some() => synthesise_generic_template_fn(
@@ -420,7 +419,7 @@ fn materialise(
             .sigs
             .method_tables
             .get(&type_id)
-            .and_then(|table| table.get(axle_hir::naming::HANDLE_RELEASE_METHOD))
+            .and_then(|table| table.get(naming::HANDLE_RELEASE_METHOD))
             .and_then(|entries| entries.first())
             .map(|entry| entry.function)
         {
@@ -487,7 +486,7 @@ mod tests {
         let functions = methods
             .iter()
             .map(|f| HirFunctionExport {
-                name: axle_hir::naming::qualified_method_key("Probe", f.name),
+                name: naming::qualified_method_key("Probe", f.name),
                 // Instance methods carry the receiver slot at index 0.
                 params: if f.is_static {
                     vec![]
@@ -646,8 +645,8 @@ mod tests {
         assert!(
             fields
                 .iter()
-                .any(|f| matches!(&f.ty, axle_hir::HirType::HeapOwned(inner)
-                if matches!(inner.as_ref(), axle_hir::HirType::User(t) if *t == id))),
+                .any(|f| matches!(&f.ty, HirType::HeapOwned(inner)
+                if matches!(inner.as_ref(), HirType::User(t) if *t == id))),
             "the self-typed field is a reference to the class: {fields:?}"
         );
     }

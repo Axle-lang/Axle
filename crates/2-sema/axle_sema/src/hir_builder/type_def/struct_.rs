@@ -6,6 +6,7 @@ use axle_ast::declaration::StructDecl;
 use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirField, HirTypeDef, MethodId, TypeId};
 
+use super::layout_decl;
 use super::{diagnose_duplicate_fields, field_default, lower_field, record_field_layout_with_vis};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
@@ -51,7 +52,7 @@ pub(in crate::hir_builder) fn struct_def(
     // The layout the declaration promises, if it promises one — read here, at
     // the single point the declaration is seen, rather than re-derived later
     // from a shape that no longer carries the marker.
-    super::layout_decl::record_declared_layout(
+    layout_decl::record_declared_layout(
         ctx,
         id,
         &decl.name,

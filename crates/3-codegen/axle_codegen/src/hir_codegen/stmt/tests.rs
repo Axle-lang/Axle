@@ -2,7 +2,9 @@
 
 use inkwell::context::Context;
 
+use axle_common::Mutability;
 use axle_diagnostics::Span;
+use axle_hir::{ArithOp, HirElse, ScalarSignedness, SlotClass};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
     HirType,
@@ -49,7 +51,7 @@ fn if_then_else_returns_each_branch() {
                 )],
                 Span::dummy(),
             ),
-            else_arm: Some(axle_hir::HirElse::Block(HirBlock::new(
+            else_arm: Some(HirElse::Block(HirBlock::new(
                 vec![HirStmt::new(
                     HirStmtKind::Return(Some(int_lit(2))),
                     Span::dummy(),
@@ -142,7 +144,7 @@ fn sparse_local_ids_resolve_to_correct_binding() {
                 name: format!("v{id}"),
                 ty: HirType::I32,
                 init: Some(int_lit(init)),
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         )
@@ -154,7 +156,7 @@ fn sparse_local_ids_resolve_to_correct_binding() {
         // `Direct` so `current_local` must resolve the exact binding
         // for the no-alloca fast path; a mis-indexed lookup would
         // mis-classify the slot.
-        slot_class: axle_hir::SlotClass::Direct,
+        slot_class: SlotClass::Direct,
         ..Default::default()
     };
     let sum = HirExpr::new(
@@ -163,8 +165,8 @@ fn sparse_local_ids_resolve_to_correct_binding() {
         HirType::I32,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
-            op: axle_hir::ArithOp::Add,
+            signedness: ScalarSignedness::default(),
+            op: ArithOp::Add,
             lhs: Box::new(HirExpr::new(
                 HirNodeId::new(0),
                 Span::dummy(),

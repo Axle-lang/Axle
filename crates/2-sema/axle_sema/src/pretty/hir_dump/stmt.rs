@@ -2,6 +2,8 @@
 
 use std::fmt::Write;
 
+use axle_common::Mutability;
+use axle_hir::ArrayElementCleanup;
 use axle_hir::{
     HirBlock, HirIfStmt, HirProgram, HirStmt, HirStmtKind, HirSuperCall, HirTryCatchStmt,
     HirVariableDecl,
@@ -41,8 +43,8 @@ fn write_if(
 fn write_variable_decl(out: &mut String, program: &HirProgram, v: &HirVariableDecl, indent: usize) {
     write_indent(out, indent);
     let kw = match v.mutability {
-        axle_common::Mutability::Mutable => "let",
-        axle_common::Mutability::Const => "const",
+        Mutability::Mutable => "let",
+        Mutability::Const => "const",
     };
     let _ = write!(
         out,
@@ -135,17 +137,17 @@ pub(super) fn write_stmt(
         } => {
             write_indent(out, indent);
             match element_cleanup {
-                axle_hir::ArrayElementCleanup::None => {
+                ArrayElementCleanup::None => {
                     let _ = writeln!(out, "free_array({});", expr_to_str(program, ptr));
                 }
-                axle_hir::ArrayElementCleanup::RefcountDec(_, _) => {
+                ArrayElementCleanup::RefcountDec(_, _) => {
                     let _ = writeln!(
                         out,
                         "free_array({}) [refcount_dec];",
                         expr_to_str(program, ptr)
                     );
                 }
-                axle_hir::ArrayElementCleanup::DtorThenFree(id) => {
+                ArrayElementCleanup::DtorThenFree(id) => {
                     let _ = writeln!(
                         out,
                         "free_array({}) [dtor_then_free class#{}];",
@@ -153,14 +155,14 @@ pub(super) fn write_stmt(
                         id.0
                     );
                 }
-                axle_hir::ArrayElementCleanup::FreeString => {
+                ArrayElementCleanup::FreeString => {
                     let _ = writeln!(
                         out,
                         "free_array({}) [free_string];",
                         expr_to_str(program, ptr)
                     );
                 }
-                axle_hir::ArrayElementCleanup::WeakDec => {
+                ArrayElementCleanup::WeakDec => {
                     let _ = writeln!(out, "free_array({}) [weak_dec];", expr_to_str(program, ptr));
                 }
             }
@@ -168,11 +170,11 @@ pub(super) fn write_stmt(
         HirStmtKind::ReclaimSlot { place, cleanup } => {
             write_indent(out, indent);
             let tag = match cleanup {
-                axle_hir::ArrayElementCleanup::None => "none",
-                axle_hir::ArrayElementCleanup::RefcountDec(_, _) => "refcount_dec",
-                axle_hir::ArrayElementCleanup::DtorThenFree(_) => "dtor_then_free",
-                axle_hir::ArrayElementCleanup::FreeString => "free_string",
-                axle_hir::ArrayElementCleanup::WeakDec => "weak_dec",
+                ArrayElementCleanup::None => "none",
+                ArrayElementCleanup::RefcountDec(_, _) => "refcount_dec",
+                ArrayElementCleanup::DtorThenFree(_) => "dtor_then_free",
+                ArrayElementCleanup::FreeString => "free_string",
+                ArrayElementCleanup::WeakDec => "weak_dec",
             };
             let _ = writeln!(
                 out,
@@ -374,6 +376,8 @@ pub(super) fn write_indent(out: &mut String, indent: usize) {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::HirElse;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -409,7 +413,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: bool_expr(),
                 then_block: empty_block(),
-                else_arm: Some(axle_hir::HirElse::Block(empty_block())),
+                else_arm: Some(HirElse::Block(empty_block())),
             }),
             Span::dummy(),
         );

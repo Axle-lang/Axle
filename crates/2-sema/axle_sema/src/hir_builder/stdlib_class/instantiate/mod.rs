@@ -51,6 +51,8 @@ mod when_materialise;
 
 pub(in crate::hir_builder) use free_fn::monomorphise_call as monomorphise_free_fn_call;
 
+use std::collections::{HashMap, HashSet};
+
 use mint::TemplateShape;
 pub(crate) use queries::method_substitution;
 pub(crate) use queries::type_name;
@@ -182,12 +184,11 @@ fn try_instantiate_inner(
         if let Some((module_path, _)) = ctx.stdlib_meta.find_class_any_module(name) {
             if !ctx.stdlib_meta.is_prelude_auto_visible(name) && !ctx.is_stdlib_module {
                 let module_path = module_path.to_owned();
-                ctx.errors
-                    .push(crate::error::SemanticError::stdlib_type_needs_use(
-                        name,
-                        &module_path,
-                        span,
-                    ));
+                ctx.errors.push(SemanticError::stdlib_type_needs_use(
+                    name,
+                    &module_path,
+                    span,
+                ));
             }
             synthesize(ctx, name, span)
         } else {
@@ -344,7 +345,7 @@ fn try_instantiate_inner(
     // monomorphised to `string[]`). Computed once: threaded into the method
     // clones (reclaim + consume of an owned string element store) and reused
     // below to stamp the instance's element-owning teardown.
-    let owned_string_fields: std::collections::HashSet<u32> =
+    let owned_string_fields: HashSet<u32> =
         element_ownership::owned_string_array_fields(&template_fields, &resolved_args)
             .into_iter()
             .collect();
@@ -357,8 +358,7 @@ fn try_instantiate_inner(
         internal_helpers: &internal_helpers,
         owned_string_fields: &owned_string_fields,
     };
-    let mut fid_map: std::collections::HashMap<axle_hir::FunctionId, axle_hir::FunctionId> =
-        std::collections::HashMap::new();
+    let mut fid_map: HashMap<axle_hir::FunctionId, axle_hir::FunctionId> = HashMap::new();
     // Clone each template method into the instance. A `filter_map` would
     // silently drop a method whose clone fails, compacting the Vec and
     // shifting every later `MethodId` slot — mis-dispatch/ABI corruption. A
@@ -443,6 +443,9 @@ fn try_instantiate_inner(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ArenaId;
+    use axle_hir::ArraySize;
+
     use super::*;
 
     fn tid(n: u32) -> TypeId {
@@ -490,7 +493,7 @@ mod tests {
             Some("i64")
         );
         assert_eq!(
-            args::mono_dimension_in(&HirType::ArenaRef(user(), axle_hir::ArenaId::new(0))),
+            args::mono_dimension_in(&HirType::ArenaRef(user(), ArenaId::new(0))),
             Some("i64")
         );
     }
@@ -532,7 +535,7 @@ mod tests {
         assert_eq!(
             args::mono_dimension_in(&HirType::Array {
                 elem: Box::new(HirType::I32),
-                size: axle_hir::ArraySize::Static(4),
+                size: ArraySize::Static(4),
             }),
             None
         );

@@ -12,6 +12,7 @@
 //! `axle_internal_lint`'s `diag-message-inline` enforces zero `{:?}` on
 //! types in user-facing strings.
 
+use axle_hir::ArraySize;
 use axle_hir::{HirType, HirTypeDef, TypeId};
 
 mod hir_dump;
@@ -87,8 +88,8 @@ fn pretty_with(
         // shapes are distinguishable (`i32[3]` vs `i32[]`) — a diagnostic
         // comparing the two must not print an identical `Array<i32>` twice.
         HirType::Array { elem, size } => match size {
-            axle_hir::ArraySize::Static(n) => format!("{}[{}]", rec(elem), n),
-            axle_hir::ArraySize::Dynamic => format!("{}[]", rec(elem)),
+            ArraySize::Static(n) => format!("{}[{}]", rec(elem), n),
+            ArraySize::Dynamic => format!("{}[]", rec(elem)),
         },
         // Rendered without the labels, deliberately. They are not part of
         // the type, so printing them would let one diagnostic show
@@ -157,6 +158,9 @@ pub fn type_name(types: &[(TypeId, HirTypeDef)], id: TypeId) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir::FnAbi;
+
     use super::*;
 
     #[test]
@@ -184,7 +188,7 @@ mod tests {
                 fields: vec![],
                 implements: vec![],
                 methods: vec![],
-                span: axle_diagnostics::Span::dummy(),
+                span: Span::dummy(),
                 type_params: Vec::new(),
                 type_args: Vec::new(),
                 template_id: None,
@@ -236,7 +240,7 @@ mod tests {
             return_type: Box::new(HirType::I64),
             is_async: false,
             is_variadic: false,
-            abi: axle_hir::FnAbi::Axle,
+            abi: FnAbi::Axle,
         };
         let ty = HirType::Function(sig);
         assert_eq!(pretty_type(&[], &ty), "fn(i32, bool) : i64");

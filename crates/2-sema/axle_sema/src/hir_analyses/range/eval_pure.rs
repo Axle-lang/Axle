@@ -44,6 +44,8 @@ pub(crate) fn eval_pure(ctx: &RangeCtx, env: &Env, expr: &HirExpr) -> Interval {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ParamId;
+
     use super::*;
     use crate::hir_analyses::range::env::Env;
     use crate::hir_analyses::range::RangeCtx;
@@ -323,7 +325,7 @@ mod tests {
     /// than a wrong bound.
     #[test]
     fn test_eval_pure_param_is_top() {
-        let p = node(HirExprKind::Param(axle_hir::ParamId::new(0)));
+        let p = node(HirExprKind::Param(ParamId::new(0)));
         assert_eq!(eval_pure(&ctx(), &Env::new(), &p), Interval::top());
     }
 

@@ -4,6 +4,7 @@
 //! metadata via [`axle_sema::AnalyzeOptions::with_stdlib`] and pass
 //! the resulting options to [`axle_sema::analyze_with_opts`].
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
@@ -46,7 +47,7 @@ fn merge_runtime_modules(meta: &mut StdlibMetadata) {
     let Ok(runtime) = StdlibMetadata::decode_checked(axle_runtime::RUNTIME_METADATA) else {
         return;
     };
-    let known: std::collections::HashSet<String> = meta
+    let known: HashSet<String> = meta
         .modules
         .iter()
         .flat_map(|m| m.hir.classes.iter().map(|c| c.name.clone()))

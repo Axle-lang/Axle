@@ -264,6 +264,9 @@ fn int_type_max(ty: Option<&HirType>) -> Option<i128> {
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::Mutability;
+    use axle_hir::HirElse;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -414,7 +417,7 @@ mod tests {
                 name: "cap".into(),
                 ty: HirType::I64,
                 init: Some(lit(1)),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         );
@@ -478,7 +481,7 @@ mod tests {
         let HirStmtKind::If(mut i) = floor_stmt(16).kind else {
             panic!("floor_stmt builds an If");
         };
-        i.else_arm = Some(axle_hir::HirElse::Block(tail_block(assign(VAR, lit(0)))));
+        i.else_arm = Some(HirElse::Block(tail_block(assign(VAR, lit(0)))));
         let preceding = HirStmt::new(HirStmtKind::If(i), Span::dummy());
         let w = while_loop(tail_block(assign(VAR, mul(local(VAR), lit(2)))));
         assert_eq!(bound(&w, Some(&preceding)), HirTripCount::Unknown);

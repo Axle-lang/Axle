@@ -39,9 +39,10 @@ use axle_common::abi::fn_name;
 use axle_common::limits::{ARRAY_HEADER_KIND, ARRAY_HEADER_SIZE};
 use axle_hir::{ArrayElementCleanup, HirExpr, HirType};
 
+use super::refcount::{self, PointerNullability};
 use super::runtime_call::RuntimeCall;
 use super::tier_resolver::emit_buffer_free;
-use super::ProgramCodegen;
+use super::{dtor, transitions, ProgramCodegen};
 use crate::abi_resolver::runtime_symbol;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
@@ -94,12 +95,12 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
                 // sema `zero_data` contract), so a per-slot element — even
                 // one typed as a non-nullable `Shared<U>` — can be null
                 // here; the guarded branch always stays on.
-                super::refcount::emit_refcount_dec_with_drop(
+                refcount::emit_refcount_dec_with_drop(
                     cg,
                     slot_ptr,
                     class,
                     atomicity,
-                    super::refcount::PointerNullability::MaybeNull,
+                    PointerNullability::MaybeNull,
                 )
             })?;
         }
@@ -117,7 +118,7 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
             // non-null slot (`axle_weak_decrement`, null-safe) — never a strong
             // dtor/free, so the pointed-to `U` a live strong owner still holds
             // is never touched here.
-            emit_element_walk(cg, arr_ptr, super::transitions::emit_weak_dec_slot)?;
+            emit_element_walk(cg, arr_ptr, transitions::emit_weak_dec_slot)?;
         }
     }
 
@@ -246,7 +247,7 @@ pub(in crate::hir_codegen) fn emit_dtor_then_free<'ctx, 'hir>(
     ptr: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
     if let Some(class) = class {
-        super::dtor::emit_if_any(cg, class, ptr)?;
+        dtor::emit_if_any(cg, class, ptr)?;
     }
     let free_sym = runtime_symbol(fn_name::FREE)?;
     RuntimeCall::new(cg, free_sym)

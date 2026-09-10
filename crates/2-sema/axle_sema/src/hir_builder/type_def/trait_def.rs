@@ -318,6 +318,8 @@ fn resolve_trait_supertype(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::stdlib_metadata::StdlibModule;
+
     use super::*;
     use crate::error::ErrorCode;
 
@@ -326,7 +328,7 @@ mod tests {
     }
 
     fn named(name: &str) -> axle_ast::AxleType {
-        axle_ast::AxleType::Named {
+        AxleType::Named {
             name: name.to_string(),
             generic_args: Vec::new(),
             is_dyn: false,
@@ -341,12 +343,10 @@ mod tests {
     fn test_resolve_trait_supertype_stdlib_with_sibling_view_reports_a_non_trait() {
         let mut ctx = LowerCtx::new();
         ctx.is_stdlib_module = true;
-        ctx.stdlib_meta
-            .modules
-            .push(axle_hir::stdlib_metadata::StdlibModule {
-                path: "std/lang".into(),
-                hir: Default::default(),
-            });
+        ctx.stdlib_meta.modules.push(StdlibModule {
+            path: "std/lang".into(),
+            hir: Default::default(),
+        });
         // A registered class, so the name resolves — to the wrong kind.
         let id = ctx.program.push_type(HirTypeDef::Class {
             name: "NotATrait".into(),

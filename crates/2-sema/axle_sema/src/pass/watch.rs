@@ -43,10 +43,12 @@
 //! than as a schedule row with no verdict — which reads as a lowering phase,
 //! and sends a reader looking somewhere else entirely.
 
+use std::collections::hash_map::DefaultHasher;
 use std::hash::Hasher;
 
 use axle_common::{timed, Profiler};
 use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
+use axle_hir::program;
 use axle_hir::{HirProgram, Reason};
 use axle_sema_kernel::pass::PassObserver;
 
@@ -70,8 +72,8 @@ pub(crate) fn observer() -> Option<&'static dyn PassObserver<HirProgram>> {
 /// flipping one stamp moves this number, and asserting it through a whole
 /// compilation would only show that *some* pass changed *something*.
 pub(crate) fn fingerprint_program(program: &HirProgram) -> u64 {
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    axle_hir::program::hash_program(program, &mut h);
+    let mut h = DefaultHasher::new();
+    program::hash_program(program, &mut h);
     h.finish()
 }
 
@@ -143,6 +145,9 @@ impl PassObserver<HirProgram> for Watch {
 
 #[cfg(test)]
 mod tests {
+    use crate::tests::analyze_code;
+    use axle_hir::HirNodeId;
+
     use super::fingerprint_program;
     use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
     use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirProgram};
@@ -160,7 +165,7 @@ mod tests {
                            return (p.a.value + p.wide) as i32; }";
 
     fn analysed(src: &str) -> HirProgram {
-        crate::tests::analyze_code(src).expect("the fixture compiles")
+        analyze_code(src).expect("the fixture compiles")
     }
 
     /// Flip every bounds-check verdict in the program.
@@ -240,7 +245,7 @@ mod tests {
     fn test_fingerprint_moves_when_a_proof_table_is_dropped() {
         let mut hir = analysed("fn f(a : i64, b : i64) : i64 { return a / b; }");
         let before = fingerprint_program(&hir);
-        hir.div_guard_safe.insert(axle_hir::HirNodeId::new(1));
+        hir.div_guard_safe.insert(HirNodeId::new(1));
         assert_ne!(
             before,
             fingerprint_program(&hir),

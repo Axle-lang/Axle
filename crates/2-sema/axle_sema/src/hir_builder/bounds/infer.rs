@@ -47,7 +47,7 @@
 
 use axle_hir::{HirExpr, HirExprKind, UnaryOp};
 use axle_hir_facts::int::transfers;
-use axle_hir_facts::int::ty_range::int_type_range;
+use axle_hir_facts::int::ty_range::{self, int_type_range};
 use axle_sema_kernel::interval::Interval;
 
 use super::{place_key_of, BoundsScope, IntRange};
@@ -80,7 +80,7 @@ fn infer_interval(expr: &HirExpr, scope: &BoundsScope) -> Interval {
         // wrapping binaries get.
         HirExprKind::Unary(u) if matches!(u.op, UnaryOp::Neg) => {
             let operand = infer_interval(&u.operand, scope);
-            axle_hir_facts::int::ty_range::fit_or_top(operand.neg(), self_ty_range)
+            ty_range::fit_or_top(operand.neg(), self_ty_range)
         }
         HirExprKind::ArithBinary(ab) => transfers::arith_binary(
             ab.op,
@@ -100,6 +100,8 @@ fn infer_interval(expr: &HirExpr, scope: &BoundsScope) -> Interval {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ScalarSignedness;
+
     use super::*;
     use crate::hir_builder::bounds::PlaceKey;
     use axle_diagnostics::Span;
@@ -144,7 +146,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -251,7 +253,7 @@ mod tests {
             HirType::I64,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(lit(i128::from(i64::MAX))),
                 rhs: Box::new(lit(1)),
@@ -326,7 +328,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -458,7 +460,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(local),
                 rhs: Box::new(lit(1)),

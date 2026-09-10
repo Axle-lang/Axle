@@ -38,6 +38,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 
+use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLocal, HirStmt, HirStmtKind, LocalId};
 use axle_sema::pretty::pretty_type;
@@ -258,7 +259,7 @@ fn function_report(unit: &Unit, f: &HirFunction, filter: &Filter<'_>) -> Option<
     let mut w = LifeWalk {
         lives: BTreeMap::new(),
     };
-    axle_hir::visitor::walk_hir_block(&mut w, &f.body);
+    visitor::walk_hir_block(&mut w, &f.body);
 
     let locals: Vec<Value> = f
         .locals

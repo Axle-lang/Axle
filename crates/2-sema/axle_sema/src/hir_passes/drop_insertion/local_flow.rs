@@ -261,7 +261,7 @@ mod tests {
         }
     }
     fn ex(id: u32, kind: HirExprKind) -> HirExpr {
-        HirExpr::new(axle_hir::HirNodeId::new(id), Span::dummy(), arr(), kind)
+        HirExpr::new(HirNodeId::new(id), Span::dummy(), arr(), kind)
     }
     fn fresh(id: u32) -> HirExpr {
         ex(id, HirExprKind::ArrayInit(vec![]))

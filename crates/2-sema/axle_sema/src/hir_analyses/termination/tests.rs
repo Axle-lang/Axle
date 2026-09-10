@@ -1,3 +1,4 @@
+use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::naming::{ctor_of, dtor_of};
 use axle_hir::{
@@ -77,7 +78,7 @@ fn decl_i(id: u32) -> HirStmt {
             name: format!("i{id}"),
             ty: HirType::I32,
             init: Some(int_lit(0)),
-            mutability: axle_ast::Mutability::Mutable,
+            mutability: Mutability::Mutable,
         }),
         sp(),
     )

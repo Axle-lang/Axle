@@ -79,13 +79,16 @@ pub(crate) fn name_for_id(id: u32) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::CString;
+    use std::ptr;
+
     use super::*;
 
     /// Register a name under a fresh, test-scoped id so parallel tests
     /// sharing the one process-wide registry never collide on the same
     /// key. Each test picks its own name AND id from a private range.
     fn register(name: &str, id: u32) {
-        let c = std::ffi::CString::new(name).expect("no interior NUL");
+        let c = CString::new(name).expect("no interior NUL");
         // SAFETY: `c` is a live NUL-terminated C string for the duration
         // of this call.
         unsafe { axle_register_exception_class(c.as_ptr(), id) };
@@ -136,7 +139,7 @@ mod tests {
         assert_eq!(before, None);
         // SAFETY: a null pointer is the documented no-op case; the
         // function returns before any dereference.
-        unsafe { axle_register_exception_class(std::ptr::null(), 9004) };
+        unsafe { axle_register_exception_class(ptr::null(), 9004) };
         // Still unregistered — the null call must not have inserted
         // anything (e.g. under an empty-string key) that a later
         // real registration could collide with.

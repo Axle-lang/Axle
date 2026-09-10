@@ -16,9 +16,12 @@ use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 use axle_codegen_kernel::{CountedLoop, CountedLoopLabels, ElemGep, Signedness};
+use axle_common::limits;
 use axle_hir::HirType;
 
+use super::layout;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::intrinsics::memset_inline;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
@@ -71,7 +74,7 @@ fn emit_memset_fill<'ctx, 'hir>(
     // memset lowering can widen to vector stores ; aggregates fall
     // back to align 1 — LLVM can still widen when it proves the
     // buffer's provenance, but it has nothing to start from.
-    let align = super::layout::elem_align_bytes(cg, elem);
+    let align = layout::elem_align_bytes(cg, elem);
 
     // Constant-fold `count * sizeof(elem)` at emission time when
     // both operands are compile-time constants. inkwell's
@@ -83,7 +86,7 @@ fn emit_memset_fill<'ctx, 'hir>(
     // opt level below -O1 and bloats compile time. Emit `i64 N`
     // directly when count is a literal and `elem` carries a storage
     // size (the byte width sema itself routed the allocation with).
-    let static_elem_size = super::layout::elem_size_bytes(cg, elem);
+    let static_elem_size = layout::elem_size_bytes(cg, elem);
     if let (Some(c), Some(s)) = (count.get_zero_extended_constant(), static_elem_size) {
         let total = c.saturating_mul(s);
         // A small constant-size fill is forced inline as a fixed store
@@ -91,10 +94,8 @@ fn emit_memset_fill<'ctx, 'hir>(
         // `memset` call; larger sizes keep LLVM's inline-vs-call choice.
         // The inline-vs-regular pick is emission policy, not semantics —
         // both fill the same bytes.
-        if total <= axle_common::limits::MEMCPY_INLINE_MAX_BYTES {
-            crate::hir_codegen::optimization::intrinsics::memset_inline::emit_memset_inline(
-                cg, buffer, byte, total, align,
-            )?;
+        if total <= limits::MEMCPY_INLINE_MAX_BYTES {
+            memset_inline::emit_memset_inline(cg, buffer, byte, total, align)?;
         } else {
             let total_v = cg
                 .ir()

@@ -15,6 +15,7 @@ use inkwell::types::BasicType;
 use inkwell::values::ValueKind;
 
 use super::i64_fn_fixture;
+use crate::builder;
 use crate::{FnBuilder, IrError};
 
 /// `load_unaligned`'s whole reason to exist is the `align 1` it states: a
@@ -215,8 +216,8 @@ fn test_call_indirect_through_a_function_pointer_builds_valid_ir() {
     let site = fb
         .call_indirect(fn_ty, as_ptr, &[p.into()], "ind")
         .expect("indirect call builds");
-    let returned = crate::builder::call_site_basic(site)
-        .expect("an i64-returning callee yields a basic value");
+    let returned =
+        builder::call_site_basic(site).expect("an i64-returning callee yields a basic value");
     fb.ret(Some(&returned.into_int_value()))
         .expect("ret builds");
 

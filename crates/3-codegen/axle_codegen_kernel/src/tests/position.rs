@@ -11,6 +11,7 @@
 use inkwell::context::Context;
 
 use super::i64_fn_fixture;
+use crate::IrError;
 use crate::{Block, FnBuilder};
 
 /// The names of `bb`'s instructions, in order. Unnamed instructions (a
@@ -204,7 +205,7 @@ fn test_with_position_after_an_orphan_instruction_is_a_shape_error() {
     assert!(
         matches!(
             fb.with_position_after(&a_inst, |scoped| scoped.int_add(a, a, "never")),
-            Err(crate::IrError::Shape { .. })
+            Err(IrError::Shape { .. })
         ),
         "an instruction outside a block has no insertion point after it"
     );

@@ -7,13 +7,17 @@
 //! discipline. The late phases (schedules, async lowering, invariants)
 //! stay in `orchestrate`.
 
+use std::mem;
+
 use axle_ast::declaration::UseDecl;
 use axle_ast::{DeclarationKind, Program};
+use axle_common::abi::crate_symbol;
 use axle_hir::{naming, CrateId};
 
 use super::orchestrate::SemaPipeline;
 use super::support::type_decl_name;
 use crate::hir_builder::ctx::IdTable;
+use crate::hir_builder::declaration_visitor;
 use crate::hir_builder::exports::{CrateExports, ExportedStatic};
 use crate::hir_builder::{passes, synthesis};
 
@@ -31,7 +35,7 @@ impl SemaPipeline<'_> {
         synthesis::synthesize_prelude(&mut self.ctx);
         self.set_base(false);
 
-        let crates = std::mem::take(&mut self.crates);
+        let crates = mem::take(&mut self.crates);
         for cf in &crates {
             self.ctx.enter_crate(cf.id, &cf.deps);
             // `use` / `extends`-base synthesis pulls in stdlib symbols →
@@ -95,7 +99,7 @@ impl SemaPipeline<'_> {
     /// `register_names`, before `lower_bodies` and the view is cleared.
     fn record_exports(&mut self, ast: &Program, id: CrateId) {
         let mut exports = CrateExports::default();
-        for decl in crate::hir_builder::declaration_visitor::non_synthetic_declarations(ast) {
+        for decl in declaration_visitor::non_synthetic_declarations(ast) {
             let public = decl.visibility.is_exported();
             match &decl.kind {
                 DeclarationKind::Function(f) => {
@@ -190,7 +194,7 @@ impl SemaPipeline<'_> {
                 continue;
             }
             if let Some(name) = self.crate_names.get(&f.crate_id) {
-                f.link_name = Some(axle_common::abi::crate_symbol::mangle(name, &f.name));
+                f.link_name = Some(crate_symbol::mangle(name, &f.name));
             }
         }
     }

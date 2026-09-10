@@ -49,6 +49,9 @@ use helpers::{
     check_vec_operands, expect_arity, extra_into_1, extra_into_2, internal_dispatch_invariant,
     rec_err,
 };
+
+use super::return_ty;
+use crate::hir_builder::types;
 pub(crate) use lane::build_lane_extract;
 
 use crate::error::SemanticError;
@@ -93,7 +96,7 @@ pub(crate) fn is_reserved_construct_name(name: &str) -> bool {
 }
 
 fn parse_vec_recv(name: &str) -> Option<VectorShape> {
-    let ty = crate::hir_builder::types::parse_simd_vec_name(name)?;
+    let ty = types::parse_simd_vec_name(name)?;
     VectorShape::from_vec_type(&ty)
 }
 
@@ -147,10 +150,7 @@ fn dispatch_method(
                 span,
             ));
             ctx.walk_args_for_errors(args);
-            ctx.make_error(
-                span,
-                super::return_ty::vector_builtin_return_type(shape, op),
-            )
+            ctx.make_error(span, return_ty::vector_builtin_return_type(shape, op))
         }
         // Two ops have no method form at all, so `method_to_op` never
         // yields them and reaching here means that invariant broke:
@@ -219,7 +219,7 @@ pub(super) fn make_vec_call(
     span: Span,
 ) -> HirExpr {
     ctx.program.uses_simd = true;
-    let ty = super::return_ty::vector_builtin_return_type(shape, op);
+    let ty = return_ty::vector_builtin_return_type(shape, op);
     ctx.make_call(
         span,
         ty,

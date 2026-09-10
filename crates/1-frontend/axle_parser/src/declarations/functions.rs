@@ -3,11 +3,11 @@
 use axle_ast::{
     AxleType, DeclarationKind, ExternAbi, FunctionDecl, OwnershipKind, Parameter, Visibility,
 };
+use axle_ast::{Block, ExternLink};
 use axle_lexer::Token;
 
 use crate::error::ParseError;
-use crate::messages::ERR_WHERE_CLAUSES_UNIMPLEMENTED;
-use crate::messages::HINT_WHERE_CLAUSES;
+use crate::messages::{ERR_WHERE_CLAUSES_UNIMPLEMENTED, HINT_WHERE_CLAUSES};
 use crate::parser::Parser;
 
 /// Leading method modifiers consumed by the caller (the top-level
@@ -76,14 +76,14 @@ impl Parser {
         let importing = header.extern_abi.is_some() && self.check(&Token::Semicolon);
         let extern_link = header.extern_abi.map(|abi| {
             if importing {
-                axle_ast::ExternLink::Import(abi)
+                ExternLink::Import(abi)
             } else {
-                axle_ast::ExternLink::Export(abi)
+                ExternLink::Export(abi)
             }
         });
         let body = if importing {
             self.expect(Token::Semicolon)?;
-            axle_ast::Block::empty(self.current_span())
+            Block::empty(self.current_span())
         } else {
             self.parse_block()?
         };

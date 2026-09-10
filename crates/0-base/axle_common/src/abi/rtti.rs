@@ -32,6 +32,8 @@
 //! builds carries that id. Two bridges over one identity would have to be kept
 //! in step; there is one, and it is the registry's.
 
+use crate::IntKind;
+
 /// The machine width the tag occupies, on both sides of the bridge.
 ///
 /// Unsigned, and named once rather than spelled at the slot that reserves it,
@@ -40,7 +42,7 @@
 /// reached the slot one width narrower would fold two unrelated classes onto
 /// one number and dispatch the wrong body — with no diagnostic, since each
 /// half is internally consistent.
-pub const TAG_KIND: crate::IntKind = crate::IntKind::U32;
+pub const TAG_KIND: crate::IntKind = IntKind::U32;
 
 /// The tag *is* what [`tag_for_name`] returns, so the declared width is that
 /// function's and not a choice a reader may revisit.

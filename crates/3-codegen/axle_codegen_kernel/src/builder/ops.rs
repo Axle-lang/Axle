@@ -14,6 +14,7 @@ use inkwell::values::{
 };
 use inkwell::{AtomicOrdering, AtomicRMWBinOp};
 
+use super::PhiSeal;
 use super::{
     Block, Cond, FloatCmp, FnBuilder, IntCmp, IrResult, TERMINATED_RET, TERMINATED_SWITCH,
 };
@@ -418,7 +419,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         ty: T,
         name: &str,
     ) -> IrResult<super::PhiSeal<'ctx>> {
-        Ok(super::PhiSeal::new(self.builder.build_phi(ty, name)?))
+        Ok(PhiSeal::new(self.builder.build_phi(ty, name)?))
     }
 
     /// Insert `value` at field `index` of the aggregate `agg`, named `name`

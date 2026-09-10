@@ -19,16 +19,21 @@
 //! literal look complete while a different field was still missing. The same
 //! per-slot record is what makes the repeat visible (E0744) for free.
 
+use std::mem;
+
 use axle_ast::expression::FieldInit;
 use axle_ast::Expression as AstExpression;
+use axle_ast::Mutability;
 use axle_diagnostics::Span;
+use axle_hir::{HirBlock, HirStmtKind, HirTypeDef};
 use axle_hir::{HirExpr, HirExprKind, HirFieldInit, HirStmt, HirStructInit, HirType, TypeId};
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::coerce;
-use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::expr::dispatch::calls;
+use crate::hir_builder::expr::thin_fn::{self, Adoption};
+use crate::hir_builder::expr::{coerce, convert_expression};
 use crate::hir_builder::tables::FieldLayoutEntry;
 
 /// Fill each unwritten field from its declared default, and report the rest
@@ -162,7 +167,7 @@ pub(crate) fn struct_init(ctx: &mut LowerCtx, lit: StructLiteral<'_>) -> HirExpr
     // `new Foo(...)` so its constructor runs and its tag is stamped.
     if matches!(
         ctx.program.types.get(ty_id.0 as usize).map(|(_, d)| d),
-        Some(axle_hir::HirTypeDef::Class { .. } | axle_hir::HirTypeDef::Exception { .. })
+        Some(HirTypeDef::Class { .. } | HirTypeDef::Exception { .. })
     ) {
         ctx.err(SemanticError::brace_init_on_class(name, span));
         for f in fields {
@@ -203,7 +208,7 @@ pub(crate) fn struct_init(ctx: &mut LowerCtx, lit: StructLiteral<'_>) -> HirExpr
                     // Written-once is tracked per slot rather than by counting:
                     // a repeated name would otherwise make the literal look
                     // complete while a different field is still missing.
-                    if std::mem::replace(&mut written[idx], true) {
+                    if mem::replace(&mut written[idx], true) {
                         ctx.err(SemanticError::struct_literal_duplicate_field(
                             name, &f.name, f.span,
                         ));
@@ -251,11 +256,7 @@ pub(crate) fn struct_init(ctx: &mut LowerCtx, lit: StructLiteral<'_>) -> HirExpr
             ctx.make_expr(
                 span,
                 ty,
-                HirExprKind::Block(Box::new(axle_hir::HirBlock::with_result(
-                    vec![decl],
-                    literal,
-                    span,
-                ))),
+                HirExprKind::Block(Box::new(HirBlock::with_result(vec![decl], literal, span))),
             )
         }
     }
@@ -322,12 +323,12 @@ fn fill_from_spread(
         let ty = base_hir.ty.clone();
         ctx.push_local(local, SPREAD_BASE_NAME, ty.clone(), span);
         let decl = HirStmt::new(
-            axle_hir::HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
                 local,
                 name: SPREAD_BASE_NAME.to_string(),
                 ty: ty.clone(),
                 init: Some(base_hir),
-                mutability: axle_ast::Mutability::Const,
+                mutability: Mutability::Const,
             }),
             span,
         );
@@ -377,12 +378,12 @@ fn check_field_assignable(
     span: Span,
 ) {
     if !matches!(
-        crate::hir_builder::expr::thin_fn::adopt_thin_fn_type(ctx, value, slot),
-        crate::hir_builder::expr::thin_fn::Adoption::NotApplicable
+        thin_fn::adopt_thin_fn_type(ctx, value, slot),
+        Adoption::NotApplicable
     ) {
         return;
     }
-    if crate::hir_builder::expr::dispatch::calls::try_box_coercion(ctx, value, slot) {
+    if calls::try_box_coercion(ctx, value, slot) {
         return;
     }
     if !ctx.is_assignable_in(&value.ty, slot, AssignContext::VariableInit) {
@@ -396,6 +397,8 @@ fn check_field_assignable(
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::Visibility;
+
     use super::*;
     use crate::hir_builder::ctx::FieldLayoutEntry;
     use axle_ast::{ExpressionKind, NodeId};
@@ -429,7 +432,7 @@ mod tests {
                 FieldLayoutEntry {
                     name: "x".into(),
                     ty: HirType::I32,
-                    visibility: axle_ast::Visibility::Public,
+                    visibility: Visibility::Public,
                     declared_in: Default::default(),
                     declared_by: None,
                     is_readonly: false,
@@ -438,7 +441,7 @@ mod tests {
                 FieldLayoutEntry {
                     name: "y".into(),
                     ty: HirType::I32,
-                    visibility: axle_ast::Visibility::Public,
+                    visibility: Visibility::Public,
                     declared_in: Default::default(),
                     declared_by: None,
                     is_readonly: false,

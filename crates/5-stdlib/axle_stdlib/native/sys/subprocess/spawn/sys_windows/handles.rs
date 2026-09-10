@@ -13,15 +13,15 @@
 //! [`Owned`] handle, closed on drop, so an error path returning early between
 //! two of these calls leaves nothing open.
 
+use core::mem;
 use std::ptr;
 
-use super::encode;
 use super::ffi::{
     CloseHandle, CreateFileW, CreatePipe, GetLastError, Handle, SecurityAttributes,
     SetHandleInformation, FILE_SHARE_READ_WRITE, GENERIC_READ, HANDLE_FLAG_INHERIT,
     INVALID_HANDLE_VALUE, OPEN_EXISTING,
 };
-use super::SpawnRefusal;
+use super::{encode, SpawnRefusal};
 
 /// A kernel object handle this module owns. Closed on drop.
 pub(super) struct Owned(Handle);
@@ -66,7 +66,7 @@ pub(super) fn last_error() -> i32 {
 /// with `bInheritHandles` starts.
 fn inheritable() -> SecurityAttributes {
     SecurityAttributes {
-        length: core::mem::size_of::<SecurityAttributes>() as u32,
+        length: mem::size_of::<SecurityAttributes>() as u32,
         descriptor: ptr::null_mut(),
         inherit: 1,
     }

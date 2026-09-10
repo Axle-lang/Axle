@@ -14,6 +14,7 @@
 //!
 //! Entry: [`ScratchExe::new`] (adopt a path) / [`ScratchExe::path`].
 
+use std::fs;
 use std::path::{Path, PathBuf};
 
 /// A compiled test executable that deletes itself when dropped.
@@ -45,6 +46,6 @@ impl Drop for ScratchExe {
     /// whose linker has not yet written its output — the harnesses run
     /// their `#[test]` fns on parallel threads against a shared directory.
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
+        let _ = fs::remove_file(&self.path);
     }
 }

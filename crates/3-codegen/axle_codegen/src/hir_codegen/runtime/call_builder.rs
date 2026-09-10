@@ -22,10 +22,12 @@ use inkwell::values::{
 };
 
 use axle_codegen_kernel::{call_site_basic, shaped_fn_type, Cond, ShapedReturn};
+use axle_common::abi::symbol;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::arena_inline;
+use crate::labels;
 
 /// Fluent builder — see the module doc. Construct via [`RuntimeCall::new`] or
 /// [`RuntimeCall::shaped`], add each argument, then `.build(label)`.
@@ -238,7 +240,7 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
         }
         let global = self
             .ir()
-            .global_string_ptr(msg, crate::labels::LL_PANIC_MSG_CSTR)?;
+            .global_string_ptr(msg, labels::LL_PANIC_MSG_CSTR)?;
         let p = global.as_pointer_value();
         self.mcg.cstring_cache.insert(msg.to_string(), p);
         Ok(p)
@@ -303,7 +305,7 @@ pub(in crate::hir_codegen) fn emit_oob_guard<'ctx, 'hir>(
     call_label: &str,
 ) -> Result<(), CodegenError> {
     emit_guard_with(cg, bad, panic_bb_label, ok_bb_label, |cg| {
-        RuntimeCall::new(cg, axle_common::abi::symbol::PANIC_OOB)
+        RuntimeCall::new(cg, symbol::PANIC_OOB)
             .arg_int(index)
             .arg_int(len)
             .build(call_label)?;
@@ -367,6 +369,8 @@ fn emit_guard_with<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
+    use crate::hir_codegen::CodegenOptions;
+
     use super::*;
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::HirProgram;
@@ -384,7 +388,7 @@ mod tests {
             "call_builder_test",
             StdlibMetadata::empty(),
             hir,
-            crate::hir_codegen::CodegenOptions::default(),
+            CodegenOptions::default(),
         )
         .expect("ProgramCodegen::new_with_opts must succeed for an empty HIR program");
         let host_ty = cg.context.void_type().fn_type(&[], false);
@@ -407,9 +411,9 @@ mod tests {
         let mut cg = fresh_in_function(&context, &hir);
         let ptr = cg.opaque_ptr_type().const_null();
 
-        let result = RuntimeCall::new(&mut cg, axle_common::abi::symbol::FREE)
+        let result = RuntimeCall::new(&mut cg, symbol::FREE)
             .arg_ptr(ptr)
-            .build_basic(crate::labels::LL_NOOP);
+            .build_basic(labels::LL_NOOP);
 
         assert!(
             matches!(result, Err(CodegenError::Internal { .. })),
@@ -427,13 +431,13 @@ mod tests {
         let hir = HirProgram::default();
         let mut cg = fresh_in_function(&context, &hir);
 
-        emit_panic_msg(&mut cg, "boom", crate::labels::LL_NOOP).expect("first panic emit");
+        emit_panic_msg(&mut cg, "boom", labels::LL_NOOP).expect("first panic emit");
         // After the first `unreachable`, re-position the builder in a
         // fresh block so the second emit has a live insertion point.
         let host = cg.current_function().expect("host function");
         let second = cg.ir().append_in(host, "second");
         cg.ir().position(second);
-        emit_panic_msg(&mut cg, "boom", crate::labels::LL_NOOP).expect("second panic emit");
+        emit_panic_msg(&mut cg, "boom", labels::LL_NOOP).expect("second panic emit");
 
         assert_eq!(
             cg.mcg.cstring_cache.len(),

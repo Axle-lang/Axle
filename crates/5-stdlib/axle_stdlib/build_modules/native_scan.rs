@@ -7,11 +7,13 @@
 //! export.
 
 use std::collections::{HashMap, HashSet};
-use std::fs;
 use std::path::Path;
+use std::{fs, iter};
 
-use super::metadata;
-use super::BuildError;
+use axle_ast::{AxleType, ClassMember, DeclarationKind, ExternLink};
+use axle_common::abi::stdlib_symbol;
+
+use super::{metadata, BuildError};
 
 /// The shape of one `#[axle_native]` Rust shim, recovered for the
 /// coherence check: total declared parameter count and how many of
@@ -111,10 +113,10 @@ pub(crate) fn validate_coherence(
         // link time anyway.
         let expected_symbols: Vec<String> = match &nref.class {
             Some((cls, arity)) if *arity > 0 => {
-                let dims: Vec<&str> = std::iter::repeat_n("i32", *arity).collect();
+                let dims: Vec<&str> = iter::repeat_n("i32", *arity).collect();
                 // `dims` is all-`"i32"` (a valid mono dimension), so
                 // the mangling cannot fail — `expect` documents that.
-                vec![axle_common::abi::stdlib_symbol::mangle_generic_method(
+                vec![stdlib_symbol::mangle_generic_method(
                     module_path,
                     cls.as_str(),
                     &dims,
@@ -239,8 +241,8 @@ fn arity_issue(
 /// `std/io::__string_concat`     → `__axle_stdlib_io___string_concat`
 fn mangle_axle_to_ffi(module_path: &str, class: Option<&str>, method: &str) -> String {
     match class {
-        Some(cls) => axle_common::abi::stdlib_symbol::mangle_method(module_path, cls, method),
-        None => axle_common::abi::stdlib_symbol::mangle(module_path, method),
+        Some(cls) => stdlib_symbol::mangle_method(module_path, cls, method),
+        None => stdlib_symbol::mangle(module_path, method),
     }
 }
 
@@ -292,8 +294,8 @@ fn collect_axle_native_names(text: &str) -> Result<Vec<NativeFnRef>, String> {
             continue;
         }
         match &decl.kind {
-            axle_ast::DeclarationKind::Function(f)
-                if matches!(f.extern_link, Some(axle_ast::ExternLink::Import(_))) =>
+            DeclarationKind::Function(f)
+                if matches!(f.extern_link, Some(ExternLink::Import(_))) =>
             {
                 out.push(NativeFnRef {
                     class: None,
@@ -302,18 +304,17 @@ fn collect_axle_native_names(text: &str) -> Result<Vec<NativeFnRef>, String> {
                     user_param_count: f.params.len(),
                 });
             }
-            axle_ast::DeclarationKind::Class(c) => {
+            DeclarationKind::Class(c) => {
                 let arity = c.generic_params.len();
                 for m in &c.members {
-                    if let axle_ast::ClassMember::Method(fd) = m {
-                        if matches!(fd.extern_link, Some(axle_ast::ExternLink::Import(_))) {
+                    if let ClassMember::Method(fd) = m {
+                        if matches!(fd.extern_link, Some(ExternLink::Import(_))) {
                             // A leading `self` / `mut self` receiver (the
                             // parser's `self`-named, `Inferred` sentinel) is
                             // NOT a user param — the handle-based instance ABI
                             // prepends `handle : i64`, not the `self` pointer.
                             let has_self = fd.params.first().is_some_and(|p| {
-                                p.name == "self"
-                                    && matches!(p.param_type, axle_ast::AxleType::Inferred)
+                                p.name == "self" && matches!(p.param_type, AxleType::Inferred)
                             });
                             out.push(NativeFnRef {
                                 class: Some((c.name.clone(), arity)),

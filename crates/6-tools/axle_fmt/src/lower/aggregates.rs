@@ -7,6 +7,8 @@
 //! between top-level items. A member's start offset anchors that
 //! sequencing; the synthetic zero-width span carries only the position.
 
+use std::mem;
+
 use axle_ast::{
     AxleType, ClassDecl, ClassMember, ConstructorDecl, EnumDecl, EnumVariant, Mutability, Span,
     StructDecl, StructField,
@@ -221,7 +223,7 @@ fn populate_field_align_class(cx: &mut LowerCtx, members: &[ClassMember]) {
         match m {
             ClassMember::Field(f) => group.push((f.span.start(), field_prefix(f).chars().count())),
             _ => {
-                let g = std::mem::take(&mut group);
+                let g = mem::take(&mut group);
                 align_field_group(cx, &g);
             }
         }

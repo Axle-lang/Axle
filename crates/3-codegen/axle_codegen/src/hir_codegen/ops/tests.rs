@@ -5,9 +5,14 @@
 
 use inkwell::context::Context;
 
+use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::{
     ArithOp, CmpOp, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
+};
+use axle_hir::{
+    BitOp, BoundsCheckPolicy, HirLenSource, IndexSignedness, ParamAbiAttrs, ScalarSignedness,
+    SlotClass, UnaryOp,
 };
 
 use crate::hir_codegen::compile_hir_to_module;
@@ -31,7 +36,7 @@ fn arith_add_compiles() {
         HirType::I32,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: ArithOp::Add,
             lhs: Box::new(int_lit(2)),
             rhs: Box::new(int_lit(3)),
@@ -53,7 +58,7 @@ fn cmp_less_than_compiles() {
         Span::dummy(),
         HirType::Bool,
         HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: CmpOp::Less,
             lhs: Box::new(int_lit(1)),
             rhs: Box::new(int_lit(2)),
@@ -76,7 +81,7 @@ fn bit_xor_compiles() {
         HirType::I32,
         HirExprKind::BitBinary(axle_hir::HirBitBinary {
             signedness: Default::default(),
-            op: axle_hir::BitOp::Xor,
+            op: BitOp::Xor,
             lhs: Box::new(int_lit(0xff)),
             rhs: Box::new(int_lit(0x0f)),
         }),
@@ -114,7 +119,7 @@ fn arith_i32_plus_i64_sign_extends_lhs() {
         HirType::I64,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: ArithOp::Add,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
@@ -127,10 +132,10 @@ fn arith_i32_plus_i64_sign_extends_lhs() {
         id: ParamId::new(0),
         name: "a".into(),
         ty: HirType::I32,
-        ownership: axle_common::OwnershipKind::Borrowed,
+        ownership: OwnershipKind::Borrowed,
         span: Span::dummy(),
-        slot_class: axle_hir::SlotClass::default(),
-        abi_attrs: axle_hir::ParamAbiAttrs::default(),
+        slot_class: SlotClass::default(),
+        abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
     });
@@ -172,7 +177,7 @@ fn arith_int_plus_float_converts_int_to_float() {
         HirType::F64,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: ArithOp::Add,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
@@ -185,10 +190,10 @@ fn arith_int_plus_float_converts_int_to_float() {
         id: ParamId::new(0),
         name: "a".into(),
         ty: HirType::I32,
-        ownership: axle_common::OwnershipKind::Borrowed,
+        ownership: OwnershipKind::Borrowed,
         span: Span::dummy(),
-        slot_class: axle_hir::SlotClass::default(),
-        abi_attrs: axle_hir::ParamAbiAttrs::default(),
+        slot_class: SlotClass::default(),
+        abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
     });
@@ -220,7 +225,7 @@ fn unary_logical_not_bool_compiles() {
         Span::dummy(),
         HirType::Bool,
         HirExprKind::Unary(axle_hir::HirUnaryExpr {
-            op: axle_hir::UnaryOp::LogicalNot,
+            op: UnaryOp::LogicalNot,
             operand: Box::new(HirExpr::new(
                 HirNodeId::new(0),
                 Span::dummy(),
@@ -262,9 +267,9 @@ fn unary_logical_not_over_bool_index_verifies() {
                 HirExprKind::Param(ParamId::new(0)),
             )),
             idx: Box::new(int_lit(0)),
-            idx_signedness: axle_hir::IndexSignedness::default(),
-            check: axle_hir::BoundsCheckPolicy::Elided,
-            len_source: axle_hir::HirLenSource::Unknown,
+            idx_signedness: IndexSignedness::default(),
+            check: BoundsCheckPolicy::Elided,
+            len_source: HirLenSource::Unknown,
         }),
     );
     let not = HirExpr::new(
@@ -272,7 +277,7 @@ fn unary_logical_not_over_bool_index_verifies() {
         Span::dummy(),
         HirType::Bool,
         HirExprKind::Unary(axle_hir::HirUnaryExpr {
-            op: axle_hir::UnaryOp::LogicalNot,
+            op: UnaryOp::LogicalNot,
             operand: Box::new(index),
         }),
     );
@@ -282,10 +287,10 @@ fn unary_logical_not_over_bool_index_verifies() {
         id: ParamId::new(0),
         name: "arr".into(),
         ty: arr_ty,
-        ownership: axle_common::OwnershipKind::Borrowed,
+        ownership: OwnershipKind::Borrowed,
         span: Span::dummy(),
-        slot_class: axle_hir::SlotClass::default(),
-        abi_attrs: axle_hir::ParamAbiAttrs::default(),
+        slot_class: SlotClass::default(),
+        abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
     });
@@ -343,7 +348,7 @@ fn shift_over_two_params_ir(op: axle_hir::BitOp) -> String {
 /// with `>>>` fold to a funnel shift.
 #[test]
 fn bit_ushr_lowers_to_lshr() {
-    let ir = shift_over_two_params_ir(axle_hir::BitOp::Ushr);
+    let ir = shift_over_two_params_ir(BitOp::Ushr);
     assert!(
         ir.contains("lshr"),
         "`>>>` must lower to lshr — IR was:\n{}",
@@ -360,7 +365,7 @@ fn bit_ushr_lowers_to_lshr() {
 /// behaviour is unchanged by the addition of `>>>`.
 #[test]
 fn bit_shr_lowers_to_ashr() {
-    let ir = shift_over_two_params_ir(axle_hir::BitOp::Shr);
+    let ir = shift_over_two_params_ir(BitOp::Shr);
     assert!(
         ir.contains("ashr"),
         "`>>` must lower to ashr — IR was:\n{}",
@@ -381,7 +386,7 @@ fn unary_neg_compiles() {
         Span::dummy(),
         HirType::I32,
         HirExprKind::Unary(axle_hir::HirUnaryExpr {
-            op: axle_hir::UnaryOp::Neg,
+            op: UnaryOp::Neg,
             operand: Box::new(int_lit(5)),
         }),
     );
@@ -413,7 +418,7 @@ fn binop_over_two_params_ir(op: ArithOp) -> String {
         HirType::I32,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op,
             lhs: Box::new(mk_param(0)),
             rhs: Box::new(mk_param(1)),
@@ -473,7 +478,7 @@ fn arith_div_const_divisor_elides_guard() {
         HirType::I32,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: ArithOp::Div,
             lhs: Box::new(lhs),
             rhs: Box::new(int_lit(7)),
@@ -533,7 +538,7 @@ fn arith_vector_unsigned_div_guards_zero_only() {
         vec_ty.clone(),
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: ArithOp::Div,
             lhs: Box::new(mk_param(0)),
             rhs: Box::new(mk_param(1)),
@@ -596,7 +601,7 @@ fn cmp_pointer_eq_uses_icmp() {
         Span::dummy(),
         HirType::Bool,
         HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: CmpOp::Eq,
             lhs: Box::new(lhs),
             rhs: Box::new(null),
@@ -642,7 +647,7 @@ fn cmp_string_eq_calls_string_equals() {
         Span::dummy(),
         HirType::Bool,
         HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: CmpOp::Eq,
             lhs: Box::new(mk_param(0)),
             rhs: Box::new(mk_param(1)),
@@ -704,7 +709,7 @@ fn arith_char_add_compiles_as_i32() {
         HirType::Char,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: ArithOp::Add,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
@@ -755,7 +760,7 @@ fn shift_right_ir(ty: HirType, signedness: axle_hir::ScalarSignedness) -> String
         ty.clone(),
         HirExprKind::BitBinary(axle_hir::HirBitBinary {
             signedness,
-            op: axle_hir::BitOp::Shr,
+            op: BitOp::Shr,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
         }),
@@ -766,10 +771,10 @@ fn shift_right_ir(ty: HirType, signedness: axle_hir::ScalarSignedness) -> String
         id: ParamId::new(0),
         name: "a".into(),
         ty,
-        ownership: axle_common::OwnershipKind::Borrowed,
+        ownership: OwnershipKind::Borrowed,
         span: Span::dummy(),
-        slot_class: axle_hir::SlotClass::default(),
-        abi_attrs: axle_hir::ParamAbiAttrs::default(),
+        slot_class: SlotClass::default(),
+        abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
     });
@@ -790,7 +795,7 @@ fn shift_right_ir(ty: HirType, signedness: axle_hir::ScalarSignedness) -> String
 /// this goes red.
 #[test]
 fn test_shift_right_unsigned_emits_lshr_not_ashr() {
-    let ir = shift_right_ir(HirType::U32, axle_hir::ScalarSignedness::Unsigned);
+    let ir = shift_right_ir(HirType::U32, ScalarSignedness::Unsigned);
     assert!(
         ir.contains("lshr"),
         "an unsigned `>>` must shift in zeros; IR was:\n{ir}"
@@ -806,7 +811,7 @@ fn test_shift_right_unsigned_emits_lshr_not_ashr() {
 /// would pass the test above and silently break every signed shift.
 #[test]
 fn test_shift_right_signed_stays_ashr() {
-    let ir = shift_right_ir(HirType::I32, axle_hir::ScalarSignedness::Signed);
+    let ir = shift_right_ir(HirType::I32, ScalarSignedness::Signed);
     assert!(
         ir.contains("ashr"),
         "a signed `>>` must preserve the sign; IR was:\n{ir}"
@@ -837,8 +842,8 @@ fn test_unsigned_shift_operator_is_logical_on_a_signed_type() {
         Span::dummy(),
         HirType::I32,
         HirExprKind::BitBinary(axle_hir::HirBitBinary {
-            signedness: axle_hir::ScalarSignedness::Signed,
-            op: axle_hir::BitOp::Ushr,
+            signedness: ScalarSignedness::Signed,
+            op: BitOp::Ushr,
             lhs: Box::new(lhs),
             rhs: Box::new(int_lit(1)),
         }),
@@ -849,10 +854,10 @@ fn test_unsigned_shift_operator_is_logical_on_a_signed_type() {
         id: ParamId::new(0),
         name: "a".into(),
         ty: HirType::I32,
-        ownership: axle_common::OwnershipKind::Borrowed,
+        ownership: OwnershipKind::Borrowed,
         span: Span::dummy(),
-        slot_class: axle_hir::SlotClass::default(),
-        abi_attrs: axle_hir::ParamAbiAttrs::default(),
+        slot_class: SlotClass::default(),
+        abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
     });
@@ -893,8 +898,8 @@ fn test_bitand_widening_zero_extends_an_unsigned_operand() {
         Span::dummy(),
         HirType::U64,
         HirExprKind::BitBinary(axle_hir::HirBitBinary {
-            signedness: axle_hir::ScalarSignedness::Unsigned,
-            op: axle_hir::BitOp::And,
+            signedness: ScalarSignedness::Unsigned,
+            op: BitOp::And,
             lhs: Box::new(narrow),
             rhs: Box::new(wide),
         }),
@@ -905,10 +910,10 @@ fn test_bitand_widening_zero_extends_an_unsigned_operand() {
         id: ParamId::new(0),
         name: "a".into(),
         ty: HirType::U32,
-        ownership: axle_common::OwnershipKind::Borrowed,
+        ownership: OwnershipKind::Borrowed,
         span: Span::dummy(),
-        slot_class: axle_hir::SlotClass::default(),
-        abi_attrs: axle_hir::ParamAbiAttrs::default(),
+        slot_class: SlotClass::default(),
+        abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
     });

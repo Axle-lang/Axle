@@ -5,6 +5,7 @@ use axle_hir::{HirExpr, HirType};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::literals;
 
 pub mod arith;
 pub mod bit;
@@ -46,7 +47,7 @@ fn adopt_against_unsigned(lit: &mut HirExpr, other: &HirType) {
     if other.peel_nullable().scalar_signedness().is_signed() {
         return;
     }
-    crate::hir_builder::expr::literals::adopt_literal_type(lit, other);
+    literals::adopt_literal_type(lit, other);
 }
 
 /// Report a signed/unsigned mix on a binary operator, naming the signed side

@@ -12,17 +12,19 @@
 //! statement to qualify.
 
 use std::collections::{HashMap, HashSet};
+use std::mem;
 
 use axle_ast::Mutability;
 use axle_hir::analysis::{MemoryEffect, PurityInfo};
-use axle_hir::record_binding_write;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{record_binding_write, HirLValue};
 use axle_hir::{
     ArithOp, FunctionId, HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind,
     HirVariableDecl, LocalId, NodeIdAllocator, ParamId,
 };
 
 use super::load_hoist::{computes_something, contains_trapping_load};
+use crate::hir_passes::LocalMinter;
 
 /// The locals / params a loop body reassigns or address-takes, plus the
 /// locals it declares. A value is loop-invariant-from-outside only if it
@@ -221,9 +223,7 @@ impl MemoryWriteFinder<'_> {
     fn is_place(lvalue: &axle_hir::HirLValue) -> bool {
         matches!(
             lvalue,
-            axle_hir::HirLValue::Field { .. }
-                | axle_hir::HirLValue::Index { .. }
-                | axle_hir::HirLValue::Deref(_)
+            HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_)
         )
     }
 }
@@ -345,7 +345,7 @@ pub(super) fn is_hoistable_call(e: &HirExpr, facts: HoistFacts) -> bool {
 pub(super) fn extract_subexprs(
     body: &mut HirBlock,
     deps: &LoopDeps,
-    minter: &mut crate::hir_passes::LocalMinter,
+    minter: &mut LocalMinter,
     ids: &mut NodeIdAllocator,
 ) -> Vec<HirStmt> {
     let mut hoisted = Vec::new();
@@ -358,7 +358,7 @@ pub(super) fn extract_subexprs(
 fn extract_from_stmt(
     stmt: &mut HirStmt,
     deps: &LoopDeps,
-    minter: &mut crate::hir_passes::LocalMinter,
+    minter: &mut LocalMinter,
     ids: &mut NodeIdAllocator,
     hoisted: &mut Vec<HirStmt>,
 ) {
@@ -380,7 +380,7 @@ fn extract_from_stmt(
 fn extract_children(
     expr: &mut HirExpr,
     deps: &LoopDeps,
-    minter: &mut crate::hir_passes::LocalMinter,
+    minter: &mut LocalMinter,
     ids: &mut NodeIdAllocator,
     hoisted: &mut Vec<HirStmt>,
 ) {
@@ -399,7 +399,7 @@ fn extract_children(
 fn extract_from_expr(
     expr: &mut HirExpr,
     deps: &LoopDeps,
-    minter: &mut crate::hir_passes::LocalMinter,
+    minter: &mut LocalMinter,
     ids: &mut NodeIdAllocator,
     hoisted: &mut Vec<HirStmt>,
 ) {
@@ -421,14 +421,14 @@ fn extract_from_expr(
 /// `ids` exactly as every other post-lowering rewrite mints one.
 fn hoist_in_place(
     expr: &mut HirExpr,
-    minter: &mut crate::hir_passes::LocalMinter,
+    minter: &mut LocalMinter,
     ids: &mut NodeIdAllocator,
     hoisted: &mut Vec<HirStmt>,
 ) {
     let span = expr.span;
     let ty = expr.ty.clone();
     let local = minter.fresh(|_| "_licm".to_string(), ty.clone(), span);
-    let init = std::mem::replace(
+    let init = mem::replace(
         expr,
         HirExpr::new(ids.fresh(), span, ty.clone(), HirExprKind::Local(local)),
     );
@@ -446,6 +446,13 @@ fn hoist_in_place(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::BoundsCheckPolicy;
+    use axle_hir::HirLenSource;
+    use axle_hir::IndexSignedness;
+    use axle_hir::LoadAbiAttrs;
+    use axle_hir::ScalarSignedness;
+    use axle_hir::TypeId;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirArithBinary, HirNodeId, HirType};
@@ -474,7 +481,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -541,8 +548,8 @@ mod tests {
             HirExprKind::Field(axle_hir::HirFieldExpr {
                 receiver: Box::new(recv),
                 index: 0,
-                origin: axle_hir::TypeId::new(1),
-                load_attrs: axle_hir::LoadAbiAttrs::default(),
+                origin: TypeId::new(1),
+                load_attrs: LoadAbiAttrs::default(),
             }),
         )
     }
@@ -555,9 +562,9 @@ mod tests {
             HirExprKind::Index(axle_hir::HirIndexExpr {
                 receiver: Box::new(recv),
                 idx: Box::new(idx),
-                idx_signedness: axle_hir::IndexSignedness::default(),
-                check: axle_hir::BoundsCheckPolicy::default(),
-                len_source: axle_hir::HirLenSource::Unknown,
+                idx_signedness: IndexSignedness::default(),
+                check: BoundsCheckPolicy::default(),
+                len_source: HirLenSource::Unknown,
             }),
         )
     }
@@ -639,7 +646,7 @@ mod tests {
             Span::new(0, 1),
             HirType::Unit,
             HirExprKind::Assign(axle_hir::HirAssignExpr {
-                target: axle_hir::HirLValue::Local(LocalId::new(id)),
+                target: HirLValue::Local(LocalId::new(id)),
                 value: Box::new(value),
             }),
         )
@@ -684,7 +691,7 @@ mod tests {
             Span::new(0, 1),
             HirType::Unit,
             HirExprKind::Assign(axle_hir::HirAssignExpr {
-                target: axle_hir::HirLValue::Deref(Box::new(local(3))),
+                target: HirLValue::Deref(Box::new(local(3))),
                 value: Box::new(local(2)),
             }),
         );

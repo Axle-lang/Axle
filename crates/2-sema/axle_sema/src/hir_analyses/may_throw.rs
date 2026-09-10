@@ -217,6 +217,10 @@ fn taints(edge: &CallEdge) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::tests::analyze_code;
+    use axle_hir::ImportId;
+    use axle_hir::LocalId;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::naming::ctor_of;
@@ -253,7 +257,7 @@ mod tests {
         p.push_function(dummy_fn(
             "throwy",
             empty_block(),
-            vec![HirType::User(axle_hir::TypeId::new(1))],
+            vec![HirType::User(TypeId::new(1))],
         ));
         compute(&mut p);
         assert_eq!(p.may_throw.len(), 1);
@@ -290,7 +294,7 @@ mod tests {
         let f0_id = p.push_function(dummy_fn(
             "throwy",
             empty_block(),
-            vec![HirType::User(axle_hir::TypeId::new(1))],
+            vec![HirType::User(TypeId::new(1))],
         ));
         // f1 calls f0
         let call_expr = HirExpr::new(
@@ -336,7 +340,7 @@ mod tests {
         let mut f = dummy_fn(
             "ffi_throwy",
             empty_block(),
-            vec![HirType::User(axle_hir::TypeId::new(1))],
+            vec![HirType::User(TypeId::new(1))],
         );
         f.is_native = true;
         p.push_function(f);
@@ -357,7 +361,7 @@ mod tests {
             Span::dummy(),
             HirType::Unit,
             HirExprKind::Call(HirCallExpr {
-                target: HirCallTarget::Import(axle_hir::ImportId::new(0)),
+                target: HirCallTarget::Import(ImportId::new(0)),
                 args: vec![],
                 callee_span: Span::dummy(),
                 effect: Default::default(),
@@ -394,7 +398,7 @@ mod tests {
                     HirNodeId::new(0),
                     Span::dummy(),
                     HirType::Unit,
-                    HirExprKind::Local(axle_hir::LocalId::new(0)),
+                    HirExprKind::Local(LocalId::new(0)),
                 ))),
                 args: vec![],
                 callee_span: Span::dummy(),
@@ -502,11 +506,7 @@ mod tests {
     #[test]
     fn function_allocating_throwing_ctor_is_in_set() {
         let mut p = HirProgram::new();
-        let (foo, _) = push_class_with_ctor(
-            &mut p,
-            "Foo",
-            vec![HirType::User(axle_hir::TypeId::new(99))],
-        );
+        let (foo, _) = push_class_with_ctor(&mut p, "Foo", vec![HirType::User(TypeId::new(99))]);
         let make_id = p.push_function(alloc_fn("make", foo));
         compute(&mut p);
         assert!(
@@ -538,11 +538,7 @@ mod tests {
     #[test]
     fn test_may_throw_handle_class_with_throwing_new_taints_the_allocator() {
         let mut p = HirProgram::new();
-        let file = push_handle_class(
-            &mut p,
-            "File",
-            vec![HirType::User(axle_hir::TypeId::new(99))],
-        );
+        let file = push_handle_class(&mut p, "File", vec![HirType::User(TypeId::new(99))]);
         let make_id = p.push_function(alloc_fn("make", file));
         compute(&mut p);
         assert!(
@@ -592,11 +588,8 @@ mod tests {
     #[test]
     fn test_may_throw_super_into_throwing_ctor_taints_the_derived_ctor() {
         let mut p = HirProgram::new();
-        let (_, base_ctor) = push_class_with_ctor(
-            &mut p,
-            "Base",
-            vec![HirType::User(axle_hir::TypeId::new(99))],
-        );
+        let (_, base_ctor) =
+            push_class_with_ctor(&mut p, "Base", vec![HirType::User(TypeId::new(99))]);
         let derived_id = p.push_function(super_call_fn(&ctor_of("Derived"), base_ctor));
         compute(&mut p);
         assert!(
@@ -629,7 +622,7 @@ class Derived : Base {
     }
 }
 ";
-        let program = crate::tests::analyze_code(src).expect("the fixture compiles");
+        let program = analyze_code(src).expect("the fixture compiles");
         let fid_of = |name: &str| {
             program
                 .functions
@@ -677,7 +670,7 @@ class Derived : Base {
         p.push_function(dummy_fn(
             "throwy",
             empty_block(),
-            vec![HirType::User(axle_hir::TypeId::new(1))],
+            vec![HirType::User(TypeId::new(1))],
         ));
         let callee = p.functions[0].id;
         let call = HirExpr::new(

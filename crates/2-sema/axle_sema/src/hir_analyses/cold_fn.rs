@@ -220,6 +220,9 @@ impl HirVisit for ColdArmCollector<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::HirCallTarget;
+    use axle_hir::HirElse;
+
     use super::*;
     use axle_diagnostics::Span;
 
@@ -271,7 +274,7 @@ mod tests {
             sp(),
             HirType::Unit,
             HirExprKind::Call(axle_hir::HirCallExpr {
-                target: axle_hir::HirCallTarget::Function(fid),
+                target: HirCallTarget::Function(fid),
                 args: vec![],
                 callee_span: sp(),
                 effect: Default::default(),
@@ -299,7 +302,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: cond(),
                 then_block: then,
-                else_arm: els.map(axle_hir::HirElse::Block),
+                else_arm: els.map(HirElse::Block),
             }),
             sp(),
         )

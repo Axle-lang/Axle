@@ -17,6 +17,7 @@
 //! ```
 
 use std::cell::Cell;
+use std::fs;
 use std::path::Path;
 
 use serde::Deserialize;
@@ -65,7 +66,7 @@ impl Exceptions {
     /// not parse is not — the entries it meant to carry are gone, and only the
     /// error says so.
     pub fn load(path: &Path) -> Self {
-        let Ok(text) = std::fs::read_to_string(path) else {
+        let Ok(text) = fs::read_to_string(path) else {
             return Self::default();
         };
         let parsed: File = match toml::from_str(&text) {

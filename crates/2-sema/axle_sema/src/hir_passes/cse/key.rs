@@ -18,6 +18,7 @@
 //! — operand order and all — so no correctness guard is weakened.
 
 use std::collections::HashMap;
+use std::ptr;
 
 use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirType, LocalId, ParamId, UnaryOp};
 
@@ -102,7 +103,7 @@ pub(super) type KeyCache = HashMap<usize, Option<Key>>;
 
 /// The stable identity of `e` within the cache's lifetime — its address.
 fn node_addr(e: &HirExpr) -> usize {
-    std::ptr::from_ref(e) as usize
+    ptr::from_ref(e) as usize
 }
 
 /// Structural key of `e` gated by the writes visible at the current

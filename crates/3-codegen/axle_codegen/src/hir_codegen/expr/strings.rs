@@ -113,6 +113,8 @@ fn lower_pair<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::StringId;
+
     use crate::hir_codegen::expr::compile_hir_to_module;
     use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
     use axle_diagnostics::Span;
@@ -127,7 +129,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::String,
-            HirExprKind::StringLiteral(axle_hir::StringId::new(id)),
+            HirExprKind::StringLiteral(StringId::new(id)),
         )
     }
 

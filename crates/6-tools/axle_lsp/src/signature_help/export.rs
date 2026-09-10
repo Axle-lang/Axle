@@ -19,10 +19,12 @@ use tower_lsp::lsp_types::{
     SignatureInformation,
 };
 
+use axle_hir::builtins;
 use axle_hir::stdlib_metadata::{HirClassExport, HirFunctionExport, Visibility};
 use axle_hir::{naming, BuiltinId};
 
 use crate::completion::{format_type_ref, stdlib_static_export};
+use crate::doc_comments;
 use crate::stdlib::stdlib;
 
 /// Render a [`SignatureHelp`] from a stdlib metadata export, clamping the
@@ -52,7 +54,7 @@ pub(super) fn render_export(export: &HirFunctionExport, active_raw: u32) -> Sign
         documentation: export
             .doc
             .as_deref()
-            .map(crate::doc_comments::render_doc_text)
+            .map(doc_comments::render_doc_text)
             .filter(|md| !md.is_empty())
             .map(|value| {
                 Documentation::MarkupContent(MarkupContent {
@@ -124,7 +126,7 @@ pub(super) fn resolve_stdlib_static_export(
 /// only that name, so the unique public static declaring it supplies the
 /// signature.
 pub(super) fn resolve_builtin_export(id: BuiltinId) -> Option<&'static HirFunctionExport> {
-    let name = axle_hir::builtins::name_for(id)?;
+    let name = builtins::name_for(id)?;
     let method = name.strip_prefix(naming::INTERNAL_PREFIX).unwrap_or(name);
     for module in &stdlib().modules {
         for cls in &module.hir.classes {
@@ -178,7 +180,7 @@ pub(super) fn render_ctor(cls: &HirClassExport, active_raw: u32) -> SignatureHel
     let param_docs = cls
         .ctor_doc
         .as_deref()
-        .map(crate::doc_comments::doc_text_params)
+        .map(doc_comments::doc_text_params)
         .unwrap_or_default();
     let max_param = labels.len().saturating_sub(1) as u32;
     let active = active_raw.min(max_param);
@@ -192,7 +194,7 @@ pub(super) fn render_ctor(cls: &HirClassExport, active_raw: u32) -> SignatureHel
         documentation: cls
             .ctor_doc
             .as_deref()
-            .map(crate::doc_comments::render_doc_text)
+            .map(doc_comments::render_doc_text)
             .filter(|md| !md.is_empty())
             .map(markup),
         parameters: Some(parameters),

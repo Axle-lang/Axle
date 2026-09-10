@@ -45,6 +45,7 @@
 //! on the compiler's own output.
 
 use axle_common::abi::fn_name;
+use axle_hir::builtins;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
 
@@ -80,7 +81,7 @@ impl HirVisit for HashKeyScanner {
         }
         if let HirExprKind::Call(call) = &expr.kind {
             if let HirCallTarget::Builtin(id) = &call.target {
-                if axle_hir::builtins::name_for(*id) == Some(fn_name::HASH_KEY) {
+                if builtins::name_for(*id) == Some(fn_name::HASH_KEY) {
                     self.found = true;
                     return;
                 }
@@ -92,6 +93,8 @@ impl HirVisit for HashKeyScanner {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::HirFunctionKind;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -101,7 +104,7 @@ mod tests {
 
     fn empty_fn(body: HirBlock) -> HirFunction {
         HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
+            kind: HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             body,
@@ -137,8 +140,8 @@ mod tests {
     // A `hash_key` builtin call anywhere forces the seed prologue.
     #[test]
     fn test_hash_key_usage_builtin_call_flips_flag() {
-        let id = axle_hir::builtins::id_for(fn_name::HASH_KEY)
-            .expect("`hash_key` is a row of the builtin table");
+        let id =
+            builtins::id_for(fn_name::HASH_KEY).expect("`hash_key` is a row of the builtin table");
         let mut p = HirProgram::new();
         p.push_function(empty_fn(HirBlock::new(
             vec![builtin_call_stmt(id)],
@@ -152,11 +155,11 @@ mod tests {
     // keys on the builtin's name, not on "is a builtin call".
     #[test]
     fn test_hash_key_usage_other_builtin_leaves_flag_false() {
-        let hash = axle_hir::builtins::id_for(fn_name::HASH_KEY)
-            .expect("`hash_key` is a row of the builtin table");
+        let hash =
+            builtins::id_for(fn_name::HASH_KEY).expect("`hash_key` is a row of the builtin table");
         let other = (0..u32::MAX)
             .map(BuiltinId::new)
-            .take_while(|id| axle_hir::builtins::name_for(*id).is_some())
+            .take_while(|id| builtins::name_for(*id).is_some())
             .find(|id| *id != hash)
             .expect("the builtin table holds more than the single `hash_key` row");
         let mut p = HirProgram::new();

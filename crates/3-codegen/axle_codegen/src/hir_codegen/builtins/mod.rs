@@ -44,6 +44,7 @@ use inkwell::values::BasicValueEnum;
 
 use axle_codegen_kernel::{Arity, BuiltinDispatcher};
 use axle_common::abi::fn_name;
+use axle_hir::builtins;
 use axle_hir::{BuiltinId, HirExpr};
 
 use super::ProgramCodegen;
@@ -103,8 +104,8 @@ fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 22] {
 /// bug — name/spec drift — never a user error).
 pub(in crate::hir_codegen) fn build_builtin_dispatcher<'ctx, 'hir>() -> BuiltinRouter<'ctx, 'hir> {
     BuiltinDispatcher::from_entries(codegen_builtins().into_iter().filter_map(|(name, lower)| {
-        let id = axle_hir::builtins::id_for(name)?;
-        let arity = axle_hir::builtins::arity_for(id)?;
+        let id = builtins::id_for(name)?;
+        let arity = builtins::arity_for(id)?;
         Some((id.0, kernel_arity(arity), lower))
     }))
 }
@@ -146,7 +147,7 @@ fn lower_eprintln<'ctx, 'hir>(
 /// Map the L1 spec-table arity onto the kernel's own `Arity`. The two
 /// enums are structurally identical but live in different layers (the
 /// kernel names no domain crate), so the crossing is explicit.
-fn kernel_arity(a: axle_hir::builtins::Arity) -> Arity {
+fn kernel_arity(a: builtins::Arity) -> Arity {
     match a {
         axle_hir::builtins::Arity::Exact(n) => Arity::Exact(n),
         axle_hir::builtins::Arity::AtLeast(n) => Arity::AtLeast(n),
@@ -179,6 +180,10 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
+    use crate::error::CodegenError;
+    use axle_hir::builtins;
+    use axle_hir::StringId;
+
     use crate::hir_codegen::compile_hir_to_module;
     use crate::hir_codegen::test_support::fn_from_stmts;
     use axle_common::abi::fn_name;
@@ -246,7 +251,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::String,
-            HirExprKind::StringLiteral(axle_hir::StringId::new(0)),
+            HirExprKind::StringLiteral(StringId::new(0)),
         );
         let f = HirExpr::new(
             HirNodeId::new(0),
@@ -377,7 +382,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::String,
-            HirExprKind::StringLiteral(axle_hir::StringId::new(0)),
+            HirExprKind::StringLiteral(StringId::new(0)),
         );
         let stmts = vec![HirStmt::new(
             HirStmtKind::Expression(call_builtin(
@@ -434,7 +439,7 @@ mod tests {
     /// reorder of the `BUILTINS` table (the numeric ids are append-only
     /// but not pinned here).
     fn builtin_id(name: &str) -> u32 {
-        axle_hir::builtins::id_for(name)
+        builtins::id_for(name)
             .expect("builtin name must resolve to an id")
             .0
     }
@@ -443,7 +448,7 @@ mod tests {
     /// compile it, returning the resulting LLVM IR text. `print` (not
     /// `println`) is used so no trailing-newline fold perturbs the
     /// declared printf wrapper under test.
-    fn compile_print_arg(arg: HirExpr) -> Result<String, Vec<crate::error::CodegenError>> {
+    fn compile_print_arg(arg: HirExpr) -> Result<String, Vec<CodegenError>> {
         let call = call_builtin(builtin_id(fn_name::PRINT), vec![arg], HirType::Unit);
         let stmts = vec![HirStmt::new(HirStmtKind::Expression(call), sp())];
         let mut hir = HirProgram::new();
@@ -547,7 +552,7 @@ mod tests {
         let errs = compile_print_arg(arg).expect_err("printing a tuple must error");
         assert!(
             errs.iter()
-                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
             "expected a typed Internal CodegenError (no panic) — got {:?}",
             errs,
         );
@@ -561,7 +566,7 @@ mod tests {
         name: &str,
         args: Vec<HirExpr>,
         ret: HirType,
-    ) -> Result<String, Vec<crate::error::CodegenError>> {
+    ) -> Result<String, Vec<CodegenError>> {
         let call = call_builtin(builtin_id(name), args, ret.clone());
         let stmts = vec![HirStmt::new(HirStmtKind::Return(Some(call)), sp())];
         let mut hir = HirProgram::new();
@@ -593,7 +598,7 @@ mod tests {
             .expect_err("abs() with zero args must error");
         assert!(
             errs.iter()
-                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
             "abs arity mismatch must be a typed Internal error (no panic) — got {errs:?}"
         );
     }
@@ -621,7 +626,7 @@ mod tests {
             .expect_err("hash_key() with zero args must error");
         assert!(
             errs.iter()
-                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
             "hash_key arity mismatch must be a typed Internal error — got {errs:?}"
         );
     }
@@ -638,7 +643,7 @@ mod tests {
             .expect_err("hash_key(f64) must be rejected — NaN-equality footgun");
         assert!(
             errs.iter()
-                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
             "hash_key(f64) must surface a typed Internal error — got {errs:?}"
         );
     }
@@ -694,7 +699,7 @@ mod tests {
         .expect_err("compare() with one arg must error");
         assert!(
             errs.iter()
-                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
             "compare arity mismatch must be a typed Internal error — got {errs:?}"
         );
     }
@@ -713,7 +718,7 @@ mod tests {
             .expect_err("compare on a non-orderable type must error");
         assert!(
             errs.iter()
-                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
             "compare(tuple) must surface a typed Internal error — got {errs:?}"
         );
     }
@@ -738,7 +743,7 @@ mod tests {
             .expect_err("cttz_i32() with zero args must error");
         assert!(
             errs.iter()
-                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
             "bit-intrinsic arity mismatch must be a typed Internal error — got {errs:?}"
         );
     }
@@ -756,7 +761,7 @@ mod tests {
         .expect_err("cttz_i32 on an i64 operand must error");
         assert!(
             errs.iter()
-                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
             "bit-intrinsic width mismatch must be a typed Internal error — got {errs:?}"
         );
     }
@@ -767,7 +772,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::String,
-            HirExprKind::StringLiteral(axle_hir::StringId::new(0)),
+            HirExprKind::StringLiteral(StringId::new(0)),
         );
         let mut hir = HirProgram::new();
         hir.strings.push("ab".into());
@@ -779,7 +784,7 @@ mod tests {
             .expect_err("string_byte_at with one arg must error");
         assert!(
             errs.iter()
-                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
             "string_byte_at arity mismatch must be a typed Internal error — got {errs:?}"
         );
     }
@@ -800,7 +805,7 @@ mod tests {
         assert!(
             errs.iter().any(|e| matches!(
                 e,
-                crate::error::CodegenError::Internal { message } if message.contains("BuiltinId(99)")
+                CodegenError::Internal { message } if message.contains("BuiltinId(99)")
             )),
             "expected an Internal CodegenError mentioning BuiltinId(99) — got {:?}",
             errs,
@@ -1016,7 +1021,7 @@ mod tests {
         .expect_err("rotl_i64 with one arg must error");
         assert!(
             errs.iter()
-                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
             "rotl_i64 arity mismatch must be a typed Internal error — got {errs:?}"
         );
     }
@@ -1034,7 +1039,7 @@ mod tests {
         .expect_err("rotl_i64 with an i32 value operand must error");
         assert!(
             errs.iter()
-                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
             "rotl_i64 value-width mismatch must be a typed Internal error — got {errs:?}"
         );
     }
@@ -1049,7 +1054,7 @@ mod tests {
         .expect_err("popcnt_i32 on an i64 operand must error");
         assert!(
             errs.iter()
-                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
             "popcnt_i32 width mismatch must be a typed Internal error — got {errs:?}"
         );
     }

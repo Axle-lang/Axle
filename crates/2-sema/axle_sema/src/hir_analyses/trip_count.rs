@@ -38,6 +38,8 @@ use axle_hir::{
     HirType, LocalId,
 };
 
+use super::mul_induction;
+
 /// Walk every function body and stamp `meta.trip_count` on each loop
 /// whose iteration count this pass can bound.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -74,8 +76,7 @@ impl HirVisitMut for TripCountAnnotator {
             let HirStmtKind::While(w) = &mut stmt.kind else {
                 continue;
             };
-            w.meta.trip_count =
-                super::mul_induction::while_trip_count(w, before.last(), &self.local_tys);
+            w.meta.trip_count = mul_induction::while_trip_count(w, before.last(), &self.local_tys);
             record_trip(w.condition.id, w.meta.trip_count, "multiplicative while");
         }
         // Canonical descent, so a loop nested in a body, a branch arm, or

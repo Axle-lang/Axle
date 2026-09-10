@@ -16,6 +16,7 @@
 //! of freeing it. The object is therefore freed exactly once.
 
 use std::os::raw::c_void;
+use std::ptr;
 
 use super::native_throw::placeholder_addr;
 
@@ -38,7 +39,7 @@ use super::native_throw::placeholder_addr;
 /// edges pass ownership on (re-stash) rather than calling this, so no other
 /// path also frees `ptr`.
 pub(crate) unsafe fn free_exception(ptr: *mut u8) {
-    if ptr.is_null() || std::ptr::eq(ptr as *const u8, placeholder_addr()) {
+    if ptr.is_null() || ptr::eq(ptr as *const u8, placeholder_addr()) {
         return;
     }
     // SAFETY: `ptr` is a `libc::malloc`'d class instance (codegen's
@@ -65,6 +66,8 @@ pub unsafe extern "C" fn axle_exception_free(ptr: *mut u8) {
 
 #[cfg(test)]
 mod tests {
+    use crate::exception;
+
     use super::*;
     use crate::exception::slot;
 
@@ -88,7 +91,7 @@ mod tests {
     /// A null pointer (non-class throw / empty slot) is a no-op.
     #[test]
     fn free_of_null_is_a_noop() {
-        unsafe { free_exception(std::ptr::null_mut()) };
+        unsafe { free_exception(ptr::null_mut()) };
     }
 
     /// The per-thread native placeholder is a `static` cell, never heap —
@@ -97,10 +100,10 @@ mod tests {
     fn free_skips_the_native_placeholder() {
         unsafe {
             slot::reset();
-            crate::exception::axle_register_exception_class(c"FreeSkipProbe".as_ptr(), 4242);
-            crate::exception::axle_native_throw(c"FreeSkipProbe".as_ptr(), c"boom".as_ptr());
+            exception::axle_register_exception_class(c"FreeSkipProbe".as_ptr(), 4242);
+            exception::axle_native_throw(c"FreeSkipProbe".as_ptr(), c"boom".as_ptr());
             let placeholder = slot::current_exception_ptr();
-            assert!(std::ptr::eq(placeholder as *const u8, placeholder_addr()));
+            assert!(ptr::eq(placeholder as *const u8, placeholder_addr()));
             // Must NOT free the static placeholder cell.
             free_exception(placeholder);
             // The placeholder is still readable (not freed): its class id

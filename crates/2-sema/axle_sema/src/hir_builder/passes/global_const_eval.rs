@@ -5,24 +5,28 @@
 //! (`i8 g = 1000;`) fails at compile time with the same E0001 the local
 //! `let x : i8 = 1000;` path raises, instead of truncating in codegen.
 
+use axle_ast::declaration::VariableDecl;
+use axle_ast::{AxleType, ExpressionKind, UnaryOp};
 use axle_diagnostics::Span;
+use axle_hir::{HirConstValue, HirType};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::int_eval::limits;
 use crate::hir_builder::types;
 
 /// User-facing name of a primitive type, for global-mismatch diagnostics.
 fn ty_name(ty: &axle_hir::HirType) -> &'static str {
     match ty {
-        axle_hir::HirType::I8 => "i8",
-        axle_hir::HirType::I16 => "i16",
-        axle_hir::HirType::I32 => "i32",
-        axle_hir::HirType::I64 => "i64",
-        axle_hir::HirType::F32 => "f32",
-        axle_hir::HirType::F64 => "f64",
-        axle_hir::HirType::Bool => "bool",
-        axle_hir::HirType::Char => "char",
-        axle_hir::HirType::String => "string",
+        HirType::I8 => "i8",
+        HirType::I16 => "i16",
+        HirType::I32 => "i32",
+        HirType::I64 => "i64",
+        HirType::F32 => "f32",
+        HirType::F64 => "f64",
+        HirType::Bool => "bool",
+        HirType::Char => "char",
+        HirType::String => "string",
         _ => "value",
     }
 }
@@ -34,7 +38,7 @@ fn ty_name(ty: &axle_hir::HirType) -> &'static str {
 /// codegen).
 pub(super) fn eval_global_const(
     ctx: &mut LowerCtx,
-    v: &axle_ast::declaration::VariableDecl,
+    v: &VariableDecl,
     span: Span,
 ) -> (axle_hir::HirType, axle_hir::HirConstValue) {
     // Pass 1 only reserves ids; resolve the declared type SILENTLY (no
@@ -46,7 +50,7 @@ pub(super) fn eval_global_const(
     // genuine type/initialiser disagreement surfaces as
     // `global_type_mismatch` in `eval_const_expr`.
     let declared = match &v.var_type {
-        Some(axle_ast::AxleType::Inferred) | None => None,
+        Some(AxleType::Inferred) | None => None,
         Some(t) => Some(types::resolve_type_silent(ctx, t, span)),
     };
     match &v.initializer {
@@ -58,10 +62,7 @@ pub(super) fn eval_global_const(
             // Already errored: fall back to `Error` (not `I32`) so later
             // uses of this global short-circuit on `HirType::Error` rather
             // than emit a second, misleading "expected i32" cascade.
-            (
-                declared.unwrap_or(axle_hir::HirType::Error),
-                axle_hir::HirConstValue::Int(0),
-            )
+            (declared.unwrap_or(HirType::Error), HirConstValue::Int(0))
         }
     }
 }
@@ -88,7 +89,7 @@ pub(super) fn eval_static_field_const(
         Some(init) => eval_const_expr(ctx, key, Some(&declared), init, span),
         None => {
             ctx.err(SemanticError::global_requires_const_initializer(key, span));
-            (axle_hir::HirType::Error, axle_hir::HirConstValue::Int(0))
+            (HirType::Error, HirConstValue::Int(0))
         }
     }
 }
@@ -104,29 +105,29 @@ fn eval_const_expr(
 ) -> (axle_hir::HirType, axle_hir::HirConstValue) {
     use axle_hir::{HirConstValue as CV, HirType as T};
     match &expr.kind {
-        axle_ast::ExpressionKind::IntLiteral(i) => eval_int_literal(ctx, name, declared, *i, span),
-        axle_ast::ExpressionKind::FloatLiteral(f) => match declared {
+        ExpressionKind::IntLiteral(i) => eval_int_literal(ctx, name, declared, *i, span),
+        ExpressionKind::FloatLiteral(f) => match declared {
             None | Some(T::F64) => (T::F64, CV::Float(*f)),
             Some(T::F32) => (T::F32, CV::Float(*f)),
             Some(t) => mismatch(ctx, name, t, "float", span, CV::Float(*f)),
         },
-        axle_ast::ExpressionKind::BoolLiteral(b) => match declared {
+        ExpressionKind::BoolLiteral(b) => match declared {
             None | Some(T::Bool) => (T::Bool, CV::Bool(*b)),
             Some(t) => mismatch(ctx, name, t, "bool", span, CV::Bool(*b)),
         },
-        axle_ast::ExpressionKind::CharLiteral(c) => match declared {
+        ExpressionKind::CharLiteral(c) => match declared {
             None | Some(T::Char) => (T::Char, CV::Char(*c)),
             Some(t) => mismatch(ctx, name, t, "char", span, CV::Char(*c)),
         },
-        axle_ast::ExpressionKind::StringLiteral(s) => {
+        ExpressionKind::StringLiteral(s) => {
             let id = ctx.intern_string(s.clone());
             match declared {
                 None | Some(T::String) => (T::String, CV::Str(id)),
                 Some(t) => mismatch(ctx, name, t, "string", span, CV::Str(id)),
             }
         }
-        axle_ast::ExpressionKind::Unary {
-            op: axle_ast::UnaryOp::Negate,
+        ExpressionKind::Unary {
+            op: UnaryOp::Negate,
             operand,
         } => {
             // `-<int literal>` folds to the negated value *before* the
@@ -136,7 +137,7 @@ fn eval_const_expr(
             // not fit i8, yet the final -128 does. Range-check the signed
             // result instead. `i` is non-negative here, so `-i` never
             // overflows i64.
-            if let axle_ast::ExpressionKind::IntLiteral(i) = &operand.kind {
+            if let ExpressionKind::IntLiteral(i) = &operand.kind {
                 return eval_int_literal(ctx, name, declared, -*i, span);
             }
             let (ty, val) = eval_const_expr(ctx, name, declared, operand, span);
@@ -153,10 +154,7 @@ fn eval_const_expr(
             ctx.err(SemanticError::global_requires_const_initializer(name, span));
             // Already errored: `Error` (not `I32`) so downstream uses
             // short-circuit instead of cascading an "expected i32" diagnostic.
-            (
-                declared.cloned().unwrap_or(T::Error),
-                axle_hir::HirConstValue::Int(0),
-            )
+            (declared.cloned().unwrap_or(T::Error), HirConstValue::Int(0))
         }
     }
 }
@@ -192,10 +190,10 @@ fn checked_int(
     value: i128,
     span: Span,
 ) -> (axle_hir::HirType, axle_hir::HirConstValue) {
-    if !crate::hir_builder::int_eval::limits::fits(value, ty) {
+    if !limits::fits(value, ty) {
         ctx.err(SemanticError::const_int_overflow(value, ty_name(ty), span));
     }
-    (ty.clone(), axle_hir::HirConstValue::Int(value))
+    (ty.clone(), HirConstValue::Int(value))
 }
 
 /// Record a global type-mismatch diagnostic and pass the value through so
@@ -219,6 +217,8 @@ fn mismatch(
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::Mutability;
+
     use super::*;
     use crate::error::ErrorCode;
     use axle_ast::{Expression, ExpressionKind, NodeId, UnaryOp};
@@ -503,12 +503,12 @@ mod tests {
         name: &str,
         var_type: Option<axle_ast::AxleType>,
         initializer: Option<Expression>,
-    ) -> axle_ast::declaration::VariableDecl {
-        axle_ast::declaration::VariableDecl {
+    ) -> VariableDecl {
+        VariableDecl {
             name: name.to_string(),
             var_type,
             initializer,
-            mutability: axle_ast::Mutability::Const,
+            mutability: Mutability::Const,
             is_shared: false,
             is_atomic: false,
             is_volatile: false,
@@ -523,7 +523,7 @@ mod tests {
     #[test]
     fn test_eval_global_const_missing_initializer_errors() {
         let mut ctx = LowerCtx::new();
-        let v = var_decl("G", Some(axle_ast::AxleType::I32), None);
+        let v = var_decl("G", Some(AxleType::I32), None);
         let (ty, val) = eval_global_const(&mut ctx, &v, sp());
         assert_eq!(ty, T::I32, "the declared type is kept for the placeholder");
         assert!(matches!(val, CV::Int(0)));
@@ -541,7 +541,7 @@ mod tests {
     #[test]
     fn test_eval_global_const_with_declared_type_checks_initializer() {
         let mut ctx = LowerCtx::new();
-        let v = var_decl("G", Some(axle_ast::AxleType::I8), Some(int_lit(1000)));
+        let v = var_decl("G", Some(AxleType::I8), Some(int_lit(1000)));
         let (ty, _val) = eval_global_const(&mut ctx, &v, sp());
         assert_eq!(ty, T::I8);
         assert!(

@@ -32,6 +32,7 @@ use axle_hir::visitor::{
     walk_hir_block, walk_hir_block_mut, walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit,
     HirVisitMut,
 };
+use axle_hir::CaptureSource;
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind};
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
@@ -131,7 +132,7 @@ impl HirVisit for LocalReadCollector {
         // A closure captures its source binding by reading it in the
         // creating frame — the captured local must stay live, or dropping
         // its `VariableDecl` here leaves codegen with an unbound capture.
-        if let axle_hir::CaptureSource::Local(id) = source {
+        if let CaptureSource::Local(id) = source {
             self.0.insert(id.0);
         }
     }

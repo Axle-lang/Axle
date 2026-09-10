@@ -110,6 +110,7 @@ use axle_hir::{
 };
 use axle_hir_facts::call::edge::CallEdge;
 use axle_hir_facts::call::resolve::{resolve_target, CtorIndex};
+use axle_sema_kernel::dataflow;
 
 pub(crate) fn compute(program: &mut HirProgram) {
     let ctors = CtorIndex::build(program);
@@ -206,7 +207,7 @@ fn will_return_fixpoint(
         .chain(locals.iter().map(|(id, _)| id.0))
         .collect();
 
-    axle_sema_kernel::dataflow::grow_fixpoint(&candidates, |id, proven| match by_id.get(&id) {
+    dataflow::grow_fixpoint(&candidates, |id, proven| match by_id.get(&id) {
         Some(l) => !l.has_loop && l.callees_return(proven),
         None => true,
     })

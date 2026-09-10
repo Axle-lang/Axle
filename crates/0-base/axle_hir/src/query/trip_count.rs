@@ -61,6 +61,8 @@ pub fn const_trip_count(lo: &HirExpr, hi: &HirExpr, inclusive: bool) -> Option<u
 
 #[cfg(test)]
 mod tests {
+    use crate::ids::LocalId;
+
     use super::*;
     use crate::ids::HirNodeId;
     use crate::ty::HirType;
@@ -80,7 +82,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I64,
-            HirExprKind::Local(crate::ids::LocalId::new(0)),
+            HirExprKind::Local(LocalId::new(0)),
         )
     }
 

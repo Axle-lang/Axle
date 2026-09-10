@@ -607,6 +607,8 @@ impl HirVisit for AssignPairs {
 
 #[cfg(test)]
 mod exit_escape_tests {
+    use axle_hir::FunctionId;
+
     use super::*;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
@@ -628,7 +630,7 @@ mod exit_escape_tests {
             Span::dummy(),
             HirType::String,
             HirExprKind::Call(HirCallExpr {
-                target: HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![arg],
                 callee_span: Span::dummy(),
                 effect: CallEffect::default(),
@@ -664,6 +666,10 @@ mod exit_escape_tests {
 
 #[cfg(test)]
 mod ctor_arg_tests {
+    use crate::tests;
+    use axle_hir::TypeIndices;
+    use axle_hir_facts::place::writes;
+
     use super::*;
 
     /// The source of `tests/samples/compile_pass/memory/
@@ -740,8 +746,8 @@ fn main() : i32 {
     /// a `new Holder(..)` node with its two arguments attached.
     #[test]
     fn test_the_ctor_sample_still_reaches_codegen_as_an_allocation_with_arguments() {
-        let hir = crate::tests::analyze_code(PARKED_IN_A_CTOR_FIELD)
-            .expect("the guard program must compile");
+        let hir =
+            tests::analyze_code(PARKED_IN_A_CTOR_FIELD).expect("the guard program must compile");
         let main = hir
             .functions
             .iter()
@@ -763,8 +769,8 @@ fn main() : i32 {
     /// binary double-frees.
     #[test]
     fn test_collect_moved_out_moves_a_buffer_parked_by_a_constructor() {
-        let hir = crate::tests::analyze_code(PARKED_IN_A_CTOR_FIELD)
-            .expect("the guard program must compile");
+        let hir =
+            tests::analyze_code(PARKED_IN_A_CTOR_FIELD).expect("the guard program must compile");
         let facts = OwnershipFacts::build(&hir);
         let main = hir
             .functions
@@ -812,7 +818,7 @@ fn main() : i32 {
     return h.data[0] as i32;
 }
 ";
-        let hir = crate::tests::analyze_code(src).expect("the guard program must compile");
+        let hir = tests::analyze_code(src).expect("the guard program must compile");
         let facts = OwnershipFacts::build(&hir);
         let main = hir
             .functions
@@ -832,12 +838,12 @@ fn main() : i32 {
         f: &axle_hir::HirFunction,
         facts: &OwnershipFacts,
     ) -> HashSet<LocalId> {
-        let destructors: HashSet<TypeId> = axle_hir::TypeIndices::compute(program)
+        let destructors: HashSet<TypeId> = TypeIndices::compute(program)
             .destructors
             .keys()
             .copied()
             .collect();
-        let rebound_locals = axle_hir_facts::place::writes::written_locals(&f.body);
+        let rebound_locals = writes::written_locals(&f.body);
         collect_moved_out(
             &f.body,
             facts,
@@ -851,6 +857,8 @@ fn main() : i32 {
 
 #[cfg(test)]
 mod peel_tests {
+    use axle_hir::CastKind;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirNodeId, HirType};
@@ -908,7 +916,7 @@ mod peel_tests {
         let cast = ex(HirExprKind::Cast(axle_hir::HirCastExpr {
             expr: Box::new(inner),
             to: HirType::I64,
-            kind: axle_hir::CastKind::Reinterpret,
+            kind: CastKind::Reinterpret,
             narrowing_fit: Default::default(),
             signedness: Default::default(),
         }));

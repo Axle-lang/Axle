@@ -29,6 +29,7 @@
 use axle_ast::expression::ExpressionKind as AstExprKind;
 use axle_ast::Expression as AstExpression;
 use axle_hir::build::NodeBuilder;
+use axle_hir::ArraySize;
 use axle_hir::{HirExpr, HirType};
 
 use super::super::convert_expression;
@@ -160,7 +161,7 @@ fn slot_is_dynamic_array(declared_ty: Option<&HirType>) -> bool {
     matches!(
         declared_ty,
         Some(HirType::Array {
-            size: axle_hir::ArraySize::Dynamic,
+            size: ArraySize::Dynamic,
             ..
         })
     )

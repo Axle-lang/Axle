@@ -15,6 +15,8 @@
 //! * [`HirNodeId::SYNTHETIC`] is never handed out, so a node built outside
 //!   lowering cannot land on a lowered node's key.
 
+use axle_common::id_alloc::IdAllocator;
+
 use super::HirProgram;
 use crate::ids::HirNodeId;
 
@@ -27,7 +29,7 @@ use crate::ids::HirNodeId;
 /// place the high-water mark advances, so the increment cannot be
 /// forgotten — the failure mode of the open-coded `*cursor += 1` pattern
 /// (a dropped bump silently re-issues an id, colliding two distinct nodes).
-pub type NodeIdAllocator = axle_common::id_alloc::IdAllocator<HirNodeId>;
+pub type NodeIdAllocator = IdAllocator<HirNodeId>;
 
 /// The program's [`HirNodeId`] high-water mark. A newtype for exactly one
 /// reason: its `Default` is [`HirNodeId::FIRST`], not the `u32` zero. Zero is

@@ -3,6 +3,8 @@
 //! skipping, and the speculative-backtracking `with_speculation`
 //! helper.
 
+use std::mem;
+
 use axle_lexer::Token;
 
 use super::Parser;
@@ -35,7 +37,7 @@ impl Parser {
 
     /// Drain and return collected errors.
     pub fn take_errors(&mut self) -> Vec<ParseError> {
-        std::mem::take(&mut self.errors)
+        mem::take(&mut self.errors)
     }
 
     /// Synchronize after a top-level error by advancing until the next

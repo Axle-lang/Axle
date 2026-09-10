@@ -14,6 +14,7 @@ use axle_codegen_kernel::{Addr, Block, DenseMap};
 
 use super::block_cache_state::BlockCaches;
 use super::ProgramCodegen;
+use crate::error::CodegenError;
 use crate::hir_codegen::alloc::arena_inline::ChunkSlots;
 use crate::hir_codegen::optimization::lifetime::LifetimeSlot;
 use crate::hir_codegen::slot;
@@ -133,7 +134,7 @@ impl<'ctx> TryScope<'ctx> {
         cg: &ProgramCodegen<'ctx, 'hir>,
         value: PointerValue<'ctx>,
         class_id: IntValue<'ctx>,
-    ) -> Result<(), crate::error::CodegenError> {
+    ) -> Result<(), CodegenError> {
         cg.ir().store_at(self.value_slot, value)?;
         cg.ir().store_at(self.class_slot, class_id)?;
         cg.ir().br(self.dispatch_bb)?;

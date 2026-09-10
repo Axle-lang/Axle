@@ -51,10 +51,12 @@
 
 use std::fmt::{Debug, Write as _};
 use std::hash::{Hash, Hasher};
+use std::{fmt, mem};
 
 use super::function::{HirFunction, HirLambda};
 use super::HirProgram;
 use crate::decision::fields::for_each;
+use crate::visitor;
 use crate::visitor::{walk_hir_expr, walk_hir_function, walk_hir_lambda, HirVisit};
 use crate::{HirExpr, HirStmt};
 
@@ -90,8 +92,8 @@ fn debug_hash(value: &impl Debug, h: &mut impl Hasher) {
 /// A [`std::fmt::Write`] sink that forwards straight into a hasher.
 struct HashSink<'a, H: Hasher>(&'a mut H);
 
-impl<H: Hasher> std::fmt::Write for HashSink<'_, H> {
-    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+impl<H: Hasher> fmt::Write for HashSink<'_, H> {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
         self.0.write(s.as_bytes());
         Ok(())
     }
@@ -420,8 +422,8 @@ impl<H: Hasher> HirVisit for Fingerprint<'_, H> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         // The statement shape, so a release the drop pass inserted registers
         // as such rather than only through the expressions it happens to hold.
-        std::mem::discriminant(&stmt.kind).hash(self.h);
-        crate::visitor::walk_hir_stmt(self, stmt);
+        mem::discriminant(&stmt.kind).hash(self.h);
+        visitor::walk_hir_stmt(self, stmt);
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
@@ -435,13 +437,22 @@ impl<H: Hasher> HirVisit for Fingerprint<'_, H> {
         });
         // The shape itself, so a rewrite that adds or removes nodes registers
         // even when every stamp on the survivors is unchanged.
-        std::mem::discriminant(&expr.kind).hash(self.h);
+        mem::discriminant(&expr.kind).hash(self.h);
         walk_hir_expr(self, expr);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::BoundsCheckPolicy;
+    use crate::FunctionId;
+    use crate::HirTypeDef;
+    use crate::IndexSignedness;
+    use crate::InlineHint;
+    use crate::LayoutRepr;
+    use crate::TypeId;
+    use axle_sema_kernel::interval::Interval;
+
     use super::*;
     use crate::{
         ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirIndexExpr, HirLocal, HirNodeId,
@@ -475,7 +486,7 @@ mod tests {
             len_source: Default::default(),
         }));
         let f = HirFunction {
-            id: crate::FunctionId::new(0),
+            id: FunctionId::new(0),
             name: "main".into(),
             locals: vec![HirLocal {
                 id: LocalId::new(0),
@@ -533,7 +544,7 @@ mod tests {
         moves("an index's bounds policy", |p| {
             if let HirStmtKind::Expression(e) = &mut p.functions[0].body.stmts[0].kind {
                 if let HirExprKind::Index(i) = &mut e.kind {
-                    i.check = crate::BoundsCheckPolicy::Elided;
+                    i.check = BoundsCheckPolicy::Elided;
                 }
             }
         });
@@ -545,7 +556,7 @@ mod tests {
         moves("an index's signedness", |p| {
             if let HirStmtKind::Expression(e) = &mut p.functions[0].body.stmts[0].kind {
                 if let HirExprKind::Index(i) = &mut e.kind {
-                    i.idx_signedness = crate::IndexSignedness::KnownNonNeg;
+                    i.idx_signedness = IndexSignedness::KnownNonNeg;
                 }
             }
         });
@@ -611,7 +622,7 @@ mod tests {
     #[test]
     fn test_fingerprint_moves_when_the_inline_hint_changes() {
         moves("a function's inline hint", |p| {
-            p.functions[0].inline_hint = crate::InlineHint::Always;
+            p.functions[0].inline_hint = InlineHint::Always;
         });
     }
 
@@ -620,7 +631,7 @@ mod tests {
     fn test_fingerprint_moves_when_a_function_is_added() {
         moves("an added function", |p| {
             p.functions.push(HirFunction {
-                id: crate::FunctionId::new(1),
+                id: FunctionId::new(1),
                 name: "other".into(),
                 ..Default::default()
             });
@@ -645,7 +656,7 @@ mod tests {
     #[test]
     fn test_fingerprint_moves_when_the_zero_init_table_changes() {
         moves("the zero-init table", |p| {
-            p.requires_zero_init.insert(crate::TypeId::new(1), true);
+            p.requires_zero_init.insert(TypeId::new(1), true);
         });
     }
 
@@ -653,10 +664,8 @@ mod tests {
     #[test]
     fn test_fingerprint_moves_when_a_value_is_proven_non_negative() {
         moves("the non-negative table", |p| {
-            p.nonneg_values.insert(
-                HirNodeId::new(0),
-                axle_sema_kernel::interval::Interval::range(0, 7),
-            );
+            p.nonneg_values
+                .insert(HirNodeId::new(0), Interval::range(0, 7));
         });
     }
 
@@ -665,7 +674,7 @@ mod tests {
     fn test_fingerprint_moves_when_a_field_is_inlined() {
         moves("the inlined-field table", |p| {
             p.inline_fields
-                .insert(crate::TypeId::new(1), [0u32].into_iter().collect());
+                .insert(TypeId::new(1), [0u32].into_iter().collect());
         });
     }
 
@@ -676,8 +685,7 @@ mod tests {
     #[test]
     fn test_fingerprint_moves_when_a_layout_is_declared() {
         moves("the declared-layout table", |p| {
-            p.layout_repr
-                .insert(crate::TypeId::new(1), crate::LayoutRepr::C);
+            p.layout_repr.insert(TypeId::new(1), LayoutRepr::C);
         });
     }
 
@@ -688,12 +696,12 @@ mod tests {
     fn test_fingerprint_moves_when_a_declared_layout_changes_kind() {
         let with = |repr| {
             let mut p = crate::HirProgram::default();
-            p.layout_repr.insert(crate::TypeId::new(1), repr);
+            p.layout_repr.insert(TypeId::new(1), repr);
             fingerprint(&p)
         };
         assert_ne!(
-            with(crate::LayoutRepr::C),
-            with(crate::LayoutRepr::CPacked),
+            with(LayoutRepr::C),
+            with(LayoutRepr::CPacked),
             "packed and padded are different records to the other side"
         );
     }
@@ -711,8 +719,8 @@ mod tests {
     fn test_fingerprint_moves_when_a_type_is_registered() {
         moves("a registered type", |p| {
             p.types.push((
-                crate::TypeId::new(1),
-                crate::HirTypeDef::Alias {
+                TypeId::new(1),
+                HirTypeDef::Alias {
                     name: "A".into(),
                     target: HirType::I64,
                     span: sp(),

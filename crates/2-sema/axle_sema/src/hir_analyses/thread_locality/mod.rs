@@ -236,6 +236,11 @@ pub(super) fn collect_shared_weak_class_ids(ty: &HirType, out: &mut Vec<TypeId>)
 
 #[cfg(test)]
 mod tests {
+    use axle_common::OwnershipKind;
+    use axle_hir::ArraySize;
+    use axle_hir::FnAbi;
+    use axle_hir::FunctionId;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -276,7 +281,7 @@ mod tests {
             id: ParamId::new(0),
             name: name.into(),
             ty,
-            ownership: axle_common::OwnershipKind::Borrowed,
+            ownership: OwnershipKind::Borrowed,
             span: sp(),
             container_move: Default::default(),
             rc_convention: Default::default(),
@@ -287,7 +292,7 @@ mod tests {
 
     fn leaf_fn(id: u32, name: &str, params: Vec<HirParameter>) -> HirFunction {
         HirFunction {
-            id: axle_hir::FunctionId::new(id),
+            id: FunctionId::new(id),
             name: name.into(),
             kind: HirFunctionKind::Free,
             params,
@@ -321,7 +326,7 @@ mod tests {
             },
         );
         p.push_function(HirFunction {
-            id: axle_hir::FunctionId::new(0),
+            id: FunctionId::new(0),
             name: "main".into(),
             body: HirBlock::new(vec![HirStmt::new(HirStmtKind::Expression(inc), sp())], sp()),
             span: sp(),
@@ -389,7 +394,7 @@ mod tests {
             },
         );
         p.push_function(HirFunction {
-            id: axle_hir::FunctionId::new(1),
+            id: FunctionId::new(1),
             name: "main".into(),
             body: HirBlock::new(
                 vec![
@@ -445,7 +450,7 @@ mod tests {
             HirExprKind::Spawn(Box::new(call)),
         );
         p.push_function(HirFunction {
-            id: axle_hir::FunctionId::new(1),
+            id: FunctionId::new(1),
             name: "main".into(),
             body: HirBlock::new(
                 vec![HirStmt::new(HirStmtKind::Expression(spawn), sp())],
@@ -470,7 +475,7 @@ mod tests {
         let mut p = HirProgram::new();
         let node = p.push_type(class_def("Node", vec![]));
         p.push_function(HirFunction {
-            id: axle_hir::FunctionId::new(0),
+            id: FunctionId::new(0),
             name: "native_sink".into(),
             is_native: true,
             params: vec![param(
@@ -498,7 +503,7 @@ mod tests {
             },
         );
         p.push_function(HirFunction {
-            id: axle_hir::FunctionId::new(1),
+            id: FunctionId::new(1),
             name: "main".into(),
             body: HirBlock::new(vec![HirStmt::new(HirStmtKind::Expression(inc), sp())], sp()),
             span: sp(),
@@ -602,7 +607,7 @@ mod tests {
             return_type: Box::new(HirType::Unit),
             is_async: false,
             is_variadic: false,
-            abi: axle_hir::FnAbi::Axle,
+            abi: FnAbi::Axle,
         };
         let ty = HirType::Function(sig);
         assert!(shared_ids(&ty).is_empty());
@@ -646,7 +651,7 @@ mod tests {
     fn test_contains_shared_or_weak_through_array_element_is_true() {
         let ty = HirType::Array {
             elem: Box::new(HirType::HeapShared(Box::new(user(0)))),
-            size: axle_hir::ArraySize::Dynamic,
+            size: ArraySize::Dynamic,
         };
         assert!(has_shared(&ty));
     }
@@ -676,7 +681,7 @@ mod tests {
     fn test_contains_shared_or_weak_array_of_owned_is_false() {
         let ty = HirType::Array {
             elem: Box::new(HirType::HeapOwned(Box::new(user(0)))),
-            size: axle_hir::ArraySize::Dynamic,
+            size: ArraySize::Dynamic,
         };
         assert!(!has_shared(&ty));
     }

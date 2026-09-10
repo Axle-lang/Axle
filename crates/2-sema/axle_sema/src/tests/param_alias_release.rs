@@ -11,6 +11,7 @@
 //! shape that was wrong at some point: a re-bind that double-freed, a parameter
 //! nobody released, a hand-off that released twice.
 
+use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_block, HirVisit};
 use axle_hir::{HirProgram, HirStmt, HirStmtKind};
 
@@ -32,7 +33,7 @@ fn releases(program: &HirProgram, function: &str) -> usize {
             ) {
                 self.0 += 1;
             }
-            axle_hir::visitor::walk_hir_stmt(self, stmt);
+            visitor::walk_hir_stmt(self, stmt);
         }
     }
     let f = program
@@ -101,7 +102,7 @@ fn buffer_releases(program: &HirProgram, function: &str) -> usize {
             ) {
                 self.0 += 1;
             }
-            axle_hir::visitor::walk_hir_stmt(self, stmt);
+            visitor::walk_hir_stmt(self, stmt);
         }
     }
     let f = program

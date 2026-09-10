@@ -45,6 +45,7 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
+use axle_hir::HirElse;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirForPattern, HirProgram, HirStmt, HirStmtKind, HirType,
     LocalId,
@@ -110,8 +111,8 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
         HirStmtKind::If(i) => {
             annotate_block(&mut i.then_block, visible);
             match &mut i.else_arm {
-                Some(axle_hir::HirElse::Block(b)) => annotate_block(b, visible),
-                Some(axle_hir::HirElse::ElseIf(else_if)) => annotate_stmt(else_if, visible),
+                Some(HirElse::Block(b)) => annotate_block(b, visible),
+                Some(HirElse::ElseIf(else_if)) => annotate_stmt(else_if, visible),
                 None => {}
             }
         }
@@ -446,6 +447,9 @@ pub(super) fn block_has_arena_alloc(block: &HirBlock) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::FunctionId;
+    use axle_hir::HirAllocStrategy;
+
     use super::*;
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
@@ -468,7 +472,7 @@ mod tests {
                 ty: TypeId::new(0),
                 args: vec![],
                 arena: ArenaId::new(0),
-                strategy: axle_hir::HirAllocStrategy::ArenaBump,
+                strategy: HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
                 finalizer: None,
             }),
@@ -582,7 +586,7 @@ mod tests {
     fn mk_for_of(stmts: Vec<HirStmt>) -> HirStmt {
         HirStmt::new(
             HirStmtKind::ForOf(axle_hir::HirForOfStmt {
-                pattern: axle_hir::HirForPattern::Identifier(LocalId::new(9)),
+                pattern: HirForPattern::Identifier(LocalId::new(9)),
                 iterable: mk_expr(
                     HirExprKind::IntLiteral(0),
                     HirType::Range(Box::new(HirType::I64)),
@@ -898,7 +902,7 @@ mod tests {
                 ty: TypeId::new(0),
                 args: vec![],
                 arena: ArenaId::new(0),
-                strategy: axle_hir::HirAllocStrategy::ArenaBump,
+                strategy: HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
                 finalizer: None,
             }),
@@ -981,7 +985,7 @@ mod tests {
         let call = HirStmt::new(
             HirStmtKind::Expression(mk_expr(
                 HirExprKind::Call(HirCallExpr {
-                    target: HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                    target: HirCallTarget::Function(FunctionId::new(0)),
                     args: vec![mk_expr(
                         HirExprKind::Local(LocalId::new(0)),
                         HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),

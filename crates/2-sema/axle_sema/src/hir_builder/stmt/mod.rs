@@ -7,6 +7,9 @@
 //! `HirStmtKind::Expression(HirExpr::Error)` so the surrounding
 //! block can still be walked after the diagnostic.
 
+use axle_ast::DeclarationKind;
+use axle_hir::NestedItemRef;
+
 use super::{ctx, function};
 
 pub mod block;
@@ -156,14 +159,14 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
         // through something the language forbids, so we emit an
         // error placeholder.
         StatementKind::Declaration(decl) => match &decl.kind {
-            axle_ast::DeclarationKind::Function(f) => lower_nested_function(ctx, f, stmt.span),
-            axle_ast::DeclarationKind::Class(_)
-            | axle_ast::DeclarationKind::Struct(_)
-            | axle_ast::DeclarationKind::Enum(_)
-            | axle_ast::DeclarationKind::Trait(_)
-            | axle_ast::DeclarationKind::TypeAlias(_)
-            | axle_ast::DeclarationKind::Variable(_)
-            | axle_ast::DeclarationKind::Use(_) => error_placeholder(ctx, stmt),
+            DeclarationKind::Function(f) => lower_nested_function(ctx, f, stmt.span),
+            DeclarationKind::Class(_)
+            | DeclarationKind::Struct(_)
+            | DeclarationKind::Enum(_)
+            | DeclarationKind::Trait(_)
+            | DeclarationKind::TypeAlias(_)
+            | DeclarationKind::Variable(_)
+            | DeclarationKind::Use(_) => error_placeholder(ctx, stmt),
         },
     }
 }
@@ -204,10 +207,7 @@ fn lower_nested_function(
     // a panic in `convert` unwinds past this point.
     drop(nested);
 
-    HirStmt::new(
-        HirStmtKind::NestedItem(axle_hir::NestedItemRef::Function(fid)),
-        span,
-    )
+    HirStmt::new(HirStmtKind::NestedItem(NestedItemRef::Function(fid)), span)
 }
 
 /// Emit a statement whose payload is `HirExpr::Error`. Used for
@@ -220,6 +220,8 @@ pub(super) fn error_placeholder(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::Mutability;
+
     use super::*;
     use axle_ast::{Expression, ExpressionKind};
     use axle_common::NodeId;
@@ -277,7 +279,7 @@ mod tests {
             name: "x".into(),
             var_type: None,
             initializer: None,
-            mutability: axle_ast::Mutability::Const,
+            mutability: Mutability::Const,
             is_shared: false,
             is_atomic: false,
             is_volatile: false,

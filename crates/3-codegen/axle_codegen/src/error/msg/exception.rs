@@ -2,10 +2,12 @@
 //! diagnostics — failure modes around the throw-and-catch and
 //! safe-access lowering paths.
 
+use std::fmt::Debug;
+
 use axle_hir::TypeId;
 
 /// `throw` operand evaluated to a non-pointer LLVM value.
-pub fn throw_operand_not_pointer(ty: impl std::fmt::Debug) -> String {
+pub fn throw_operand_not_pointer(ty: impl Debug) -> String {
     format!(
         "throw operand is not a pointer — got {:?}; sema should have rejected this",
         ty
@@ -13,7 +15,7 @@ pub fn throw_operand_not_pointer(ty: impl std::fmt::Debug) -> String {
 }
 
 /// `free` operand evaluated to a non-pointer LLVM value.
-pub fn free_operand_not_pointer(ty: impl std::fmt::Debug) -> String {
+pub fn free_operand_not_pointer(ty: impl Debug) -> String {
     format!(
         "free operand is not a pointer — got {:?}; sema should have rejected this",
         ty
@@ -36,7 +38,7 @@ pub const CATCH_CLOSURE_EMPTY: &str =
 /// A `?.` whose field index names no field of the type it was resolved
 /// against. Sema resolved the index off that same declaration, so the two
 /// disagreeing is drift, not a user error.
-pub fn safe_field_unknown_field(origin: impl std::fmt::Debug, index: u32) -> String {
+pub fn safe_field_unknown_field(origin: impl Debug, index: u32) -> String {
     format!(
         "safe field access resolved index {} on {:?}, which declares no such \
          field; sema resolved it against the same declaration",
@@ -46,7 +48,7 @@ pub fn safe_field_unknown_field(origin: impl std::fmt::Debug, index: u32) -> Str
 
 /// `?.` safe-field receiver lowered to a non-pointer LLVM
 /// value — sema should have caught this before codegen.
-pub fn safe_field_receiver_not_pointer(llvm_ty: impl std::fmt::Debug) -> String {
+pub fn safe_field_receiver_not_pointer(llvm_ty: impl Debug) -> String {
     format!("safe_field expects a pointer receiver, got {:?}", llvm_ty)
 }
 
@@ -100,10 +102,7 @@ pub fn enum_payload_field_index_oor(id: TypeId, idx: u32) -> String {
 
 /// The two branches of a ternary/if-expr produced different
 /// LLVM types — symptom of a permissive sema path.
-pub fn diamond_type_mismatch(
-    then_ty: impl std::fmt::Debug,
-    else_ty: impl std::fmt::Debug,
-) -> String {
+pub fn diamond_type_mismatch(then_ty: impl Debug, else_ty: impl Debug) -> String {
     format!(
         "diamond branches produced mismatched LLVM types: {:?} vs {:?}",
         then_ty, else_ty

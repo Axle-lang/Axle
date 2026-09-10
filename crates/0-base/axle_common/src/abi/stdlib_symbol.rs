@@ -13,6 +13,8 @@
 //! rule has exactly one definition in the codebase.
 //! Shared prefix for every stdlib FFI export.
 
+use super::symbol_dispatch;
+
 pub const PREFIX: &str = "__axle_stdlib_";
 
 /// Last segment of a module path — the stem under which the
@@ -51,7 +53,7 @@ pub fn mangle(module_path: &str, symbol_path: &str) -> String {
 ///   → `"__axle_stdlib_io_File_readAll"`
 pub fn mangle_method(module_path: &str, class: &str, method: &str) -> String {
     let stem = module_stem(module_path);
-    let suffix = super::symbol_dispatch::method_symbol_suffix(class, method);
+    let suffix = symbol_dispatch::method_symbol_suffix(class, method);
     format!("{}{}{}", PREFIX, stem, suffix)
 }
 
@@ -130,6 +132,8 @@ pub fn mangle_generic_method(
 
 #[cfg(test)]
 mod tests {
+    use crate::abi::stdlib_text;
+
     use super::*;
 
     #[test]
@@ -162,7 +166,7 @@ mod tests {
     #[test]
     fn string_concat_mangled_const_tracks_mangle() {
         assert_eq!(
-            crate::abi::stdlib_text::STRING_CONCAT_MANGLED,
+            stdlib_text::STRING_CONCAT_MANGLED,
             mangle("std/text", "__string_concat")
         );
     }

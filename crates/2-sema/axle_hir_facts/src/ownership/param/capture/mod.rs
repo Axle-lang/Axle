@@ -192,6 +192,10 @@ pub fn captured_params_policy(
 
 #[cfg(test)]
 mod tests {
+    use axle_common::Mutability;
+    use axle_hir::CastKind;
+    use axle_hir::LocalId;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -265,7 +269,7 @@ mod tests {
         ex(HirExprKind::Cast(axle_hir::HirCastExpr {
             expr: Box::new(inner),
             to: ptr_ty(),
-            kind: axle_hir::CastKind::Reinterpret,
+            kind: CastKind::Reinterpret,
             narrowing_fit: Default::default(),
             signedness: Default::default(),
         }))
@@ -275,11 +279,11 @@ mod tests {
     fn decl(id: u32, init: HirExpr) -> HirStmt {
         HirStmt::new(
             HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
-                local: axle_hir::LocalId::new(id),
+                local: LocalId::new(id),
                 name: format!("l{id}"),
                 ty: ptr_ty(),
                 init: Some(init),
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             sp(),
         )

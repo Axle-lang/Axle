@@ -16,6 +16,7 @@ use serde::Serialize;
 use super::doc_block::DocBlock;
 use super::group::{classify_free_functions, FactoryCtor};
 use super::util::{inline_md_html, SignatureParts};
+use crate::extract::Field;
 use crate::extract::{Class, Function, Module, Trait, Visibility};
 use crate::IndexEntry;
 
@@ -207,7 +208,7 @@ fn trait_json(iface: &Trait) -> TraitJson {
     }
 }
 
-fn field_json(field: &crate::extract::Field) -> FieldJson {
+fn field_json(field: &Field) -> FieldJson {
     FieldJson {
         name: field.name.clone(),
         ty: field.ty.clone(),

@@ -18,11 +18,13 @@ use std::os::raw::c_char;
 use std::ptr;
 
 use axle_common::abi::{EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID};
+use axle_common::lang::exception_name;
+use axle_common::limits;
 
-use super::registry;
-use super::slot::__axle_throw;
-use super::verbose;
+use super::slot::{self, __axle_throw};
+use super::{registry, verbose};
 use crate::diag::diag_eprint;
+use crate::{marshal, string_cache};
 
 /// Resolve `class_name` to a registered class id, emitting the
 /// "unregistered exception class" stderr diagnostic on a miss so the
@@ -281,7 +283,7 @@ impl MsgBuf {
             self.release();
             // SAFETY: `alloc_string_raw` mallocs header + len + NUL and
             // hands ownership to the caller; `self` becomes that owner.
-            let fresh = unsafe { crate::marshal::alloc_string_raw(message) };
+            let fresh = unsafe { marshal::alloc_string_raw(message) };
             if fresh.is_null() {
                 return ptr::null();
             }
@@ -295,7 +297,7 @@ impl MsgBuf {
         // write, the copy, and the trailing NUL all stay inside it.
         unsafe {
             *(self.ptr.sub(STRING_HEADER) as *mut i64) = message.len() as i64;
-            std::ptr::copy_nonoverlapping(message.as_ptr(), self.ptr, message.len());
+            ptr::copy_nonoverlapping(message.as_ptr(), self.ptr, message.len());
             *self.ptr.add(message.len()) = 0;
         }
         self.ptr as *const c_char
@@ -329,7 +331,7 @@ impl MsgBuf {
             // global allocator anyway, which releases at the same class
             // layout because both sides round through one `class_bytes`.
             unsafe {
-                crate::string_cache::axle_string_pool_free(
+                string_cache::axle_string_pool_free(
                     self.ptr.sub(STRING_HEADER),
                     self.cap + STRING_ALLOC_OVERHEAD,
                 )
@@ -350,13 +352,13 @@ pub(crate) fn teardown() {
 }
 
 /// Byte size of the string length header (`marshal::alloc_string_raw`).
-const STRING_HEADER: usize = axle_common::limits::STRING_HEADER_SIZE as usize;
+const STRING_HEADER: usize = limits::STRING_HEADER_SIZE as usize;
 
 /// What a buffer costs beyond its payload — the header and the trailing NUL.
 /// The total this buffer is released for, and therefore the recycler size class
 /// it is returned to, so it is read from the shared table rather than added up
 /// here (see [`axle_common::limits::STRING_ALLOC_OVERHEAD_BYTES`]).
-const STRING_ALLOC_OVERHEAD: usize = axle_common::limits::STRING_ALLOC_OVERHEAD_BYTES as usize;
+const STRING_ALLOC_OVERHEAD: usize = limits::STRING_ALLOC_OVERHEAD_BYTES as usize;
 
 /// Stash a `TimeoutException` in this thread's exception slot. The
 /// expiry edge of `Future.timeout(ms)` calls it after cancelling the
@@ -371,10 +373,7 @@ const STRING_ALLOC_OVERHEAD: usize = axle_common::limits::STRING_ALLOC_OVERHEAD_
 /// `marshal::raise` → [`axle_native_throw`] bridge.
 #[no_mangle]
 pub unsafe extern "C" fn axle_raise_timeout() {
-    crate::marshal::raise(
-        axle_common::lang::exception_name::TIMEOUT,
-        "operation timed out",
-    );
+    marshal::raise(exception_name::TIMEOUT, "operation timed out");
 }
 
 /// Address of this thread's native-throw placeholder cell. A stashed
@@ -397,8 +396,8 @@ pub(crate) fn placeholder_addr() -> *const u8 {
 /// Reads this thread's exception slot + placeholder; call **before**
 /// [`super::slot::axle_take_exception`] clears the slot.
 pub(crate) unsafe fn snapshot_if_native() -> Option<Vec<u8>> {
-    let cur = super::slot::current_exception_ptr() as *const u8;
-    if !std::ptr::eq(cur, placeholder_addr()) {
+    let cur = slot::current_exception_ptr() as *const u8;
+    if !ptr::eq(cur, placeholder_addr()) {
         return None;
     }
     let msg = PLACEHOLDER.with(|cell| (*cell.get()).message);
@@ -437,7 +436,7 @@ mod tests {
     fn native_throw_populates_message_and_type_id() {
         unsafe {
             slot::reset();
-            super::registry::axle_register_exception_class(c"NativeThrowProbe".as_ptr(), 314);
+            registry::axle_register_exception_class(c"NativeThrowProbe".as_ptr(), 314);
             axle_native_throw(c"NativeThrowProbe".as_ptr(), c"the message".as_ptr());
             let p = slot::current_exception_ptr() as *const ExceptionPayload;
             assert!(!p.is_null());
@@ -463,7 +462,7 @@ mod tests {
     fn native_throw_message_growth_round_trips_through_the_pool() {
         unsafe {
             slot::reset();
-            super::registry::axle_register_exception_class(c"NativeThrowGrowth".as_ptr(), 91);
+            registry::axle_register_exception_class(c"NativeThrowGrowth".as_ptr(), 91);
             for message in [
                 c"tiny".as_ptr(),
                 c"a considerably longer message than the first".as_ptr(),
@@ -491,7 +490,7 @@ mod tests {
     fn native_throw_second_time_overwrites_message() {
         unsafe {
             slot::reset();
-            super::registry::axle_register_exception_class(c"NativeThrowProbe2".as_ptr(), 271);
+            registry::axle_register_exception_class(c"NativeThrowProbe2".as_ptr(), 271);
             axle_native_throw(c"NativeThrowProbe2".as_ptr(), c"first".as_ptr());
             slot::axle_take_exception();
             axle_native_throw(c"NativeThrowProbe2".as_ptr(), c"second".as_ptr());
@@ -511,7 +510,7 @@ mod tests {
     fn native_throw_recycles_message_buffer_in_place_when_it_fits() {
         unsafe {
             slot::reset();
-            super::registry::axle_register_exception_class(c"NativeThrowProbe3".as_ptr(), 555);
+            registry::axle_register_exception_class(c"NativeThrowProbe3".as_ptr(), 555);
 
             axle_native_throw(c"NativeThrowProbe3".as_ptr(), c"first message".as_ptr());
             let p = slot::current_exception_ptr() as *const ExceptionPayload;
@@ -541,8 +540,8 @@ mod tests {
     fn raise_delivers_exact_message_with_no_interior_nul() {
         unsafe {
             slot::reset();
-            super::registry::axle_register_exception_class(c"RaisePlainProbe".as_ptr(), 778);
-            crate::marshal::raise("RaisePlainProbe", "plain message");
+            registry::axle_register_exception_class(c"RaisePlainProbe".as_ptr(), 778);
+            marshal::raise("RaisePlainProbe", "plain message");
             let p = slot::current_exception_ptr() as *const ExceptionPayload;
             assert_eq!(
                 CStr::from_ptr((*p).message).to_str().unwrap(),
@@ -561,8 +560,8 @@ mod tests {
     fn raise_truncates_message_with_interior_nul() {
         unsafe {
             slot::reset();
-            super::registry::axle_register_exception_class(c"RaiseNulProbe".as_ptr(), 779);
-            crate::marshal::raise("RaiseNulProbe", "abc\0def");
+            registry::axle_register_exception_class(c"RaiseNulProbe".as_ptr(), 779);
+            marshal::raise("RaiseNulProbe", "abc\0def");
             let p = slot::current_exception_ptr() as *const ExceptionPayload;
             assert_eq!(CStr::from_ptr((*p).message).to_str().unwrap(), "abc…");
             slot::axle_take_exception();
@@ -578,8 +577,8 @@ mod tests {
     fn snapshot_survives_second_native_throw_and_restashes() {
         unsafe {
             slot::reset();
-            super::registry::axle_register_exception_class(c"ProbeA".as_ptr(), 100);
-            super::registry::axle_register_exception_class(c"ProbeB".as_ptr(), 200);
+            registry::axle_register_exception_class(c"ProbeA".as_ptr(), 100);
+            registry::axle_register_exception_class(c"ProbeB".as_ptr(), 200);
 
             // Machine A throws; the scheduler snapshots before the next throw.
             axle_native_throw(c"ProbeA".as_ptr(), c"message A".as_ptr());

@@ -52,6 +52,8 @@ pub enum ForPattern {
 
 #[cfg(test)]
 mod tests {
+    use crate::expression::ExpressionKind;
+
     use super::*;
     use axle_common::NodeId;
     use axle_diagnostics::Span;
@@ -80,7 +82,7 @@ mod tests {
     #[test]
     fn test_pattern_literal() {
         let expr = Expression::new(
-            crate::expression::ExpressionKind::IntLiteral(42),
+            ExpressionKind::IntLiteral(42),
             Span::new(0, 2),
             NodeId::new(0),
         );

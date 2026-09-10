@@ -19,6 +19,8 @@ use axle_hir::{HirExpr, HirExprKind, HirType, HirUnaryExpr, UnaryOp};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr;
+use crate::hir_builder::expr::leaves::literals;
 
 /// The value of `-<int literal>` when `op` is a negation over a bare integer
 /// literal, or `None` for every other shape.
@@ -63,14 +65,12 @@ pub(crate) fn check(
     // unwritable. And a declared type reaches a literal but not a negation,
     // so `let x : i8 = -85;` typed `85` as `i32` and then failed to narrow.
     if let Some(negated) = negated_literal(op, operand) {
-        return crate::hir_builder::expr::leaves::literals::int_literal(ctx, negated, span);
+        return literals::int_literal(ctx, negated, span);
     }
     if let Some(negated) = negated_float_literal(op, operand) {
-        return crate::hir_builder::expr::leaves::literals::float_literal_with_target(
-            ctx, negated, None, span,
-        );
+        return literals::float_literal_with_target(ctx, negated, None, span);
     }
-    let hir_operand = crate::hir_builder::expr::convert_expression(ctx, operand);
+    let hir_operand = expr::convert_expression(ctx, operand);
     let hir_op = translate_op(op);
     check_operand_ty(ctx, hir_op, &hir_operand.ty, span);
     // `LogicalNot` always yields `Bool`, even on an invalid operand

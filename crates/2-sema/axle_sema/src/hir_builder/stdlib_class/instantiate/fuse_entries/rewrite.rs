@@ -15,8 +15,10 @@
 //! to look right, and the values came back from the wrong slots.
 
 use std::collections::HashMap;
+use std::mem;
 
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
+use axle_hir::{visitor, ArraySize, HirNodeId};
 use axle_hir::{
     FunctionId, HirExpr, HirExprKind, HirFieldExpr, HirLValue, HirStmt, HirStmtKind, HirType,
     LocalId, NodeBuilder,
@@ -38,7 +40,7 @@ pub(in crate::hir_builder::stdlib_class::instantiate) fn rewrite(
 ) -> bool {
     // Detach the function table so `ctx` stays available for node minting while
     // the bodies are mutated.
-    let mut functions = std::mem::take(&mut ctx.program.functions);
+    let mut functions = mem::take(&mut ctx.program.functions);
     let mut ok = true;
     for &fid in instance_methods {
         let Some(f) = functions.get_mut(fid.0 as usize) else {
@@ -58,7 +60,7 @@ pub(in crate::hir_builder::stdlib_class::instantiate) fn rewrite(
         // A local that used to hold one of the pair now holds the entry array.
         let entry_array = HirType::Array {
             elem: Box::new(HirType::User(plan.entry_ty)),
-            size: axle_hir::ArraySize::Dynamic,
+            size: ArraySize::Dynamic,
         };
         let aliased: Vec<u32> = {
             let mut rw2 = Rewrite {
@@ -125,7 +127,7 @@ impl Rewrite<'_, '_> {
     fn entry_array(&self) -> HirType {
         HirType::Array {
             elem: Box::new(HirType::User(self.plan.entry_ty)),
-            size: axle_hir::ArraySize::Dynamic,
+            size: ArraySize::Dynamic,
         }
     }
 
@@ -191,7 +193,7 @@ impl HirVisitMut for Rewrite<'_, '_> {
     /// first — plus every whole-array bind — at the fused field.
     fn visit_block(&mut self, block: &mut axle_hir::HirBlock) {
         let mut out: Vec<HirStmt> = Vec::with_capacity(block.stmts.len());
-        for mut stmt in std::mem::take(&mut block.stmts) {
+        for mut stmt in mem::take(&mut block.stmts) {
             // `self.<value half> = malloc<V>(n)` — the pair is one array now, so
             // the second allocation goes. The first is re-pointed and its element
             // type becomes the entry, which is what makes the stride the pair's.
@@ -247,7 +249,7 @@ impl HirVisitMut for Rewrite<'_, '_> {
                     }
                     d.ty = HirType::Array {
                         elem: Box::new(HirType::User(self.plan.entry_ty)),
-                        size: axle_hir::ArraySize::Dynamic,
+                        size: ArraySize::Dynamic,
                     };
                     out.push(stmt);
                     continue;
@@ -279,7 +281,7 @@ impl HirVisitMut for Rewrite<'_, '_> {
                 _ => None,
             };
             if let Some(half) = half {
-                let target = std::mem::replace(&mut a.target, HirLValue::Local(LocalId::new(0)));
+                let target = mem::replace(&mut a.target, HirLValue::Local(LocalId::new(0)));
                 if let HirLValue::Index {
                     receiver,
                     mut idx,
@@ -309,10 +311,10 @@ impl HirVisitMut for Rewrite<'_, '_> {
                         origin: self.plan.entry_ty,
                     };
                 }
-                let mut value = std::mem::replace(
+                let mut value = mem::replace(
                     &mut a.value,
                     Box::new(HirExpr::new(
-                        axle_hir::HirNodeId::new(0),
+                        HirNodeId::new(0),
                         expr.span,
                         HirType::Unit,
                         HirExprKind::SelfExpr,
@@ -334,10 +336,10 @@ impl HirVisitMut for Rewrite<'_, '_> {
         if let Some(half) = read_half {
             let ty = expr.ty.clone();
             let span = expr.span;
-            let mut inner = std::mem::replace(
+            let mut inner = mem::replace(
                 expr,
                 HirExpr::new(
-                    axle_hir::HirNodeId::new(0),
+                    HirNodeId::new(0),
                     span,
                     HirType::Unit,
                     HirExprKind::SelfExpr,
@@ -381,6 +383,6 @@ impl HirVisitMut for Rewrite<'_, '_> {
                 }
             }
         }
-        axle_hir::visitor::walk_hir_lvalue_mut(self, lvalue);
+        visitor::walk_hir_lvalue_mut(self, lvalue);
     }
 }

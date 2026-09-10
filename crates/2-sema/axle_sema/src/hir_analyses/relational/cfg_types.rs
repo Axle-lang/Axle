@@ -9,6 +9,7 @@ use axle_hir::HirNodeId;
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
 use crate::hir_analyses::relational::grow::GrowRec;
+use crate::hir_analyses::relational::record::PendingRec;
 use crate::hir_analyses::relational::terms::Term;
 
 /// What one argument of a resolved call contributes to the entry-fact query and
@@ -110,7 +111,7 @@ pub(super) struct Payload {
     pub(super) cs_barrier: bool,
     /// The index accesses described as part of this node, each awaiting the id
     /// the builder mints for it.
-    pub(super) accesses: Vec<crate::hir_analyses::relational::record::PendingRec>,
+    pub(super) accesses: Vec<PendingRec>,
     /// The resolved call sites described as part of this node, likewise.
     pub(super) calls: Vec<PendingCall>,
     /// Difference edges this node assumes (a branch guard). Added to the state.

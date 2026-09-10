@@ -10,8 +10,10 @@
 //! that bit or answers to it.
 
 use std::collections::{HashMap, HashSet};
+use std::mem;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
+use axle_hir::{visitor, HirStmtKind};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
     HirProgram, HirTypeDef, TypeId,
@@ -92,7 +94,7 @@ impl UseScan<'_> {
     /// Visit an expression that is only ever reached *through* — a field
     /// access's receiver. Nothing here materialises the inner value.
     fn reach_through(&mut self, expr: &HirExpr) {
-        let saved = std::mem::replace(&mut self.in_receiver, true);
+        let saved = mem::replace(&mut self.in_receiver, true);
         self.visit_expr(expr);
         self.in_receiver = saved;
     }
@@ -100,7 +102,7 @@ impl UseScan<'_> {
     /// Visit an expression whose value is consumed by something that may keep
     /// it.
     fn as_value(&mut self, expr: &HirExpr) {
-        let saved = std::mem::replace(&mut self.in_receiver, false);
+        let saved = mem::replace(&mut self.in_receiver, false);
         self.visit_expr(expr);
         self.in_receiver = saved;
     }
@@ -277,7 +279,7 @@ impl HirVisit for UseScan<'_> {
             }
             // Every other form consumes its operands as values.
             _ => {
-                let saved = std::mem::replace(&mut self.in_receiver, false);
+                let saved = mem::replace(&mut self.in_receiver, false);
                 walk_hir_expr(self, expr);
                 self.in_receiver = saved;
             }
@@ -298,8 +300,8 @@ impl HirVisit for UseScan<'_> {
         // every class-typed child, which is the majority of what a container
         // owns.
         let released = match &stmt.kind {
-            axle_hir::HirStmtKind::Free(expr) => Some(expr),
-            axle_hir::HirStmtKind::DropOwnedObject { ptr, .. } => Some(ptr),
+            HirStmtKind::Free(expr) => Some(expr),
+            HirStmtKind::DropOwnedObject { ptr, .. } => Some(ptr),
             _ => None,
         };
         if let Some(expr) = released {
@@ -308,7 +310,7 @@ impl HirVisit for UseScan<'_> {
                 return;
             }
         }
-        axle_hir::visitor::walk_hir_stmt(self, stmt);
+        visitor::walk_hir_stmt(self, stmt);
     }
 
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {
@@ -326,7 +328,7 @@ impl HirVisit for UseScan<'_> {
             self.reach_through(receiver);
             return;
         }
-        let saved = std::mem::replace(&mut self.in_receiver, false);
+        let saved = mem::replace(&mut self.in_receiver, false);
         walk_hir_lvalue(self, lvalue);
         self.in_receiver = saved;
     }

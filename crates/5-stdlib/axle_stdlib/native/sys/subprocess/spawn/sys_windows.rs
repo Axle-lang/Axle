@@ -23,6 +23,7 @@ mod encode;
 mod ffi;
 mod handles;
 
+use core::slice;
 use std::os::raw::c_void;
 use std::ptr;
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -66,7 +67,7 @@ fn parent_environment() -> Vec<Vec<u16>> {
             if len == 0 {
                 break;
             }
-            out.push(core::slice::from_raw_parts(cursor, len).to_vec());
+            out.push(slice::from_raw_parts(cursor, len).to_vec());
             cursor = cursor.add(len + 1);
         }
         FreeEnvironmentStringsW(block);

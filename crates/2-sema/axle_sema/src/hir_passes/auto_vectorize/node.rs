@@ -8,11 +8,11 @@
 //! `VectorBuiltin` call has exactly one spelling in the pass.
 
 use axle_diagnostics::Span;
-use axle_hir::NodeBuilder;
 use axle_hir::{
     ArithOp, HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
     HirLValue, HirType, LocalId, VectorOp, VectorShape,
 };
+use axle_hir::{NodeBuilder, ScalarSignedness};
 
 use crate::hir_passes::auto_vectorize::Vectorizer;
 
@@ -65,7 +65,7 @@ impl Vectorizer<'_> {
             ty.clone(),
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),

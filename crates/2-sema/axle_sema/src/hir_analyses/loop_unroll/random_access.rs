@@ -286,6 +286,14 @@ fn walk_expr_children<'a>(e: &'a HirExpr, f: &mut dyn FnMut(&'a HirExpr)) {
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::Mutability;
+    use axle_hir::ArithOp;
+    use axle_hir::CompoundOp;
+    use axle_hir::HirLenSource;
+    use axle_hir::IncDecOp;
+    use axle_hir::ScalarSignedness;
+    use axle_hir::TypeId;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{BoundsCheckPolicy, HirIndexExpr, HirNodeId, HirStmt, HirType, IndexSignedness};
@@ -304,7 +312,7 @@ mod tests {
             idx: Box::new(idx),
             idx_signedness: IndexSignedness::Signed,
             check: BoundsCheckPolicy::Checked,
-            len_source: axle_hir::HirLenSource::Unknown,
+            len_source: HirLenSource::Unknown,
         }))
     }
 
@@ -390,8 +398,8 @@ mod tests {
     fn test_has_non_affine_indexed_read_inside_arith_binary_operand() {
         let plus_one = expr(HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
-            op: axle_hir::ArithOp::Add,
+            signedness: ScalarSignedness::default(),
+            op: ArithOp::Add,
             lhs: Box::new(index_read(2, local(1))),
             rhs: Box::new(expr(HirExprKind::IntLiteral(1))),
             unified_ty: HirType::I64,
@@ -418,7 +426,7 @@ mod tests {
                 idx: Box::new(local(1)),
                 idx_signedness: IndexSignedness::Signed,
                 check: BoundsCheckPolicy::Checked,
-                len_source: axle_hir::HirLenSource::Unknown,
+                len_source: HirLenSource::Unknown,
             },
             value: Box::new(expr(HirExprKind::IntLiteral(5))),
         }));
@@ -439,7 +447,7 @@ mod tests {
                 name: "y".into(),
                 ty: HirType::I64,
                 init: Some(index_read(2, local(1))),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         );
@@ -467,7 +475,7 @@ mod tests {
     #[test]
     fn test_has_non_affine_indexed_read_struct_init_field_is_undetected() {
         let struct_init = expr(HirExprKind::StructInit(axle_hir::HirStructInit {
-            ty: axle_hir::TypeId::new(0),
+            ty: TypeId::new(0),
             fields: vec![axle_hir::HirFieldInit {
                 index: 0,
                 value: index_read(2, local(1)),
@@ -565,13 +573,13 @@ mod tests {
     #[test]
     fn test_has_non_affine_indexed_read_compound_target_is_detected() {
         let compound = expr(HirExprKind::Compound(axle_hir::HirCompoundExpr {
-            op: axle_hir::CompoundOp::Arith(axle_hir::ArithOp::Add),
+            op: CompoundOp::Arith(ArithOp::Add),
             target: HirLValue::Index {
                 receiver: Box::new(local(2)),
                 idx: Box::new(local(1)),
                 idx_signedness: IndexSignedness::Signed,
                 check: BoundsCheckPolicy::Checked,
-                len_source: axle_hir::HirLenSource::Unknown,
+                len_source: HirLenSource::Unknown,
             },
             value: Box::new(expr(HirExprKind::IntLiteral(1))),
         }));
@@ -589,9 +597,9 @@ mod tests {
                 idx: Box::new(local(0)),
                 idx_signedness: IndexSignedness::Signed,
                 check: BoundsCheckPolicy::Checked,
-                len_source: axle_hir::HirLenSource::Unknown,
+                len_source: HirLenSource::Unknown,
             },
-            op: axle_hir::IncDecOp::PostInc,
+            op: IncDecOp::PostInc,
         }));
         let body = body_of(inc);
         assert!(!has_non_affine_indexed_read(&body, LocalId::new(0)));
@@ -603,7 +611,7 @@ mod tests {
     #[test]
     fn test_has_non_affine_indexed_read_in_compound_value() {
         let compound = expr(HirExprKind::Compound(axle_hir::HirCompoundExpr {
-            op: axle_hir::CompoundOp::Arith(axle_hir::ArithOp::Add),
+            op: CompoundOp::Arith(ArithOp::Add),
             target: HirLValue::Local(LocalId::new(3)),
             value: Box::new(index_read(2, local(1))),
         }));

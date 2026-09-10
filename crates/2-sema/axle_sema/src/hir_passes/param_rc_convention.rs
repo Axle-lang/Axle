@@ -184,6 +184,8 @@ fn arg_dominates(arg: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::LocalId;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -316,7 +318,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::HeapOwned(Box::new(HirType::Unit)),
-            HirExprKind::Local(axle_hir::LocalId::new(0)),
+            HirExprKind::Local(LocalId::new(0)),
         );
         let store = HirExpr::new(
             HirNodeId::new(0),

@@ -15,7 +15,11 @@
 
 use std::collections::HashMap;
 
+use axle_ast::declaration::{
+    ClassDecl, ConstructorDecl, EnumDecl, FunctionDecl, StructDecl, TypeAliasDecl,
+};
 use axle_ast::declaration::{ClassMember, TraitDecl};
+use axle_ast::statement::Block;
 use axle_diagnostics::Span;
 use axle_hir::naming;
 
@@ -38,7 +42,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         &mut self,
         ctx: &mut LowerCtx,
         decl: &axle_ast::Declaration,
-        f: &axle_ast::declaration::FunctionDecl,
+        f: &FunctionDecl,
         span: Span,
     ) {
         // Overwrite the placeholder slot reserved by `RegisterVisitor`.
@@ -62,7 +66,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         &mut self,
         ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
-        s: &axle_ast::declaration::StructDecl,
+        s: &StructDecl,
         span: Span,
     ) {
         let Some(id) = ctx.naming.ids.lookup_type(&s.name) else {
@@ -95,7 +99,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         &mut self,
         ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
-        c: &axle_ast::declaration::ClassDecl,
+        c: &ClassDecl,
         span: Span,
     ) {
         let Some(id) = ctx.naming.ids.lookup_type(&c.name) else {
@@ -136,7 +140,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         &mut self,
         ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
-        t: &axle_ast::declaration::TraitDecl,
+        t: &TraitDecl,
         span: Span,
     ) {
         let Some(id) = ctx.naming.ids.lookup_type(&t.name) else {
@@ -181,7 +185,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         &mut self,
         ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
-        e: &axle_ast::declaration::EnumDecl,
+        e: &EnumDecl,
         span: Span,
     ) {
         let Some(id) = ctx.naming.ids.lookup_type(&e.name) else {
@@ -205,7 +209,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         &mut self,
         ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
-        a: &axle_ast::declaration::TypeAliasDecl,
+        a: &TypeAliasDecl,
         span: Span,
     ) {
         let Some(id) = ctx.naming.ids.lookup_type(&a.name) else {
@@ -231,19 +235,12 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
 /// destructors have a single name, so they resolve through the IdTable
 /// directly. Each member lowers into a disjoint reserved slot, so methods
 /// and ctor/dtor can be walked in two passes without observable effect.
-fn lower_class_members(
-    ctx: &mut LowerCtx,
-    c: &axle_ast::declaration::ClassDecl,
-    id: axle_hir::TypeId,
-    span: Span,
-) {
+fn lower_class_members(ctx: &mut LowerCtx, c: &ClassDecl, id: axle_hir::TypeId, span: Span) {
     // Snapshot the `(method, fid)` pairing up front so the iterator's
     // shared borrow of `ctx.naming.sigs` is released before the mutable
     // `convert_method` / `set_function` calls below.
-    let pairs: Vec<(
-        &axle_ast::declaration::FunctionDecl,
-        Option<axle_hir::FunctionId>,
-    )> = ctx.naming.sigs.class_methods_with_fids(id, c).collect();
+    let pairs: Vec<(&FunctionDecl, Option<axle_hir::FunctionId>)> =
+        ctx.naming.sigs.class_methods_with_fids(id, c).collect();
     for (fd, reserved) in pairs {
         lower_method(ctx, c, id, fd, reserved, span);
     }
@@ -269,9 +266,9 @@ fn lower_class_members(
 /// — a compiler bug, surfaced as `pre_pass_missing` rather than a panic.
 fn lower_method(
     ctx: &mut LowerCtx,
-    c: &axle_ast::declaration::ClassDecl,
+    c: &ClassDecl,
     id: axle_hir::TypeId,
-    fd: &axle_ast::declaration::FunctionDecl,
+    fd: &FunctionDecl,
     reserved: Option<axle_hir::FunctionId>,
     span: Span,
 ) {
@@ -302,12 +299,7 @@ fn lower_method(
 /// receiver becomes an instance method (pointer self, `self` bound);
 /// otherwise it is a receiver-less associated function dispatched via
 /// `StructName::assoc(...)`.
-fn lower_struct_methods(
-    ctx: &mut LowerCtx,
-    s: &axle_ast::declaration::StructDecl,
-    id: axle_hir::TypeId,
-    span: Span,
-) {
+fn lower_struct_methods(ctx: &mut LowerCtx, s: &StructDecl, id: axle_hir::TypeId, span: Span) {
     let fids: Vec<axle_hir::FunctionId> = ctx
         .naming
         .sigs
@@ -341,12 +333,7 @@ fn lower_struct_methods(
 /// with `decl.methods`). Mirrors [`lower_struct_methods`] for the enum body.
 /// An instance method (`self` receiver) takes the enum value by value; an
 /// associated function (no `self`) is dispatched via `EnumName::assoc(...)`.
-fn lower_enum_methods(
-    ctx: &mut LowerCtx,
-    e: &axle_ast::declaration::EnumDecl,
-    id: axle_hir::TypeId,
-    span: Span,
-) {
+fn lower_enum_methods(ctx: &mut LowerCtx, e: &EnumDecl, id: axle_hir::TypeId, span: Span) {
     let fids: Vec<axle_hir::FunctionId> = ctx
         .naming
         .sigs
@@ -377,12 +364,7 @@ fn lower_enum_methods(
 
 /// Lower a class constructor into its reserved slot, resolved through
 /// the IdTable by its single canonical name (`naming::ctor_of`).
-fn lower_constructor(
-    ctx: &mut LowerCtx,
-    class_name: &str,
-    ctor: &axle_ast::declaration::ConstructorDecl,
-    span: Span,
-) {
+fn lower_constructor(ctx: &mut LowerCtx, class_name: &str, ctor: &ConstructorDecl, span: Span) {
     let key = naming::ctor_of(class_name);
     let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
         ctx.err(SemanticError::pre_pass_missing(
@@ -397,12 +379,7 @@ fn lower_constructor(
 
 /// Lower a class destructor into its reserved slot, resolved through the
 /// IdTable by its single canonical name (`naming::dtor_of`).
-fn lower_destructor(
-    ctx: &mut LowerCtx,
-    class_name: &str,
-    body: &axle_ast::statement::Block,
-    span: Span,
-) {
+fn lower_destructor(ctx: &mut LowerCtx, class_name: &str, body: &Block, span: Span) {
     let key = naming::dtor_of(class_name);
     let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
         ctx.err(SemanticError::pre_pass_missing(
@@ -417,6 +394,12 @@ fn lower_destructor(
 
 #[cfg(test)]
 mod tests {
+    use crate::tests::analyze_code;
+    use axle_hir::naming;
+    use axle_hir::HirExprKind;
+    use axle_hir::HirFunctionKind;
+    use axle_hir::HirStmtKind;
+
     /// Two overloaded class methods (same name, different signature) each
     /// lower into their OWN reserved `FunctionId` slot, with genuinely
     /// distinct bodies. `lower_class_members`'s doc warns that resolving
@@ -437,7 +420,7 @@ class Box {\n\
 fn call_i64(b : Box) : i64 { return b.take(41); }\n\
 fn call_str(b : Box) : i64 { return b.take(\"hi\"); }\n\
 ";
-        let hir = crate::tests::analyze_code(src).expect("overloaded-method program compiles");
+        let hir = analyze_code(src).expect("overloaded-method program compiles");
         let takes: Vec<&axle_hir::HirFunction> = hir
             .functions
             .iter()
@@ -458,23 +441,20 @@ fn call_str(b : Box) : i64 { return b.take(\"hi\"); }\n\
         // onto one slot both functions would carry the SAME kind.
         fn returned_kind(f: &axle_hir::HirFunction) -> Option<&axle_hir::HirExprKind> {
             f.body.stmts.iter().find_map(|s| match &s.kind {
-                axle_hir::HirStmtKind::Return(Some(e)) => Some(&e.kind),
+                HirStmtKind::Return(Some(e)) => Some(&e.kind),
                 _ => None,
             })
         }
-        let has_arith_return = takes.iter().any(|f| {
-            matches!(
-                returned_kind(f),
-                Some(axle_hir::HirExprKind::ArithBinary(_))
-            )
-        });
+        let has_arith_return = takes
+            .iter()
+            .any(|f| matches!(returned_kind(f), Some(HirExprKind::ArithBinary(_))));
         // The `i32` literal `99` returned from an `i64`-typed function is
         // implicitly widened, so the returned kind is a `Cast` wrapping
         // the literal rather than the bare literal.
         let has_literal_99_return = takes.iter().any(|f| match returned_kind(f) {
-            Some(axle_hir::HirExprKind::IntLiteral(99)) => true,
-            Some(axle_hir::HirExprKind::Cast(c)) => {
-                matches!(c.expr.kind, axle_hir::HirExprKind::IntLiteral(99))
+            Some(HirExprKind::IntLiteral(99)) => true,
+            Some(HirExprKind::Cast(c)) => {
+                matches!(c.expr.kind, HirExprKind::IntLiteral(99))
             }
             _ => false,
         });
@@ -497,8 +477,7 @@ struct Box {\n\
     pub fn take(self, s : string) : i64 { return 99; }\n\
 }\n\
 ";
-        let hir =
-            crate::tests::analyze_code(src).expect("overloaded struct method program compiles");
+        let hir = analyze_code(src).expect("overloaded struct method program compiles");
         let takes: Vec<&axle_hir::HirFunction> = hir
             .functions
             .iter()
@@ -525,15 +504,15 @@ class Res {\n\
     drop() { self.v = 99; }\n\
 }\n\
 ";
-        let hir = crate::tests::analyze_code(src).expect("class-with-destructor program compiles");
-        let key = axle_hir::naming::dtor_of("Res");
+        let hir = analyze_code(src).expect("class-with-destructor program compiles");
+        let key = naming::dtor_of("Res");
         let dtor = hir
             .functions
             .iter()
             .find(|f| f.name == key)
             .unwrap_or_else(|| panic!("destructor slot `{key}` not found in lowered program"));
         assert!(
-            matches!(dtor.kind, axle_hir::HirFunctionKind::Destructor { .. }),
+            matches!(dtor.kind, HirFunctionKind::Destructor { .. }),
             "the reserved slot must be rebound as a Destructor, got {:?}",
             dtor.kind
         );
@@ -544,12 +523,12 @@ class Res {\n\
         let is_assign_99 = |e: &axle_hir::HirExpr| {
             matches!(
                 &e.kind,
-                axle_hir::HirExprKind::Assign(a)
-                    if matches!(a.value.kind, axle_hir::HirExprKind::IntLiteral(99))
+                HirExprKind::Assign(a)
+                    if matches!(a.value.kind, HirExprKind::IntLiteral(99))
             )
         };
         let assigns_99 = dtor.body.stmts.iter().any(|s| match &s.kind {
-            axle_hir::HirStmtKind::Expression(e) => is_assign_99(e),
+            HirStmtKind::Expression(e) => is_assign_99(e),
             _ => false,
         }) || dtor.body.result.as_deref().is_some_and(is_assign_99);
         assert!(
@@ -574,7 +553,7 @@ enum Status {\n\
     fn describe(self, s : string) : i64 { return 99; }\n\
 }\n\
 ";
-        let hir = crate::tests::analyze_code(src).expect("overloaded enum method program compiles");
+        let hir = analyze_code(src).expect("overloaded enum method program compiles");
         let describes: Vec<&axle_hir::HirFunction> = hir
             .functions
             .iter()

@@ -32,7 +32,7 @@ use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, HirProgram};
 use axle_sema::Transform;
 
 use super::matrix_args::{configs, sources};
-use crate::compile::make_compiler;
+use crate::compile::{self, make_compiler};
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 
@@ -383,8 +383,8 @@ fn compile_cell(
     without: &[Transform],
     stage: Stage,
 ) -> Result<Counts, String> {
-    let unit = crate::compile::compile_once_without(source, label, without)
-        .map_err(|f| f.summary_line())?;
+    let unit =
+        compile::compile_once_without(source, label, without).map_err(|f| f.summary_line())?;
     if stage == Stage::Hir {
         return Ok(Counts::of_hir(&unit.hir));
     }

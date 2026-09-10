@@ -148,6 +148,9 @@ impl HirVisit for BoundInvariance<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::HirLValue;
+    use axle_hir::HirLenSource;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirNodeId, HirType, IncDecOp, LocalId};
@@ -203,7 +206,7 @@ mod tests {
                 idx: Box::new(int(0)),
                 idx_signedness: Default::default(),
                 check: Default::default(),
-                len_source: axle_hir::HirLenSource::Unknown,
+                len_source: HirLenSource::Unknown,
             }),
         );
         // Empty `mutated`: the element store is invisible to it, which is
@@ -235,7 +238,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::IncDec(axle_hir::HirIncDecExpr {
-                target: axle_hir::HirLValue::Local(LocalId::new(2)),
+                target: HirLValue::Local(LocalId::new(2)),
                 op: IncDecOp::PostInc,
             }),
         );
@@ -250,7 +253,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::Assign(axle_hir::HirAssignExpr {
-                target: axle_hir::HirLValue::Local(LocalId::new(2)),
+                target: HirLValue::Local(LocalId::new(2)),
                 value: Box::new(int(1)),
             }),
         );

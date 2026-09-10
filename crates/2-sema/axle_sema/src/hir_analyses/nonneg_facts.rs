@@ -211,6 +211,11 @@ fn lone(interval: Interval, source: SourceTag) -> NonNegFacts {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir::HirExpr;
+    use axle_hir::HirNodeId;
+    use axle_hir::HirType;
+
     use super::*;
     use axle_sema_kernel::interval::{NEG_INF, POS_INF};
 
@@ -352,10 +357,10 @@ mod tests {
     #[test]
     fn test_literal_proves_nonneg_non_literal_proves_nothing() {
         use axle_hir::{HirExprKind, LocalId};
-        let local = axle_hir::HirExpr::new(
-            axle_hir::HirNodeId::new(0),
-            axle_diagnostics::Span::dummy(),
-            axle_hir::HirType::I64,
+        let local = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
             HirExprKind::Local(LocalId::new(3)),
         );
         assert_eq!(literal_proves_nonneg(&local), None);
@@ -363,10 +368,10 @@ mod tests {
 
     /// An `i128` literal helper for the reader's tests.
     fn int_lit(n: i128) -> axle_hir::HirExpr {
-        axle_hir::HirExpr::new(
-            axle_hir::HirNodeId::new(0),
-            axle_diagnostics::Span::dummy(),
-            axle_hir::HirType::I64,
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
             axle_hir::HirExprKind::IntLiteral(n),
         )
     }

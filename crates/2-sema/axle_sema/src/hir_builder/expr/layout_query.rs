@@ -34,11 +34,13 @@
 
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
+use axle_hir::ArraySize;
 use axle_hir::{HirExpr, HirExprKind, HirLayoutQuery, HirType, TypeId};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::types::resolve_type;
+use crate::pretty;
 
 /// Lower `sizeof<T>()`.
 pub(in crate::hir_builder) fn size_of(
@@ -50,7 +52,7 @@ pub(in crate::hir_builder) fn size_of(
     if !is_measurable(ctx, &ty) {
         ctx.err(SemanticError::layout_not_promised(
             "sizeof",
-            &crate::pretty::pretty_type(&ctx.program.types, &ty),
+            &pretty::pretty_type(&ctx.program.types, &ty),
             span,
         ));
     }
@@ -65,7 +67,7 @@ pub(in crate::hir_builder) fn offset_of(
     span: Span,
 ) -> HirExpr {
     let ty = resolve_type(ctx, target, span);
-    let rendered = crate::pretty::pretty_type(&ctx.program.types, &ty);
+    let rendered = pretty::pretty_type(&ctx.program.types, &ty);
 
     // A promised record is the only thing with an offset worth naming, so
     // that is checked before the field: told "no such field `x`" about a
@@ -124,7 +126,7 @@ fn is_measurable(ctx: &LowerCtx, ty: &HirType) -> bool {
         // shape is the compiler's to change.
         HirType::Function(sig) if sig.abi.is_thin() => true,
         HirType::Array { elem, size } => {
-            !matches!(size, axle_hir::ArraySize::Dynamic) && is_measurable(ctx, elem)
+            !matches!(size, ArraySize::Dynamic) && is_measurable(ctx, elem)
         }
         HirType::User(_) => promised_record(ctx, ty).is_some(),
         _ => false,

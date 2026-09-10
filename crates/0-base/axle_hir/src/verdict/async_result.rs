@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::expr::RefcountAtomicity;
 use crate::ids::TypeId;
 use crate::stmt::ArrayElementCleanup;
 
@@ -41,7 +42,7 @@ pub enum AsyncResultDrop {
     /// cannot disagree on shape.
     SharedRelease {
         class: Option<TypeId>,
-        atomicity: crate::expr::RefcountAtomicity,
+        atomicity: RefcountAtomicity,
     },
     /// The result is a heap-owned object: run `class`'s destructor when it has
     /// one, then free the allocation.
@@ -95,7 +96,7 @@ mod tests {
         let cfg = bincode::config::standard();
         let d = AsyncResultDrop::SharedRelease {
             class: Some(TypeId::new(4)),
-            atomicity: crate::expr::RefcountAtomicity::default(),
+            atomicity: RefcountAtomicity::default(),
         };
         let bytes = bincode::serde::encode_to_vec(&d, cfg).expect("encode");
         let (back, _): (AsyncResultDrop, usize) =

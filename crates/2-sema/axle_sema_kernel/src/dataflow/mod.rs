@@ -262,6 +262,8 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::iter;
+
     use super::*;
 
     #[test]
@@ -372,7 +374,7 @@ mod tests {
     #[test]
     fn propagate_with_no_seeds_is_empty_and_never_calls_successors() {
         let mut calls = 0u32;
-        let out = propagate(std::iter::empty(), |_n| {
+        let out = propagate(iter::empty(), |_n| {
             calls += 1;
             Vec::<u32>::new()
         });

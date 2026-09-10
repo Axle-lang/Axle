@@ -6,9 +6,10 @@
 //! variant.
 
 use axle_diagnostics::Span;
+use axle_hir::ScalarSignedness;
 use axle_hir::{CmpOp, HirCmpBinary, HirExpr, HirExprKind, HirType};
 
-use crate::assignability::AssignContext;
+use crate::assignability::{self, AssignContext, NumericJoin};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 
@@ -70,8 +71,8 @@ fn build(
     // false in C for this reason). The node still types `Bool`, so nothing
     // downstream cascades on it.
     if matches!(
-        crate::assignability::join_numeric(&lhs.ty, &rhs.ty),
-        crate::assignability::NumericJoin::SignednessMismatch
+        assignability::join_numeric(&lhs.ty, &rhs.ty),
+        NumericJoin::SignednessMismatch
     ) {
         super::report_signedness_mix(ctx, &lhs.ty, &rhs.ty, span);
     }
@@ -85,12 +86,12 @@ fn build(
     // not treat the fallback as a symmetric truth over the whole
     // non-numeric domain.
     let unified_ty =
-        crate::assignability::promote_numeric(&lhs.ty, &rhs.ty).unwrap_or_else(|| lhs.ty.clone());
+        assignability::promote_numeric(&lhs.ty, &rhs.ty).unwrap_or_else(|| lhs.ty.clone());
     ctx.make_expr(
         span,
         HirType::Bool,
         HirExprKind::CmpBinary(HirCmpBinary {
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
@@ -140,6 +141,8 @@ fn is_ordered(ty: &HirType) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::HirNodeId;
+
     use super::*;
     use crate::hir_builder::expr::leaves::literals;
 
@@ -148,7 +151,7 @@ mod tests {
     }
 
     fn typed(ty: HirType, kind: HirExprKind) -> HirExpr {
-        HirExpr::new(axle_hir::HirNodeId::new(0), sp(), ty, kind)
+        HirExpr::new(HirNodeId::new(0), sp(), ty, kind)
     }
 
     #[test]

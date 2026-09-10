@@ -46,6 +46,8 @@
 //! Language-agnostic (L0, R-09): the unit, the sink and the invalidation
 //! domain are the caller's own types.
 
+use std::marker::PhantomData;
+
 /// Whether a pass rewrote anything.
 ///
 /// # Direction of conservativity
@@ -173,7 +175,7 @@ pub struct RewritePass<U, S, Inv> {
     run: fn(&mut U),
     invalidates: Inv,
     /// `PhantomData` over the sink, which this adapter's body never touches.
-    sink: std::marker::PhantomData<fn(&mut S)>,
+    sink: PhantomData<fn(&mut S)>,
 }
 
 impl<U, S, Inv> RewritePass<U, S, Inv> {
@@ -182,7 +184,7 @@ impl<U, S, Inv> RewritePass<U, S, Inv> {
         Self {
             run,
             invalidates,
-            sink: std::marker::PhantomData,
+            sink: PhantomData,
         }
     }
 }
@@ -215,7 +217,7 @@ pub struct VerifyPass<U, S, Inv> {
     run: fn(&U, &mut S),
     /// `PhantomData` over the invalidation domain: this adapter names no
     /// invalidation, but the trait it implements is generic over one.
-    invalidation: std::marker::PhantomData<fn() -> Inv>,
+    invalidation: PhantomData<fn() -> Inv>,
 }
 
 impl<U, S, Inv> VerifyPass<U, S, Inv> {
@@ -223,7 +225,7 @@ impl<U, S, Inv> VerifyPass<U, S, Inv> {
     pub fn new(run: fn(&U, &mut S)) -> Self {
         Self {
             run,
-            invalidation: std::marker::PhantomData,
+            invalidation: PhantomData,
         }
     }
 }
@@ -258,7 +260,7 @@ pub struct StampPass<U, S, Inv> {
     run: fn(&mut U),
     /// `PhantomData` over the sink and the invalidation domain, neither of which
     /// this adapter names.
-    unused: std::marker::PhantomData<fn(&mut S) -> Inv>,
+    unused: PhantomData<fn(&mut S) -> Inv>,
 }
 
 impl<U, S, Inv> StampPass<U, S, Inv> {
@@ -266,7 +268,7 @@ impl<U, S, Inv> StampPass<U, S, Inv> {
     pub fn new(run: fn(&mut U)) -> Self {
         Self {
             run,
-            unused: std::marker::PhantomData,
+            unused: PhantomData,
         }
     }
 }

@@ -221,6 +221,10 @@ impl HirType {
 
 #[cfg(test)]
 mod tests {
+    use crate::expr::HirArenaAllocation;
+    use crate::ids::ArenaId;
+    use crate::HirAllocStrategy;
+
     use super::*;
     use crate::expr::HirAllocation;
     use crate::{HirNodeId, TypeId};
@@ -235,7 +239,7 @@ mod tests {
                 ctor: Default::default(),
                 ty: TypeId::new(0),
                 args: vec![],
-                strategy: crate::HirAllocStrategy::default(),
+                strategy: HirAllocStrategy::default(),
                 unwind: Default::default(),
                 escape: Default::default(),
             }),
@@ -308,11 +312,11 @@ mod tests {
             HirNodeId::new(0),
             Span::new(0, 0),
             HirType::Unit,
-            HirExprKind::ArenaAlloc(crate::expr::HirArenaAllocation {
+            HirExprKind::ArenaAlloc(HirArenaAllocation {
                 ty: TypeId::new(0),
                 args: vec![],
-                arena: crate::ids::ArenaId::new(0),
-                strategy: crate::HirAllocStrategy::default(),
+                arena: ArenaId::new(0),
+                strategy: HirAllocStrategy::default(),
                 unwind: Default::default(),
                 finalizer: None,
             }),

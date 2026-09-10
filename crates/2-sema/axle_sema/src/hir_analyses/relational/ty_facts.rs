@@ -72,6 +72,9 @@ pub(super) fn class_of(ty: &HirType) -> Option<TypeId> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ArenaId;
+    use axle_hir::ArraySize;
+
     use super::*;
 
     #[test]
@@ -99,7 +102,7 @@ mod tests {
             HirType::HeapWeak(Box::new(HirType::User(c))),
             HirType::Borrow(Box::new(HirType::User(c))),
             HirType::Nullable(Box::new(HirType::User(c))),
-            HirType::ArenaRef(Box::new(HirType::User(c)), axle_hir::ArenaId::new(0)),
+            HirType::ArenaRef(Box::new(HirType::User(c)), ArenaId::new(0)),
             // The arm `HirType::peel_class_id` does not have.
             HirType::Ptr(Some(Box::new(HirType::User(c)))),
         ] {
@@ -114,7 +117,7 @@ mod tests {
         assert_eq!(
             class_of(&HirType::Array {
                 elem: Box::new(HirType::User(TypeId::new(4))),
-                size: axle_hir::ArraySize::Dynamic,
+                size: ArraySize::Dynamic,
             }),
             None,
             "an array of a class is not itself a class shape"

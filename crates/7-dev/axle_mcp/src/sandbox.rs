@@ -9,8 +9,10 @@
 //! Entry: the `sandbox.*` tools call `new_session` / `write` / `list` /
 //! `clean`.
 
+use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::{env, fs, process};
 
 use serde_json::{json, Value};
 
@@ -22,7 +24,7 @@ static COUNTER: AtomicU64 = AtomicU64::new(0);
 /// Root of the sandbox tree, under the OS temp directory
 /// (`std::env::temp_dir()`), so it never pollutes the working directory.
 pub fn base_dir() -> PathBuf {
-    std::env::temp_dir().join("axle-mcp")
+    env::temp_dir().join("axle-mcp")
 }
 
 /// Accept a single path component (session or file name): letters, digits,
@@ -50,7 +52,7 @@ fn io_broken(message: impl Into<String>) -> Envelope {
 /// Generate a process-unique session name when the caller supplies none.
 fn generate_session() -> String {
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    format!("s{}-{}", std::process::id(), n)
+    format!("s{}-{}", process::id(), n)
 }
 
 /// `sandbox.new` — create (or ensure) a session directory.
@@ -63,7 +65,7 @@ pub fn new_session(args: &Value) -> Envelope {
         None => generate_session(),
     };
     let dir = base_dir().join(&session);
-    match std::fs::create_dir_all(&dir) {
+    match fs::create_dir_all(&dir) {
         Ok(()) => Envelope::new(Verdict::Created, format!("sandbox `{session}` ready"))
             .with_data(json!({ "session": session, "path": dir.display().to_string() })),
         Err(e) => io_broken(format!("cannot create sandbox: {e}")),
@@ -90,11 +92,11 @@ pub fn write(args: &Value) -> Envelope {
         return bad_arg("argument `source` required");
     };
     let dir = base_dir().join(&session);
-    if let Err(e) = std::fs::create_dir_all(&dir) {
+    if let Err(e) = fs::create_dir_all(&dir) {
         return io_broken(format!("cannot create sandbox: {e}"));
     }
     let path = dir.join(&name);
-    match std::fs::write(&path, source) {
+    match fs::write(&path, source) {
         Ok(()) => Envelope::new(Verdict::Created, format!("wrote `{session}/{name}`"))
             .with_data(json!({ "path": path.display().to_string() })),
         Err(e) => io_broken(format!("cannot write: {e}")),
@@ -110,7 +112,7 @@ pub fn list(args: &Value) -> Envelope {
         },
         None => base_dir(),
     };
-    let entries = match std::fs::read_dir(&target) {
+    let entries = match fs::read_dir(&target) {
         Ok(rd) => rd
             .filter_map(Result::ok)
             .map(|e| e.file_name().to_string_lossy().into_owned())
@@ -137,10 +139,10 @@ pub fn clean(args: &Value) -> Envelope {
         },
         None => base_dir(),
     };
-    match std::fs::remove_dir_all(&target) {
+    match fs::remove_dir_all(&target) {
         Ok(()) => Envelope::new(Verdict::Deleted, format!("purged `{}`", target.display())),
         // A missing directory is already "clean" — report noop, not error.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+        Err(e) if e.kind() == ErrorKind::NotFound => {
             Envelope::new(Verdict::Empty, "nothing to purge".to_string())
         }
         Err(e) => io_broken(format!("cannot purge: {e}")),

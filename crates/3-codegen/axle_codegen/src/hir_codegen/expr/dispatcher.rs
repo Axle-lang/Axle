@@ -17,6 +17,7 @@ use super::{
 use crate::attribution::{mark, note, recording};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::transitions;
+use crate::hir_codegen::closures;
 
 /// Lower a `HirExpr` into an LLVM value.
 ///
@@ -218,10 +219,10 @@ fn lower_kind<'ctx, 'hir>(
         HirExprKind::FnValue(fid) => fn_value::lower(cg, *fid, &expr.ty),
         // A capturing closure: build the environment (each capture read in
         // this frame) and assemble the fat `{ code, env }` value.
-        HirExprKind::Closure(c) => crate::hir_codegen::closures::lower_closure(cg, c),
+        HirExprKind::Closure(c) => closures::lower_closure(cg, c),
         // Inside a hoisted body: read the i-th capture out of the trailing
         // env parameter.
-        HirExprKind::EnvCapture(i) => crate::hir_codegen::closures::lower_env_capture(cg, *i),
+        HirExprKind::EnvCapture(i) => closures::lower_env_capture(cg, *i),
 
         HirExprKind::NullCoalesce(nc) => control::null_coalesce(cg, nc, &expr.ty),
 

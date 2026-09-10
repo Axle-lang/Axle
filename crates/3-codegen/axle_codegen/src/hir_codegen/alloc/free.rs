@@ -4,9 +4,8 @@
 use axle_codegen_kernel::{NullGuard, NullGuardLabels};
 use axle_hir::{HirExpr, TypeId};
 
-use super::array_free;
 use super::tier_resolver::emit_buffer_free;
-use super::ProgramCodegen;
+use super::{array_free, ProgramCodegen};
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::mem::dynamic_array_alloc_base;

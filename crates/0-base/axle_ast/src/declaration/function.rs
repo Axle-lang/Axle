@@ -1,5 +1,6 @@
 //! Function declarations and their parameter / generic shapes.
 
+use axle_common::abi::fn_name;
 use axle_diagnostics::Span;
 
 use super::annotation::Annotation;
@@ -16,7 +17,7 @@ use crate::types::AxleType;
 /// The spelling itself is anchored once in
 /// [`axle_common::abi::fn_name::SELF_RECEIVER`], shared with the HIR and
 /// codegen sides so the three can never disagree on it.
-pub const SELF_RECEIVER_NAME: &str = axle_common::abi::fn_name::SELF_RECEIVER;
+pub const SELF_RECEIVER_NAME: &str = fn_name::SELF_RECEIVER;
 
 /// The receiver a method declares in its first parameter position.
 ///

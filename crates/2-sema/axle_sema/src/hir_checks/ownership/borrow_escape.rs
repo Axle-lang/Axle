@@ -69,9 +69,10 @@
 //!   side for a defensive check — because the destination's tier is
 //!   stamped elsewhere and threading it here would only *relax* the rule.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
+use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, HirType, PlaceRef,
@@ -119,7 +120,7 @@ pub(crate) fn check_function(
     // analysis (see the module doc).
     debug_assert!(
         {
-            let mut seen = std::collections::HashSet::new();
+            let mut seen = HashSet::new();
             f.locals.iter().all(|l| seen.insert(l.id.0))
         },
         "borrow_escape assumes per-function-unique LocalIds; a duplicate id \
@@ -138,7 +139,7 @@ pub(crate) fn check_function(
     if let Some(tail) = &f.body.result {
         visitor.flag_if_returned(tail);
     }
-    axle_hir::visitor::walk_hir_block(&mut visitor, &f.body);
+    visitor::walk_hir_block(&mut visitor, &f.body);
 }
 
 /// A type whose value is a *caller-owned second-class borrow* that must
@@ -337,6 +338,13 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::FunctionId;
+    use axle_hir::HirFunctionKind;
+    use axle_hir::HirLenSource;
+    use axle_hir::HirProgram;
+    use axle_hir::HirTypeDef;
+    use axle_hir::LocalId;
+
     use super::*;
     use crate::error::ErrorCode;
     use axle_diagnostics::Span;
@@ -365,9 +373,9 @@ mod tests {
             None => HirBlock::new(body_stmts, sp()),
         };
         HirFunction {
-            id: axle_hir::FunctionId::new(0),
+            id: FunctionId::new(0),
             name: "f".into(),
-            kind: axle_hir::HirFunctionKind::Free,
+            kind: HirFunctionKind::Free,
             params: vec![HirParameter {
                 id: ParamId::new(0),
                 name: "b".into(),
@@ -389,9 +397,9 @@ mod tests {
     /// the gate applies to it. The value-type exemption is keyed on the
     /// definition, so these hand-built functions need one to read.
     fn program_with_box_class() -> axle_hir::HirProgram {
-        let mut program = axle_hir::HirProgram::default();
+        let mut program = HirProgram::default();
         while program.types.len() <= BOX_TY.0 as usize {
-            program.push_type(axle_hir::HirTypeDef::Class {
+            program.push_type(HirTypeDef::Class {
                 name: format!("T{}", program.types.len()),
                 base: None,
                 traits: vec![],
@@ -470,9 +478,9 @@ mod tests {
             HirExprKind::IntLiteral(0),
         );
         let f = HirFunction {
-            id: axle_hir::FunctionId::new(0),
+            id: FunctionId::new(0),
             name: "f".into(),
-            kind: axle_hir::HirFunctionKind::Free,
+            kind: HirFunctionKind::Free,
             params: vec![HirParameter {
                 id: ParamId::new(0),
                 name: "b".into(),
@@ -533,7 +541,7 @@ mod tests {
             )),
             idx_signedness: Default::default(),
             check: Default::default(),
-            len_source: axle_hir::HirLenSource::Unknown,
+            len_source: HirLenSource::Unknown,
         };
         let f = borrow_fn(vec![assign_stmt(target, read_borrow_param())], None);
         let mut errors = Vec::new();
@@ -563,7 +571,7 @@ mod tests {
     /// rebinds as an alias, but with no later escape it must stay clean.
     #[test]
     fn test_store_borrow_into_bare_local_is_clean() {
-        let target = HirLValue::Local(axle_hir::LocalId::new(7));
+        let target = HirLValue::Local(LocalId::new(7));
         let f = borrow_fn(vec![assign_stmt(target, read_borrow_param())], None);
         let mut errors = Vec::new();
         check_function(&program_with_box_class(), &f, &mut errors);

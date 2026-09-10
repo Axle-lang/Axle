@@ -7,6 +7,8 @@
 //! caller can render them through the same paths it already uses for the
 //! lexer and parser.
 
+use std::fmt::{self, Display, Formatter};
+
 use axle_lexer::LexError;
 use axle_parser::ParseError;
 
@@ -21,8 +23,8 @@ pub enum FmtError {
     Parse(ParseError),
 }
 
-impl std::fmt::Display for FmtError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl Display for FmtError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             FmtError::Lex(e) => write!(f, "{}", e),
             FmtError::Parse(e) => write!(f, "{}", e),

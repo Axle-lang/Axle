@@ -10,6 +10,7 @@
 //! profile.
 
 use std::collections::HashMap;
+use std::mem;
 
 use axle_ast::Program;
 use axle_common::{timed, Profiler};
@@ -17,6 +18,7 @@ use axle_hir::{CrateId, HirProgram};
 
 use super::checks_schedule::{run_blocking_checks, CheckFlags};
 use super::support::{sort_errors, CrateFront};
+use super::whole_order;
 use crate::hir_builder::{synth_dtor, LowerCtx};
 use crate::hir_passes::pipeline::{PipelineConfig, TransformsToggle};
 use crate::pass::report::report_mandatory_transform;
@@ -169,7 +171,7 @@ impl<'a> SemaPipeline<'a> {
         // that says nothing about the two tier rules, which are global — "no
         // optional pass before a verifier" is vacuous inside a table holding no
         // verifier. Computed once per process (`whole_order::verdict`).
-        super::whole_order::report_if_invalid(&mut self.errors);
+        whole_order::report_if_invalid(&mut self.errors);
         timed(prof, "register-names", 1, || self.lower_all_crates());
         timed(prof, "freeze", 1, || self.freeze());
         // Extend rather than assign: `report_if_invalid` above reports into this
@@ -182,7 +184,7 @@ impl<'a> SemaPipeline<'a> {
             self.run_on_clean_program();
         }
         sort_errors(&mut self.errors);
-        let errors = std::mem::take(&mut self.errors);
+        let errors = mem::take(&mut self.errors);
         (self.ctx.program, errors)
     }
 

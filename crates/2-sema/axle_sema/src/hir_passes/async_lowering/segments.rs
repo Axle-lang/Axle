@@ -18,15 +18,17 @@
 //! join arm. A transition is a bare `__state = j` store — the arm falls
 //! out of the else-if chain and the `while(true)` re-dispatches.
 
+use std::mem;
+
 use axle_common::abi::ASYNC_STATE_DONE;
 use axle_diagnostics::Span;
 use axle_hir::naming::ASYNC_STATE_FIELD_INDEX;
-use axle_hir::NodeBuilder;
 use axle_hir::{
     AwaitRuntime, CmpOp, HirAssignExpr, HirAwait, HirBlock, HirCmpBinary, HirExpr, HirExprKind,
     HirIfStmt, HirLValue, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirUnaryExpr,
     HirWhileStmt, NodeIdAllocator, UnaryOp,
 };
+use axle_hir::{HirElse, NodeBuilder, ScalarSignedness, UnwindEdge};
 use axle_sema_kernel::graph::cfg::CfgGraph;
 
 use crate::error::SemanticError;
@@ -296,7 +298,7 @@ impl<'a> Segmenter<'a> {
         // program-level entry is re-keyed to match; a re-entry that carried
         // nothing would leak every owned local live across the suspension.
         let cleanups = self.program.call_site_unwind_cleanups.remove(&await_id);
-        let mut unwind = axle_hir::UnwindEdge::default();
+        let mut unwind = UnwindEdge::default();
         if let Some(stmts) = cleanups.as_ref() {
             unwind.set(stmts.clone());
         }
@@ -344,8 +346,8 @@ impl<'a> Segmenter<'a> {
                 // Fold an `else if` into a synthetic else block so the
                 // recursion handles arbitrary chains.
                 let else_stmts = match ifs.else_arm {
-                    Some(axle_hir::HirElse::Block(b)) => b.stmts,
-                    Some(axle_hir::HirElse::ElseIf(else_if)) => vec![*else_if],
+                    Some(HirElse::Block(b)) => b.stmts,
+                    Some(HirElse::ElseIf(else_if)) => vec![*else_if],
                     None => Vec::new(),
                 };
                 let else_inline = self.lower_branch(else_stmts, stmt.span, join);
@@ -353,7 +355,7 @@ impl<'a> Segmenter<'a> {
                     HirStmtKind::If(HirIfStmt {
                         condition: ifs.condition,
                         then_block: then_inline,
-                        else_arm: Some(axle_hir::HirElse::Block(else_inline)),
+                        else_arm: Some(HirElse::Block(else_inline)),
                     }),
                     stmt.span,
                 );
@@ -385,7 +387,7 @@ impl<'a> Segmenter<'a> {
         // stay as real arms ending with the join transition.
         let scratch = self.new_arm();
         let _ = self.lower_stmts(stmts, scratch, Exit::Transition(join));
-        let inline = std::mem::take(&mut self.arms[scratch]);
+        let inline = mem::take(&mut self.arms[scratch]);
         HirBlock::new(inline, synth(span))
     }
 
@@ -394,7 +396,7 @@ impl<'a> Segmenter<'a> {
         let span = self.span;
         let mut chain: Option<HirStmt> = None;
         for k in (0..self.arms.len()).rev() {
-            let body = std::mem::take(&mut self.arms[k]);
+            let body = mem::take(&mut self.arms[k]);
             if body.is_empty() {
                 // Only scratch arms (drained into an inline block) are
                 // legitimately empty; a transition target is always filled.
@@ -416,15 +418,12 @@ impl<'a> Segmenter<'a> {
             }
             let cond = self.state_eq(k as i128, span);
             let else_arm = match chain.take() {
-                Some(s) => Some(axle_hir::HirElse::ElseIf(Box::new(s))),
+                Some(s) => Some(HirElse::ElseIf(Box::new(s))),
                 // Innermost arm: `__state` is always one of the enumerated
                 // indices, so terminate with a neutral `return` rather than
                 // fall through to the `while(true)` header — a dead back-edge
                 // LLVM could not otherwise prove terminates.
-                None => Some(axle_hir::HirElse::Block(HirBlock::new(
-                    vec![return_none(span)],
-                    span,
-                ))),
+                None => Some(HirElse::Block(HirBlock::new(vec![return_none(span)], span))),
             };
             let if_stmt = HirStmt::new(
                 HirStmtKind::If(HirIfStmt {
@@ -452,7 +451,7 @@ impl<'a> Segmenter<'a> {
             span,
             HirType::Bool,
             HirExprKind::CmpBinary(HirCmpBinary {
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: CmpOp::Eq,
                 lhs: Box::new(state),
                 rhs: Box::new(lit),
@@ -464,6 +463,8 @@ impl<'a> Segmenter<'a> {
 
 #[cfg(test)]
 mod tests {
+    use crate::error::ErrorCode;
+
     use super::*;
     use crate::hir_passes::async_lowering::frame;
     use axle_hir::{
@@ -660,7 +661,7 @@ mod tests {
             1,
             "the empty targeted join arm is reported exactly once: {errors:?}"
         );
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0001);
+        assert_eq!(errors[0].code, ErrorCode::E0001);
         assert!(errors[0].message.contains("left empty"));
     }
 
@@ -692,7 +693,7 @@ mod tests {
             1,
             "the empty highest-index target arm is reported exactly once: {errors:?}"
         );
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0001);
+        assert_eq!(errors[0].code, ErrorCode::E0001);
         assert!(errors[0].message.contains("left empty"));
     }
 
@@ -715,7 +716,7 @@ mod tests {
             1,
             "an out-of-range edge is reported: {errors:?}"
         );
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0001);
+        assert_eq!(errors[0].code, ErrorCode::E0001);
     }
 
     /// `emit_suspension` must re-key a `call_site_unwind_cleanups` snapshot

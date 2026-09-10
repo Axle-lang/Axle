@@ -1,5 +1,6 @@
 //! Parse `match` statements.
 
+use axle_ast::ExpressionKind;
 use axle_ast::{Statement, StatementKind};
 use axle_lexer::Token;
 
@@ -34,7 +35,7 @@ impl Parser {
 
         let span = start.merge(self.previous_span());
         let match_expr = self.make_expr(
-            axle_ast::ExpressionKind::Match {
+            ExpressionKind::Match {
                 value: Box::new(value),
                 arms,
             },

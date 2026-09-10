@@ -65,6 +65,8 @@ pub fn block_registers_arena_finalizer(block: &HirBlock) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::HirAllocStrategy;
+
     use super::*;
     use crate::{ArenaId, HirArenaAllocation, HirNodeId, HirStmt, HirStmtKind, HirType, TypeId};
     use axle_diagnostics::Span;
@@ -78,7 +80,7 @@ mod tests {
                 ty: TypeId::new(0),
                 args: vec![],
                 arena: ArenaId::new(0),
-                strategy: crate::HirAllocStrategy::ArenaBump,
+                strategy: HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
                 finalizer: None,
             }),

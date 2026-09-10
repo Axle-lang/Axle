@@ -7,7 +7,10 @@ use std::collections::HashSet;
 use inkwell::module::{Linkage, Module};
 use inkwell::values::BasicValue;
 
+use axle_common::abi::fn_name;
+
 use crate::hir_codegen::shared_state;
+use crate::labels;
 use crate::units::{BodyRole, UnitPlan};
 
 /// Demote every non-exported **defined** symbol — functions and
@@ -46,7 +49,7 @@ pub(crate) fn internalize_post_link(module: &Module<'_>, exported: &HashSet<Stri
         if f.count_basic_blocks() == 0 {
             continue;
         }
-        if f.get_name().to_str() == Ok(axle_common::abi::fn_name::MAIN) {
+        if f.get_name().to_str() == Ok(fn_name::MAIN) {
             continue;
         }
         // An `extern "C"` export is defined here *for* something outside the
@@ -147,7 +150,7 @@ pub(crate) fn apply_section_partitioning(module: &Module<'_>) {
             continue;
         }
         if let Ok(name) = f.get_name().to_str() {
-            f.set_section(Some(&crate::labels::ll_text_section(name)));
+            f.set_section(Some(&labels::ll_text_section(name)));
         }
     }
 }

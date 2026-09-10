@@ -28,6 +28,8 @@
 //! way regardless: an id outside the graph names no block, so it contributes no
 //! dominator and no query indexes out of range.
 
+use crate::error::defaults;
+
 /// A control-flow-graph block id — a newtype over the dense node index a
 /// [`CfgGraph`](crate::graph::cfg::CfgGraph) mints, so a block id can never be
 /// confused with any other bare integer id (CONV-016).
@@ -73,7 +75,7 @@ pub struct DomTree {
 
 /// The "no dominator computed yet" sentinel used inside the fixpoint — a
 /// value no real block index can take.
-const UNDEF: usize = crate::error::defaults::NO_IDOM;
+const UNDEF: usize = defaults::NO_IDOM;
 
 impl DomTree {
     /// Build the dominator tree of the CFG given by its predecessor

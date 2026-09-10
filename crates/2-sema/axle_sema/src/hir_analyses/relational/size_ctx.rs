@@ -13,8 +13,9 @@
 //!     cannot classify contributes nothing, and the solver's wholesale
 //!     `ContainerSize` forget at every call keeps that fail-closed.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+use axle_hir::UnaryOp;
 use axle_hir::{CmpOp, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, LogicOp};
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
@@ -42,7 +43,7 @@ pub(super) struct SizeCtx<'a> {
     /// when `TP >= this width`, so [`Self::call_record`] peels the cast under that
     /// gate (a `size : i32` accessor makes `idx as i32` lossless: `idx < size <=
     /// i32::MAX`, but `idx as i16` could truncate).
-    size_bits: std::collections::HashMap<axle_hir::TypeId, u32>,
+    size_bits: HashMap<axle_hir::TypeId, u32>,
     effects: &'a SizeEffects,
     table: &'a MethodTable,
 }
@@ -84,7 +85,7 @@ impl<'a> SizeCtx<'a> {
         let accessors = length_accessor_fids(program);
         // The `.size()` accessor's return width per class — the `ContainerSize`
         // width the narrowing-cast gate reads.
-        let mut size_bits = std::collections::HashMap::new();
+        let mut size_bits = HashMap::new();
         for f in program.iter_user_functions() {
             if let Some(class) = f.kind.class() {
                 if accessors.contains(&f.id) {
@@ -163,7 +164,7 @@ impl<'a> SizeCtx<'a> {
                 }
                 _ => {}
             },
-            HirExprKind::Unary(u) if matches!(u.op, axle_hir::UnaryOp::LogicalNot) => {
+            HirExprKind::Unary(u) if matches!(u.op, UnaryOp::LogicalNot) => {
                 self.guard_seeds(&u.operand, !truth, keys, out);
             }
             HirExprKind::CmpBinary(b) => {

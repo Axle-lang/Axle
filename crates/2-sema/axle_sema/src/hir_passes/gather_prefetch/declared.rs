@@ -10,6 +10,7 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
+use axle_hir::HirForPattern;
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind};
 
 /// Every local `body` declares, at any depth.
@@ -47,10 +48,10 @@ impl HirVisit for DeclaredScan {
             // the day `for (row of matrix)` binds an array, a name bound here
             // is a name the hint could read above its own binding.
             HirStmtKind::ForOf(fo) => match &fo.pattern {
-                axle_hir::HirForPattern::Identifier(id) => {
+                HirForPattern::Identifier(id) => {
                     self.0.insert(id.0);
                 }
-                axle_hir::HirForPattern::Destructure(ids) => {
+                HirForPattern::Destructure(ids) => {
                     self.0.extend(ids.iter().map(|id| id.0));
                 }
             },

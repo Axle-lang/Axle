@@ -23,11 +23,13 @@
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
+use axle_ast::declaration::UseTree;
 use axle_ast::DeclarationKind;
 
 use crate::graph::{canon, UseKind, UseSite};
 use crate::ports::resolve::{self, PortResolveError};
 use crate::ports::ActivePorts;
+use crate::{layout, use_sig};
 
 /// The directory a `use` path's segments name, for enumerating modules.
 /// A `crate`-rooted path resolves from the package `root`; any other path
@@ -35,10 +37,10 @@ use crate::ports::ActivePorts;
 /// local directory.
 pub fn module_dir_for(dir: &Path, root: &Path, segs: &[&str]) -> Option<PathBuf> {
     let first = *segs.first()?;
-    if first == crate::layout::SEG_STD {
+    if first == layout::SEG_STD {
         return None;
     }
-    let (base, parts): (&Path, &[&str]) = if first == crate::layout::SEG_CRATE {
+    let (base, parts): (&Path, &[&str]) = if first == layout::SEG_CRATE {
         (root, &segs[1..])
     } else {
         (dir, segs)
@@ -201,7 +203,7 @@ fn reduce_group_kind(kinds: &[UseKind]) -> UseKind {
 /// (e.g. `use crate::config;`) and a group leaf are classified
 /// identically; a group's kind is folded via [`reduce_group_kind`].
 fn classify_use_tree(
-    tree: &axle_ast::declaration::UseTree,
+    tree: &UseTree,
     prefix: &[&str],
     ctx: &UseResolveCtx<'_>,
     scan: &mut UseScan,
@@ -258,7 +260,7 @@ pub(crate) fn scan_uses(
             // a `Declaration`'s span is one token, not a range.
             let start = decl.span.start() as usize;
             let end = u.span.end() as usize;
-            let sig = crate::use_sig::canonical_use_sig(&segs.join("::"), &u.tree);
+            let sig = use_sig::canonical_use_sig(&segs.join("::"), &u.tree);
 
             // Classify the whole `use` tree from the shared `path` prefix.
             // A bare `Leaf` (`use crate::config;` / `use crate::config::X;`)

@@ -24,6 +24,8 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
+use std::slice;
+
 use axle_runtime::marshal::AxleException;
 use axle_stdlib_macros::axle_native;
 
@@ -174,7 +176,7 @@ fn __axle_stdlib_net_streamReadInto(
     // at least `max` elements, and `cap <= max`. The slice does not
     // outlive this call, and the buffer is not aliased while the read
     // runs — the caller holds it and blocks here.
-    let slice = unsafe { std::slice::from_raw_parts_mut(buf, cap) };
+    let slice = unsafe { slice::from_raw_parts_mut(buf, cap) };
     handles::with_or_raise::<SocketInputStream, _, _>(
         handle,
         handles::HandleRaise::io(INPUT_STREAM_CLASS),
@@ -213,7 +215,7 @@ fn __axle_stdlib_net_streamWriteFrom(
     // SAFETY: `buf` is a `ptr` the Axle caller decayed from an `i8[]` of
     // at least `len` elements. The slice is read-only and does not
     // outlive this call.
-    let slice = unsafe { std::slice::from_raw_parts(buf, len as usize) };
+    let slice = unsafe { slice::from_raw_parts(buf, len as usize) };
     handles::with_or_raise::<SocketOutputStream, _, _>(
         handle,
         handles::HandleRaise::io(OUTPUT_STREAM_CLASS),

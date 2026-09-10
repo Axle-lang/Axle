@@ -8,12 +8,12 @@
 use axle_hir::HirFunction;
 
 use super::bind_params::bind_parameters;
-use super::main_prologue;
 use super::return_policy::{effective_return_type, emit_default_return};
+use super::{main_prologue, prof_hooks};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::dispatch_stmt as stmt;
 use crate::hir_codegen::exit::ExitReason;
-use crate::hir_codegen::read;
+use crate::hir_codegen::{builtins, read};
 use crate::hir_codegen::{EmitFnCtx, ProgramCodegen};
 use crate::labels::LL_ENTRY_BB;
 
@@ -60,7 +60,7 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // The profiler's entry hook, before the body and after the parameters:
     // the depth it answers is stored in an entry-block slot every exit reads.
     // Emits nothing at all unless this is a profiling build.
-    emit.state.bindings.prof_depth_slot = super::prof_hooks::emit_enter(emit.cg, f)?;
+    emit.state.bindings.prof_depth_slot = prof_hooks::emit_enter(emit.cg, f)?;
 
     // Snapshot the arena position this frame inherits, while the
     // builder is still in the entry block: the mark must dominate
@@ -175,7 +175,7 @@ fn emit_program_entry_prologue(
     // be emitted here or the loads read zero
     // (`tools/watchdogs/check_hash_seed_before_use.sh`).
     if read::program::needs_hash_seed(emit.cg) {
-        crate::hir_codegen::builtins::emit_hash_seed_init(emit.cg)?;
+        builtins::emit_hash_seed_init(emit.cg)?;
     }
     Ok(())
 }

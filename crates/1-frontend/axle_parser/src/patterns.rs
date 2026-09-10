@@ -9,7 +9,7 @@ use axle_ast::{ExpressionKind, MatchArm, Pattern};
 use axle_lexer::Token;
 
 use crate::error::ParseError;
-use crate::messages::ERR_EXPECTED_MATCH_ARM_SEPARATOR;
+use crate::messages::{self, ERR_EXPECTED_MATCH_ARM_SEPARATOR};
 use crate::parser::Parser;
 
 impl Parser {
@@ -146,7 +146,7 @@ impl Parser {
                 let expr = self.make_expr(ExpressionKind::NullLiteral, start);
                 Ok(Pattern::Literal(expr))
             }
-            _ => Err(self.error(&crate::messages::expected_pattern(&self.peek()))),
+            _ => Err(self.error(&messages::expected_pattern(&self.peek()))),
         }
     }
 
@@ -237,7 +237,7 @@ impl Parser {
                 let block_start = self.current_span();
                 let block = self.parse_block()?;
                 let span = block_start.merge(self.previous_span());
-                self.make_expr(axle_ast::ExpressionKind::Block(block), span)
+                self.make_expr(ExpressionKind::Block(block), span)
             } else {
                 self.parse_expression()?
             };

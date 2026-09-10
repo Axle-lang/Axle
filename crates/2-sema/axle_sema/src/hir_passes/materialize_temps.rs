@@ -44,9 +44,11 @@
 //! statement — the same exposure the pass has always had on call arguments
 //! (`h(g(), toString(x))`), applied to more shapes rather than a new one.
 
+use std::mem;
+
 use axle_common::Mutability;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::NodeBuilder;
+use axle_hir::{naming, NodeBuilder};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType, NodeIdAllocator,
 };
@@ -132,7 +134,7 @@ impl<'a> Rewriter<'a> {
         let mut inner = Hoister {
             ids: self.ids,
             minter: &mut self.minter,
-            hoisted: std::mem::take(hoisted),
+            hoisted: mem::take(hoisted),
         };
         inner.descend_operands(expr);
         *hoisted = inner.hoisted;
@@ -309,17 +311,15 @@ impl Hoister<'_> {
             return;
         }
         let span = expr.span;
-        let local = self.minter.fresh(
-            |id| axle_hir::naming::string_temp_name(id.0),
-            HirType::String,
-            span,
-        );
+        let local = self
+            .minter
+            .fresh(|id| naming::string_temp_name(id.0), HirType::String, span);
         let placeholder = self.build_expr(span, HirType::String, HirExprKind::Local(local));
-        let init = std::mem::replace(expr, placeholder);
+        let init = mem::replace(expr, placeholder);
         self.hoisted.push(HirStmt::new(
             HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
                 local,
-                name: axle_hir::naming::string_temp_name(local.0),
+                name: naming::string_temp_name(local.0),
                 ty: HirType::String,
                 init: Some(init),
                 mutability: Mutability::Mutable,
@@ -336,7 +336,7 @@ impl HirVisitMut for Rewriter<'_> {
     /// `axle_hir::visitor` descent skeleton.
     fn visit_block(&mut self, block: &mut HirBlock) {
         let mut out = Vec::with_capacity(block.stmts.len());
-        for mut stmt in std::mem::take(&mut block.stmts) {
+        for mut stmt in mem::take(&mut block.stmts) {
             let mut hoisted = Vec::new();
             self.hoist_stmt_roots(&mut stmt, &mut hoisted);
             // Recurse into nested blocks / `else if` chains through the
@@ -409,7 +409,7 @@ mod tests {
             panic!("expected the hoisted temp decl first");
         };
         assert_eq!(vd.ty, HirType::String);
-        assert_eq!(vd.name, axle_hir::naming::string_temp_name(vd.local.0));
+        assert_eq!(vd.name, naming::string_temp_name(vd.local.0));
         assert!(
             matches!(
                 vd.init.as_ref().map(|e| &e.kind),

@@ -9,12 +9,12 @@
 
 use emit::{emit_body_and_latch, emit_condition, emit_update_block, IterationScope, LoopBlocks};
 
+use axle_hir::LoopUnrollDirective;
 use axle_hir::{HirBlock, HirExpr, HirStmt, HirTripCount};
 
-use super::dispatch_stmt;
-use super::ProgramCodegen;
+use super::{dispatch_stmt, ProgramCodegen};
 use crate::error::{msg, CodegenError};
-use crate::labels;
+use crate::{error, labels};
 
 /// Which kind of loop is being lowered. Determines where the
 /// condition lives and where `continue` branches.
@@ -228,11 +228,11 @@ pub(in crate::hir_codegen) fn vectorize_hint_from_directive(
     use axle_common::VectorizeHint;
 
     match directive {
-        axle_hir::LoopUnrollDirective::Inherit => None,
-        axle_hir::LoopUnrollDirective::Source(h) => Some(h),
-        axle_hir::LoopUnrollDirective::Disable => Some(VectorizeHint::UnrollDisable),
-        axle_hir::LoopUnrollDirective::Boost(n) => Some(VectorizeHint::Unroll(n.get())),
-        axle_hir::LoopUnrollDirective::NoVectorize => Some(VectorizeHint::Disable),
+        LoopUnrollDirective::Inherit => None,
+        LoopUnrollDirective::Source(h) => Some(h),
+        LoopUnrollDirective::Disable => Some(VectorizeHint::UnrollDisable),
+        LoopUnrollDirective::Boost(n) => Some(VectorizeHint::Unroll(n.get())),
+        LoopUnrollDirective::NoVectorize => Some(VectorizeHint::Disable),
     }
 }
 
@@ -331,9 +331,7 @@ pub(super) fn lower_for_of<'ctx, 'hir>(
         | HirType::Vec { .. }
         | HirType::User(_)
         | HirType::TypeParam(_)
-        | HirType::Error => Err(crate::error::unsupported(
-            msg::UNSUPPORTED_FOR_OVER_NON_RANGE,
-        )),
+        | HirType::Error => Err(error::unsupported(msg::UNSUPPORTED_FOR_OVER_NON_RANGE)),
     }
 }
 

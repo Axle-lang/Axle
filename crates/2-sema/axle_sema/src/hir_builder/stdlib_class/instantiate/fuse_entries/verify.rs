@@ -16,6 +16,7 @@
 //! nobody thought of costs the fusion (one cache line and one allocation per
 //! map) rather than producing a body that reads the wrong bytes.
 
+use axle_hir::visitor::{self, HirVisit};
 use axle_hir::{FunctionId, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
 
 use crate::hir_builder::ctx::LowerCtx;
@@ -148,7 +149,7 @@ impl UseCheck {
 /// which a post-order visit cannot express.
 fn walk_stmt_ref(c: &mut UseCheck, stmt: &HirStmt) {
     struct Bridge<'a>(&'a mut UseCheck);
-    impl axle_hir::visitor::HirVisit for Bridge<'_> {
+    impl HirVisit for Bridge<'_> {
         fn visit_expr(&mut self, e: &HirExpr) {
             self.0.visit_expr_ref(e);
         }
@@ -157,12 +158,12 @@ fn walk_stmt_ref(c: &mut UseCheck, stmt: &HirStmt) {
         }
     }
     let mut b = Bridge(c);
-    axle_hir::visitor::walk_hir_stmt(&mut b, stmt);
+    visitor::walk_hir_stmt(&mut b, stmt);
 }
 
 fn walk_expr_ref(c: &mut UseCheck, e: &HirExpr) {
     struct Bridge<'a>(&'a mut UseCheck);
-    impl axle_hir::visitor::HirVisit for Bridge<'_> {
+    impl HirVisit for Bridge<'_> {
         fn visit_expr(&mut self, e: &HirExpr) {
             self.0.visit_expr_ref(e);
         }
@@ -171,5 +172,5 @@ fn walk_expr_ref(c: &mut UseCheck, e: &HirExpr) {
         }
     }
     let mut b = Bridge(c);
-    axle_hir::visitor::walk_hir_expr(&mut b, e);
+    visitor::walk_hir_expr(&mut b, e);
 }

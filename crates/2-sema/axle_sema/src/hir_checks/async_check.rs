@@ -31,7 +31,9 @@ use axle_common::abi::fn_name::MAIN;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType};
 
+use super::harness;
 use crate::error::SemanticError;
+use crate::pretty;
 
 /// Whether a `spawn` result / `await` result type can ride the uniform
 /// `i64` task/future handle ABI. Mirrors the cases the codegen
@@ -93,7 +95,7 @@ pub(crate) fn handle_type_is_portable(ty: &HirType) -> bool {
 
 /// Walk the program and push an error per violated async rule.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    super::harness::for_each_user_function(program, errors, |f, errors| {
+    harness::for_each_user_function(program, errors, |f, errors| {
         // E0729 (spawn/await of a non-portable handle type) can appear in ANY
         // body; the body-shape rules only apply to async bodies.
         let mut v = AsyncRules {
@@ -309,7 +311,7 @@ impl HirVisit for AsyncRules<'_> {
                 other => other,
             };
             if !handle_type_is_portable(result_ty) {
-                let found = crate::pretty::pretty_type(&self.program.types, result_ty);
+                let found = pretty::pretty_type(&self.program.types, result_ty);
                 self.errors.push(SemanticError::handle_type_not_portable(
                     "spawn", &found, expr.span,
                 ));
@@ -322,7 +324,7 @@ impl HirVisit for AsyncRules<'_> {
             HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_)
         ) && !handle_type_is_portable(&expr.ty)
         {
-            let found = crate::pretty::pretty_type(&self.program.types, &expr.ty);
+            let found = pretty::pretty_type(&self.program.types, &expr.ty);
             self.errors.push(SemanticError::handle_type_not_portable(
                 "await", &found, expr.span,
             ));
@@ -344,6 +346,12 @@ impl AsyncRules<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ArenaId;
+    use axle_hir::AwaitRuntime;
+    use axle_hir::HirAllocStrategy;
+    use axle_hir::HirNodeId;
+    use axle_hir::TypeId;
+
     use super::*;
     use crate::error::ErrorCode;
     use axle_diagnostics::Span;
@@ -357,18 +365,18 @@ mod tests {
 
     fn await_expr() -> HirExpr {
         let fut = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
+            HirNodeId::new(0),
             sp(),
             HirType::Future(Box::new(HirType::I32)),
             HirExprKind::Local(LocalId::new(0)),
         );
         HirExpr::new(
-            axle_hir::HirNodeId::new(0),
+            HirNodeId::new(0),
             sp(),
             HirType::I32,
             HirExprKind::Await(HirAwait {
                 future: Box::new(fut),
-                runtime: axle_hir::AwaitRuntime::Coro,
+                runtime: AwaitRuntime::Coro,
                 unwind: Default::default(),
             }),
         )
@@ -396,7 +404,7 @@ mod tests {
         let body = vec![HirStmt::new(
             HirStmtKind::While(HirWhileStmt {
                 condition: HirExpr::new(
-                    axle_hir::HirNodeId::new(0),
+                    HirNodeId::new(0),
                     sp(),
                     HirType::Bool,
                     HirExprKind::BoolLiteral(true),
@@ -438,7 +446,7 @@ mod tests {
             span: sp(),
         };
         let catch = HirCatchClause {
-            exception_types: vec![HirType::User(axle_hir::TypeId::new(1))],
+            exception_types: vec![HirType::User(TypeId::new(1))],
             variable: LocalId::new(1),
             variable_name: "e".to_string(),
             body: HirBlock {
@@ -534,7 +542,7 @@ mod tests {
         });
         // A *sync* caller that spawns it.
         let call = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
+            HirNodeId::new(0),
             sp(),
             HirType::I32,
             HirExprKind::Call(HirCallExpr {
@@ -545,7 +553,7 @@ mod tests {
             }),
         );
         let spawn = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
+            HirNodeId::new(0),
             sp(),
             HirType::I32,
             HirExprKind::Spawn(Box::new(call)),
@@ -579,17 +587,14 @@ mod tests {
     #[test]
     fn test_async_check_arena_alloc_in_async_emits_e0725() {
         let arena = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
+            HirNodeId::new(0),
             sp(),
-            HirType::ArenaRef(
-                Box::new(HirType::User(axle_hir::TypeId::new(1))),
-                axle_hir::ArenaId::new(0),
-            ),
+            HirType::ArenaRef(Box::new(HirType::User(TypeId::new(1))), ArenaId::new(0)),
             HirExprKind::ArenaAlloc(axle_hir::HirArenaAllocation {
-                ty: axle_hir::TypeId::new(1),
+                ty: TypeId::new(1),
                 args: vec![],
-                arena: axle_hir::ArenaId::new(0),
-                strategy: axle_hir::HirAllocStrategy::ArenaBump,
+                arena: ArenaId::new(0),
+                strategy: HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
                 finalizer: None,
             }),
@@ -628,7 +633,7 @@ mod tests {
         use axle_hir::{HirCallExpr, HirCallTarget};
         let mut p = HirProgram::new();
         let call = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
+            HirNodeId::new(0),
             sp(),
             ret_ty.clone(),
             HirExprKind::Call(HirCallExpr {
@@ -639,7 +644,7 @@ mod tests {
             }),
         );
         let spawn = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
+            HirNodeId::new(0),
             sp(),
             HirType::Task(Box::new(ret_ty)),
             HirExprKind::Spawn(Box::new(call)),

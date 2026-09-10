@@ -30,7 +30,7 @@ use axle_hir::{
 };
 
 use super::alias::AliasMap;
-use super::fission;
+use super::{fission, recognise};
 
 /// Rewrite a counted C-style `for` whose body matches the fill / copy
 /// idiom into an `ArrayFill` / `ArrayCopy` (a single-statement body) or
@@ -64,7 +64,7 @@ pub(super) fn try_rewrite_for_loop(
         hi: Box::new(hi.clone()),
         signedness: RangeSignedness::default(),
     };
-    if let Some(one) = super::recognise::recognise_fill_or_copy(
+    if let Some(one) = recognise::recognise_fill_or_copy(
         induction,
         &range,
         &for_loop.body,
@@ -164,6 +164,9 @@ fn is_int_one(expr: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::BoundsCheckPolicy;
+    use axle_hir::HirLenSource;
+
     use super::*;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
@@ -236,8 +239,8 @@ mod tests {
                         receiver: Box::new(local(0, HirType::HeapOwned(Box::new(HirType::I8)))),
                         idx: Box::new(local(idx, HirType::I64)),
                         idx_signedness: IndexSignedness::default(),
-                        check: axle_hir::BoundsCheckPolicy::default(),
-                        len_source: axle_hir::HirLenSource::Unknown,
+                        check: BoundsCheckPolicy::default(),
+                        len_source: HirLenSource::Unknown,
                     },
                     value: Box::new(value),
                 }),
@@ -431,8 +434,8 @@ mod tests {
                 receiver: Box::new(local(3, HirType::HeapOwned(Box::new(HirType::I8)))),
                 idx: Box::new(local(1, HirType::I64)),
                 idx_signedness: IndexSignedness::default(),
-                check: axle_hir::BoundsCheckPolicy::default(),
-                len_source: axle_hir::HirLenSource::Unknown,
+                check: BoundsCheckPolicy::default(),
+                len_source: HirLenSource::Unknown,
             }),
             HirType::I8,
         );

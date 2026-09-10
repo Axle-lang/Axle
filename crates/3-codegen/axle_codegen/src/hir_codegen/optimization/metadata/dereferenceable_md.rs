@@ -16,8 +16,7 @@
 //! projected here from codegen's authoritative `TargetData` layout, so
 //! the two can never drift on `N`.
 
-use inkwell::values::BasicValueEnum;
-use inkwell::values::InstructionOpcode;
+use inkwell::values::{BasicValueEnum, InstructionOpcode};
 
 use axle_codegen_kernel::MdBuilder;
 use axle_common::abi::llvm_md;

@@ -39,6 +39,7 @@
 
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
+use std::fmt::{self, Display, Formatter};
 
 /// Operating system / environment for the compilation target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -249,13 +250,13 @@ pub struct TargetPredicate {
     pub features: Vec<String>,
 }
 
-impl std::fmt::Display for TargetPredicate {
+impl Display for TargetPredicate {
     /// The predicate as a manifest spells it — `os = windows`,
     /// `os = linux, feature = wayland`, or `any` for the empty one.
     ///
     /// Rendered from the axes rather than kept as the written text, so a
     /// listing cannot show a condition the compiler is not testing.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let mut parts: Vec<String> = Vec::new();
         if let Some(os) = &self.os {
             let names: Vec<&str> = os.iter().map(|p| p.name()).collect();

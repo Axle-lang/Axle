@@ -8,6 +8,9 @@
 //! gives the same answer, which is what lets the lowering ask it before
 //! deciding what to build.
 
+use std::cmp::Ordering;
+
+use axle_hir::HirTypeDef;
 use axle_hir::{CastKind, HirType};
 
 use crate::hir_builder::ctx::LowerCtx;
@@ -93,7 +96,7 @@ pub(super) fn classify_user_cast(
 fn is_trait_type(ctx: &LowerCtx, id: axle_hir::TypeId) -> bool {
     matches!(
         ctx.program.types.get(id.0 as usize).map(|(_, d)| d),
-        Some(axle_hir::HirTypeDef::Trait { .. })
+        Some(HirTypeDef::Trait { .. })
     )
 }
 
@@ -118,9 +121,9 @@ pub(super) fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
     // user wrote the cast to say.
     if let (Some(f), Some(t)) = (from.int_kind(), to.int_kind()) {
         return Some(match f.bits().cmp(&t.bits()) {
-            std::cmp::Ordering::Less => CastKind::IntWidening,
-            std::cmp::Ordering::Greater => CastKind::IntTruncation,
-            std::cmp::Ordering::Equal => CastKind::Reinterpret,
+            Ordering::Less => CastKind::IntWidening,
+            Ordering::Greater => CastKind::IntTruncation,
+            Ordering::Equal => CastKind::Reinterpret,
         });
     }
     let kind = match (from, to) {
@@ -190,6 +193,6 @@ fn is_reinterpretable_ptr(ty: &HirType) -> bool {
 pub(super) fn is_enum_type(ctx: &LowerCtx, id: axle_hir::TypeId) -> bool {
     matches!(
         ctx.program.types.get(id.0 as usize).map(|(_, d)| d),
-        Some(axle_hir::HirTypeDef::Enum { .. })
+        Some(HirTypeDef::Enum { .. })
     )
 }

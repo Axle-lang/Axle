@@ -8,6 +8,7 @@
 //! stays a routing table. Capabilities live in [`crate::capabilities`].
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use dashmap::DashMap;
 use tower_lsp::jsonrpc::Result as LspResult;
@@ -38,6 +39,7 @@ use axle_fmt::{FmtConfig, FmtOverrides};
 
 use crate::dispatch::Settle;
 use crate::document::Document;
+use crate::{capabilities, stdlib};
 
 pub struct AxleLanguageServer {
     pub client: Client,
@@ -51,7 +53,7 @@ pub struct AxleLanguageServer {
     /// `initialize`. Gates `${…}` call snippets: a client that can't
     /// render them would otherwise show the raw tab-stop markers as
     /// literal text, so we fall back to plain inserts when it's false.
-    pub(crate) snippet_support: std::sync::atomic::AtomicBool,
+    pub(crate) snippet_support: AtomicBool,
 }
 
 impl AxleLanguageServer {
@@ -60,7 +62,7 @@ impl AxleLanguageServer {
             client,
             documents: DashMap::new(),
             analysis_gen: DashMap::new(),
-            snippet_support: std::sync::atomic::AtomicBool::new(false),
+            snippet_support: AtomicBool::new(false),
         }
     }
 }
@@ -82,10 +84,9 @@ impl LanguageServer for AxleLanguageServer {
             .and_then(|c| c.completion_item.as_ref())
             .and_then(|ci| ci.snippet_support)
             .unwrap_or(false);
-        self.snippet_support
-            .store(snippets, std::sync::atomic::Ordering::Relaxed);
+        self.snippet_support.store(snippets, Ordering::Relaxed);
         Ok(InitializeResult {
-            capabilities: crate::capabilities::server_capabilities(),
+            capabilities: capabilities::server_capabilities(),
             server_info: Some(ServerInfo {
                 name: "axle-lsp".into(),
                 version: Some(env!("CARGO_PKG_VERSION").into()),
@@ -94,7 +95,7 @@ impl LanguageServer for AxleLanguageServer {
     }
 
     async fn initialized(&self, _params: InitializedParams) {
-        if crate::stdlib::stdlib_load_failed() {
+        if stdlib::stdlib_load_failed() {
             self.client
                 .show_message(
                     MessageType::ERROR,

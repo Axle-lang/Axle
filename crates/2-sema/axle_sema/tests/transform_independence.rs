@@ -35,6 +35,9 @@
 
 mod support;
 
+use std::fs;
+
+use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_sema::{analyze_recovering, AnalyzeOptions, Transform};
 use axle_sema_kernel::pass::PassTier;
 
@@ -60,7 +63,7 @@ type Diagnostic = (String, (u32, u32));
 /// configuration and not the other is compared rather than unwrapped.
 fn diagnostics_of(
     source: &str,
-    meta: &axle_hir::stdlib_metadata::StdlibMetadata,
+    meta: &StdlibMetadata,
     disabled: &[Transform],
 ) -> Option<Vec<Diagnostic>> {
     let tokens = axle_lexer::tokenize(source).ok()?;
@@ -78,15 +81,13 @@ fn diagnostics_of(
 /// The corpus, paired with its source, skipping the samples the front end
 /// rejects (a lexer or parser failure never reaches a transform, so it cannot
 /// distinguish two transform configurations).
-fn analysable_corpus(
-    meta: &axle_hir::stdlib_metadata::StdlibMetadata,
-) -> Vec<(String, String, Vec<Diagnostic>)> {
+fn analysable_corpus(meta: &StdlibMetadata) -> Vec<(String, String, Vec<Diagnostic>)> {
     let mut corpus = Vec::new();
     for (name, path) in support::collect_samples() {
         if support::expect_pass(&name).is_none() {
             continue;
         }
-        let Ok(source) = std::fs::read_to_string(&path) else {
+        let Ok(source) = fs::read_to_string(&path) else {
             continue;
         };
         if let Some(baseline) = diagnostics_of(&source, meta, &[]) {

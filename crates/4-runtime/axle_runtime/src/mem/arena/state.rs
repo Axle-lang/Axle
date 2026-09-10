@@ -173,6 +173,8 @@ impl Drop for ArenaBorrowGuard {
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+
     use super::teardown;
     use crate::arena::{axle_arena_finalizers_len, axle_arena_push_finalizer};
     use core::sync::atomic::{AtomicU32, Ordering};
@@ -198,7 +200,7 @@ mod tests {
     /// next on it.
     #[test]
     fn test_teardown_runs_the_finalizers_the_thread_still_holds() {
-        std::thread::spawn(|| {
+        thread::spawn(|| {
             RAN.store(0, Ordering::Relaxed);
             let mut object = 0u8;
             axle_arena_push_finalizer(&mut object, record);

@@ -7,6 +7,7 @@
 //! through without a duplicate diagnostic.
 
 use axle_diagnostics::Span;
+use axle_hir::ScalarSignedness;
 use axle_hir::{BitOp, HirBitBinary, HirExpr, HirExprKind, HirType};
 
 use crate::assignability::{join_numeric, NumericJoin};
@@ -76,7 +77,7 @@ pub(crate) fn check(
         HirExprKind::BitBinary(HirBitBinary {
             // Refreshed by `hir_analyses::scalar_signedness` after every
             // transform; the default here is what an un-analysed tree means.
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
@@ -86,6 +87,9 @@ pub(crate) fn check(
 
 #[cfg(test)]
 mod tests {
+    use crate::error::ErrorCode;
+    use axle_hir::HirNodeId;
+
     use super::*;
     use crate::hir_builder::expr::leaves::literals;
     use axle_hir::HirType;
@@ -95,12 +99,7 @@ mod tests {
     }
 
     fn typed_int(ty: HirType, v: i128) -> HirExpr {
-        HirExpr::new(
-            axle_hir::HirNodeId::new(0),
-            sp(),
-            ty,
-            HirExprKind::IntLiteral(v),
-        )
+        HirExpr::new(HirNodeId::new(0), sp(), ty, HirExprKind::IntLiteral(v))
     }
 
     #[test]
@@ -145,7 +144,7 @@ mod tests {
     fn test_bit_and_float_operand_emits_e0001() {
         let mut ctx = LowerCtx::new();
         let lhs = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
+            HirNodeId::new(0),
             sp(),
             HirType::F64,
             HirExprKind::FloatLiteral(1.0),
@@ -154,7 +153,7 @@ mod tests {
         let _ = check(&mut ctx, BitOp::And, lhs, rhs, sp());
         let codes: Vec<_> = ctx.errors.iter().map(|e| e.code).collect();
         assert!(
-            codes.contains(&crate::error::ErrorCode::E0001),
+            codes.contains(&ErrorCode::E0001),
             "expected E0001 for f64 & 1, got {:?}",
             codes
         );

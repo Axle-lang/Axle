@@ -6,6 +6,7 @@
 //! stdout and stderr families share every step but the stream they end
 //! at, so neither can drift from the other.
 
+use core::str;
 use std::borrow::Cow;
 use std::ffi::CStr;
 // `fmt::Write` (aliased `_` to avoid clashing with the `io::Write`
@@ -28,7 +29,7 @@ use std::os::raw::{c_char, c_int};
 fn push_lossy(output: &mut String, bytes: &[u8]) {
     let mut rest = bytes;
     loop {
-        let error = match core::str::from_utf8(rest) {
+        let error = match str::from_utf8(rest) {
             Ok(text) => {
                 output.push_str(text);
                 return;
@@ -38,7 +39,7 @@ fn push_lossy(output: &mut String, bytes: &[u8]) {
         let (valid, after) = rest.split_at(error.valid_up_to());
         // Valid by definition of `valid_up_to`; `""` on the impossible branch
         // rather than a panic (CONV-021).
-        output.push_str(core::str::from_utf8(valid).unwrap_or(""));
+        output.push_str(str::from_utf8(valid).unwrap_or(""));
         output.push(char::REPLACEMENT_CHARACTER);
         match error.error_len() {
             Some(malformed) => rest = &after[malformed..],
@@ -62,7 +63,7 @@ fn decode_format<'a>(fmt_ptr: &'a *const c_char) -> Option<Cow<'a, str>> {
     // SAFETY: pointer is non-null and comes from Axle codegen's string
     // literals; the `CStr` lives no longer than the borrow of the pointer.
     let bytes: &'a [u8] = unsafe { CStr::from_ptr(*fmt_ptr) }.to_bytes();
-    Some(match core::str::from_utf8(bytes) {
+    Some(match str::from_utf8(bytes) {
         Ok(text) => Cow::Borrowed(text),
         Err(_) => {
             let mut lossy = String::new();
@@ -102,7 +103,7 @@ fn push_literal_char(output: &mut String, fmt: &str, i: usize) -> usize {
 /// [`Slot::CodePoint`] and is turned into text where the directive is read
 /// rather than at the call site.
 enum Slot<'a> {
-    /// Rendered through `Display`, whatever the directive.
+    /// Rendered through `std::fmt::Display`, whatever the directive.
     Show(&'a dyn std::fmt::Display),
     /// An `i32` that `%c` renders as its Unicode scalar and `%d` as a number.
     CodePoint(i32),
@@ -168,7 +169,7 @@ fn interpolate_format(fmt: &str, args: &[Slot<'_>]) -> String {
                 }
                 // C-style length modifiers: `%ld`, `%lld`, `%lf`, …
                 // We treat them as the same slot as `%d`/`%f` because
-                // Rust's Display already renders the value correctly
+                // Rust's std::fmt::Display already renders the value correctly
                 // for whichever width codegen picked.
                 b'l' if i + 2 < bytes.len() => {
                     let spec = bytes[i + 2];
@@ -292,7 +293,7 @@ pub extern "C" fn axle_printf_ld(format: *const c_char, arg: i64) -> c_int {
 ///
 /// The unsigned twin of [`axle_printf_ld`]. Codegen hands both the same 64
 /// bits; the difference is the type this signature reads them as, and so which
-/// `Display` renders them. Without it a `u64` above `i64::MAX` prints negative.
+/// `std::fmt::Display` renders them. Without it a `u64` above `i64::MAX` prints negative.
 #[no_mangle]
 pub extern "C" fn axle_printf_lu(format: *const c_char, arg: u64) -> c_int {
     emit_formatted(Stream::Stdout, format, &[Slot::Show(&arg)])
@@ -449,12 +450,14 @@ pub unsafe extern "C" fn axle_libc_stdin() -> *mut libc::FILE {
 
 #[cfg(test)]
 mod tests {
+    use std::ptr;
+
     use super::*;
     use std::ffi::CString;
 
     #[test]
     fn test_decode_format_null_pointer_returns_none() {
-        assert!(decode_format(&std::ptr::null()).is_none());
+        assert!(decode_format(&ptr::null()).is_none());
     }
 
     #[test]
@@ -520,7 +523,7 @@ mod tests {
     #[test]
     fn test_axle_printf_s_null_format_returns_negative_one() {
         let arg = CString::new("x").expect("no interior NUL");
-        assert_eq!(axle_printf_s(std::ptr::null(), arg.as_ptr()), -1);
+        assert_eq!(axle_printf_s(ptr::null(), arg.as_ptr()), -1);
     }
 
     #[test]
@@ -529,7 +532,7 @@ mod tests {
         // than dereferencing — the guard in `axle_printf_s` before the
         // `CStr::from_ptr` call.
         let fmt = CString::new("%s").expect("no interior NUL");
-        let written = axle_printf_s(fmt.as_ptr(), std::ptr::null());
+        let written = axle_printf_s(fmt.as_ptr(), ptr::null());
         assert_eq!(written as usize, "(null)".len());
     }
 
@@ -584,13 +587,13 @@ mod tests {
     #[test]
     fn test_axle_eprintf_s_null_format_returns_negative_one() {
         let arg = CString::new("x").expect("no interior NUL");
-        assert_eq!(axle_eprintf_s(std::ptr::null(), arg.as_ptr()), -1);
+        assert_eq!(axle_eprintf_s(ptr::null(), arg.as_ptr()), -1);
     }
 
     #[test]
     fn test_axle_eprintf_s_null_arg_substitutes_null_literal() {
         let fmt = CString::new("%s").expect("no interior NUL");
-        let written = axle_eprintf_s(fmt.as_ptr(), std::ptr::null());
+        let written = axle_eprintf_s(fmt.as_ptr(), ptr::null());
         assert_eq!(written as usize, "(null)".len());
     }
 
@@ -672,7 +675,7 @@ mod tests {
     fn test_printf_char_directive_renders_the_code_point_as_a_character() {
         // `%c` and `%d` land on the same wrapper — a `char` is an `i32` code
         // point at the ABI — so only the directive says which rendering the
-        // program asked for. Rendering `%c` through `Display` prints `65`
+        // program asked for. Rendering `%c` through `std::fmt::Display` prints `65`
         // where the program wrote `'A'`.
         let out = interpolate_format("%c\n", &[Slot::CodePoint(65)]);
         assert_eq!(out, "A\n");
@@ -700,7 +703,7 @@ mod tests {
     #[test]
     fn test_printf_length_modifier_directives_interpolate() {
         // `%ld`/`%lf`/`%lu`/`%lx` share the `%d`/`%f` argument slot — each
-        // just renders the next argument's `Display` (no radix conversion),
+        // just renders the next argument's `std::fmt::Display` (no radix conversion),
         // exercising the `write!`-based fill on the length-modifier branch
         // (`b'l'` arm) rather than the plain `%d`/`%f` one.
         let out = interpolate_format(

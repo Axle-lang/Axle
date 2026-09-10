@@ -13,6 +13,7 @@ use inkwell::context::Context;
 
 use axle_common::abi::symbol;
 use axle_diagnostics::Span;
+use axle_hir::{HirAllocStrategy, ParamId};
 use axle_hir::{
     HirAllocation, HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirNodeId, HirProgram,
     HirStmt, HirStmtKind, HirType, HirTypeDef, Visibility,
@@ -33,7 +34,7 @@ fn compile_refcount_roundtrip_ir() -> String {
             id,
             Span::dummy(),
             shared_ty.clone(),
-            HirExprKind::Param(axle_hir::ParamId::new(0)),
+            HirExprKind::Param(ParamId::new(0)),
         )
     };
     let inc = HirExpr::new(
@@ -61,7 +62,7 @@ fn compile_refcount_roundtrip_ir() -> String {
     let f = HirFunction {
         name: "touch".into(),
         params: vec![axle_hir::HirParameter {
-            id: axle_hir::ParamId::new(0),
+            id: ParamId::new(0),
             name: "c".into(),
             ty: shared_ty.clone(),
             ..Default::default()
@@ -162,7 +163,7 @@ fn test_shared_alloc_emits_no_oom_poll() {
             ctor: Default::default(),
             ty: cell,
             args: vec![],
-            strategy: axle_hir::HirAllocStrategy::default(),
+            strategy: HirAllocStrategy::default(),
             unwind: Default::default(),
             escape: Default::default(),
         }),
@@ -213,7 +214,7 @@ fn test_heap_alloc_emits_no_oom_exception_poll() {
             ctor: Default::default(),
             ty: cell,
             args: vec![],
-            strategy: axle_hir::HirAllocStrategy::default(),
+            strategy: HirAllocStrategy::default(),
             unwind: Default::default(),
             escape: Default::default(),
         }),

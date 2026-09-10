@@ -10,8 +10,9 @@
 
 use axle_common::lang::exception_name as exception_class_name;
 
-use crate::coro_scheduler::settle_value;
+use crate::coro_scheduler::{self, settle_value};
 use crate::io_poller::{arm, Armed};
+use crate::marshal;
 use crate::thread::{file_into_tasks, next_handle, TaskEntry};
 
 /// Platform-neutral raw socket handle: a Unix fd or a Windows `SOCKET`.
@@ -70,7 +71,7 @@ pub fn register_io(io: Box<dyn IoPollable>) -> i64 {
 /// cap forever with nothing to show for it. Replacing the entry also releases
 /// the `IoPollable` it held, so the socket handle is not stranded either.
 fn settle_unwatchable(id: i64) {
-    crate::marshal::raise(
+    marshal::raise(
         exception_class_name::ILLEGAL_STATE,
         "async IO: the event queue would not watch this socket",
     );
@@ -85,7 +86,7 @@ fn settle_unwatchable(id: i64) {
 /// scheduler for common fast-path sockets.
 pub fn register_io_eager(io: Box<dyn IoPollable>) -> i64 {
     let id = next_handle();
-    match crate::coro_scheduler::settle_io(io) {
+    match coro_scheduler::settle_io(io) {
         // WouldBlock: park it — arm the fd and register as pending.
         TaskEntry::Io(io) => {
             let interest = io.interest();

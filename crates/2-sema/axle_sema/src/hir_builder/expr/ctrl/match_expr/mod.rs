@@ -26,6 +26,7 @@ use pattern_lower::convert_pattern;
 use axle_ast::statement::MatchArm;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
+use axle_hir::control_flow;
 use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType};
 
 use crate::assignability::AssignContext;
@@ -60,9 +61,7 @@ pub(crate) fn check(
             if let Some(g) = &guard {
                 if !matches!(g.ty, HirType::Bool | HirType::Error) {
                     let found = ctx.pretty_type(&g.ty);
-                    ctx.err(crate::error::SemanticError::match_guard_not_bool(
-                        &found, g.span,
-                    ));
+                    ctx.err(SemanticError::match_guard_not_bool(&found, g.span));
                 }
             }
             HirMatchArm {
@@ -92,7 +91,7 @@ pub(crate) fn check(
     // yield nothing and the first non-`Error` type (its `Unit`) is right; then
     // the first arm's type (all-`Error`); then `Unit` (no arms). A full LUB
     // across the yielding arms is open work.
-    let yields = |a: &HirMatchArm| !axle_hir::control_flow::expr_diverges(&a.body);
+    let yields = |a: &HirMatchArm| !control_flow::expr_diverges(&a.body);
     let ty = hir_arms
         .iter()
         .filter(|a| yields(a))
@@ -271,6 +270,10 @@ fn literal_keys(pat: &HirPattern) -> Option<Vec<LiteralKey>> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::GlobalId;
+    use axle_hir::HirNodeId;
+    use axle_hir::TypeId;
+
     use super::exhaustive::pattern_is_irrefutable;
     use super::*;
     use axle_ast::pattern::Pattern as AstPattern;
@@ -496,7 +499,7 @@ mod tests {
             pattern: total,
             guard: None,
             body: HirExpr::new(
-                axle_hir::HirNodeId::new(0),
+                HirNodeId::new(0),
                 sp(),
                 HirType::I32,
                 HirExprKind::IntLiteral(0),
@@ -747,7 +750,7 @@ mod tests {
         // `Point` scrutinee. On `Point | null` the same pattern never matches
         // `null`, so it stays refutable; and a literal sub-pattern makes it
         // refutable on any scrutinee.
-        let class = axle_hir::TypeId::new(1);
+        let class = TypeId::new(1);
         let all_bind = HirPattern::Struct {
             class_id: class,
             fields: vec![
@@ -777,14 +780,14 @@ mod tests {
         // answer a pair of function-local consts gets through `const_bools`.
         let globals = [
             HirGlobal {
-                id: axle_hir::GlobalId::new(0),
+                id: GlobalId::new(0),
                 name: "YES".into(),
                 ty: HirType::Bool,
                 init: HirConstValue::Bool(true),
                 span: sp(),
             },
             HirGlobal {
-                id: axle_hir::GlobalId::new(1),
+                id: GlobalId::new(1),
                 name: "NO".into(),
                 ty: HirType::Bool,
                 init: HirConstValue::Bool(false),
@@ -794,16 +797,16 @@ mod tests {
         let const_arm = |gid: u32| HirMatchArm {
             pattern: HirPattern::ConstEq {
                 value: Box::new(HirExpr::new(
-                    axle_hir::HirNodeId::new(0),
+                    HirNodeId::new(0),
                     sp(),
                     HirType::Bool,
-                    HirExprKind::Global(axle_hir::GlobalId::new(gid)),
+                    HirExprKind::Global(GlobalId::new(gid)),
                 )),
                 scrutinee_nullable: false,
             },
             guard: None,
             body: HirExpr::new(
-                axle_hir::HirNodeId::new(0),
+                HirNodeId::new(0),
                 sp(),
                 HirType::I32,
                 HirExprKind::IntLiteral(0),

@@ -168,6 +168,10 @@ pub fn walk_pattern(visitor: &mut dyn AstVisitor, pattern: &Pattern) {
 
 #[cfg(test)]
 mod tests {
+    use crate::declaration::StructDecl;
+    use crate::pattern::ForPattern;
+    use crate::program::Program;
+
     use super::*;
     use crate::declaration::{
         ClassDecl, Declaration, DeclarationKind, FunctionDecl, Mutability, VariableDecl,
@@ -209,7 +213,7 @@ mod tests {
     }
 
     impl AstVisitor for AstRecorder {
-        fn visit_program(&mut self, _: &crate::program::Program) {
+        fn visit_program(&mut self, _: &Program) {
             self.events.push("program".to_string());
         }
         fn visit_declaration(&mut self, _: &Declaration) {
@@ -221,7 +225,7 @@ mod tests {
         fn visit_class(&mut self, class: &ClassDecl) {
             self.events.push(format!("class:{}", class.name));
         }
-        fn visit_struct(&mut self, _: &crate::declaration::StructDecl) {
+        fn visit_struct(&mut self, _: &StructDecl) {
             self.events.push("struct".to_string());
         }
         fn visit_statement(&mut self, _: &Statement) {
@@ -486,7 +490,7 @@ mod tests {
     fn test_walk_statement_for_of_visits_iterable_then_body() {
         let for_of = Statement::new(
             StatementKind::ForOf {
-                pattern: crate::pattern::ForPattern::Identifier("item".to_string()),
+                pattern: ForPattern::Identifier("item".to_string()),
                 iterable: expr_int(5),
                 body: Block::new(vec![stmt_expr(6)], Span::new(0, 1)),
                 vectorize_hint: None,

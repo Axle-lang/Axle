@@ -17,6 +17,7 @@ use inkwell::context::Context;
 use inkwell::module::Linkage;
 
 use crate::builder::IrError;
+use crate::FnBuilder;
 use crate::{get_or_define_tls_global, GlobalScope};
 
 #[test]
@@ -250,7 +251,7 @@ fn test_an_interned_c_string_is_content_addressed() {
     let builder = ctx.create_builder();
     let f = module.add_function("f", ctx.void_type().fn_type(&[], false), None);
     builder.position_at_end(ctx.append_basic_block(f, "entry"));
-    let fb = crate::FnBuilder::new(&ctx, &builder);
+    let fb = FnBuilder::new(&ctx, &builder);
 
     fb.global_string_ptr("hello", "msg").expect("a global");
 

@@ -3,7 +3,9 @@
 //! Each test exercises one `HirExprKind` outcome of
 //! `convert_expression` — matching, peeling, error recovery.
 
+use axle_ast::Mutability;
 use axle_ast::{Expression, NodeId};
+use axle_hir::TypeId;
 use axle_hir::{
     HirArithBinary, HirBitBinary, HirCmpBinary, HirExprKind, HirLogicBinary, HirRangeBinary,
 };
@@ -205,7 +207,7 @@ fn identifier_hits_scope_as_local() {
         Symbol {
             kind: SymbolKind::Local(LocalId::new(2)),
             ty: HirType::I32,
-            mutability: axle_ast::Mutability::Mutable,
+            mutability: Mutability::Mutable,
         },
     );
     let e = Expression::new(ExpressionKind::Identifier("x".into()), sp(), NodeId::new(0));
@@ -240,9 +242,7 @@ fn scoped_path_routes_to_scoped_path_variant() {
     let mut ctx = LowerCtx::new();
     // The namespace must be registered, else `scoped_path::check`
     // returns `HirExpr::Error` rather than a sentinel id.
-    ctx.naming
-        .ids
-        .insert_type("Color".into(), axle_hir::TypeId::new(0));
+    ctx.naming.ids.insert_type("Color".into(), TypeId::new(0));
     let ns = Expression::new(
         ExpressionKind::Identifier("Color".into()),
         sp(),

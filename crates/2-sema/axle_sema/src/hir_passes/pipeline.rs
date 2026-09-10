@@ -6,6 +6,9 @@
 //! *configuration* (the toggle table + the opt-level / LSP presets); the
 //! ordered run is [`super::transforms_schedule`].
 
+use axle_common::SimdCapabilities;
+
+use super::transforms_schedule::XformInputs;
 use crate::hir_passes::transform::{MandatoryTransform, Transform};
 #[cfg(test)]
 use axle_hir::HirProgram;
@@ -267,11 +270,11 @@ impl PipelineConfig {
     }
 
     /// The target facts the transform schedule threads to its passes.
-    pub(crate) fn inputs(&self) -> super::transforms_schedule::XformInputs {
-        super::transforms_schedule::XformInputs {
+    pub(crate) fn inputs(&self) -> XformInputs {
+        XformInputs {
             simd: self
                 .simd_capabilities
-                .unwrap_or_else(axle_common::SimdCapabilities::baseline),
+                .unwrap_or_else(SimdCapabilities::baseline),
             const_propagate_let: self.const_propagate_let,
         }
     }

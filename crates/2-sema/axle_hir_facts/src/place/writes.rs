@@ -18,6 +18,8 @@
 
 use std::collections::HashSet;
 
+use axle_hir::visitor::{self, HirVisit};
+use axle_hir::{ExprWrite, HirLValue};
 use axle_hir::{HirExpr, HirExprKind};
 
 /// Every local the function **writes**, by any means — the complement of the set
@@ -44,41 +46,48 @@ pub fn written_locals(body: &axle_hir::HirBlock) -> HashSet<u32> {
     impl Scan {
         fn note(&mut self, lv: &axle_hir::HirLValue) {
             match lv {
-                axle_hir::HirLValue::Local(id) => {
+                HirLValue::Local(id) => {
                     self.0.insert(id.0);
                 }
                 // A write *through* a place cannot rebind the local naming it,
                 // and a param is not a candidate; `Error` never reaches here.
-                axle_hir::HirLValue::Param(_)
-                | axle_hir::HirLValue::Field { .. }
-                | axle_hir::HirLValue::Index { .. }
-                | axle_hir::HirLValue::Deref(_)
-                | axle_hir::HirLValue::Error => {}
+                HirLValue::Param(_)
+                | HirLValue::Field { .. }
+                | HirLValue::Index { .. }
+                | HirLValue::Deref(_)
+                | HirLValue::Error => {}
             }
         }
     }
-    impl axle_hir::visitor::HirVisit for Scan {
+    impl HirVisit for Scan {
         fn visit_expr(&mut self, e: &HirExpr) {
             match e.kind.write() {
-                Some(axle_hir::ExprWrite::Place(lv)) => self.note(lv),
+                Some(ExprWrite::Place(lv)) => self.note(lv),
                 // `&x` hands the address out; anything may write through it.
-                Some(axle_hir::ExprWrite::AddrOf(inner)) => {
+                Some(ExprWrite::AddrOf(inner)) => {
                     if let HirExprKind::Local(id) = &inner.kind {
                         self.0.insert(id.0);
                     }
                 }
                 None => {}
             }
-            axle_hir::visitor::walk_hir_expr(self, e);
+            visitor::walk_hir_expr(self, e);
         }
     }
     let mut s = Scan(HashSet::new());
-    axle_hir::visitor::walk_hir_block(&mut s, body);
+    visitor::walk_hir_block(&mut s, body);
     s.0
 }
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ArithOp;
+    use axle_hir::BoundsCheckPolicy;
+    use axle_hir::FunctionId;
+    use axle_hir::HirLenSource;
+    use axle_hir::IndexSignedness;
+    use axle_hir::ScalarSignedness;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -99,11 +108,11 @@ mod tests {
         let sum = expr(
             HirExprKind::ArithBinary(axle_hir::HirArithBinary {
                 div: Default::default(),
-                op: axle_hir::ArithOp::Add,
+                op: ArithOp::Add,
                 lhs: Box::new(local(id)),
                 rhs: Box::new(expr(HirExprKind::IntLiteral(1), HirType::I32)),
                 unified_ty: HirType::I32,
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
             }),
             HirType::I32,
         );
@@ -180,7 +189,7 @@ mod tests {
         let closure = expr(
             HirExprKind::Closure(HirClosure {
                 escape: Default::default(),
-                fid: axle_hir::FunctionId::new(0),
+                fid: FunctionId::new(0),
                 captures: vec![Capture {
                     source: CaptureSource::Local(captured),
                     ty: HirType::I32,
@@ -220,9 +229,9 @@ mod tests {
                 target: HirLValue::Index {
                     receiver: Box::new(local(5)),
                     idx: Box::new(local(6)),
-                    idx_signedness: axle_hir::IndexSignedness::default(),
-                    check: axle_hir::BoundsCheckPolicy::default(),
-                    len_source: axle_hir::HirLenSource::Unknown,
+                    idx_signedness: IndexSignedness::default(),
+                    check: BoundsCheckPolicy::default(),
+                    len_source: HirLenSource::Unknown,
                 },
                 value: Box::new(expr(HirExprKind::IntLiteral(1), HirType::I32)),
             }),

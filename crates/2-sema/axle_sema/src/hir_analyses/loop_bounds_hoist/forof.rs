@@ -72,6 +72,8 @@ fn hoistable_shape(fo: &HirForOfStmt) -> Option<LocalId> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::CastKind;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -104,7 +106,7 @@ mod tests {
             HirExprKind::Cast(axle_hir::HirCastExpr {
                 expr: Box::new(inner),
                 to: HirType::I64,
-                kind: axle_hir::CastKind::IntWidening,
+                kind: CastKind::IntWidening,
                 signedness: Default::default(),
                 narrowing_fit: Default::default(),
             }),

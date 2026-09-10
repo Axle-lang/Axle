@@ -13,6 +13,9 @@
 //! not hold it — so the path travels with the name to
 //! [`preregister_ids`](super::preregister_ids), which asks.
 
+use std::iter;
+
+use axle_ast::declaration::{PathSegment, UseTree};
 use axle_hir::stdlib_metadata::StdlibMetadata;
 
 /// Classify `use` tree leaves into **symbol** imports (a specific
@@ -49,9 +52,9 @@ pub(in crate::hir_builder) struct SymbolImport {
 
 /// Returns the symbol leaves and the module aliases of one `use` tree.
 pub(in crate::hir_builder) fn classify_use_bindings(
-    decl_path: &[axle_ast::declaration::PathSegment],
-    tree: &axle_ast::declaration::UseTree,
-    stdlib: &axle_hir::stdlib_metadata::StdlibMetadata,
+    decl_path: &[PathSegment],
+    tree: &UseTree,
+    stdlib: &StdlibMetadata,
 ) -> (Vec<SymbolImport>, Vec<UseBinding>) {
     let mut symbols = Vec::new();
     let mut modules = Vec::new();
@@ -62,7 +65,7 @@ pub(in crate::hir_builder) fn classify_use_bindings(
 
 fn walk_use_classify(
     prefix: &[String],
-    tree: &axle_ast::declaration::UseTree,
+    tree: &UseTree,
     stdlib: &StdlibMetadata,
     symbols: &mut Vec<SymbolImport>,
     modules: &mut Vec<UseBinding>,
@@ -101,7 +104,7 @@ fn classify_leaf(
     let full: Vec<String> = prefix
         .iter()
         .cloned()
-        .chain(std::iter::once(name.to_string()))
+        .chain(iter::once(name.to_string()))
         .collect();
     // A short module spelling (`std::math`) reaches its thematically-filed
     // module (`std/numeric/math`) by its last segment — derived from the module

@@ -35,6 +35,7 @@ use crate::analysis::Analysis;
 use crate::conversions::position_to_offset;
 use crate::document::Document;
 use crate::stdlib::stdlib;
+use crate::{doc_comments, render};
 
 /// Receiver-type resolution by name, shared with signature help's lexical
 /// method path (`receiver.method(`). Re-exported so it reads as one
@@ -115,7 +116,7 @@ pub(super) fn apply_call_snippet(
     placeholders: &[String],
 ) -> CompletionItem {
     if enabled {
-        item.insert_text = Some(crate::render::call_snippet(name, placeholders));
+        item.insert_text = Some(render::call_snippet(name, placeholders));
         item.insert_text_format = Some(InsertTextFormat::SNIPPET);
     }
     item.command = Some(Command {
@@ -144,7 +145,7 @@ pub(super) fn doc_markup(raw: &Option<String>) -> Option<Documentation> {
     raw.as_ref().map(|text| {
         Documentation::MarkupContent(MarkupContent {
             kind: MarkupKind::Markdown,
-            value: crate::doc_comments::render_doc_text(text),
+            value: doc_comments::render_doc_text(text),
         })
     })
 }

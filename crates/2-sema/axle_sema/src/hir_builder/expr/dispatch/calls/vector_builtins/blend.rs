@@ -5,6 +5,7 @@ use axle_diagnostics::Span;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
 
 use super::{make_vec_call, LowerCtx, SemanticError};
+use crate::hir_builder::expr;
 
 /// Per-operand role names for `select` diagnostics — `a` and `b`
 /// (the two value vectors that the mask blends between).
@@ -35,7 +36,7 @@ pub(super) fn build_select(
     }
     let hir_args: Vec<HirExpr> = args
         .iter()
-        .map(|a| crate::hir_builder::expr::convert_expression(ctx, a))
+        .map(|a| expr::convert_expression(ctx, a))
         .collect();
     let mask_shape = shape.integer_mask();
     let mut all_ok = true;

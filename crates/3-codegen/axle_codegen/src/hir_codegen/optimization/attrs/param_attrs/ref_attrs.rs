@@ -47,6 +47,8 @@ pub(in crate::hir_codegen) fn attrs(p: &HirParameter, shape: SlotShape) -> Vec<A
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use super::*;
     use axle_hir::ParamAbiAttrs;
     use inkwell::context::Context;
@@ -124,8 +126,8 @@ mod tests {
                 ptr_param(1, "rw", ParamAbiAttrs::default()),
             ],
             return_type: HirType::Unit,
-            body: HirBlock::new(vec![], axle_diagnostics::Span::dummy()),
-            span: axle_diagnostics::Span::dummy(),
+            body: HirBlock::new(vec![], Span::dummy()),
+            span: Span::dummy(),
             ..Default::default()
         };
         let mut hir = HirProgram::new();

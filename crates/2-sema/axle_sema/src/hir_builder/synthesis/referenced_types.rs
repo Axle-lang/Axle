@@ -11,7 +11,7 @@
 //! exhaustive — a new declaration or member shape is a missing arm in one
 //! file rather than a quiet gap inside a function that does something else.
 
-use axle_ast::declaration::DeclarationKind;
+use axle_ast::declaration::{DeclarationKind, Parameter};
 /// Collect every type referenced by a class base / trait / member
 /// or a free-function signature across `ast`, flattened to a list of
 /// [`TypeRef`]s for `synthesize_user_class_bases` to resolve. Recording
@@ -187,7 +187,7 @@ pub(super) fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
 /// return, `throws`) into `sink`. Shared by free functions, struct /
 /// trait methods so the positional walk stays in one place.
 fn collect_fn_signature_types(
-    params: &[axle_ast::declaration::Parameter],
+    params: &[Parameter],
     return_type: &axle_ast::AxleType,
     throws: &[axle_ast::AxleType],
     span: axle_diagnostics::Span,

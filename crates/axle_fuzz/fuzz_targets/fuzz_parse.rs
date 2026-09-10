@@ -20,10 +20,14 @@
 
 #![no_main]
 
+use std::str;
+
 use libfuzzer_sys::fuzz_target;
 
+use axle_parser::Parser;
+
 fuzz_target!(|data: &[u8]| {
-    let Ok(src) = std::str::from_utf8(data) else {
+    let Ok(src) = str::from_utf8(data) else {
         return;
     };
     let Ok(tokens) = axle_lexer::tokenize(src) else {
@@ -31,5 +35,5 @@ fuzz_target!(|data: &[u8]| {
     };
     // Parser is the actual fuzz target — lex success is just the
     // gate. `parse_program` must return Ok or Err, never panic.
-    let _ = axle_parser::Parser::new(tokens).parse_program();
+    let _ = Parser::new(tokens).parse_program();
 });

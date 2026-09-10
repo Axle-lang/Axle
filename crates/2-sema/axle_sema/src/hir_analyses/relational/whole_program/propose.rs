@@ -24,7 +24,8 @@
 //! mutual cycle nothing proves it until the callee's summary lets the caller's
 //! invariant close, so demanding a proof up front makes the cycle unproposable.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ops::RangeInclusive;
 
 use axle_sema_kernel::dataflow::back_edge_targets;
 use axle_sema_kernel::dataflow::lattice::Lifted;
@@ -65,7 +66,7 @@ fn consulted_pairs(unit: &Unit) -> Vec<(usize, u32, u32)> {
 /// before its body, and every node of the body is numbered after it — so a node
 /// lies in the loop iff it falls in the range. Used to scope a candidate to the
 /// loop that actually contains the access it would serve.
-fn loop_body_range(unit: &Unit, header: usize) -> std::ops::RangeInclusive<usize> {
+fn loop_body_range(unit: &Unit, header: usize) -> RangeInclusive<usize> {
     let last = unit.scan.preds()[header]
         .iter()
         .copied()
@@ -83,7 +84,7 @@ fn loop_body_range(unit: &Unit, header: usize) -> std::ops::RangeInclusive<usize
 /// `dijkstra_heap`'s `main` this is the difference between proposing against
 /// every static array (`off`, `adj`, `wgt`, `dist`, never invalidated) and
 /// proposing only against the container the loop's calls actually forget.
-fn invalidated_in(kills: &[Vec<u32>], body: &std::ops::RangeInclusive<usize>, bound: u32) -> bool {
+fn invalidated_in(kills: &[Vec<u32>], body: &RangeInclusive<usize>, bound: u32) -> bool {
     kills
         .iter()
         .enumerate()
@@ -122,7 +123,7 @@ pub(super) fn propose(units: &[Unit], round: &Round) -> Vec<Candidate> {
                 continue;
             };
             let body = loop_body_range(unit, header);
-            let mut seen = std::collections::HashSet::new();
+            let mut seen = HashSet::new();
             // A lower bound is a loop invariant too, and one kind of index cannot
             // get it any other way: the base of a scaling transfer the loop
             // itself computes. `l = 2*i + 1` bounds `l` only once `i >= 0` is

@@ -15,6 +15,7 @@ use std::collections::HashMap;
 
 use axle_common::limits::MEMCPY_INLINE_MAX_BYTES;
 use axle_diagnostics::Span;
+use axle_hir::array_fill;
 use axle_hir::{
     ArrayBulkMode, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirAssignExpr, HirBlock, HirExpr,
     HirExprKind, HirLValue, HirRangeBinary, HirStmt, HirStmtKind, HirType, LiteralRef, LocalId,
@@ -22,6 +23,7 @@ use axle_hir::{
 };
 
 use super::alias::{peel_local, AliasMap};
+use super::array_move;
 
 /// The shared body matcher both loop forms feed once they have
 /// normalised to the same `(induction, range)` couple: extracts the
@@ -67,7 +69,7 @@ pub(super) fn recognise_assign(
     // require `idx` to sit exactly on the induction variable the way the
     // fill/copy fast paths below do, so it is tried first; a `d >= s` (or
     // non-affine) shape simply falls through to them.
-    if let Some(mv) = super::array_move::try_rewrite_array_move(
+    if let Some(mv) = array_move::try_rewrite_array_move(
         induction,
         range,
         receiver,
@@ -102,7 +104,7 @@ pub(super) fn recognise_assign(
     }
 
     // Constant-byte memset fast path.
-    if let Some(byte) = axle_hir::array_fill::extract_fill_byte(&assign.value, &elem_ty) {
+    if let Some(byte) = array_fill::extract_fill_byte(&assign.value, &elem_ty) {
         return Some(make_array_fill(
             receiver,
             elem_ty,
@@ -210,7 +212,7 @@ fn make_array_fill(
 /// Reading the induction variable is the one remaining way a pure leaf
 /// could vary, so it is excluded explicitly.
 fn runtime_fill_admissible(value: &HirExpr, elem_ty: &HirType, induction: LocalId) -> bool {
-    axle_hir::array_fill::storage_byte_size(elem_ty) == Some(1)
+    array_fill::storage_byte_size(elem_ty) == Some(1)
         && value.is_pure_arith_leaf()
         && !super::references_local(value, induction)
 }
@@ -349,7 +351,7 @@ fn pick_bulk_mode(range: &HirRangeBinary, elem_ty: &HirType) -> ArrayBulkMode {
     } else {
         raw_count
     };
-    let Some(elem_bytes) = axle_hir::array_fill::storage_byte_size(elem_ty) else {
+    let Some(elem_bytes) = array_fill::storage_byte_size(elem_ty) else {
         return ArrayBulkMode::RuntimeIntrinsic;
     };
     let Some(total) = (elem_bytes as u64).checked_mul(count) else {

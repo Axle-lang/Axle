@@ -14,7 +14,7 @@ use axle_hir::{CmpOp, HirExpr, HirType, ScalarSignedness};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::numeric::coerce_numeric;
 use crate::hir_codegen::optimization::fast_math;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{aggregates, ProgramCodegen};
 use crate::labels;
 
 /// One side of a comparison: the sema-stamped type of the operand, and
@@ -116,10 +116,10 @@ pub(super) fn value_cmp<'ctx, 'hir>(
     common_ty: &HirType,
     signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let (l_raw, r_raw) = if crate::hir_codegen::aggregates::is_user_enum(cg, common_ty) {
+    let (l_raw, r_raw) = if aggregates::is_user_enum(cg, common_ty) {
         (
-            crate::hir_codegen::aggregates::unwrap_enum_tag(cg, l_raw)?,
-            crate::hir_codegen::aggregates::unwrap_enum_tag(cg, r_raw)?,
+            aggregates::unwrap_enum_tag(cg, l_raw)?,
+            aggregates::unwrap_enum_tag(cg, r_raw)?,
         )
     } else {
         (l_raw, r_raw)

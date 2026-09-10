@@ -19,7 +19,7 @@ pub(crate) mod types;
 pub use error::ParseError;
 pub use parser::Parser;
 
-use axle_ast::Program;
+use axle_ast::{Program, Span};
 use axle_lexer::SpannedToken;
 
 /// Main parsing entry point
@@ -52,7 +52,7 @@ pub fn parse_recovering(tokens: Vec<SpannedToken>) -> (Program, Vec<ParseError>)
         Err(e) => {
             let mut errors = parser.take_errors();
             errors.push(e);
-            (Program::new(Vec::new(), axle_ast::Span::new(0, 0)), errors)
+            (Program::new(Vec::new(), Span::new(0, 0)), errors)
         }
     }
 }

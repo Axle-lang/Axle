@@ -611,6 +611,9 @@ impl<'ctx> FnBuilder<'ctx, '_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::limits;
+    use std::num::NonZeroU32;
+
     use super::ElemGep;
     use crate::builder::{FnBuilder, IrError};
     use inkwell::context::Context;
@@ -933,7 +936,7 @@ mod tests {
             let ir = module.print_to_string().to_string();
             assert_eq!(
                 header_offset_in_ir(&ir, "strong"),
-                Some(axle_common::limits::SHARED_STRONG_OFFSET),
+                Some(limits::SHARED_STRONG_OFFSET),
                 "strong accessor must GEP at SHARED_STRONG_OFFSET (-16)"
             );
         });
@@ -946,7 +949,7 @@ mod tests {
             let ir = module.print_to_string().to_string();
             assert_eq!(
                 header_offset_in_ir(&ir, "weak"),
-                Some(axle_common::limits::SHARED_WEAK_OFFSET),
+                Some(limits::SHARED_WEAK_OFFSET),
                 "weak accessor must GEP at SHARED_WEAK_OFFSET (-12)"
             );
         });
@@ -959,7 +962,7 @@ mod tests {
             let ir = module.print_to_string().to_string();
             assert_eq!(
                 header_offset_in_ir(&ir, "size"),
-                Some(axle_common::limits::SHARED_SIZE_OFFSET),
+                Some(limits::SHARED_SIZE_OFFSET),
                 "size accessor must GEP at SHARED_SIZE_OFFSET (-8)"
             );
         });
@@ -980,7 +983,7 @@ mod tests {
             assert_eq!(
                 addr.holds(),
                 ctx.custom_width_int_type(
-                    std::num::NonZeroU32::new(ARRAY_HEADER_KIND.bits()).expect("a width")
+                    NonZeroU32::new(ARRAY_HEADER_KIND.bits()).expect("a width")
                 )
                 .expect("LLVM holds the array header's width")
                 .as_basic_type_enum(),
@@ -1002,7 +1005,7 @@ mod tests {
             let ir = module.print_to_string().to_string();
             assert_eq!(
                 header_offset_in_ir(&ir, "cap"),
-                Some(axle_common::limits::ARRAY_CAP_OFFSET),
+                Some(limits::ARRAY_CAP_OFFSET),
                 "the capacity accessor must GEP at ARRAY_CAP_OFFSET"
             );
         });

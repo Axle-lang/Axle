@@ -91,6 +91,9 @@ impl HirVisit for WeakScanner {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::HirFunctionKind;
+    use axle_hir::LocalId;
+
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::HirType;
@@ -102,7 +105,7 @@ mod tests {
 
     fn empty_fn(body: HirBlock) -> HirFunction {
         HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
+            kind: HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             body,
@@ -129,7 +132,7 @@ mod tests {
             HirNodeId::new(1),
             Span::dummy(),
             HirType::HeapShared(Box::new(HirType::User(TypeId::new(0)))),
-            HirExprKind::Local(axle_hir::LocalId::new(0)),
+            HirExprKind::Local(LocalId::new(0)),
         );
         let downgrade = HirExpr::new(
             HirNodeId::new(2),

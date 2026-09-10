@@ -122,6 +122,11 @@ fn machine_error(e: TargetMachineError) -> CodegenError {
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::process;
+
     use super::*;
     use axle_codegen_kernel::{EmitFormat, Reloc};
     use inkwell::context::Context;
@@ -138,8 +143,8 @@ mod tests {
         module
     }
 
-    fn scratch(tag: &str) -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("axle_bad_emit_{}_{}.o", std::process::id(), tag))
+    fn scratch(tag: &str) -> PathBuf {
+        env::temp_dir().join(format!("axle_bad_emit_{}_{}.o", process::id(), tag))
     }
 
     /// `TargetCpu::Native` must hand LLVM a real host CPU name,
@@ -165,7 +170,7 @@ mod tests {
         let module = unverifiable_module(&ctx);
 
         let out = scratch("build");
-        let _ = std::fs::remove_file(&out);
+        let _ = fs::remove_file(&out);
         let result = write_module(
             &module,
             &out,
@@ -179,7 +184,7 @@ mod tests {
             ),
         );
         let written = out.exists();
-        let _ = std::fs::remove_file(&out);
+        let _ = fs::remove_file(&out);
         assert!(
             result.is_err(),
             "an unverifiable module must not be written to disk"
@@ -214,7 +219,7 @@ mod tests {
         .expect("a machine for the host triple must build");
 
         let out = scratch("shared");
-        let _ = std::fs::remove_file(&out);
+        let _ = fs::remove_file(&out);
         let result = write_module(
             &module,
             &out,
@@ -225,7 +230,7 @@ mod tests {
             },
         );
         let written = out.exists();
-        let _ = std::fs::remove_file(&out);
+        let _ = fs::remove_file(&out);
         assert!(
             result.is_err(),
             "a shared machine must not emit an unverifiable module either"

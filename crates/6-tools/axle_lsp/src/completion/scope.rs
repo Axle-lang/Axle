@@ -3,6 +3,7 @@
 //! stdlib surface (with auto-import edits).
 
 use std::collections::HashSet;
+use std::iter;
 
 use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind, Position, Range, TextEdit};
 
@@ -11,10 +12,12 @@ use axle_hir::stdlib_metadata::Visibility;
 use axle_hir::{naming, HirFunction, HirProgram, HirTypeDef};
 
 use super::import::describe_export_signature;
+use super::snippets;
 use super::type_ref::format_type_ref;
 use super::{current_analysis, dedup_by_label, names_analysis, ranked, CompletionRank};
 use crate::document::Document;
-use crate::imports::module_use_path;
+use crate::imports::{self, module_use_path};
+use crate::render;
 use crate::stdlib::stdlib;
 
 pub(super) fn type_position_items(doc: &Document) -> Vec<CompletionItem> {
@@ -121,8 +124,8 @@ fn stdlib_type_item(
 /// already in scope. Built once per completion request.
 fn import_ctx(doc: &Document) -> ImportCtx {
     ImportCtx {
-        at: crate::imports::insert_position(&doc.rope),
-        imported: crate::imports::imported_names(&doc.rope),
+        at: imports::insert_position(&doc.rope),
+        imported: imports::imported_names(&doc.rope),
     }
 }
 
@@ -160,7 +163,7 @@ pub(super) fn bare_items(
             CompletionRank::Keyword,
         ));
     }
-    out.extend(super::snippets::items());
+    out.extend(snippets::items());
 
     // 4. Stdlib surface — every top-level export, lowest priority.
     //    A function / class / type that isn't auto-visible and isn't
@@ -189,7 +192,7 @@ fn auto_import_edit(ctx: &ImportCtx, module_path: &str, name: &str) -> Option<Ve
             start: ctx.at,
             end: ctx.at,
         },
-        new_text: crate::imports::use_line(module_path, name),
+        new_text: imports::use_line(module_path, name),
     }])
 }
 
@@ -298,10 +301,7 @@ fn append_scope_symbols(
             CompletionItem {
                 label: p.name.clone(),
                 kind: Some(CompletionItemKind::VARIABLE),
-                detail: Some(format!(
-                    "parameter : {}",
-                    crate::render::render_type(hir, &p.ty)
-                )),
+                detail: Some(format!("parameter : {}", render::render_type(hir, &p.ty))),
                 ..Default::default()
             },
             CompletionRank::Local,
@@ -314,10 +314,7 @@ fn append_scope_symbols(
                 CompletionItem {
                     label: l.name.clone(),
                     kind: Some(CompletionItemKind::VARIABLE),
-                    detail: Some(format!(
-                        "local : {}",
-                        crate::render::render_type(hir, &l.ty)
-                    )),
+                    detail: Some(format!("local : {}", render::render_type(hir, &l.ty))),
                     ..Default::default()
                 },
                 CompletionRank::Local,
@@ -378,12 +375,11 @@ fn append_user_symbols(out: &mut Vec<CompletionItem>, hir: &HirProgram, snippets
         let item = CompletionItem {
             label: f.name.clone(),
             kind: Some(CompletionItemKind::FUNCTION),
-            detail: Some(crate::render::function_signature(hir, f)),
+            detail: Some(render::function_signature(hir, f)),
             ..Default::default()
         };
-        let item = super::with_return_type(item, &crate::render::render_type(hir, &f.return_type));
-        let item =
-            super::apply_call_snippet(item, snippets, &f.name, &crate::render::param_names(hir, f));
+        let item = super::with_return_type(item, &render::render_type(hir, &f.return_type));
+        let item = super::apply_call_snippet(item, snippets, &f.name, &render::param_names(hir, f));
         out.push(ranked(item, CompletionRank::User));
     }
     for (_, def) in &hir.types {
@@ -423,7 +419,7 @@ fn primitive_type_items() -> Vec<CompletionItem> {
     primitive_ty::ALL
         .iter()
         .copied()
-        .chain(std::iter::once(kw::VOID))
+        .chain(iter::once(kw::VOID))
         .map(|p| CompletionItem {
             label: p.into(),
             kind: Some(CompletionItemKind::KEYWORD),
@@ -434,12 +430,14 @@ fn primitive_type_items() -> Vec<CompletionItem> {
 
 #[cfg(test)]
 mod tests {
+    use axle_lexer::Token;
+
     #[test]
     fn test_keywords_are_lexer_keywords_not_identifiers() {
         for k in axle_lexer::KEYWORDS {
             let tokens = axle_lexer::tokenize(k).expect("completion keyword must lex");
             assert!(
-                !matches!(tokens[0].token, axle_lexer::Token::Identifier(_)),
+                !matches!(tokens[0].token, Token::Identifier(_)),
                 "lexer keyword `{k}` lexes as an identifier — KEYWORDS drifted from the grammar"
             );
         }

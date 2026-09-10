@@ -184,6 +184,8 @@ fn chain_ending(
 
 #[cfg(test)]
 mod tests {
+    use crate::error::ErrorCode;
+
     use super::*;
     use axle_ast::declaration::{ClassDecl, ClassMember, Declaration, DeclarationKind};
     use axle_ast::{AxleType, Program};
@@ -267,8 +269,7 @@ mod tests {
         ]);
         let errs = run(&ast);
         assert!(
-            errs.iter()
-                .any(|e| e.code == crate::error::ErrorCode::E0032),
+            errs.iter().any(|e| e.code == ErrorCode::E0032),
             "expected E0032, got {errs:?}"
         );
     }
@@ -278,7 +279,7 @@ mod tests {
         let ast = program(vec![class("A", Some("A"), false)]);
         let errs = run(&ast);
         assert_eq!(errs.len(), 1);
-        assert_eq!(errs[0].code, crate::error::ErrorCode::E0032);
+        assert_eq!(errs[0].code, ErrorCode::E0032);
     }
 
     #[test]
@@ -292,8 +293,7 @@ mod tests {
         ]);
         let errs = run(&ast);
         assert!(
-            errs.iter()
-                .any(|e| e.code == crate::error::ErrorCode::E0032),
+            errs.iter().any(|e| e.code == ErrorCode::E0032),
             "expected E0032, got {errs:?}"
         );
     }
