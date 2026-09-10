@@ -49,7 +49,15 @@ Centralising `unsafe` is what `unsafe` encapsulation is for; `deny` rather than
 
 ## Modules
 
-Twenty-seven of them, in five jobs.
+Twenty-seven of them, in five jobs — and every one of them **private**. The
+crate's whole surface is the `pub use` list in `lib.rs`, grouped by the job a
+name does rather than by the file it lives in. A module path a consumer could
+also import would be a second front door onto the same crate: the two would
+answer differently about what is delivered, and a name reachable by only one of
+them is a name nobody decided to publish. Keeping the list the only way in makes
+"what does this crate offer" a question with one answer, and makes narrowing a
+door to `pub(crate)` a change the compiler reports rather than a change nothing
+notices.
 
 ### The builder
 

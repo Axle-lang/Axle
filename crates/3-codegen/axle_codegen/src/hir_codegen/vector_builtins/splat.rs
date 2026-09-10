@@ -9,6 +9,7 @@
 use inkwell::values::BasicValueEnum;
 
 use axle_codegen_kernel::expect_vector;
+use axle_common::IntKind;
 use axle_hir::{HirExpr, VectorShape};
 
 use super::{vec_llvm_ty, ProgramCodegen};
@@ -27,7 +28,7 @@ pub(super) fn lower_splat<'ctx, 'hir>(
     let scalar = cg.lower_expr(&args[0])?;
     let vec_ty = vec_llvm_ty(cg, shape)?;
     let undef = vec_ty.get_undef();
-    let zero_i32 = cg.ir().const_i32(0);
+    let zero_i32 = cg.ir().const_of_kind(IntKind::I32, 0);
     let single = cg
         .ir()
         .insert_element(undef, scalar, zero_i32, labels::LL_VEC_SPLAT)?;

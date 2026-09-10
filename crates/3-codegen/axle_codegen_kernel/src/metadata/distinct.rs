@@ -52,7 +52,7 @@ impl<'ctx> MdNode<'ctx> {
     /// result itself.
     ///
     /// # Errors
-    /// [`IrError::Shape`] if the value LLVM returns for the tuple is not a
+    /// [`IrError::Shape`](crate::IrError::Shape) if the value LLVM returns for the tuple is not a
     /// node carrying at least the identity operand.
     pub fn distinct_self_referential(
         ctx: &'ctx Context,

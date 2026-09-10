@@ -93,7 +93,7 @@ impl<'ctx> CallArgs<'ctx> {
     /// receiver, which the call already holds and a dispatch needs to address.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when there is no such argument, or it is not a
+    /// [`IrError::Shape`](crate::IrError::Shape) when there is no such argument, or it is not a
     /// pointer — the caller states which it expected, and a mismatch is a
     /// sema↔codegen drift rather than something to paper over.
     pub fn ptr_at(&self, index: usize) -> IrResult<PointerValue<'ctx>> {

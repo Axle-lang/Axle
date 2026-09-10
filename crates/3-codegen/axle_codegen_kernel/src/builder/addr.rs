@@ -23,7 +23,7 @@ use inkwell::values::PointerValue;
 /// "which pointee type" across two call-site computations lets them drift —
 /// a `[0, i]` on a scalar pointee, or a `[i]` on an array, silently computes
 /// the wrong address. Carrying both in one value makes that mismatch
-/// unrepresentable: [`FnBuilder::element_gep`] reads the shape and cannot
+/// unrepresentable: [`FnBuilder::element_gep`](super::FnBuilder::element_gep) reads the shape and cannot
 /// pair the wrong index count with the wrong pointee.
 #[derive(Debug, Clone, Copy)]
 pub enum ElemGep<'ctx> {
@@ -80,7 +80,7 @@ impl<'ctx> ElemGep<'ctx> {
 ///
 /// Every address computation in this builder already knows the type it lands
 /// on — it needed it to compute the offset. Carrying that answer forward, in
-/// the value, is what lets [`FnBuilder::store_at`] and [`FnBuilder::load_at`]
+/// the value, is what lets [`FnBuilder::store_at`](super::FnBuilder::store_at) and [`FnBuilder::load_at`](super::FnBuilder::load_at)
 /// check instead of trust. The caller never restates the type, so the two
 /// cannot disagree.
 #[derive(Debug, Clone, Copy)]
@@ -102,7 +102,7 @@ impl<'ctx> Addr<'ctx> {
     }
 
     /// The raw pointer — for handing to a call, storing as a value, or
-    /// comparing. Reading *through* it goes through [`FnBuilder::load_at`].
+    /// comparing. Reading *through* it goes through [`FnBuilder::load_at`](super::FnBuilder::load_at).
     pub fn ptr(self) -> PointerValue<'ctx> {
         self.ptr
     }

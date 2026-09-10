@@ -23,7 +23,11 @@ use crate::builder::IrResult;
 /// Attach `align(n)` to the **return** of a direct call site — an allocator's
 /// result, where the alignment is the caller's element alignment rather than
 /// anything the callee declared.
-pub fn apply_call_return_align<'ctx>(context: &'ctx Context, site: CallSiteValue<'ctx>, n: u32) {
+pub(crate) fn apply_call_return_align<'ctx>(
+    context: &'ctx Context,
+    site: CallSiteValue<'ctx>,
+    n: u32,
+) {
     site.add_attribute(
         AttributeLoc::Return,
         valued_attr(context, SPELL_ALIGN, u64::from(n)),
@@ -36,7 +40,7 @@ pub fn apply_call_return_align<'ctx>(context: &'ctx Context, site: CallSiteValue
 /// The `_or_null` form and not [`apply_return_dereferenceable`]: an allocator
 /// may refuse, and claiming the plain form would let a speculated load through
 /// on the refusal path.
-pub fn apply_call_return_dereferenceable_or_null<'ctx>(
+pub(crate) fn apply_call_return_dereferenceable_or_null<'ctx>(
     context: &'ctx Context,
     site: CallSiteValue<'ctx>,
     n: u64,
@@ -50,7 +54,7 @@ pub fn apply_call_return_dereferenceable_or_null<'ctx>(
 /// Attach a zero-payload enum attribute to parameter `param_idx` of a
 /// direct *call site* (as opposed to the callee declaration). The
 /// `@llvm.memcpy.inline` / `@llvm.memset.inline` lowerings stamp `align`
-/// on their pointer operands this way — use [`apply_call_param_valued`]
+/// on their pointer operands this way — use `apply_call_param_valued`
 /// for the integer-valued forms.
 ///
 /// The zero-payload form has no back-end caller, and that follows from where
@@ -70,12 +74,12 @@ pub fn apply_call_param_attr<'ctx>(
 }
 
 /// Attach `align(n)` to parameter `param_idx` of a direct call site — the
-/// call-site mirror of [`apply_param_align`], used by the inline
+/// call-site mirror of [`apply_param_align`](crate::apply_param_align), used by the inline
 /// memcpy / memset lowerings to widen the emitted load+store to a vector.
 ///
 /// # Errors
-/// [`IrError::Shape`] when `n` is not a non-zero power of two within LLVM's
-/// range (see [`apply_param_align`]).
+/// [`IrError::Shape`](crate::IrError::Shape) when `n` is not a non-zero power of two within LLVM's
+/// range (see [`apply_param_align`](crate::apply_param_align)).
 pub fn apply_call_param_align<'ctx>(
     context: &'ctx Context,
     site: CallSiteValue<'ctx>,
@@ -91,7 +95,7 @@ pub fn apply_call_param_align<'ctx>(
 }
 
 /// Set the LLVM calling convention on a direct *call site* — the mirror of
-/// [`set_call_conv`] that keeps a call convention matched to its callee's
+/// [`set_call_conv`](crate::set_call_conv) that keeps a call convention matched to its callee's
 /// declaration (a mismatch is undefined behaviour).
 pub fn set_call_site_conv(site: CallSiteValue<'_>, conv: u32) {
     site.set_call_convention(conv);

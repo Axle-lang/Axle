@@ -105,10 +105,15 @@ fn require_nul_terminated(bytes: &[u8]) -> Result<(), ModuleLinkError> {
 /// linking to rule out a spurious mismatch in `link_in_module` when the
 /// two describe the same target in different spellings.
 ///
+/// Crate-private, with [`NativeIrRegistry`](crate::NativeIrRegistry) as the
+/// door: the registry folds a set of leaves in registration order and names
+/// the failing one, and a back end holding both would have a second way to
+/// fold one leaf that carries neither.
+///
 /// # Errors
 /// [`ModuleLinkError::Parse`] when `ir_text` is not NUL-terminated or does
 /// not parse; [`ModuleLinkError::Link`] when `link_in_module` rejects it.
-pub fn import_ir_as_available_externally<'ctx>(
+pub(crate) fn import_ir_as_available_externally<'ctx>(
     dest: &Module<'ctx>,
     ctx: &'ctx Context,
     ir_text: &[u8],
@@ -170,10 +175,14 @@ pub fn link_bitcode_module<'ctx>(
 /// `dest`'s triple / data layout are copied onto the parsed module before
 /// linking, exactly as in [`import_ir_as_available_externally`].
 ///
+/// Crate-private for the same reason as its `available_externally` sibling:
+/// [`NativeIrRegistry::fold_into_linkonce`](crate::NativeIrRegistry) is
+/// the door.
+///
 /// # Errors
 /// [`ModuleLinkError::Parse`] when `ir_text` is not NUL-terminated or does
 /// not parse; [`ModuleLinkError::Link`] when `link_in_module` rejects it.
-pub fn import_ir_as_linkonce_odr<'ctx>(
+pub(crate) fn import_ir_as_linkonce_odr<'ctx>(
     dest: &Module<'ctx>,
     ctx: &'ctx Context,
     ir_text: &[u8],

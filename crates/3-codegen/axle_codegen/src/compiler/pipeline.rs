@@ -13,10 +13,10 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::targets::{TargetMachine, TargetTriple};
 
-use axle_codegen_kernel::redirect;
 use axle_codegen_kernel::{
-    build_machine, build_machine_for_key, link_bitcode_module, run_pipeline, MachineCache,
-    MachineKey, ModuleLinkError, PassPipeline, TargetMachineError, DEFAULT_CODE_MODEL,
+    build_machine, build_machine_for_key, link_bitcode_module, redirect_allocators, run_pipeline,
+    MachineCache, MachineKey, ModuleLinkError, PassPipeline, TargetMachineError,
+    DEFAULT_CODE_MODEL,
 };
 use axle_hir::stdlib_metadata::StdlibMetadata;
 
@@ -114,7 +114,7 @@ impl Compiler {
             // half-instrumented binary that looks exactly like a whole one and
             // reports fewer allocations than were made. A build that cannot
             // measure what it was asked to measure must fail, not shrug.
-            redirect::redirect_allocators(&module).map_err(|e| vec![CodegenError::from(e)])?;
+            redirect_allocators(&module).map_err(|e| vec![CodegenError::from(e)])?;
         }
         prune_dead_externals(&module);
         // `internalize_post_link` exists to let `globaldce` drop

@@ -30,11 +30,10 @@
 //! memory locations; a back-end maps its semantic effect onto it and owns
 //! the decision to skip the attach entirely.
 
-pub mod call_site;
-pub use call_site::{
-    apply_call_param_align, apply_call_param_attr, apply_call_return_align,
-    apply_call_return_dereferenceable_or_null, set_call_site_conv,
-};
+mod call_site;
+
+pub use call_site::{apply_call_param_align, apply_call_param_attr, set_call_site_conv};
+pub(crate) use call_site::{apply_call_return_align, apply_call_return_dereferenceable_or_null};
 
 use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::context::Context;
@@ -341,7 +340,7 @@ pub fn apply_param_dereferenceable<'ctx>(
 /// is UB on the first misaligned access).
 ///
 /// # Errors
-/// [`IrError::Shape`] when `n` is not a non-zero power of two within LLVM's
+/// [`IrError::Shape`](crate::IrError::Shape) when `n` is not a non-zero power of two within LLVM's
 /// range — a value LLVM would reject at `verify()`, long after this site.
 pub fn apply_param_align<'ctx>(
     context: &'ctx Context,

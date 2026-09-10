@@ -8,7 +8,7 @@
 //! violated and only LLVM's `verify()` catches it today.
 //!
 //! `PhiSeal` makes it structural: [`PhiSeal::seal`] consumes the state and
-//! refuses a zero-incoming φ with [`IrError::Shape`], so a caller cannot
+//! refuses a zero-incoming φ with [`IrError::Shape`](crate::IrError::Shape), so a caller cannot
 //! extract the joined value without sealing it. Names only inkwell types (R-09).
 //!
 //! "Cannot" is load-bearing and needs the `#[must_use]` below to be true. The
@@ -103,7 +103,7 @@ impl<'ctx> PhiSeal<'ctx> {
     /// Consume the state and return the joined value.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when no incoming edge was added (empty φ), an
+    /// [`IrError::Shape`](crate::IrError::Shape) when no incoming edge was added (empty φ), an
     /// incoming value's type differed from the φ type, or two edges from one
     /// predecessor carried different values — all three are invalid IR that
     /// only `module.verify()` would reject downstream.

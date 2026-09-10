@@ -3,7 +3,7 @@
 //!
 //! A lowerer that knows an operand's LLVM kind states that knowledge as
 //! the `invariant` message; a mismatch surfaces as a typed
-//! [`IrError::Shape`] carrying it, instead of a process abort with no
+//! [`IrError::Shape`](crate::IrError::Shape) carrying it, instead of a process abort with no
 //! diagnostic. Free functions (not methods): they touch no builder
 //! state, only the value.
 
@@ -73,7 +73,7 @@ pub fn instruction_of(value: BasicValueEnum<'_>) -> Option<InstructionValue<'_>>
 /// mismatch.
 ///
 /// # Errors
-/// [`IrError::Shape`] carrying `invariant` when `value` is not an
+/// [`IrError::Shape`](crate::IrError::Shape) carrying `invariant` when `value` is not an
 /// integer.
 pub fn expect_int<'ctx>(
     value: BasicValueEnum<'ctx>,
@@ -94,7 +94,7 @@ pub fn expect_int<'ctx>(
 /// mismatch.
 ///
 /// # Errors
-/// [`IrError::Shape`] carrying `invariant` when `value` is not a float.
+/// [`IrError::Shape`](crate::IrError::Shape) carrying `invariant` when `value` is not a float.
 pub fn expect_float<'ctx>(
     value: BasicValueEnum<'ctx>,
     invariant: &'static str,
@@ -114,7 +114,7 @@ pub fn expect_float<'ctx>(
 /// mismatch.
 ///
 /// # Errors
-/// [`IrError::Shape`] carrying `invariant` when `value` is not a
+/// [`IrError::Shape`](crate::IrError::Shape) carrying `invariant` when `value` is not a
 /// pointer.
 pub fn expect_ptr<'ctx>(
     value: BasicValueEnum<'ctx>,
@@ -135,7 +135,7 @@ pub fn expect_ptr<'ctx>(
 /// expectation on mismatch.
 ///
 /// # Errors
-/// [`IrError::Shape`] carrying `invariant` when `value` is not a
+/// [`IrError::Shape`](crate::IrError::Shape) carrying `invariant` when `value` is not a
 /// struct.
 pub fn expect_struct<'ctx>(
     value: BasicValueEnum<'ctx>,
@@ -158,7 +158,7 @@ pub fn expect_struct<'ctx>(
 /// aggregate side, where the value is not a [`BasicValueEnum`].
 ///
 /// # Errors
-/// [`IrError::Shape`] carrying `invariant` when `agg` is an array, not a
+/// [`IrError::Shape`](crate::IrError::Shape) carrying `invariant` when `agg` is an array, not a
 /// struct.
 pub fn expect_aggregate_struct<'ctx>(
     agg: AggregateValueEnum<'ctx>,
@@ -174,7 +174,7 @@ pub fn expect_aggregate_struct<'ctx>(
 /// expectation on mismatch.
 ///
 /// # Errors
-/// [`IrError::Shape`] carrying `invariant` when `value` is not a
+/// [`IrError::Shape`](crate::IrError::Shape) carrying `invariant` when `value` is not a
 /// fixed-width vector (a scalable vector is a distinct kind and is
 /// refused too).
 pub fn expect_vector<'ctx>(
@@ -197,7 +197,7 @@ pub fn expect_vector<'ctx>(
 /// `into_int_type()` when a lowerer knows the LLVM kind it holds.
 ///
 /// # Errors
-/// [`IrError::Shape`] carrying `invariant` when `ty` is not an integer
+/// [`IrError::Shape`](crate::IrError::Shape) carrying `invariant` when `ty` is not an integer
 /// type.
 pub fn expect_int_type<'ctx>(
     ty: BasicTypeEnum<'ctx>,
@@ -218,7 +218,7 @@ pub fn expect_int_type<'ctx>(
 /// mismatch. The type-side twin of [`expect_float`].
 ///
 /// # Errors
-/// [`IrError::Shape`] carrying `invariant` when `ty` is not a float type.
+/// [`IrError::Shape`](crate::IrError::Shape) carrying `invariant` when `ty` is not a float type.
 pub fn expect_float_type<'ctx>(
     ty: BasicTypeEnum<'ctx>,
     invariant: &'static str,
@@ -243,7 +243,7 @@ pub fn expect_float_type<'ctx>(
 /// around by open-coding the `match` these exist to hold.
 ///
 /// # Errors
-/// [`IrError::Shape`] carrying `invariant` when `ty` is not a pointer
+/// [`IrError::Shape`](crate::IrError::Shape) carrying `invariant` when `ty` is not a pointer
 /// type.
 pub fn expect_ptr_type<'ctx>(
     ty: BasicTypeEnum<'ctx>,
@@ -264,7 +264,7 @@ pub fn expect_ptr_type<'ctx>(
 /// mismatch. The type-side twin of [`expect_struct`].
 ///
 /// # Errors
-/// [`IrError::Shape`] carrying `invariant` when `ty` is not a struct
+/// [`IrError::Shape`](crate::IrError::Shape) carrying `invariant` when `ty` is not a struct
 /// type.
 pub fn expect_struct_type<'ctx>(
     ty: BasicTypeEnum<'ctx>,
@@ -285,7 +285,7 @@ pub fn expect_struct_type<'ctx>(
 /// expectation on mismatch. The type-side twin of [`expect_vector`].
 ///
 /// # Errors
-/// [`IrError::Shape`] carrying `invariant` when `ty` is not a fixed-width
+/// [`IrError::Shape`](crate::IrError::Shape) carrying `invariant` when `ty` is not a fixed-width
 /// vector type (a scalable vector is a distinct kind and is refused too).
 pub fn expect_vector_type<'ctx>(
     ty: BasicTypeEnum<'ctx>,
@@ -308,7 +308,7 @@ pub fn expect_vector_type<'ctx>(
 /// (an `[a, b, c]` literal's inline storage).
 ///
 /// # Errors
-/// [`IrError::Shape`] carrying `invariant` when `ty` is not an array type.
+/// [`IrError::Shape`](crate::IrError::Shape) carrying `invariant` when `ty` is not an array type.
 pub fn expect_array_type<'ctx>(
     ty: BasicTypeEnum<'ctx>,
     invariant: &'static str,

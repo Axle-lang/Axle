@@ -47,7 +47,7 @@ const GLOBAL_TYPE_DRIFT: &str =
 ///
 /// A later call naming an already-declared symbol with a **different**
 /// signature is a drift: two sites disagree on the intrinsic's shape. That
-/// is reported as [`IrError::Shape`] rather than silently returning the
+/// is reported as [`IrError::Shape`](crate::IrError::Shape) rather than silently returning the
 /// existing (wrong-for-this-caller) declaration — which is the whole point
 /// of routing through here. Left to `add_function`, the two spellings only
 /// clash at `module.verify()` / link time with no diagnostic naming the
@@ -62,7 +62,7 @@ const GLOBAL_TYPE_DRIFT: &str =
 /// one-line fix. Rendering stays the back-end's.
 ///
 /// # Errors
-/// [`IrError::Shape`] when `name` is already declared with a signature
+/// [`IrError::Shape`](crate::IrError::Shape) when `name` is already declared with a signature
 /// other than `ty`.
 pub fn get_or_declare_fn<'ctx>(
     module: &Module<'ctx>,
@@ -96,12 +96,12 @@ pub fn get_or_declare_fn<'ctx>(
 /// A later call naming an already-created symbol with a **different** value
 /// type is a drift — two sites disagree on the global's shape, and a
 /// wrong-typed `GlobalValue` handed back would GEP / load at the wrong type.
-/// It is reported as [`IrError::Shape`] rather than silently returning the
+/// It is reported as [`IrError::Shape`](crate::IrError::Shape) rather than silently returning the
 /// existing (wrong-for-this-caller) global, mirroring [`get_or_declare_fn`];
 /// an existing global's linkage / initializer stay the first creator's.
 ///
 /// # Errors
-/// [`IrError::Shape`] when `name` is already created with a value type
+/// [`IrError::Shape`](crate::IrError::Shape) when `name` is already created with a value type
 /// other than `ty`.
 pub fn get_or_create_global<'ctx>(
     module: &Module<'ctx>,
@@ -157,7 +157,7 @@ mod tests {
     }
 
     /// Re-declaring an existing symbol with a **different** signature is a
-    /// drift — it must surface as [`IrError::Shape`], not a silently-wrong
+    /// drift — it must surface as [`IrError::Shape`](crate::IrError::Shape), not a silently-wrong
     /// declaration that only `module.verify()` would later reject.
     ///
     /// The refusal must also **name the symbol and both signatures**: a
@@ -234,7 +234,7 @@ mod tests {
     }
 
     /// Re-creating an existing global with a **different** value type is a
-    /// drift — it must surface as [`IrError::Shape`] naming the global and
+    /// drift — it must surface as [`IrError::Shape`](crate::IrError::Shape) naming the global and
     /// both types, not a wrong-typed [`GlobalValue`] a later GEP / load
     /// would address at the wrong type.
     #[test]

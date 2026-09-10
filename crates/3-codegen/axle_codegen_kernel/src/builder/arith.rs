@@ -34,7 +34,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Integer `lhs + rhs` (two's-complement wrapping), scalar or vector.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_add<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         Ok(self.builder.build_int_add(lhs, rhs, name)?)
     }
@@ -42,7 +42,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Integer `lhs - rhs` (two's-complement wrapping), scalar or vector.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_sub<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         Ok(self.builder.build_int_sub(lhs, rhs, name)?)
     }
@@ -50,7 +50,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Integer `lhs * rhs` (two's-complement wrapping), scalar or vector.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_mul<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         Ok(self.builder.build_int_mul(lhs, rhs, name)?)
     }
@@ -59,7 +59,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// (`r == 0`, `INT_MIN / -1`). Scalar or vector.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_signed_div<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         Ok(self.builder.build_int_signed_div(lhs, rhs, name)?)
     }
@@ -67,7 +67,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Unsigned integer `lhs / rhs` (`udiv`). Scalar or vector.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_unsigned_div<T: IntMathValue<'ctx>>(
         &self,
         lhs: T,
@@ -80,7 +80,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Signed integer `lhs % rhs` (`srem`). Scalar or vector.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_signed_rem<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         Ok(self.builder.build_int_signed_rem(lhs, rhs, name)?)
     }
@@ -88,7 +88,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Unsigned integer `lhs % rhs` (`urem`). Scalar or vector.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_unsigned_rem<T: IntMathValue<'ctx>>(
         &self,
         lhs: T,
@@ -101,7 +101,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Integer `-value` (`0 - value`). Scalar or vector.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_neg<T: IntMathValue<'ctx>>(&self, value: T, name: &str) -> IrResult<T> {
         Ok(self.builder.build_int_neg(value, name)?)
     }
@@ -109,7 +109,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Float `lhs + rhs`. Scalar or vector.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn float_add<T: FloatMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         Ok(self.builder.build_float_add(lhs, rhs, name)?)
     }
@@ -117,7 +117,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Float `lhs - rhs`. Scalar or vector.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn float_sub<T: FloatMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         Ok(self.builder.build_float_sub(lhs, rhs, name)?)
     }
@@ -125,7 +125,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Float `lhs * rhs`. Scalar or vector.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn float_mul<T: FloatMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         Ok(self.builder.build_float_mul(lhs, rhs, name)?)
     }
@@ -133,7 +133,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Float `lhs / rhs`. Scalar or vector.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn float_div<T: FloatMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         Ok(self.builder.build_float_div(lhs, rhs, name)?)
     }
@@ -141,7 +141,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Float `lhs % rhs` (`frem`). Scalar or vector.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn float_rem<T: FloatMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         Ok(self.builder.build_float_rem(lhs, rhs, name)?)
     }
@@ -149,7 +149,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Float `-value`. Scalar or vector.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn float_neg<T: FloatMathValue<'ctx>>(&self, value: T, name: &str) -> IrResult<T> {
         Ok(self.builder.build_float_neg(value, name)?)
     }
@@ -157,7 +157,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Bitwise `lhs & rhs`. Scalar or vector.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn and<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         Ok(self.builder.build_and(lhs, rhs, name)?)
     }
@@ -165,7 +165,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Logical `lhs << rhs`. Scalar or vector.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn left_shift<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         Ok(self.builder.build_left_shift(lhs, rhs, name)?)
     }
@@ -174,7 +174,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// (zero-filling) otherwise. Scalar or vector.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn right_shift<T: IntMathValue<'ctx>>(
         &self,
         lhs: T,
@@ -196,8 +196,8 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// place. Both operands must be `i64`.
     ///
     /// # Errors
-    /// [`IrError::Shape`] if either operand is not `i64`; otherwise
-    /// propagates an inkwell [`BuilderError`].
+    /// [`IrError::Shape`](crate::IrError::Shape) if either operand is not `i64`; otherwise
+    /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn mulhi_signed(
         &self,
         l: IntValue<'ctx>,
@@ -222,7 +222,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// evaluated). `cond` is an `i1`.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn select<V: BasicValue<'ctx>>(
         &self,
         cond: Cond<'ctx>,
@@ -242,7 +242,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// not the source language's short-circuiting `||`.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn cond_or(&self, a: Cond<'ctx>, b: Cond<'ctx>, name: &str) -> IrResult<Cond<'ctx>> {
         Ok(Cond::wrap(self.builder.build_or(
             a.as_int(),
@@ -258,7 +258,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// a wider value and hand back something no longer a truth.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn cond_not(&self, a: Cond<'ctx>, name: &str) -> IrResult<Cond<'ctx>> {
         Ok(Cond::wrap(self.builder.build_not(a.as_int(), name)?))
     }
@@ -267,7 +267,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// same "both operands are evaluated".
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn cond_and(&self, a: Cond<'ctx>, b: Cond<'ctx>, name: &str) -> IrResult<Cond<'ctx>> {
         Ok(Cond::wrap(self.builder.build_and(
             a.as_int(),
@@ -285,7 +285,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// would put back the conflation `Cond` exists to remove.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn blend<V: BasicValue<'ctx>>(
         &self,
         mask: VectorValue<'ctx>,
@@ -299,7 +299,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Reinterpret `ptr` as the integer type `int_ty` (`ptrtoint`).
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn ptr_to_int(
         &self,
         ptr: PointerValue<'ctx>,
@@ -313,7 +313,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// [`Self::int_z_extend_or_bit_cast`] when `value` may already be `ty`.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_z_extend<T: IntMathValue<'ctx>>(
         &self,
         value: T,
@@ -333,7 +333,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// knowing which way a conversion goes.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_cast_sign_flag(
         &self,
         value: IntValue<'ctx>,
@@ -350,7 +350,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// [`Self::int_s_extend_or_bit_cast`] when `value` may already be `ty`.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_s_extend<T: IntMathValue<'ctx>>(
         &self,
         value: T,
@@ -363,7 +363,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Truncate `value` to the narrower integer type `ty`.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_truncate<T: IntMathValue<'ctx>>(
         &self,
         value: T,
@@ -376,7 +376,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Signed integer → float conversion (`sitofp`).
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn signed_int_to_float(
         &self,
         int: IntValue<'ctx>,
@@ -391,7 +391,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Unsigned integer → float conversion (`uitofp`).
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn unsigned_int_to_float(
         &self,
         int: IntValue<'ctx>,
@@ -406,7 +406,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Reinterpret `int` as a pointer of type `ptr_ty` (`inttoptr`).
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_to_ptr(
         &self,
         int: IntValue<'ctx>,

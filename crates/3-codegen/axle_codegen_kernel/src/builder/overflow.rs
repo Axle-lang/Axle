@@ -42,12 +42,12 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// `intrinsic` must have been declared with
     /// [`Self::overflow_intrinsic_type`] — a signature mismatch surfaces as
-    /// [`IrError::Shape`] rather than a wrong-typed value flowing on.
+    /// [`IrError::Shape`](crate::IrError::Shape) rather than a wrong-typed value flowing on.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when the call yields no value, or when the result is
+    /// [`IrError::Shape`](crate::IrError::Shape) when the call yields no value, or when the result is
     /// not the expected `{ iN, i1 }` pair; otherwise propagates the inkwell
-    /// [`BuilderError`](inkwell::builder::BuilderError).
+    /// [`BuilderError`](inkwell::builder::BuilderError)(inkwell::builder::BuilderError).
     pub fn call_overflow_intrinsic(
         &self,
         intrinsic: FunctionValue<'ctx>,

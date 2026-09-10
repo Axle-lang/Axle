@@ -32,14 +32,14 @@ mod ffi {
 
     unsafe extern "C" {
         /// Link a COFF image; returns LLD's own code, zero on success.
-        pub fn axle_lld_link_coff(
+        pub(crate) fn axle_lld_link_coff(
             argc: i32,
             argv: *const *const c_char,
             report_out: *mut *mut c_char,
             can_run_again: *mut i32,
         ) -> i32;
         /// Release a report `axle_lld_link_coff` handed back.
-        pub fn axle_lld_free_report(report: *mut c_char);
+        pub(crate) fn axle_lld_free_report(report: *mut c_char);
     }
 }
 

@@ -27,7 +27,7 @@ const ARRAY_COUNT_PAST_U32: &str = "array_type_of: the element count exceeds LLV
 /// Parameter `index` of `f`.
 ///
 /// # Errors
-/// [`IrError::Shape`] when `f` declares no parameter there — which means the
+/// [`IrError::Shape`](crate::IrError::Shape) when `f` declares no parameter there — which means the
 /// caller's parameter list and the LLVM signature disagree, not that the
 /// parameter is optional.
 pub fn nth_param<'ctx>(f: FunctionValue<'ctx>, index: usize) -> IrResult<BasicValueEnum<'ctx>> {
@@ -49,7 +49,7 @@ pub fn nth_param<'ctx>(f: FunctionValue<'ctx>, index: usize) -> IrResult<BasicVa
 /// The `[count x elem]` type.
 ///
 /// # Errors
-/// [`IrError::Shape`] when `count` is past `u32::MAX`, naming it. Narrowing
+/// [`IrError::Shape`](crate::IrError::Shape) when `count` is past `u32::MAX`, naming it. Narrowing
 /// instead would build a shorter array than the program asked for, and every
 /// address computed through it would land inside that shorter one.
 pub fn array_type_of<'ctx, T: BasicType<'ctx>>(elem: T, count: u64) -> IrResult<ArrayType<'ctx>> {

@@ -62,7 +62,7 @@ impl<'ctx> FastPath<'ctx> {
     /// the first precondition has not been computed yet.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when the builder sits in no function.
+    /// [`IrError::Shape`](crate::IrError::Shape) when the builder sits in no function.
     pub fn open(fb: &FnBuilder<'ctx, '_>, labels: FastPathLabels<'_>) -> IrResult<Self> {
         let function = fb.current_function()?;
         Ok(Self {
@@ -80,7 +80,7 @@ impl<'ctx> FastPath<'ctx> {
     /// a weight profile to attach.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when the builder sits in no function or the current
+    /// [`IrError::Shape`](crate::IrError::Shape) when the builder sits in no function or the current
     /// block already has a terminator.
     pub fn require(
         &self,
@@ -105,7 +105,7 @@ impl<'ctx> FastPath<'ctx> {
     /// [`crate::CondBranch::otherwise`] applies.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when the hot path ended in no block, or when LLVM
+    /// [`IrError::Shape`](crate::IrError::Shape) when the hot path ended in no block, or when LLVM
     /// refuses the re-ordering because the blocks no longer share a function.
     /// Otherwise propagates an inkwell builder error from the branch.
     pub fn otherwise(

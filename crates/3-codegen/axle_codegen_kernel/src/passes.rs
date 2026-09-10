@@ -52,7 +52,7 @@ impl<'a> PassPipeline<'a> {
 /// Run `pipeline` over `module`, aimed at `machine`.
 ///
 /// # Errors
-/// [`IrError::Shape`] carrying LLVM's own text when it refuses the spec or a
+/// [`IrError::Shape`](crate::IrError::Shape) carrying LLVM's own text when it refuses the spec or a
 /// pass fails. The caller renders it; nothing here decides what a user reads.
 pub fn run_pipeline(
     module: &Module<'_>,

@@ -54,9 +54,9 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// header length read back from the buffer itself.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when the block is already terminated; otherwise
-    /// propagates an inkwell [`BuilderError`].
-    pub unsafe fn gep_in_bounds<T: BasicType<'ctx>>(
+    /// [`IrError::Shape`](crate::IrError::Shape) when the block is already terminated; otherwise
+    /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
+    pub(crate) unsafe fn gep_in_bounds<T: BasicType<'ctx>>(
         &self,
         pointee_ty: T,
         ptr: PointerValue<'ctx>,
@@ -85,9 +85,9 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// The computed address must be one the caller is entitled to form.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when the block is already terminated; otherwise
-    /// propagates an inkwell [`BuilderError`].
-    pub unsafe fn gep<T: BasicType<'ctx>>(
+    /// [`IrError::Shape`](crate::IrError::Shape) when the block is already terminated; otherwise
+    /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
+    pub(crate) unsafe fn gep<T: BasicType<'ctx>>(
         &self,
         pointee_ty: T,
         ptr: PointerValue<'ctx>,
@@ -114,8 +114,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// the allocation.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when the block is already terminated; otherwise
-    /// propagates an inkwell [`BuilderError`].
+    /// [`IrError::Shape`](crate::IrError::Shape) when the block is already terminated; otherwise
+    /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub unsafe fn byte_gep(
         &self,
         ptr: PointerValue<'ctx>,
@@ -151,8 +151,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// static bound), exactly as [`Self::gep_in_bounds`] requires.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when the block is already terminated; otherwise
-    /// propagates an inkwell [`BuilderError`].
+    /// [`IrError::Shape`](crate::IrError::Shape) when the block is already terminated; otherwise
+    /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub unsafe fn element_gep(
         &self,
         shape: ElemGep<'ctx>,
@@ -177,7 +177,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// Not `unsafe`, and that is the change: the obligation used to travel as a
     /// paragraph beside an `unsafe` block, with nothing tying the paragraph to
-    /// the guard it named. [`InBounds`] is that tie. `proof` is unused in the
+    /// the guard it named. [`InBounds`](crate::InBounds) is that tie. `proof` is unused in the
     /// body on purpose — its whole job is to have been produced.
     ///
     /// # Errors
@@ -250,7 +250,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// [`IrError::IllegalArgument`] when `holds` is not an integer, or when
     /// the slot it names is not wholly inside `[-header_bytes, 0)`; otherwise
     /// propagates the GEP's error.
-    pub fn header_slot(
+    pub(crate) fn header_slot(
         &self,
         payload: PointerValue<'ctx>,
         header_bytes: u64,
@@ -316,7 +316,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// # Errors
     /// Propagates [`Self::byte_gep`]'s error.
-    pub unsafe fn byte_addr(
+    pub(crate) unsafe fn byte_addr(
         &self,
         base: PointerValue<'ctx>,
         offset: IntValue<'ctx>,
@@ -343,7 +343,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// is nothing for a caller to get wrong.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when the block is already terminated.
+    /// [`IrError::Shape`](crate::IrError::Shape) when the block is already terminated.
     pub fn element_gep_unchecked(
         &self,
         shape: ElemGep<'ctx>,

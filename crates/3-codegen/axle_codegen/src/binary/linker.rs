@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
 
-use axle_codegen_kernel::{lld as kernel_lld, Reloc};
+use axle_codegen_kernel::{lld_link, LldError, LldFlavor, Reloc};
 
 use crate::error::msg;
 use crate::error::{emit_err, CodegenError};
@@ -130,7 +130,7 @@ pub(super) fn link_to_executable(
     if target.is_windows() {
         // No subprocess: the argv below *is* lld-link's command line, and LLD
         // is linked into this compiler. A failed link is LLD's own report.
-        return kernel_lld::link(kernel_lld::Flavor::Coff, &argv::windows(&inputs, link))
+        return lld_link(LldFlavor::Coff, &argv::windows(&inputs, link))
             .map_err(|e| failed_link(output, e));
     }
 
@@ -173,11 +173,11 @@ pub(super) fn link_to_executable(
 /// The two halves belong together for the same reason they do on the spawning
 /// path: a caller that tests for the file rather than for the status must not
 /// find a truncated one.
-fn failed_link(output: &Path, err: kernel_lld::LldError) -> CodegenError {
+fn failed_link(output: &Path, err: LldError) -> CodegenError {
     clear_partial_output(output);
     match err {
-        kernel_lld::LldError::LinkFailed(report) => emit_err(msg::lld_link_failed(&report)),
-        kernel_lld::LldError::Unusable(report) => emit_err(msg::lld_unusable(&report)),
+        LldError::LinkFailed(report) => emit_err(msg::lld_link_failed(&report)),
+        LldError::Unusable(report) => emit_err(msg::lld_unusable(&report)),
     }
 }
 

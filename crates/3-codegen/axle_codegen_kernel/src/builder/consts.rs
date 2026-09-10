@@ -82,7 +82,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// `value` as a constant of `ty`, refused when the width does not hold it.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when `ty`'s width holds no such value under either
+    /// [`IrError::Shape`](crate::IrError::Shape) when `ty`'s width holds no such value under either
     /// reading, or when that width is past 64 bits. The detail names the value
     /// and the window, in the order a reader needs them.
     pub fn const_exact(&self, ty: IntType<'ctx>, value: i128) -> IrResult<IntValue<'ctx>> {
@@ -128,23 +128,11 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         self.const_int_of(ty, kind.wrap(value) as u64, kind.is_signed())
     }
 
-    // The four below sign-extend: `v` is signed, so the low bits of its
-    // two's-complement encoding are what the narrower type holds.
-
-    /// An `i8` constant from the low bits of `v`.
-    pub fn const_i8(&self, v: i64) -> IntValue<'ctx> {
-        self.const_int_of(self.ctx.i8_type(), v as u64, true)
-    }
-
-    /// An `i16` constant from the low bits of `v`.
-    pub fn const_i16(&self, v: i64) -> IntValue<'ctx> {
-        self.const_int_of(self.ctx.i16_type(), v as u64, true)
-    }
-
-    /// An `i32` constant from the low bits of `v`.
-    pub fn const_i32(&self, v: i64) -> IntValue<'ctx> {
-        self.const_int_of(self.ctx.i32_type(), v as u64, true)
-    }
+    // `const_of_kind` is the door for a width the language names. The two
+    // below stay because their width is not the language's: an `i64` byte
+    // offset and an `i64` unsigned count are the machine's, and naming a
+    // machine width through `IntKind` at every offset site would read as a
+    // claim about a type that has none.
 
     /// An `i64` constant equal to `v`.
     pub fn const_i64(&self, v: i64) -> IntValue<'ctx> {

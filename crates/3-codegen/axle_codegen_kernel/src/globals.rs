@@ -96,7 +96,7 @@ impl GlobalScope {
 /// in the rest.
 ///
 /// # Errors
-/// [`IrError::Shape`] when `name` already names a global of a different
+/// [`IrError::Shape`](crate::IrError::Shape) when `name` already names a global of a different
 /// value type, or one without thread-local storage — both are drifts
 /// between two sites' idea of the same symbol, and handing back the
 /// existing global would silently give the caller a slot it cannot use as

@@ -25,47 +25,37 @@ use crate::builder::{
     expect_array_type, expect_float_type, expect_int_type, expect_ptr_type, expect_struct_type,
     expect_vector_type,
 };
+use axle_common::IntKind;
+
 use crate::{FnBuilder, IrError};
 
+/// The width a caller names is the width the constant carries, and a negative
+/// value reads back as itself at that width. One test over the three narrow
+/// kinds rather than three: the property is the same and `const_of_kind` is one
+/// door, so a per-width copy would only be three chances to check two of them.
 #[test]
-fn test_const_i8_carries_the_i8_width_and_value() {
+fn test_const_of_kind_carries_the_named_width_and_value() {
     let ctx = Context::create();
     let (_m, builder, _f) = i64_fn_fixture(&ctx);
     let fb = FnBuilder::new(&ctx, &builder);
 
-    let c = fb.const_i8(-1);
-    assert_eq!(
-        c.get_type().get_bit_width(),
-        8,
-        "const_i8 must be 8 bits wide"
-    );
-    assert_eq!(
-        c.get_sign_extended_constant(),
-        Some(-1),
-        "a negative i8 must sign-extend back to its value"
-    );
-}
-
-#[test]
-fn test_const_i16_carries_the_i16_width_and_value() {
-    let ctx = Context::create();
-    let (_m, builder, _f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-
-    let c = fb.const_i16(-300);
-    assert_eq!(c.get_type().get_bit_width(), 16);
-    assert_eq!(c.get_sign_extended_constant(), Some(-300));
-}
-
-#[test]
-fn test_const_i32_carries_the_i32_width_and_value() {
-    let ctx = Context::create();
-    let (_m, builder, _f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-
-    let c = fb.const_i32(-70000);
-    assert_eq!(c.get_type().get_bit_width(), 32);
-    assert_eq!(c.get_sign_extended_constant(), Some(-70000));
+    for (kind, value) in [
+        (IntKind::I8, -1_i64),
+        (IntKind::I16, -300),
+        (IntKind::I32, -70000),
+    ] {
+        let c = fb.const_of_kind(kind, i128::from(value));
+        assert_eq!(
+            c.get_type().get_bit_width(),
+            kind.bits(),
+            "the constant is as wide as the kind names"
+        );
+        assert_eq!(
+            c.get_sign_extended_constant(),
+            Some(value),
+            "a negative value reads back as itself at that width"
+        );
+    }
 }
 
 #[test]

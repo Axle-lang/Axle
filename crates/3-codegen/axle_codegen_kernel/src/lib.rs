@@ -1,125 +1,166 @@
+#![deny(unsafe_code)]
+#![deny(unreachable_pub)]
 //! Layer: L0 — Kernel — language-agnostic mechanism.
 //! Depends on: axle_common (L1).
 //!
-//! LLVM IR construction kernel — Layer 0 (L0 KERNEL).
+//! LLVM IR construction kernel — the HIR-agnostic **mechanism** `axle_codegen`
+//! builds its lowerers on. It owns the LLVM plumbing a back end would
+//! otherwise repeat, and it names no Axle type: deciding *what* to emit stays
+//! with the caller that reads the HIR, and this crate assembles what it is
+//! told to (R-09).
 //!
-//! The low-level, HIR-agnostic **mechanism** on which `axle_codegen`
-//! builds its lowerers. It owns the raw LLVM plumbing a back-end
-//! repeats — appending basic blocks, branching, sealing φ-nodes,
-//! loading / storing — behind a small carrier ([`FnBuilder`]) that holds
-//! the `Context` + `Builder` and exposes chained, intention-named
-//! operations. It references neither the HIR nor any Axle type: the
-//! decision *what* to emit stays in `axle_codegen` (which reads the
-//! HIR); this crate only *assembles* the IR it is told to.
+//! # The surface
 //!
-//! Modules:
-//! - [`builtins`] — [`builtins::BuiltinDispatcher`], the generic id →
-//!   (arity, lowering) router a back-end registers its builtins on, so
-//!   the parallel arity/dispatch string-compare chains collapse to one
-//!   declarative registration.
-//! - [`builder`] — [`FnBuilder`], the IR-assembly carrier, the typed
-//!   `expect_*` downcasts (the `IrResult` alternative to inkwell's
-//!   panicking `into_*_value()`), plus [`IrError`] (mapped back to
-//!   `CodegenError` by one `From` on the codegen side).
-//! - [`diamond`] — [`diamond::Diamond`], the 2-way control-flow diamond
-//!   φ-seal, decoupled from `ProgramCodegen`. It assembles the φ and nothing
-//!   else; the regions that append the blocks and emit the branch are below.
-//! - [`cond_branch`] — the regions above that seal, one per arm count:
-//!   [`cond_branch::CondBranch`] (two arms, a φ or nothing — two types, so a
-//!   region whose first arm was never sealed has no value to close),
-//!   [`cond_branch::CondGuard`] (one arm, no empty `else` block to pay for),
-//!   and [`cond_branch::NullGuard`] (that guard with its condition and its
-//!   edge chosen). All three take each arm's φ predecessor from the builder
-//!   rather than from the caller — an arm that opened control flow of its own
-//!   ends somewhere other than where it started, and naming its entry block in
-//!   the φ is the mistake a hand-rolled copy makes because the entry is the
-//!   block it has a variable for.
-//! - [`layout`] — [`layout::AbiLayout`], the datalayout-driven ABI
-//!   size / alignment oracle a back-end queries for concrete `align N`
-//!   / `dereferenceable(N)` operands.
-//! - [`dense_map`] — [`dense_map::DenseMap`], the monotone-`u32`-keyed
-//!   id → slot store the back-end's per-function binding state rides
-//!   instead of a `HashMap` (direct indexing for ids minted in order).
-//! - [`scoped_cache`] — [`scoped_cache::ScopedCacheSet`], the registry that
-//!   invalidates a group of value caches by their declared scope, so a
-//!   back-end never re-enumerates its caches by hand at each block change
-//!   (a cache missing from such a list is a silent stale-value miscompile).
-//! - [`attr_plan`] — [`attr_plan::FnAttrPlan`], one function's LLVM
-//!   attribute set as comparable data, derived by the back-end and applied
-//!   by [`attr_plan::apply_fn_plan`], so the derivation is testable by plan
-//!   equality instead of by searching printed IR.
-//! - [`globals`] — module-global definition
-//!   ([`globals::get_or_define_tls_global`]), the linkage / storage-class
-//!   plumbing a back-end would otherwise open-code against inkwell.
-//! - [`link`] — module folding ([`link::import_ir_as_available_externally`],
-//!   [`link::link_bitcode_module`]): parse a buffer into a fresh module and
-//!   `link_in_module` it, with the import path re-tagging definitions
-//!   `available_externally` so the optimiser inlines them.
-//! - [`lld`] — linker invocation ([`lld::link`]): LLD driven **in this
-//!   process** rather than spawned, so the linker ships with the compiler and
-//!   cannot be a version other than the one it was built against.
-//! - [`native_ir`] — [`native_ir::NativeIrRegistry`], the named-leaf
-//!   bookkeeping wrapped around `link`'s import path: a back-end registers
-//!   [`native_ir::NativeIrLeaf`]s (a name + a textual-IR blob, possibly
-//!   empty) and folds every registered leaf into a module with one
-//!   [`native_ir::NativeIrRegistry::fold_into`] call instead of hand-rolling
-//!   the loop + naming scheme itself.
-//! - [`strength_reduce`] — pure integer-division magic-multiply constants
-//!   ([`strength_reduce::signed_magic_64`]); the number theory a back-end
-//!   substitutes for a hardware `idiv`, IR-free.
-//! - [`target`] — [`target::build_machine`], the single `TargetMachine`
-//!   constructor (relocation / code-model defaults live here), so the
-//!   back-end never hand-rolls `create_target_machine` per emit site,
-//!   plus [`target::MachineCache`], the per-owner memo that amortises the
-//!   (non-free) LLVM subtarget scrape across same-config builds.
+//! Every name below is exported here, and only here — the modules are private,
+//! so this list is the whole of what the crate delivers rather than most of
+//! it. `deny(unreachable_pub)` is what keeps that a fact: an item left `pub`
+//! in a private module is published by nobody and reachable by nobody, and it
+//! reads to the next author as a door somebody meant to open. Read the list in
+//! ten groups:
+//!
+//! 1. **The carrier, and what it answers with**
+//! 2. **Control flow, as regions rather than blocks**
+//! 3. **Calls, and the signatures they imply**
+//! 4. **Reading a value, or a type, back**
+//! 5. **The LLVM types a back end names**
+//! 6. **How an operation is spelled**
+//! 7. **Annotating what was emitted**
+//! 8. **Defining and folding at module level**
+//! 9. **Target, optimisation, emission**
+//! 10. **Bookkeeping a back end rides on**
+//!
+//! ## 1. The carrier, and what it answers with
+//!
+//! The one type a lowerer holds: `FnBuilder` over the LLVM context and builder.
+//! Everything it hands back is a value that carries what a caller would otherwise
+//! have to remember — a `Block` it can only emit into, an `Addr` that knows its
+//! pointee, a `Cond` that is an `i1`, a `PhiSeal` that must be closed.
+//!
+//! ## 2. Control flow, as regions rather than blocks
+//!
+//! Each is a shape a back end would otherwise assemble from `append` and
+//! `cond_br`: open it, fill the arms, close it. All are `#[must_use]`, so a region
+//! left open is a compile error and not a block without a terminator.
+//!
+//! ## 3. Calls, and the signatures they imply
+//!
+//! `CallArgs` holds a call's operands and derives the parameter types from
+//! them, so the two cannot be stated apart; `FnParams` is the same builder where
+//! there are no values yet.
+//!
+//! ## 4. Reading a value, or a type, back
+//!
+//! The `IrResult` alternative to inkwell's panicking `into_*_value()`: the
+//! caller states the operand-kind invariant it holds, and a mismatch surfaces as a
+//! named refusal instead of a panic.
+//!
+//! ## 5. The LLVM types a back end names
+//!
+//! A width comes from an `IntKind`, not from a spelling; the pointer type is
+//! opaque and has one answer.
+//!
+//! ## 6. How an operation is spelled
+//!
+//! The facts that pick one instruction over another, each named for what it
+//! means in the language rather than for LLVM's token.
+//!
+//! ## 7. Annotating what was emitted
+//!
+//! Metadata and attributes: what the IR already says, plus what the back end
+//! knows and LLVM cannot re-derive. An attribute set is a comparable plan, so the
+//! derivation is testable by equality rather than by searching printed IR.
+//!
+//! ## 8. Defining and folding at module level
+//!
+//! Globals, intrinsic declarations, and merging another module in — each
+//! keyed by symbol name, which is what makes a second request idempotent instead
+//! of a second definition.
+//!
+//! ## 9. Target, optimisation, emission
+//!
+//! From a module to a file: which machine, which passes, which format — and
+//! the linker, driven in this process so it cannot be a version other than the one
+//! the compiler was built against.
+//!
+//! ## 10. Bookkeeping a back end rides on
+//!
+//! Not IR: the stores and oracles that would otherwise be re-invented per
+//! back end, each with an invariant worth holding in one place.
 
-// `deny` rather than `forbid` so four audited modules can carry an
-// `#[allow(unsafe_code)]`, each for an operation LLVM offers no safe path to:
-// `builder/gep.rs` (inkwell marks `build_gep` / `build_in_bounds_gep`
-// `unsafe` — the in-bounds proof is the caller's and no wrapper can discharge
-// it), `builder/flags.rs` (no constructor builds an `add` carrying both `nsw`
-// and `nuw`; the flag bits are set through `llvm-sys`),
-// `metadata/distinct.rs` (a self-referential node needs an operand rewritten
-// in place), and `lld.rs` (LLD's entry point is C++: `llvm::ArrayRef` and
-// `llvm::raw_ostream` do not cross an `extern "C"` boundary, so the call goes
-// through a shim, and reaching the shim is `unsafe`). In each case the choice
-// is where the `unsafe` lives: in one audited module here, or re-derived at
-// every back-end call site that needs the operation. Centralising it is what
-// `unsafe` encapsulation is for, and it lets the guarded surface stay whole
-// with no exception carved out of it. No fifth module may repeat the `allow`.
-#![deny(unsafe_code)]
-
-pub mod alloc;
-pub mod attr_plan;
-pub mod attributes;
-pub mod builder;
-pub mod builtins;
-pub mod cond_branch;
-pub mod counted_loop;
-pub mod dense_map;
-pub mod diamond;
-pub mod emit;
-pub mod fast_path;
-pub mod globals;
-pub mod identity;
-pub mod intrinsics;
-pub mod layout;
-pub mod link;
-pub mod lld;
-pub mod metadata;
-pub mod native_ir;
-pub mod passes;
-pub mod redirect;
-pub mod scoped_cache;
-pub mod strength_reduce;
-pub mod synth_fn;
-pub mod tag_switch;
-pub mod target;
-pub mod units;
+mod alloc;
+mod attr_plan;
+mod attributes;
+mod builder;
+mod builtins;
+mod cond_branch;
+mod counted_loop;
+mod dense_map;
+mod diamond;
+mod emit;
+mod fast_path;
+mod globals;
+mod identity;
+mod intrinsics;
+mod layout;
+mod link;
+mod lld;
+mod metadata;
+mod native_ir;
+mod passes;
+mod redirect;
+mod scoped_cache;
+mod strength_reduce;
+mod synth_fn;
+mod tag_switch;
+mod target;
+mod units;
 
 #[cfg(test)]
 mod tests;
 
+// ── 1. The carrier, and what it answers with ───────────────────────────────────
+pub use builder::{Addr, Block, Cond, ElemGep, FnBuilder, IrError, IrResult, PhiSeal};
+
+// ── 2. Control flow, as regions rather than blocks ─────────────────────────────
+pub use builder::{
+    GuardAbort, GuardLabels, GuardSplit, InBounds, IndexProof, IntWindow, SplitLabels, WindowGuard,
+    WindowGuardLabels,
+};
+pub use cond_branch::{
+    CondBranch, CondBranchElse, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge,
+    NullGuard, NullGuardLabels,
+};
+pub use counted_loop::{CountedLoop, CountedLoopLabels};
+pub use diamond::{BranchOutcome, Diamond};
+pub use fast_path::{FastPath, FastPathFallback, FastPathLabels};
+pub use synth_fn::{SynthFn, SynthFnPlan};
+pub use tag_switch::{TagSwitch, TagSwitchLabels};
+
+// ── 3. Calls, and the signatures they imply ────────────────────────────────────
+pub use alloc::{emit_checked_alloc, AllocLabels, AllocRequest, NullAbort};
+pub use builder::{
+    abi_fn_type, call_site_basic, code_fn_type, nth_param, ArgMismatch, CallArgs, CallShape,
+    FnParams, ShapedReturn,
+};
+
+// ── 4. Reading a value, or a type, back ────────────────────────────────────────
+pub use builder::{
+    expect_aggregate_struct, expect_array_type, expect_float, expect_float_type, expect_int,
+    expect_int_type, expect_ptr, expect_ptr_type, expect_struct, expect_struct_type, expect_vector,
+    expect_vector_type, instruction_of, operand_value, tag_first_constant,
+};
+
+// ── 5. The LLVM types a back end names ─────────────────────────────────────────
+pub use builder::{array_type_of, fat_pointer_type, int_type_of, opaque_ptr_type};
+
+// ── 6. How an operation is spelled ─────────────────────────────────────────────
+pub use builder::{
+    stamp_fast_math, stamp_fast_math_on_value, Abi64Encoding, FastMath, FloatCmp, IntCmp,
+    IntWrapFlags, OrderRel, PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec, Signedness,
+    SyncScope,
+};
+
+// ── 7. Annotating what was emitted ─────────────────────────────────────────────
 pub use attr_plan::{
     allocator_plan, apply_allocator_attrs, apply_fn_plan, AllocSizePlan, FnAttrPlan, ParamAttrPlan,
     ReturnAttrPlan,
@@ -130,45 +171,32 @@ pub use attributes::{
     apply_param_dereferenceable, apply_return_attr, apply_return_dereferenceable, set_call_conv,
     set_call_site_conv, Access, AttrKind, MemoryEffectSpec,
 };
-pub use builder::{
-    abi_fn_type, array_type_of, call_site_basic, code_fn_type, expect_aggregate_struct,
-    expect_array_type, expect_float, expect_float_type, expect_int, expect_int_type, expect_ptr,
-    expect_ptr_type, expect_struct, expect_struct_type, expect_vector, expect_vector_type,
-    fat_pointer_type, instruction_of, nth_param, opaque_ptr_type, operand_value, stamp_fast_math,
-    stamp_fast_math_on_value, tag_first_constant, Abi64Encoding, Addr, ArgMismatch, Block,
-    CallArgs, CallShape, Cond, ElemGep, FastMath, FloatCmp, FnBuilder, FnParams, GuardAbort,
-    GuardLabels, GuardSplit, InBounds, IndexProof, IntCmp, IntWindow, IntWrapFlags, IrError,
-    IrResult, OrderRel, PhiSeal, PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec,
-    ShapedReturn, Signedness, SplitLabels, SyncScope, WindowGuard, WindowGuardLabels,
-};
-pub use builtins::{Arity, BuiltinDispatcher};
-pub use cond_branch::{
-    CondBranch, CondBranchElse, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge,
-    NullGuard, NullGuardLabels,
-};
-pub use counted_loop::{CountedLoop, CountedLoopLabels};
-pub use dense_map::DenseMap;
-pub use diamond::Diamond;
-pub use emit::{verify_and_write, BackendError, EmitFormat, EmitTimings};
-pub use fast_path::{FastPath, FastPathFallback, FastPathLabels};
-pub use globals::{define_content_addressed, get_or_define_tls_global, GlobalScope};
-pub use identity::{LlvmTypeId, LlvmTypeIdentity, SsaId, SsaIdentity};
-pub use intrinsics::{get_or_create_global, get_or_declare_fn};
-pub use layout::AbiLayout;
-pub use link::{
-    import_bitcode_as_available_externally, import_ir_as_available_externally,
-    import_ir_as_linkonce_odr, link_bitcode_module, ModuleLinkError, LL_ATTR_TARGET_CPU,
-    LL_ATTR_TARGET_FEATURES,
-};
 pub use metadata::{MdBuilder, MdNode, MdOperand};
+
+// ── 8. Defining and folding at module level ────────────────────────────────────
+pub use globals::{define_content_addressed, get_or_define_tls_global, GlobalScope};
+pub use intrinsics::{get_or_create_global, get_or_declare_fn};
+pub use link::{
+    import_bitcode_as_available_externally, link_bitcode_module, ModuleLinkError,
+    LL_ATTR_TARGET_CPU, LL_ATTR_TARGET_FEATURES,
+};
 pub use native_ir::{NativeIrFoldError, NativeIrLeaf, NativeIrRegistry};
+pub use redirect::{redirect_allocators, RedirectOutcome, ALLOC_STATS_REDIRECTS};
+
+// ── 9. Target, optimisation, emission ──────────────────────────────────────────
+pub use emit::{verify_and_write, BackendError, EmitFormat, EmitTimings};
+pub use lld::{link as lld_link, Flavor as LldFlavor, LldError};
 pub use passes::{run_pipeline, MergeFunctions, PassPipeline};
-pub use scoped_cache::{BlockScoped, CacheScope, Clearable, FnScoped, ScopedCache, ScopedCacheSet};
-pub use strength_reduce::signed_magic_64;
-pub use synth_fn::{SynthFn, SynthFnPlan};
-pub use tag_switch::{TagSwitch, TagSwitchLabels};
 pub use target::{
     build_machine, build_machine_for_key, MachineCache, MachineKey, Reloc, TargetMachineError,
     DEFAULT_CODE_MODEL, DEFAULT_RELOC,
 };
 pub use units::{emit_units, UnitEmitError};
+
+// ── 10. Bookkeeping a back end rides on ─────────────────────────────────────────
+pub use builtins::{Arity, BuiltinDispatcher, LowerFn};
+pub use dense_map::DenseMap;
+pub use identity::{LlvmTypeId, LlvmTypeIdentity, SsaId, SsaIdentity};
+pub use layout::AbiLayout;
+pub use scoped_cache::{BlockScoped, CacheScope, Clearable, FnScoped, ScopedCache, ScopedCacheSet};
+pub use strength_reduce::signed_magic_64;

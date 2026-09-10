@@ -71,7 +71,7 @@ pub struct AllocLabels<'a> {
 ///
 /// # Errors
 ///
-/// [`IrError::Shape`] when the allocator's call site yields no value or yields
+/// [`IrError::Shape`](crate::IrError::Shape) when the allocator's call site yields no value or yields
 /// something that is not a pointer — a signature the caller declared wrongly,
 /// surfaced here rather than at `module.verify()`.
 pub fn emit_checked_alloc<'ctx>(

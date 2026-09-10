@@ -47,7 +47,7 @@ const TAG_WIDTH_MISMATCH: &str = "tag_first_constant: the tag width is not the t
 /// one before any block exists.
 ///
 /// # Errors
-/// [`IrError::Shape`] when `st` declares no fields, when field 0 is not an
+/// [`IrError::Shape`](crate::IrError::Shape) when `st` declares no fields, when field 0 is not an
 /// integer, or when `tag`'s width is not field 0's width.
 pub fn tag_first_constant<'ctx>(
     st: StructType<'ctx>,

@@ -15,7 +15,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Lane-wise integer compare `lhs <op> rhs` → `<N x i1>`.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn vector_int_compare(
         &self,
         cmp: IntCmp,
@@ -31,7 +31,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Lane-wise float compare `lhs <op> rhs` → `<N x i1>`.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn vector_float_compare(
         &self,
         cmp: FloatCmp,
@@ -47,7 +47,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Insert `element` at lane `index` of `vector` (`insertelement`).
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn insert_element<V: BasicValue<'ctx>>(
         &self,
         vector: VectorValue<'ctx>,
@@ -63,7 +63,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Extract lane `index` of `vector` (`extractelement`).
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn extract_element(
         &self,
         vector: VectorValue<'ctx>,
@@ -76,7 +76,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// `shufflevector left, right, mask`.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn shuffle_vector(
         &self,
         left: VectorValue<'ctx>,

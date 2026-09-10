@@ -69,7 +69,7 @@ impl<'ctx> SynthFn<'ctx> {
     /// position the builder there — remembering where the caller was.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when the builder is in no block: the region's whole
+    /// [`IrError::Shape`](crate::IrError::Shape) when the builder is in no block: the region's whole
     /// contract is to put the caller's insertion point back, and there is
     /// none to put back. Refusing is what keeps the omission impossible
     /// rather than silent.

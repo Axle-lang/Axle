@@ -15,6 +15,20 @@ The choice each one settles is *where* the `unsafe` lives: in one audited kernel
 module, or re-derived at every back-end call site. Centralising it keeps the
 guarded surface whole with no exception carved out of it.
 
+## One front door
+
+Every module is private, and the crate's surface is the `pub use` list at the
+top of `lib.rs`, grouped by the job a name does. The headings below name where
+code *lives*; they are not import paths, and a consumer has none.
+
+Two front doors onto one crate is the defect that removes: a name reachable
+through a module path but absent from the export list was published by nobody,
+and the two answers to "what does this crate deliver" drift apart with nothing
+to compare them. With one list, narrowing a door to `pub(crate)` is a deletion
+the compiler reports at every remaining call site, which is how the raw GEP
+family, `switch` and `branch_to_with` came off the surface: no back end was
+calling them, and the guarded regions above them are the doors that were meant.
+
 ## `builder` — `FnBuilder<'ctx, 'a>`
 
 Holds the `Context` + `Builder` and exposes intention-named operations:

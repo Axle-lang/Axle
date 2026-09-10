@@ -141,11 +141,11 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// caller has already allocated and stored into.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when the encoding declares a width the slot
+    /// [`IrError::Shape`](crate::IrError::Shape) when the encoding declares a width the slot
     /// cannot carry, or when `value`'s LLVM shape contradicts the encoding
     /// (a float value under an integer encoding, an `i32` under an `i16`
     /// encoding); otherwise propagates an inkwell
-    /// [`BuilderError`](inkwell::builder::BuilderError).
+    /// [`BuilderError`](inkwell::builder::BuilderError)(inkwell::builder::BuilderError).
     pub fn widen_to_abi64(
         &self,
         value: BasicValueEnum<'ctx>,
@@ -197,9 +197,9 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// caller loads the value out of it and frees the box.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when the encoding declares a width the slot
+    /// [`IrError::Shape`](crate::IrError::Shape) when the encoding declares a width the slot
     /// cannot carry, or when `raw` is not `i64`; otherwise propagates an
-    /// inkwell [`BuilderError`](inkwell::builder::BuilderError).
+    /// inkwell [`BuilderError`](inkwell::builder::BuilderError)(inkwell::builder::BuilderError).
     pub fn narrow_from_abi64(
         &self,
         raw: IntValue<'ctx>,

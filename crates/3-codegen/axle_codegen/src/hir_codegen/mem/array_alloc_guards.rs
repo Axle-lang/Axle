@@ -28,7 +28,7 @@
 
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
 
-use axle_codegen_kernel::alloc::{emit_checked_alloc, AllocLabels, AllocRequest, NullAbort};
+use axle_codegen_kernel::{emit_checked_alloc, AllocLabels, AllocRequest, NullAbort};
 use axle_codegen_kernel::{CallArgs, IntCmp, OrderRel};
 use axle_common::abi;
 

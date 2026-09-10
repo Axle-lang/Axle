@@ -53,6 +53,7 @@
 use inkwell::values::BasicValueEnum;
 
 use axle_codegen_kernel::expect_vector;
+use axle_common::IntKind;
 use axle_hir::{HirExpr, VectorShape};
 
 use super::{vec_llvm_ty, ProgramCodegen};
@@ -128,5 +129,5 @@ pub(super) fn lower_store<'ctx, 'hir>(
         .map_err(|_| internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED))?;
     // Store returns `Unit` — represented as the `i8` constant zero
     // so value-flow stays uniform with scalar statements.
-    Ok(cg.ir().const_i8(0).into())
+    Ok(cg.ir().const_of_kind(IntKind::I8, 0).into())
 }

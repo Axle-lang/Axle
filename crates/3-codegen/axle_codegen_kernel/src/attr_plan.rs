@@ -160,12 +160,12 @@ impl FnAttrPlan {
 }
 
 /// The refusal when a would-be allocator does not return a pointer.
-pub const ERR_ALLOCATOR_RETURNS_NON_POINTER: &str =
+pub(crate) const ERR_ALLOCATOR_RETURNS_NON_POINTER: &str =
     "allocator attributes need a pointer-returning callee";
 
 /// The refusal when parameter 0 — the one `allocsize(0)` names as the byte
 /// count — is not an integer.
-pub const ERR_ALLOCATOR_SIZE_PARAM_NOT_INT: &str =
+pub(crate) const ERR_ALLOCATOR_SIZE_PARAM_NOT_INT: &str =
     "allocator attributes need an integer size in parameter 0";
 
 /// The attribute set LLVM reads off a libc `malloc`: a `noalias` result of
@@ -248,7 +248,7 @@ pub fn apply_allocator_attrs<'ctx>(
 /// slot rather than appending a competing one.
 ///
 /// # Errors
-/// [`IrError::Shape`] when a parameter slot or an `allocsize` operand is past
+/// [`IrError::Shape`](crate::IrError::Shape) when a parameter slot or an `allocsize` operand is past
 /// the function's arity, or when an `align` operand is not a non-zero power of
 /// two within LLVM's range. In every case the function is left exactly as it
 /// was found.

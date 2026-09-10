@@ -40,19 +40,19 @@ use crate::builder::{IrError, IrResult};
 /// The refusal when a redirect is asked for with an empty symbol name. An empty
 /// name matches nothing and would read as [`RedirectOutcome::Absent`] — a
 /// well-formed "nothing to do" answer to a malformed question.
-pub const ERR_EMPTY_SYMBOL: &str = "a redirect needs two non-empty symbol names";
+pub(crate) const ERR_EMPTY_SYMBOL: &str = "a redirect needs two non-empty symbol names";
 
 /// The refusal when a symbol is redirected onto itself. Harmless to perform and
 /// impossible to mean, so it is a mistake at the call site rather than a state
 /// of the module.
-pub const ERR_REDIRECT_TO_SELF: &str = "a symbol cannot be redirected onto itself";
+pub(crate) const ERR_REDIRECT_TO_SELF: &str = "a symbol cannot be redirected onto itself";
 
 /// The refusal when a table entry could not be applied for a reason that is
 /// *about the module*: the source carries a body here, or the target name is
 /// already taken. Either means the module is not the one the caller believed it
 /// was redirecting, and continuing produces a half-instrumented artefact that
 /// looks exactly like a whole one.
-pub const ERR_REDIRECT_REFUSED: &str = "a redirect could not be applied to this module";
+pub(crate) const ERR_REDIRECT_REFUSED: &str = "a redirect could not be applied to this module";
 
 /// Why a redirect did not happen.
 ///
@@ -162,8 +162,8 @@ pub fn redirect_allocators(module: &Module<'_>) -> IrResult<usize> {
 /// # Errors
 ///
 /// [`IrError::IllegalArgument`] for a malformed pair (see [`redirect_symbol`]),
-/// [`IrError::Shape`] for a pair refused by the state of the module.
-pub fn redirect_symbols(module: &Module<'_>, pairs: &[(&str, &str)]) -> IrResult<usize> {
+/// [`IrError::Shape`](crate::IrError::Shape) for a pair refused by the state of the module.
+pub(crate) fn redirect_symbols(module: &Module<'_>, pairs: &[(&str, &str)]) -> IrResult<usize> {
     let mut applied = 0usize;
     for (from, to) in pairs {
         match redirect_symbol(module, from, to)? {
@@ -191,7 +191,11 @@ pub fn redirect_symbols(module: &Module<'_>, pairs: &[(&str, &str)]) -> IrResult
 /// name, or a symbol redirected onto itself. Neither describes a state of the
 /// module, so neither is a [`RedirectOutcome`]: they are mistakes one line up,
 /// and returning `Absent` for them would answer a question nobody asked.
-pub fn redirect_symbol(module: &Module<'_>, from: &str, to: &str) -> IrResult<RedirectOutcome> {
+pub(crate) fn redirect_symbol(
+    module: &Module<'_>,
+    from: &str,
+    to: &str,
+) -> IrResult<RedirectOutcome> {
     if from.is_empty() || to.is_empty() {
         return Err(IrError::IllegalArgument {
             what: ERR_EMPTY_SYMBOL,

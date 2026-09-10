@@ -46,9 +46,9 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Emit a `return value` (or `return void` when `value` is `None`).
     ///
     /// # Errors
-    /// [`IrError::Shape`] when the current block is already terminated
+    /// [`IrError::Shape`](crate::IrError::Shape) when the current block is already terminated
     /// (a second terminator is invalid IR); otherwise propagates an
-    /// inkwell [`BuilderError`].
+    /// inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn ret(&self, value: Option<&dyn BasicValue<'ctx>>) -> IrResult<InstructionValue<'ctx>> {
         self.require_open_block(TERMINATED_RET)?;
         Ok(self.builder.build_return(value)?)
@@ -58,7 +58,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// decides the answer, how the operands are read.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_compare(
         &self,
         cmp: IntCmp,
@@ -79,7 +79,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// detour when both sides are already pointers.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn ptr_compare(
         &self,
         cmp: IntCmp,
@@ -103,7 +103,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// exists solely as its building block.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub(crate) fn alloca<T: BasicType<'ctx>>(
         &self,
         ty: T,
@@ -123,7 +123,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// paths that would never have reached the original site.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`] from the call.
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError) from the call.
     pub fn call_at_top_of(
         &self,
         block: Block<'ctx>,
@@ -138,7 +138,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// the NaN answer that operator means.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn float_compare(
         &self,
         cmp: FloatCmp,
@@ -157,7 +157,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Bitwise `not value`.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn not<T: IntMathValue<'ctx>>(&self, value: T, name: &str) -> IrResult<T> {
         Ok(self.builder.build_not(value, name)?)
     }
@@ -166,7 +166,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// the field as a [`BasicValueEnum`].
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`] (e.g. `index` out of range).
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError) (e.g. `index` out of range).
     pub fn extract_value<A: AggregateValue<'ctx>>(
         &self,
         agg: A,
@@ -187,10 +187,10 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// `ptr` must be aligned to `value`'s width and the width a power-of-two
     /// ≥ 8; both are enforced by inkwell and surface as a
-    /// [`BuilderError`](inkwell::builder::BuilderError).
+    /// [`BuilderError`](inkwell::builder::BuilderError)(inkwell::builder::BuilderError).
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`] (an operand width that is not a
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError) (an operand width that is not a
     /// power-of-two ≥ 8, or an ordering invalid for a read-modify-write such
     /// as `NotAtomic` / `Unordered`).
     pub fn atomicrmw(
@@ -214,7 +214,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// rather than documents.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn fence(
         &self,
         ordering: AtomicOrdering,
@@ -229,7 +229,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// (callers read its basic value, or ignore it for a void call).
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn call(
         &self,
         function: FunctionValue<'ctx>,
@@ -245,7 +245,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// build time.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn call_indirect(
         &self,
         fn_ty: FunctionType<'ctx>,
@@ -262,7 +262,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// `ty`.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_s_extend_or_bit_cast(
         &self,
         value: IntValue<'ctx>,
@@ -277,7 +277,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Zero-extend (or bit-cast) `value` to `ty`.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_z_extend_or_bit_cast(
         &self,
         value: IntValue<'ctx>,
@@ -293,10 +293,10 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// arms and an `else_block` default.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when the current block is already terminated
+    /// [`IrError::Shape`](crate::IrError::Shape) when the current block is already terminated
     /// (a second terminator is invalid IR); otherwise propagates an
-    /// inkwell [`BuilderError`].
-    pub fn switch(
+    /// inkwell [`BuilderError`](inkwell::builder::BuilderError).
+    pub(crate) fn switch(
         &self,
         value: IntValue<'ctx>,
         else_block: Block<'ctx>,
@@ -342,7 +342,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell builder error from the branch.
-    pub fn branch_to_with(
+    pub(crate) fn branch_to_with(
         &self,
         dst: Block<'ctx>,
         value: Option<BasicValueEnum<'ctx>>,
@@ -354,7 +354,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Bitwise `lhs ^ rhs`.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn xor<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         Ok(self.builder.build_xor(lhs, rhs, name)?)
     }
@@ -362,7 +362,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Bitwise `lhs | rhs`.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn or<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         Ok(self.builder.build_or(lhs, rhs, name)?)
     }
@@ -370,7 +370,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Truncate `value` to the narrower float type `ty`.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn float_trunc(
         &self,
         value: FloatValue<'ctx>,
@@ -383,7 +383,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Extend `value` to the wider float type `ty`.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn float_ext(
         &self,
         value: FloatValue<'ctx>,
@@ -396,7 +396,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Bit-cast `value` to `ty` (no bit reinterpretation cost).
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn bit_cast<V: BasicValue<'ctx>, T: BasicType<'ctx>>(
         &self,
         value: V,
@@ -413,7 +413,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// [`Self::phi`] when all incomings are known upfront.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn phi_seal<T: BasicType<'ctx>>(
         &self,
         ty: T,
@@ -429,7 +429,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// `into_struct_value()`.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`] (e.g. `index` out of range for
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError) (e.g. `index` out of range for
     /// the aggregate).
     pub fn insert_value<A: AggregateValue<'ctx>, V: BasicValue<'ctx>>(
         &self,
