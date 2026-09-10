@@ -5,11 +5,11 @@
 //! target) pair.
 
 use inkwell::types::{BasicTypeEnum, IntType};
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue, IntValue};
+use inkwell::values::{BasicValueEnum, FunctionValue, IntValue};
 
 use axle_codegen_kernel::{
-    expect_float, expect_float_type, expect_int, expect_int_type, get_or_declare_fn, GuardAbort,
-    IntWindow, IntWrapFlags, Signedness, WindowGuardLabels,
+    expect_float, expect_float_type, expect_int, expect_int_type, get_or_declare_fn, CallArgs,
+    GuardAbort, IntWindow, IntWrapFlags, Signedness, WindowGuardLabels,
 };
 use axle_common::abi::{narrow_trap, symbol};
 use axle_hir::NarrowingFit;
@@ -227,14 +227,11 @@ fn narrow_trap_args<'ctx, 'hir>(
     // trap that sits on the path an execution actually takes.
     let value = cg.match_int_width(iv, i64_ty, signedness)?;
     let readings = narrow_trap::Readings::new(!signedness.is_signed(), !dst.is_signed());
-    let words = [
-        value.into(),
-        cg.ir().const_exact(i64_ty, dst.min())?.into(),
-        cg.ir().const_exact(i64_ty, dst.max())?.into(),
-        cg.ir()
-            .const_exact(i64_ty, i128::from(readings.word()))?
-            .into(),
-    ];
+    let words = CallArgs::new()
+        .and(value)
+        .and(cg.ir().const_exact(i64_ty, dst.min())?)
+        .and(cg.ir().const_exact(i64_ty, dst.max())?)
+        .and(cg.ir().const_exact(i64_ty, i128::from(readings.word()))?);
     let panic_fn = cg.declare_runtime(symbol::PANIC_NARROW)?;
     Ok(NarrowTrap { panic_fn, words })
 }
@@ -248,7 +245,7 @@ struct NarrowTrap<'ctx> {
     /// `axle_panic_narrow`, declared in this module.
     panic_fn: FunctionValue<'ctx>,
     /// The refused value, the window it missed, and how to read them.
-    words: [BasicMetadataValueEnum<'ctx>; 4],
+    words: CallArgs<'ctx>,
 }
 
 /// Reconcile an int value's width against `target_ty` via the single
@@ -366,7 +363,9 @@ fn float_to_int<'ctx, 'hir>(
     };
     let fty = int_ty.fn_type(&[fv.get_type().into()], false);
     let func = get_or_declare_fn(&cg.mcg.module, &name, fty)?;
-    let call = cg.ir().call(func, &[fv.into()], labels::LL_FPTOSI_SAT)?;
+    let call = cg
+        .ir()
+        .call(func, &CallArgs::new().and(fv), labels::LL_FPTOSI_SAT)?;
     cg.call_basic_value(call, msg::FPTOSI_SAT_NO_VALUE)
 }
 

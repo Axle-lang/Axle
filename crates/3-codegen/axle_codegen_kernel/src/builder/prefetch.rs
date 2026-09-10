@@ -34,6 +34,7 @@
 use inkwell::types::{BasicMetadataTypeEnum, FunctionType};
 use inkwell::values::{FunctionValue, PointerValue};
 
+use super::CallArgs;
 use super::{FnBuilder, IrError, IrResult};
 
 /// Whether the prefetched line is going to be read or written.
@@ -195,16 +196,12 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         let i32t = self.ctx.i32_type();
         // A prefetch answers nothing, so the call takes no name: naming a void
         // call is what makes LLVM append `.N` suffixes to an unused value.
-        self.call(
-            intrinsic,
-            &[
-                addr.into(),
-                i32t.const_int(rw, false).into(),
-                i32t.const_int(locality, false).into(),
-                i32t.const_int(cache, false).into(),
-            ],
-            "",
-        )?;
+        let args = CallArgs::new()
+            .and(addr)
+            .and(i32t.const_int(rw, false))
+            .and(i32t.const_int(locality, false))
+            .and(i32t.const_int(cache, false));
+        self.call(intrinsic, &args, "")?;
         Ok(())
     }
 }

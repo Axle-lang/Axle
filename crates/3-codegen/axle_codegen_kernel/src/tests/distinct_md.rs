@@ -9,7 +9,7 @@
 use inkwell::context::Context;
 use inkwell::values::MetadataValue;
 
-use crate::metadata::{kind_id, md_node, md_string, set_metadata, MdNode};
+use crate::metadata::{kind_id, set_metadata, MdBuilder, MdNode};
 
 /// Build a two-block function whose branch carries `node` under the
 /// `llvm.loop` kind — the production shape — and return the printed module.
@@ -43,7 +43,8 @@ fn attach_to_a_branch_and_print<'ctx>(ctx: &'ctx Context, node: MdNode<'ctx>) ->
 #[test]
 fn test_distinct_self_referential_gives_equal_properties_two_identities() {
     let ctx = Context::create();
-    let props = [md_string(&ctx, "llvm.loop.unroll.disable").into()];
+    let md = MdBuilder::new(&ctx);
+    let props = [md.string("llvm.loop.unroll.disable")];
 
     let a = MdNode::distinct_self_referential(&ctx, &props).expect("a node is built");
     let b = MdNode::distinct_self_referential(&ctx, &props).expect("a node is built");
@@ -54,8 +55,8 @@ fn test_distinct_self_referential_gives_equal_properties_two_identities() {
 
     // The contrast that makes the claim mean something: the same properties
     // through the uniquing constructor *do* collapse.
-    let uniqued_a = md_node(&ctx, &props);
-    let uniqued_b = md_node(&ctx, &props);
+    let uniqued_a = md.node(&props);
+    let uniqued_b = md.node(&props);
     assert_eq!(
         uniqued_a, uniqued_b,
         "test premise: md_node uniques equal tuples, which is why the \
@@ -68,7 +69,8 @@ fn test_distinct_self_referential_gives_equal_properties_two_identities() {
 #[test]
 fn test_distinct_self_referential_prints_the_distinct_form() {
     let ctx = Context::create();
-    let node = MdNode::distinct_self_referential(&ctx, &[md_string(&ctx, "axle.probe").into()])
+    let md = MdBuilder::new(&ctx);
+    let node = MdNode::distinct_self_referential(&ctx, &[md.string("axle.probe")])
         .expect("a node is built");
     let ir = attach_to_a_branch_and_print(&ctx, node);
     assert!(
@@ -82,12 +84,10 @@ fn test_distinct_self_referential_prints_the_distinct_form() {
 #[test]
 fn test_distinct_self_referential_keeps_every_caller_property() {
     let ctx = Context::create();
+    let md = MdBuilder::new(&ctx);
     let node = MdNode::distinct_self_referential(
         &ctx,
-        &[
-            md_string(&ctx, "axle.first").into(),
-            md_string(&ctx, "axle.second").into(),
-        ],
+        &[md.string("axle.first"), md.string("axle.second")],
     )
     .expect("a node is built");
 

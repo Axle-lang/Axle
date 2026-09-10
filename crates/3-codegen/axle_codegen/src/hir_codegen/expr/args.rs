@@ -1,14 +1,14 @@
-//! Argument-vector lowering helpers.
+//! Argument lowering.
 //!
-//! Several call-emission sites need the same step: lower each HIR
-//! argument and collect the values into the `BasicMetadataValueEnum`
-//! shape `Builder::build_call` expects. These free functions own that
-//! loop so the sites stay a single `args::lower_args(...)?` call, and the
-//! per-argument bounds sema proved are announced from one place.
+//! Several call-emission sites need the same step: lower each HIR argument and
+//! collect the values into the [`CallArgs`] a call is emitted from. These free
+//! functions own that loop so the sites stay a single
+//! `args::lower_args(...)?` call, and the per-argument bounds sema proved are
+//! announced from one place.
 
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
+use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{IntCmp, OrderRel};
+use axle_codegen_kernel::{CallArgs, IntCmp, OrderRel};
 use axle_hir::{CallEffect, HirExpr, HirExprKind, Interval, ProvenRange, POS_INF};
 
 use super::ProgramCodegen;
@@ -45,15 +45,14 @@ impl ArgProofs<'_> {
 }
 
 /// Lower a slice of HIR expression args into the
-/// `BasicMetadataValueEnum` shape `Builder::build_call` expects.
-/// Single allocation with `Vec::with_capacity` so repeated `push`
-/// doesn't grow the vec.
+/// [`CallArgs`], which is what a call is emitted from. Sized up front so
+/// repeated pushes never regrow it.
 pub(in crate::hir_codegen) fn lower_args<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     args: &[HirExpr],
     proofs: ArgProofs<'_>,
-) -> Result<Vec<BasicMetadataValueEnum<'ctx>>, CodegenError> {
-    let mut out = Vec::with_capacity(args.len());
+) -> Result<CallArgs<'ctx>, CodegenError> {
+    let mut out = CallArgs::with_capacity(args.len());
     push_lowered_args(cg, &mut out, args, proofs)?;
     Ok(out)
 }
@@ -67,9 +66,9 @@ pub(in crate::hir_codegen) fn lower_args_prepended<'ctx>(
     first: BasicValueEnum<'ctx>,
     args: &[HirExpr],
     proofs: ArgProofs<'_>,
-) -> Result<Vec<BasicMetadataValueEnum<'ctx>>, CodegenError> {
-    let mut out = Vec::with_capacity(args.len() + 1);
-    out.push(first.into());
+) -> Result<CallArgs<'ctx>, CodegenError> {
+    let mut out = CallArgs::with_capacity(args.len() + 1);
+    out.push(first);
     push_lowered_args(cg, &mut out, args, proofs)?;
     Ok(out)
 }
@@ -81,12 +80,12 @@ pub(in crate::hir_codegen) fn lower_args_prepended<'ctx>(
 /// pre-`with_capacity`s `out` so this never regrows the vec.
 fn push_lowered_args<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-    out: &mut Vec<BasicMetadataValueEnum<'ctx>>,
+    out: &mut CallArgs<'ctx>,
     args: &[HirExpr],
     proofs: ArgProofs<'_>,
 ) -> Result<(), CodegenError> {
     for (i, a) in args.iter().enumerate() {
-        out.push(lower_arg(cg, a, proofs.at(i))?.into());
+        out.push(lower_arg(cg, a, proofs.at(i))?);
     }
     Ok(())
 }
@@ -537,12 +536,16 @@ mod tests {
             3,
             "receiver + 2 args must yield 3 metadata slots"
         );
-        let extract = |m: BasicMetadataValueEnum| match m {
-            BasicMetadataValueEnum::IntValue(i) => i.get_zero_extended_constant(),
-            _ => None,
-        };
-        assert_eq!(extract(out[0]), Some(11), "slot 0 must be the receiver");
-        assert_eq!(extract(out[1]), Some(22), "slot 1 must be the first arg");
-        assert_eq!(extract(out[2]), Some(33), "slot 2 must be the second arg");
+        assert_eq!(out.const_int_at(0), Some(11), "slot 0 must be the receiver");
+        assert_eq!(
+            out.const_int_at(1),
+            Some(22),
+            "slot 1 must be the first arg"
+        );
+        assert_eq!(
+            out.const_int_at(2),
+            Some(33),
+            "slot 2 must be the second arg"
+        );
     }
 }

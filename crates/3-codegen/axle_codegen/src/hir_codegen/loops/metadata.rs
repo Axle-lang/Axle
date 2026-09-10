@@ -27,9 +27,9 @@
 //! `MdNode::distinct_self_referential` owns that shape, identity slot
 //! included, so this module hands it properties and nothing else.
 
-use inkwell::values::{BasicMetadataValueEnum, InstructionValue};
+use inkwell::values::InstructionValue;
 
-use axle_codegen_kernel::{MdBuilder, MdNode};
+use axle_codegen_kernel::{MdBuilder, MdNode, MdOperand};
 use axle_common::abi::loop_hints;
 use axle_common::{IntKind, VectorizeHint};
 
@@ -65,8 +65,8 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
     // filled there, so the mistake this shape invites — forgetting the
     // placeholder and having the rewrite eat the first real property — is
     // not expressible here.
-    let loop_operands: Vec<BasicMetadataValueEnum<'ctx>> =
-        properties.into_iter().map(|p| p.as_operand()).collect();
+    let loop_operands: Vec<MdOperand<'ctx>> =
+        properties.into_iter().map(MdNode::as_operand).collect();
     let loop_md = MdNode::distinct_self_referential(cg.context, &loop_operands)?;
     md.stamp_node(latch_br, loop_hints::KIND_LLVM_LOOP, loop_md)?;
     Ok(())
@@ -76,20 +76,20 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
 /// operand. LLVM treats some hints (e.g. `llvm.loop.unroll.disable`)
 /// as bool tags whose presence alone carries the meaning.
 fn tag_property<'ctx>(md: MdBuilder<'ctx>, name: &str) -> MdNode<'ctx> {
-    let operands: [BasicMetadataValueEnum<'ctx>; 1] = [md.string(name).into()];
+    let operands: [MdOperand<'ctx>; 1] = [md.string(name)];
     md.node(&operands)
 }
 
 /// Build a single `!{ !"<name>", i1 <value> }` property node.
 fn bool_property<'ctx>(md: MdBuilder<'ctx>, name: &str, value: bool) -> MdNode<'ctx> {
-    let operands: [BasicMetadataValueEnum<'ctx>; 2] = [md.string(name).into(), md.flag(value)];
+    let operands: [MdOperand<'ctx>; 2] = [md.string(name), md.flag(value)];
     md.node(&operands)
 }
 
 /// Build a single `!{ !"<name>", i32 <value> }` property node.
 fn i32_property<'ctx>(md: MdBuilder<'ctx>, name: &str, value: u32) -> MdNode<'ctx> {
-    let operands: [BasicMetadataValueEnum<'ctx>; 2] = [
-        md.string(name).into(),
+    let operands: [MdOperand<'ctx>; 2] = [
+        md.string(name),
         md.int_operand(IntKind::I32, u64::from(value)),
     ];
     md.node(&operands)

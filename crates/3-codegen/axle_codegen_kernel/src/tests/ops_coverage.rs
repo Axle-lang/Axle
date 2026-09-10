@@ -8,6 +8,7 @@ use inkwell::{AtomicOrdering, AtomicRMWBinOp};
 
 use super::i64_fn_fixture;
 use crate::builder::{FloatCmp, IntCmp};
+use crate::CallArgs;
 use crate::{FnBuilder, SyncScope};
 
 #[test]
@@ -200,7 +201,7 @@ fn call_and_global_string_build_valid_ir() {
     let fb = FnBuilder::new(&ctx, &builder);
 
     let p = f.get_nth_param(0).unwrap().into_int_value();
-    let site = fb.call(callee, &[p.into()], "call").unwrap();
+    let site = fb.call(callee, &CallArgs::new().and(p), "call").unwrap();
     let returned = match site.try_as_basic_value() {
         inkwell::values::ValueKind::Basic(v) => v.into_int_value(),
         inkwell::values::ValueKind::Instruction(_) => {

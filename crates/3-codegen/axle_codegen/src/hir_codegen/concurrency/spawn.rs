@@ -12,7 +12,7 @@ use inkwell::types::{BasicTypeEnum, StructType};
 use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
 use inkwell::AtomicOrdering;
 
-use axle_codegen_kernel::SyncScope;
+use axle_codegen_kernel::{CallArgs, SyncScope};
 use axle_common::abi::symbol;
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirType};
 
@@ -114,7 +114,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     let thunk_ptr = thunk.as_global_value().as_pointer_value();
     let site = cg.ir().call(
         spawn_fn,
-        &[thunk_ptr.into(), args_ptr.into()],
+        &CallArgs::new().and(thunk_ptr).and(args_ptr),
         labels::LL_SPAWN_CALL,
     )?;
     let handle = cg.call_basic_value(site, "axle_thread_spawn must return an i64")?;

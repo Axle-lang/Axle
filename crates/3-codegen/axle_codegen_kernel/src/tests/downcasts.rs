@@ -18,6 +18,7 @@ use inkwell::AddressSpace;
 
 use super::i64_fn_fixture;
 use crate::builder::call_site_basic;
+use crate::CallArgs;
 use crate::{
     expect_aggregate_struct, expect_float, expect_int, expect_ptr, expect_struct, expect_vector,
     FnBuilder, IrError,
@@ -137,7 +138,7 @@ fn test_call_site_basic_on_a_value_returning_call_is_some() {
     let callee = module.add_function("g", i64t.fn_type(&[], false), None);
     let fb = FnBuilder::new(&ctx, &builder);
 
-    let site = fb.call(callee, &[], "c").unwrap();
+    let site = fb.call(callee, &CallArgs::new(), "c").unwrap();
     let returned = call_site_basic(site).expect("an i64-returning call yields a basic value");
 
     let want: BasicTypeEnum = i64t.into();
@@ -157,7 +158,7 @@ fn test_call_site_basic_on_a_void_call_is_none() {
 
     // A void call names no SSA value, so the call site must reduce to `None`
     // rather than to a placeholder a downcast would then mis-read.
-    let site = fb.call(callee, &[], "").unwrap();
+    let site = fb.call(callee, &CallArgs::new(), "").unwrap();
     assert!(call_site_basic(site).is_none());
 }
 
@@ -172,7 +173,7 @@ fn test_call_site_basic_on_a_struct_returning_call_is_some() {
 
     // The `{ iN, i1 }` shape the overflow intrinsics ride: an aggregate return
     // is still a basic value, so the reduction must not treat it as void.
-    let site = fb.call(callee, &[], "c").unwrap();
+    let site = fb.call(callee, &CallArgs::new(), "c").unwrap();
     let returned = call_site_basic(site).expect("a struct-returning call yields a basic value");
 
     assert!(expect_struct(returned, "aggregate return is a struct").is_ok());

@@ -26,7 +26,7 @@ use inkwell::values::{BasicMetadataValueEnum, InstructionValue, MetadataValue};
 
 use crate::{IrError, IrResult};
 
-pub use writer::MdBuilder;
+pub use writer::{MdBuilder, MdOperand};
 
 /// LLVM's canonical discriminator string for a `!prof` branch-weight
 /// node. This is an LLVM-fixed metadata token, not an Axle concept, so
@@ -47,8 +47,24 @@ pub struct MdNode<'ctx>(MetadataValue<'ctx>);
 impl<'ctx> MdNode<'ctx> {
     /// This node as an operand for a *parent* node's list (a TBAA tag
     /// references its type node this way).
-    pub fn as_operand(self) -> BasicMetadataValueEnum<'ctx> {
-        self.0.into()
+    pub fn as_operand(self) -> writer::MdOperand<'ctx> {
+        writer::MdOperand::of_node(self.0)
+    }
+
+    /// The node this one names as its first operand, when that operand is a
+    /// node at all.
+    ///
+    /// The one question a back end asks *of* a built node: LLVM's struct-path
+    /// alias analysis reads a field tag's leading operand as the type it is
+    /// contained in, so a caller checking containment is asking exactly this.
+    /// Answering it here keeps the operand-by-operand walk — and the
+    /// argument-position enum it comes back in — inside this crate.
+    #[must_use]
+    pub fn base_node(self) -> Option<MdNode<'ctx>> {
+        match self.0.get_node_values()?.first()? {
+            BasicMetadataValueEnum::MetadataValue(base) => Some(MdNode(*base)),
+            _ => None,
+        }
     }
 
     /// The raw inkwell node, for reading a node back operand by operand

@@ -85,10 +85,9 @@
 //! the one the SipHash vectors met: known-answer vectors *proven to move*
 //! when a round is dropped or a constant changed.
 
-use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::{BasicValueEnum, IntValue};
 
-use axle_codegen_kernel::{expect_int, expect_ptr, get_or_create_global, Addr};
+use axle_codegen_kernel::{expect_int, expect_ptr, get_or_create_global, Addr, CallArgs};
 use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
 use axle_common::hashing::{
     SPLITMIX64_MUL1, SPLITMIX64_MUL2, SPLITMIX64_SHIFT1, SPLITMIX64_SHIFT2, SPLITMIX64_SHIFT3,
@@ -228,7 +227,7 @@ pub(in crate::hir_codegen) fn emit_hash_seed_init(
     let symbol = stdlib_symbol::mangle(mod_path::RANDOM, fn_name::NEXT_I64);
     let func = cg.declare_shaped_fn(&symbol, fn_ty)?;
     for name in [LL_HASH_SEED_LO, LL_HASH_SEED_HI] {
-        let site = cg.ir().call(func, &[], labels::LL_NOOP)?;
+        let site = cg.ir().call(func, &CallArgs::new(), labels::LL_NOOP)?;
         let word = cg.call_basic_value(site, msg::HASH_KEY_NATIVE_NO_VALUE.to_string())?;
         let g = hash_seed_global(cg, name)?;
         cg.ir().store_at(g, word)?;
@@ -291,20 +290,11 @@ fn call_hash_string<'ctx, 'hir>(
     // `tools/watchdogs/check_hash_seed_before_use.sh` freezes it.
     let symbol = stdlib_symbol::mangle(mod_path::HASHING, fn_name::HASH_STRING_SEEDED);
     let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.opaque_ptr_type();
-    let fn_ty = i64_ty.fn_type(
-        &[
-            BasicMetadataTypeEnum::PointerType(ptr_ty),
-            BasicMetadataTypeEnum::IntType(i64_ty),
-            BasicMetadataTypeEnum::IntType(i64_ty),
-        ],
-        false,
-    );
-    let func = cg.declare_shaped_fn(&symbol, fn_ty)?;
     let (k0, k1) = load_hash_key(cg)?;
-    let site = cg
-        .ir()
-        .call(func, &[s.into(), k0.into(), k1.into()], labels::LL_NOOP)?;
+    let args = CallArgs::new().and(s).and(k0).and(k1);
+    let fn_ty = args.fn_type(i64_ty.into())?;
+    let func = cg.declare_shaped_fn(&symbol, fn_ty)?;
+    let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
     cg.call_basic_value(site, msg::HASH_KEY_NATIVE_NO_VALUE.to_string())
 }
 

@@ -23,9 +23,9 @@
 
 use inkwell::context::Context;
 use inkwell::types::{BasicType, IntType};
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, IntValue};
+use inkwell::values::{BasicValueEnum, IntValue};
 
-use axle_codegen_kernel::expect_int;
+use axle_codegen_kernel::{expect_int, CallArgs};
 use axle_hir::HirExpr;
 
 use super::ProgramCodegen;
@@ -55,14 +55,11 @@ pub(super) fn lower_abs<'ctx, 'hir>(
     }
     let intrinsic_name = labels::ll_abs_intrinsic(bits);
     let bool_ty = cg.ir().bool_type();
-    let fn_ty = int_ty.fn_type(&[int_ty.into(), bool_ty.into()], false);
-    let func = cg.declare_shaped_fn(&intrinsic_name, fn_ty)?;
     let is_int_min_poison = bool_ty.const_zero();
-    let site = cg.ir().call(
-        func,
-        &[int_v.into(), is_int_min_poison.into()],
-        labels::LL_ABS,
-    )?;
+    let args = CallArgs::new().and(int_v).and(is_int_min_poison);
+    let fn_ty = args.fn_type(int_ty.as_basic_type_enum())?;
+    let func = cg.declare_shaped_fn(&intrinsic_name, fn_ty)?;
+    let site = cg.ir().call(func, &args, labels::LL_ABS)?;
     cg.call_basic_value(site, msg::LLVM_ABS_NO_VALUE)
 }
 
@@ -212,20 +209,14 @@ fn lower_funnel_rotate<'ctx, 'hir>(
     } else {
         cg.ir().int_z_extend(raw_count, int_ty, labels::LL_NOOP)?
     };
-    let fn_ty = int_ty.fn_type(
-        &[
-            int_ty.as_basic_type_enum().into(),
-            int_ty.as_basic_type_enum().into(),
-            int_ty.as_basic_type_enum().into(),
-        ],
-        false,
-    );
+    // The funnel shift takes the value twice and the count once; the
+    // declaration reads those three widths off the arguments rather than
+    // restating them, so a count brought to the wrong width cannot be declared
+    // away.
+    let args = CallArgs::new().and(value).and(value).and(count);
+    let fn_ty = args.fn_type(int_ty.as_basic_type_enum())?;
     let func = cg.declare_shaped_fn(intrinsic, fn_ty)?;
-    let site = cg.ir().call(
-        func,
-        &[value.into(), value.into(), count.into()],
-        labels::LL_NOOP,
-    )?;
+    let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
     cg.call_basic_value(site, msg::bit_intrinsic_no_value(intrinsic))
 }
 
@@ -249,23 +240,14 @@ fn lower_unary_intrinsic<'ctx, 'hir>(
     // pads the high bits with zeros, inflating the leading-zero count —
     // so a mismatch is surfaced as a sema↔codegen drift, never patched.
     let arg = check_intrinsic_width(cg.lower_int(&args[0])?, int_ty, intrinsic)?;
-    let fn_ty = if needs_is_zero_poison {
-        int_ty.fn_type(
-            &[
-                int_ty.as_basic_type_enum().into(),
-                cg.ir().bool_type().as_basic_type_enum().into(),
-            ],
-            false,
-        )
-    } else {
-        int_ty.fn_type(&[int_ty.as_basic_type_enum().into()], false)
-    };
+    // The declaration's parameter list is the arguments' own types, so the two
+    // cannot say different things about the poison flag.
+    let mut call_args = CallArgs::new().and(arg);
+    if needs_is_zero_poison {
+        call_args.push(cg.ir().bool_type().const_zero());
+    }
+    let fn_ty = call_args.fn_type(int_ty.as_basic_type_enum())?;
     let func = cg.declare_shaped_fn(intrinsic, fn_ty)?;
-    let call_args: Vec<BasicMetadataValueEnum<'ctx>> = if needs_is_zero_poison {
-        vec![arg.into(), cg.ir().bool_type().const_zero().into()]
-    } else {
-        vec![arg.into()]
-    };
     let site = cg.ir().call(func, &call_args, labels::LL_NOOP)?;
     cg.call_basic_value(site, msg::bit_intrinsic_no_value(intrinsic))
 }

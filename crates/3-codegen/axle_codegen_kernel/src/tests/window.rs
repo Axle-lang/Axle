@@ -21,6 +21,7 @@ use inkwell::context::Context;
 use axle_common::IntKind;
 
 use super::i64_fn_fixture;
+use crate::CallArgs;
 use crate::{FnBuilder, GuardAbort, IntWindow, Signedness, WindowGuardLabels};
 
 /// The names every guard below emits under.
@@ -57,7 +58,7 @@ fn guarded_ir(src: IntKind, dst: IntKind) -> String {
         LABELS,
         GuardAbort {
             panic_fn: abort,
-            args: &[],
+            args: &CallArgs::new(),
         },
     )
     .expect("the entry block is open and inside a function");

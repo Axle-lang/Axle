@@ -26,10 +26,10 @@
 //! abort path is laid out off the hot path and every guard site here reads the
 //! same way.
 
-use inkwell::values::{BasicMetadataValueEnum, FunctionValue, IntValue, PointerValue};
+use inkwell::values::{FunctionValue, IntValue, PointerValue};
 
 use axle_codegen_kernel::alloc::{emit_checked_alloc, AllocLabels, AllocRequest, NullAbort};
-use axle_codegen_kernel::{IntCmp, OrderRel};
+use axle_codegen_kernel::{CallArgs, IntCmp, OrderRel};
 use axle_common::abi;
 
 use crate::error::CodegenError;
@@ -79,7 +79,7 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
     pub(in crate::hir_codegen) fn emit_checked_alloc(
         &mut self,
         allocator: FunctionValue<'ctx>,
-        args: &[BasicMetadataValueEnum<'ctx>],
+        args: &CallArgs<'ctx>,
         align: u32,
         dereferenceable: Option<u64>,
     ) -> Result<PointerValue<'ctx>, CodegenError> {
@@ -103,7 +103,7 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
             },
             NullAbort {
                 panic_fn,
-                args: &[msg_ptr.into()],
+                args: &CallArgs::new().and(msg_ptr),
             },
         )?)
     }

@@ -19,7 +19,7 @@
 use inkwell::types::StructType;
 use inkwell::values::{IntValue, PointerValue};
 
-use axle_codegen_kernel::array_type_of;
+use axle_codegen_kernel::{array_type_of, CallArgs};
 use axle_common::abi::symbol;
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 use axle_hir::{HirAllocStrategy, HirType};
@@ -122,7 +122,7 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
     // hoisted — parity with the malloc path.
     let ptr = cg.emit_checked_alloc(
         callee_fn,
-        &[nmemb.into(), size.into()],
+        &CallArgs::new().and(nmemb).and(size),
         align,
         Some(total_bytes),
     )?;
@@ -241,7 +241,7 @@ fn emit_const_sized_alloc<'ctx, 'hir>(
         .ir()
         .const_exact(cg.context.i64_type(), i128::from(total))?;
     let allocator = cg.declare_runtime(allocator)?;
-    cg.emit_checked_alloc(allocator, &[size.into()], align, Some(total))
+    cg.emit_checked_alloc(allocator, &CallArgs::new().and(size), align, Some(total))
 }
 
 /// One element's width as an `i64` *literal*.
@@ -298,7 +298,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // vectorise loads through it.
         self.emit_checked_alloc(
             malloc,
-            &[size_bytes.into()],
+            &CallArgs::new().and(size_bytes),
             align,
             size_bytes.get_zero_extended_constant(),
         )

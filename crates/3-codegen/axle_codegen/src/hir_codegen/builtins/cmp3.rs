@@ -41,11 +41,10 @@
 //! genuinely non-orderable operand (tuple, array, …) — which no `ArrayList<T>`
 //! element instantiation produces — is rejected with a typed internal error.
 
-use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::BasicValueEnum;
 
 use axle_codegen_kernel::{
-    expect_float, expect_int, expect_ptr, Cond, FloatCmp, IntCmp, OrderRel, Signedness,
+    expect_float, expect_int, expect_ptr, CallArgs, Cond, FloatCmp, IntCmp, OrderRel, Signedness,
 };
 use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
 use axle_hir::{HirExpr, HirType, ScalarSignedness};
@@ -204,15 +203,9 @@ fn call_string_compare<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let symbol = stdlib_symbol::mangle(mod_path::TEXT, stdlib_text::STRING_COMPARE);
     let i32_ty = cg.context.i32_type();
-    let ptr_ty = cg.opaque_ptr_type();
-    let fn_ty = i32_ty.fn_type(
-        &[
-            BasicMetadataTypeEnum::PointerType(ptr_ty),
-            BasicMetadataTypeEnum::PointerType(ptr_ty),
-        ],
-        false,
-    );
+    let args = CallArgs::new().and(a).and(b);
+    let fn_ty = args.fn_type(i32_ty.into())?;
     let func = cg.declare_shaped_fn(&symbol, fn_ty)?;
-    let site = cg.ir().call(func, &[a.into(), b.into()], labels::LL_NOOP)?;
+    let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
     cg.call_basic_value(site, msg::COMPARE_STRING_NATIVE_NO_VALUE.to_string())
 }

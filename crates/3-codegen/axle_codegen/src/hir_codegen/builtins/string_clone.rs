@@ -75,7 +75,7 @@
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 use axle_codegen_kernel::{
-    apply_allocator_attrs, expect_ptr, Cond, FastPath, FastPathLabels, IntCmp, OrderRel,
+    apply_allocator_attrs, expect_ptr, CallArgs, Cond, FastPath, FastPathLabels, IntCmp, OrderRel,
 };
 use axle_common::abi::symbol;
 use axle_common::limits::{
@@ -227,9 +227,11 @@ fn alloc_buffer<'ctx, 'hir>(
     let pool_alloc = cg.declare_runtime(symbol::STRING_POOL_ALLOC)?;
     apply_allocator_attrs(cg.context, pool_alloc)?;
 
-    let site = cg
-        .ir()
-        .call(pool_alloc, &[total.into()], labels::LL_STR_CLONE_BASE)?;
+    let site = cg.ir().call(
+        pool_alloc,
+        &CallArgs::new().and(total),
+        labels::LL_STR_CLONE_BASE,
+    )?;
     Ok(expect_ptr(
         cg.call_basic_value(site, msg::MALLOC_RETURNED_NO_VALUE)?,
         "the string pool allocator returns a pointer",
@@ -284,9 +286,11 @@ fn call_shim<'ctx, 'hir>(
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let clone_fn = cg.declare_runtime(symbol::STRING_CLONE)?;
 
-    let site = cg
-        .ir()
-        .call(clone_fn, &[src.into()], labels::LL_STR_CLONE_CALL)?;
+    let site = cg.ir().call(
+        clone_fn,
+        &CallArgs::new().and(src),
+        labels::LL_STR_CLONE_CALL,
+    )?;
     Ok(expect_ptr(
         cg.call_basic_value(site, msg::STRING_CLONE_NO_VALUE)?,
         "axle_string_clone returns a pointer",

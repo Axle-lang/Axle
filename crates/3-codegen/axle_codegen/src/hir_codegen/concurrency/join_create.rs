@@ -18,6 +18,7 @@
 use inkwell::types::StructType;
 use inkwell::values::BasicValueEnum;
 
+use axle_codegen_kernel::CallArgs;
 use axle_common::abi::{symbol, ASYNC_STATE_START};
 use axle_hir::HirJoinCreate;
 
@@ -87,19 +88,20 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
     let resume_ptr = resume_fn.as_global_value().as_pointer_value();
     let call = cg.ir().call(
         create_fn,
-        &[
-            resume_ptr.into(),
-            frame_ptr.into(),
-            frame_size.into(),
-            ptr_ty.const_null().into(),
-            i64_ty.const_zero().into(),
-            // `result_kind`: `ASYNC_RESULT_DROP_NONE` — the join's result is
-            // a boxed `Array`, not yet a classified release shape (never a
-            // raw `AxleString` pointer, so never `ASYNC_RESULT_DROP_STRING`
-            // either); `result_dtor`: null (unused by `NONE`).
-            i64_ty.const_zero().into(),
-            ptr_ty.const_null().into(),
-        ],
+        &CallArgs::new()
+            .and(resume_ptr)
+            .and(frame_ptr)
+            .and(frame_size)
+            .and(ptr_ty.const_null())
+            .and(i64_ty.const_zero())
+            .and(
+                // `result_kind`: `ASYNC_RESULT_DROP_NONE` — the join's result is
+                // a boxed `Array`).and(not yet a classified release shape (never a
+                // raw `AxleString` pointer, so never `ASYNC_RESULT_DROP_STRING`
+                // either); `result_dtor`: null (unused by `NONE`).
+                i64_ty.const_zero(),
+            )
+            .and(ptr_ty.const_null()),
         labels::LL_JOIN_CREATE_CALL,
     )?;
     cg.call_basic_value(call, "axle_coro_create must return an i64")

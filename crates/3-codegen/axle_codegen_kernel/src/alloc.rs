@@ -17,9 +17,10 @@
 //! caller supplies `axle_panic_msg` and its message, the kernel the branch.
 
 use inkwell::context::Context;
-use inkwell::values::{BasicMetadataValueEnum, FunctionValue, PointerValue};
+use inkwell::values::{FunctionValue, PointerValue};
 
 use crate::attributes::{apply_call_return_align, apply_call_return_dereferenceable_or_null};
+use crate::builder::CallArgs;
 use crate::builder::{FnBuilder, IrError, IrResult};
 use crate::expect_ptr;
 
@@ -28,7 +29,7 @@ pub struct AllocRequest<'ctx, 'a> {
     /// The allocator to call.
     pub allocator: FunctionValue<'ctx>,
     /// Its arguments — a byte count, or a pointer and a byte count.
-    pub args: &'a [BasicMetadataValueEnum<'ctx>],
+    pub args: &'a CallArgs<'ctx>,
     /// `align(n)` for the returned pointer.
     pub align: u32,
     /// `dereferenceable_or_null(n)` when the request size is a compile-time
@@ -45,7 +46,7 @@ pub struct NullAbort<'ctx, 'a> {
     /// The function the panic block calls.
     pub panic_fn: FunctionValue<'ctx>,
     /// Its arguments, typically one pointer to a message.
-    pub args: &'a [BasicMetadataValueEnum<'ctx>],
+    pub args: &'a CallArgs<'ctx>,
 }
 
 /// The block and value labels the emitted shape carries.

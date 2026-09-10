@@ -30,13 +30,11 @@
 use std::any;
 
 use inkwell::types::{BasicType, BasicTypeEnum, StructType};
-use inkwell::values::{
-    BasicMetadataValueEnum, BasicValueEnum, FunctionValue, IntValue, PointerValue,
-};
+use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
 
 use axle_codegen_kernel::{
-    call_site_basic, expect_int, expect_ptr, nth_param, Cond, CondBranch, CondBranchLabels,
-    SynthFn, SynthFnPlan,
+    call_site_basic, expect_int, expect_ptr, nth_param, CallArgs, Cond, CondBranch,
+    CondBranchLabels, SynthFn, SynthFnPlan,
 };
 use axle_common::abi::symbol;
 use axle_hir::HirType;
@@ -101,17 +99,19 @@ pub(super) fn build_thunk<'ctx, 'hir>(
                 coro_create::build_coro_frame_and_register(cg, resume, frame_type, &unpacked)?;
             let fut_handle = expect_int(fut, "axle_coro_create returns an i64 Future handle")?;
             let await_fn = cg.declare_runtime(symbol::CORO_AWAIT)?;
-            let site =
-                cg.ir()
-                    .call(await_fn, &[fut_handle.into()], labels::LL_SPAWN_ASYNC_AWAIT)?;
+            let site = cg.ir().call(
+                await_fn,
+                &CallArgs::new().and(fut_handle),
+                labels::LL_SPAWN_ASYNC_AWAIT,
+            )?;
             expect_int(
                 cg.call_basic_value(site, "axle_coro_await must return an i64")?,
                 "axle_coro_await returns an i64",
             )?
         }
         SpawnKind::Function(target) => {
-            let call_args: Vec<BasicMetadataValueEnum<'ctx>> =
-                unpacked.iter().copied().map(|v| v.into()).collect();
+            let mut call_args = CallArgs::with_capacity(unpacked.len());
+            call_args.extend(unpacked.iter().copied());
             let site = cg
                 .ir()
                 .call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
@@ -135,7 +135,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
     let free_fn = cg.declare_runtime(symbol::SPAWN_ARGS_FREE)?;
     cg.ir().call(
         free_fn,
-        &[args_ptr.into(), args_struct_size.into()],
+        &CallArgs::new().and(args_ptr).and(args_struct_size),
         labels::LL_SPAWN_ARGS_FREE,
     )?;
 
@@ -167,7 +167,9 @@ fn widen_call_result<'ctx, 'hir>(
         return widen_value_to_i64(cg, result, result_ty);
     }
     let has_exc_fn = cg.declare_runtime(symbol::HAS_EXCEPTION)?;
-    let has_exc_site = cg.ir().call(has_exc_fn, &[], labels::LL_THUNK_HAS_EXC)?;
+    let has_exc_site = cg
+        .ir()
+        .call(has_exc_fn, &CallArgs::new(), labels::LL_THUNK_HAS_EXC)?;
     let has_exc = Cond::assume(expect_int(
         cg.call_basic_value(has_exc_site, "axle_has_exception must return an i1 (bool)")?,
         "axle_has_exception returns an i1",
@@ -243,12 +245,9 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
     // inkwell's divergent (32-bit) `build_malloc` form.
     let self_ptr = cg.emit_struct_malloc(struct_ty)?;
     cg.ir().store(self_ptr, struct_ty.const_zero())?;
-    let mut call_args: Vec<BasicMetadataValueEnum<'ctx>> =
-        Vec::with_capacity(unpacked_args.len() + 1);
-    call_args.push(self_ptr.into());
-    for v in unpacked_args {
-        call_args.push((*v).into());
-    }
+    let mut call_args = CallArgs::with_capacity(unpacked_args.len() + 1);
+    call_args.push(self_ptr);
+    call_args.extend(unpacked_args.iter().copied());
     cg.ir().call(ctor, &call_args, labels::LL_CTOR_CALL)?;
     // Stamp the most-derived id into the leading RTTI slot via
     // `cg.stamp_tag`. Unlike the guarded `new` path (which silently skips

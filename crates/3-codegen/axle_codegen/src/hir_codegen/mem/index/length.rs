@@ -13,7 +13,7 @@
 
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
-use axle_codegen_kernel::{expect_int, GuardAbort, GuardLabels, InBounds};
+use axle_codegen_kernel::{expect_int, CallArgs, GuardAbort, GuardLabels, InBounds};
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, HirLenSource};
 
@@ -116,7 +116,7 @@ pub(in crate::hir_codegen) fn emit_bounds_trap<'ctx, 'hir>(
         },
         GuardAbort {
             panic_fn,
-            args: &[idx_i64.into(), len_v.into()],
+            args: &CallArgs::new().and(idx_i64).and(len_v),
         },
     )?;
     // The abort path is cold — which is a judgement about this program, not

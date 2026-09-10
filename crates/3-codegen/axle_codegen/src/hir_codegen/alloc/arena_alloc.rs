@@ -12,7 +12,7 @@
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
 
 use axle_codegen_kernel::{
-    expect_ptr, Addr, CondBranch, CondBranchElse, CondBranchLabels, IntCmp, OrderRel,
+    expect_ptr, Addr, CallArgs, CondBranch, CondBranchElse, CondBranchLabels, IntCmp, OrderRel,
 };
 use axle_common::abi::symbol;
 
@@ -150,8 +150,11 @@ fn emit_fast_path<'ctx, 'hir>(
     // path. Telling LLVM via @llvm.assume lets downstream null-check
     // elimination drop any redundant `base != null` guards later.
     let is_nonnull = cg.ir().is_not_null(base, labels::LL_ARENA_BASE_NONNULL)?;
-    cg.ir()
-        .call(assume_fn, &[is_nonnull.as_int().into()], labels::LL_NOOP)?;
+    cg.ir().call(
+        assume_fn,
+        &CallArgs::new().and(is_nonnull.as_int()),
+        labels::LL_NOOP,
+    )?;
     // Commit to the slot, not `@axle_arena_cursor` — mem2reg keeps it in a
     // register across the loop.
     cg.ir().store_at(slot, bump.new_cur)?;
@@ -187,14 +190,13 @@ fn emit_slow_path<'ctx, 'hir>(
     let scratch = cg.ir().slot_in_entry(i64_ty, labels::LL_ARENA_SLOW_CUR)?;
     let site = cg.ir().call(
         slow_fn,
-        &[
-            size_const.into(),
-            scratch.ptr().into(),
-            globals.chunk_base.ptr().into(),
-            globals.chunk_end.ptr().into(),
-            globals.chunks_len.ptr().into(),
-            globals.bigs_len.ptr().into(),
-        ],
+        &CallArgs::new()
+            .and(size_const)
+            .and(scratch.ptr())
+            .and(globals.chunk_base.ptr())
+            .and(globals.chunk_end.ptr())
+            .and(globals.chunks_len.ptr())
+            .and(globals.bigs_len.ptr()),
         labels::LL_ARENA_SLOW_PTR,
     )?;
     let ptr = expect_ptr(

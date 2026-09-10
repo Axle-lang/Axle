@@ -29,8 +29,8 @@ use inkwell::types::StructType;
 use inkwell::values::{FunctionValue, PointerValue};
 
 use axle_codegen_kernel::{
-    expect_int, expect_ptr, nth_param, Addr, Block, CondGuard, CondGuardLabels, GuardedEdge,
-    IntCmp, SplitLabels, SynthFn, SynthFnPlan,
+    expect_int, expect_ptr, nth_param, Addr, Block, CallArgs, CondGuard, CondGuardLabels,
+    GuardedEdge, IntCmp, SplitLabels, SynthFn, SynthFnPlan,
 };
 use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
 use axle_hir::{ArraySize, HirAllocStrategy, HirType};
@@ -154,7 +154,7 @@ fn begin_collector_on_first_entry<'ctx>(
     let begin_fn = cg.declare_runtime(symbol::JOIN_BEGIN)?;
     let begin_site = cg.ir().call(
         begin_fn,
-        &[children_ptr.into(), count.into()],
+        &CallArgs::new().and(children_ptr).and(count),
         labels::LL_JOIN_RESUME_BEGIN_CALL,
     )?;
     let js_new = expect_ptr(
@@ -181,9 +181,11 @@ fn step_and_park_if_pending<'ctx>(
     let i64_ty = cg.context.i64_type();
 
     let step_fn = cg.declare_runtime(symbol::JOIN_STEP)?;
-    let step_site = cg
-        .ir()
-        .call(step_fn, &[js.into()], labels::LL_JOIN_RESUME_STEP_CALL)?;
+    let step_site = cg.ir().call(
+        step_fn,
+        &CallArgs::new().and(js),
+        labels::LL_JOIN_RESUME_STEP_CALL,
+    )?;
     let status = expect_int(
         cg.call_basic_value(step_site, "axle_join_step must return an i64")?,
         "axle_join_step returns an i64",
@@ -257,9 +259,11 @@ fn emit_done_path<'ctx>(
     cg.ir().position(done_bb);
 
     let take_fn = cg.declare_runtime(symbol::JOIN_TAKE_RAW)?;
-    let take_site = cg
-        .ir()
-        .call(take_fn, &[js.into()], labels::LL_JOIN_RESUME_TAKE_RAW)?;
+    let take_site = cg.ir().call(
+        take_fn,
+        &CallArgs::new().and(js),
+        labels::LL_JOIN_RESUME_TAKE_RAW,
+    )?;
     let raw = expect_ptr(
         cg.call_basic_value(take_site, "axle_join_take_raw must return a pointer")?,
         "axle_join_take_raw returns a pointer",
@@ -326,12 +330,10 @@ fn join_finish<'ctx>(
     let finish_fn = cg.declare_runtime(symbol::JOIN_FINISH)?;
     cg.ir().call(
         finish_fn,
-        &[
-            js.into(),
+        &CallArgs::new().and(js).and(
             cg.ir()
-                .const_exact(i64_ty, i128::from(settled == Settled::Threw))?
-                .into(),
-        ],
+                .const_exact(i64_ty, i128::from(settled == Settled::Threw))?,
+        ),
         labels::LL_JOIN_RESUME_FINISH,
     )?;
     Ok(())

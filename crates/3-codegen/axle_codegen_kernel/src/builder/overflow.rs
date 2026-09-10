@@ -15,6 +15,7 @@
 use inkwell::types::{FunctionType, IntType, StructType};
 use inkwell::values::{FunctionValue, IntValue};
 
+use super::CallArgs;
 use super::{call_site_basic, expect_int, expect_struct, Cond, FnBuilder, IrError, IrResult};
 
 impl<'ctx> FnBuilder<'ctx, '_> {
@@ -56,7 +57,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         value_name: &str,
         overflow_name: &str,
     ) -> IrResult<(IntValue<'ctx>, Cond<'ctx>)> {
-        let site = self.call(intrinsic, &[lhs.into(), rhs.into()], call_name)?;
+        let args = CallArgs::new().and(lhs).and(rhs);
+        let site = self.call(intrinsic, &args, call_name)?;
         let returned = call_site_basic(site)
             .ok_or_else(|| IrError::shape("overflow intrinsic returned no value"))?;
         let pair = expect_struct(

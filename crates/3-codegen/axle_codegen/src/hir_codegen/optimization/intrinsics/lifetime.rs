@@ -37,7 +37,7 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::{FunctionValue, PointerValue};
 
-use axle_codegen_kernel::{get_or_declare_fn, opaque_ptr_type, FnBuilder, IrResult};
+use axle_codegen_kernel::{get_or_declare_fn, opaque_ptr_type, CallArgs, FnBuilder, IrResult};
 
 use crate::labels;
 
@@ -117,7 +117,7 @@ pub(in crate::hir_codegen) fn emit_start<'ctx>(
     // pure stack-colouring hint to LLVM. A failure to emit one
     // pessimises layout but cannot produce incorrect code, so we
     // never want to abort compilation over it.
-    let _ = fb.call(f, &[size.into(), slot.ptr.into()], labels::LL_NOOP);
+    let _ = fb.call(f, &CallArgs::new().and(size).and(slot.ptr), labels::LL_NOOP);
 }
 
 /// Emit `llvm.lifetime.end(i64 N, ptr)`. Symmetric counterpart to
@@ -134,7 +134,7 @@ pub(in crate::hir_codegen) fn emit_end<'ctx>(
     };
     let size = context.i64_type().const_int(slot.size, false);
     // See `emit_start` for why the builder error is swallowed.
-    let _ = fb.call(f, &[size.into(), slot.ptr.into()], labels::LL_NOOP);
+    let _ = fb.call(f, &CallArgs::new().and(size).and(slot.ptr), labels::LL_NOOP);
 }
 
 #[cfg(test)]

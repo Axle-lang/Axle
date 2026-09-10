@@ -9,11 +9,9 @@ use std::collections::{HashMap, HashSet};
 use std::vec::Vec;
 
 use inkwell::context::Context;
-use inkwell::types::{
-    BasicMetadataTypeEnum, BasicType, BasicTypeEnum, FunctionType, PointerType, StructType,
-};
+use inkwell::types::{BasicType, BasicTypeEnum, FunctionType, PointerType, StructType};
 
-use axle_codegen_kernel::{array_type_of, opaque_ptr_type as kernel_opaque_ptr_type};
+use axle_codegen_kernel::{array_type_of, opaque_ptr_type as kernel_opaque_ptr_type, FnParams};
 use axle_hir::{nullable, HirTypeDef};
 use axle_hir::{ArraySize, HirType, TypeId};
 
@@ -397,13 +395,13 @@ impl<'ctx> HirTypeMapper<'ctx> {
         return_type: &HirType,
         params: &[&HirType],
     ) -> Result<FunctionType<'ctx>, CodegenError> {
-        let mut param_tys: Vec<BasicMetadataTypeEnum<'ctx>> = Vec::with_capacity(params.len());
+        let mut param_tys = FnParams::with_capacity(params.len());
         for p in params {
-            param_tys.push(self.param_abi_type(p)?.into());
+            param_tys.push(self.param_abi_type(p)?);
         }
         Ok(match return_type {
-            HirType::Unit => self.context.void_type().fn_type(&param_tys, false),
-            other => self.map(other)?.fn_type(&param_tys, false),
+            HirType::Unit => param_tys.fn_type_void(self.context),
+            other => param_tys.fn_type(self.map(other)?),
         })
     }
 

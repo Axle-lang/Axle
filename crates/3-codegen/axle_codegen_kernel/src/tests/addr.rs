@@ -18,6 +18,7 @@ use axle_common::limits::{
 };
 
 use super::i64_fn_fixture;
+use crate::CallArgs;
 use crate::{Addr, ElemGep, FnBuilder, GuardAbort, GuardLabels, InBounds, IndexProof, IrError};
 
 /// The names both guard tests emit under.
@@ -180,7 +181,7 @@ fn test_guard_index_folds_away_when_the_compare_cannot_be_true() {
             GUARD_LABELS,
             GuardAbort {
                 panic_fn,
-                args: &[],
+                args: &CallArgs::new(),
             },
         )
         .unwrap();
@@ -212,7 +213,7 @@ fn test_guard_index_emits_the_branch_and_leaves_the_builder_on_the_ok_path() {
             GUARD_LABELS,
             GuardAbort {
                 panic_fn,
-                args: &[],
+                args: &CallArgs::new(),
             },
         )
         .unwrap();

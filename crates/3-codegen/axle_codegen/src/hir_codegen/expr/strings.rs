@@ -16,7 +16,7 @@
 //! variadic call is a sema-side flattening (a flat `StringConcat`), not a
 //! codegen shape decision.
 
-use inkwell::types::{BasicMetadataTypeEnum, BasicType};
+use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
 
 use axle_codegen_kernel::{array_type_of, ElemGep, ShapedReturn};
@@ -63,9 +63,9 @@ fn concat_variadic<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     parts: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let ptr_ty = cg.opaque_ptr_type();
     // Parts fit a `u32` array length: a flat `StringConcat`'s part count is the
     // source operand / interpolation-segment count, far under `u32::MAX`.
+    let ptr_ty = cg.opaque_ptr_type();
     let arr_ty = array_type_of(ptr_ty, parts.len() as u64)?;
     let arr_alloca = cg.entry_slot(arr_ty.as_basic_type_enum(), labels::LL_STR_CONCAT_N_PARTS)?;
 
@@ -104,10 +104,9 @@ fn lower_pair<'ctx, 'hir>(
     b: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let ffi_name = cg.abi().resolve_internal(InternalRole::StringConcat)?;
-    let ptr_ty = cg.opaque_ptr_type();
     RuntimeCall::shaped(cg, &ffi_name, ShapedReturn::Handle)
-        .arg(a.into(), BasicMetadataTypeEnum::PointerType(ptr_ty))
-        .arg(b.into(), BasicMetadataTypeEnum::PointerType(ptr_ty))
+        .arg(a)
+        .arg(b)
         .build_basic(labels::LL_STR_CONCAT)
 }
 

@@ -14,7 +14,7 @@ use inkwell::context::Context;
 use inkwell::types::BasicType;
 
 use crate::builder::FnBuilder;
-use crate::IrError;
+use crate::{CallArgs, IrError};
 
 /// The measure is `i64` whatever the target's index width, because that is
 /// the width the allocator signatures declare.
@@ -82,7 +82,8 @@ fn test_type_size_i64_passes_as_an_i64_call_argument() {
         ctx.void_type().fn_type(&[i64_ty.into()], false),
         None,
     );
-    fb.call(callee, &[size.into()], "").expect("call");
+    fb.call(callee, &CallArgs::new().and(size), "")
+        .expect("call");
     fb.ret(Some(&i64_ty.const_zero())).expect("ret");
     assert_valid!(module);
 }

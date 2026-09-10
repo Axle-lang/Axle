@@ -8,10 +8,12 @@
 //! - emit the inline `llvm.vector.reduce.*` intrinsic, which LLVM
 //!   legalises per the compile-time `target-features` baseline.
 
-use inkwell::types::{BasicType, VectorType};
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, CallSiteValue, VectorValue};
+use inkwell::types::VectorType;
+use inkwell::values::{BasicValueEnum, CallSiteValue, VectorValue};
 
-use axle_codegen_kernel::{call_site_basic, expect_float_type, expect_vector, get_or_declare_fn};
+use axle_codegen_kernel::{
+    call_site_basic, expect_float_type, expect_vector, get_or_declare_fn, CallArgs,
+};
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
 
@@ -62,18 +64,18 @@ pub(super) fn lower_sum<'ctx, 'hir>(
     let scalar_tag = shape.elem.bit_tag();
     if shape.elem.is_float() {
         let intrinsic_name = labels::ll_reduce_fadd_intrinsic(shape.lanes, scalar_tag);
-        let fn_ty = elem_ll.fn_type(&[elem_ll.into(), vec_ty.into()], false);
-        let func = get_or_declare_fn(&cg.mcg.module, &intrinsic_name, fn_ty)?;
         let zero =
             expect_float_type(elem_ll, "vec fadd-reduce accumulator lane is a float")?.const_zero();
-        let args: [BasicMetadataValueEnum<'ctx>; 2] = [zero.into(), v.into()];
+        let args = CallArgs::new().and(zero).and(v);
+        let fn_ty = args.fn_type(elem_ll)?;
+        let func = get_or_declare_fn(&cg.mcg.module, &intrinsic_name, fn_ty)?;
         let site = cg.ir().call(func, &args, labels::LL_VEC_REDUCE_FADD)?;
         finish_reduce(cg, site)
     } else {
         let intrinsic_name = labels::ll_reduce_iadd_intrinsic(shape.lanes, scalar_tag);
-        let fn_ty = elem_ll.fn_type(&[vec_ty.into()], false);
+        let args = CallArgs::new().and(v);
+        let fn_ty = args.fn_type(elem_ll)?;
         let func = get_or_declare_fn(&cg.mcg.module, &intrinsic_name, fn_ty)?;
-        let args: [BasicMetadataValueEnum<'ctx>; 1] = [v.into()];
         let site = cg.ir().call(func, &args, labels::LL_VEC_REDUCE_IADD)?;
         finish_reduce(cg, site)
     }
@@ -147,10 +149,10 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
             ),
         }
     };
-    let fn_ty = elem_ll.fn_type(&[vec_ty.into()], false);
+    let args = CallArgs::new().and(v);
+    let fn_ty = args.fn_type(elem_ll)?;
     let func = get_or_declare_fn(&cg.mcg.module, &intrinsic_name, fn_ty)?;
-    let metadata: [BasicMetadataValueEnum<'ctx>; 1] = [v.into()];
-    let site = cg.ir().call(func, &metadata, label)?;
+    let site = cg.ir().call(func, &args, label)?;
     finish_reduce(cg, site)
 }
 
@@ -193,7 +195,7 @@ fn emit_runtime_reduce<'ctx, 'hir>(
     let f = cg.declare_shaped_fn(&sym, fn_ty)?;
     let _ = cg.ir().call(
         f,
-        &[in_ptr.ptr().into(), out_ptr.ptr().into()],
+        &CallArgs::new().and(in_ptr.ptr()).and(out_ptr.ptr()),
         labels::LL_VEC_REDUCE_OUT,
     )?;
     let loaded = cg.ir().load_at(out_ptr, labels::LL_VEC_REDUCE_OUT)?;

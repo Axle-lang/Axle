@@ -12,7 +12,7 @@ use inkwell::context::Context;
 
 use axle_common::IntKind;
 
-use crate::MdBuilder;
+use crate::{MdBuilder, MdOperand};
 
 /// Build a function with one `add`, stamp `kind` with `operands` on it, and
 /// return the printed module.
@@ -42,14 +42,11 @@ fn stamp_on_an_add(ctx: &Context, kind: &str) -> String {
 
 /// The operand list each probed kind carries, chosen so every operand builder
 /// on [`MdBuilder`] is exercised by one of the tests below.
-fn build_operands<'ctx>(
-    md: MdBuilder<'ctx>,
-    kind: &str,
-) -> Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> {
+fn build_operands<'ctx>(md: MdBuilder<'ctx>, kind: &str) -> Vec<MdOperand<'ctx>> {
     match kind {
         "axle.probe.bytes" => vec![md.int_operand(IntKind::I64, 8)],
         "axle.probe.count" => vec![md.int_operand(IntKind::I32, 4)],
-        "axle.probe.flag" => vec![md.string("enable").into(), md.flag(true)],
+        "axle.probe.flag" => vec![md.string("enable"), md.flag(true)],
         "axle.probe.width" => vec![md
             .int_operand_of_width(NonZeroU32::new(8).expect("8 is not zero"), 3)
             .expect("LLVM holds an 8-bit integer")],

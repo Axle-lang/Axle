@@ -42,6 +42,7 @@ use std::mem;
 
 use inkwell::values::BasicValueEnum;
 
+use axle_codegen_kernel::CallArgs;
 use axle_common::abi::symbol;
 use axle_hir::HirType;
 
@@ -167,7 +168,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 _ => return Err(internal_err(msg::EXIT_CODE_NOT_I32)),
             };
             let exit_fn = self.declare_runtime(symbol::EXIT)?;
-            self.ir().call(exit_fn, &[code.into()], "")?;
+            self.ir().call(exit_fn, &CallArgs::new().and(code), "")?;
             self.ir().unreachable()?;
         } else {
             self.ir().ret(Some(&v))?;

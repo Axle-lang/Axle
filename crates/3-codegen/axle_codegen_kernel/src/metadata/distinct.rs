@@ -29,6 +29,7 @@ use inkwell::context::Context;
 use inkwell::values::{AsValueRef, BasicMetadataValueEnum};
 
 use super::{md_node, md_string, MdNode};
+use crate::metadata::MdOperand;
 use crate::{IrError, IrResult};
 
 /// Fills the identity slot until the rewrite replaces it. Its text never
@@ -55,11 +56,12 @@ impl<'ctx> MdNode<'ctx> {
     /// node carrying at least the identity operand.
     pub fn distinct_self_referential(
         ctx: &'ctx Context,
-        properties: &[BasicMetadataValueEnum<'ctx>],
+        properties: &[MdOperand<'ctx>],
     ) -> IrResult<MdNode<'ctx>> {
-        let mut operands = Vec::with_capacity(properties.len() + 1);
+        let mut operands: Vec<BasicMetadataValueEnum<'ctx>> =
+            Vec::with_capacity(properties.len() + 1);
         operands.push(md_string(ctx, IDENTITY_PLACEHOLDER).into());
-        operands.extend_from_slice(properties);
+        operands.extend(properties.iter().map(MdOperand::raw));
         let node = md_node(ctx, &operands);
 
         // A non-node value, or a node with no operands, has no slot 0:

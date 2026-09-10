@@ -20,10 +20,11 @@
 //! code half carries, and about calling either shape.
 
 use inkwell::context::Context;
-use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum, FunctionType};
-use inkwell::values::{BasicMetadataValueEnum, CallSiteValue, PointerValue};
+use inkwell::types::{BasicType, BasicTypeEnum, FunctionType};
+use inkwell::values::{CallSiteValue, PointerValue};
 use inkwell::AddressSpace;
 
+use super::{CallArgs, FnParams};
 use super::{FnBuilder, IrResult};
 
 /// How a function value carries — and therefore how it is called.
@@ -63,20 +64,16 @@ impl CallShape {
 pub fn code_fn_type<'ctx>(
     ctx: &'ctx Context,
     ret: Option<BasicTypeEnum<'ctx>>,
-    params: &[BasicMetadataTypeEnum<'ctx>],
+    params: &FnParams<'ctx>,
     shape: CallShape,
 ) -> FunctionType<'ctx> {
-    let mut all: Vec<BasicMetadataTypeEnum<'ctx>> = params.to_vec();
+    let mut all = params.clone();
     if !shape.is_thin() {
-        all.push(
-            ctx.ptr_type(AddressSpace::default())
-                .as_basic_type_enum()
-                .into(),
-        );
+        all.push(ctx.ptr_type(AddressSpace::default()).as_basic_type_enum());
     }
     match ret {
-        None => ctx.void_type().fn_type(&all, false),
-        Some(t) => t.fn_type(&all, false),
+        None => all.fn_type_void(ctx),
+        Some(t) => all.fn_type(t),
     }
 }
 
@@ -97,15 +94,15 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         &self,
         fn_ty: FunctionType<'ctx>,
         callee: PointerValue<'ctx>,
-        args: &[BasicMetadataValueEnum<'ctx>],
+        args: &CallArgs<'ctx>,
         env: Option<PointerValue<'ctx>>,
         shape: CallShape,
         name: &str,
     ) -> IrResult<CallSiteValue<'ctx>> {
-        let mut all: Vec<BasicMetadataValueEnum<'ctx>> = args.to_vec();
+        let mut all = args.clone();
         if !shape.is_thin() {
             if let Some(e) = env {
-                all.push(e.into());
+                all.push(e);
             }
         }
         self.call_indirect(fn_ty, callee, &all, name)
@@ -124,7 +121,7 @@ mod tests {
         let ty = code_fn_type(
             &ctx,
             Some(i32t.as_basic_type_enum()),
-            &[i32t.into(), i32t.into()],
+            &FnParams::new().and(i32t).and(i32t),
             CallShape::Thin,
         );
         assert_eq!(ty.count_param_types(), 2);
@@ -140,7 +137,7 @@ mod tests {
         let ty = code_fn_type(
             &ctx,
             Some(i32t.as_basic_type_enum()),
-            &[i32t.into(), i32t.into()],
+            &FnParams::new().and(i32t).and(i32t),
             CallShape::Fat,
         );
         assert_eq!(ty.count_param_types(), 3);
@@ -158,7 +155,7 @@ mod tests {
     #[test]
     fn test_code_fn_type_void_return_is_a_void_function() {
         let ctx = Context::create();
-        let ty = code_fn_type(&ctx, None, &[], CallShape::Thin);
+        let ty = code_fn_type(&ctx, None, &FnParams::new(), CallShape::Thin);
         assert_eq!(ty.get_return_type(), None);
         assert_eq!(ty.count_param_types(), 0);
     }

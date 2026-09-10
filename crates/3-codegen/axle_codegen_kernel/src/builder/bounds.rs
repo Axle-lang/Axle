@@ -6,8 +6,9 @@
 //! claim. Keeping it here also keeps the `unsafe` exemption where it was — in
 //! one audited module — rather than spreading it to a second.
 
-use inkwell::values::{BasicMetadataValueEnum, FunctionValue, InstructionValue, IntValue};
+use inkwell::values::{FunctionValue, InstructionValue, IntValue};
 
+use super::CallArgs;
 use super::{Block, FnBuilder, IntCmp, IrResult, OrderRel};
 use crate::builder::Cond;
 
@@ -113,7 +114,7 @@ pub struct GuardAbort<'ctx, 'a> {
     /// The function the abort block calls.
     pub panic_fn: FunctionValue<'ctx>,
     /// Its arguments — typically the offending index and the length.
-    pub args: &'a [BasicMetadataValueEnum<'ctx>],
+    pub args: &'a CallArgs<'ctx>,
 }
 
 /// The two blocks a guard's split names.

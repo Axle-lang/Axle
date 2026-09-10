@@ -11,7 +11,9 @@
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue};
 
-use axle_codegen_kernel::{expect_int, Abi64Encoding, Cond, CondBranch, CondBranchLabels};
+use axle_codegen_kernel::{
+    expect_int, Abi64Encoding, CallArgs, Cond, CondBranch, CondBranchLabels,
+};
 use axle_common::abi::symbol;
 use axle_hir::{AwaitRuntime, HirExpr, HirType};
 
@@ -51,7 +53,9 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     };
     let await_fn = cg.declare_runtime(sym)?;
 
-    let site = cg.ir().call(await_fn, &[handle_i64.into()], label)?;
+    let site = cg
+        .ir()
+        .call(await_fn, &CallArgs::new().and(handle_i64), label)?;
     let raw_i64 = expect_int(
         cg.call_basic_value(site, "the await runtime entry must return an i64")?,
         "await runtime entry returns an i64",
@@ -78,9 +82,11 @@ pub(in crate::hir_codegen) fn task_is_alive<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let handle = require_int_handle(cg.lower_expr(task)?)?;
     let alive_fn = cg.declare_runtime(symbol::TASK_IS_ALIVE)?;
-    let site = cg
-        .ir()
-        .call(alive_fn, &[handle.into()], labels::LL_TASK_IS_ALIVE)?;
+    let site = cg.ir().call(
+        alive_fn,
+        &CallArgs::new().and(handle),
+        labels::LL_TASK_IS_ALIVE,
+    )?;
     // Non-throwing by design: `axle_task_is_alive` only reads the task
     // state from the task_table, never raising. No `emit_post_call_unwind_check`
     // is emitted — unlike the consuming `await`/`join` verbs, this peek
@@ -96,9 +102,11 @@ pub(in crate::hir_codegen) fn future_is_done<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let handle = require_int_handle(cg.lower_expr(fut)?)?;
     let is_done_fn = cg.declare_runtime(symbol::FUTURE_IS_DONE)?;
-    let site = cg
-        .ir()
-        .call(is_done_fn, &[handle.into()], labels::LL_FUTURE_IS_DONE)?;
+    let site = cg.ir().call(
+        is_done_fn,
+        &CallArgs::new().and(handle),
+        labels::LL_FUTURE_IS_DONE,
+    )?;
     // Non-throwing by design: `axle_future_is_done` only reads the
     // readiness flag off the handle without driving the machine, never
     // raising. No `emit_post_call_unwind_check` is emitted — this peek
@@ -133,7 +141,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     let wait_fn = cg.declare_runtime(symbol::FUTURE_WAIT_FOR)?;
     let site = cg.ir().call(
         wait_fn,
-        &[handle.into(), ms.into()],
+        &CallArgs::new().and(handle).and(ms),
         labels::LL_FUTURE_WAIT_FOR,
     )?;
     // The callee's ABI declares an `i1`, which is what the assumption rests on.
@@ -154,9 +162,11 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
 
     // ── the future settled in time: consume it ───────────────────────────────
     let await_fn = cg.declare_runtime(symbol::CORO_AWAIT)?;
-    let v_site = cg
-        .ir()
-        .call(await_fn, &[handle.into()], labels::LL_CORO_AWAIT_CALL)?;
+    let v_site = cg.ir().call(
+        await_fn,
+        &CallArgs::new().and(handle),
+        labels::LL_CORO_AWAIT_CALL,
+    )?;
     let raw = expect_int(
         cg.call_basic_value(v_site, "the await runtime entry must return an i64")?,
         "await runtime entry returns an i64",
@@ -173,14 +183,18 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
 
     // ── the wait expired: cancel, then raise ─────────────────────────────────
     let cancel_fn = cg.declare_runtime(symbol::FUTURE_CANCEL)?;
-    cg.ir()
-        .call(cancel_fn, &[handle.into()], labels::LL_FUTURE_CANCEL)?;
+    cg.ir().call(
+        cancel_fn,
+        &CallArgs::new().and(handle),
+        labels::LL_FUTURE_CANCEL,
+    )?;
     // The expiry edge raises `TimeoutException` into the thread slot; the
     // single post-merge poll below routes it to an enclosing catch or
     // propagates it. This edge's φ value is an `undef` the poll guarantees is
     // never read, the slot being non-empty by then.
     let raise_fn = cg.declare_runtime(symbol::RAISE_TIMEOUT)?;
-    cg.ir().call(raise_fn, &[], labels::LL_RAISE_TIMEOUT)?;
+    cg.ir()
+        .call(raise_fn, &CallArgs::new(), labels::LL_RAISE_TIMEOUT)?;
     let expired = cg.undef_of(resolved.get_type())?;
 
     let joined = region.seal(
@@ -249,7 +263,7 @@ fn unbox_composite_result<'ctx, 'hir>(
     let free_fn = cg.declare_runtime(symbol::SPAWN_ARGS_FREE)?;
     cg.ir().call(
         free_fn,
-        &[box_ptr.into(), size_const.into()],
+        &CallArgs::new().and(box_ptr).and(size_const),
         labels::LL_AWAIT_BOX_FREE,
     )?;
     Ok(value)

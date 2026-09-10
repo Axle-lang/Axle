@@ -21,9 +21,6 @@
 //! `HirFunction::is_program_entry`. Every other function stays untouched,
 //! so the cost is paid exactly once per program invocation.
 
-use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::values::BasicMetadataValueEnum;
-
 use axle_common::abi::symbol;
 
 use crate::error::CodegenError;
@@ -58,10 +55,7 @@ pub(in crate::hir_codegen) fn emit_class_registry(
         let id_const = cg.ir().const_exact(i32_ty, i128::from(class_id))?;
         RuntimeCall::new(cg, symbol::REGISTER_EXCEPTION_CLASS)
             .arg_ptr(name_ptr)
-            .arg(
-                BasicMetadataValueEnum::IntValue(id_const),
-                BasicMetadataTypeEnum::IntType(i32_ty),
-            )
+            .arg_int(id_const)
             .build(labels::LL_CALL)?;
     }
     Ok(())

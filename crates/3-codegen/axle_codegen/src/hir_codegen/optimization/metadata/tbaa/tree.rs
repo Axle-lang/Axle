@@ -8,9 +8,9 @@
 
 use std::collections::HashMap;
 
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, InstructionValue};
+use inkwell::values::{BasicValueEnum, InstructionValue};
 
-use axle_codegen_kernel::{MdBuilder, MdNode};
+use axle_codegen_kernel::{MdBuilder, MdNode, MdOperand};
 use axle_common::abi::llvm_md;
 use axle_common::IntKind;
 use axle_hir::AliasClass;
@@ -91,7 +91,7 @@ struct StructNode<'ctx> {
 
 impl<'ctx> TbaaTree<'ctx> {
     pub(in crate::hir_codegen) fn new(md: MdBuilder<'ctx>) -> Self {
-        let root = md.node(&[md.string(llvm_md::TBAA_ROOT).into()]);
+        let root = md.node(&[md.string(llvm_md::TBAA_ROOT)]);
         Self {
             md,
             root,
@@ -107,7 +107,7 @@ impl<'ctx> TbaaTree<'ctx> {
             return *v;
         }
         let name = self.md.string(leaf_label(key));
-        let leaf = self.md.node(&[name.into(), self.root.as_operand()]);
+        let leaf = self.md.node(&[name, self.root.as_operand()]);
         self.leaves.insert(key, leaf);
         leaf
     }
@@ -143,8 +143,8 @@ impl<'ctx> TbaaTree<'ctx> {
             return (v.fields == fields).then_some(v.node);
         }
         let name = self.md.string(&labels::ll_tbaa_struct_node(type_name));
-        let mut ops: Vec<BasicMetadataValueEnum<'ctx>> = Vec::with_capacity(1 + fields.len() * 2);
-        ops.push(name.into());
+        let mut ops: Vec<MdOperand<'ctx>> = Vec::with_capacity(1 + fields.len() * 2);
+        ops.push(name);
         for d in fields {
             let leaf = self.leaf(d.leaf);
             ops.push(leaf.as_operand());
@@ -419,20 +419,11 @@ mod tests {
         );
 
         // Containment: the field tag's base operand IS the struct node.
-        let ops = x0
-            .into_raw()
-            .get_node_values()
-            .expect("field tag is a node");
-        match ops.first().expect("tag has a base operand") {
-            BasicMetadataValueEnum::MetadataValue(base) => {
-                assert_eq!(
-                    *base,
-                    node_a.into_raw(),
-                    "field access base type must be the struct node"
-                );
-            }
-            other => panic!("field tag base operand must be a metadata node, got {other:?}"),
-        }
+        assert_eq!(
+            x0.base_node(),
+            Some(node_a),
+            "field access base type must be the struct node"
+        );
     }
 
     /// Two distinct field access tags of the same struct attached to two

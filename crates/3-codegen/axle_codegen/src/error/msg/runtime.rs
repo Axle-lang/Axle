@@ -83,10 +83,10 @@ pub fn runtime_arg_count_off_catalogue(
 pub fn runtime_arg_type_off_catalogue(
     symbol: impl Display,
     index: usize,
-    declared: impl Debug,
-    passed: impl Debug,
+    declared: impl Display,
+    passed: impl Display,
 ) -> String {
-    format!("runtime call to `{symbol}` takes {declared:?} at argument {index}, but got {passed:?}")
+    format!("runtime call to `{symbol}` takes {declared} at argument {index}, but got {passed}")
 }
 
 /// `declare_shaped_fn` was handed a symbol `abi::runtime_fn` declares.

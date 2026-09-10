@@ -205,6 +205,40 @@ one-live / both-dead shapes. Decoupled from any HIR carrier: the caller lowers
 each branch (reading the HIR) and hands in the resulting `(value, exit_block)`
 pairs.
 
+## `call_args` — the arguments, and the signature they imply
+
+A call assembled by hand keeps two lists: the values it passes, and the
+parameter types it declares the callee with. The second is derivable from the
+first — every LLVM value carries its type — so keeping both writes one fact
+twice, and the two can disagree. Nothing is loud about it: a declaration built
+from the wrong list is a valid declaration, and what LLVM eventually refuses is
+a call against it, several layers from the site that mis-typed the argument.
+
+`CallArgs` holds the values alone. `param_types` derives the rest on the spot
+and stores nothing, `fn_type` / `fn_type_void` / `shaped_fn_type` build the
+signature from that, and `FnBuilder::call` takes the same value. So the two
+lists become one, and the intrinsic sites that used to spell their parameters
+beside their arguments — the bit family, the vector reduces, `fma`, the string
+comparisons, the seeded hash — now declare exactly what they pass.
+
+`mismatch_against` is the check that only becomes possible once the signature
+comes from somewhere *else*: against a catalogue row, an argument of the wrong
+width is a real disagreement, where against a signature derived from the
+arguments it was a tautology. It answers with `ArgMismatch` — which argument,
+and what the two sides declare — and leaves the sentence to the back end
+(CONV-008).
+
+`FnParams` is the same builder where there are no values yet: a function about
+to be *defined*, whose parameter types come from the front end. It is what
+`code_fn_type` takes, so the fat convention's trailing environment is still
+appended in one place.
+
+What both remove from the back end is `BasicMetadataValueEnum` and
+`BasicMetadataTypeEnum` — inkwell's words for "thing in an argument position",
+which name nothing in the language being compiled. Together with `MdOperand`,
+which gives a metadata node's operands a type of their own, `axle_codegen` no
+longer spells either.
+
 ## `metadata` — nodes, and the carrier that stamps them
 
 `md_node` / `md_string` / `kind_id` / `set_metadata` are the primitives, and
@@ -220,6 +254,12 @@ named in a module whose whole subject is `!range`. The carrier also collapses
 the order every stamp repeats: build the operands, build the node, resolve the
 kind, attach. `stamp` takes the kind and the operands together, so a node cannot
 reach the wrong kind.
+
+`MdOperand` is what those doors answer with. A node's operand and a call's
+argument are the same inkwell enum and unrelated in meaning, so nothing but a
+distinct type stops an operand list from being handed to a call; `MdNode::base_node`
+answers the one question a caller asks back of a built node, which keeps the
+operand-by-operand walk in this crate too.
 
 Its three operand doors differ in **whose** width they state, which is the
 distinction a bare constant loses. `int_operand` states the metadata's own

@@ -10,9 +10,9 @@
 //!   legalises per the compile-time `target-features` baseline.
 
 use inkwell::types::VectorType;
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, VectorValue};
+use inkwell::values::{BasicValueEnum, VectorValue};
 
-use axle_codegen_kernel::{call_site_basic, expect_vector, get_or_declare_fn};
+use axle_codegen_kernel::{call_site_basic, expect_vector, get_or_declare_fn, CallArgs};
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorShape};
 
@@ -85,11 +85,10 @@ fn emit_llvm_fma<'ctx, 'hir>(
     let intrinsic_name = labels::ll_fma_intrinsic(inputs.shape.lanes, inputs.shape.elem.bit_tag());
     let module = &cg.mcg.module;
     let vec_ty = inputs.vec_ty;
-    let fty = vec_ty.fn_type(&[vec_ty.into(), vec_ty.into(), vec_ty.into()], false);
+    let args = CallArgs::new().and(inputs.a).and(inputs.b).and(inputs.c);
+    let fty = args.fn_type(vec_ty.into())?;
     let func = get_or_declare_fn(module, &intrinsic_name, fty)?;
-    let metadata: [BasicMetadataValueEnum<'ctx>; 3] =
-        [inputs.a.into(), inputs.b.into(), inputs.c.into()];
-    let call = cg.ir().call(func, &metadata, labels::LL_VEC_FMA)?;
+    let call = cg.ir().call(func, &args, labels::LL_VEC_FMA)?;
     let basic =
         call_site_basic(call).ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
     // Under `@fast`, `reassoc`/`contract` let a chain of `fma`s (an
@@ -132,12 +131,11 @@ fn emit_runtime_fma<'ctx, 'hir>(
     let f = cg.declare_shaped_fn(&sym, fn_ty)?;
     let _ = cg.ir().call(
         f,
-        &[
-            a_ptr.ptr().into(),
-            b_ptr.ptr().into(),
-            c_ptr.ptr().into(),
-            out_ptr.ptr().into(),
-        ],
+        &CallArgs::new()
+            .and(a_ptr.ptr())
+            .and(b_ptr.ptr())
+            .and(c_ptr.ptr())
+            .and(out_ptr.ptr()),
         labels::LL_VEC_FMA,
     )?;
     let loaded = cg.ir().load_at(out_ptr, labels::LL_VEC_FMA_OUT)?;

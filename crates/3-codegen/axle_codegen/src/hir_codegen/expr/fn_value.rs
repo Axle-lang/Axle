@@ -20,10 +20,9 @@
 //!   once (keyed by `FunctionId`); a second `FnValue` of the same
 //!   function reuses it.
 
-use inkwell::types::{BasicMetadataTypeEnum, BasicType};
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue, PointerValue};
+use inkwell::values::{BasicValueEnum, FunctionValue, PointerValue};
 
-use axle_codegen_kernel::{call_site_basic, nth_param, SynthFn, SynthFnPlan};
+use axle_codegen_kernel::{call_site_basic, nth_param, CallArgs, FnParams, SynthFn, SynthFnPlan};
 use axle_common::abi::symbol;
 use axle_hir::{FunctionId, HirType};
 
@@ -105,13 +104,14 @@ fn adapter_for<'ctx, 'hir>(
     // the HIR) guarantees the adapter's forwarding call matches the
     // callee ABI exactly.
     let real_params = real_ty.get_param_types();
-    let mut adapter_params: Vec<BasicMetadataTypeEnum<'ctx>> =
-        Vec::with_capacity(real_params.len() + 1);
-    adapter_params.extend(real_params.iter().copied());
-    adapter_params.push(cg.opaque_ptr_type().into());
+    let mut adapter_params = FnParams::with_capacity(real_params.len() + 1);
+    for ty in real_params.iter().copied() {
+        adapter_params.push(ty);
+    }
+    adapter_params.push(cg.opaque_ptr_type());
     let adapter_ty = match real_ty.get_return_type() {
-        Some(ret) => ret.fn_type(&adapter_params, false),
-        None => cg.context.void_type().fn_type(&adapter_params, false),
+        Some(ret) => adapter_params.fn_type(ret),
+        None => adapter_params.fn_type_void(cg.context),
     };
 
     // Deliberately not `ModuleCg::declare_function`: the adapter is addressed
@@ -131,10 +131,9 @@ fn adapter_for<'ctx, 'hir>(
 
     // Forward every real parameter (adapter slots 0..n), skipping the
     // ignored trailing env at slot n.
-    let mut forwarded: Vec<BasicMetadataValueEnum<'ctx>> = Vec::with_capacity(real_params.len());
+    let mut forwarded = CallArgs::with_capacity(real_params.len());
     for i in 0..real_params.len() {
-        let arg = nth_param(adapter, i)?;
-        forwarded.push(arg.into());
+        forwarded.push(nth_param(adapter, i)?);
     }
     let site = cg.ir().call(real_fn, &forwarded, LL_CALL)?;
     match call_site_basic(site) {

@@ -25,7 +25,7 @@
 
 use inkwell::values::{IntValue, PointerValue};
 
-use axle_codegen_kernel::expect_int;
+use axle_codegen_kernel::{expect_int, CallArgs};
 use axle_common::abi::symbol;
 use axle_hir::FunctionId;
 
@@ -54,10 +54,9 @@ pub(in crate::hir_codegen) fn emit_push<'ctx, 'hir>(
     let dtor_fn = cg.resolve_function(dtor)?;
     cg.ir().call(
         push,
-        &[
-            obj.into(),
-            dtor_fn.as_global_value().as_pointer_value().into(),
-        ],
+        &CallArgs::new()
+            .and(obj)
+            .and(dtor_fn.as_global_value().as_pointer_value()),
         labels::LL_ARENA_PUSH_FINALIZER,
     )?;
     Ok(())
@@ -77,7 +76,9 @@ pub(in crate::hir_codegen) fn emit_mark<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let f = cg.declare_runtime(symbol::ARENA_FINALIZERS_LEN)?;
-    let site = cg.ir().call(f, &[], labels::LL_ARENA_FINALIZER_MARK)?;
+    let site = cg
+        .ir()
+        .call(f, &CallArgs::new(), labels::LL_ARENA_FINALIZER_MARK)?;
     let v = cg.call_basic_value(site, msg::ARENA_FINALIZERS_LEN_NO_VALUE.to_string())?;
     expect_int(v, "axle_arena_finalizers_len answers an i64 count").map_err(CodegenError::from)
 }
@@ -100,7 +101,10 @@ pub(in crate::hir_codegen) fn emit_run_to<'ctx, 'hir>(
     watermark: IntValue<'ctx>,
 ) -> Result<(), CodegenError> {
     let f = cg.declare_runtime(symbol::ARENA_RUN_FINALIZERS_TO)?;
-    cg.ir()
-        .call(f, &[watermark.into()], labels::LL_ARENA_RUN_FINALIZERS)?;
+    cg.ir().call(
+        f,
+        &CallArgs::new().and(watermark),
+        labels::LL_ARENA_RUN_FINALIZERS,
+    )?;
     Ok(())
 }

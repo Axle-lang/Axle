@@ -54,16 +54,16 @@ const NAME: &str = "inkwell";
 /// which is the point: a new folder starts at zero rather than at whatever it
 /// happened to be written with.
 const CEILINGS: &[(&str, usize)] = &[
-    ("hir_codegen/optimization", 36),
-    ("hir_codegen/expr", 27),
+    ("hir_codegen/optimization", 34),
+    ("hir_codegen/expr", 26),
     ("hir_codegen/ctx", 20),
     ("hir_codegen/concurrency", 19),
     ("hir_codegen", 15),
     ("hir_codegen/mem", 14),
     ("hir_codegen/alloc", 16),
-    ("hir_codegen/ops", 14),
+    ("hir_codegen/ops", 13),
     ("hir_codegen/aggregates", 19),
-    ("hir_codegen/builtins", 12),
+    ("hir_codegen/builtins", 10),
     ("hir_codegen/vector_builtins", 13),
     ("lib.rs", 13),
     ("hir_codegen/exceptions", 6),

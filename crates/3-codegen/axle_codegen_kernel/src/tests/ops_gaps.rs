@@ -15,7 +15,7 @@ use inkwell::types::BasicType;
 use inkwell::values::ValueKind;
 
 use super::i64_fn_fixture;
-use crate::builder;
+use crate::{builder, CallArgs};
 use crate::{FnBuilder, IrError};
 
 /// `load_unaligned`'s whole reason to exist is the `align 1` it states: a
@@ -214,7 +214,7 @@ fn test_call_indirect_through_a_function_pointer_builds_valid_ir() {
         .into_int_value();
     let as_ptr = callee.as_global_value().as_pointer_value();
     let site = fb
-        .call_indirect(fn_ty, as_ptr, &[p.into()], "ind")
+        .call_indirect(fn_ty, as_ptr, &CallArgs::new().and(p), "ind")
         .expect("indirect call builds");
     let returned =
         builder::call_site_basic(site).expect("an i64-returning callee yields a basic value");
@@ -256,7 +256,7 @@ fn test_call_at_top_of_places_the_call_first_and_leaves_the_caller_positioned() 
         .insert_block()
         .expect("the fixture positions in the entry block");
     let site = fb
-        .call_at_top_of(entry, callee, &[], "")
+        .call_at_top_of(entry, callee, &CallArgs::new(), "")
         .expect("hoisted call builds");
 
     let placed = match site.try_as_basic_value() {
@@ -292,7 +292,7 @@ fn test_call_at_top_of_an_empty_block_still_lands_in_that_block() {
 
     let empty = fb.append("empty").expect("append builds");
     let site = fb
-        .call_at_top_of(empty, callee, &[], "")
+        .call_at_top_of(empty, callee, &CallArgs::new(), "")
         .expect("hoisted call builds");
     let placed = match site.try_as_basic_value() {
         ValueKind::Instruction(i) => i,

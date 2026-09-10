@@ -11,7 +11,7 @@
 use inkwell::types::{PointerType, StructType};
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
-use axle_codegen_kernel::define_content_addressed;
+use axle_codegen_kernel::{define_content_addressed, CallArgs};
 use axle_common::abi::{
     symbol, ASYNC_RESULT_DROP_NONE, ASYNC_RESULT_DROP_OWNED, ASYNC_RESULT_DROP_SHARED,
     ASYNC_RESULT_DROP_STRING, ASYNC_STATE_START,
@@ -140,15 +140,14 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
     let resume_ptr = resume_fn.as_global_value().as_pointer_value();
     let call = cg.ir().call(
         create_fn,
-        &[
-            resume_ptr.into(),
-            frame_ptr.into(),
-            size.into(),
-            offsets_ptr.into(),
-            offsets_len.into(),
-            cg.ir().const_exact(i64_ty, i128::from(result_kind))?.into(),
-            result_dtor_ptr.into(),
-        ],
+        &CallArgs::new()
+            .and(resume_ptr)
+            .and(frame_ptr)
+            .and(size)
+            .and(offsets_ptr)
+            .and(offsets_len)
+            .and(cg.ir().const_exact(i64_ty, i128::from(result_kind))?)
+            .and(result_dtor_ptr),
         labels::LL_CORO_CREATE_CALL,
     )?;
     cg.call_basic_value(call, "axle_coro_create must return an i64")

@@ -19,7 +19,7 @@
 //! canonical `axle_panic_msg` helper should the table ever drift from
 //! the live class set, rather than emitting LLVM `unreachable` UB.
 
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
+use inkwell::values::BasicValueEnum;
 
 use axle_codegen_kernel::{call_site_basic, expect_int, TagSwitch, TagSwitchLabels};
 use axle_hir::{CallEffect, HirExpr, HirType, TypeId};
@@ -57,13 +57,12 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // an upstream arg wrap, so guard the pointer category explicitly
     // (mirroring the guarded receiver matches in `match_expr`) instead
     // of letting inkwell's `into_pointer_value` panic on a mismatch.
-    let recv_ptr = match lowered
-        .first()
-        .ok_or_else(|| internal_err(msg::TRAIT_DISPATCH_NO_RECEIVER))?
-    {
-        BasicMetadataValueEnum::PointerValue(p) => *p,
-        _ => return Err(internal_err(msg::TRAIT_DISPATCH_RECEIVER_NOT_PTR)),
-    };
+    // Argument 0 is the receiver, and it is the value most likely to have been
+    // mis-shaped by an upstream arg wrap, so the pointer category is asked for
+    // rather than assumed.
+    let recv_ptr = lowered
+        .ptr_at(0)
+        .map_err(|_| internal_err(msg::TRAIT_DISPATCH_RECEIVER_NOT_PTR))?;
 
     let tag = expect_int(
         cg.ir()

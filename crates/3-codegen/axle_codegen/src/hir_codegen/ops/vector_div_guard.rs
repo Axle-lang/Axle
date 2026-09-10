@@ -13,7 +13,8 @@ use inkwell::types::VectorType;
 use inkwell::values::{IntValue, VectorValue};
 
 use axle_codegen_kernel::{
-    call_site_basic, expect_int, expect_int_type, get_or_declare_fn, Cond, FloatCmp, IntCmp,
+    call_site_basic, expect_int, expect_int_type, get_or_declare_fn, CallArgs, Cond, FloatCmp,
+    IntCmp,
 };
 use axle_hir::HirType;
 
@@ -88,9 +89,11 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
     let bool_ty = cg.ir().bool_type();
     let fn_ty = bool_ty.fn_type(&[bad_vec.get_type().into()], false);
     let func = get_or_declare_fn(&cg.mcg.module, &intrinsic_name, fn_ty)?;
-    let site = cg
-        .ir()
-        .call(func, &[bad_vec.into()], labels::LL_VDIV_GUARD_ANY)?;
+    let site = cg.ir().call(
+        func,
+        &CallArgs::new().and(bad_vec),
+        labels::LL_VDIV_GUARD_ANY,
+    )?;
     let any_bad = Cond::assume(expect_int(
         call_site_basic(site)
             .ok_or_else(|| error::internal_err(msg::VECTOR_DIV_GUARD_NO_REDUCE_VALUE))?,

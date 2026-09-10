@@ -10,9 +10,9 @@
 //! the env itself would be a second definition of the convention, and the
 //! two would agree until one of them was edited.
 
-use inkwell::types::{BasicMetadataTypeEnum, FunctionType, StructType};
+use inkwell::types::{FunctionType, StructType};
 
-use axle_codegen_kernel::{code_fn_type, fat_pointer_type, CallShape};
+use axle_codegen_kernel::{code_fn_type, fat_pointer_type, CallShape, FnParams};
 use axle_hir::HirType;
 
 use super::types::HirTypeMapper;
@@ -63,9 +63,9 @@ impl<'ctx> HirTypeMapper<'ctx> {
         params: &[&HirType],
         shape: CallShape,
     ) -> Result<FunctionType<'ctx>, CodegenError> {
-        let mut param_tys: Vec<BasicMetadataTypeEnum<'ctx>> = Vec::with_capacity(params.len() + 1);
+        let mut param_tys = FnParams::with_capacity(params.len() + 1);
         for p in params {
-            param_tys.push(self.param_abi_type(p)?.into());
+            param_tys.push(self.param_abi_type(p)?);
         }
         let ret = match return_type {
             HirType::Unit => None,

@@ -20,7 +20,7 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::FunctionValue;
 
-use axle_codegen_kernel::{get_or_declare_fn, Cond};
+use axle_codegen_kernel::{get_or_declare_fn, CallArgs, Cond};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
@@ -66,8 +66,11 @@ pub(in crate::hir_codegen) fn emit_assume<'ctx, 'hir>(
         return Ok(());
     }
     let assume_fn = intr_assume(cg.context, &cg.mcg.module)?;
-    cg.ir()
-        .call(assume_fn, &[cond.as_int().into()], labels::LL_NOOP)?;
+    cg.ir().call(
+        assume_fn,
+        &CallArgs::new().and(cond.as_int()),
+        labels::LL_NOOP,
+    )?;
     Ok(())
 }
 

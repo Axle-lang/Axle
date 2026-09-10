@@ -16,12 +16,9 @@
 //! [`Self::arg_ptr`] and [`Self::arg_int`] are the two argument shapes the
 //! runtime ABI has; [`Self::arg`] takes an unusual one.
 
-use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::values::{
-    BasicMetadataValueEnum, BasicValueEnum, FunctionValue, IntValue, PointerValue,
-};
+use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
 
-use axle_codegen_kernel::{call_site_basic, shaped_fn_type, Cond, ShapedReturn};
+use axle_codegen_kernel::{call_site_basic, ArgMismatch, CallArgs, Cond, ShapedReturn};
 use axle_common::abi::symbol;
 
 use super::ProgramCodegen;
@@ -37,8 +34,7 @@ pub(crate) struct RuntimeCall<'cg, 'ctx, 'hir> {
     /// What a [`RuntimeCall::shaped`] caller says comes back; `None` when the
     /// catalogue supplies the whole signature.
     ret: Option<ShapedReturn>,
-    arg_vals: Vec<BasicMetadataValueEnum<'ctx>>,
-    arg_tys: Vec<BasicMetadataTypeEnum<'ctx>>,
+    args: CallArgs<'ctx>,
 }
 
 impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
@@ -51,8 +47,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
             cg,
             symbol,
             ret: None,
-            arg_vals: Vec::new(),
-            arg_tys: Vec::new(),
+            args: CallArgs::new(),
         }
     }
 
@@ -67,30 +62,25 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
             cg,
             symbol,
             ret: Some(ret),
-            arg_vals: Vec::new(),
-            arg_tys: Vec::new(),
+            args: CallArgs::new(),
         }
     }
 
-    /// Add a generic `(value, type)` argument. Most runtime calls use
-    /// [`Self::arg_ptr`] instead.
-    pub(in crate::hir_codegen) fn arg(
-        mut self,
-        value: BasicMetadataValueEnum<'ctx>,
-        ty: BasicMetadataTypeEnum<'ctx>,
-    ) -> Self {
-        self.arg_vals.push(value);
-        self.arg_tys.push(ty);
+    /// Add an argument of a shape neither shortcut covers — a float, a
+    /// vector, a struct returned by value.
+    ///
+    /// It takes the value and nothing else: the parameter type the declaration
+    /// needs comes from the value itself, so there is no second list to state
+    /// it in and nothing for it to disagree with.
+    pub(in crate::hir_codegen) fn arg(mut self, value: BasicValueEnum<'ctx>) -> Self {
+        self.args.push(value);
         self
     }
 
     /// Shortcut for a single pointer argument — the common case.
-    pub(in crate::hir_codegen) fn arg_ptr(self, ptr: PointerValue<'ctx>) -> Self {
-        let ptr_ty = self.cg.opaque_ptr_type();
-        self.arg(
-            BasicMetadataValueEnum::PointerValue(ptr),
-            BasicMetadataTypeEnum::PointerType(ptr_ty),
-        )
+    pub(in crate::hir_codegen) fn arg_ptr(mut self, ptr: PointerValue<'ctx>) -> Self {
+        self.args.push(ptr);
+        self
     }
 
     /// Shortcut for a single integer argument — a `size_t`, an arena mark, an
@@ -102,12 +92,9 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
     /// A [`RuntimeCall::shaped`] call has no row to check against and declares
     /// the symbol at whatever width it is handed, which is the cost of that
     /// door and the reason it is the smaller of the two.
-    pub(in crate::hir_codegen) fn arg_int(self, v: IntValue<'ctx>) -> Self {
-        let ty = v.get_type();
-        self.arg(
-            BasicMetadataValueEnum::IntValue(v),
-            BasicMetadataTypeEnum::IntType(ty),
-        )
+    pub(in crate::hir_codegen) fn arg_int(mut self, v: IntValue<'ctx>) -> Self {
+        self.args.push(v);
+        self
     }
 
     /// Declare the function and emit the call.
@@ -132,17 +119,16 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
             cg,
             symbol,
             ret,
-            arg_vals,
-            arg_tys,
+            args,
         } = self;
         let fn_val: FunctionValue<'ctx> = match ret {
             Some(shape) => {
-                let fn_ty = shaped_fn_type(cg.context, &arg_tys, shape);
+                let fn_ty = args.shaped_fn_type(cg.context, shape)?;
                 cg.declare_shaped_fn(symbol, fn_ty)?
             }
             None => {
                 let f = cg.declare_runtime(symbol)?;
-                check_args_against(symbol, f, &arg_tys)?;
+                check_args_against(symbol, f, &args)?;
                 f
             }
         };
@@ -150,7 +136,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
         // allocates arena and marks `@axle_arena_cursor`; flush the local bump
         // slot to the global first. No-op outside an arena scope.
         arena_inline::sync_arena_cursor(cg)?;
-        let site = cg.ir().call(fn_val, &arg_vals, label)?;
+        let site = cg.ir().call(fn_val, &args, label)?;
         // The callee may have allocated, swapping the active chunk, and may have
         // rewound to its own mark — either way the runtime wrote `chunk_base` /
         // `chunk_end`, so this frame's cached pair is stale. No-op outside an
@@ -188,27 +174,24 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
 /// from the arguments: any set of them agreed with itself. Now the declaration
 /// comes from the catalogue, so the values have something to be wrong against
 /// — a count the callee does not take, or a width it does not read.
-fn check_args_against(
+fn check_args_against<'ctx>(
     symbol: &str,
-    f: FunctionValue<'_>,
-    args: &[BasicMetadataTypeEnum<'_>],
+    f: FunctionValue<'ctx>,
+    args: &CallArgs<'ctx>,
 ) -> Result<(), CodegenError> {
-    let declared = f.get_type().get_param_types();
-    if declared.len() != args.len() {
-        return Err(internal_err(msg::runtime_arg_count_off_catalogue(
-            symbol,
-            declared.len(),
-            args.len(),
-        )));
+    match args.mismatch_against(f)? {
+        None => Ok(()),
+        Some(ArgMismatch::Count { declared, given }) => Err(internal_err(
+            msg::runtime_arg_count_off_catalogue(symbol, declared, given),
+        )),
+        Some(ArgMismatch::Type {
+            index,
+            declared,
+            given,
+        }) => Err(internal_err(msg::runtime_arg_type_off_catalogue(
+            symbol, index, declared, given,
+        ))),
     }
-    for (i, (want, got)) in declared.iter().zip(args.iter()).enumerate() {
-        if want != got {
-            return Err(internal_err(msg::runtime_arg_type_off_catalogue(
-                symbol, i, want, got,
-            )));
-        }
-    }
-    Ok(())
 }
 
 /// Emit `axle_panic_msg(msg_ptr); unreachable;` at the current

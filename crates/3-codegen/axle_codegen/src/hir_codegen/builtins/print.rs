@@ -8,7 +8,7 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{expect_int, expect_ptr, Cond, IntCmp};
+use axle_codegen_kernel::{expect_int, expect_ptr, CallArgs, Cond, IntCmp};
 use axle_common::abi::fn_name;
 use axle_common::abi::printf_spec::PrintfSpec;
 use axle_hir::{HirExpr, HirType};
@@ -64,7 +64,7 @@ pub(super) fn lower_print<'ctx, 'hir>(
         };
         let printf_0 = cg.declare_runtime(printf_0_symbol)?;
         cg.ir()
-            .call(printf_0, &[nl.into()], labels::LL_PRINTLN_NL)?;
+            .call(printf_0, &CallArgs::new().and(nl), labels::LL_PRINTLN_NL)?;
     }
     // print/println return void at the source level; HIR models the
     // call as having `Unit` type — represented by `cg.unit_placeholder()`
@@ -181,7 +181,7 @@ fn emit_print_arg<'ctx, 'hir>(
     let fn_val = cg.declare_runtime(spec.symbol)?;
     cg.ir().call(
         fn_val,
-        &[fmt_ptr.into(), call_val.into()],
+        &CallArgs::new().and(fmt_ptr).and(call_val),
         labels::LL_PRINT_CALL,
     )?;
     Ok(())

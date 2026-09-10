@@ -26,7 +26,7 @@
 
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
-use axle_codegen_kernel::{expect_ptr, IntCmp};
+use axle_codegen_kernel::{expect_ptr, CallArgs, IntCmp};
 use axle_common::abi::symbol;
 use axle_common::limits::ARRAY_HEADER_SIZE;
 use axle_hir::{HirAllocStrategy, HirExpr, HirType, MallocRuntimeCheck};
@@ -268,7 +268,12 @@ fn emit_buffer_realloc<'ctx, 'hir>(
         msg::REALLOC_OLD_BASE_NOT_A_POINTER,
     )?;
     let realloc = cg.declare_runtime(symbol::REALLOC)?;
-    cg.emit_checked_alloc(realloc, &[old_base.into(), total.into()], align, None)
+    cg.emit_checked_alloc(
+        realloc,
+        &CallArgs::new().and(old_base).and(total),
+        align,
+        None,
+    )
 }
 
 /// Allocate the raw `[ header | data ]` buffer for the sema-stamped
@@ -299,7 +304,7 @@ fn emit_buffer_alloc<'ctx, 'hir>(
             // then be hoisted and vectorised.
             cg.emit_checked_alloc(
                 huge,
-                &[total.into()],
+                &CallArgs::new().and(total),
                 align,
                 total.get_zero_extended_constant(),
             )

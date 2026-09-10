@@ -16,7 +16,7 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
 
-use axle_codegen_kernel::{apply_call_param_align, get_or_declare_fn, opaque_ptr_type};
+use axle_codegen_kernel::{apply_call_param_align, get_or_declare_fn, opaque_ptr_type, CallArgs};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
@@ -67,7 +67,11 @@ pub(in crate::hir_codegen) fn emit_memset_inline<'ctx, 'hir>(
     let is_volatile = cg.ir().const_exact(cg.ir().bool_type(), 0)?;
     let site = cg.ir().call(
         memset_fn,
-        &[dst.into(), val.into(), len_v.into(), is_volatile.into()],
+        &CallArgs::new()
+            .and(dst)
+            .and(val)
+            .and(len_v)
+            .and(is_volatile),
         labels::LL_NOOP,
     )?;
     // Stamp `align(N)` on the destination pointer so LLVM's lowering can

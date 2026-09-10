@@ -6,10 +6,11 @@
 //! module picks this path when an operand is a `String` (or a
 //! `Nullable<String>`).
 
-use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::{expect_int, expect_ptr, Cond, CondGuard, CondGuardLabels, GuardedEdge};
+use axle_codegen_kernel::{
+    expect_int, expect_ptr, CallArgs, Cond, CondGuard, CondGuardLabels, GuardedEdge,
+};
 use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
 use axle_hir::{CmpOp, HirExpr, HirType};
 
@@ -62,16 +63,10 @@ pub(in crate::hir_codegen) fn string_equals<'ctx, 'hir>(
 ) -> Result<Cond<'ctx>, CodegenError> {
     let symbol = stdlib_symbol::mangle(mod_path::TEXT, stdlib_text::STRING_EQUALS);
     let bool_ty = cg.ir().bool_type();
-    let ptr_ty = cg.opaque_ptr_type();
-    let fn_ty = bool_ty.fn_type(
-        &[
-            BasicMetadataTypeEnum::PointerType(ptr_ty),
-            BasicMetadataTypeEnum::PointerType(ptr_ty),
-        ],
-        false,
-    );
+    let args = CallArgs::new().and(a).and(b);
+    let fn_ty = args.fn_type(bool_ty.into())?;
     let func = cg.declare_shaped_fn(&symbol, fn_ty)?;
-    let site = cg.ir().call(func, &[a.into(), b.into()], labels::LL_NOOP)?;
+    let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
     Ok(Cond::assume(expect_int(
         cg.call_basic_value(site, msg::STRING_EQ_NATIVE_NO_VALUE.to_string())?,
         "__stringEquals returns bool",

@@ -24,6 +24,7 @@
 use inkwell::types::PointerType;
 use inkwell::values::PointerValue;
 
+use axle_codegen_kernel::CallArgs;
 use axle_hir::{FunctionId, TypeId};
 
 use crate::error::{internal_err, msg, CodegenError};
@@ -70,8 +71,11 @@ fn emit<'ctx>(
     ptr: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
     let dtor_fn = cg.resolve_function(dtor)?;
-    cg.ir()
-        .call(dtor_fn, &[ptr.into()], labels::LL_REFCOUNT_DTOR_CALL)?;
+    cg.ir().call(
+        dtor_fn,
+        &CallArgs::new().and(ptr),
+        labels::LL_REFCOUNT_DTOR_CALL,
+    )?;
     Ok(())
 }
 

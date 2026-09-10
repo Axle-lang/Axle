@@ -25,9 +25,9 @@
 
 pub(in crate::hir_codegen) use super::site::AllocSite;
 use inkwell::types::{BasicType, StructType};
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, IntValue, PointerValue};
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
-use axle_codegen_kernel::expect_ptr;
+use axle_codegen_kernel::{expect_ptr, CallArgs};
 use axle_hir::{HirExpr, HirNodeId, HirTypeDef, TypeId};
 
 use super::arena_finalizer;
@@ -289,7 +289,7 @@ fn resolve_ctor(cg: &ProgramCodegen<'_, '_>, ty: TypeId) -> Option<axle_hir::Fun
 fn call_ctor<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ctor_fid: axle_hir::FunctionId,
-    lowered: &[BasicMetadataValueEnum<'ctx>],
+    lowered: &CallArgs<'ctx>,
     unwind_id: HirNodeId,
 ) -> Result<(), CodegenError> {
     let ctor = cg.resolve_function(ctor_fid)?;

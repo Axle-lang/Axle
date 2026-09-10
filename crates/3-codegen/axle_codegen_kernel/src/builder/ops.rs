@@ -8,9 +8,8 @@
 
 use inkwell::types::{BasicType, FloatType, FunctionType, IntType};
 use inkwell::values::{
-    AggregateValue, AggregateValueEnum, BasicMetadataValueEnum, BasicValue, BasicValueEnum,
-    CallSiteValue, FloatValue, FunctionValue, InstructionValue, IntMathValue, IntValue,
-    PointerValue,
+    AggregateValue, AggregateValueEnum, BasicValue, BasicValueEnum, CallSiteValue, FloatValue,
+    FunctionValue, InstructionValue, IntMathValue, IntValue, PointerValue,
 };
 use inkwell::{AtomicOrdering, AtomicRMWBinOp};
 
@@ -18,6 +17,7 @@ use super::PhiSeal;
 use super::{
     Block, Cond, FloatCmp, FnBuilder, IntCmp, IrResult, TERMINATED_RET, TERMINATED_SWITCH,
 };
+use crate::builder::CallArgs;
 use crate::diamond::BranchOutcome;
 
 /// How far a fence synchronises.
@@ -128,7 +128,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         &self,
         block: Block<'ctx>,
         function: FunctionValue<'ctx>,
-        args: &[BasicMetadataValueEnum<'ctx>],
+        args: &CallArgs<'ctx>,
         name: &str,
     ) -> IrResult<CallSiteValue<'ctx>> {
         self.with_position_at_top_of(block, |fb| fb.call(function, args, name))
@@ -233,10 +233,10 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     pub fn call(
         &self,
         function: FunctionValue<'ctx>,
-        args: &[BasicMetadataValueEnum<'ctx>],
+        args: &CallArgs<'ctx>,
         name: &str,
     ) -> IrResult<CallSiteValue<'ctx>> {
-        Ok(self.builder.build_call(function, args, name)?)
+        Ok(self.builder.build_call(function, args.values(), name)?)
     }
 
     /// Emit an indirect `call` through a function pointer, given the callee's
@@ -250,12 +250,12 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         &self,
         fn_ty: FunctionType<'ctx>,
         fn_ptr: PointerValue<'ctx>,
-        args: &[BasicMetadataValueEnum<'ctx>],
+        args: &CallArgs<'ctx>,
         name: &str,
     ) -> IrResult<CallSiteValue<'ctx>> {
         Ok(self
             .builder
-            .build_indirect_call(fn_ty, fn_ptr, args, name)?)
+            .build_indirect_call(fn_ty, fn_ptr, args.values(), name)?)
     }
 
     /// Sign-extend (or bit-cast when already wide enough) `value` to
