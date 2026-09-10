@@ -27,6 +27,7 @@
 //! `compile_hir_to_bitcode` before folding, so the output starts from valid
 //! IR.
 
+use axle_codegen_kernel::link_bitcode_module;
 use inkwell::context::Context;
 
 use crate::compiler::{module_link_error, Compiler};
@@ -52,13 +53,8 @@ impl Compiler {
         let context = Context::create();
         let user_module = self.compile_module(user_hir, &context, &UnitPlan::whole_program())?;
 
-        axle_codegen_kernel::link_bitcode_module(
-            &user_module,
-            &context,
-            stdlib_bitcode,
-            STDLIB_BLOB_LABEL,
-        )
-        .map_err(|e| codegen_err_vec(module_link_error(STDLIB_BLOB_LABEL, e)))?;
+        link_bitcode_module(&user_module, &context, stdlib_bitcode, STDLIB_BLOB_LABEL)
+            .map_err(|e| codegen_err_vec(module_link_error(STDLIB_BLOB_LABEL, e)))?;
 
         // Run the IR pass pipeline AFTER linking so cross-module
         // inlining / inter-procedural opts can fire on the unified
@@ -84,7 +80,7 @@ impl Compiler {
 
         for (idx, bc) in bitcodes.iter().enumerate() {
             let name = format!("{MERGE_INPUT_PREFIX}-{idx}");
-            axle_codegen_kernel::link_bitcode_module(&accumulator, &context, bc, &name)
+            link_bitcode_module(&accumulator, &context, bc, &name)
                 .map_err(|e| codegen_err_vec(module_link_error(&name, e)))?;
         }
 

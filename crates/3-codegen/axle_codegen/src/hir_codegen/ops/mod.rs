@@ -32,7 +32,7 @@ pub(in crate::hir_codegen) use float_intrinsic::lower as lower_float_intrinsic;
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::labels;
-use axle_codegen_kernel::{expect_float, expect_int, FnBuilder, IntCmp};
+use axle_codegen_kernel::{expect_float, expect_int, operand_value, FnBuilder, IntCmp};
 use axle_hir::{BitOp, HirExpr, HirType, ScalarSignedness, UnaryOp};
 use inkwell::values::{BasicValueEnum, IntValue};
 
@@ -258,7 +258,7 @@ fn bool_trunc_source(int_v: IntValue) -> Option<IntValue> {
         return None;
     }
     let src = expect_int(
-        axle_codegen_kernel::operand_value(inst.get_operand(0)?)?,
+        operand_value(inst.get_operand(0)?)?,
         "trunc-to-i1 source operand is an integer",
     )
     .ok()?;

@@ -10,6 +10,8 @@
 //! Diagnostic message templates live in the [`msg`] sub-module
 //! and are split by topic — see `msg/mod.rs` for the index.
 
+use axle_codegen_kernel::IrError;
+
 pub mod msg;
 
 /// Errors that can occur during LLVM code generation.
@@ -126,14 +128,14 @@ impl From<inkwell::builder::BuilderError> for CodegenError {
     }
 }
 
-impl From<axle_codegen_kernel::IrError> for CodegenError {
-    fn from(e: axle_codegen_kernel::IrError) -> Self {
+impl From<IrError> for CodegenError {
+    fn from(e: IrError) -> Self {
         match e {
             // A raw LLVM builder failure keeps its `LlvmError` mapping.
-            axle_codegen_kernel::IrError::Builder(b) => b.into(),
+            IrError::Builder(b) => b.into(),
             // A structural violation the kernel refused to assemble is a
             // sema↔codegen contract breach → a typed internal error.
-            axle_codegen_kernel::IrError::Shape { invariant, detail } => match detail {
+            IrError::Shape { invariant, detail } => match detail {
                 Some(d) => internal_err(msg::ir_shape_violation_detailed(invariant, &d)),
                 None => internal_err(msg::ir_shape_violation(invariant)),
             },
@@ -141,7 +143,7 @@ impl From<axle_codegen_kernel::IrError> for CodegenError {
             // because both are a compiler fault the user can do nothing about,
             // but the message carries the argument so the report names the call
             // site's mistake rather than the IR it would have produced.
-            axle_codegen_kernel::IrError::IllegalArgument { what, got } => {
+            IrError::IllegalArgument { what, got } => {
                 internal_err(msg::ir_shape_violation_detailed(what, &got))
             }
         }

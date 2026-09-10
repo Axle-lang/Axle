@@ -7,6 +7,8 @@
 
 use std::path::{Path, PathBuf};
 
+use axle_codegen_kernel::DEFAULT_RELOC;
+use axle_common::timed;
 use inkwell::context::Context;
 use inkwell::memory_buffer::MemoryBuffer;
 use inkwell::module::Module;
@@ -20,7 +22,6 @@ use crate::binary::linker::{link_to_executable, LinkConfig};
 use crate::error::{emit_err, CodegenError};
 use crate::target::TargetSpec;
 use crate::timings;
-use axle_common::timed;
 
 /// LLVM diagnostic label for the buffer wrapping an IR-text input in
 /// [`ir_to_binary`].
@@ -51,7 +52,7 @@ pub fn module_to_binary(
             target,
             output,
             link: &LinkConfig::default(),
-            reloc: axle_codegen_kernel::DEFAULT_RELOC,
+            reloc: DEFAULT_RELOC,
             prof: None,
         },
     )
@@ -189,7 +190,7 @@ mod tests {
             target: &target,
             output: &output,
             link: &LinkConfig::default(),
-            reloc: axle_codegen_kernel::DEFAULT_RELOC,
+            reloc: DEFAULT_RELOC,
             prof: None,
         };
         let mut seen = PathBuf::new();

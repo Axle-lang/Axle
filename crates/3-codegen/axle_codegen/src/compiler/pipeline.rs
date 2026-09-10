@@ -8,7 +8,11 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use axle_codegen_kernel::{run_pipeline, PassPipeline};
+use axle_codegen_kernel::redirect;
+use axle_codegen_kernel::{
+    build_machine, build_machine_for_key, link_bitcode_module, run_pipeline, MachineCache,
+    MachineKey, ModuleLinkError, PassPipeline, TargetMachineError, DEFAULT_CODE_MODEL,
+};
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use inkwell::context::Context;
 use inkwell::module::Module;
@@ -107,8 +111,7 @@ impl Compiler {
             // half-instrumented binary that looks exactly like a whole one and
             // reports fewer allocations than were made. A build that cannot
             // measure what it was asked to measure must fail, not shrug.
-            axle_codegen_kernel::redirect::redirect_allocators(&module)
-                .map_err(|e| vec![CodegenError::from(e)])?;
+            redirect::redirect_allocators(&module).map_err(|e| vec![CodegenError::from(e)])?;
         }
         prune_dead_externals(&module);
         // `internalize_post_link` exists to let `globaldce` drop
@@ -166,7 +169,7 @@ impl Compiler {
     /// threads touch the same machine); a `thread_local!` of `Rc`s keeps
     /// the reuse within one thread, where sharing is always sound.
     fn generic_target_machine(&self) -> Result<Rc<TargetMachine>, Vec<CodegenError>> {
-        let key = axle_codegen_kernel::MachineKey {
+        let key = MachineKey {
             triple: self.effective_target().triple().to_string(),
             // Generic by design: this machine drives target-independent
             // passes, so it must not inherit the host's tuning.
@@ -174,13 +177,13 @@ impl Compiler {
             features: String::new(),
             opt: self.opt_level.to_inkwell(),
             reloc: self.reloc_mode(),
-            code_model: axle_codegen_kernel::DEFAULT_CODE_MODEL,
+            code_model: DEFAULT_CODE_MODEL,
         };
         GENERIC_MACHINE_CACHE
             .with(|cache| {
                 cache.borrow_mut().get_or_try_build(key, |k| {
                     crate::ensure_targets_for_triple(&k.triple);
-                    axle_codegen_kernel::build_machine_for_key(k)
+                    build_machine_for_key(k)
                 })
             })
             .map_err(|e| codegen_err_vec(pass_manager_machine_error(e)))
@@ -254,7 +257,7 @@ impl Compiler {
     ) -> Result<(), Vec<CodegenError>> {
         for (idx, bc) in self.extra_bitcodes.iter().enumerate() {
             let name = format!("extra-bitcode-{}", idx);
-            axle_codegen_kernel::link_bitcode_module(module, context, bc, &name)
+            link_bitcode_module(module, context, bc, &name)
                 .map_err(|e| codegen_err_vec(module_link_error(&name, e)))?;
         }
         Ok(())
@@ -277,13 +280,13 @@ impl Compiler {
         crate::ensure_targets_for_triple(&triple_str);
         let triple = TargetTriple::create(&triple_str);
         let (cpu, features) = self.effective_cpu_attrs();
-        axle_codegen_kernel::build_machine(
+        build_machine(
             &triple,
             cpu.as_deref().unwrap_or(""),
             features.as_deref().unwrap_or(""),
             self.opt_level.to_inkwell(),
             self.reloc_mode(),
-            axle_codegen_kernel::DEFAULT_CODE_MODEL,
+            DEFAULT_CODE_MODEL,
         )
         .map(Some)
         .map_err(|e| codegen_err_vec(pass_manager_machine_error(e)))
@@ -373,26 +376,22 @@ impl Compiler {
 /// onto the linker diagnostic factories, preserving both the
 /// parse-vs-link distinction and the blob's `name` (the kernel carries
 /// the LLVM detail but not the back-end's message wording — CONV-008).
-pub(crate) fn module_link_error(name: &str, e: axle_codegen_kernel::ModuleLinkError) -> String {
+pub(crate) fn module_link_error(name: &str, e: ModuleLinkError) -> String {
     match e {
-        axle_codegen_kernel::ModuleLinkError::Parse(detail) => {
-            crate::error::msg::failed_to_parse_bitcode(name, detail)
-        }
-        axle_codegen_kernel::ModuleLinkError::Link(detail) => {
-            crate::error::msg::llvm_link_of_failed(name, detail)
-        }
+        ModuleLinkError::Parse(detail) => crate::error::msg::failed_to_parse_bitcode(name, detail),
+        ModuleLinkError::Link(detail) => crate::error::msg::llvm_link_of_failed(name, detail),
     }
 }
 
 /// Map a kernel [`TargetMachineError`](axle_codegen_kernel::TargetMachineError)
 /// onto the pass-manager diagnostic factories: an unresolved triple and
 /// an unavailable machine surface as distinct user-facing messages.
-fn pass_manager_machine_error(e: axle_codegen_kernel::TargetMachineError) -> String {
+fn pass_manager_machine_error(e: TargetMachineError) -> String {
     match e {
-        axle_codegen_kernel::TargetMachineError::UnknownTriple(detail) => {
+        TargetMachineError::UnknownTriple(detail) => {
             crate::error::msg::pass_manager_target_resolution_failed(detail)
         }
-        axle_codegen_kernel::TargetMachineError::MachineUnavailable => {
+        TargetMachineError::MachineUnavailable => {
             crate::error::msg::pass_manager_target_machine_failed().to_string()
         }
     }
@@ -416,8 +415,8 @@ thread_local! {
     /// in the kernel's [`MachineCache`](axle_codegen_kernel::MachineCache);
     /// a `thread_local!` keeps it per thread because `TargetMachine` is
     /// `!Send + !Sync`, so a process-wide `static` would be unsound.
-    static GENERIC_MACHINE_CACHE: RefCell<axle_codegen_kernel::MachineCache> =
-        const { RefCell::new(axle_codegen_kernel::MachineCache::new()) };
+    static GENERIC_MACHINE_CACHE: RefCell<MachineCache> =
+        const { RefCell::new(MachineCache::new()) };
 }
 
 /// Host CPU + feature attribute pair, cached for the process lifetime.

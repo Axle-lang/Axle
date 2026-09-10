@@ -49,6 +49,8 @@ pub mod units;
 /// Re-exported so drivers can name the relocation model for
 /// [`Compiler::with_reloc_mode`] without a direct `inkwell` dependency
 /// (e.g. the CLI's `--pie` escape hatch forcing `Reloc::Pic`).
+use axle_codegen_kernel::{build_machine, DEFAULT_CODE_MODEL, DEFAULT_RELOC};
+
 pub use axle_codegen_kernel::Reloc;
 pub use binary::{ir_to_binary, module_to_binary, runtime_lib_paths, ENV_AXLE_DEBUG_INFO};
 pub use bitcode_link::bitcode_bytes_for_file;
@@ -248,13 +250,13 @@ fn cached_layout_string(triple: &str) -> Option<String> {
     // The data layout is canonical per triple — CPU / features / opt
     // level / relocation model do not influence it — so this scrape
     // uses the generic CPU and the kernel's default relocation model.
-    let layout = axle_codegen_kernel::build_machine(
+    let layout = build_machine(
         &t,
         "generic",
         "",
         OptimizationLevel::None,
-        axle_codegen_kernel::DEFAULT_RELOC,
-        axle_codegen_kernel::DEFAULT_CODE_MODEL,
+        DEFAULT_RELOC,
+        DEFAULT_CODE_MODEL,
     )
     .ok()
     .map(|tm| {

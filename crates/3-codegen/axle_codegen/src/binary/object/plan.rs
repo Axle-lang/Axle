@@ -97,6 +97,8 @@ pub struct BinaryEmitPlan<'a> {
 
 #[cfg(test)]
 mod tests {
+    use axle_codegen_kernel::DEFAULT_RELOC;
+
     use super::*;
 
     /// `TargetCpu::default()` keeps the generic CPU — an accidental
@@ -117,7 +119,7 @@ mod tests {
             MachineSource::Build {
                 cpu: TargetCpu::Generic,
                 opt: OptimizationLevel::None,
-                reloc: axle_codegen_kernel::DEFAULT_RELOC,
+                reloc: DEFAULT_RELOC,
             },
             None,
         );

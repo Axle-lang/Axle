@@ -19,7 +19,7 @@
 //! canonical `axle_panic_msg` helper should the table ever drift from
 //! the live class set, rather than emitting LLVM `unreachable` UB.
 
-use axle_codegen_kernel::{expect_int, TagSwitch, TagSwitchLabels};
+use axle_codegen_kernel::{call_site_basic, expect_int, TagSwitch, TagSwitchLabels};
 use axle_hir::{CallEffect, HirExpr, HirType, TypeId};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
 
@@ -105,7 +105,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 
         let fn_val = cg.resolve_function(*fid)?;
         let site = cg.ir().call(fn_val, &lowered, labels::LL_CALL)?;
-        if let (Some(slot), Some(v)) = (slot, axle_codegen_kernel::call_site_basic(site)) {
+        if let (Some(slot), Some(v)) = (slot, call_site_basic(site)) {
             cg.ir().store_at(slot, v)?;
         }
     }

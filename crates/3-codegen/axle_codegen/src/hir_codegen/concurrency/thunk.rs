@@ -28,7 +28,8 @@
 //! it can't piggy-back on the outer EmitState.
 
 use axle_codegen_kernel::{
-    expect_int, expect_ptr, nth_param, Cond, CondBranch, CondBranchLabels, SynthFn, SynthFnPlan,
+    call_site_basic, expect_int, expect_ptr, nth_param, Cond, CondBranch, CondBranchLabels,
+    SynthFn, SynthFnPlan,
 };
 use axle_common::abi::symbol;
 use axle_hir::HirType;
@@ -111,7 +112,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
             let site = cg
                 .ir()
                 .call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
-            let result = axle_codegen_kernel::call_site_basic(site);
+            let result = call_site_basic(site);
             widen_call_result(cg, result, &result_ty)?
         }
         SpawnKind::Constructor {

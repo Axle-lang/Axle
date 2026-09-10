@@ -6,7 +6,7 @@
 
 use axle_codegen_kernel::{
     expect_float, expect_float_type, expect_int, expect_int_type, get_or_declare_fn, GuardAbort,
-    IntWindow, Signedness, WindowGuardLabels,
+    IntWindow, IntWrapFlags, Signedness, WindowGuardLabels,
 };
 use axle_common::abi::narrow_trap;
 use axle_hir::{CastKind, ScalarSignedness};
@@ -127,12 +127,7 @@ fn narrow<'ctx, 'hir>(
     }
     Ok(cg
         .ir()
-        .int_truncate_flags(
-            iv,
-            target,
-            axle_codegen_kernel::IntWrapFlags::NSW,
-            labels::LL_TRUNC,
-        )?
+        .int_truncate_flags(iv, target, IntWrapFlags::NSW, labels::LL_TRUNC)?
         .into())
 }
 

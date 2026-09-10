@@ -9,7 +9,7 @@
 //! - Otherwise, emit the inline `llvm.fma.vNfM` intrinsic — LLVM
 //!   legalises per the compile-time `target-features` baseline.
 
-use axle_codegen_kernel::{expect_vector, get_or_declare_fn};
+use axle_codegen_kernel::{call_site_basic, expect_vector, get_or_declare_fn};
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorShape};
 use inkwell::types::VectorType;
@@ -89,8 +89,8 @@ fn emit_llvm_fma<'ctx, 'hir>(
     let metadata: [BasicMetadataValueEnum<'ctx>; 3] =
         [inputs.a.into(), inputs.b.into(), inputs.c.into()];
     let call = cg.ir().call(func, &metadata, labels::LL_VEC_FMA)?;
-    let basic = axle_codegen_kernel::call_site_basic(call)
-        .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
+    let basic =
+        call_site_basic(call).ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
     // Under `@fast`, `reassoc`/`contract` let a chain of `fma`s (an
     // unrolled dot-product) reassociate; a no-op under `Contract`.
     fast_math::apply_to_value(basic, cg.state.bindings.current_fp_mode);

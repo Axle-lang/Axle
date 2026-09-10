@@ -2,6 +2,8 @@
 //! the public API surface (helpers + the `Compiler` re-export) stays
 //! the only thing in the module's namespace at first glance.
 
+use axle_codegen_kernel::{DEFAULT_CODE_MODEL, DEFAULT_RELOC};
+
 use super::*;
 
 /// Builds a minimal `fn(name) -> i32 { return 0 }` HIR function.
@@ -743,11 +745,8 @@ fn test_compiler_reloc_mode_defaults_to_pic() {
     );
     // The kernel default the four machine sites read must agree — the
     // single source of truth for the relocation model / code model.
-    assert_eq!(axle_codegen_kernel::DEFAULT_RELOC, Reloc::Pic);
-    assert_eq!(
-        axle_codegen_kernel::DEFAULT_CODE_MODEL,
-        inkwell::targets::CodeModel::Small
-    );
+    assert_eq!(DEFAULT_RELOC, Reloc::Pic);
+    assert_eq!(DEFAULT_CODE_MODEL, inkwell::targets::CodeModel::Small);
 }
 
 /// `with_reloc_mode(Static)` overrides the default — the static-release

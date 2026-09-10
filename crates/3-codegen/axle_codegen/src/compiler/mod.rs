@@ -21,10 +21,11 @@ mod pipeline;
 
 pub(crate) use pipeline::module_link_error;
 
+use axle_codegen_kernel::{NativeIrLeaf, NativeIrRegistry, Reloc, DEFAULT_RELOC};
+use axle_hir::stdlib_metadata::StdlibMetadata;
+
 use crate::config::OptLevel;
 use crate::target::TargetSpec;
-use axle_codegen_kernel::Reloc;
-use axle_hir::stdlib_metadata::StdlibMetadata;
 
 /// Configuration for a single codegen run.
 #[derive(Debug, Clone)]
@@ -58,7 +59,7 @@ pub struct Compiler {
     /// the host datalayout). An empty leaf (registered by
     /// `with_native_ir_leaves`) keeps its call out-of-line. Bookkeeping — the
     /// fold mechanism itself — lives in `axle_codegen_kernel::NativeIrRegistry`.
-    native_ir: axle_codegen_kernel::NativeIrRegistry,
+    native_ir: NativeIrRegistry,
     /// Native (Rust) leaves that must be folded **out-of-line** as
     /// `linkonce_odr` rather than `available_externally` (e.g.
     /// `axle_runtime::RUNTIME_LINKONCE_IR`'s `axle_sdiv_magic`). Their whole
@@ -68,7 +69,7 @@ pub struct Compiler {
     /// the definition in-module — satisfying the reference so the monolithic
     /// `libaxle_runtime.a` object is never pulled — and `globaldce` drops it
     /// when unused. Folded at the same `-O ≥ 1` host gate as `native_ir`.
-    linkonce_ir: axle_codegen_kernel::NativeIrRegistry,
+    linkonce_ir: NativeIrRegistry,
     /// External libraries (and their search directories) to link
     /// beyond the runtime/system set — filled from the CLI
     /// `--link-lib` / `--lib-path` flags and the project manifest's
@@ -138,8 +139,8 @@ impl Compiler {
             opt_level: OptLevel::default(),
             internal_linkage_default: false,
             extra_bitcodes: Vec::new(),
-            native_ir: axle_codegen_kernel::NativeIrRegistry::new(),
-            linkonce_ir: axle_codegen_kernel::NativeIrRegistry::new(),
+            native_ir: NativeIrRegistry::new(),
+            linkonce_ir: NativeIrRegistry::new(),
             link_libs: Vec::new(),
             lib_paths: Vec::new(),
             reloc_override: None,
@@ -249,8 +250,7 @@ impl Compiler {
     /// `prepare_user_module`.
     pub fn with_native_ir_leaves(mut self, leaves: &[(&'static str, &'static [u8])]) -> Self {
         for (name, ir) in leaves {
-            self.native_ir
-                .register(axle_codegen_kernel::NativeIrLeaf::new(name, ir));
+            self.native_ir.register(NativeIrLeaf::new(name, ir));
         }
         self
     }
@@ -263,8 +263,7 @@ impl Compiler {
     /// empty-blob-is-a-no-op contract. See the `linkonce_ir` field doc.
     pub fn with_linkonce_ir_leaves(mut self, leaves: &[(&'static str, &'static [u8])]) -> Self {
         for (name, ir) in leaves {
-            self.linkonce_ir
-                .register(axle_codegen_kernel::NativeIrLeaf::new(name, ir));
+            self.linkonce_ir.register(NativeIrLeaf::new(name, ir));
         }
         self
     }
@@ -361,7 +360,7 @@ impl Compiler {
         if self.final_exe && self.effective_target().is_linux() {
             return Reloc::Static;
         }
-        axle_codegen_kernel::DEFAULT_RELOC
+        DEFAULT_RELOC
     }
 }
 
@@ -387,7 +386,7 @@ mod tests {
     #[test]
     fn test_reloc_mode_linux_without_final_exe_is_pic() {
         let compiler = compiler_for(Platform::Linux);
-        assert_eq!(compiler.reloc_mode(), axle_codegen_kernel::DEFAULT_RELOC);
+        assert_eq!(compiler.reloc_mode(), DEFAULT_RELOC);
     }
 
     /// macOS never takes the static path — a final exe there stays PIC
@@ -395,14 +394,14 @@ mod tests {
     #[test]
     fn test_reloc_mode_final_exe_macos_stays_pic() {
         let compiler = compiler_for(Platform::MacOs).with_final_exe(true);
-        assert_eq!(compiler.reloc_mode(), axle_codegen_kernel::DEFAULT_RELOC);
+        assert_eq!(compiler.reloc_mode(), DEFAULT_RELOC);
     }
 
     /// Windows (COFF) is untouched by the ELF static policy.
     #[test]
     fn test_reloc_mode_final_exe_windows_stays_pic() {
         let compiler = compiler_for(Platform::Windows).with_final_exe(true);
-        assert_eq!(compiler.reloc_mode(), axle_codegen_kernel::DEFAULT_RELOC);
+        assert_eq!(compiler.reloc_mode(), DEFAULT_RELOC);
     }
 
     /// The explicit `--pie` override (`with_reloc_mode(PIC)`) wins even on

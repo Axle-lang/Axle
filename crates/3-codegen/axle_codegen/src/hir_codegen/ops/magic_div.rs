@@ -32,7 +32,7 @@
 //! LICM, so the prep would be a per-iteration division-bearing call.
 
 use axle_codegen_kernel::{
-    expect_struct, CondBranch, CondBranchLabels, IntCmp, OrderRel, ShapedReturn,
+    expect_int, expect_struct, CondBranch, CondBranchLabels, IntCmp, OrderRel, ShapedReturn,
 };
 use axle_common::abi::symbol;
 use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
@@ -138,8 +138,7 @@ pub(in crate::hir_codegen) fn runtime_magic_div<'ctx, 'hir>(
         labels::LL_MAGIC_RESULT,
     )?;
 
-    axle_codegen_kernel::expect_int(phi, "magic/idiv unswitch φ merges two i64 quotients")
-        .map_err(CodegenError::from)
+    expect_int(phi, "magic/idiv unswitch φ merges two i64 quotients").map_err(CodegenError::from)
 }
 
 /// The magic-multiply itself: call `axle_sdiv_magic(r)`, unpack `(M, shift,
@@ -158,8 +157,8 @@ fn emit_magic<'ctx, 'hir>(
     let agg = expect_struct(call, "axle_sdiv_magic returns { i64 magic, i64 aux }")?;
     let magic = cg.ir().extract_value(agg, 0, labels::LL_MAGIC_M)?;
     let aux = cg.ir().extract_value(agg, 1, labels::LL_MAGIC_AUX)?;
-    let magic = axle_codegen_kernel::expect_int(magic, "axle_sdiv_magic field 0 is i64 magic")?;
-    let aux = axle_codegen_kernel::expect_int(aux, "axle_sdiv_magic field 1 is i64 aux")?;
+    let magic = expect_int(magic, "axle_sdiv_magic field 0 is i64 magic")?;
+    let aux = expect_int(aux, "axle_sdiv_magic field 1 is i64 aux")?;
 
     // `aux` packs `shift` in byte 0 and `add + 1` in byte 1 (so `add ∈ {−1,0,1}`
     // survives as an unsigned byte). Unpack both.

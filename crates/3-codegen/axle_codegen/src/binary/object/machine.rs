@@ -202,13 +202,13 @@ mod tests {
         crate::ensure_llvm_targets_initialized();
         let ctx = Context::create();
         let module = unverifiable_module(&ctx);
-        let machine = axle_codegen_kernel::build_machine(
+        let machine = build_machine(
             &TargetMachine::get_default_triple(),
             GENERIC_CPU,
             "",
             OptimizationLevel::None,
             Reloc::Pic,
-            axle_codegen_kernel::DEFAULT_CODE_MODEL,
+            DEFAULT_CODE_MODEL,
         )
         .expect("a machine for the host triple must build");
 

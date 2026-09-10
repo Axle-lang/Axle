@@ -1,5 +1,7 @@
 //! Builtin / system / printf / spawn / await dispatcher diagnostics.
 
+use axle_codegen_kernel::Arity;
+
 /// Builtin name has no entry in the system-call signature
 /// table — codegen reached a builtin that sema accepted but
 /// the codegen lowering doesn't know.
@@ -28,7 +30,7 @@ pub fn builtin_name_unregistered(name: impl std::fmt::Display) -> String {
 /// A builtin call reached codegen with an argument count its registered
 /// arity rejects. Sema's call sites enforce arity upstream, so a
 /// mismatch here is a builder bug rather than a user error.
-pub fn builtin_arity(id: u32, arity: axle_codegen_kernel::Arity, got: usize) -> String {
+pub fn builtin_arity(id: u32, arity: Arity, got: usize) -> String {
     format!(
         "BuiltinId({}) arity mismatch: {:?} does not accept {} argument(s)",
         id, arity, got
@@ -271,7 +273,7 @@ mod tests {
     #[test]
     fn test_builtin_arity_embeds_id_arity_and_argument_count() {
         assert_eq!(
-            builtin_arity(3, axle_codegen_kernel::Arity::Exact(2), 5),
+            builtin_arity(3, Arity::Exact(2), 5),
             "BuiltinId(3) arity mismatch: Exact(2) does not accept 5 argument(s)"
         );
     }

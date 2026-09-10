@@ -16,7 +16,7 @@
 //! [`Self::arg_ptr`] and [`Self::arg_int`] are the two argument shapes the
 //! runtime ABI has; [`Self::arg`] takes an unusual one.
 
-use axle_codegen_kernel::{shaped_fn_type, Cond, ShapedReturn};
+use axle_codegen_kernel::{call_site_basic, shaped_fn_type, Cond, ShapedReturn};
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::{
     BasicMetadataValueEnum, BasicValueEnum, FunctionValue, IntValue, PointerValue,
@@ -161,7 +161,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
         // Invalidating here rather than at each site is the point: this is the
         // one place a runtime call is emitted, so no future one can forget.
         cg.clear_local_load_cache();
-        Ok(axle_codegen_kernel::call_site_basic(site))
+        Ok(call_site_basic(site))
     }
 
     /// Emit the call and assert it produced a basic value. Convenience over

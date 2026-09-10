@@ -7,7 +7,7 @@
 //! `FunctionSig`. An `Import` target is `Unsupported` (deferred link-time
 //! resolution).
 
-use axle_codegen_kernel::{expect_ptr, expect_struct, CallShape};
+use axle_codegen_kernel::{call_site_basic, expect_ptr, expect_struct, CallShape};
 use axle_hir::{CallEffect, HirCallTarget, HirExpr, HirNodeId, HirType};
 use inkwell::values::{BasicValueEnum, FunctionValue};
 
@@ -145,7 +145,7 @@ fn lower_indirect_call<'ctx, 'hir>(
     let site = cg
         .ir()
         .call_through(fn_ty, code, &lowered, env, shape, LL_CALL)?;
-    let result = match (axle_codegen_kernel::call_site_basic(site), result_ty) {
+    let result = match (call_site_basic(site), result_ty) {
         (Some(v), _) => v,
         (None, HirType::Unit) => cg.unit_placeholder(),
         (None, _) => return Err(internal_err(msg::callee_void_but_non_unit(result_ty))),
@@ -190,7 +190,7 @@ fn lower_llvm_call<'ctx, 'hir>(
     if let Some(id) = callee_id {
         crate::hir_codegen::optimization::attrs::call_conv::apply_to_call_site(cg, site, id);
     }
-    let result = match (axle_codegen_kernel::call_site_basic(site), result_ty) {
+    let result = match (call_site_basic(site), result_ty) {
         (Some(v), _) => v,
         // Callee returned void and HIR agrees: produce the canonical
         // Unit placeholder (`i8 0`) so the surrounding expression

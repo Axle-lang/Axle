@@ -10,6 +10,7 @@
 //! the env itself would be a second definition of the convention, and the
 //! two would agree until one of them was edited.
 
+use axle_codegen_kernel::{code_fn_type, fat_pointer_type, CallShape};
 use axle_hir::HirType;
 use inkwell::types::{BasicMetadataTypeEnum, FunctionType, StructType};
 
@@ -26,7 +27,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// function slot, the `FnValue` builder, and the indirect-call
     /// tear-down agree on the shape.
     pub(in crate::hir_codegen) fn closure_fat_type(&self) -> StructType<'ctx> {
-        axle_codegen_kernel::fat_pointer_type(self.context)
+        fat_pointer_type(self.context)
     }
 
     /// The LLVM `FunctionType` of a function value's `code` pointer: the
@@ -44,7 +45,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
         return_type: &HirType,
         params: &[&HirType],
     ) -> Result<FunctionType<'ctx>, CodegenError> {
-        self.callable_fn_type(return_type, params, axle_codegen_kernel::CallShape::Fat)
+        self.callable_fn_type(return_type, params, CallShape::Fat)
     }
 
     /// The LLVM signature a callable of `shape` carries, with the HIR
@@ -59,7 +60,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
         &self,
         return_type: &HirType,
         params: &[&HirType],
-        shape: axle_codegen_kernel::CallShape,
+        shape: CallShape,
     ) -> Result<FunctionType<'ctx>, CodegenError> {
         let mut param_tys: Vec<BasicMetadataTypeEnum<'ctx>> = Vec::with_capacity(params.len() + 1);
         for p in params {
@@ -69,11 +70,6 @@ impl<'ctx> HirTypeMapper<'ctx> {
             HirType::Unit => None,
             other => Some(self.map(other)?),
         };
-        Ok(axle_codegen_kernel::code_fn_type(
-            self.context,
-            ret,
-            &param_tys,
-            shape,
-        ))
+        Ok(code_fn_type(self.context, ret, &param_tys, shape))
     }
 }

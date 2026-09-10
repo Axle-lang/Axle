@@ -8,7 +8,7 @@
 //! - emit the inline `llvm.vector.reduce.*` intrinsic, which LLVM
 //!   legalises per the compile-time `target-features` baseline.
 
-use axle_codegen_kernel::{expect_float_type, expect_vector, get_or_declare_fn};
+use axle_codegen_kernel::{call_site_basic, expect_float_type, expect_vector, get_or_declare_fn};
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
 use inkwell::types::{BasicType, VectorType};
@@ -28,8 +28,8 @@ fn finish_reduce<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     site: CallSiteValue<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let basic = axle_codegen_kernel::call_site_basic(site)
-        .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
+    let basic =
+        call_site_basic(site).ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
     fast_math::apply_to_value(basic, cg.state.bindings.current_fp_mode);
     Ok(basic)
 }

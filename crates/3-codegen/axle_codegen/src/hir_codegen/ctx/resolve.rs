@@ -6,7 +6,7 @@
 //! optimisation works uniformly on both `HirCallTarget::Function`
 //! and `HirCallTarget::Method`.
 
-use axle_codegen_kernel::expect_ptr;
+use axle_codegen_kernel::{expect_ptr, AbiLayout};
 use axle_hir::{LocalId, ParamId};
 use inkwell::types::{BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
@@ -90,9 +90,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// ([`AbiLayout`]), so lowerers query concrete `align N` /
     /// `dereferenceable(N)` / allocation sizes without hand-rolling
     /// `TargetData` at each site.
-    pub(in crate::hir_codegen) fn abi_layout(&self) -> axle_codegen_kernel::AbiLayout {
+    pub(in crate::hir_codegen) fn abi_layout(&self) -> AbiLayout {
         let dl = self.mcg.module.get_data_layout();
-        axle_codegen_kernel::AbiLayout::from_data_layout(&dl.as_str().to_string_lossy())
+        AbiLayout::from_data_layout(&dl.as_str().to_string_lossy())
     }
 
     /// `sizeof(st)` as an `i64` **literal**, for the allocators that take a

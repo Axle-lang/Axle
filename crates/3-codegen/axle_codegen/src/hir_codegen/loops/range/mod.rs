@@ -9,7 +9,7 @@
 //! [`super::HirLoopBuilder`]. It honours the same sema-stamped loop
 //! payload, `HirLoopMeta::arena_per_iteration` included.
 
-use axle_codegen_kernel::Block;
+use axle_codegen_kernel::{Block, PhiSeal};
 use axle_hir::{HirBlock, HirExpr};
 use inkwell::values::BasicValueEnum;
 
@@ -331,7 +331,7 @@ fn emit_increment<'ctx, 'hir>(
 /// loop's exit.
 fn close_induction(
     cg: &mut ProgramCodegen<'_, '_>,
-    phi: axle_codegen_kernel::PhiSeal<'_>,
+    phi: PhiSeal<'_>,
     local_id: axle_hir::LocalId,
 ) -> Result<(), CodegenError> {
     // The non-empty-φ invariant. The joined value was already taken as
