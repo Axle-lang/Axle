@@ -64,15 +64,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         _ => return Err(internal_err(msg::TRAIT_DISPATCH_RECEIVER_NOT_PTR)),
     };
 
-    // Sema's E0609 gate forbids a throwable class from implementing a
-    // trait, so every implementer is a normal (header) class whose
-    // `__type_id` is the leading i32 at offset 0 (a throwable class
-    // would prepend its exception header and shift the tag). Read it
-    // directly off the object pointer.
-    let i32_ty = cg.context.i32_type();
     let tag = expect_int(
-        cg.ir().load(i32_ty, recv_ptr, labels::LL_TRAIT_TAG_LOAD)?,
-        "trait dispatch receiver __type_id loads as an i32",
+        cg.ir()
+            .load_at(cg.header_tag_ptr(recv_ptr), labels::LL_TRAIT_TAG_LOAD)?,
+        "an RTTI tag slot holds an integer",
     )?;
 
     let current_fn = cg.current_function()?;
@@ -106,9 +101,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // that allocation. `rtti_tag` owns it for exactly that reason: a
         // `TypeId` is an index into the unit that minted it, and the object
         // may have been built by another one.
-        let tag_value = cg.rtti_tag_value(*class_id)?;
-        let case_tag = cg.ir().const_exact(i32_ty, i128::from(tag_value))?;
-        switch.arm(&cg.ir(), case_tag)?;
+        switch.arm(&cg.ir(), cg.rtti_tag_const(*class_id)?)?;
 
         let fn_val = cg.resolve_function(*fid)?;
         let site = cg.ir().call(fn_val, &lowered, labels::LL_CALL)?;

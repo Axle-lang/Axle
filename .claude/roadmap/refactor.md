@@ -377,7 +377,9 @@ site. `builtins/bits.rs` a livré exactement cette forme.
 que `abi::runtime_fn` catalogue. Un en-tête de tableau, de chaîne ou de
 `Shared<T>` se lit par une porte du kernel qui prend son offset *et* sa largeur
 au même bloc de `axle_common::limits`, donc aucun site ne peut plus atteindre la
-bonne fente à la mauvaise largeur.
+bonne fente à la mauvaise largeur. Le tag `__type_id` suit la même règle par des
+portes côté codegen (`rtti_tag`), le kernel ne pouvant pas décider quelle fente
+le porte sans nommer une famille de classes — ce que R-09 lui refuse.
 `declare_runtime` construit la signature depuis la ligne du tableau au lieu de
 la recevoir du site. Le garde entre sites qui existait déjà ne voyait pas ce
 cas-là : il compare une déclaration à ce que le *premier* site avait demandé,
@@ -398,27 +400,6 @@ déplacerait simplement le problème.
 ce qu'il vaut parce que ses tests montent un module LLVM jouet en dix lignes ;
 s'il nommait `HirType`, tester une région de blocs demanderait de fabriquer du
 HIR, et un bug du φ se cacherait derrière un bug de la politique sema.
-
----
-
-## §83. Dix-sept `load` / `store` gardent leur type restaté 🟢
-
-Le résidu après les portes `Addr` et les chargements typés. Le compte est passé
-de **97 bruts / 43 typés** à **17 / 126** dans la production de `axle_codegen` ;
-ce qui reste n'est pas de l'oubli, c'est trois familles dont chacune bute sur
-autre chose.
-
-| famille | sites | ce qui bloque |
-|---|---|---|
-| le pointeur vient du HIR (`deref`, `await` de la boîte de résultat, receveur d'index) | ~6 | le type est `type_mapper.map(&expr.ty)` — il n'existe pas avant le site, donc il n'y a rien à faire porter à l'adresse en amont. `Addr::assume` y serait honnête et sans gain. |
-| l'adresse est un objet runtime dont le layout est une convention ABI (champ message d'une exception, tag d'un receveur de trait) | ~4 | l'offset et la largeur vivent dans `axle_common::abi` / `limits`, pas dans un type LLVM. La bonne forme est une porte par objet — `shared_strong_field` pour l'en-tête `Shared<T>`, `array_len_field` / `array_cap_field` / `string_len_field` pour ceux des tableaux et des chaînes — pas un `Addr` posé au site. Ces deux-là n'en ont pas encore. |
-| `store` vers une adresse fraîchement allouée (memset structurel d'un agrégat, écriture d'en-tête, terminateur NUL) | ~7 | l'adresse sort d'un `malloc` brut ; il n'y a pas d'allocation typée à qui demander. |
-
-**Pourquoi ce n'est pas urgent** : ces sites restatent un type que le site
-*possède* déjà, calculé une ligne au-dessus — là où les 71 sites corrigés
-restataient un type déclaré ailleurs, parfois soixante lignes plus haut. C'est
-la distance qui fait le risque, pas la répétition.
-
 
 ---
 

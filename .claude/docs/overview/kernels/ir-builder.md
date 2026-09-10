@@ -76,6 +76,18 @@ takes it from there rather than restating it:
   parameter, a global, a value a call returned. Named `assume` because the
   claim is the caller's, and named so it is one grep.
 
+**What still states its type at the access, and why that is not a gap.** A
+handful of loads and stores in the back end still pass a type alongside a
+pointer, and they fall in three groups, none of which an `Addr` would improve.
+The pointer may come from the HIR, its type being `type_mapper.map(&expr.ty)` —
+computed at the site, so there is no earlier address to have carried it. The
+store may target storage a `malloc` just returned, with no typed allocation to
+ask. Or the width is a language fact rather than an ABI one: a string's element
+is a byte, and an exception's `message` is a pointer, which opaque pointers
+leave nothing to disagree about. What made the restatement dangerous was
+*distance* — a type declared far from the access, free to drift from it — and
+that is the case the doors above removed.
+
 `load_int_at` / `load_ptr_at` finish the same thought on the read side. An
 address already carries its pointee type, so the shape of what comes back is
 settled before the load is emitted; answering the union and letting the caller

@@ -228,16 +228,20 @@ receiver's `__type_id`.
 
 The receiver is a plain object pointer (no fat pointer, zero ABI change): sema's
 E0609 gate forbids an exception from implementing a trait, so every implementer
-is a normal (header) class whose tag is the **leading** `i32` at offset 0 (a
-throwable would prepend its exception header and shift the tag).
+is a normal (header) class whose tag is the **leading** word at offset 0 (a
+throwable would prepend its exception header and shift the tag). That claim is
+`rtti_tag::header_tag_ptr`'s, stated there once instead of at each site that
+would otherwise spell the width beside a raw load.
 
 `trait_dispatch::lower` loads that tag and emits a `switch` with one case block
 per implementing class, keyed by the class's **runtime tag**. The case *order*
 is `read::class::trait_dispatch_rows`', sorted by `TypeId` for a
 bit-reproducible build — an ordering, not the key. The *key* is
 `abi::rtti::tag_for_name` of the class's
-qualified name, minted in one place (`rtti_tag::rtti_tag_value`) for both the
-allocation that stamps it and the `switch` that tests it. A `TypeId` cannot key
+qualified name, minted in one place (`rtti_tag::rtti_tag_const`) for both the
+allocation that stamps it and the `switch` that tests it — as a constant of the
+declared width, so the label and the stamped word cannot differ in the number or
+in the bytes it occupies. A `TypeId` cannot key
 it: the object may have been built by another compilation — `openRead` allocates
 inside `std/io`'s blob while the `switch` is emitted where the call is written —
 and a `TypeId` is a dense index minted in registration order *within* one

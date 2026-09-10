@@ -152,11 +152,27 @@ that answers true for the wrong class.
 
 ## The `__type_id` tag is keyed by name, not by `TypeId`
 
-A polymorphic class carries a hidden `__type_id : i32` header at slot 0; a
-throwable one carries it trailing, and a class sema proved monomorphic
+A polymorphic class carries a hidden `__type_id` header at slot 0; a throwable
+one carries it trailing, and a class sema proved monomorphic
 (`tagless_classes`) carries none. `hir_codegen/rtti_tag.rs` owns the slot's
-placement **and** its value, so the allocation that stamps it and every reader
-(`x is T`, trait dispatch) cannot drift.
+placement, its **width** and its value, so the allocation that stamps it and
+every reader (`x is T`, trait dispatch) cannot drift.
+
+Three doors carry that ownership, and between them no lowering site names a
+width or an offset of its own:
+
+| door | answers |
+|---|---|
+| `tag_slot_ptr` | the slot of a receiver whose concrete class is known — index 0, or the trailing slot for a throwable class |
+| `header_tag_ptr` | the slot of a receiver known only through a trait or a base — the object's own address, since every such receiver is a header class (E0609) |
+| `rtti_tag_const` | the number, as a constant of the declared width |
+
+The width is `abi::rtti::TAG_KIND`, named beside `tag_for_name` and asserted to
+be that function's own. A throwable class's trailing slot answers to a different
+contract and takes `abi::EXCEPTION_CLASS_ID_KIND`: it holds the id the runtime's
+registry hands back, not a name-derived tag. The two are the same width today,
+which is exactly why each placement reads its own constant — one spelling for
+both would be the reader's word for it rather than either contract's.
 
 The value is `axle_common::abi::rtti::tag_for_name` — FNV-1a over the class's
 qualified name (`"std/io.FileInputStream"`), with `0` reserved so zeroed memory
@@ -183,6 +199,14 @@ The seam is guarded end to end by
 `tests/samples/compile_pass/stdlib/io/stdlib_object_dispatches_in_user_code.axle`,
 which hands a stream the stdlib's blob allocated to a user function typed by the
 trait and asserts its exit code.
+
+The width is guarded separately, by
+`crates/3-codegen/axle_codegen/tests/rtti_tag_width.rs`: it reads the raw module
+and refuses any stamp, load, `switch` or compare that reaches the slot at a
+width `TAG_KIND` does not declare. LLVM's own verifier already rejects a
+*one-sided* change — `switch i64` over `i32` labels does not verify. What it
+accepts is a reader re-spelled consistently, which reads eight bytes where four
+were stamped and makes every case miss; that is the gate's subject.
 
 ## Field order is a stamped decision, not the declaration
 

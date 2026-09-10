@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 
 use axle_codegen_kernel::array_type_of;
+use axle_common::{abi, IntKind};
 use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
 use inkwell::types::{ArrayType, BasicType, BasicTypeEnum};
 
@@ -247,11 +248,18 @@ fn permute<'ctx>(
         .ok_or_else(|| internal_err(msg::field_slots_not_a_permutation(id)))
 }
 
+/// The LLVM type of a class's `__type_id` slot, at the width its contract
+/// declares. A function rather than a shared binding so the two placements
+/// cannot end up reading one.
+fn tag_slot<'ctx>(cg: &ProgramCodegen<'ctx, '_>, kind: IntKind) -> BasicTypeEnum<'ctx> {
+    cg.ir().int_type_of(kind).as_basic_type_enum()
+}
+
 /// LLVM field types for a type def's body, or `None` when the type is
 /// left opaque (traits). Field order follows the slots sema assigned; the
 /// user-visible index is translated by `phys_field_index` at every access.
 ///
-/// Per variant: `Class` carries the hidden `__type_id : i32` RTTI slot —
+/// Per variant: `Class` carries the hidden `__type_id` RTTI slot —
 /// **leading** (index 0) for a normal class so its tag is readable through
 /// a polymorphic receiver, **trailing** for a throwable class so it keeps
 /// the runtime's `ExceptionPayload { message@0, type_id@8 }` ABI. The slot
@@ -268,18 +276,23 @@ fn body_field_types<'ctx>(
     let body = match def {
         HirTypeDef::Struct { fields, .. } => permute(cg, id, map_field_types(cg, id, fields)?)?,
         HirTypeDef::Class { fields, .. } | HirTypeDef::Exception { fields, .. } => {
-            let tag = cg.context.i32_type().as_basic_type_enum();
             // Permuted before the tag is placed, so the header stays outside
             // the packing — `phys_field_index` composes the two the same way.
             let mut tys = permute(cg, id, map_field_types(cg, id, fields)?)?;
+            // The two placements answer to two different contracts, and each
+            // slot takes its width from the one it answers to. They agree
+            // today; spelling one width for both would be the reader's word
+            // for it rather than either contract's.
             if cg.class_has_rtti_header(id) {
                 // Polymorphic normal class: leading `__type_id` header at
                 // index 0, readable through any base/trait-typed receiver.
-                tys.insert(0, tag);
+                tys.insert(0, tag_slot(cg, abi::rtti::TAG_KIND));
             } else if read::class::is_throwable(cg, id) {
                 // Throwable class: trailing tag, preserving `message@0` for
-                // the runtime `ExceptionPayload` ABI.
-                tys.push(tag);
+                // the runtime `ExceptionPayload` ABI — so this slot is the
+                // exception class id the registry hands the runtime, not a
+                // name-derived tag.
+                tys.push(tag_slot(cg, abi::EXCEPTION_CLASS_ID_KIND));
             }
             // Otherwise a monomorphic class (`tagless_classes`): its tag is
             // never read, so it carries no slot — fields map 1:1.

@@ -28,12 +28,9 @@
 //!   capability (`if (m is Flies)`). An empty closure (no implementer)
 //!   folds to a constant `false`.
 //!
-//! The receiver's tag lives at offset 0 for a trait-typed (or otherwise
-//! polymorphic) receiver — every trait implementer is a header class
-//! (E0609 forbids a throwable implementer), so the tag is the leading
-//! i32 readable off the bare object pointer. A class-typed receiver
-//! routes through `tag_slot_ptr`, which also places a throwable class's
-//! trailing tag correctly.
+//! Either receiver shape reaches the slot through `rtti_tag`, which owns where
+//! it sits: `tag_slot_ptr` for a class-typed receiver, `header_tag_ptr` for a
+//! trait-typed one.
 
 use axle_codegen_kernel::{expect_int, Addr, Cond, IntCmp};
 use axle_hir::{HirExpr, HirTypeDef, TypeId};
@@ -62,14 +59,13 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
     let recv_val = cg.lower_expr(expr)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
     let tag_ptr = tag_pointer(cg, recv_class, recv_ptr)?;
-    let i32_ty = cg.context.i32_type();
     let tag_loaded = cg.ir().load_at(tag_ptr, labels::LL_RTTI_TAG_LOAD)?;
     // No `!range` on the load. A normal class's tag is derived from its name
-    // (`rtti_tag`), so it is a value spread over the whole `i32`, not an index
+    // (`rtti_tag`), so it is a value spread over the whole word, not an index
     // below the program's type count — and a `!range` that claimed otherwise
     // would license LLVM to fold away comparisons that are the whole check.
     invariant_md::attach_to_load_value(cg.context, tag_loaded)?;
-    let tag = expect_int(tag_loaded, "RTTI receiver __type_id loads as an i32")?;
+    let tag = expect_int(tag_loaded, "an RTTI tag slot holds an integer")?;
 
     let accept = accept_set(cg, against);
     let mut result: Option<Cond<'ctx>> = None;
@@ -77,9 +73,7 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
         // The same value the allocation stamped — `rtti_tag` owns it, so a
         // reader cannot spell the receiver's identity differently from the
         // writer.
-        let case = cg
-            .ir()
-            .const_int_of(i32_ty, u64::from(cg.rtti_tag_value(id)?), false);
+        let case = cg.rtti_tag_const(id)?;
         let cmp = cg
             .ir()
             .int_compare(IntCmp::Eq, tag, case, labels::LL_RTTI_IS_CHECK)?;
@@ -92,11 +86,10 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
     Ok(bool_result.into())
 }
 
-/// GEP to the receiver's `__type_id` slot. A class receiver routes
-/// through `tag_slot_ptr` (index 0 for a header class — correct even
-/// when `recv_class` is a base of the concrete runtime class — the
-/// trailing slot for a throwable class); a trait-typed receiver reads
-/// the tag as the leading i32 off the bare object pointer.
+/// The receiver's `__type_id` slot. A class receiver routes through
+/// `tag_slot_ptr`, whose index 0 stays correct even when `recv_class` is a
+/// base of the concrete runtime class; a trait-typed one through
+/// `header_tag_ptr`.
 fn tag_pointer<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     recv_class: TypeId,
@@ -107,10 +100,7 @@ fn tag_pointer<'ctx>(
             let receiver_st = cg.resolve_struct_type(recv_class)?;
             cg.tag_slot_ptr(receiver_st, recv_ptr, recv_class)
         }
-        // The trait arm reaches no field, so the claim that an i32 lands at
-        // the object's own address is the caller's — stated here, where the
-        // doc above argues it, rather than left to the load's first argument.
-        Some(HirTypeDef::Trait { .. }) => Ok(Addr::assume(recv_ptr, cg.context.i32_type().into())),
+        Some(HirTypeDef::Trait { .. }) => Ok(cg.header_tag_ptr(recv_ptr)),
         _ => Err(internal_err(msg::IS_CHECK_NON_CLASS_TYPEDEF)),
     }
 }
