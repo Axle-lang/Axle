@@ -24,16 +24,16 @@
 
 use std::collections::HashMap;
 
-use axle_sema_kernel::graph::chain::walk_chain;
-
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::type_def::as_named;
 use axle_ast::declaration::{ClassDecl, DeclarationKind};
 use axle_ast::Program;
 use axle_common::limits::MAX_INHERITANCE_DEPTH;
 use axle_diagnostics::Span;
 use axle_hir::TypeId;
+use axle_sema_kernel::graph::chain::walk_chain;
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::type_def::as_named;
 
 /// One user class declaration, indexed by its registered `TypeId`,
 /// paired with the `Declaration` span used to attribute its diagnostic.

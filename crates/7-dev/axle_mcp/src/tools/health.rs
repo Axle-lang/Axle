@@ -14,12 +14,14 @@
 //!
 //! Entry: `doctor` / `stdlib_freshness`.
 
+use serde_json::{json, Value};
+
+use axle_codegen::OptLevel;
+use axle_stdlib_drift::fingerprint::SourceDrift;
+
 use crate::compile::{compile_once, make_compiler};
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
-use axle_codegen::OptLevel;
-use axle_stdlib_drift::fingerprint::SourceDrift;
-use serde_json::{json, Value};
 
 /// A canonical, always-valid program used as the compiler's self-test.
 const CANARY: &str = "fn main() : void { }";

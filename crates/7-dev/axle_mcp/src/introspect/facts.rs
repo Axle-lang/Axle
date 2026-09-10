@@ -7,11 +7,13 @@
 //!
 //! Entry: `render(unit, fn_filter)` — all functions, or one by name.
 
-use crate::compile::Unit;
-use crate::envelope::{Envelope, Verdict};
+use serde_json::{json, Value};
+
 use axle_hir::{HirFunction, HirFunctionKind};
 use axle_sema::pretty::pretty_type;
-use serde_json::{json, Value};
+
+use crate::compile::Unit;
+use crate::envelope::{Envelope, Verdict};
 
 /// The kind of function, as a stable lowercase tag.
 fn kind_tag(kind: &HirFunctionKind) -> &'static str {

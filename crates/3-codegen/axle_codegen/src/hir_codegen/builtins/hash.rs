@@ -85,14 +85,15 @@
 //! the one the SipHash vectors met: known-answer vectors *proven to move*
 //! when a round is dropped or a constant changed.
 
+use inkwell::types::BasicMetadataTypeEnum;
+use inkwell::values::{BasicValueEnum, IntValue};
+
 use axle_codegen_kernel::{expect_int, expect_ptr, get_or_create_global, Addr};
 use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
 use axle_common::hashing::{
     SPLITMIX64_MUL1, SPLITMIX64_MUL2, SPLITMIX64_SHIFT1, SPLITMIX64_SHIFT2, SPLITMIX64_SHIFT3,
 };
 use axle_hir::{HirExpr, HirType};
-use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::values::{BasicValueEnum, IntValue};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

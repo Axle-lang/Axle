@@ -43,11 +43,12 @@
 //! re-stashed once every child has settled; every other outcome is discarded.
 //! No child is skipped: the cursor always reaches `count`.
 
+use axle_common::abi::{JOIN_STEP_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
+use axle_common::lang::exception_name as exception_class_name;
+
 use super::consume::{try_consume_raw, ConsumeRaw};
 use crate::coro::{StashedException, PARK_DEP};
 use crate::coro_scheduler::capture_pending;
-use axle_common::abi::{JOIN_STEP_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
-use axle_common::lang::exception_name as exception_class_name;
 
 /// The join's cross-suspension state, heap-owned and reached by the
 /// codegen-synthesised join-resume function through an opaque `*mut u8` it

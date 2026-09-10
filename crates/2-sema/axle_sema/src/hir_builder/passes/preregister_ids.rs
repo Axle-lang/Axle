@@ -6,6 +6,12 @@
 //! order. Each function gets a placeholder `HirFunction` pushed onto
 //! `program.functions`; pass 3 (`LowerDeclarationsVisitor`) overwrites it.
 
+use std::collections::HashMap;
+
+use axle_ast::declaration::{ClassDecl, ClassMember, ImplSelfBody, TraitDecl, TypePattern};
+use axle_diagnostics::Span;
+use axle_hir::{naming, DeclaredKind, FunctionId, TypeId};
+
 use super::class_statics;
 use super::global_const_eval::eval_global_const;
 use super::register_refusals::{reject_reserved_fn_name, stdlib_path_holds};
@@ -14,10 +20,6 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::declaration_visitor;
 use crate::hir_builder::type_def;
-use axle_ast::declaration::{ClassDecl, ClassMember, ImplSelfBody, TraitDecl, TypePattern};
-use axle_diagnostics::Span;
-use axle_hir::{naming, DeclaredKind, FunctionId, TypeId};
-use std::collections::HashMap;
 
 /// Pushes a placeholder `HirTypeDef` / `HirFunction` for every reserved
 /// slot as it walks the AST. The slot is allocated up-front (not a bumped

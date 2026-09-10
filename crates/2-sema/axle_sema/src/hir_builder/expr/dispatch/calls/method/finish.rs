@@ -9,16 +9,16 @@
 //! instance one; it is also where an argument label is checked, since this is
 //! the first point at which the callee is known.
 
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::dispatch::calls::resolution::ResolvedMethod;
-use crate::hir_builder::visibility::check_method_visible;
 use axle_diagnostics::Span;
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType, TypeId};
 
+use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls::named_args;
+use crate::hir_builder::expr::dispatch::calls::resolution::ResolvedMethod;
 use crate::hir_builder::expr::dispatch::calls::return_ty::fn_return_type;
 use crate::hir_builder::expr::dispatch::calls::signature::check_call_signature_subst;
 use crate::hir_builder::expr::dispatch::calls::struct_receiver::value_receiver_as_ptr;
+use crate::hir_builder::visibility::check_method_visible;
 
 /// Where the receiver value for a resolved method call comes from — the one
 /// axis on which the instance (`obj.method()`) and static-style

@@ -11,13 +11,14 @@
 //! `Unit` / `Error` operands skip the check so already-errored
 //! subtrees don't produce duplicate diagnostics.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_ast::expression::UnaryOp as AstUnaryOp;
 use axle_ast::Expression as AstExpression;
 use axle_ast::ExpressionKind as AstExprKind;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType, HirUnaryExpr, UnaryOp};
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 
 /// The value of `-<int literal>` when `op` is a negation over a bare integer
 /// literal, or `None` for every other shape.

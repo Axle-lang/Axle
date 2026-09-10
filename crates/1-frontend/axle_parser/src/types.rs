@@ -1,8 +1,9 @@
-use crate::error::ParseError;
-use crate::parser::Parser;
 use axle_ast::{AxleType, GenericParam, TypePattern};
 use axle_lexer::token::primitive_ty as prim;
 use axle_lexer::Token;
+
+use crate::error::ParseError;
+use crate::parser::Parser;
 
 mod paren;
 

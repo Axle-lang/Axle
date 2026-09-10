@@ -6,10 +6,11 @@
 //! **Optional.** Skipping it costs an allocation left on the heap and nothing
 //! else, because the fact it acts on is written down whether it runs or not.
 
+use std::collections::HashSet;
+
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::walk_hir_expr_mut;
 use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirVisitMut, Reason, TypeId};
-use std::collections::HashSet;
 
 /// File this pass's verdict for one allocation or one closure environment.
 ///

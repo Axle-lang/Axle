@@ -7,8 +7,9 @@
 //! arity — derives from this one table, so the name array and the
 //! `return_type_for` chain cannot drift apart.
 
-use crate::BuiltinId;
 use axle_common::abi::fn_name;
+
+use crate::BuiltinId;
 
 /// Argument-count contract for a builtin. Mirrored onto the codegen
 /// kernel's own `Arity` at the L3 registration point (the kernel keeps a

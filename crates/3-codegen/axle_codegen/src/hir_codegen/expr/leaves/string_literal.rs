@@ -19,8 +19,9 @@
 //! lets LLVM / lld fold equal-content globals, and `string_globals`
 //! caches by `HirStringId` so a re-lowered id reuses its global.
 
-use axle_codegen_kernel::define_content_addressed;
 use inkwell::values::{BasicValueEnum, GlobalValue, PointerValue};
+
+use axle_codegen_kernel::define_content_addressed;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

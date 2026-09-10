@@ -25,8 +25,8 @@
 //! Every refusal yields an empty answer, which admits no candidate and leaves
 //! the per-iteration guards standing.
 
-use super::keys::{array_key, ArrayKey};
-use super::scan::Candidate;
+use std::collections::HashMap;
+
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
     BoundsCheckPolicy, HirBlock, HirExpr, HirExprKind, HirLValue, HirLenSource, HirStmt,
@@ -34,7 +34,9 @@ use axle_hir::{
 };
 use axle_hir_facts::cfg::descent::{descend, Descend, Part};
 use axle_sema_kernel::graph::dominance::{BlockId, PostDomTree};
-use std::collections::HashMap;
+
+use super::keys::{array_key, ArrayKey};
+use super::scan::Candidate;
 
 /// The arrays indexed by `induction` at an access that runs on every iteration,
 /// each with a representative receiver for the precheck to be built from.

@@ -19,9 +19,10 @@
 //! would be a second answer to a question the consumer's own compiler
 //! already answers, wrong the first time the two disagreed.
 
-use axle_hir::{ArraySize, HirProgram, HirType, HirTypeDef, TypeId};
 use std::collections::HashSet;
 use std::fmt::Write as _;
+
+use axle_hir::{ArraySize, HirProgram, HirType, HirTypeDef, TypeId};
 
 /// Render the C header for `hir`'s exports.
 ///

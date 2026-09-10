@@ -1,11 +1,12 @@
 //! Single-`Parameter` lowering helper shared by the function /
 //! method / constructor entry points.
 
+use axle_ast::declaration::Parameter;
+use axle_hir::HirParameter;
+
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 use crate::hir_builder::types::resolve_type;
-use axle_ast::declaration::Parameter;
-use axle_hir::HirParameter;
 
 /// Lower one AST `Parameter` into a `HirParameter` and register
 /// it in the current scope frame. Shared by `convert`,

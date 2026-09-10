@@ -16,15 +16,15 @@ use axle_hir::visitor::{
     walk_hir_catch_clause_mut, walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt_mut,
     HirVisitMut,
 };
+use axle_hir::NodeBuilder;
 use axle_hir::{
     HirAssignExpr, HirBlock, HirCatchClause, HirExpr, HirExprKind, HirFieldExpr, HirLValue,
     HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, NodeIdAllocator,
 };
+use axle_hir_facts::cfg::unwind;
 
 use crate::hir_passes::async_lowering::frame::FrameLayout;
 use crate::hir_passes::async_lowering::{synth, FRAME_PARAM};
-use axle_hir::NodeBuilder;
-use axle_hir_facts::cfg::unwind;
 
 /// Rewrite `block` in place against `layout`. `ids` mints node ids
 /// for the synthesised frame accesses.

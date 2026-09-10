@@ -2,17 +2,20 @@
 //! in-scope symbols, user declarations, keywords, snippets, and the
 //! stdlib surface (with auto-import edits).
 
+use std::collections::HashSet;
+
+use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind, Position, Range, TextEdit};
+
+use axle_diagnostics::SourceId;
+use axle_hir::stdlib_metadata::Visibility;
+use axle_hir::{naming, HirFunction, HirProgram, HirTypeDef};
+
 use super::import::describe_export_signature;
 use super::type_ref::format_type_ref;
 use super::{current_analysis, dedup_by_label, names_analysis, ranked, CompletionRank};
 use crate::document::Document;
 use crate::imports::module_use_path;
 use crate::stdlib::stdlib;
-use axle_diagnostics::SourceId;
-use axle_hir::stdlib_metadata::Visibility;
-use axle_hir::{naming, HirFunction, HirProgram, HirTypeDef};
-use std::collections::HashSet;
-use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind, Position, Range, TextEdit};
 
 pub(super) fn type_position_items(doc: &Document) -> Vec<CompletionItem> {
     let mut out = primitive_type_items();

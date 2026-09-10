@@ -51,8 +51,10 @@
 mod key;
 mod writes;
 
-use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 use std::collections::{HashMap, HashSet};
+
+use key::{build_key, Key, KeyCache};
+use writes::{BlockWrites, WriteWindow};
 
 use axle_ast::Mutability;
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
@@ -61,9 +63,7 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl,
     LocalId, MutationRef, NodeIdAllocator,
 };
-
-use key::{build_key, Key, KeyCache};
-use writes::{BlockWrites, WriteWindow};
+use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 
 /// Eliminate repeated pure-arithmetic subexpressions per block.
 pub(super) fn run(program: &mut HirProgram) {

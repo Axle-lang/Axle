@@ -11,13 +11,15 @@
 mod arguments;
 mod kinds;
 
+use tower_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind, Position};
+
+use axle_diagnostics::{SourceId, Span};
+use axle_hir::{HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef};
+
 use crate::analysis::Analysis;
 use crate::conversions::position_to_offset;
 use crate::document::Document;
 use crate::hover_docs::{stdlib_doc, type_doc, user_doc, user_type_doc, DocCtx};
-use axle_diagnostics::{SourceId, Span};
-use axle_hir::{HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef};
-use tower_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind, Position};
 
 /// Compute the hover payload for `position` in `doc`.
 pub fn hover_at(doc: &Document, position: Position) -> Option<Hover> {

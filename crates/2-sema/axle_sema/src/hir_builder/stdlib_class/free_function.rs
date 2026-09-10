@@ -5,12 +5,13 @@
 //! `self`; the stdlib's `HirFunctionExport.params` is used verbatim
 //! as the function's parameter list.
 
-use super::type_ref::{lower_type_ref, resolve_throws_names};
-use crate::hir_builder::ctx::LowerCtx;
 use axle_common::id_alloc::IdAllocator;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirFunctionExport;
 use axle_hir::{FunctionId, HirBlock, HirFunction, HirParameter, HirType};
+
+use super::type_ref::{lower_type_ref, resolve_throws_names};
+use crate::hir_builder::ctx::LowerCtx;
 
 /// Run `f` with `ctx.fn_ctx`'s `next_local_id` / `next_param_id` saved
 /// and restored. Used by every stdlib-class / free-function synthesis

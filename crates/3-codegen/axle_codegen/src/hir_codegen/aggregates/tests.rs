@@ -3,13 +3,15 @@
 //! Colocated here (rather than in `mod.rs`) so the module entry point
 //! stays wiring + re-exports (CONV-019).
 
-use crate::hir_codegen::compile_hir_to_module;
+use inkwell::context::Context;
+
 use axle_diagnostics::Span;
 use axle_hir::{
     HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
     HirStmtKind, HirType, HirTypeDef,
 };
-use inkwell::context::Context;
+
+use crate::hir_codegen::compile_hir_to_module;
 
 /// `(10, 20, 30).1` must lower to an `extractvalue` of the
 /// loaded tuple struct at index 1 — no GEP, no bounds branch.

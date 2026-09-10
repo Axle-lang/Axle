@@ -5,6 +5,13 @@
 //! [`convert_range_pattern`]). All hand the lowered `HirPattern`
 //! back up to the orchestrator in [`super`].
 
+use axle_ast::expression::ExpressionKind as AstKind;
+use axle_ast::pattern::Pattern as AstPattern;
+use axle_ast::Expression as AstExpression;
+use axle_ast::Mutability;
+use axle_diagnostics::Span;
+use axle_hir::{GlobalId, HirExpr, HirExprKind, HirPattern, HirType, LocalId};
+
 use super::pattern_variant::{bare_name_is_enum_variant, convert_variant_pattern};
 use crate::error::msg::pattern as pat_msg;
 use crate::error::SemanticError;
@@ -12,12 +19,6 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::access;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
-use axle_ast::expression::ExpressionKind as AstKind;
-use axle_ast::pattern::Pattern as AstPattern;
-use axle_ast::Expression as AstExpression;
-use axle_ast::Mutability;
-use axle_diagnostics::Span;
-use axle_hir::{GlobalId, HirExpr, HirExprKind, HirPattern, HirType, LocalId};
 
 /// Convert an AST pattern to a HIR pattern. Shapes that codegen
 /// does not yet lower surface as [`HirPattern::Unsupported`] so the

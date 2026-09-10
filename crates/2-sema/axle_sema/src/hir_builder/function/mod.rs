@@ -36,9 +36,9 @@ pub(crate) use trait_methods::{
     convert_default_method, convert_default_method_value, convert_impl_self_method,
 };
 
-use super::ctx::LowerCtx;
-use super::types::resolve_type;
-use crate::error::SemanticError;
+use builder::{HirFunctionBuilder, KindTemplate};
+use throws::resolve_throws;
+
 use axle_ast::declaration::{
     Annotation, AnnotationArg, ConstructorDecl, FunctionDecl as AstFunctionDecl,
 };
@@ -46,8 +46,10 @@ use axle_ast::expression::ExpressionKind;
 use axle_ast::statement::Block as AstBlock;
 use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunction, HirType, TypeId};
-use builder::{HirFunctionBuilder, KindTemplate};
-use throws::resolve_throws;
+
+use super::ctx::LowerCtx;
+use super::types::resolve_type;
+use crate::error::SemanticError;
 
 /// Outcome of scanning a declaration's attributes for a
 /// `@link_name(...)` annotation.

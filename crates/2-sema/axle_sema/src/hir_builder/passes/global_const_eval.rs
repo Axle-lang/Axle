@@ -5,10 +5,11 @@
 //! (`i8 g = 1000;`) fails at compile time with the same E0001 the local
 //! `let x : i8 = 1000;` path raises, instead of truncating in codegen.
 
+use axle_diagnostics::Span;
+
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::types;
-use axle_diagnostics::Span;
 
 /// User-facing name of a primitive type, for global-mismatch diagnostics.
 fn ty_name(ty: &axle_hir::HirType) -> &'static str {

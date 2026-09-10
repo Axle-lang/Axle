@@ -31,10 +31,11 @@
 /// rlib no Rust item references.
 extern crate axle_reactor as _;
 
-use axle_common::lang::next_enum_discriminant;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+
+use axle_common::lang::next_enum_discriminant;
 
 /// Per-module map: HIR-visible function name → declared `throws`
 /// class names. Built from the **AST** (where `throws` entries are

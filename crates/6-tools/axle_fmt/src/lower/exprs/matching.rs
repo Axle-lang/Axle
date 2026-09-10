@@ -6,11 +6,12 @@
 //! is what lets a nested switch re-indent correctly and keeps the
 //! formatting idempotent, since the AST stores no layout.
 
+use axle_ast::{AxleType, MatchTypeArm, MatchTypeBody, TypePattern};
+
 use super::lower_expr;
 use crate::doc::{concat, indent, join, text, Doc};
 use crate::lower::types::type_str;
 use crate::lower::LowerCtx;
-use axle_ast::{AxleType, MatchTypeArm, MatchTypeBody, TypePattern};
 
 /// A `match type <T> { Pattern => body, … }` compile-time type switch,
 /// reconstructed arm-by-arm so a nested switch re-indents correctly.

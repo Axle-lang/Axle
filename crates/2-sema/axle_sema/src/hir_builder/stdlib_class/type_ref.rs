@@ -3,12 +3,13 @@
 //! data-driven mappers used by every helper in the stdlib_class
 //! synthesis pipeline.
 
-use super::LowerCtx;
-use super::{synthesize, synthesize_trait, synthesize_value_type};
-use crate::error::SemanticError;
 use axle_ast::Span;
 use axle_hir::stdlib_metadata::HirTypeRef;
 use axle_hir::{HirType, TupleShape};
+
+use super::LowerCtx;
+use super::{synthesize, synthesize_trait, synthesize_value_type};
+use crate::error::SemanticError;
 
 /// Convert the serialisable `HirTypeRef` shape to a `HirType`.
 /// User-named references that don't resolve push a typed

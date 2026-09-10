@@ -7,12 +7,13 @@
 //! boundary having dissolved into the one merged program. A missing or
 //! non-`pub` item surfaces E0036 / E0028.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::exports::CrateItem;
 use axle_ast::declaration::{UseItem, UseTree};
 use axle_diagnostics::Span;
 use axle_hir::naming;
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::exports::CrateItem;
 
 /// Resolve a cross-crate `use <dep>::…;` against the dependency's
 /// exports. The caller has already confirmed `dep_alias` is a declared

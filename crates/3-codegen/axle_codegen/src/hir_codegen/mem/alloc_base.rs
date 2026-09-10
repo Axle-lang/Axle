@@ -8,8 +8,9 @@
 //! take, and asking for it as a slot would hand a deallocator a width it has no
 //! use for.
 
-use axle_codegen_kernel::Addr;
 use inkwell::values::PointerValue;
+
+use axle_codegen_kernel::Addr;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;

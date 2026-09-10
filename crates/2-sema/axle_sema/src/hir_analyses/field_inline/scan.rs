@@ -9,13 +9,15 @@
 //! through* and may not be *materialised*, and every arm below either sets
 //! that bit or answers to it.
 
-use super::FieldRef;
+use std::collections::{HashMap, HashSet};
+
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
     HirProgram, HirTypeDef, TypeId,
 };
-use std::collections::{HashMap, HashSet};
+
+use super::FieldRef;
 
 /// What the walk concluded: the fields given a fresh child, and the fields
 /// handed to somebody. Returned together because the decision needs both and

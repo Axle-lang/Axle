@@ -38,13 +38,14 @@
 //! Pure, language-agnostic mechanism (L0, R-09): keys are opaque `u32`s in the
 //! caller's numbering and a source is an opaque [`SourceTag`].
 
+use std::collections::BTreeMap;
+
 use super::{bound_of, diff_ub, Intervals, Stores};
 use crate::interval::{Interval, NEG_INF, POS_INF};
 use crate::provenance::{Proven, SourceTag, Why};
 use crate::relational::{
     query_diff_bound_traced, tighten, BudgetUse, Dbc, DiffBound, DiffKey, SENTINEL_KEY,
 };
-use std::collections::BTreeMap;
 
 /// What is known about one term, and who last narrowed it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

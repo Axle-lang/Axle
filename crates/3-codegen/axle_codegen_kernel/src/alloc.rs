@@ -16,11 +16,12 @@
 //! the caller declared and the abort is a function plus its arguments — the
 //! caller supplies `axle_panic_msg` and its message, the kernel the branch.
 
+use inkwell::context::Context;
+use inkwell::values::{BasicMetadataValueEnum, FunctionValue, PointerValue};
+
 use crate::attributes::{apply_call_return_align, apply_call_return_dereferenceable_or_null};
 use crate::builder::{FnBuilder, IrError, IrResult};
 use crate::expect_ptr;
-use inkwell::context::Context;
-use inkwell::values::{BasicMetadataValueEnum, FunctionValue, PointerValue};
 
 /// One allocation request.
 pub struct AllocRequest<'ctx, 'a> {

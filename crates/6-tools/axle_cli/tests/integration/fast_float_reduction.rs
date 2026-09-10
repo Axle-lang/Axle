@@ -15,8 +15,9 @@
 //! reassociation; the IR text is the only place the vectorized shape
 //! itself is observable.
 
-use super::support::{emit_ir, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir, workspace_root};
 
 const FAST_SAMPLE: &str = "tests/samples/compile_pass/simd/fast_float_reduction.axle";
 const CONTROL_SAMPLE: &str = "tests/samples/compile_pass/simd/fast_float_reduction_control.axle";

@@ -5,8 +5,9 @@
 //! leaves, to `expr::leaves`. The dispatcher itself emits no
 //! IR.
 
-use axle_hir::{HirExpr, HirExprKind};
 use inkwell::values::BasicValueEnum;
+
+use axle_hir::{HirExpr, HirExprKind};
 
 use super::{
     aggregates, allocation, assignment, calls, casts, concurrency, control, fn_value, layout_query,

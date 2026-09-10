@@ -35,10 +35,11 @@
 //! information: it says the decision has no attributable proof, not that none
 //! was made.
 
+use std::fmt::Write;
+
 use axle_hir::decision::fields::for_each;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirStmt};
-use std::fmt::Write;
 
 /// One rendered decision: the field's short name and its value, with the
 /// provenance appended when the field carries one.

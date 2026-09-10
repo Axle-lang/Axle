@@ -17,11 +17,13 @@
 //! the one that distinguishes a pass that declined everywhere from a pass that
 //! never saw the shape at all.
 
-use crate::envelope::{Envelope, Verdict};
-use crate::introspect::Budget;
+use serde_json::json;
+
 use axle_common::Profiler;
 use axle_hir::decision::{Blocker, Decision, Outcome, Subject};
-use serde_json::json;
+
+use crate::envelope::{Envelope, Verdict};
+use crate::introspect::Budget;
 
 /// What a pass did to the program, as the generic observer saw it.
 ///

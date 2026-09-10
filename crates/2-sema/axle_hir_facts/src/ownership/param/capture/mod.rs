@@ -60,10 +60,12 @@
 
 mod walk;
 
-use self::walk::ParamCaptureWalk;
+use std::collections::HashSet;
+
 use axle_hir::visitor::HirVisit;
 use axle_hir::{HirBlock, HirCallTarget, HirExpr, HirExprKind};
-use std::collections::HashSet;
+
+use self::walk::ParamCaptureWalk;
 
 /// Whether handing a parameter to argument slot `i` of `target` is a
 /// **read-through** rather than a capture.

@@ -20,12 +20,13 @@
 //! which block a release is owed at, and which of the two mechanisms that can
 //! free a superseded buffer stands down.
 
-use super::collectors::AssignPairs;
-use super::release::{Backed, Withheld};
-use super::{ScopeSerial, Walker};
 use axle_diagnostics::Span;
 use axle_hir::visitor::HirVisit;
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, LocalId};
+
+use super::collectors::AssignPairs;
+use super::release::{Backed, Withheld};
+use super::{ScopeSerial, Walker};
 
 impl Walker<'_> {
     /// Move the name a reassignment rebinds onto the backing it now reaches,

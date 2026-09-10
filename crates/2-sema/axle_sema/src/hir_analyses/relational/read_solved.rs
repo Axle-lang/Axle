@@ -15,10 +15,11 @@
 //! Entry: a solved [`whole_program::UnitState`]. Exit: a [`SolveOutcome`],
 //! everything empty when the unit did not converge — the fail-closed answer.
 
+use std::collections::{HashMap, HashSet};
+
 use axle_sema_kernel::bounds::{verdict, Bound, Index, Intervals, Obligation};
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::relational::{query_diff, tighten, Dbc, DiffKey};
-use std::collections::{HashMap, HashSet};
 
 use crate::hir_analyses::relational::flow::in_state;
 use crate::hir_analyses::relational::{

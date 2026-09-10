@@ -5,11 +5,11 @@
 //! ranges, or-patterns, struct shapes) that only borrows [`lower_expr`] for
 //! the expressions embedded in literal and range patterns.
 
-use crate::doc::{concat, join, text, Doc};
-use crate::lower::LowerCtx;
 use axle_ast::Pattern;
 
 use super::lower_expr;
+use crate::doc::{concat, join, text, Doc};
+use crate::lower::LowerCtx;
 
 /// Lower a match pattern to a document.
 pub(super) fn lower_pattern(cx: &mut LowerCtx, pat: &Pattern) -> Doc {

@@ -14,8 +14,9 @@
 //! `nonneg_upper_bound.rs` / `nonneg_param_interproc.rs` stand as the
 //! end-to-end proof that the folds they drive still happen.
 
-use super::support::{emit_ir_raw, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir_raw, workspace_root};
 
 const SAMPLE: &str = "tests/samples/compile_pass/optimize/assume_only_where_a_guard_reads_it.axle";
 

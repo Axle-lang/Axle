@@ -3,6 +3,8 @@
 //! function (or lambda) *is*: signature, body, FP precision contract,
 //! analysis-result stamps that codegen consumes verbatim.
 
+use axle_diagnostics::Span;
+
 use super::accessor::HirAccessor;
 use super::binding;
 use super::binding::HirParameter;
@@ -12,7 +14,6 @@ use crate::ids::{CrateId, FunctionId, LambdaId, ParamId, TypeId};
 use crate::stdlib_metadata::Visibility;
 use crate::stmt::HirBlock;
 use crate::ty::HirType;
-use axle_diagnostics::Span;
 
 /// Floating-point precision contract for a [`HirFunction`].
 ///

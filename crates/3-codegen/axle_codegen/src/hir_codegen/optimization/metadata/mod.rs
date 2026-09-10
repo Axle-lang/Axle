@@ -13,9 +13,10 @@ pub mod noundef_md;
 pub mod range_md;
 pub mod tbaa;
 
-use axle_codegen_kernel::instruction_of;
 use inkwell::values::InstructionOpcode;
 use inkwell::values::{BasicValueEnum, InstructionValue};
+
+use axle_codegen_kernel::instruction_of;
 
 /// `Some(inst)` when `value` is the direct result of an LLVM `load`,
 /// else `None`. The single guard shared by every load-metadata

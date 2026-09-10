@@ -51,10 +51,12 @@
 //! `user_ptr - HEADER_SIZE` arithmetic is sound as long as the pointer
 //! originated from `axle_shared_alloc`.
 
+use std::sync::atomic::{fence, Ordering};
+
+use axle_common::limits::REFCOUNT_LAST_DROP;
+
 use crate::halt;
 use crate::shared_obj::{release_weak, Header, ALIGN, HEADER_SIZE, REFCOUNT_INITIAL_STRONG};
-use axle_common::limits::REFCOUNT_LAST_DROP;
-use std::sync::atomic::{fence, Ordering};
 
 // The last strong drop happens exactly when the single remaining owner (the
 // `REFCOUNT_INITIAL_STRONG` state) decrements — so the shared last-drop sentinel

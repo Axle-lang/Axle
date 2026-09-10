@@ -17,15 +17,16 @@
 //! Each `convert_*` boils down to constructing the builder with
 //! the appropriate shape and calling `.build(body)`.
 
+use axle_ast::declaration::Parameter;
+use axle_ast::statement::Block as AstBlock;
+use axle_diagnostics::Span;
+use axle_hir::{FunctionId, HirFunction, HirFunctionKind, HirType, TypeId};
+
 use super::declared::Declared;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::function::receiver::{self, SelfBinding};
 use crate::hir_builder::rebound::rebound_names;
 use crate::hir_builder::stmt::block;
-use axle_ast::declaration::Parameter;
-use axle_ast::statement::Block as AstBlock;
-use axle_diagnostics::Span;
-use axle_hir::{FunctionId, HirFunction, HirFunctionKind, HirType, TypeId};
 
 /// Provisional kind tag carried by the builder while the implicit
 /// `self_param` id is still being allocated. `build()` resolves the

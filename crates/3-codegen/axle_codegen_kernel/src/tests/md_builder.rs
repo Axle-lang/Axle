@@ -8,8 +8,9 @@
 
 use std::num::NonZeroU32;
 
-use axle_common::IntKind;
 use inkwell::context::Context;
+
+use axle_common::IntKind;
 
 use crate::MdBuilder;
 

@@ -17,14 +17,16 @@
 //! comparison and the same exclusion of stderr as
 //! [`opt_floor_equivalence`](super::opt_floor_equivalence).
 
+use std::fs;
+
+use axle_cli::pipeline::PipelineOptions;
+
 use crate::parallel::{parallel_map_weighted, worker_count};
 use crate::scratch::ScratchExe;
 use crate::support::{
     collect_axle_files, compile_sample_to_exe_with, expected_exit_code, live_log,
     normalize_exit_code, workspace_root,
 };
-use axle_cli::pipeline::PipelineOptions;
-use std::fs;
 
 /// Per-run watchdog, matching the run-only corpus's ceiling: a deadlocking
 /// sample would otherwise freeze its worker forever.

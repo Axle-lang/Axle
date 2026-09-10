@@ -19,8 +19,9 @@
 //! analysis that cleared everything would pass the first assertion and fail
 //! the second, and one that cleared nothing the reverse.
 
-use super::support::{emit_ir_raw, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir_raw, workspace_root};
 
 const NON_RETAINING: &str =
     "tests/samples/compile_pass/memory/string_arg_to_non_retaining_method_is_freed.axle";

@@ -8,8 +8,9 @@
 //! gives the same answer, which is what lets the lowering ask it before
 //! deciding what to build.
 
-use crate::hir_builder::ctx::LowerCtx;
 use axle_hir::{CastKind, HirType};
+
+use crate::hir_builder::ctx::LowerCtx;
 
 pub(super) enum UserCastVerdict {
     Accept(CastKind),

@@ -4,9 +4,11 @@
 //! chain (workspace graph → per-crate sema → crate-symbol mangling →
 //! link → run) end to end.
 
-use crate::support::workspace_root;
-use axle_cli::pipeline::{run_check_pipeline, EmitKind, PipelineOptions};
 use std::fs;
+
+use axle_cli::pipeline::{run_check_pipeline, EmitKind, PipelineOptions};
+
+use crate::support::workspace_root;
 
 #[test]
 fn stdlib_use_file() {

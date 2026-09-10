@@ -13,10 +13,11 @@
 //! stamp and applies the matching LLVM attribute — no HIR-shape
 //! inspection — "codegen reads, sema decides".
 
-use axle_codegen_kernel::{apply_fn_attr, AttrKind};
-use axle_hir::{HirFunction, InlineHint};
 use inkwell::context::Context;
 use inkwell::values::FunctionValue;
+
+use axle_codegen_kernel::{apply_fn_attr, AttrKind};
+use axle_hir::{HirFunction, InlineHint};
 
 /// Public entry point used by `functions::declare`. Reads
 /// `f.inline_hint` (stamped by sema) and applies the matching LLVM

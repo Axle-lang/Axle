@@ -17,9 +17,10 @@
 
 use std::num::NonZeroU32;
 
-use axle_common::IntKind;
 use inkwell::context::Context;
 use inkwell::values::{BasicMetadataValueEnum, InstructionValue, MetadataValue};
+
+use axle_common::IntKind;
 
 use crate::builder::int_type_of;
 use crate::metadata::{branch_weights_node, kind_id, md_node, md_string, set_metadata, MdNode};

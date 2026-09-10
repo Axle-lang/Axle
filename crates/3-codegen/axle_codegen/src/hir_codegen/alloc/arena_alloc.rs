@@ -9,11 +9,12 @@
 //! `arena_inline` module, which also owns the shared globals + cursor
 //! slot this path reads through `super::`.
 
+use inkwell::values::{FunctionValue, IntValue, PointerValue};
+
 use axle_codegen_kernel::{
     expect_ptr, Addr, CondBranch, CondBranchElse, CondBranchLabels, IntCmp, OrderRel,
 };
 use axle_common::abi::symbol;
-use inkwell::values::{FunctionValue, IntValue, PointerValue};
 
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::alloc::arena_inline::{

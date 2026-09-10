@@ -24,9 +24,11 @@
 //! every site except the one that matters. So the pair is built once, by
 //! [`OwnedStringProducers::build`], and there is no loose `filter` left to copy.
 
-use crate::ownership::retention::OwnershipFacts;
-use axle_hir::{HirCallTarget, HirProgram, HirType};
 use std::collections::HashSet;
+
+use axle_hir::{HirCallTarget, HirProgram, HirType};
+
+use crate::ownership::retention::OwnershipFacts;
 
 /// The two id sets that together answer "does this call hand back a fresh
 /// owned `String` buffer?", built once and read together.

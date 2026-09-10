@@ -9,10 +9,6 @@
 //! shape they share lives in [`super::ctor_shape`]; per-method registration
 //! in the sibling [`super::register_methods`].
 
-use super::ctor_shape::{ctor_self_abi, ctor_self_param, ctor_table_key, push_ctor_arg_params};
-use super::free_function::{build_native_hir_function, with_saved_fn_counters};
-use super::type_ref::resolve_throws_names;
-use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
 use axle_ast::{OwnershipKind, Visibility};
 use axle_common::abi::stdlib_naming::{factory_name_for, CTOR_METHOD_KEY};
 use axle_common::abi::symbol_dispatch::mangle_method;
@@ -20,6 +16,11 @@ use axle_diagnostics::Span;
 use axle_hir::naming::{ctor_of, CTOR_NAME};
 use axle_hir::stdlib_metadata::{HirClassExport, HirTypeRef};
 use axle_hir::{FunctionId, HirParameter, HirType, MethodId, TypeId};
+
+use super::ctor_shape::{ctor_self_abi, ctor_self_param, ctor_table_key, push_ctor_arg_params};
+use super::free_function::{build_native_hir_function, with_saved_fn_counters};
+use super::type_ref::resolve_throws_names;
+use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
 
 /// Synthesise a constructor for a stdlib handle class that maps
 /// directly to `__axle_stdlib_<module>_<Class>_new(args)`.

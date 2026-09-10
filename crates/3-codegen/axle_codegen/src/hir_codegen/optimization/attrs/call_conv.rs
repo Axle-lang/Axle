@@ -25,12 +25,14 @@
 //! function that is not address-taken is reached *only* through
 //! `expr/calls.rs`, so its decl↔call convention stays symmetric.
 
-use crate::hir_codegen::{read, ProgramCodegen};
-use crate::units::BodyRole;
+use inkwell::values::{CallSiteValue, FunctionValue};
+
 use axle_codegen_kernel::{set_call_conv, set_call_site_conv};
 use axle_common::abi::LLVM_CALLCONV_FAST;
 use axle_hir::{FunctionId, HirFunction, HirFunctionKind};
-use inkwell::values::{CallSiteValue, FunctionValue};
+
+use crate::hir_codegen::{read, ProgramCodegen};
+use crate::units::BodyRole;
 
 /// `true` when `f` may carry the LLVM `fastcc` convention: an
 /// `Internal`-linkage, non-address-taken free function that is neither

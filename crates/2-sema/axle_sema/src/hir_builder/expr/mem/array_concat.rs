@@ -8,9 +8,6 @@
 //! three concat checks (E0736 / E0001 / E0737) and stamps `copy_inc`, which
 //! codegen reads for the per-slot `Shared<U>` `RefcountInc` (CONV-001).
 
-use crate::assignability::AssignContext;
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
@@ -19,6 +16,9 @@ use axle_hir::{
 };
 
 use super::collections::{is_scalar_elem, is_trait_object};
+use crate::assignability::AssignContext;
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 
 /// Debug name for a synthesised spread-source temp (see
 /// [`materialise_fresh_spread_sources`]). Names are cosmetic — the

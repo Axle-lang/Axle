@@ -3,8 +3,9 @@
 //! canonical pointer wrapping of a resolved class id. All read the
 //! already-built naming / type tables; none mutate instantiation state.
 
-use crate::hir_builder::ctx::LowerCtx;
 use axle_hir::{ClassOrigin, HirType, HirTypeDef, TypeId};
+
+use crate::hir_builder::ctx::LowerCtx;
 
 /// The provenance an instantiation of `template` inherits.
 ///

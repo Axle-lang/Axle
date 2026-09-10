@@ -2,10 +2,11 @@
 //! the requested optimisation level(s). Streams a live table on a
 //! tty; emits structured JSON when `--format json`.
 
-use clap::ValueEnum;
-use colored::*;
 use std::fs;
 use std::path::PathBuf;
+
+use clap::ValueEnum;
+use colored::*;
 
 #[derive(Copy, Clone, Debug, ValueEnum)]
 pub(crate) enum CliBenchFormat {

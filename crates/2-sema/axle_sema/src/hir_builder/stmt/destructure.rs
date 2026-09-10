@@ -29,15 +29,16 @@
 //! `defer` — and the parser refuses a destructuring binding there, since the
 //! names would be bound inside the deferred statement and readable nowhere.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr;
-use crate::hir_builder::scope::{Symbol, SymbolKind};
 use axle_ast::declaration::{DestructureDecl as AstDestructureDecl, Mutability};
 use axle_diagnostics::Span;
 use axle_hir::{
     HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, TupleShape,
 };
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr;
+use crate::hir_builder::scope::{Symbol, SymbolKind};
 
 /// The name the initialiser is parked under. `__`-prefixed, so
 /// `naming::is_internal` keeps it out of anything that reports on the

@@ -8,8 +8,9 @@
 //! See `axle_sema::hir_analyses::loop_unroll` for the pass
 //! that fills this field.
 
-use axle_common::VectorizeHint;
 use std::num::NonZeroU32;
+
+use axle_common::VectorizeHint;
 
 /// Final unroll / vectorise directive. Codegen lowers each variant
 /// to a precise `!llvm.loop` metadata node — no inspection of the

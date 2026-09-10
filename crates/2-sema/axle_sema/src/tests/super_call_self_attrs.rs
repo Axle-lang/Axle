@@ -9,8 +9,9 @@
 //! the sample runs the binary, which is the only half that shows what a wrong
 //! `readonly` costs.
 
-use super::analyze_code;
 use axle_hir::{HirFunction, HirProgram};
+
+use super::analyze_code;
 
 /// The receiver's stamped `(readonly, nocapture)` for the named function.
 fn receiver_attrs(program: &HirProgram, name: &str) -> (bool, bool) {

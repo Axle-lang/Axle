@@ -11,16 +11,17 @@
 //! an arm quietly dropped from an exhaustive `match` — a scalable vector
 //! folded in with fixed-width vectors, say, would only show up here.
 
+use inkwell::context::Context;
+use inkwell::types::BasicTypeEnum;
+use inkwell::values::{AggregateValueEnum, BasicValueEnum};
+use inkwell::AddressSpace;
+
 use super::i64_fn_fixture;
 use crate::builder::call_site_basic;
 use crate::{
     expect_aggregate_struct, expect_float, expect_int, expect_ptr, expect_struct, expect_vector,
     FnBuilder, IrError,
 };
-use inkwell::context::Context;
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::{AggregateValueEnum, BasicValueEnum};
-use inkwell::AddressSpace;
 
 /// One value of every [`BasicValueEnum`] kind, tagged with its kind name so
 /// a failure says which arm regressed.

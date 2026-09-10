@@ -66,9 +66,10 @@ pub use unwind_edge::{UnwindCleanups, UnwindEdge};
 pub use vector_op::{VectorElem, VectorOp, VectorShape};
 pub use writes::ExprWrite;
 
+use axle_diagnostics::Span;
+
 use crate::ids::{FunctionId, GlobalId, HirNodeId, LambdaId, LocalId, ParamId, StringId, TypeId};
 use crate::ty::HirType;
-use axle_diagnostics::Span;
 
 /// A typed expression node.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]

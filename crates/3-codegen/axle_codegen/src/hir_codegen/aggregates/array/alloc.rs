@@ -16,11 +16,12 @@
 //! — the scope-exit free is selected on the same stamped tier, so a
 //! divergent local decision would risk a deallocator mismatch (CONV-001).
 
+use inkwell::types::StructType;
+use inkwell::values::{IntValue, PointerValue};
+
 use axle_codegen_kernel::array_type_of;
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 use axle_hir::{HirAllocStrategy, HirType};
-use inkwell::types::StructType;
-use inkwell::values::{IntValue, PointerValue};
 
 use super::layout::{align_for_size, elem_size_bytes, AGGREGATE_ALLOC_ALIGN};
 use crate::error::{internal_err, msg, CodegenError};

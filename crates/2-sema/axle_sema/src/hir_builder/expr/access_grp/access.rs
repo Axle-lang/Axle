@@ -8,16 +8,17 @@
 //! lowering; the null guard is materialised by a later desugar
 //! pass rather than at this lowering site.
 
+use axle_ast::Expression as AstExpression;
+use axle_diagnostics::Span;
+use axle_hir::builtin_properties::builtin_property;
+use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId};
+
 use super::builtin_property_lowering::lower_builtin_property;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::safe_nav;
 use crate::hir_builder::visibility::is_visible_here;
-use axle_ast::Expression as AstExpression;
-use axle_diagnostics::Span;
-use axle_hir::builtin_properties::builtin_property;
-use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId};
 
 /// Placeholder "type name" passed to [`SemanticError::field_not_found`]
 /// when a field access targets a non-object receiver (a primitive, a

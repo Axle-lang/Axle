@@ -27,13 +27,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::local_cfg::{build_cfg, NodeEffect};
 use axle_hir::{HirFunction, HirNodeId};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::dataflow::lattice::{Lattice, MapLattice};
 use axle_sema_kernel::dataflow::{arriving_at, solve_forward, FixpointSpec, ForwardPlan};
 use axle_sema_kernel::error::defaults;
 use axle_sema_kernel::graph::build::BuiltCfg;
+
+use super::local_cfg::{build_cfg, NodeEffect};
 
 /// Per-slot ownership state at a program point, **ordered by how much it
 /// forbids**: `Unique ⊑ Bottom ⊑ Aliased`.

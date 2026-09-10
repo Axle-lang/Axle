@@ -1,10 +1,9 @@
+use super::{walk_block, walk_expression, walk_type, AstVisitor};
 use crate::declaration::{
     Annotation, ClassDecl, ClassMember, Declaration, DeclarationKind, EnumDecl, FunctionDecl,
     ImplSelfBody, StructDecl, TraitDecl, TypePattern,
 };
 use crate::program::Program;
-
-use super::{walk_block, walk_expression, walk_type, AstVisitor};
 
 pub fn walk_program(visitor: &mut dyn AstVisitor, program: &Program) {
     visitor.visit_program(program);

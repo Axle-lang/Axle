@@ -3,9 +3,10 @@
 //! the scalar / pointer paths (which assume plain operands) by the
 //! `cmp` dispatcher in the parent module.
 
+use inkwell::values::BasicValueEnum;
+
 use axle_codegen_kernel::expect_int;
 use axle_hir::{CmpOp, HirType, ScalarSignedness};
-use inkwell::values::BasicValueEnum;
 
 use super::{value_cmp, CmpOperand};
 use crate::error::{internal_err, msg, CodegenError};

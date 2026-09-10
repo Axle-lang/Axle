@@ -12,10 +12,11 @@
 //! Codegen reads the stamped fact off the callee — it never inspects
 //! the symbol name to pick the intrinsic (CONV-001).
 
-use axle_codegen_kernel::expect_float;
-use axle_hir::{HirExpr, IntrinsicLowering};
 use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
+
+use axle_codegen_kernel::expect_float;
+use axle_hir::{HirExpr, IntrinsicLowering};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

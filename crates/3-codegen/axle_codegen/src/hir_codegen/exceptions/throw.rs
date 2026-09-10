@@ -1,11 +1,12 @@
 //! `throw expr;` statement lowering.
 
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
+
 use axle_codegen_kernel::expect_ptr;
 use axle_common::abi::{
     symbol, EXCEPTION_CLASS_ID_KIND, EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID,
 };
 use axle_hir::{HirThrowStmt, HirType};
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 use super::unwind::emit_unwind_terminator;
 use crate::error::{internal_err, msg, CodegenError};

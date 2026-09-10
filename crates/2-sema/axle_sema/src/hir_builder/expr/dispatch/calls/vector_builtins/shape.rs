@@ -9,11 +9,12 @@
 //! `VectorShape` itself (the `(elem, lanes)` carrier) is defined in
 //! `axle_hir::expr::vector_op` so codegen + sema agree on the shape.
 
+use axle_diagnostics::Span;
+use axle_hir::{HirExpr, HirExprKind, HirType, VectorElem, VectorOp, VectorShape};
+
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::int_eval;
-use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType, VectorElem, VectorOp, VectorShape};
 
 /// `true` when `ty` is the lane scalar of `elem` — `HirType::F32` for
 /// `VectorElem::F32`, `HirType::U8` for `VectorElem::U8`.

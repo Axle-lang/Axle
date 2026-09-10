@@ -8,10 +8,11 @@
 //! produces is a value, plus the bindings the pattern brought into scope, which
 //! the arm's exit unwinds.
 
-use axle_codegen_kernel::{expect_int, Cond, IntCmp, OrderRel};
-use axle_hir::{HirPattern, HirType};
 use inkwell::types::IntType;
 use inkwell::values::{BasicValueEnum, IntValue};
+
+use axle_codegen_kernel::{expect_int, Cond, IntCmp, OrderRel};
+use axle_hir::{HirPattern, HirType};
 
 use super::match_enum::match_enum_variant;
 use super::{mem, slot, ProgramCodegen};

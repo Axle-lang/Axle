@@ -4,6 +4,10 @@
 //! lowering choice, and method tables wired through
 //! [`super::register`].
 
+use axle_diagnostics::Span;
+use axle_hir::stdlib_metadata::HirClassExport;
+use axle_hir::{ClassOrigin, HirTypeDef, TypeId};
+
 use super::definition::{abandon_dispatch, lower_fields, placeholder, stamp_origin};
 use super::free_function;
 use super::generic_template::{remap_template_method_slots, synthesise_generic_template_fn};
@@ -15,9 +19,6 @@ use super::register::{
 use super::register_methods::register_methods;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use axle_diagnostics::Span;
-use axle_hir::stdlib_metadata::HirClassExport;
-use axle_hir::{ClassOrigin, HirTypeDef, TypeId};
 
 /// Synthesise the class named `class_name` if the stdlib metadata
 /// knows about it. Returns the newly-allocated [`TypeId`] on hit

@@ -13,11 +13,6 @@
 
 mod for_of_array;
 
-use super::{block, convert_statement, convert_statement_seq};
-use crate::hir_builder::bounds::{place_key_of, IntRange, PlaceKey};
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr;
-use crate::hir_builder::scope::{Symbol, SymbolKind};
 use axle_ast::pattern::ForPattern;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
@@ -27,6 +22,12 @@ use axle_hir::{
     HirBlock, HirDoWhileStmt, HirExpr, HirForLoopStmt, HirForPattern, HirStmt, HirStmtKind,
     HirType, HirWhileStmt,
 };
+
+use super::{block, convert_statement, convert_statement_seq};
+use crate::hir_builder::bounds::{place_key_of, IntRange, PlaceKey};
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr;
+use crate::hir_builder::scope::{Symbol, SymbolKind};
 
 /// Reject `@vectorize(width: N)` requests the compilation target
 /// can't satisfy. Falls back to `SimdCapabilities::baseline()` (SSE2

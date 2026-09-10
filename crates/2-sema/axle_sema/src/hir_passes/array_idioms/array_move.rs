@@ -7,13 +7,14 @@
 
 use std::collections::HashMap;
 
-use super::alias::peel_local;
-use super::recognise::{clone_range, is_local_with_id, proven_buffer_count, same_element_type};
 use axle_diagnostics::Span;
 use axle_hir::{
     ArithOp, HirArrayMoveStmt, HirExpr, HirExprKind, HirRangeBinary, HirStmt, HirStmtKind, LocalId,
     PlaceRef,
 };
+
+use super::alias::peel_local;
+use super::recognise::{clone_range, is_local_with_id, proven_buffer_count, same_element_type};
 
 /// Recognise `a[i + dst_off] = a[i + src_off]` — a same-array shift by
 /// a compile-time constant offset — and settle it into an

@@ -19,11 +19,10 @@ use std::ptr;
 
 use axle_common::abi::{EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID};
 
-use crate::diag::diag_eprint;
-
 use super::registry;
 use super::slot::__axle_throw;
 use super::verbose;
+use crate::diag::diag_eprint;
 
 /// Resolve `class_name` to a registered class id, emitting the
 /// "unregistered exception class" stderr diagnostic on a miss so the

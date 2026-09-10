@@ -38,14 +38,15 @@
 //! The `axle_refcount_*` runtime symbols remain the cold cross-FFI fallback;
 //! the inline path is the only one codegen emits.
 
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
+use inkwell::{AtomicOrdering, AtomicRMWBinOp};
+
 use axle_codegen_kernel::{
     expect_int_type, Addr, Cond, CondGuard, CondGuardLabels, GuardedEdge, IntCmp, NullGuard,
     NullGuardLabels, SyncScope,
 };
 use axle_common::abi::{fn_name, REFCOUNT_DEC_UNDERFLOW_MSG, REFCOUNT_INC_OVERFLOW_MSG};
 use axle_hir::{HirExpr, HirExprKind, RefcountAtomicity, TypeId};
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
-use inkwell::{AtomicOrdering, AtomicRMWBinOp};
 
 use super::runtime_call::{emit_runtime_guard, RuntimeCall};
 use super::ProgramCodegen;

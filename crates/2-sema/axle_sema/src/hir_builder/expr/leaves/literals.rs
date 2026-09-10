@@ -4,10 +4,11 @@
 //! `HirType`. No scope or context lookups needed; the shape is determined
 //! entirely by the literal value.
 
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::int_eval::limits;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
+
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::int_eval::limits;
 
 /// Lower an integer literal, honouring an optional target type.
 ///

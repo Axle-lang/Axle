@@ -27,7 +27,6 @@ mod segments;
 
 use std::collections::HashMap;
 
-use crate::error::SemanticError;
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::naming::ASYNC_FRAME_PARAM_NAME;
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr_mut, HirVisitMut};
@@ -35,6 +34,8 @@ use axle_hir::{
     FunctionId, HirBlock, HirCallTarget, HirCoroCreate, HirExpr, HirExprKind, HirParameter,
     HirProgram, HirType, HirTypeDef, MethodId, NodeIdAllocator, ParamId, TypeId,
 };
+
+use crate::error::SemanticError;
 
 /// The rewritten resume function's sole parameter — the frame
 /// pointer. Original parameter references are all rewritten to frame

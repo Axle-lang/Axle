@@ -31,15 +31,17 @@ pub use emit::{
 };
 pub(crate) use profiling::{make_profiler, render};
 
-use crate::errors;
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
 use axle_codegen::{OptLevel, TargetSpec};
 use axle_common::target::TargetFacts;
 use axle_diagnostics::SourceMap;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_lexer::tokenize_with_source;
 use axle_sema::AnalyzeOptions;
-use std::path::PathBuf;
-use std::sync::OnceLock;
+
+use crate::errors;
 
 /// Per-invocation pipeline knobs. Defaults match production
 /// behaviour; opt-in flags surface from the CLI.

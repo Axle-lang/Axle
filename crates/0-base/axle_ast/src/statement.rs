@@ -1,9 +1,10 @@
+use axle_common::{NodeId, VectorizeHint};
+use axle_diagnostics::Span;
+
 use crate::declaration::{Declaration, DestructureDecl, VariableDecl};
 use crate::expression::Expression;
 use crate::pattern::ForPattern;
 use crate::types::AxleType;
-use axle_common::{NodeId, VectorizeHint};
-use axle_diagnostics::Span;
 
 #[derive(Debug, Clone)]
 pub struct Block {

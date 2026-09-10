@@ -4,11 +4,12 @@
 //! per-function loop that stamps the flag — the registries this reads are
 //! program-wide and never change while a function is being annotated.
 
+use std::collections::HashSet;
+
 use axle_hir::{HirCallTarget, HirProgram};
 use axle_hir_facts::ownership::param::capture::captured_params_with;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
-use std::collections::HashSet;
 
 /// The callee facts the candidate and disqualifier walks share, snapshotted
 /// once per program under a shared borrow before the mutable per-function

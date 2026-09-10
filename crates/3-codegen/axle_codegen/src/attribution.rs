@@ -34,11 +34,13 @@
 //! belongs to the **first** record that claims it: the innermost node that
 //! produced it. Consumers read the log in order and keep the first match.
 
+use std::cell::RefCell;
+
+use inkwell::values::InstructionValue;
+
 use axle_codegen_kernel::Block;
 use axle_common::journal::{Guard, Journal, JournalSlot};
 use axle_hir::HirExpr;
-use inkwell::values::InstructionValue;
-use std::cell::RefCell;
 
 /// One lowered node, and what it put in the module.
 #[derive(Debug, Clone)]

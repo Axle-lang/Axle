@@ -6,11 +6,13 @@
 //! belonging to no open project are not indexed — that needs a persistent
 //! file-crawler, which is not part of this crate.
 
-use crate::document::Document;
-use axle_diagnostics::SourceMap;
-use axle_hir::{HirProgram, HirTypeDef};
 use dashmap::DashMap;
 use tower_lsp::lsp_types::{Location, SymbolInformation, SymbolKind, Url};
+
+use axle_diagnostics::SourceMap;
+use axle_hir::{HirProgram, HirTypeDef};
+
+use crate::document::Document;
 
 const MAX_RESULTS: usize = 200;
 

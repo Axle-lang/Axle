@@ -10,6 +10,9 @@
 //! — verified via `int_eval::try_eval`; a non-const or out-of-range
 //! index emits an `E0716` (index family) and recovers.
 
+use axle_diagnostics::Span;
+use axle_hir::{HirExpr, VectorOp, VectorShape};
+
 use super::{
     make_vec_call,
     shape::{adopt_lane_literal, type_matches_scalar},
@@ -17,8 +20,6 @@ use super::{
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::int_eval;
-use axle_diagnostics::Span;
-use axle_hir::{HirExpr, VectorOp, VectorShape};
 
 /// Validate the const lane index `idx` against `shape` (integer type,
 /// const-foldable, in `[0, lanes)`). `op` is the actual calling op

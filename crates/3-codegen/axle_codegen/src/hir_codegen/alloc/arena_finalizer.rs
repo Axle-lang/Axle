@@ -23,10 +23,11 @@
 //! its rewind; a scope that does not emits none of the three, so a program of
 //! plain data pays neither a call nor a comparison.
 
+use inkwell::values::{IntValue, PointerValue};
+
 use axle_codegen_kernel::expect_int;
 use axle_common::abi::symbol;
 use axle_hir::FunctionId;
-use inkwell::values::{IntValue, PointerValue};
 
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;

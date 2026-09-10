@@ -5,10 +5,11 @@
 //! threading them positionally would put two same-shaped values side by side at
 //! every call site (CONV-014/015).
 
-use super::super::ctx::LowerCtx;
-use super::{fp_mode, upsert_role};
 use axle_ast::declaration::Annotation;
 use axle_diagnostics::Span;
+
+use super::super::ctx::LowerCtx;
+use super::{fp_mode, upsert_role};
 
 /// The annotation-decided facts a `HirFunction` carries.
 #[derive(Debug, Default, Clone, Copy)]

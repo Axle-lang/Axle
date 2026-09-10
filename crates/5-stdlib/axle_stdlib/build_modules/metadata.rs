@@ -6,11 +6,13 @@
 //! `axle/prelude.toml`, and the `internal_functions` map of intrinsic
 //! roles to their stdlib symbols.
 
-use super::generic_body_refs::collect_generic_body_refs;
-use super::{doc_index, exported_rung, ModuleOwnNames, ModuleRungs, ModuleThrows};
-use axle_hir::query::borrowed_return::returns_receiver_field;
 use std::fs;
 use std::path::PathBuf;
+
+use axle_hir::query::borrowed_return::returns_receiver_field;
+
+use super::generic_body_refs::collect_generic_body_refs;
+use super::{doc_index, exported_rung, ModuleOwnNames, ModuleRungs, ModuleThrows};
 
 /// Build a `StdlibMetadata` from the sema-produced HIRs — each
 /// function's real signature (params + return type), the prelude

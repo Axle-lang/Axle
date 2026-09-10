@@ -41,13 +41,14 @@
 //! genuinely non-orderable operand (tuple, array, …) — which no `ArrayList<T>`
 //! element instantiation produces — is rejected with a typed internal error.
 
+use inkwell::types::BasicMetadataTypeEnum;
+use inkwell::values::BasicValueEnum;
+
 use axle_codegen_kernel::{
     expect_float, expect_int, expect_ptr, Cond, FloatCmp, IntCmp, OrderRel, Signedness,
 };
 use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
 use axle_hir::{HirExpr, HirType, ScalarSignedness};
-use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::values::BasicValueEnum;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

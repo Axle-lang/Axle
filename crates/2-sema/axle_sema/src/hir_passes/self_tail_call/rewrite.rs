@@ -19,13 +19,13 @@ use std::collections::HashMap;
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
+use axle_hir::NodeBuilder;
 use axle_hir::{
     FunctionId, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt,
     HirStmtKind, HirType, HirVariableDecl, LocalId, NodeIdAllocator, ParamId,
 };
 
 use super::synth;
-use axle_hir::NodeBuilder;
 
 /// Mutating context for one function's TRE rewrite.
 pub(super) struct Tre<'a> {

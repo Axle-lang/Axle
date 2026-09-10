@@ -8,11 +8,11 @@
 //! Entry/exit: each function takes the lowering context and returns a
 //! `Doc`; none of them decides a break by width.
 
-use crate::doc::{concat, group, if_break, indent, join, text, Doc};
-use crate::lower::{authored_layout, punctuated_kept, Layout, LowerCtx};
 use axle_ast::{Expression, FieldInit};
 
 use super::{lower_expr, sub};
+use crate::doc::{concat, group, if_break, indent, join, text, Doc};
+use crate::lower::{authored_layout, punctuated_kept, Layout, LowerCtx};
 
 /// A method call `object<sep>method(args)`.
 pub(super) fn method_call(

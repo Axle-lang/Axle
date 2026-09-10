@@ -8,8 +8,9 @@
 //! this one's. Split into three thematic sub-structs (`bindings`, `scopes`,
 //! `caches`).
 
-use axle_codegen_kernel::{Addr, Block, DenseMap};
 use inkwell::values::{IntValue, PointerValue};
+
+use axle_codegen_kernel::{Addr, Block, DenseMap};
 
 use super::block_cache_state::BlockCaches;
 use super::ProgramCodegen;

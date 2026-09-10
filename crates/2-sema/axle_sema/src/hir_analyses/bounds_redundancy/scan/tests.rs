@@ -7,12 +7,13 @@
 //! a block dominate more than it should, which is precisely a guard elided
 //! under something that does not run first.
 
-use super::*;
 use axle_diagnostics::Span;
 use axle_hir::{
     HirExpr, HirExprKind, HirIfStmt, HirLoopMeta, HirNodeId, HirStmt, HirThrowStmt, HirType,
     HirWhileStmt,
 };
+
+use super::*;
 
 fn sp() -> Span {
     Span::new(0, 1)

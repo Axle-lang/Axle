@@ -4,14 +4,16 @@
 //! / `format_footer`) so the CLI can stream rows to the terminal as
 //! each variant finishes, instead of buffering a whole report.
 
+use std::fmt::Write as _;
+
+use colored::Colorize;
+
 use super::LangReport;
 use crate::consts::{
     COL_COMPILE, COL_EXEC, COL_LANG, COL_MAX_RAM, COL_OPT, COL_SIZE, COL_SYSTEM, COL_USER,
     MS_UNIT_SUFFIX, NA_PLACEHOLDER, OUTPUTS_DIVERGED_BANNER, REPORT_TITLE, WARNING_PREFIX,
 };
 use crate::meta::Snapshot;
-use colored::Colorize;
-use std::fmt::Write as _;
 
 /// Title + host info + table column header. Printed once before the
 /// first variant row when streaming.

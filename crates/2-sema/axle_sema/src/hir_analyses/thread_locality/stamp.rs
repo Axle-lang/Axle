@@ -13,9 +13,9 @@ use axle_hir::{
     ArrayElementCleanup, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, Reason,
     RefcountAtomicity, TypeId,
 };
+use axle_hir_facts::cfg::unwind;
 
 use crate::hir_analyses::thread_locality::{collect_shared_weak_class_ids, type_field_types};
-use axle_hir_facts::cfg::unwind;
 
 /// The universe of classes a codegen refcount site could ever look up:
 /// every `RefcountInc` / `RefcountDec` / `SharedAlloc` / `ArrayConcat`

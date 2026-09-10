@@ -8,11 +8,12 @@
 //! integer-interval index bounds of `hir_builder::bounds` (which drive
 //! bounds-check elision). Same word, unrelated concept.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::program::collect_trait_closure;
 use axle_hir::{ArraySize, HirFunctionKind, HirType, HirTypeDef, TypeId};
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 
 /// Underlying class `TypeId` of a concrete type argument, unwrapping every
 /// memory-tier wrapper through the canonical [`HirType::peel_class_id`]

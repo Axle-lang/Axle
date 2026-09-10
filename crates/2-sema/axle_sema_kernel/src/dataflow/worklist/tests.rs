@@ -1,7 +1,8 @@
+use std::cell::Cell;
+
 use super::*;
 use crate::dataflow::{forward_dataflow_widened, grow_fixpoint};
 use crate::graph::build::{Frontier, LoopPlan, Shape, StructuredBuilder};
-use std::cell::Cell;
 
 /// A bounded counter lattice: ⊥ = 0, ⊤ = [`CAP`], join = max, height = `CAP`.
 /// Small enough that a whole solve can be reasoned about by hand.

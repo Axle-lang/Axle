@@ -50,14 +50,16 @@
 //! Reading `BoundsCheckPolicy::Elided` here therefore transcribes the
 //! caller's verified precondition rather than deciding it.
 
+use inkwell::values::BasicValueEnum;
+
+use axle_codegen_kernel::expect_vector;
+use axle_hir::{HirExpr, VectorShape};
+
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::elem_align_bytes;
 use crate::hir_codegen::mem::{compute_index_gep, GepPlan, IndexAccess};
 use crate::labels;
-use axle_codegen_kernel::expect_vector;
-use axle_hir::{HirExpr, VectorShape};
-use inkwell::values::BasicValueEnum;
 
 /// The alignment a `<L x T>` access at a free element index `i` is entitled
 /// to: the element's own, per the module `//!`.

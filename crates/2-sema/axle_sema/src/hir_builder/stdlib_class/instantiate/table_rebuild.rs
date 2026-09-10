@@ -4,12 +4,13 @@
 //! `TypeId` resolve to the cloned (substituted) members rather than falling
 //! back to the template — which still carries `TypeParam` in its signatures.
 
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::ctx::MethodEntry;
-use axle_hir::{HirType, TypeId};
 use std::collections::HashMap;
 
+use axle_hir::{HirType, TypeId};
+
 use super::subst::substitute;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::ctx::MethodEntry;
 
 /// Clone the template's field layout into the instantiation, mapping
 /// each entry type through the type-argument substitution.

@@ -6,15 +6,17 @@
 //! the buffer end) fall back to a zero-length range at the document
 //! origin — better than dropping the diagnostic.
 
-use crate::analysis::AnalysisReport;
-use axle_diagnostics::source::LspRange;
-use axle_diagnostics::{SourceId, Span};
-use axle_parser::ParseError;
-use axle_sema::{SemanticError, SemanticErrorData};
 use tower_lsp::lsp_types::{
     CodeDescription, Diagnostic, DiagnosticRelatedInformation, DiagnosticSeverity, DiagnosticTag,
     Location, NumberOrString, Position, Range, Url,
 };
+
+use axle_diagnostics::source::LspRange;
+use axle_diagnostics::{SourceId, Span};
+use axle_parser::ParseError;
+use axle_sema::{SemanticError, SemanticErrorData};
+
+use crate::analysis::AnalysisReport;
 
 const AXLE_SOURCE: &str = "axle";
 

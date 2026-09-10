@@ -13,12 +13,14 @@
 //! in O(log n). Pair it with the node's stored span to check
 //! `end > cursor` and the lookup is complete.
 
+use std::collections::BTreeMap;
+
+use axle_diagnostics::{SourceId, Span};
+
 use crate::{
     walk_hir_expr, walk_hir_program, walk_hir_stmt, HirExpr, HirNodeId, HirProgram, HirStmt,
     HirVisit,
 };
-use axle_diagnostics::{SourceId, Span};
-use std::collections::BTreeMap;
 
 /// One entry in the index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

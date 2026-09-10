@@ -6,10 +6,11 @@
 //! label otherwise. Also guards that `Class::` static completion survives
 //! a mid-edit parse error via the retained last-good analysis.
 
+use tower_lsp::lsp_types::{InsertTextFormat, Position};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::completion;
 use axle_lsp::document::Document;
-use tower_lsp::lsp_types::{InsertTextFormat, Position};
 
 const PATH: &str = "/tmp/scratch.axle";
 

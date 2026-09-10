@@ -10,12 +10,13 @@
 //! resolved ctor's LLVM signature, so the emitted call passes module
 //! verification.
 
+use axle_diagnostics::Span;
+use axle_hir::{naming, FunctionId, HirExpr, HirType, TypeId};
+
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls;
 use crate::hir_builder::expr::leaves::literals;
-use axle_diagnostics::Span;
-use axle_hir::{naming, FunctionId, HirExpr, HirType, TypeId};
 
 /// Validate `new Class(args)` against the class's constructor signature.
 ///

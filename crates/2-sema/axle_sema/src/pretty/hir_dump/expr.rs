@@ -1,7 +1,7 @@
 //! Expression-side pretty-printing for [`super::pretty_hir`].
 
-use super::ops::{arith_op_str, bit_op_str, cmp_op_str, logic_op_str};
-use crate::pretty::{pretty_type, pretty_type_id};
+use std::fmt::Write;
+
 use axle_hir::{
     CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirBitBinary,
     HirCallExpr, HirCallTarget, HirCmpBinary, HirCompoundExpr, HirConditional, HirExpr,
@@ -9,7 +9,9 @@ use axle_hir::{
     HirLogicBinary, HirMallocArray, HirProgram, HirRangeBinary, HirStructInit, HirUnaryExpr,
     IncDecOp, UnaryOp,
 };
-use std::fmt::Write;
+
+use super::ops::{arith_op_str, bit_op_str, cmp_op_str, logic_op_str};
+use crate::pretty::{pretty_type, pretty_type_id};
 
 pub(super) fn expr_to_str(program: &HirProgram, e: &HirExpr) -> String {
     let mut out = String::new();

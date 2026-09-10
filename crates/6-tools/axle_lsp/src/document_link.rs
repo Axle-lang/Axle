@@ -8,10 +8,13 @@
 //! `std::…` imports have no on-disk target in a user project and are
 //! skipped.
 
-use crate::document::Document;
-use axle_project::{canon, module_dir_for, ProjectModel};
 use std::path::{Path, PathBuf};
+
 use tower_lsp::lsp_types::{DocumentLink, Position, Range, Url};
+
+use axle_project::{canon, module_dir_for, ProjectModel};
+
+use crate::document::Document;
 
 /// Resolve every importable `use`-path in `doc` to its module file.
 pub fn links(doc: &Document) -> Vec<DocumentLink> {

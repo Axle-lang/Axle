@@ -13,8 +13,9 @@
 
 use core::cell::Cell;
 use core::sync::atomic::{AtomicU64, Ordering};
-use libc::c_void;
 use std::collections::HashMap;
+
+use libc::c_void;
 
 use crate::diag;
 use crate::hash::FxBuildHasher;

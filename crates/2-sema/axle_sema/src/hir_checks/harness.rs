@@ -6,8 +6,9 @@
 //! per-function work; the ordering / scheduling stays in
 //! [`super::super::hir_builder::pipeline::checks_schedule`].
 
-use crate::error::SemanticError;
 use axle_hir::{HirFunction, HirProgram};
+
+use crate::error::SemanticError;
 
 /// Run `check` over every **user** function (skipping `is_native` fns,
 /// exactly as [`HirProgram::iter_user_functions`] defines), threading the

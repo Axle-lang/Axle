@@ -24,9 +24,10 @@
 //! through, purely because of where the author put the declaration. Here
 //! the program is whole.
 
-use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{HirProgram, HirType, HirTypeDef};
+
+use crate::error::SemanticError;
 
 /// Reject every `T | null` whose `T` is a resource-owning value type.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {

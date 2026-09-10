@@ -13,9 +13,10 @@
 //! `alloc_param_id`) and the `begin_function` shorthand also live
 //! here — they're operationally part of the function-lifecycle dance.
 
+use axle_hir::{HirNodeId, LocalId, NodeIdAllocator, ParamId};
+
 use super::function_ctx::FunctionCtx;
 use super::lower_ctx::LowerCtx;
-use axle_hir::{HirNodeId, LocalId, NodeIdAllocator, ParamId};
 
 /// Opaque snapshot of the per-function state of [`LowerCtx`]. Captured
 /// by [`LowerCtx::save_function_state`] before lowering a nested

@@ -40,6 +40,9 @@ mod eval_pure;
 mod interp;
 mod place;
 
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+
 use axle_hir::query::return_sites::return_value_nodes;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
@@ -48,8 +51,6 @@ use axle_hir::{
 };
 use axle_hir_facts::int::ty_range::int_type_range;
 use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 
 /// Read-only per-function context: the alias-poisoned locals (always ⊤) and
 /// each integer local's declared-type value range (the two's-complement wrap

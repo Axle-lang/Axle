@@ -13,9 +13,10 @@
 //! `x++` on `i32::MAX` wraps to `i32::MIN`, never traps. Float
 //! `x++` follows IEEE 754 (saturates at ±Inf).
 
-use axle_hir::{ArithOp, HirLValue, HirType, IncDecOp};
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::BasicValueEnum;
+
+use axle_hir::{ArithOp, HirLValue, HirType, IncDecOp};
 
 use super::after_store::{after_store, attach_field_tbaa_load, Written};
 use super::assign::apply_arith_op;

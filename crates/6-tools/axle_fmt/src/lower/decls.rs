@@ -6,16 +6,17 @@
 //! owns everything else, including the leading annotations and the `pub`
 //! visibility marker shared by every declaration kind.
 
-use crate::doc::{concat, text, Doc};
-use crate::lower::exprs::lower_expr;
-use crate::lower::types::type_str;
-use crate::lower::{aggregates, lower_block, punctuated, LowerCtx};
 use axle_ast::declaration::{UseDecl, UseItem, UseTree};
 use axle_ast::{
     Annotation, AnnotationArg, Declaration, DeclarationKind, DestructureDecl, FunctionDecl,
     GenericParam, Mutability, OwnershipKind, Parameter, TypeAliasDecl, VariableDecl,
     SELF_RECEIVER_NAME,
 };
+
+use crate::doc::{concat, text, Doc};
+use crate::lower::exprs::lower_expr;
+use crate::lower::types::type_str;
+use crate::lower::{aggregates, lower_block, punctuated, LowerCtx};
 
 /// Lower one declaration: its annotations, then its `pub` marker, then
 /// the kind-specific body.

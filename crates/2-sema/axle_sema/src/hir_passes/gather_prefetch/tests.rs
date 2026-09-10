@@ -5,9 +5,10 @@
 //! The recognition half asserts the emitted shape, because the pass has no stamp
 //! to check: the rewritten HIR is the only witness there is.
 
-use super::*;
 use axle_diagnostics::Span;
 use axle_hir::{ArraySize, HirForOfStmt, HirForPattern, HirFunction, HirNodeId, HirRangeBinary};
+
+use super::*;
 
 /// The loop's induction variable.
 const IND: u32 = 0;

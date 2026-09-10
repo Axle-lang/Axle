@@ -1,9 +1,10 @@
 //! `(a, b, c)` tuple literal lowering — alloca, populate, load —
 //! plus `tuple.N` element reads via `extractvalue`.
 
+use inkwell::values::BasicValueEnum;
+
 use axle_codegen_kernel::{expect_struct, expect_struct_type};
 use axle_hir::{HirExpr, HirType};
-use inkwell::values::BasicValueEnum;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;

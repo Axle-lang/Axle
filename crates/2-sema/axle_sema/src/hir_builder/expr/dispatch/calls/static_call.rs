@@ -7,6 +7,11 @@
 //! differ — so the shared code stays in `method.rs` and this module only owns
 //! the static-receiver detection and desugar.
 
+use axle_ast::Expression as AstExpression;
+use axle_diagnostics::Span;
+use axle_hir::naming::{ASYNC_RECEIVER_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME};
+use axle_hir::{HirCallTarget, HirExpr, HirType, TypeId};
+
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
@@ -18,10 +23,6 @@ use crate::hir_builder::expr::dispatch::calls::signature::check_builtin_signatur
 use crate::hir_builder::expr::dispatch::calls::{
     async_call, shared_call, vector_builtins, weak_call,
 };
-use axle_ast::Expression as AstExpression;
-use axle_diagnostics::Span;
-use axle_hir::naming::{ASYNC_RECEIVER_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME};
-use axle_hir::{HirCallTarget, HirExpr, HirType, TypeId};
 
 /// True when a bare identifier names a static receiver — a stdlib handle
 /// wrapper (`Shared` / `Weak`), a builtin class, or any declared type. A bare

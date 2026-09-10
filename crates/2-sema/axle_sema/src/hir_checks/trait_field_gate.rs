@@ -41,8 +41,9 @@
 
 use std::collections::HashSet;
 
-use crate::error::SemanticError;
 use axle_hir::{HirProgram, HirTypeDef, TypeId};
+
+use crate::error::SemanticError;
 
 /// Reject every trait-typed field whose trait has a genuine (non-box) class
 /// implementer — the case whose dropped `own` / `shared` ownership would leak.

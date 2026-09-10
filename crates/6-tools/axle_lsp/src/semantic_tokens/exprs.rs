@@ -6,9 +6,10 @@
 //! read-only binding. The recursive walker drives each sub-expression here
 //! independently, so an argument is never painted in its callee's colour.
 
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind};
+
 use super::collector::TokenCollector;
 use super::legend::{Mod, Tok};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind};
 
 /// Colour the token(s) for one expression node. Descent into children is
 /// done by the collector's `walk_hir_expr`, not here.

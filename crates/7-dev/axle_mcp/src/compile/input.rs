@@ -9,13 +9,16 @@
 //! Entry: `compile_input(args)` reads the request's JSON arguments and
 //! returns the analysed HIR or a [`CompileFail`].
 
-use super::{fail, CompileFail, Phase, Unit};
+use std::path::Path;
+
+use serde_json::Value;
+
 use axle_diagnostics::SourceMap;
 use axle_lexer::tokenize_with_source;
 use axle_project::{load_workspace, workspace_units};
 use axle_sema::{AnalyzeOptions, CrateInput};
-use serde_json::Value;
-use std::path::Path;
+
+use super::{fail, CompileFail, Phase, Unit};
 
 /// Build a `TOOL`-class input failure (bad path / missing argument).
 fn input_fail(message: String) -> CompileFail {

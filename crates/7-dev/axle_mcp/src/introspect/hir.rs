@@ -7,13 +7,15 @@
 //!
 //! Entry: `render(unit, mode)`.
 
+use serde_json::{json, Value};
+
+use axle_hir::{HirConstValue, HirGlobal, HirProgram, HirTypeDef, SlotClass};
+use axle_sema::pretty::{pretty_hir_with, pretty_type, DumpDetail};
+
 use crate::compile::Unit;
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 use crate::introspect::{clamp, Budget};
-use axle_hir::{HirConstValue, HirGlobal, HirProgram, HirTypeDef, SlotClass};
-use axle_sema::pretty::{pretty_hir_with, pretty_type, DumpDetail};
-use serde_json::{json, Value};
 
 /// Route a HIR query to its mode. An empty mode defaults to `summary`.
 pub fn render(unit: &Unit, mode: &str, budget: &Budget) -> Envelope {

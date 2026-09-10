@@ -28,13 +28,15 @@
 //!   which is strictly more precise; the stack stage's blanket marking is the
 //!   safe side of the same question and costs it promotions, never soundness.
 
-use super::frame_util::{alias_source_local, is_heap_owned_object};
-use crate::hir_passes::escape::seal::{seal, ReassignSource, SealPlan};
-use crate::hir_passes::escape::{OriginMap, OriginVariants};
+use std::collections::{HashMap, HashSet};
+
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
-use std::collections::{HashMap, HashSet};
+
+use super::frame_util::{alias_source_local, is_heap_owned_object};
+use crate::hir_passes::escape::seal::{seal, ReassignSource, SealPlan};
+use crate::hir_passes::escape::{OriginMap, OriginVariants};
 
 pub(super) struct FrameWalker<'a> {
     /// Allocs that directly appear in a frame-escape position.

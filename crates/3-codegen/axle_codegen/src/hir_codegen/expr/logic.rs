@@ -5,9 +5,10 @@
 //! `rhs` only on the branch that needs it, then phi the two
 //! incoming bools in `merge`.
 
+use inkwell::values::BasicValueEnum;
+
 use axle_codegen_kernel::{CondGuard, CondGuardLabels, GuardedEdge};
 use axle_hir::{HirExpr, LogicOp};
-use inkwell::values::BasicValueEnum;
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;

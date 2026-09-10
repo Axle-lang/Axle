@@ -74,8 +74,9 @@ pub(in crate::hir_builder) use synthesize_trait::{
     synthesize_enum, synthesize_implementors, synthesize_trait,
 };
 
-use super::ctx::LowerCtx;
 use axle_diagnostics::Span;
+
+use super::ctx::LowerCtx;
 
 /// Register a Rust-style module-import namespace (`use std::math;`
 /// or `use std;`) and pre-synthesise every stdlib free function

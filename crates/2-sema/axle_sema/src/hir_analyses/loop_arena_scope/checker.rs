@@ -4,10 +4,12 @@
 //! back `has_arena_alloc` / `escapes` after the walk. Sets no HIR field
 //! itself: it only computes the escape verdict the caller stamps.
 
-use super::{block_has_arena_alloc, expr_is_arena};
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
-use std::collections::HashSet;
+
+use super::{block_has_arena_alloc, expr_is_arena};
 
 pub(super) struct Checker<'a> {
     pub(super) outer_locals: &'a HashSet<LocalId>,

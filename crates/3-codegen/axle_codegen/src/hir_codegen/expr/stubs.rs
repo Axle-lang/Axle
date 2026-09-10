@@ -8,9 +8,10 @@
 //! `internal_err` rather than `Unsupported` because in a sema-clean
 //! compilation they're unreachable.
 
+use inkwell::values::BasicValueEnum;
+
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
-use inkwell::values::BasicValueEnum;
 
 /// `async { block }` — sema rejects with E0701 before codegen runs.
 pub(in crate::hir_codegen) fn async_block<'ctx, 'hir>(

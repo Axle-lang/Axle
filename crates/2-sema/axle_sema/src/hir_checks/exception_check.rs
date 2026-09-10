@@ -39,13 +39,15 @@
 //! `HirStmtKind::SuperCall`, `HirExprKind::Call` and the allocation
 //! variants for coverage checking) are overridden.
 
-use crate::error::SemanticError;
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType,
     HirTypeDef, TypeId, TypeIndices,
 };
-use std::collections::HashSet;
+
+use crate::error::SemanticError;
 
 // The identity questions this walk asks live beside it; re-exported so a
 // consumer names one module rather than two halves of one subject.

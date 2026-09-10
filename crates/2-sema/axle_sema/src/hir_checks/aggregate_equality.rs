@@ -35,9 +35,10 @@
 //! already refuses every non-numeric operand at lowering, where the answer
 //! does not depend on another type's definition.
 
-use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{ArraySize, CmpOp, HirExpr, HirExprKind, HirProgram, HirType};
+
+use crate::error::SemanticError;
 
 /// Walk every user function and refuse each aggregate equality.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {

@@ -4,10 +4,11 @@
 //! - Official syntax: `[const|shared|volatile] name [: type] [= value]`
 //! - TypeScript-like shorthand: `let name [: type] [= value]`
 
-use crate::error::ParseError;
-use crate::parser::Parser;
 use axle_ast::{DestructureBinding, DestructureDecl, Mutability, Span, VariableDecl};
 use axle_lexer::Token;
+
+use crate::error::ParseError;
+use crate::parser::Parser;
 
 /// Variable declaration modifiers parsed from keyword tokens.
 /// Self-documenting alternative to (bool, bool, bool, bool) tuples.

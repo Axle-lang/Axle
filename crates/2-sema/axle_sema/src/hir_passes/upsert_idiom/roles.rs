@@ -15,11 +15,12 @@
 //! and a container whose claim is not proven is absent exactly like one that
 //! declared nothing.
 
+use std::collections::{HashMap, HashSet};
+
 use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
 use axle_hir::{
     FunctionId, HirProgram, HirTypeDef, MapUpsertOps, MethodId, Reason, TypeId, UpsertRole,
 };
-use std::collections::{HashMap, HashSet};
 
 /// Which container types offered a complete set of roles, and in which slots.
 pub(super) type UpsertOps = HashMap<TypeId, MapUpsertOps>;

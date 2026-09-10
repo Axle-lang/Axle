@@ -41,11 +41,11 @@
 mod detect;
 mod local_uses;
 
-use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
-use axle_hir::{HirBlock, HirExprKind, HirProgram, HirStmt, HirStmtKind, LocalId};
-
 use detect::{decl_array_zero_count, for_loop_writes_all};
 use local_uses::{stmt_can_divert, stmt_references_local};
+
+use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
+use axle_hir::{HirBlock, HirExprKind, HirProgram, HirStmt, HirStmtKind, LocalId};
 
 /// Public entry: scan every function body and flip `uninit_ok` on
 /// every `ArrayRepeat` that matches the fill-loop pattern.

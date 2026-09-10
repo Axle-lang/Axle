@@ -22,9 +22,10 @@ mod recovery;
 #[cfg(test)]
 mod tests;
 
-use crate::error::ParseError;
 use axle_ast::{Expression, ExpressionKind, NodeId, Program, Span};
 use axle_lexer::{SpannedToken, Token};
+
+use crate::error::ParseError;
 
 /// Core parser structure.
 pub struct Parser {

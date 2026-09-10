@@ -8,8 +8,9 @@
 //!
 //! [`HirGlobal`]: axle_hir::HirGlobal
 
-use axle_hir::HirConstValue;
 use inkwell::values::BasicValueEnum;
+
+use axle_hir::HirConstValue;
 
 use super::{literals, string_literal, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};

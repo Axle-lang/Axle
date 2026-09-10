@@ -9,12 +9,13 @@
 //! reach the right type — `fn f() : i32 { 1 + 1 }` produces an
 //! `I32`-typed block body instead of a silent `Unit` fall-through.
 
+use axle_ast::statement::{Block as AstBlock, Statement as AstStatement, StatementKind};
+use axle_hir::{HirBlock, HirStmt};
+
 use super::convert_statement_seq;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
-use axle_ast::statement::{Block as AstBlock, Statement as AstStatement, StatementKind};
-use axle_hir::{HirBlock, HirStmt};
 
 pub(crate) fn convert(ctx: &mut LowerCtx, block: &AstBlock) -> HirBlock {
     // Split the AST statements into "leading stmts" + optional

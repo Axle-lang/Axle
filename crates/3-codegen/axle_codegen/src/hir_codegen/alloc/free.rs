@@ -1,6 +1,9 @@
 //! `free(expr)` statement — manual heap deallocation via the libc
 //! `free` FFI symbol.
 
+use axle_codegen_kernel::{NullGuard, NullGuardLabels};
+use axle_hir::{HirExpr, TypeId};
+
 use super::array_free;
 use super::tier_resolver::emit_buffer_free;
 use super::ProgramCodegen;
@@ -9,8 +12,6 @@ use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::mem::dynamic_array_alloc_base;
 use crate::hir_codegen::read;
 use crate::labels;
-use axle_codegen_kernel::{NullGuard, NullGuardLabels};
-use axle_hir::{HirExpr, TypeId};
 
 /// `free(expr)` — emit the libc `free(ptr)` FFI call. Sema is
 /// responsible for rejecting non-pointer operands.

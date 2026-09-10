@@ -12,7 +12,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::ownership::retention::OwnershipFacts;
 use axle_common::limits::HUGE_PAGE_MIN_BYTES;
 use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
@@ -21,6 +20,8 @@ use axle_hir::{
     HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
     HirType, LocalId,
 };
+
+use crate::ownership::retention::OwnershipFacts;
 
 /// `true` when `expr` is an array allocation `alloc_routing` will route to
 /// the **huge (mmap) tier** — a `malloc<T>(N)` / `T[N](v)` whose

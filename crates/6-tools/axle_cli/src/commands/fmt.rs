@@ -8,10 +8,11 @@
 
 use std::path::{Path, PathBuf};
 
+use colored::*;
+
 use axle_cli::errors;
 use axle_fmt::{FmtConfig, FmtError, FmtOverrides};
 use axle_project::layout::AXLE_EXT;
-use colored::*;
 
 /// Run the formatter over `files` (or the current directory when empty).
 /// In check mode, prints the files that would change and fails if any do.

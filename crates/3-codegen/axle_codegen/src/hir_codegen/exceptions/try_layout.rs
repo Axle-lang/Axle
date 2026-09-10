@@ -3,10 +3,10 @@
 //! [`super::try_catch::lower_try_catch`] and threaded through the
 //! body / dispatch / handler emission phases.
 
-use axle_codegen_kernel::{Addr, Block};
 use inkwell::types::BasicType;
 use inkwell::values::FunctionValue;
 
+use axle_codegen_kernel::{Addr, Block};
 use axle_common::abi::EXCEPTION_CLASS_ID_KIND;
 
 use crate::error::CodegenError;

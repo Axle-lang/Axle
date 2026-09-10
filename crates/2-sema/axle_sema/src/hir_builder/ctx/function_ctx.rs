@@ -12,13 +12,15 @@
 //! functions from leaking per-fn state (e.g. `bounds_scope`,
 //! `null_scope`) into their parent.
 
+use std::collections::{HashMap, HashSet};
+
+use axle_common::id_alloc::IdAllocator;
+use axle_hir::{HirLocal, HirType, LocalId, ParamId, TypeId};
+
 use crate::hir_builder::bounds::BoundsScope;
 use crate::hir_builder::null_scope::NullScope;
 use crate::hir_builder::scope::ScopeEnv;
 use crate::hir_builder::type_scope::TypeScope;
-use axle_common::id_alloc::IdAllocator;
-use axle_hir::{HirLocal, HirType, LocalId, ParamId, TypeId};
-use std::collections::{HashMap, HashSet};
 
 /// Per-function lowering state. Reset by `LowerCtx::begin_function`
 /// at the entry of every function body; snapshotted en bloc by

@@ -11,9 +11,10 @@
 //! reads whatever precedes the buffer. `emit_bounds_trap` produces the
 //! evidence the `inbounds` claim rests on.
 
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
+
 use axle_codegen_kernel::{expect_int, GuardAbort, GuardLabels, InBounds};
 use axle_hir::HirExpr;
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 use super::receiver;
 use crate::error::{internal_err, msg, CodegenError};

@@ -71,6 +71,8 @@
 //! user-visible binding shape) and before `cleanup` (the inserted
 //! incs are paired with the cleanup-emitted decs at scope exit).
 
+use std::collections::{HashMap, HashSet};
+
 use axle_diagnostics::Span;
 use axle_hir::visitor::{
     rewrite_value_blocks, rewrite_value_blocks_in_stmt, walk_block_rewrite, walk_stmt_rewrite,
@@ -83,7 +85,6 @@ use axle_hir::{
     ParamRcConvention,
 };
 use axle_hir_facts::ownership::rc::{classify_init, is_inc_balanced_shared, RcInitSource};
-use std::collections::{HashMap, HashSet};
 
 /// Prepend a `RefcountInc` before every `VariableDecl` whose init aliases
 /// a live `HeapShared`, so each alias's scope-exit `RefcountDec` balances.

@@ -37,8 +37,9 @@ mod block_doc;
 mod tokens;
 mod walker;
 
-use axle_lexer::{tokenize, SpannedToken};
 use block_doc::{scan_block_docs, BlockDoc};
+
+use axle_lexer::{tokenize, SpannedToken};
 
 /// One Axle source file, post-extraction.
 #[derive(Debug, Default)]

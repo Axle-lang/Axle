@@ -23,9 +23,10 @@
 //! here is the escape reader of that stamp (resolved through this type's
 //! shared call-target resolution).
 
-use crate::ownership::param::store_away;
 use axle_common::OwnershipKind;
 use axle_hir::{ContainerMove, HirCallTarget, HirProgram};
+
+use crate::ownership::param::store_away;
 
 /// Per-callee argument-ownership facts, indexed by the small integer ids
 /// so a per-function inner loop answers in O(1) without re-borrowing

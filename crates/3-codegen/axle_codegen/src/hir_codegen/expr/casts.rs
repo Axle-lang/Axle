@@ -4,14 +4,15 @@
 //! instruction to emit — sema already classified the (source,
 //! target) pair.
 
+use inkwell::types::{BasicTypeEnum, IntType};
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue, IntValue};
+
 use axle_codegen_kernel::{
     expect_float, expect_float_type, expect_int, expect_int_type, get_or_declare_fn, GuardAbort,
     IntWindow, IntWrapFlags, Signedness, WindowGuardLabels,
 };
 use axle_common::abi::narrow_trap;
 use axle_hir::{CastKind, ScalarSignedness};
-use inkwell::types::{BasicTypeEnum, IntType};
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue, IntValue};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};

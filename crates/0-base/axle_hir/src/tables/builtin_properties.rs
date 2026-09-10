@@ -10,9 +10,10 @@
 //! lowering path) means one place lists every property that exists and how
 //! each one lowers; adding one is a table entry, not a new special case.
 
-use crate::HirType;
 use axle_common::abi::fn_name as builtin_sym;
 use axle_common::abi::stdlib_text as sym;
+
+use crate::HirType;
 
 /// How a resolved built-in property lowers.
 pub enum PropertyLowering {

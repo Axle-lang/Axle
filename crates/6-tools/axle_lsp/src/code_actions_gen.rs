@@ -16,15 +16,18 @@
 //! when its position and text are recovered in full, so an action never
 //! corrupts the source.
 
-use crate::analysis::Analysis;
-use crate::document::Document;
-use crate::render;
-use axle_diagnostics::{SourceId, SourceMap, Span};
-use axle_hir::{HirExprKind, HirField, HirProgram, HirTypeDef, TypeId};
 use std::collections::HashSet;
+
 use tower_lsp::lsp_types::{
     CodeAction, CodeActionKind, CodeActionOrCommand, CodeActionParams, TextEdit, Url, WorkspaceEdit,
 };
+
+use axle_diagnostics::{SourceId, SourceMap, Span};
+use axle_hir::{HirExprKind, HirField, HirProgram, HirTypeDef, TypeId};
+
+use crate::analysis::Analysis;
+use crate::document::Document;
+use crate::render;
 
 /// Quick fixes derived from the cursor's HIR context (no diagnostic needed).
 pub fn context_actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeActionOrCommand> {

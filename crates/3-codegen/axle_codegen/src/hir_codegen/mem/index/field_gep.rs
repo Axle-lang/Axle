@@ -3,9 +3,10 @@
 //! matched read+write field accesses collapse to a single
 //! `getelementptr`.
 
-use axle_codegen_kernel::{Addr, LlvmTypeIdentity, SsaIdentity};
 use inkwell::types::StructType;
 use inkwell::values::PointerValue;
+
+use axle_codegen_kernel::{Addr, LlvmTypeIdentity, SsaIdentity};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::GepIndex;

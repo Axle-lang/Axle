@@ -11,8 +11,9 @@
 //! Mechanism only — what a unit *is*, and which functions it holds, is the
 //! back-end's decision.
 
-use inkwell::context::Context;
 use std::path::{Path, PathBuf};
+
+use inkwell::context::Context;
 
 /// Why one unit did not produce its object file.
 ///

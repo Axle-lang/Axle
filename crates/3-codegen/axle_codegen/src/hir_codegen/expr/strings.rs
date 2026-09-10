@@ -16,13 +16,14 @@
 //! variadic call is a sema-side flattening (a flat `StringConcat`), not a
 //! codegen shape decision.
 
+use inkwell::types::{BasicMetadataTypeEnum, BasicType};
+use inkwell::values::BasicValueEnum;
+
 use axle_codegen_kernel::{array_type_of, ElemGep, ShapedReturn};
 use axle_common::abi::symbol;
 use axle_common::limits::STRING_CONCAT_VARIADIC_MIN_PARTS;
 use axle_hir::stdlib_metadata::InternalRole;
 use axle_hir::HirExpr;
-use inkwell::types::{BasicMetadataTypeEnum, BasicType};
-use inkwell::values::BasicValueEnum;
 
 use super::runtime_call::RuntimeCall;
 use super::ProgramCodegen;

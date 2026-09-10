@@ -18,17 +18,20 @@
 
 mod unused;
 
-use crate::document::Document;
-use crate::imports::module_use_path;
-use crate::stdlib::stdlib;
-use axle_hir::HirProgram;
-use axle_lexer::token::kw;
-use axle_sema::{ErrorCode, SemanticErrorData};
 use std::collections::HashMap;
+
 use tower_lsp::lsp_types::{
     CodeAction, CodeActionKind, CodeActionOrCommand, CodeActionParams, NumberOrString, Position,
     Range, TextEdit, Url, WorkspaceEdit,
 };
+
+use axle_hir::HirProgram;
+use axle_lexer::token::kw;
+use axle_sema::{ErrorCode, SemanticErrorData};
+
+use crate::document::Document;
+use crate::imports::module_use_path;
+use crate::stdlib::stdlib;
 
 const MAX_LEVENSHTEIN_DISTANCE: usize = 3;
 const MAX_SUGGESTIONS: usize = 3;

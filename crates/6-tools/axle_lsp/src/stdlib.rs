@@ -4,9 +4,10 @@
 //! metadata via [`axle_sema::AnalyzeOptions::with_stdlib`] and pass
 //! the resulting options to [`axle_sema::analyze_with_opts`].
 
-use axle_hir::stdlib_metadata::StdlibMetadata;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
+
+use axle_hir::stdlib_metadata::StdlibMetadata;
 
 static LOAD_FAILED: AtomicBool = AtomicBool::new(false);
 

@@ -6,12 +6,13 @@
 //! signature is checked in a later pass (the caller does not yet
 //! track enclosing-function state).
 
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr;
 use axle_ast::expression::ExpressionKind as AstExprKind;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{ArraySize, HirExpr, HirStmt, HirStmtKind, HirType};
+
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr;
 
 pub(crate) fn check(ctx: &mut LowerCtx, value: Option<&AstExpression>, span: Span) -> HirStmt {
     let ret_ty = ctx.fn_ctx.current_return_type.clone();

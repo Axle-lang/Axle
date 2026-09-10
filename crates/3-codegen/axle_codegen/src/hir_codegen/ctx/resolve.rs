@@ -6,10 +6,11 @@
 //! optimisation works uniformly on both `HirCallTarget::Function`
 //! and `HirCallTarget::Method`.
 
-use axle_codegen_kernel::{expect_ptr, AbiLayout};
-use axle_hir::{LocalId, ParamId};
 use inkwell::types::{BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
+
+use axle_codegen_kernel::{expect_ptr, AbiLayout};
+use axle_hir::{LocalId, ParamId};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

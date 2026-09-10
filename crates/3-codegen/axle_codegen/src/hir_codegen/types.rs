@@ -7,12 +7,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_codegen_kernel::{array_type_of, opaque_ptr_type as kernel_opaque_ptr_type};
-use axle_hir::{ArraySize, HirType, TypeId};
 use inkwell::context::Context;
 use inkwell::types::{
     BasicMetadataTypeEnum, BasicType, BasicTypeEnum, FunctionType, PointerType, StructType,
 };
+
+use axle_codegen_kernel::{array_type_of, opaque_ptr_type as kernel_opaque_ptr_type};
+use axle_hir::{ArraySize, HirType, TypeId};
 
 use crate::error::{internal_err, msg, CodegenError};
 

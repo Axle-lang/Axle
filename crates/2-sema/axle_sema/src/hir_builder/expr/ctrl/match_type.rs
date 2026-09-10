@@ -13,14 +13,15 @@
 //!
 //! [`BodySubstituter`]: crate::hir_builder::stdlib_class::instantiate
 
+use axle_ast::{MatchTypeArm, MatchTypeBody, TypePattern};
+use axle_diagnostics::Span;
+use axle_hir::{HirExpr, HirExprKind, HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirType};
+
 use super::convert_expression;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::stdlib_class::contains_type_param;
 use crate::hir_builder::types::resolve_type;
-use axle_ast::{MatchTypeArm, MatchTypeBody, TypePattern};
-use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirType};
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,

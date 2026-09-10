@@ -33,15 +33,17 @@
 //!   left alone (no single resolvable callee or ambiguous indices). The
 //!   client gates these behind `axle.inlayHints.parameterNames`.
 
-use crate::conversions::to_tower_range;
-use crate::document::Document;
+use ropey::Rope;
+use tower_lsp::lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position, Range};
+
 use axle_diagnostics::{SourceId, Span};
 use axle_hir::{
     walk_hir_program, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
     HirFunction, HirLambda, HirParameter, HirStmt, HirStmtKind, HirTypeDef, HirVisit, TypeId,
 };
-use ropey::Rope;
-use tower_lsp::lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position, Range};
+
+use crate::conversions::to_tower_range;
+use crate::document::Document;
 
 mod anchors;
 use anchors::{build_hint, lambda_param_region, name_end_anchor, starts_with_paren};

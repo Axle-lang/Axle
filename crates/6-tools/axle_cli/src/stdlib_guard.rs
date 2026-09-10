@@ -22,8 +22,9 @@
 //! Entry: [`ensure_fresh_stdlib`], called once per process before any
 //! command that consumes stdlib metadata.
 
-use axle_stdlib_drift::fingerprint::SourceDrift;
 use std::fmt;
+
+use axle_stdlib_drift::fingerprint::SourceDrift;
 
 /// The stdlib sources on disk changed after this binary was linked, so its
 /// embedded copy — and every contract read off it — is out of date.

@@ -5,11 +5,12 @@
 //! values, ordering requires an ordered domain. Both share a HIR
 //! variant.
 
+use axle_diagnostics::Span;
+use axle_hir::{CmpOp, HirCmpBinary, HirExpr, HirExprKind, HirType};
+
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use axle_diagnostics::Span;
-use axle_hir::{CmpOp, HirCmpBinary, HirExpr, HirExprKind, HirType};
 
 pub(crate) fn equality(
     ctx: &mut LowerCtx,

@@ -1,10 +1,11 @@
 //! Token-stream navigation: `peek`, `advance`, `check`, `match_token`,
 //! `expect`, span helpers, and type/variable-decl predicates.
 
-use super::Parser;
-use crate::error::ParseError;
 use axle_ast::{BinaryOp, Span};
 use axle_lexer::{SpannedToken, Token};
+
+use super::Parser;
+use crate::error::ParseError;
 
 impl Parser {
     /// Convert token to binary operator with proper error handling (with span).

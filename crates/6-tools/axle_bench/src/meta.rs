@@ -1,9 +1,11 @@
 //! Best-effort host / toolchain snapshot embedded in JSON reports.
 
+use std::process::Command;
+
+use serde::Serialize;
+
 use crate::consts::{BIN_CLANG, BIN_RUSTC, FLAG_VERSION};
 use crate::lang::probe_compiler;
-use serde::Serialize;
-use std::process::Command;
 
 /// Snapshot of the runtime environment at the moment the report was produced.
 /// All fields fall back to `"unknown"` (or `None`) when probing fails — never

@@ -43,12 +43,13 @@ pub(in crate::hir_builder) use trait_default_value::{
 };
 pub(in crate::hir_builder) use when_methods::lower_when_methods;
 
-use super::ctx::{FieldLayoutEntry, LowerCtx};
-use super::types::resolve_type;
-use crate::error::SemanticError;
 use axle_ast::declaration::StructField;
 use axle_diagnostics::Span;
 use axle_hir::{HirField, TypeId};
+
+use super::ctx::{FieldLayoutEntry, LowerCtx};
+use super::types::resolve_type;
+use crate::error::SemanticError;
 
 /// Build the HIR field shape from a raw AST `StructField`. Shared
 /// between struct and class lowering — both reach for the same

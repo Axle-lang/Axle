@@ -3,11 +3,11 @@
 //! `module.verify()`, so a broken wrapper (wrong builder call, wrong
 //! operand order) reddens here instead of shipping invalid IR.
 
-use crate::builder::{FloatCmp, IntCmp};
 use inkwell::context::Context;
 use inkwell::{AtomicOrdering, AtomicRMWBinOp};
 
 use super::i64_fn_fixture;
+use crate::builder::{FloatCmp, IntCmp};
 use crate::{FnBuilder, SyncScope};
 
 #[test]

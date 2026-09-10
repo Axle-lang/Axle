@@ -3,11 +3,12 @@
 //! Each test exercises one `HirExprKind` outcome of
 //! `convert_expression` — matching, peeling, error recovery.
 
-use super::*;
 use axle_ast::{Expression, NodeId};
 use axle_hir::{
     HirArithBinary, HirBitBinary, HirCmpBinary, HirExprKind, HirLogicBinary, HirRangeBinary,
 };
+
+use super::*;
 
 fn sp() -> Span {
     Span::new(0, 1)

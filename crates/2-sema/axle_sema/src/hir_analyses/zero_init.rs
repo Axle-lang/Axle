@@ -17,10 +17,10 @@
 //! constructor. Exit invariant: `requires_zero_init` holds an entry for
 //! every class type; codegen treats an absent key as `true` (conservative).
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::Reason;
 use std::collections::HashMap;
 
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir::Reason;
 use axle_hir::{HirProgram, TypeId, TypeIndices, ZeroInitPolicy};
 
 /// Stamp `requires_zero_init` for every class type in `program`.

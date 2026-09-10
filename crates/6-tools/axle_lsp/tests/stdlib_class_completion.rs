@@ -2,10 +2,11 @@
 //! no FFI-symbol leak in member completion, and a freshly-declared local
 //! surfacing in completion even against a slightly-stale analysis.
 
+use tower_lsp::lsp_types::{Position, SignatureHelp};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
 use axle_lsp::{completion, signature_help};
-use tower_lsp::lsp_types::{Position, SignatureHelp};
 
 const PATH: &str = "/tmp/scratch.axle";
 

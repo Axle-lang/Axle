@@ -5,7 +5,6 @@
 //! `tests/samples/compile_pass/bounds/field_len_*.axle` (which must still trap)
 //! and `optimize/field_len_*.axle` (the IR-text pair).
 
-use super::run;
 use axle_diagnostics::Span;
 use axle_hir::{
     ArraySize, BoundsCheckPolicy, ClassFacts, FunctionId, HirAllocStrategy, HirAssignExpr,
@@ -13,6 +12,8 @@ use axle_hir::{
     HirIndexExpr, HirLValue, HirLenSource, HirMallocArray, HirNodeId, HirProgram, HirStmt,
     HirStmtKind, HirType, HirTypeDef, MallocRuntimeCheck, TypeId, Visibility,
 };
+
+use super::run;
 
 const CLASS: TypeId = TypeId::new(0);
 

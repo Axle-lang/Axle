@@ -5,10 +5,11 @@
 //! between iterations so a fresh `let b = …` rebind doesn't smear
 //! iter N's terminal state into iter N+1's entry.
 
+use axle_hir::{HirBlock, HirStmt, HirStmtKind};
+
 use super::walk_block;
 use crate::hir_checks::ownership::flow::state::{dedupe_errors_from, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
-use axle_hir::{HirBlock, HirStmt, HirStmtKind};
 
 /// When set, logs a stderr note if the ownership flow lattice hits the
 /// fixpoint cap without converging (some E05xx diagnostics may then be

@@ -17,16 +17,17 @@
 //! ternary and whatever the member-builder resolves against the temp, which
 //! it reaches by the one reading [`SafeNavRecv`] offers.
 
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::leaves::literals;
-use crate::hir_builder::null_scope::NullKey;
-use crate::hir_builder::scope::{Symbol, SymbolKind};
 use axle_common::lang::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
     CmpOp, HirBlock, HirCmpBinary, HirConditional, HirExpr, HirExprKind, HirStmt, HirStmtKind,
     HirType, HirVariableDecl, LocalId,
 };
+
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::leaves::literals;
+use crate::hir_builder::null_scope::NullKey;
+use crate::hir_builder::scope::{Symbol, SymbolKind};
 
 /// The safe-navigation receiver, as the one thing a member-builder may do with
 /// it: **read it by name**.

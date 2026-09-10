@@ -16,10 +16,8 @@
 //! invalidate the loop-control range assumption (mirrors the demotion in
 //! `index_signedness`).
 
-use crate::hir_analyses::range::env::{env_get, env_set, join_env, widen_env, Env};
-use crate::hir_analyses::range::eval::eval;
-use crate::hir_analyses::range::eval_pure::eval_pure;
-use crate::hir_analyses::range::RangeCtx;
+use std::collections::HashSet;
+
 use axle_hir::query::return_sites::tail_is_a_return;
 use axle_hir::{
     CmpOp, HirBlock, HirElse, HirExpr, HirExprKind, HirForPattern, HirFunction, HirStmt,
@@ -27,7 +25,11 @@ use axle_hir::{
 };
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
-use std::collections::HashSet;
+
+use crate::hir_analyses::range::env::{env_get, env_set, join_env, widen_env, Env};
+use crate::hir_analyses::range::eval::eval;
+use crate::hir_analyses::range::eval_pure::eval_pure;
+use crate::hir_analyses::range::RangeCtx;
 
 /// Fixpoint round cap. Under the 0-threshold widening each tracked
 /// endpoint moves at most a few times, so a real loop converges well

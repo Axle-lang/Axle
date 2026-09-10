@@ -3,10 +3,11 @@
 //! skipping, and the speculative-backtracking `with_speculation`
 //! helper.
 
+use axle_lexer::Token;
+
 use super::Parser;
 use crate::error::ParseError;
 use crate::messages::{ERR_EXPECTED_SEMICOLON, HINT_EXPECTED_SEMICOLON};
-use axle_lexer::Token;
 
 impl Parser {
     /// Error helper — builds a `ParseError` at the current span.

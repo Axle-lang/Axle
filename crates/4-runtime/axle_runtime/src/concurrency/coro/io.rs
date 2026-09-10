@@ -8,10 +8,11 @@
 //! [`register_io`] and [`register_io_eager`] are the entry points for the
 //! stdlib to hand a ready-to-schedule IO operation to the task table.
 
+use axle_common::lang::exception_name as exception_class_name;
+
 use crate::coro_scheduler::settle_value;
 use crate::io_poller::{arm, Armed};
 use crate::thread::{file_into_tasks, next_handle, TaskEntry};
-use axle_common::lang::exception_name as exception_class_name;
 
 /// Platform-neutral raw socket handle: a Unix fd or a Windows `SOCKET`.
 /// The reactor is the only consumer — IO futures obtain theirs through the

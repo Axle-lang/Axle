@@ -5,11 +5,13 @@
 //! [`HirFunction::effective_return_type`]; `emit_default_return`
 //! wraps a body that fell off the end with a sema-correct terminator.
 
+use std::borrow::Cow;
+
+use axle_hir::{HirFunction, HirType};
+
 use crate::error::CodegenError;
 use crate::hir_codegen::exit::ExitReason;
 use crate::hir_codegen::ProgramCodegen;
-use axle_hir::{HirFunction, HirType};
-use std::borrow::Cow;
 
 /// LLVM-side return type for `f` — read off the HIR field populated
 /// by sema's `analysis::main_signature::run`.

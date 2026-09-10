@@ -8,15 +8,16 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use inkwell::context::Context;
+use inkwell::module::Module;
+use inkwell::targets::{TargetMachine, TargetTriple};
+
 use axle_codegen_kernel::redirect;
 use axle_codegen_kernel::{
     build_machine, build_machine_for_key, link_bitcode_module, run_pipeline, MachineCache,
     MachineKey, ModuleLinkError, PassPipeline, TargetMachineError, DEFAULT_CODE_MODEL,
 };
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use inkwell::context::Context;
-use inkwell::module::Module;
-use inkwell::targets::{TargetMachine, TargetTriple};
 
 use super::Compiler;
 use crate::error::llvm_err_vec as codegen_err_vec;

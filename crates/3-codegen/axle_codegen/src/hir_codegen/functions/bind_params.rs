@@ -15,9 +15,10 @@
 //! (`SelfAbiKind::SynthesizedNotPassed`) is therefore absent from both sides,
 //! and never shifts a user argument onto the wrong slot.
 
+use inkwell::values::FunctionValue;
+
 use axle_codegen_kernel::nth_param;
 use axle_hir::{HirFunction, SlotClass};
-use inkwell::values::FunctionValue;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::{read, slot, ProgramCodegen};

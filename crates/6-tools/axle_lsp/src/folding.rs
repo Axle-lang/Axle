@@ -5,10 +5,13 @@
 //! `match` arms, …), which all lower to a `HirBlock`. A block that opens
 //! and closes on the same line yields no fold.
 
-use crate::document::Document;
-use axle_hir::{walk_hir_block, walk_hir_program, HirBlock, HirVisit};
 use std::collections::HashSet;
+
 use tower_lsp::lsp_types::{FoldingRange, FoldingRangeKind};
+
+use axle_hir::{walk_hir_block, walk_hir_program, HirBlock, HirVisit};
+
+use crate::document::Document;
 
 /// Folding ranges for `doc`'s active file.
 pub fn folding_ranges(doc: &Document) -> Vec<FoldingRange> {

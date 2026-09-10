@@ -1,9 +1,10 @@
 //! Name-resolution & declaration diagnostics — undefined / duplicate
 //! / shadowing / reserved-prefix / immutability.
 
+use axle_ast::Span;
+
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, NameKind, SemanticError, SemanticErrorData};
-use axle_ast::Span;
 
 impl SemanticError {
     /// E0002 — identifier used in value position resolves to no binding.

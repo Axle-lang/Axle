@@ -19,16 +19,17 @@
 //! literal look complete while a different field was still missing. The same
 //! per-slot record is what makes the repeat visible (E0744) for free.
 
+use axle_ast::expression::FieldInit;
+use axle_ast::Expression as AstExpression;
+use axle_diagnostics::Span;
+use axle_hir::{HirExpr, HirExprKind, HirFieldInit, HirStmt, HirStructInit, HirType, TypeId};
+
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::coerce;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::tables::FieldLayoutEntry;
-use axle_ast::expression::FieldInit;
-use axle_ast::Expression as AstExpression;
-use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirFieldInit, HirStmt, HirStructInit, HirType, TypeId};
 
 /// Fill each unwritten field from its declared default, and report the rest
 /// with **E0743**.

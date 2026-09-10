@@ -11,9 +11,10 @@
 //! `index::receiver::place_base_ptr` so the store lands in the
 //! owning storage, not a copy.
 
+use inkwell::values::BasicValueEnum;
+
 use axle_codegen_kernel::{NullGuard, NullGuardLabels};
 use axle_hir::{HirExpr, HirType, LoadAbiAttrs, TypeId};
-use inkwell::values::BasicValueEnum;
 
 use super::cached_struct_field_gep;
 use crate::error::{internal_err, msg, CodegenError};

@@ -11,9 +11,10 @@
 //! `size ≤ recv.size()` edge is lost (established pre-loop, dropped at a header
 //! merge) before a fix is written.
 
+use std::sync::atomic::{AtomicU8, Ordering};
+
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::Reason;
-use std::sync::atomic::{AtomicU8, Ordering};
 
 /// The axis these records are about, spelled once.
 /// The switch. `AXLE_REL_TRACE` (any value) turns the trace on.

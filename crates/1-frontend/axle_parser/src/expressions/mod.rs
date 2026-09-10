@@ -26,11 +26,12 @@ mod struct_literal;
 #[cfg(test)]
 mod tests;
 
+use axle_ast::{Expression, ExpressionKind};
+use axle_lexer::Token;
+
 use crate::error::ParseError;
 use crate::operator::{infix_binding_power, postfix_binding_power};
 use crate::parser::Parser;
-use axle_ast::{Expression, ExpressionKind};
-use axle_lexer::Token;
 
 /// Binding power for unary prefix operators (`*`, `&`, `++`, `--`).
 pub(super) const PREFIX_BINDING_POWER: u8 = 27;

@@ -7,9 +7,10 @@
 //! of the union storage into its local — the destructure mirror of
 //! `aggregates::enum_ctor`'s construction.
 
+use inkwell::values::BasicValueEnum;
+
 use axle_codegen_kernel::{expect_int, Cond, IntCmp};
 use axle_hir::{LocalId, TypeId};
-use inkwell::values::BasicValueEnum;
 
 use super::slot;
 use crate::error::{internal_err, msg, CodegenError};

@@ -17,8 +17,9 @@
 //! Read on the **raw** IR: the `-O1` pipeline runs `mem2reg` / `sroa` /
 //! `simplifycfg`, which fold guards of their own, so a post-pass count cannot
 //! tell a guard sema elided from one LLVM happened to prove.
-use super::support::{emit_ir_raw, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir_raw, workspace_root};
 
 const RECLAIM: &str = "tests/samples/compile_pass/optimize/reclaim_slot_index_is_elided.axle";
 const CALL_ARG: &str =

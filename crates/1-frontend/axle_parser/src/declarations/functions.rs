@@ -1,13 +1,14 @@
 //! Function, parameter, and exception parsing.
 
-use crate::error::ParseError;
-use crate::messages::ERR_WHERE_CLAUSES_UNIMPLEMENTED;
-use crate::messages::HINT_WHERE_CLAUSES;
-use crate::parser::Parser;
 use axle_ast::{
     AxleType, DeclarationKind, ExternAbi, FunctionDecl, OwnershipKind, Parameter, Visibility,
 };
 use axle_lexer::Token;
+
+use crate::error::ParseError;
+use crate::messages::ERR_WHERE_CLAUSES_UNIMPLEMENTED;
+use crate::messages::HINT_WHERE_CLAUSES;
+use crate::parser::Parser;
 
 /// Leading method modifiers consumed by the caller (the top-level
 /// dispatcher for `async`, the class-member loop for `static`) and

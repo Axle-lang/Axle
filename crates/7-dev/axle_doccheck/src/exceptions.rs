@@ -16,10 +16,12 @@
 //! why   = "The planning tree is developer-local and deliberately untracked."
 //! ```
 
-use crate::report::Rule;
-use serde::Deserialize;
 use std::cell::Cell;
 use std::path::Path;
+
+use serde::Deserialize;
+
+use crate::report::Rule;
 
 /// One silenced finding.
 #[derive(Debug, Deserialize)]

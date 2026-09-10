@@ -4,8 +4,9 @@
 //! Read by the pass-1 type declaration, by the allocation pipeline, and by the
 //! RTTI / exception lowerers.
 
-use crate::hir_codegen::ProgramCodegen;
 use axle_hir::{FunctionId, HirType, HirTypeDef, LayoutRepr, RttiLayout, TypeId};
+
+use crate::hir_codegen::ProgramCodegen;
 
 /// The permutation sema assigned `id`'s fields, in declaration order, or
 /// `None` when the type is laid out as written.

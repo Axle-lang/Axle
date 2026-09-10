@@ -5,10 +5,11 @@
 
 use std::path::Path;
 
-use axle_codegen_kernel::{EmitFormat, Reloc};
-use axle_common::Profiler;
 use inkwell::targets::TargetMachine;
 use inkwell::OptimizationLevel;
+
+use axle_codegen_kernel::{EmitFormat, Reloc};
+use axle_common::Profiler;
 
 use crate::binary::linker::LinkConfig;
 use crate::target::TargetSpec;

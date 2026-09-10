@@ -4,12 +4,14 @@
 //! `x`. Sema (E0716) guarantees `k` const in `[0, lanes)` and `x` of
 //! the lane scalar type. The original `v` is unchanged (SSA value).
 
+use inkwell::values::BasicValueEnum;
+
+use axle_codegen_kernel::expect_vector;
+use axle_hir::{HirExpr, VectorShape};
+
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_codegen_kernel::expect_vector;
-use axle_hir::{HirExpr, VectorShape};
-use inkwell::values::BasicValueEnum;
 
 /// `v.withLane(k, x)` — insert `x` into lane `k`, return the new vector.
 pub(super) fn lower_insert<'ctx, 'hir>(

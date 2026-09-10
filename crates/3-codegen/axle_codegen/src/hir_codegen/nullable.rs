@@ -20,10 +20,11 @@
 //! the opaque-pointer representation (null = null pointer) and never
 //! reach these helpers; every entry point is a no-op / `None` for them.
 
-use axle_codegen_kernel::{expect_aggregate_struct, expect_int, expect_struct_type, Cond};
-use axle_hir::HirType;
 use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
+
+use axle_codegen_kernel::{expect_aggregate_struct, expect_int, expect_struct_type, Cond};
+use axle_hir::HirType;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;

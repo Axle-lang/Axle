@@ -6,11 +6,12 @@
 //! in 1. A build that filled them the other way round produces perfectly
 //! valid IR and calls the environment pointer as if it were the function.
 
-use super::i64_fn_fixture;
-use crate::{fat_pointer_type, FnBuilder, IrError};
 use inkwell::context::Context;
 use inkwell::types::BasicTypeEnum;
 use inkwell::AddressSpace;
+
+use super::i64_fn_fixture;
+use crate::{fat_pointer_type, FnBuilder, IrError};
 
 #[test]
 fn test_fat_pointer_type_is_two_opaque_pointers() {

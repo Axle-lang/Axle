@@ -5,8 +5,9 @@
 //! sema by `axle_sema::hir_analyses::alloc_routing`; codegen matches the
 //! stamped variant and emits the corresponding LLVM IR sequence.
 
-use axle_hir::{HirAllocStrategy, HirExpr, MallocRuntimeCheck};
 use inkwell::values::BasicValueEnum;
+
+use axle_hir::{HirAllocStrategy, HirExpr, MallocRuntimeCheck};
 
 use super::alloc::{malloc_array_buffer, try_calloc_buffer, try_stack_alloc_buffer};
 use super::fill::fill_heap_buffer_with;

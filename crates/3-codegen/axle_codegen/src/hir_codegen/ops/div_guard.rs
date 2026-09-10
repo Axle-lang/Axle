@@ -10,9 +10,10 @@
 //! The one thing read off the LLVM values is compile-time constness, which is an
 //! LLVM property sema cannot see.
 
+use inkwell::values::{FloatValue, IntValue};
+
 use axle_codegen_kernel::{FloatCmp, IntCmp};
 use axle_hir::{ArithOp, HirArithBinary, Interval, ProvenRange, ScalarSignedness};
-use inkwell::values::{FloatValue, IntValue};
 
 use super::guard_msg;
 use crate::error::CodegenError;

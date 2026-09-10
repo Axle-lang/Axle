@@ -98,19 +98,18 @@ mod loop_class;
 
 use std::collections::{HashMap, HashSet};
 
+use call_edges::{build_dtor_lookup, owning_object_class};
+use counted_for::{collect_addr_taken, Root};
+use loop_class::{loop_class, LoopClass};
+
 use axle_hir::analysis::TerminationInfo;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     ArrayElementCleanup, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
     HirStmt, HirStmtKind, HirTypeDef, TypeId,
 };
-
-use call_edges::{build_dtor_lookup, owning_object_class};
-
 use axle_hir_facts::call::edge::CallEdge;
 use axle_hir_facts::call::resolve::{resolve_target, CtorIndex};
-use counted_for::{collect_addr_taken, Root};
-use loop_class::{loop_class, LoopClass};
 
 pub(crate) fn compute(program: &mut HirProgram) {
     let ctors = CtorIndex::build(program);

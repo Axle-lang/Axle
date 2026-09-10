@@ -62,9 +62,8 @@
 //! walk stopped one hop short of a further optimisation, never that a seed
 //! already applied is in doubt.
 
-use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
-use crate::hir_analyses::range;
-use crate::hir_analyses::return_summary;
+use std::collections::HashMap;
+
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
@@ -72,7 +71,10 @@ use axle_hir::{
 };
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 use axle_sema_kernel::interval::Interval;
-use std::collections::HashMap;
+
+use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
+use crate::hir_analyses::range;
+use crate::hir_analyses::return_summary;
 
 /// Seed the integer parameters of every fully-visible free function and merge
 /// the resulting internal non-negativity marks into

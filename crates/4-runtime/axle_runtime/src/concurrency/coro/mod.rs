@@ -61,14 +61,14 @@ pub use crate::coro_scheduler::register_ready;
 pub use consume::{axle_coro_await, axle_future_cancel, axle_future_wait_for};
 pub use join::{axle_join_begin, axle_join_finish, axle_join_step, axle_join_take_raw};
 
-use crate::task_table::TaskEntry;
-use crate::thread::{file_into_tasks, next_handle, with_tasks};
 use axle_common::abi::{
     ASYNC_RESULT_DROP_OWNED, ASYNC_RESULT_DROP_SHARED, ASYNC_RESULT_DROP_STRING,
 };
 use axle_common::lang::exception_name as exception_class_name;
 
 use crate::os_time::Monotonic;
+use crate::task_table::TaskEntry;
+use crate::thread::{file_into_tasks, next_handle, with_tasks};
 
 /// Register a coroutine and return its `Future<T>` handle. Lazy: nothing runs
 /// until some `await` enters the event loop — once it does, every registered

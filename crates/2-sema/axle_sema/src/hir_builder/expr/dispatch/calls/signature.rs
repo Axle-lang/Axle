@@ -1,12 +1,13 @@
 //! Arity + arg-type checks for resolved call targets, plus the
 //! implicit-widening cast wrapper for numeric arg/param mismatches.
 
-use crate::assignability::AssignContext;
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
 use axle_hir::{CastKind, FunctionId, HirCastExpr, HirExpr, HirExprKind, HirType, NodeIdAllocator};
+
+use crate::assignability::AssignContext;
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 
 /// Check a builtin call against the arity its own table entry declares.
 ///

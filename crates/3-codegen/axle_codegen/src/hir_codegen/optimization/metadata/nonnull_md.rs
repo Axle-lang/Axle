@@ -13,11 +13,12 @@
 //! require pointee size data the load site does not always carry today,
 //! and are tracked separately.
 
+use inkwell::values::BasicValueEnum;
+use inkwell::values::InstructionOpcode;
+
 use axle_codegen_kernel::MdBuilder;
 use axle_common::abi::llvm_md;
 use axle_hir::LoadAbiAttrs;
-use inkwell::values::BasicValueEnum;
-use inkwell::values::InstructionOpcode;
 
 use crate::error::CodegenError;
 

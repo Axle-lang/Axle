@@ -25,14 +25,15 @@
 //!    convention (`thunk::widen_value_to_i64`), store `ASYNC_STATE_DONE` and
 //!    return it.
 
+use inkwell::types::StructType;
+use inkwell::values::{FunctionValue, PointerValue};
+
 use axle_codegen_kernel::{
     expect_int, expect_ptr, nth_param, Addr, Block, CondGuard, CondGuardLabels, GuardedEdge,
     IntCmp, SplitLabels, SynthFn, SynthFnPlan,
 };
 use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
 use axle_hir::{ArraySize, HirAllocStrategy, HirType};
-use inkwell::types::StructType;
-use inkwell::values::{FunctionValue, PointerValue};
 
 use super::join_create::join_frame_type;
 use super::join_narrow::{narrow_children_into, NarrowWalk};

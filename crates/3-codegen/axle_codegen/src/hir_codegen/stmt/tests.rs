@@ -1,13 +1,15 @@
 //! Integration tests for HIR statement lowering.
 
-use crate::hir_codegen::compile_hir_to_module;
-use crate::hir_codegen::test_support::fn_from_stmts as mk;
+use inkwell::context::Context;
+
 use axle_diagnostics::Span;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
     HirType,
 };
-use inkwell::context::Context;
+
+use crate::hir_codegen::compile_hir_to_module;
+use crate::hir_codegen::test_support::fn_from_stmts as mk;
 
 fn bool_lit(b: bool) -> HirExpr {
     HirExpr::new(

@@ -11,10 +11,11 @@
 //! Sites without that knowledge stay unattributed — better silent
 //! than wrong.
 
+use inkwell::values::InstructionValue;
+
 use axle_codegen_kernel::MdBuilder;
 use axle_common::abi::llvm_md;
 use axle_common::IntKind;
-use inkwell::values::InstructionValue;
 
 use crate::error::CodegenError;
 

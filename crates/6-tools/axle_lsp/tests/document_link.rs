@@ -1,11 +1,12 @@
 //! documentLink: a `use crate::module::Symbol;` line links to the
 //! module's `.axle` file on disk.
 
-use axle_lsp::document::Document;
-use axle_lsp::document_link;
 use std::fs;
 use std::path::PathBuf;
 use std::process;
+
+use axle_lsp::document::Document;
+use axle_lsp::document_link;
 
 fn scratch_src(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir()

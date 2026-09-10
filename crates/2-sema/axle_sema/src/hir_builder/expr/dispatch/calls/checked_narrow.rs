@@ -29,15 +29,16 @@
 //! `narrowChecked` is always this, so a user function under that name could never
 //! be reached.
 
+use axle_ast::{AxleType, Expression as AstExpression};
+use axle_diagnostics::Span;
+use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType};
+use axle_sema_kernel::interval::Interval;
+
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::infer::infer_range;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::types::resolve_type;
-use axle_ast::{AxleType, Expression as AstExpression};
-use axle_diagnostics::Span;
-use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType};
-use axle_sema_kernel::interval::Interval;
 
 /// The reserved name. One spelling, so the reservation and the dispatch
 /// cannot drift.

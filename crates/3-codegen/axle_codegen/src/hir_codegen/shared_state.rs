@@ -11,10 +11,11 @@
 //!
 //! See `.claude/docs/codegen/binary/codegen-units.md`.
 
+use axle_common::abi::symbol;
+
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::labels::{LL_HASH_SEED_HI, LL_HASH_SEED_LO};
-use axle_common::abi::symbol;
 
 /// Every symbol in the set, for the post-link pass that must not internalise
 /// them: `globaldce` would delete the owner's definition, and the link fails

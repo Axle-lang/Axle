@@ -13,10 +13,12 @@
 //! (`HirTypeDef::Enum`), mapped through the type mapper — no re-derivation
 //! from HIR shape (CONV-001), a pure type query (no raw builder).
 
+use inkwell::types::{BasicTypeEnum, StructType};
+
+use axle_hir::TypeId;
+
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::{read, ProgramCodegen};
-use axle_hir::TypeId;
-use inkwell::types::{BasicTypeEnum, StructType};
 
 /// The LLVM struct occupied by the payload fields of the variant at
 /// `variant_index`, plus the per-field LLVM types in declaration order.

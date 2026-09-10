@@ -7,11 +7,12 @@
 //! different responsibility. Entry: a binding. Exit: a fact about it, folded
 //! from its type and its stamps; nothing here mutates.
 
+use axle_common::OwnershipKind;
+use axle_diagnostics::Span;
+
 use super::binding::{HirLocal, HirParameter};
 use crate::ids::{LocalId, ParamId};
 use crate::ty::HirType;
-use axle_common::OwnershipKind;
-use axle_diagnostics::Span;
 
 impl HirParameter {
     /// Build the implicit `self` parameter for an instance method

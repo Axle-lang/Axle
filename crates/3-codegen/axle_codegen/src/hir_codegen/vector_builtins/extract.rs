@@ -5,12 +5,14 @@
 //! already-typed index expression directly — codegen reads, it does
 //! not re-derive the lane (CONV-001). Result is the lane scalar.
 
+use inkwell::values::BasicValueEnum;
+
+use axle_codegen_kernel::expect_vector;
+use axle_hir::{HirExpr, VectorShape};
+
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_codegen_kernel::expect_vector;
-use axle_hir::{HirExpr, VectorShape};
-use inkwell::values::BasicValueEnum;
 
 /// `v.lane(k)` — extract lane `k` as `elem`.
 pub(super) fn lower_extract<'ctx, 'hir>(

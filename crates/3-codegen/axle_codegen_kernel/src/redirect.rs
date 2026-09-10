@@ -31,9 +31,11 @@
 //! back-end and the runtime already read; *whether* to run a redirect is the
 //! back-end's decision and the only part of this that lives outside here.
 
-use crate::builder::{IrError, IrResult};
-use axle_common::abi;
 use inkwell::module::Module;
+
+use axle_common::abi;
+
+use crate::builder::{IrError, IrResult};
 
 /// The refusal when a redirect is asked for with an empty symbol name. An empty
 /// name matches nothing and would read as [`RedirectOutcome::Absent`] — a

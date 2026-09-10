@@ -34,10 +34,11 @@ pub use payloads::{
     HirWhileStmt, NestedItemRef,
 };
 
+use axle_diagnostics::Span;
+
 use crate::expr::HirExpr;
 use crate::ids::{LocalId, TypeId};
 use crate::ty::HirType;
-use axle_diagnostics::Span;
 
 /// A sequence of statements — the body of a function, block
 /// expression, `if`-branch, loop body, etc.

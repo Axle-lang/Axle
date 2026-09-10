@@ -8,9 +8,10 @@
 //! Deciding *whether* an arm is taken is [`super::match_pattern`]'s; this
 //! module owns only the blocks that decision routes between.
 
+use inkwell::values::BasicValueEnum;
+
 use axle_codegen_kernel::{Addr, Block};
 use axle_hir::{HirExpr, HirType};
-use inkwell::values::BasicValueEnum;
 
 use super::match_pattern::pattern_matches;
 use super::{slot, ProgramCodegen};

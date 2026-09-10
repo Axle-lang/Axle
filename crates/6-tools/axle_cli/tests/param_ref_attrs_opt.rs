@@ -25,12 +25,14 @@
 //! accident, which makes the behavioural form of that test green on broken
 //! code. The attribute's presence is the fact worth asserting.
 
+use std::path::Path;
+
+use scratch::ScratchExe;
+
 use axle_cli::pipeline::{
     compile_emit_with_opts, compile_to_binary_with_opts, EmitKind, PipelineOptions,
 };
 use axle_codegen::OptLevel;
-use scratch::ScratchExe;
-use std::path::Path;
 
 #[path = "integration/scratch.rs"]
 mod scratch;

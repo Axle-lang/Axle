@@ -9,8 +9,9 @@
 //! nests by them and a stage filed at its parent's depth reads as work done
 //! beside its parent rather than inside it.
 
-use axle_common::Profiler;
 use std::time::Duration;
+
+use axle_common::Profiler;
 
 /// Codegen's own stages, printed one level below its phase row.
 pub(crate) const STAGE_DEPTH: u8 = 1;

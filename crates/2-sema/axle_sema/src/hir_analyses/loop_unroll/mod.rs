@@ -25,6 +25,8 @@ mod small_unroll;
 mod strided;
 mod vector_main;
 
+use std::num::NonZeroU32;
+
 use axle_common::limits::{
     AUTOVEC_INTERLEAVE_FACTOR, AUTOVEC_MIN_TRIP_COUNT, RANDOM_ACCESS_UNROLL_FACTOR,
 };
@@ -33,7 +35,6 @@ use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::Reason;
 use axle_hir::{HirBlock, HirExpr, HirForPattern, HirNodeId, HirProgram, HirStmt, HirStmtKind};
 use axle_hir::{HirTripCount, LoopUnrollDirective};
-use std::num::NonZeroU32;
 
 /// Walk every function body and stamp `meta.unroll_directive` on
 /// each loop statement.

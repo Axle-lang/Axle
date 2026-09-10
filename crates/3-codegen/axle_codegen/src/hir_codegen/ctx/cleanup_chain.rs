@@ -5,8 +5,9 @@
 //! must drain before any function-exit terminator (`return` / `throw`)
 //! so resources are released in source order.
 
-use axle_codegen_kernel::{Addr, Block};
 use inkwell::values::IntValue;
+
+use axle_codegen_kernel::{Addr, Block};
 
 use super::{cleanup, ProgramCodegen};
 use crate::error::CodegenError;

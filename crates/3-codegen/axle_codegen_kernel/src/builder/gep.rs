@@ -22,14 +22,15 @@
 // make this `allow` expressible — no other module may repeat it.
 #![allow(unsafe_code)]
 
+use inkwell::types::{ArrayType, BasicType, BasicTypeEnum};
+use inkwell::values::{IntValue, PointerValue};
+
 use axle_common::limits::{
     ARRAY_CAP_OFFSET, ARRAY_HEADER_KIND, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET, SHARED_COUNT_KIND,
     SHARED_SIZE_KIND, SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET, SHARED_WEAK_OFFSET,
     STRING_HEADER_SIZE, STRING_LEN_KIND, STRING_LEN_OFFSET,
 };
 use axle_common::IntKind;
-use inkwell::types::{ArrayType, BasicType, BasicTypeEnum};
-use inkwell::values::{IntValue, PointerValue};
 
 use super::bounds::IndexProof;
 use super::{FnBuilder, IrError, IrResult, TERMINATED_GEP};

@@ -7,6 +7,11 @@
 //! "compiling an Axle file" means — including link-time behaviour and
 //! diagnostics.
 
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use tempfile::TempDir;
+
 use crate::consts::{
     BENCH_BIN_OPT_SEP, BENCH_BIN_SUFFIX_UNIX, BENCH_BIN_SUFFIX_WIN, BIN_CLANG, BIN_RUSTC,
     LANG_AXLE, SCHEMA_VERSION,
@@ -20,9 +25,6 @@ use crate::meta::{probe_axle_version, Snapshot};
 use crate::process::{time_command, RunOutcome};
 use crate::report::{make_lang_report, BenchReport, LangReport};
 use crate::stats::Stats;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use tempfile::TempDir;
 
 /// Inputs for `run_benchmark`. The lifetime parameter ties the caller's
 /// path slice to the spec without forcing an allocation.

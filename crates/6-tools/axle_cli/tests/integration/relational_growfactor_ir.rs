@@ -28,8 +28,9 @@
 //! samples keep the trap and the counts are equal — the fail-without-fix
 //! property, and the reason the assertion is a comparison rather than `== 0`.
 
-use super::support::{emit_ir, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir, workspace_root};
 
 const COVERED: &str =
     "tests/samples/compile_pass/optimize/relational_growfactor_local_covered.axle";

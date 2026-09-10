@@ -19,12 +19,13 @@ pub(crate) use strategy::{
     array_repeat_freed_when_uninit, classify_array_buffer_init, ArrayBufferDrop,
 };
 
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
     ArrayElementCleanup, HirAllocStrategy, HirExpr, HirExprKind, HirFunctionKind, HirProgram,
     TypeId,
 };
-use std::collections::HashSet;
 
 /// Top-level entry point: visit every function body, stamping each
 /// allocation site with its finalised strategy.

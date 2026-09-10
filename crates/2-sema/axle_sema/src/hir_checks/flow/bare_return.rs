@@ -5,9 +5,10 @@
 //! type is non-Unit. The visitor walks every `return` statement and
 //! flags the ones with no expression.
 
-use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirFunction, HirStmt, HirStmtKind};
+
+use crate::error::SemanticError;
 
 /// Walk one function body and emit E0009 for every `return;` whose
 /// surrounding function expects a value.

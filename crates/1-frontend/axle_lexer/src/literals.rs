@@ -1,5 +1,6 @@
-use crate::token::Token;
 use logos::Lexer;
+
+use crate::token::Token;
 
 // === Constants ===
 const PREFIX_LEN: usize = 2; // Length of 0x, 0b, 0o prefixes

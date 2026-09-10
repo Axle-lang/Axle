@@ -3,9 +3,10 @@
 //! Destined for [`crate::HirFunction`]; written by the async lowering, read by
 //! codegen's coroutine-frame teardown.
 
+use serde::{Deserialize, Serialize};
+
 use crate::ids::TypeId;
 use crate::stmt::ArrayElementCleanup;
-use serde::{Deserialize, Serialize};
 
 /// The release a coroutine frame owes its result slot on a path that never
 /// handed the value to anyone — a cancellation, or an exception unwinding past

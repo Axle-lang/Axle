@@ -7,6 +7,15 @@
 //!
 //! Entry: called by the dispatcher in [`super`].
 
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use serde_json::{json, Value};
+
+use axle_codegen::OptLevel;
+use axle_hir::decision;
+
 use crate::compile::{
     codegen_fail, compile_input, compile_input_profiled, make_compiler, parse_only,
 };
@@ -14,12 +23,6 @@ use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 use crate::introspect::Budget;
 use crate::{exec, introspect, sandbox};
-use axle_codegen::OptLevel;
-use axle_hir::decision;
-use serde_json::{json, Value};
-use std::collections::BTreeSet;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 static BUILD_COUNTER: AtomicU64 = AtomicU64::new(0);
 

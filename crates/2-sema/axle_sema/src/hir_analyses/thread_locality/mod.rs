@@ -73,7 +73,6 @@ mod stamp;
 use std::collections::HashSet;
 
 use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
-
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 /// Compute the per-class thread-local set, stamp it onto every refcount

@@ -24,9 +24,10 @@ pub mod scope;
 
 pub(crate) use scope::{place_key_of, BoundsScope, IntRange, PlaceKey};
 
-use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirType};
+
+use crate::error::SemanticError;
 
 /// Run the index-access bounds check against a statically-sized
 /// receiver. Shared by `expr::collections::index_access` (rvalue

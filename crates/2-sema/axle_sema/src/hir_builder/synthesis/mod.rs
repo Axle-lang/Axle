@@ -10,11 +10,12 @@ mod referenced_types;
 
 use referenced_types::collect_referenced_types;
 
+use axle_ast::{declaration::DeclarationKind, Program};
+use axle_hir::stdlib_metadata::StdlibKind;
+
 use super::ctx::LowerCtx;
 use super::passes;
 use super::stdlib_class;
-use axle_ast::{declaration::DeclarationKind, Program};
-use axle_hir::stdlib_metadata::StdlibKind;
 
 /// Walk every `use` directive in `ast` and synthesise the stdlib
 /// type / free-function signatures the user referenced.

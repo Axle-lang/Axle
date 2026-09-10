@@ -8,10 +8,12 @@
 //! what lets the exclusion list — stdlib, throwable, async frame, polymorphic,
 //! destructor-bearing — be read as one list rather than found among a walk.
 
-use super::FieldRef;
+use std::collections::{HashMap, HashSet};
+
 use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
 use axle_sema_kernel::dataflow;
-use std::collections::{HashMap, HashSet};
+
+use super::FieldRef;
 
 /// Every `(class, field)` whose *shape* admits inlining, mapped to the child
 /// class it would inline. Shape only — whether the program observes the field

@@ -26,12 +26,13 @@
 //! [`axle_hir::DivGuard`], folded into whatever the divisor-positivity passes
 //! proved (`hir_analyses::div_facts`).
 
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     ArithOp, CastKind, HirBlock, HirExpr, HirExprKind, HirForPattern, HirLValue, HirProgram,
     HirStmt, HirStmtKind, HirType, LocalId, ParamId,
 };
-use std::collections::HashSet;
 
 /// Entry point — rebuild `program.loop_invariant_divisors` from scratch.
 pub(crate) fn run(program: &mut HirProgram) {

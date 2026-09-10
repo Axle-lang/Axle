@@ -2,13 +2,14 @@
 //! implement trait methods. Each asserts the action surfaces for the
 //! right cursor context and that its edit is well-formed.
 
-use axle_lsp::analysis::analyze_once;
-use axle_lsp::code_actions;
-use axle_lsp::document::Document;
 use tower_lsp::lsp_types::{
     CodeActionContext, CodeActionOrCommand, CodeActionParams, PartialResultParams, Position, Range,
     TextDocumentIdentifier, Url, WorkDoneProgressParams,
 };
+
+use axle_lsp::analysis::analyze_once;
+use axle_lsp::code_actions;
+use axle_lsp::document::Document;
 
 fn doc_with(source: &str) -> Document {
     let mut d = Document::new(source, 1);

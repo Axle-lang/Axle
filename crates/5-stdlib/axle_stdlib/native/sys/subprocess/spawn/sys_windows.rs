@@ -27,7 +27,6 @@ use std::os::raw::c_void;
 use std::ptr;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
-use super::{Captured, SpawnPlan, SpawnRefusal, Stdio, NO_STATUS, READ_CHUNK_BYTES};
 use ffi::{
     CreateProcessW, FreeEnvironmentStringsW, GetEnvironmentStringsW, GetExitCodeProcess, Handle,
     PeekNamedPipe, ProcessInformation, ReadFile, Sleep, StartupInfoW, TerminateProcess,
@@ -35,6 +34,8 @@ use ffi::{
     WAIT_TIMEOUT,
 };
 use handles::{last_error, open_null, pipe, Owned};
+
+use super::{Captured, SpawnPlan, SpawnRefusal, Stdio, NO_STATUS, READ_CHUNK_BYTES};
 
 /// How long the drain waits before looking at the pipes again when neither
 /// had anything pending.

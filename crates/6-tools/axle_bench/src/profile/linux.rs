@@ -22,6 +22,11 @@
 //! exited 0. It is now one line, checked before anything is compiled, and the
 //! run still produces its timings.
 
+use std::path::Path;
+use std::process::Command;
+
+use tempfile::TempDir;
+
 use super::supervise;
 use super::{flamegraph, hot, ProfileReport, ProfileSpec, Sampler};
 use crate::consts::{
@@ -33,9 +38,6 @@ use crate::consts::{
 };
 use crate::error::msg;
 use crate::error::BenchError;
-use std::path::Path;
-use std::process::Command;
-use tempfile::TempDir;
 
 /// Where the kernel publishes how much unprivileged sampling it allows.
 const PARANOID_PATH: &str = "/proc/sys/kernel/perf_event_paranoid";

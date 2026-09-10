@@ -127,23 +127,22 @@ use collectors::{
     collect_explicit_freed, collect_locals, collect_moved_out, collect_owning_enums,
     collect_transition_consumed, PlaceRoot, TeardownFacts,
 };
-
-use crate::hir_analyses::alloc_routing::classify_array_buffer_init;
 use release::{Backed, FieldReaders, ReleasePlan, Withheld};
 use returns_fresh::ReturnedStorage;
 
-use crate::error::SemanticError;
-use crate::hir_passes::LocalMinter;
 use axle_diagnostics::Span;
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_sema_kernel::ownership::ReleaseLedger;
-
 use axle_hir::visitor::{HirStmtRewrite, HirVisit};
 use axle_hir::NodeBuilder;
 use axle_hir::{
     FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirNodeId,
     HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, TypeId, TypeIndices,
 };
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_kernel::ownership::ReleaseLedger;
+
+use crate::error::SemanticError;
+use crate::hir_analyses::alloc_routing::classify_array_buffer_init;
+use crate::hir_passes::LocalMinter;
 
 /// The environment-teardown layout a caller's `DropClosureEnv` needs: the
 /// full env-struct field types (so codegen builds the struct type to GEP)

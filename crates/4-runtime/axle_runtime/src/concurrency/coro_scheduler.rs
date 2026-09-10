@@ -10,14 +10,13 @@
 
 use core::time::Duration;
 
-use crate::lazy_slot::LazySlot;
-use crate::os_time::Monotonic;
-
 use crate::coro::offload;
 use crate::coro::types::ResultDrop;
 use crate::coro::IoPollable;
 use crate::coro::{StashedException, THREAD_POLL_TICK};
 use crate::io_poller::{disarm, forget_dropped, rearm, Armed};
+use crate::lazy_slot::LazySlot;
+use crate::os_time::Monotonic;
 use crate::thread::{file_into_tasks, next_handle, with_tasks, TaskEntry};
 
 thread_local! {

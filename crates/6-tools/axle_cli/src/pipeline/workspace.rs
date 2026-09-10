@@ -14,9 +14,10 @@
 //! function a build does, so a project that checks green is a project
 //! whose sema a build has already agreed with.
 
-use super::{errors, make_profiler, render, stdlib_metadata, EmitKind, PipelineOptions};
 use axle_diagnostics::SourceMap;
 use axle_sema::AnalyzeOptions;
+
+use super::{errors, make_profiler, render, stdlib_metadata, EmitKind, PipelineOptions};
 
 /// Compile a resolved workspace (≥2 crates) to the requested artefact.
 ///

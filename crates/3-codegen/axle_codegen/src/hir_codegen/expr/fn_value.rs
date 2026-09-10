@@ -20,11 +20,12 @@
 //!   once (keyed by `FunctionId`); a second `FnValue` of the same
 //!   function reuses it.
 
+use inkwell::types::{BasicMetadataTypeEnum, BasicType};
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue, PointerValue};
+
 use axle_codegen_kernel::{call_site_basic, nth_param, SynthFn, SynthFnPlan};
 use axle_common::abi::symbol;
 use axle_hir::{FunctionId, HirType};
-use inkwell::types::{BasicMetadataTypeEnum, BasicType};
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue, PointerValue};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

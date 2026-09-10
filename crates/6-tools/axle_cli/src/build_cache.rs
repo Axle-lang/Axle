@@ -44,11 +44,13 @@
 //! Entry: [`build_key`] / [`workspace_key`] (what identifies this build),
 //! [`up_to_date`] (skip decision), [`record`] (post-build stamp).
 
-use crate::pipeline::{EmitKind, PipelineOptions};
-use axle_hir::CrateId;
-use axle_project::{CrateKind, CrateUnit};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+
+use axle_hir::CrateId;
+use axle_project::{CrateKind, CrateUnit};
+
+use crate::pipeline::{EmitKind, PipelineOptions};
 
 /// FNV-1a 64-bit offset basis — matches the stdlib fingerprint so the two
 /// content hashes read the same way in a dump.

@@ -8,16 +8,19 @@
 //!
 //! Entry: `run(unit, opt, args)`.
 
-use crate::compile::{codegen_fail, make_compiler, Unit};
-use crate::envelope::{Envelope, Verdict};
-use crate::error_model::ErrorInfo;
-use crate::sandbox;
-use axle_codegen::OptLevel;
-use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+use axle_codegen::OptLevel;
+
+use crate::compile::{codegen_fail, make_compiler, Unit};
+use crate::envelope::{Envelope, Verdict};
+use crate::error_model::ErrorInfo;
+use crate::sandbox;
 
 /// Captured stream cap (bytes) — output beyond this is dropped + flagged.
 const MAX_OUTPUT: usize = 256 * 1024;

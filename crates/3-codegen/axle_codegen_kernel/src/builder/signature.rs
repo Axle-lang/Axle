@@ -10,10 +10,11 @@
 //! "optional" drops what it was applying with no diagnostic. Both refuse here
 //! instead, once, rather than at each call site.
 
-use axle_common::abi::runtime_fn::{ParamTy, ReturnTy};
 use inkwell::context::Context;
 use inkwell::types::{ArrayType, BasicMetadataTypeEnum, BasicType, FunctionType};
 use inkwell::values::{BasicValueEnum, FunctionValue};
+
+use axle_common::abi::runtime_fn::{ParamTy, ReturnTy};
 
 use super::{opaque_ptr_type, IrError, IrResult};
 

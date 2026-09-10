@@ -20,6 +20,8 @@ pub struct HirLayoutQuery {
     pub field: Option<u32>,
 }
 
+use axle_diagnostics::Span;
+
 use super::call_target::HirLValue;
 use super::HirExpr;
 use super::{call_target, signedness};
@@ -27,7 +29,6 @@ use crate::ids::{ArenaId, FunctionId, TypeId};
 use crate::ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 use crate::program::{HirAllocStrategy, MallocRuntimeCheck};
 use crate::ty::HirType;
-use axle_diagnostics::Span;
 
 /// One segment of an [`super::HirExprKind::ArrayConcat`]: either a single
 /// plain element, or a spread whose source array's elements are all copied

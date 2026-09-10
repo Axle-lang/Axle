@@ -6,10 +6,11 @@
 //! a source position to point at, so the internal code and the program-level span
 //! are decided here once instead of at each site.
 
-use crate::hir_passes::transform::MandatoryTransform;
-use crate::SemanticError;
 use axle_diagnostics::Span;
 use axle_sema_kernel::error::KernelError;
+
+use crate::hir_passes::transform::MandatoryTransform;
+use crate::SemanticError;
 
 /// Surface a malformed pass table as an internal diagnostic in `errors`.
 pub(crate) fn report_schedule_error(errors: &mut Vec<SemanticError>, e: &KernelError) {

@@ -3,13 +3,15 @@
 //! tiny `HirProgram` with `compile_hir_to_module` and inspects
 //! the produced LLVM IR.
 
-use crate::hir_codegen::compile_hir_to_module;
+use inkwell::context::Context;
+
 use axle_diagnostics::Span;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirField, HirFieldInit, HirFunction, HirNodeId, HirProgram,
     HirStmt, HirStmtKind, HirType, HirTypeDef, Visibility,
 };
-use inkwell::context::Context;
+
+use crate::hir_codegen::compile_hir_to_module;
 
 fn int(v: i128) -> HirExpr {
     HirExpr::new(

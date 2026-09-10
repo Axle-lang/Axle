@@ -24,12 +24,13 @@
 
 use std::collections::HashMap;
 
-use super::alias::AliasMap;
-use super::fission;
 use axle_hir::{
     ArithOp, CmpOp, CompoundOp, HirExpr, HirExprKind, HirLValue, HirRangeBinary, HirStmt,
     HirStmtKind, HirVariableDecl, IncDecOp, LocalId, RangeSignedness,
 };
+
+use super::alias::AliasMap;
+use super::fission;
 
 /// Rewrite a counted C-style `for` whose body matches the fill / copy
 /// idiom into an `ArrayFill` / `ArrayCopy` (a single-statement body) or

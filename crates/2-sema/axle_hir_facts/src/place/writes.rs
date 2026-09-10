@@ -16,8 +16,9 @@
 //! here once rather than in each pass, and every unclassified shape counts as a
 //! write.
 
-use axle_hir::{HirExpr, HirExprKind};
 use std::collections::HashSet;
+
+use axle_hir::{HirExpr, HirExprKind};
 
 /// Every local the function **writes**, by any means — the complement of the set
 /// a `let` binding may be propagated from.

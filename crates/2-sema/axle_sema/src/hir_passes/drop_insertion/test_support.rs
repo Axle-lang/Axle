@@ -6,14 +6,16 @@
 //! now build walkers, and two copies of a fixture that seeds a pass's state is
 //! two models of that state, which drift the way any duplicated fact does.
 
+use std::collections::{HashMap, HashSet};
+
+use axle_diagnostics::Span;
+use axle_hir::{HirExpr, HirExprKind, LocalId, NodeIdAllocator};
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+
 use super::returns_fresh::ReturnedStorage;
 use super::ScopeSerial;
 use super::Walker;
 use crate::error::SemanticError;
-use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, LocalId, NodeIdAllocator};
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-use std::collections::{HashMap, HashSet};
 
 /// Build a bare walker over owned scratch state, hand it to `body`, and
 /// return whatever diagnostics it recorded. The walker borrows half a

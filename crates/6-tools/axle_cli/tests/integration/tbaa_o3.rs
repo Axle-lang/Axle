@@ -21,11 +21,13 @@
 //! what made the id-keyed label ambiguous in the first place), and it
 //! asserts on reassembled *content* rather than on a length.
 
-use super::support::workspace_root;
-use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
-use axle_codegen::OptLevel;
 use std::path::Path;
 use std::process::Command;
+
+use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
+use axle_codegen::OptLevel;
+
+use super::support::workspace_root;
 
 /// Samples (relative to `tests/samples/compile_pass/`) that exercise
 /// struct-field access — value-struct disjointness, class fields behind

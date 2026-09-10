@@ -45,11 +45,6 @@
 //! proves every source in bounds), shares [`Vectorizer::build_n_vec`], and
 //! clones only `Local | Param | IntLiteral` bounds and the original body.
 
-use crate::hir_passes::auto_vectorize::emit::AUTOVEC_IV_NAME;
-use crate::hir_passes::auto_vectorize::legality::{
-    self, index_bounds_proven_safe, is_pure_bound, select_lanes,
-};
-use crate::hir_passes::auto_vectorize::{is_local, single_index_assign, VecCtx, Vectorizer};
 use axle_ast::Mutability;
 use axle_hir::NodeBuilder;
 use axle_hir::{
@@ -57,6 +52,12 @@ use axle_hir::{
     HirForOfStmt, HirForPattern, HirLValue, HirRangeBinary, HirStmt, HirStmtKind, HirType,
     HirVariableDecl, LocalId, RangeSignedness, ScalarSignedness, VectorElem, VectorOp, VectorShape,
 };
+
+use crate::hir_passes::auto_vectorize::emit::AUTOVEC_IV_NAME;
+use crate::hir_passes::auto_vectorize::legality::{
+    self, index_bounds_proven_safe, is_pure_bound, select_lanes,
+};
+use crate::hir_passes::auto_vectorize::{is_local, single_index_assign, VecCtx, Vectorizer};
 
 /// One vectorisable integer reduction, fully classified: the induction and
 /// its bounds, the scalar accumulator local, the per-iteration addend, the

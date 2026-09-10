@@ -22,8 +22,9 @@
 //! guard ([`super::malloc_array`]) runs ahead of it — so reading it
 //! zero-extended is its true value.
 
-use axle_hir::HirType;
 use inkwell::values::IntValue;
+
+use axle_hir::HirType;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::elem_size_bytes;

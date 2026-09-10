@@ -1,10 +1,11 @@
 //! [`Diamond::seal`] live-shape coverage — all four shapes plus the
 //! shape-error path.
 
+use inkwell::context::Context;
+
 use super::i64_fn_fixture;
 use crate::builder::IntCmp;
 use crate::{Diamond, FnBuilder, IrError};
-use inkwell::context::Context;
 
 #[test]
 fn diamond_both_branches_live_seals_a_two_incoming_phi() {

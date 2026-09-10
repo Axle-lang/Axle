@@ -3,10 +3,11 @@
 //! where one dropped terminator blanked parameter hints, the reference code
 //! lens, and the semantic colouring across the whole function.
 
+use tower_lsp::lsp_types::{InlayHintLabel, Position, Range};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
 use axle_lsp::{inlay_hints, semantic_tokens};
-use tower_lsp::lsp_types::{InlayHintLabel, Position, Range};
 
 const PATH: &str = "/tmp/scratch.axle";
 

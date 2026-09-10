@@ -24,10 +24,11 @@
 //! Without that, a catalogued symbol declared by hand is a shape stated twice
 //! and checked never, which is the whole failure this file exists to close.
 
-use axle_codegen_kernel::abi_fn_type;
-use axle_common::abi::runtime_fn::def_for_symbol;
 use inkwell::types::FunctionType;
 use inkwell::values::FunctionValue;
+
+use axle_codegen_kernel::abi_fn_type;
+use axle_common::abi::runtime_fn::def_for_symbol;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

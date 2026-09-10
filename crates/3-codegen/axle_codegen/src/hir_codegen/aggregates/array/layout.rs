@@ -10,8 +10,9 @@
 //! no static one and the caller must emit the dynamic size expression),
 //! plus the power-of-two alignment view of it.
 
-use axle_hir::HirType;
 use inkwell::types::BasicTypeEnum;
+
+use axle_hir::HirType;
 
 use crate::hir_codegen::ProgramCodegen;
 

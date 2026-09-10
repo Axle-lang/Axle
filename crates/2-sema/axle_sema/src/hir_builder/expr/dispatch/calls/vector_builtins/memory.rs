@@ -3,11 +3,12 @@
 //! matching store is the instance form `v.store(buf, i)`, validated in
 //! `dispatch_vec_instance`.
 
-use super::shape::{check_array_buf_arg, check_integer_index_arg};
-use super::{make_vec_call, LowerCtx, SemanticError};
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
+
+use super::shape::{check_array_buf_arg, check_integer_index_arg};
+use super::{make_vec_call, LowerCtx, SemanticError};
 
 pub(super) fn build_load(
     ctx: &mut LowerCtx,

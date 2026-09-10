@@ -7,12 +7,13 @@
 //! recurse into their bodies. Split into its own file because the
 //! per-binding ownership reasoning is the densest part of the walker.
 
+use axle_hir::visitor::walk_stmt_rewrite;
+use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, LocalId};
+
 use super::collectors::lvalue_field_key;
 use super::release::{Backed, ReleasePlan};
 use super::{collect_locals, CleanupEntry, ScopeSerial, Walker};
 use crate::error::SemanticError;
-use axle_hir::visitor::walk_stmt_rewrite;
-use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, LocalId};
 
 impl Walker<'_> {
     /// Push a binding onto the innermost cleanup scope, or record a

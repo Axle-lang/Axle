@@ -11,11 +11,12 @@
 
 use std::path::Path;
 
+use inkwell::module::Module;
+use inkwell::targets::TargetMachine;
+
 use axle_codegen_kernel::{
     build_machine, verify_and_write, BackendError, Reloc, TargetMachineError, DEFAULT_CODE_MODEL,
 };
-use inkwell::module::Module;
-use inkwell::targets::TargetMachine;
 
 use super::plan::{MachineSource, ObjectEmit, TargetCpu};
 use crate::error::{emit_err, msg, CodegenError};

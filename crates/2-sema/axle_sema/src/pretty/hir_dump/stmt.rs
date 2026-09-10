@@ -1,15 +1,17 @@
 //! Statement-side pretty-printing for [`super::pretty_hir`].
 
+use std::fmt::Write;
+
+use axle_hir::{
+    HirBlock, HirIfStmt, HirProgram, HirStmt, HirStmtKind, HirSuperCall, HirTryCatchStmt,
+    HirVariableDecl,
+};
+
 use super::expr::expr_to_str;
 use crate::pretty::hir_dump::decisions::{stmt_decisions, write_decisions};
 use crate::pretty::hir_dump::loops::{write_do_while, write_for_loop, write_for_of, write_while};
 use crate::pretty::hir_dump::DumpDetail;
 use crate::pretty::pretty_type;
-use axle_hir::{
-    HirBlock, HirIfStmt, HirProgram, HirStmt, HirStmtKind, HirSuperCall, HirTryCatchStmt,
-    HirVariableDecl,
-};
-use std::fmt::Write;
 
 fn write_if(
     out: &mut String,

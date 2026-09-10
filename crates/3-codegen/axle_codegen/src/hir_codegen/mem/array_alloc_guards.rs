@@ -26,10 +26,11 @@
 //! abort path is laid out off the hot path and every guard site here reads the
 //! same way.
 
+use inkwell::values::{BasicMetadataValueEnum, FunctionValue, IntValue, PointerValue};
+
 use axle_codegen_kernel::alloc::{emit_checked_alloc, AllocLabels, AllocRequest, NullAbort};
 use axle_codegen_kernel::{IntCmp, OrderRel};
 use axle_common::abi;
-use inkwell::values::{BasicMetadataValueEnum, FunctionValue, IntValue, PointerValue};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::runtime_call::emit_runtime_guard;

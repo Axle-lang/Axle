@@ -12,14 +12,14 @@
 //! variant — and which one it is is decided by walking the segments. That
 //! walk, and the four refusals it can end in, are this file.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::convert_expression;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirType};
 
 use super::free_function::build_function_call;
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
 
 /// Lower `path::name(args)`. A module-qualified or cross-crate function
 /// call is resolved first; otherwise the path is an enum-variant

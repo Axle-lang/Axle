@@ -8,11 +8,13 @@
 //! front. Clicking a lens runs VS Code's `editor.action.showReferences`
 //! with the collected locations.
 
+use tower_lsp::lsp_types::{CodeLens, Command, Location, Url};
+
+use axle_hir::{naming, HirFunctionKind, HirProgram, HirTypeDef, MethodId, TypeId};
+
 use crate::conversions::{to_tower_range, uri_for_source};
 use crate::document::Document;
 use crate::references::{collect_reference_spans, declaration_span, RefTarget};
-use axle_hir::{naming, HirFunctionKind, HirProgram, HirTypeDef, MethodId, TypeId};
-use tower_lsp::lsp_types::{CodeLens, Command, Location, Url};
 
 const KIND_REFS: &str = "refs";
 const KIND_IMPLS: &str = "impls";

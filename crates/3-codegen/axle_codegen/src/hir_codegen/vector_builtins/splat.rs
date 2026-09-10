@@ -6,12 +6,14 @@
 //! `shufflevector zero-mask` pair; `LiteralConstruct` chains
 //! `insertelement` calls over each user-provided lane value.
 
+use inkwell::values::BasicValueEnum;
+
+use axle_codegen_kernel::expect_vector;
+use axle_hir::{HirExpr, VectorShape};
+
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_codegen_kernel::expect_vector;
-use axle_hir::{HirExpr, VectorShape};
-use inkwell::values::BasicValueEnum;
 
 /// `Tx<L>.splat(v)` — replicate `v` across every lane.
 pub(super) fn lower_splat<'ctx, 'hir>(

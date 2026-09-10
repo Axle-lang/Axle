@@ -7,9 +7,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use axle_common::abi::libraries;
+
 use crate::error::{emit_err, CodegenError};
 use crate::target::TargetSpec;
-use axle_common::abi::libraries;
 
 /// Leaf name every emitted object shares; a split build appends its unit index
 /// before the extension.

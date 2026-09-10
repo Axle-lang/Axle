@@ -38,14 +38,16 @@ pub(in crate::hir_codegen) use hash::{
     define_shared_seed as define_shared_hash_seed, emit_hash_seed_init,
 };
 
-use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
-use axle_codegen_kernel::{Arity, BuiltinDispatcher};
-use axle_common::abi::fn_name;
-use axle_hir::{BuiltinId, HirExpr};
 use bits::family::{BITREVERSE, BSWAP, CTLZ, CTPOP, CTTZ, FSHL, FSHR};
 use bits::lower_bit_intrinsic as bit;
 use inkwell::values::BasicValueEnum;
+
+use axle_codegen_kernel::{Arity, BuiltinDispatcher};
+use axle_common::abi::fn_name;
+use axle_hir::{BuiltinId, HirExpr};
+
+use super::ProgramCodegen;
+use crate::error::{internal_err, msg, CodegenError};
 
 /// A lowering fn pointer selected by [`lower_fn_for`].
 type LowerFn<'ctx, 'hir> =

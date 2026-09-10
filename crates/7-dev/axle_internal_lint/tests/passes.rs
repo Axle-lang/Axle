@@ -14,9 +14,10 @@
 
 use std::fs;
 
+use tempfile::TempDir;
+
 use axle_internal_lint::report::Rule;
 use axle_internal_lint::{run, Config};
-use tempfile::TempDir;
 
 /// A one-crate repository holding `sources` as `crates/2-sema/axle_sema/src/…`.
 ///

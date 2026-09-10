@@ -11,10 +11,11 @@
 //!
 //! Design, costs and hazards: `.claude/docs/codegen/binary/codegen-units.md`.
 
-use axle_codegen_kernel::GlobalScope;
-use axle_hir::{HirFunction, HirProgram, InlineHint};
 use std::collections::HashSet;
 use std::sync::Arc;
+
+use axle_codegen_kernel::GlobalScope;
+use axle_hir::{HirFunction, HirProgram, InlineHint};
 
 /// Which of a program's functions a build emits a body for at all.
 #[derive(Debug, Clone)]

@@ -3,10 +3,11 @@
 //! The type form takes a bare type after `type` (no angle brackets):
 //! `match type T { i32 => …, _ => unsupported "msg" }`.
 
-use crate::error::ParseError;
-use crate::parser::Parser;
 use axle_ast::{Expression, ExpressionKind, MatchTypeArm, MatchTypeBody, Span};
 use axle_lexer::Token;
+
+use crate::error::ParseError;
+use crate::parser::Parser;
 
 impl Parser {
     pub(super) fn parse_match_expr(&mut self) -> Result<Expression, ParseError> {

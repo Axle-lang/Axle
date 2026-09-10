@@ -47,14 +47,14 @@ mod substitute;
 
 use std::collections::{HashMap, HashSet};
 
+use substitute::substitute_ctor_body;
+
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{
     CtorDisposition, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
     HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, NodeIdAllocator, ParamId,
     TypeId,
 };
-
-use substitute::substitute_ctor_body;
 
 /// One inlinable constructor, snapshotted under a shared borrow of the
 /// program before the mutable splicing walk begins.

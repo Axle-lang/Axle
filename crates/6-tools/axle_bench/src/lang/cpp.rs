@@ -7,8 +7,9 @@
 //! which already vectorises against the host CPU via
 //! `axle_codegen::host_simd_capabilities`.
 
-use crate::consts::{BIN_CLANG, CPP_MARCH_NATIVE, CPP_STD_FLAG, FLAG_OUTPUT_SHORT};
 use std::path::Path;
+
+use crate::consts::{BIN_CLANG, CPP_MARCH_NATIVE, CPP_STD_FLAG, FLAG_OUTPUT_SHORT};
 
 /// Build the `clang++` invocation for a single-file C++ benchmark.
 pub fn build_cpp_command(source: &Path, output: &Path, opt_level: u8) -> Vec<String> {

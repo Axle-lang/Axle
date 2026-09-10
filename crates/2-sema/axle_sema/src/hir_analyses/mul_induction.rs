@@ -56,12 +56,13 @@
 //! (verified on `--emit=hir`). Matching only [`ArithOp::Mul`] would be a
 //! prover that never meets its own motivating case.
 
+use std::collections::HashMap;
+use std::num::NonZeroU32;
+
 use axle_hir::{
     ArithOp, BitOp, CmpOp, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt,
     HirStmtKind, HirTripCount, HirType, HirWhileStmt, LocalId,
 };
-use std::collections::HashMap;
-use std::num::NonZeroU32;
 
 /// The trip bound of `w`, given the statement immediately preceding it
 /// (where the positivity proof lives) and the enclosing function's local

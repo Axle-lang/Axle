@@ -1,9 +1,10 @@
 //! Enum declarations and their variants.
 
+use axle_diagnostics::Span;
+
 use super::function::FunctionDecl;
 use crate::expression::Expression;
 use crate::types::AxleType;
-use axle_diagnostics::Span;
 
 #[derive(Debug, Clone)]
 pub struct EnumDecl {

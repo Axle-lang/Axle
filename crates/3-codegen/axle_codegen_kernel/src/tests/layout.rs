@@ -10,8 +10,9 @@
 //! the expected numbers are fixed constants and the test asserts the real
 //! contract instead of restating whatever the oracle happens to return.
 
-use crate::AbiLayout;
 use inkwell::context::Context;
+
+use crate::AbiLayout;
 
 /// The x86_64 SysV datalayout, pinned so the expected sizes / offsets below
 /// are ground truth rather than host-dependent.

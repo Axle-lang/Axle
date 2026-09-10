@@ -39,8 +39,9 @@
 //! pointer also observes every write `install` made before it — at zero
 //! cost on x86 (a plain `mov`).
 
-use super::cpu_features::CpuLevel;
 use core::sync::atomic::{AtomicPtr, Ordering};
+
+use super::cpu_features::CpuLevel;
 
 /// Universal 4-pointer FMA kernel signature. Common to every shape
 /// so the dispatch table can be `AtomicPtr<()>`-sized and trampoline

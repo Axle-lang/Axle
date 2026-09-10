@@ -1,12 +1,12 @@
 //! Unit tests for new/arena/malloc/struct_init lowering.
 
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::mem::allocation::*;
-
 use axle_ast::types::AxleType;
 use axle_ast::{Expression, ExpressionKind, NodeId};
 use axle_diagnostics::Span;
 use axle_hir::{HirExprKind, HirType, TypeId};
+
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::mem::allocation::*;
 
 fn sp() -> Span {
     Span::new(0, 1)

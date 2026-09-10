@@ -30,9 +30,11 @@
 //! wall-clock belongs to a build with the flag off. Reading a stats run's
 //! duration as the program's duration is the one misuse this module invites.
 
-use crate::alloc_track::{track_alloc, track_free, FOREIGN_FREES};
-use libc::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+use libc::c_void;
+
+use crate::alloc_track::{track_alloc, track_free, FOREIGN_FREES};
 
 /// One bucket per power of two, `[2^i, 2^(i+1))`, plus bucket 0 for a
 /// zero-byte request. Sizes at or above `2^(BUCKETS-1)` land in the last

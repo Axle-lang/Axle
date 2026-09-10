@@ -6,10 +6,11 @@
 //! [`Mod::Declaration`] modifier, plus the structural ones sema already
 //! stamped (`static`, `async`, `abstract`, a body ⇒ `definition`).
 
-use super::collector::TokenCollector;
-use super::legend::{Mod, Tok};
 use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunction, HirFunctionKind, HirProgram, HirTypeDef};
+
+use super::collector::TokenCollector;
+use super::legend::{Mod, Tok};
 
 /// Colour every user type declaration head, plus its fields / variants /
 /// trait-method signatures.

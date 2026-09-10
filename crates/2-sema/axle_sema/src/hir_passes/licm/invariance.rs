@@ -15,13 +15,12 @@ use std::collections::{HashMap, HashSet};
 
 use axle_ast::Mutability;
 use axle_hir::analysis::{MemoryEffect, PurityInfo};
+use axle_hir::record_binding_write;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     ArithOp, FunctionId, HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind,
     HirVariableDecl, LocalId, NodeIdAllocator, ParamId,
 };
-
-use axle_hir::record_binding_write;
 
 use super::load_hoist::{computes_something, contains_trapping_load};
 

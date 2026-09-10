@@ -6,8 +6,9 @@
 //! because the assertion is a difference — "this type was not permuted" says
 //! nothing unless the same type without the marker was.
 
-use super::analyze_code;
 use axle_hir::{HirProgram, TypeId};
+
+use super::analyze_code;
 
 /// The type named `name`, whatever kind of definition it is.
 fn type_id(program: &HirProgram, name: &str) -> TypeId {

@@ -17,10 +17,11 @@
 //! types live in separate maps on the `HirProgram`; identifier
 //! resolution falls back to those when the local/param lookup misses.
 
+use std::collections::HashMap;
+
 use axle_ast::Mutability;
 use axle_hir::{HirType, LocalId, ParamId};
 use axle_sema_kernel::scope::ScopeStack;
-use std::collections::HashMap;
 
 /// What a name resolves to in the current scope.
 #[derive(Debug, Clone)]

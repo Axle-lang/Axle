@@ -1,8 +1,9 @@
 //! Top-level + nested declarations + nested functions.
 
+use axle_hir::{HirExpr, HirExprKind};
+
 use crate::error::ErrorCode;
 use crate::tests::{analyze_code, analyze_code_recovering};
-use axle_hir::{HirExpr, HirExprKind};
 
 // ============ DECLARATION COLLECTION TESTS ============
 

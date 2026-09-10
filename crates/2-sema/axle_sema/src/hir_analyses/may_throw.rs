@@ -48,11 +48,11 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{FunctionId, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, TypeId};
+use axle_hir_facts::call::edge::CallEdge;
+use axle_hir_facts::call::from_hir::{self, TraitPolicy};
 use axle_sema_kernel::dataflow;
 
 use crate::hir_analyses::trait_dispatch_rows::build_table;
-use axle_hir_facts::call::edge::CallEdge;
-use axle_hir_facts::call::from_hir::{self, TraitPolicy};
 
 /// Populate `program.may_throw` with every function id whose body
 /// can possibly propagate an exception. Idempotent — call once

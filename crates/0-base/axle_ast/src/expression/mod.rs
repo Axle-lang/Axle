@@ -16,10 +16,11 @@ pub use lambda::{LambdaBody, LambdaParam};
 pub use operators::{BinaryOp, UnaryOp};
 pub use parts::{FieldInit, StringPart};
 
-use crate::statement::{Block, MatchArm};
-use crate::types::AxleType;
 use axle_common::NodeId;
 use axle_diagnostics::Span;
+
+use crate::statement::{Block, MatchArm};
+use crate::types::AxleType;
 
 #[derive(Debug, Clone)]
 pub struct Expression {

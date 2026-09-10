@@ -4,9 +4,10 @@
 //! where a caller's text becomes a typed configuration, and where a request the
 //! compiler cannot answer is refused before anything is compiled.
 
+use serde_json::Value;
+
 use axle_codegen::OptLevel;
 use axle_sema::Transform;
-use serde_json::Value;
 
 /// One configuration: an optimisation level and the transforms to run without.
 #[derive(Debug)]

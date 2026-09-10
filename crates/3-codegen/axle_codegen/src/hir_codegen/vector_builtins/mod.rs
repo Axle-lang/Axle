@@ -58,13 +58,15 @@ mod memory;
 mod reduce;
 mod splat;
 
-use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
+use inkwell::types::VectorType;
+use inkwell::values::BasicValueEnum;
+
 use axle_codegen_kernel::expect_vector_type;
 use axle_common::limits::SIMD_DISPATCH_SHAPES;
 use axle_hir::{HirExpr, HirNodeId, HirType, VectorOp, VectorShape};
-use inkwell::types::VectorType;
-use inkwell::values::BasicValueEnum;
+
+use super::ProgramCodegen;
+use crate::error::{internal_err, msg, CodegenError};
 
 /// Dispatch entry consumed by `super::expr::calls::lower_call`.
 ///

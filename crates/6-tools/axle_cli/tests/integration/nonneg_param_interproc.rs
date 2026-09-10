@@ -20,13 +20,15 @@
 //!   is the non-vacuity control: it stays signed with or without the fix, while
 //!   the stamped half flips.
 
-use super::scratch::ScratchExe;
-use super::support::{emit_ir, emit_ir_raw, workspace_root};
-use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
-use axle_codegen::OptLevel;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+
+use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
+use axle_codegen::OptLevel;
+
+use super::scratch::ScratchExe;
+use super::support::{emit_ir, emit_ir_raw, workspace_root};
 
 fn count(ir: &str, needle: &str) -> usize {
     ir.matches(needle).count()

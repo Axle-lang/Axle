@@ -3,13 +3,15 @@
 //! drives `compile_hir_to_module` on a minimal `HirProgram`
 //! and inspects the produced IR.
 
-use crate::hir_codegen::compile_hir_to_module;
+use inkwell::context::Context;
+
 use axle_diagnostics::Span;
 use axle_hir::{
     ArithOp, BitOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId,
     HirProgram, HirStmt, HirStmtKind, HirType, IncDecOp, LocalId, Visibility,
 };
-use inkwell::context::Context;
+
+use crate::hir_codegen::compile_hir_to_module;
 
 fn int(v: i128) -> HirExpr {
     HirExpr::new(

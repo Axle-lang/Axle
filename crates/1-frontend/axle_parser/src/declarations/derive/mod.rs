@@ -25,10 +25,11 @@ mod hashable;
 mod ord;
 mod tostring;
 
-use crate::error::ParseError;
-use crate::parser::Parser;
 use axle_ast::declaration::ClassDecl;
 use axle_ast::{Annotation, AnnotationArg, DeclarationKind, ExpressionKind, Span};
+
+use crate::error::ParseError;
+use crate::parser::Parser;
 
 /// One derivable trait: the `@derive` name and the synthesiser that injects
 /// its method(s) into the class. The registry the dispatch iterates. The

@@ -1,10 +1,11 @@
 //! Single-line jump/side-effect statements: `return`, `defer`, `unset`,
 //! `free`, `synchronized`.
 
-use crate::error::ParseError;
-use crate::parser::Parser;
 use axle_ast::{Statement, StatementKind};
 use axle_lexer::Token;
+
+use crate::error::ParseError;
+use crate::parser::Parser;
 
 impl Parser {
     pub(super) fn parse_return(&mut self) -> Result<Statement, ParseError> {

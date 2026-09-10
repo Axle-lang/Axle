@@ -15,12 +15,13 @@
 //! (`param_idx` + resolved `bound_trait_ids`) resolved; the class's own
 //! method table and `class_param_bounds` entry are left as they were.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::function::{self, MethodCtx};
 use axle_ast::declaration::{ClassDecl, WhenBlock};
 use axle_diagnostics::Span;
 use axle_hir::{TypeId, WhenMethod};
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::function::{self, MethodCtx};
 
 /// A `when` block resolved against the enclosing class: its gated parameter
 /// index plus the bound trait ids it requires. Borrows the AST block so its

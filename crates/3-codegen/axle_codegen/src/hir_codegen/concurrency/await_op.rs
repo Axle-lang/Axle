@@ -8,11 +8,12 @@
 //! reserved keyword in Rust 2018+ and can't be used as an
 //! unescaped module path.
 
+use inkwell::types::BasicType;
+use inkwell::values::{BasicValueEnum, IntValue};
+
 use axle_codegen_kernel::{expect_int, Abi64Encoding, Cond, CondBranch, CondBranchLabels};
 use axle_common::abi::symbol;
 use axle_hir::{AwaitRuntime, HirExpr, HirType};
-use inkwell::types::BasicType;
-use inkwell::values::{BasicValueEnum, IntValue};
 
 use super::abi64_map::abi64_encoding_of;
 use crate::error::{internal_err, msg, CodegenError};

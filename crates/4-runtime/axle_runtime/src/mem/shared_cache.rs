@@ -58,8 +58,9 @@
 //! neither entry point re-enters the cache (a cache miss / overflow calls the
 //! global allocator, never back through these functions).
 
-use crate::block_cache::BlockCache;
 use std::cell::UnsafeCell;
+
+use crate::block_cache::BlockCache;
 
 /// Payload alignment, in lock-step with `shared_obj::ALIGN`. Every cached
 /// block is `class_bytes`-sized at this alignment; `class_bytes` is always a

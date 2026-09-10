@@ -6,14 +6,16 @@
 mod nullable;
 pub(in crate::hir_codegen) mod strings;
 
+use inkwell::values::BasicValueEnum;
+
+use axle_codegen_kernel::{expect_float, expect_int, FloatCmp, IntCmp, OrderRel};
+use axle_hir::{CmpOp, HirExpr, HirType, ScalarSignedness};
+
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::numeric::coerce_numeric;
 use crate::hir_codegen::optimization::fast_math;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_float, expect_int, FloatCmp, IntCmp, OrderRel};
-use axle_hir::{CmpOp, HirExpr, HirType, ScalarSignedness};
-use inkwell::values::BasicValueEnum;
 
 /// One side of a comparison: the sema-stamped type of the operand, and
 /// the value it lowered to.

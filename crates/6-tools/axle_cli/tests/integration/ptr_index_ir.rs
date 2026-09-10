@@ -17,8 +17,9 @@
 //! actually emitted — because a correct exit code says nothing about
 //! whether the provenance-destroying round trip came back.
 
-use super::support::{emit_ir, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir, workspace_root};
 
 const PARAM: &str = "tests/samples/compile_pass/unsafe/ptr_index_write_through_param.axle";
 

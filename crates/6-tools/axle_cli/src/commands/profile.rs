@@ -16,8 +16,9 @@
 //! reports wall clock, CPU split and peak resident set, with one line saying
 //! what to do about the missing half.
 
-use colored::*;
 use std::path::{Path, PathBuf};
+
+use colored::*;
 
 /// Everything the dispatch resolved for one profiling run.
 ///

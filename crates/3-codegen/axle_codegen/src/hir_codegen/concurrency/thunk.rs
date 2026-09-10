@@ -27,16 +27,17 @@
 //! before the return below) is hand-written here precisely because
 //! it can't piggy-back on the outer EmitState.
 
+use inkwell::types::{BasicType, BasicTypeEnum, StructType};
+use inkwell::values::{
+    BasicMetadataValueEnum, BasicValueEnum, FunctionValue, IntValue, PointerValue,
+};
+
 use axle_codegen_kernel::{
     call_site_basic, expect_int, expect_ptr, nth_param, Cond, CondBranch, CondBranchLabels,
     SynthFn, SynthFnPlan,
 };
 use axle_common::abi::symbol;
 use axle_hir::HirType;
-use inkwell::types::{BasicType, BasicTypeEnum, StructType};
-use inkwell::values::{
-    BasicMetadataValueEnum, BasicValueEnum, FunctionValue, IntValue, PointerValue,
-};
 
 use super::abi64_map::abi64_encoding_of;
 use crate::error::{internal_err, msg, CodegenError};

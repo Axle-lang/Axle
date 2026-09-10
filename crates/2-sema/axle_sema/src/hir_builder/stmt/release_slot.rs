@@ -27,15 +27,16 @@
 //! caller asserts that nothing will read the slot again, and asserting it wrongly
 //! makes the next read a use-after-free.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::convert_expression;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{
     ArrayElementCleanup, BoundsCheckPolicy, HirExprKind, HirIndexExpr, HirStmt, HirStmtKind,
     HirType, IndexSignedness,
 };
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
 
 /// Reserved intrinsic name.
 pub(crate) const RELEASE_SLOT: &str = "releaseSlot";

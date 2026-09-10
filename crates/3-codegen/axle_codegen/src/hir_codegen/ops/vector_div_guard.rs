@@ -7,11 +7,12 @@
 //! vector `/` `%` can never produce the poison / `±Inf` lane its scalar
 //! counterpart would have trapped on.
 
+use inkwell::types::VectorType;
+use inkwell::values::{IntValue, VectorValue};
+
 use axle_codegen_kernel::{
     call_site_basic, expect_int, expect_int_type, get_or_declare_fn, Cond, FloatCmp, IntCmp,
 };
-use inkwell::types::VectorType;
-use inkwell::values::{IntValue, VectorValue};
 
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;

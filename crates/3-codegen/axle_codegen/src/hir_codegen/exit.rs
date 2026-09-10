@@ -38,9 +38,10 @@
 //! rewind would themselves be unreachable), so funnelling them
 //! through this dispatcher would only add a no-op branch.
 
+use inkwell::values::BasicValueEnum;
+
 use axle_common::abi::symbol;
 use axle_hir::HirType;
-use inkwell::values::BasicValueEnum;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::widen_value_to_i64;

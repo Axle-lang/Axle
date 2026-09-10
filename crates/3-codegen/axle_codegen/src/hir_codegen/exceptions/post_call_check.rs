@@ -1,10 +1,11 @@
 //! Post-call exception polling — `axle_has_exception()` check
 //! inserted after every user-function call by `lower_llvm_call`.
 
+use inkwell::values::{IntValue, PointerValue};
+
 use axle_codegen_kernel::{expect_int, expect_ptr, Cond, GuardSplit, SplitLabels};
 use axle_common::abi::symbol;
 use axle_hir::HirStmt;
-use inkwell::values::{IntValue, PointerValue};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::cleanup::unwind_chain;

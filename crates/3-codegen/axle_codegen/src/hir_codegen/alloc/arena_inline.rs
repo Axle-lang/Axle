@@ -35,13 +35,14 @@
 //!   `@axle_arena_cursor`. Only a count mismatch drops to the runtime
 //!   `axle_arena_reset_to_mark`, which pops + frees the excess.
 
+use inkwell::types::BasicType;
+use inkwell::values::IntValue;
+
 use axle_codegen_kernel::{get_or_define_tls_global, Addr, CondBranch, CondBranchLabels, IntCmp};
 use axle_common::abi::symbol;
 use axle_common::limits::{
     ARENA_MARK_BIGS_SHIFT, ARENA_MARK_CHUNKS_SHIFT, ARENA_MARK_COUNT_MASK, ARENA_MARK_CURSOR_MASK,
 };
-use inkwell::types::BasicType;
-use inkwell::values::IntValue;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};

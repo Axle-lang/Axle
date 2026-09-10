@@ -6,10 +6,11 @@
 //! *stdlib* symbol (doc text carried in the embedded metadata), and the
 //! *type* a value resolves to (user or imported class/trait/struct/enum).
 
-use crate::doc_comments::DocComments;
 use axle_diagnostics::{SourceId, SourceMap, Span};
 use axle_hir::ids::{BuiltinId, TypeId};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef};
+
+use crate::doc_comments::DocComments;
 
 /// Doc-resolution context threaded through the hover handlers: the active
 /// document's id + cached source/scan, plus the compilation-unit

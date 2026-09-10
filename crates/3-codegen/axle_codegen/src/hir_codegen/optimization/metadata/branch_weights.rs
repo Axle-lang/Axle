@@ -18,10 +18,11 @@
 //! Codegen bounds no loop of its own (CONV-001) — it reads the bound and
 //! turns it into a ratio.
 
+use inkwell::values::InstructionValue;
+
 use axle_codegen_kernel::MdBuilder;
 use axle_common::abi::llvm_md;
 use axle_hir::HirTripCount;
-use inkwell::values::InstructionValue;
 
 use crate::error::CodegenError;
 

@@ -4,8 +4,9 @@
 //! opens with the pretty-printer skeleton, a full-init ctor emits no
 //! redundant `llvm.memset`).
 
-use axle_cli::pipeline::{compile_emit_with_opts, EmitKind, PipelineOptions};
 use std::fs;
+
+use axle_cli::pipeline::{compile_emit_with_opts, EmitKind, PipelineOptions};
 
 const TRIVIAL_SOURCE: &str = r#"
 fn main() : i32 {

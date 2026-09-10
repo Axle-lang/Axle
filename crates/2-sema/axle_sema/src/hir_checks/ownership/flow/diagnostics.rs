@@ -5,12 +5,13 @@
 //! one that decides traversal order. They only inspect / mutate
 //! the lattice state and emit diagnostics on rule violations.
 
-use super::state::{BindingKey, BindingState, State};
-use super::tracker::Tracker;
-use crate::error::SemanticError;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::{ContainerMove, FunctionId, HirCallExpr, HirCallTarget, HirLValue, PlaceRef};
+
+use super::state::{BindingKey, BindingState, State};
+use super::tracker::Tracker;
+use crate::error::SemanticError;
 
 /// Check whether `key` is in a state that admits a read at `span`.
 /// Emits the matching diagnostic on consumed / dropped /

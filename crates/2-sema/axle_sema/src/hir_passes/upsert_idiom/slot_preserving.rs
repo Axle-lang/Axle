@@ -61,11 +61,12 @@
 //! program: the answer is read once, by the pass that asked, and a fact that
 //! never outlives its reader cannot go stale between the two.
 
+use std::collections::{HashMap, HashSet};
+
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
 };
-use std::collections::{HashMap, HashSet};
 
 /// Every function in `program` proven slot-preserving.
 pub(super) fn compute(program: &HirProgram) -> HashSet<FunctionId> {

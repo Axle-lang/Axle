@@ -8,11 +8,12 @@
 
 use std::collections::HashMap;
 
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, InstructionValue};
+
 use axle_codegen_kernel::{MdBuilder, MdNode};
 use axle_common::abi::llvm_md;
 use axle_common::IntKind;
 use axle_hir::AliasClass;
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, InstructionValue};
 
 use super::class::{leaf_label, FieldDesc};
 use crate::error::CodegenError;

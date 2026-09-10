@@ -27,8 +27,9 @@
 //! On x86 the `Acquire` load is a plain `mov` — the contract is honoured
 //! at no cost.
 
-use super::cpu_features::CpuLevel;
 use core::sync::atomic::{AtomicPtr, Ordering};
+
+use super::cpu_features::CpuLevel;
 
 /// Universal `(in*, out*)` reduction kernel signature. Common to
 /// every shape so the dispatch slot can be `AtomicPtr<()>`-sized and

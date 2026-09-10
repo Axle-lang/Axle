@@ -23,11 +23,12 @@ pub(crate) mod functions;
 pub(crate) mod structs;
 pub(crate) mod use_decl;
 
+use axle_ast::{Declaration, DeclarationKind, Visibility};
+use axle_lexer::Token;
+
 use crate::error::ParseError;
 use crate::messages::{self, ERR_EXPECTED_TYPE_AFTER_ASYNC};
 use crate::parser::Parser;
-use axle_ast::{Declaration, DeclarationKind, Visibility};
-use axle_lexer::Token;
 
 impl Parser {
     /// Emit a parse error if `is_async` is set. `message` is one of

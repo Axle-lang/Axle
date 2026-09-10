@@ -55,12 +55,13 @@ pub use type_def::{
     DeclaredKind, HirConstValue, HirEnumVariant, HirField, HirGlobal, HirTraitMethod, HirTypeDef,
 };
 
-use crate::analysis::{PurityInfo, TerminationInfo};
-use crate::ids::{FunctionId, HirNodeId, LambdaId, StringId, TypeId};
-use crate::ty::LayoutRepr;
 use axle_diagnostics::Span;
 use axle_sema_kernel::interval::Interval;
 use axle_sema_kernel::relational::Dbc;
+
+use crate::analysis::{PurityInfo, TerminationInfo};
+use crate::ids::{FunctionId, HirNodeId, LambdaId, StringId, TypeId};
+use crate::ty::LayoutRepr;
 
 /// Top-level HIR container. Every item is addressed by id;
 /// references are Copy-cheap indices.

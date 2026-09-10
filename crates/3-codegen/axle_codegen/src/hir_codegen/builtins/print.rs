@@ -6,11 +6,12 @@
 //! ptrtoint to i64) keep the variadic boundary well-defined and
 //! sidestep the direct `printf` / ucrt.lib dependency.
 
+use inkwell::values::BasicValueEnum;
+
 use axle_codegen_kernel::{expect_int, expect_ptr, Cond, IntCmp};
 use axle_common::abi::fn_name;
 use axle_common::abi::printf_spec::PrintfSpec;
 use axle_hir::{HirExpr, HirType};
-use inkwell::values::BasicValueEnum;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;

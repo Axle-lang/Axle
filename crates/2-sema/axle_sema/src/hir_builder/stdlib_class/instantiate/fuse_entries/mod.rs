@@ -54,11 +54,12 @@ mod verify;
 
 pub(super) use rewrite::rewrite;
 
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::module_key::ModuleKey;
+use verify::uses_are_rewritable;
+
 use axle_hir::{FunctionId, HirField, HirType, HirTypeDef, TypeId, Visibility};
 
-use verify::uses_are_rewritable;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::module_key::ModuleKey;
 
 /// The element type of a template field declared `T[]` over a type parameter,
 /// or `None` for any other field shape.

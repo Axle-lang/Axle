@@ -33,15 +33,14 @@
 //!   are expressed as [`forget_keys`] over the interface keys, so they constrain
 //!   *every* fact the store carries rather than one relation.
 mod call_site;
-use call_site::{collect_call_sites, site_facts, CallArgs};
-
 use std::collections::HashMap;
+
+use call_site::{collect_call_sites, site_facts, CallArgs};
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, TypeId,
 };
-
 use axle_sema_kernel::relational::{forget_keys, intersect, Dbc};
 
 use crate::hir_analyses::relational::grow::method_table;

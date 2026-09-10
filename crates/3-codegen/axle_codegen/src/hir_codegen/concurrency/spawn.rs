@@ -8,12 +8,13 @@
 //! [`SpawnKind`] and [`SpawnArgsPlan`] — `resolve_target` builds them
 //! here and `build_thunk` consumes them across the boundary.
 
-use axle_codegen_kernel::SyncScope;
-use axle_common::abi::symbol;
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirType};
 use inkwell::types::{BasicTypeEnum, StructType};
 use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
 use inkwell::AtomicOrdering;
+
+use axle_codegen_kernel::SyncScope;
+use axle_common::abi::symbol;
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirType};
 
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;

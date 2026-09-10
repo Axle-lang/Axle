@@ -8,14 +8,16 @@
 //! O(1) + O(uses) but requires the salsa phase; this implementation
 //! is a full walk.
 
-use crate::conversions::{position_to_offset, to_tower_range};
-use crate::document::Document;
+use tower_lsp::lsp_types::{Location, Position, Url};
+
 use axle_diagnostics::{SourceMap, Span};
 use axle_hir::{
     walk_hir_expr, walk_hir_program, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction,
     HirFunctionKind, HirNodeId, HirProgram, HirVisit, LocalId, MethodId, ParamId, TypeId,
 };
-use tower_lsp::lsp_types::{Location, Position, Url};
+
+use crate::conversions::{position_to_offset, to_tower_range};
+use crate::document::Document;
 
 /// What a cursor resolves to. Only variants we can cross-reference
 /// are tracked — opaque call targets (builtin, import, lambda)

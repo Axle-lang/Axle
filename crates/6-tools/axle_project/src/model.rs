@@ -10,9 +10,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use crate::graph::{canon, collect_axle_files, parse_file, visit, FileInfo, ReadFn, ResolveError};
 use axle_common::target::TargetFacts;
 
+use crate::graph::{canon, collect_axle_files, parse_file, visit, FileInfo, ReadFn, ResolveError};
 use crate::manifest::{FmtSection, Manifest};
 use crate::ports::ActivePorts;
 

@@ -16,11 +16,12 @@
 //! [`Self::arg_ptr`] and [`Self::arg_int`] are the two argument shapes the
 //! runtime ABI has; [`Self::arg`] takes an unusual one.
 
-use axle_codegen_kernel::{call_site_basic, shaped_fn_type, Cond, ShapedReturn};
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::{
     BasicMetadataValueEnum, BasicValueEnum, FunctionValue, IntValue, PointerValue,
 };
+
+use axle_codegen_kernel::{call_site_basic, shaped_fn_type, Cond, ShapedReturn};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

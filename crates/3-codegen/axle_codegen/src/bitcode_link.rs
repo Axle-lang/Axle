@@ -27,8 +27,9 @@
 //! `compile_hir_to_bitcode` before folding, so the output starts from valid
 //! IR.
 
-use axle_codegen_kernel::link_bitcode_module;
 use inkwell::context::Context;
+
+use axle_codegen_kernel::link_bitcode_module;
 
 use crate::compiler::{module_link_error, Compiler};
 use crate::error::{llvm_err_vec as codegen_err_vec, CodegenError};

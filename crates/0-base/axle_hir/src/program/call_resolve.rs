@@ -2,11 +2,12 @@
 //! resolver, kept in its own file so the `impl HirProgram` query surface
 //! in `queries.rs` stays within the file-length cap.
 
+use std::collections::HashMap;
+
 use super::HirProgram;
 use crate::expr::HirCallTarget;
 use crate::ids::{FunctionId, TypeId};
 use crate::HirTypeDef;
-use std::collections::HashMap;
 
 impl HirProgram {
     /// Resolve a call target to its top-level [`FunctionId`] by its

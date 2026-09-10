@@ -3,10 +3,13 @@
 //! [`EmitKind`]), and the subcommand set. Kept separate from `main` so
 //! the entry point is just argument wiring plus dispatch.
 
-use crate::commands::CliBenchFormat;
-use axle_cli::pipeline::EmitKind;
-use clap::{Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
+
+use clap::{Parser, Subcommand, ValueEnum};
+
+use axle_cli::pipeline::EmitKind;
+
+use crate::commands::CliBenchFormat;
 
 #[derive(Parser)]
 #[command(name = "axle")]

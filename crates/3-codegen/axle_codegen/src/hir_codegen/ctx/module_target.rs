@@ -16,9 +16,10 @@
 //! match. `tests::with_target_sets_matching_data_layout_not_the_host_one`
 //! is the guard.
 
-use crate::TargetSpec;
 use inkwell::module::Module;
 use inkwell::targets::TargetMachine;
+
+use crate::TargetSpec;
 
 /// Install `target`'s triple and data layout on `module`, defaulting to
 /// the host when the caller resolved no target (a native build, and every

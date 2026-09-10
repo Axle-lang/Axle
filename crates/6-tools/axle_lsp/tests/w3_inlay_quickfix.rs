@@ -1,14 +1,15 @@
 //! Workstream-3 IDE features: lambda-parameter type inlay hints and the
 //! `_`-prefix / remove quick fixes for the unused-binding lint.
 
-use axle_lsp::analysis::analyze_once;
-use axle_lsp::document::Document;
-use axle_lsp::{code_actions, inlay_hints, lints};
 use tower_lsp::lsp_types::{
     CodeActionContext, CodeActionOrCommand, CodeActionParams, Diagnostic, InlayHintKind,
     NumberOrString, PartialResultParams, Position, Range, TextDocumentIdentifier, Url,
     WorkDoneProgressParams,
 };
+
+use axle_lsp::analysis::analyze_once;
+use axle_lsp::document::Document;
+use axle_lsp::{code_actions, inlay_hints, lints};
 
 const PATH: &str = "/tmp/scratch.axle";
 

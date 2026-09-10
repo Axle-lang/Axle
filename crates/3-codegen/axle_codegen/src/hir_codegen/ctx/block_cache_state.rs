@@ -22,8 +22,9 @@
 
 use std::collections::HashMap;
 
-use axle_codegen_kernel::{Block, BlockScoped, FnScoped, ScopedCacheSet, SsaId};
 use inkwell::values::{BasicValueEnum, InstructionValue, IntValue, PointerValue};
+
+use axle_codegen_kernel::{Block, BlockScoped, FnScoped, ScopedCacheSet, SsaId};
 
 use super::cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
 use super::emit_state::HeapPtrSlot;

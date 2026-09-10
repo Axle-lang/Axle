@@ -11,9 +11,10 @@
 //! shape that was wrong at some point: a re-bind that double-freed, a parameter
 //! nobody released, a hand-off that released twice.
 
-use super::analyze_code;
 use axle_hir::visitor::{walk_hir_block, HirVisit};
 use axle_hir::{HirProgram, HirStmt, HirStmtKind};
+
+use super::analyze_code;
 
 /// How many storage releases the named function's body carries — every shape
 /// the ledger emits, so an object and a buffer are counted by one reading.

@@ -20,13 +20,14 @@
 //! the full list); codegen only emits the intrinsic and never inspects
 //! loop bodies for idioms.
 
+use inkwell::types::BasicType;
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
+
 use axle_codegen_kernel::{expect_int, IntCmp, OrderRel, SsaIdentity};
 use axle_hir::{
     ArrayBulkMode, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirExpr,
     HirRangeBinary, HirType,
 };
-use inkwell::types::BasicType;
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array;

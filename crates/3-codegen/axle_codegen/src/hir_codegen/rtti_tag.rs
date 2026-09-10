@@ -52,11 +52,12 @@
 //! would have to be kept in step with the first; there is one, and it is the
 //! registry's.
 
+use inkwell::types::StructType;
+use inkwell::values::{IntValue, PointerValue};
+
 use axle_codegen_kernel::Addr;
 use axle_common::abi;
 use axle_hir::{HirTypeDef, TypeId};
-use inkwell::types::StructType;
-use inkwell::values::{IntValue, PointerValue};
 
 use super::{read, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};

@@ -7,14 +7,15 @@
 //!
 //! Extracted so `mod.rs`'s `try_instantiate_inner` reads as the sequence it is.
 
+use axle_diagnostics::Span;
+use axle_hir::{HirType, TypeId};
+
 use super::bounds;
 use super::mint::TemplateShape;
 use super::subst::contains_type_param;
 use super::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::types::resolve_type;
-use axle_diagnostics::Span;
-use axle_hir::{HirType, TypeId};
 
 /// What the caller hands over — one named group rather than five positionals,
 /// two of which are `&str`/`TypeId` shaped alike (CONV-014).

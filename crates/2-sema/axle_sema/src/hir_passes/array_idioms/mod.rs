@@ -94,9 +94,9 @@ mod fission;
 mod for_loop;
 mod recognise;
 
-use alias::AliasMap;
-
 use std::collections::HashMap;
+
+use alias::AliasMap;
 
 use axle_hir::visitor::{
     walk_block_rewrite, walk_hir_expr, walk_stmt_rewrite, HirStmtRewrite, HirVisit,

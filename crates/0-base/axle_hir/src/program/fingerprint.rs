@@ -49,13 +49,14 @@
 //! iteration order is not a fact about the program is sorted before it is
 //! hashed.
 
+use std::fmt::{Debug, Write as _};
+use std::hash::{Hash, Hasher};
+
 use super::function::{HirFunction, HirLambda};
 use super::HirProgram;
 use crate::decision::fields::for_each;
 use crate::visitor::{walk_hir_expr, walk_hir_function, walk_hir_lambda, HirVisit};
 use crate::{HirExpr, HirStmt};
-use std::fmt::{Debug, Write as _};
-use std::hash::{Hash, Hasher};
 
 /// Hash everything a later stage reads off `program`.
 ///

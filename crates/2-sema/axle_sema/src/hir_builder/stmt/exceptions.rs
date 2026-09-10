@@ -7,6 +7,11 @@
 //! scope. `try(resources)` allocates a local per resource, same
 //! idea.
 
+use axle_ast::statement::{Block as AstBlock, CatchClause, ResourceDecl};
+use axle_ast::{Expression as AstExpression, ExpressionKind};
+use axle_diagnostics::Span;
+use axle_hir::{HirCatchClause, HirExpr, HirResourceDecl, HirStmt, HirStmtKind, HirType};
+
 use super::block;
 use super::convert_statement_seq;
 use crate::error::SemanticError;
@@ -15,10 +20,6 @@ use crate::hir_builder::expr;
 use crate::hir_builder::expr::mem::allocation::new_expr;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 use crate::hir_builder::types::resolve_type;
-use axle_ast::statement::{Block as AstBlock, CatchClause, ResourceDecl};
-use axle_ast::{Expression as AstExpression, ExpressionKind};
-use axle_diagnostics::Span;
-use axle_hir::{HirCatchClause, HirExpr, HirResourceDecl, HirStmt, HirStmtKind, HirType};
 
 pub(crate) fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> HirStmt {
     // Flip the program-wide exception flag so codegen's

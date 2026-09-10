@@ -20,10 +20,11 @@
 //! type is the one the table declares, and its arity leaves room for the
 //! receiver the dispatcher passes as argument 0.
 
+use std::sync::OnceLock;
+
 use axle_hir::primitive_methods::{NUMERIC_METHODS, STRING_METHODS};
 use axle_hir::stdlib_metadata::{HirFunctionExport, HirTypeRef, StdlibMetadata};
 use axle_hir::HirType;
-use std::sync::OnceLock;
 
 /// Merged stdlib + runtime metadata, decoded as the CLI pipeline does.
 fn metadata() -> &'static StdlibMetadata {

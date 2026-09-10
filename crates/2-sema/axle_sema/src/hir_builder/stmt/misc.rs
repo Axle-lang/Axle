@@ -3,16 +3,17 @@
 //!
 //! Each one is a thin structural wrapper.
 
-use super::{block, convert_statement};
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr;
-use crate::hir_builder::expr::dispatch::calls;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
 use axle_hir::{HirStmt, HirStmtKind, HirType};
+
+use super::{block, convert_statement};
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr;
+use crate::hir_builder::expr::dispatch::calls;
 
 pub(crate) fn synchronized(
     ctx: &mut LowerCtx,

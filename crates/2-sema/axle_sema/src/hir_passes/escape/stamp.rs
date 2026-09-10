@@ -20,9 +20,10 @@
 //! outlive the scope or do not, and `drop_insertion` needs that answer there
 //! most of all.
 
+use std::collections::HashSet;
+
 use axle_hir::visitor::walk_hir_expr_mut;
 use axle_hir::{AllocEscape, HirExpr, HirExprKind, HirNodeId, HirVisitMut};
-use std::collections::HashSet;
 
 /// Stamp every allocation and closure in one body from the escape set the
 /// collector produced for it.

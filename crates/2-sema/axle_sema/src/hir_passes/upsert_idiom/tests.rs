@@ -9,11 +9,12 @@
 //! the last an `if` with both arms. The pass has no stamp to check, so the
 //! emitted HIR is the only witness there is.
 
-use super::*;
+use std::collections::HashMap;
 
 use axle_common::Mutability;
 use axle_hir::{HirCallExpr, HirFunction, HirFunctionKind, HirNodeId, MapUpsertOps};
-use std::collections::HashMap;
+
+use super::*;
 
 /// The nominated map instantiation every test builds against.
 const MAP: u32 = 7;

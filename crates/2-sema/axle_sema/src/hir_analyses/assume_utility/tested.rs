@@ -17,11 +17,10 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
     ArithOp, FunctionId, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram,
 };
-use axle_sema_kernel::dataflow::propagate;
-use axle_sema_kernel::graph::cfg::CfgGraph;
-
 use axle_hir_facts::call::param_index::{param_flow_graph, ParamIndex};
 use axle_hir_facts::call::resolve::FunctionIndex;
+use axle_sema_kernel::dataflow::propagate;
+use axle_sema_kernel::graph::cfg::CfgGraph;
 
 use super::{peel_casts, resolve_callee};
 

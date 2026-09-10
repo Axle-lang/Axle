@@ -7,9 +7,10 @@
 //! false`). Here `tail_is_exit = true`: a block's tail expression is the
 //! function's implicit return value, so it counts as termination.
 
+use axle_hir::{HirFunction, HirTypeDef, TypeId};
+
 use crate::error::SemanticError;
 use crate::pretty::pretty_type;
-use axle_hir::{HirFunction, HirTypeDef, TypeId};
 
 /// Emit `E0001 missing return statement` if the function body
 /// doesn't terminate on every path.

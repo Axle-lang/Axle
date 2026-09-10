@@ -7,9 +7,10 @@
 //!
 //! [`FpMode`]: axle_hir::FpMode
 
+use inkwell::values::{BasicValueEnum, FloatValue, InstructionValue};
+
 use axle_codegen_kernel::{stamp_fast_math, stamp_fast_math_on_value, FastMath};
 use axle_hir::FpMode;
-use inkwell::values::{BasicValueEnum, FloatValue, InstructionValue};
 
 /// The bundle `mode` earns.
 ///

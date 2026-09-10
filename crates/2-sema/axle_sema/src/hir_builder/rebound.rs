@@ -38,12 +38,13 @@
 //! its own `a = …` cannot reach the enclosing binding, so counting it is a
 //! false yes, and a false yes only costs speed.
 
+use std::collections::HashSet;
+
 use axle_ast::expression::{Expression, ExpressionKind};
 use axle_ast::statement::{Block, Statement};
 use axle_ast::types::AxleType;
 use axle_ast::visitor::{walk_block, AstVisitor};
 use axle_ast::{declaration::Declaration, program::Program};
-use std::collections::HashSet;
 
 /// Whether a binding is ever re-bound as a whole in the body being lowered.
 ///

@@ -12,11 +12,11 @@
 //! a read on every native throw and every unhandled-exception
 //! diagnostic.
 
-use crate::hash::FxBuildHasher;
 use std::collections::HashMap;
 use std::ffi::CStr;
 use std::os::raw::c_char;
 
+use crate::hash::FxBuildHasher;
 use crate::sync::RwLock;
 
 /// The table, on the crate's seedless hasher rather than on `RandomState`:

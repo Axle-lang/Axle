@@ -13,13 +13,6 @@
 //! still walked for its own diagnostics before an `HirExpr::Error`
 //! placeholder is returned.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::convert_expression;
-use crate::hir_builder::expr::dispatch::calls;
-use crate::hir_builder::expr::mem::ctor_check;
-use crate::hir_builder::stdlib_class;
-use crate::hir_builder::types::resolve_type;
 use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
@@ -27,6 +20,14 @@ use axle_hir::{
     ArenaId, ArraySize, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind,
     HirType, TypeId,
 };
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::expr::dispatch::calls;
+use crate::hir_builder::expr::mem::ctor_check;
+use crate::hir_builder::stdlib_class;
+use crate::hir_builder::types::resolve_type;
 
 /// Shape of a named-class allocation — selects the outer HIR type
 /// and the `HirExprKind` variant built by [`lower_named_alloc`].

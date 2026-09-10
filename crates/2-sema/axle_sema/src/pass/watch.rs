@@ -43,11 +43,12 @@
 //! than as a schedule row with no verdict — which reads as a lowering phase,
 //! and sends a reader looking somewhere else entirely.
 
+use std::hash::Hasher;
+
 use axle_common::{timed, Profiler};
 use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
 use axle_hir::{HirProgram, Reason};
 use axle_sema_kernel::pass::PassObserver;
-use std::hash::Hasher;
 
 /// Files one journal record per scheduled pass.
 pub(crate) struct Watch;

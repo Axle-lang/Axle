@@ -1,10 +1,11 @@
 //! Inferno fold + flamegraph SVG renderer, shared by the Linux and
 //! Windows profilers.
 
+use std::path::Path;
+
 use crate::consts::FLAMEGRAPH_TITLE;
 use crate::error::msg;
 use crate::error::BenchError;
-use std::path::Path;
 
 #[cfg(target_os = "linux")]
 pub(super) fn fold_perf_script(perf_output: &[u8]) -> Result<String, BenchError> {

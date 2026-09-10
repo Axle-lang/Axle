@@ -15,13 +15,14 @@
 //! absence of the other's: a merge that folded in both files, or neither,
 //! passes a one-sided assertion.
 
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process;
+
 use axle_cli::pipeline::{compile_emit_with_opts, EmitKind, PipelineOptions};
 use axle_codegen::{Arch, Platform, TargetSpec};
 use axle_common::target::TargetFacts;
 use axle_project::{ActivePorts, PortResolveError, PortTable};
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::process;
 
 /// The marker each port returns, distinct per port so a merged unit says
 /// which file it took.

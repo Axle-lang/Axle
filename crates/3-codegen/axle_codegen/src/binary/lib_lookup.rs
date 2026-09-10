@@ -7,9 +7,10 @@
 
 use std::path::Path;
 
+use axle_common::abi::libraries;
+
 use crate::error::CodegenError;
 use crate::target::TargetSpec;
-use axle_common::abi::libraries;
 
 /// Search for a compiled Axle library by stem name.
 ///

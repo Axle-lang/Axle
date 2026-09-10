@@ -21,10 +21,11 @@
 //!    error, so `current_self_param` — the same fact that decides the
 //!    injection — gates the node here instead.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 
 pub(crate) fn check(ctx: &mut LowerCtx, span: Span) -> HirExpr {
     // A value-self receiver (a primitive `impl Self` body) has no class

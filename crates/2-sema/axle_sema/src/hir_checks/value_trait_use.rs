@@ -15,8 +15,9 @@
 
 use std::collections::HashSet;
 
-use crate::error::SemanticError;
 use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
+
+use crate::error::SemanticError;
 
 /// Flag every value-position use of a trait that has zero implementors.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {

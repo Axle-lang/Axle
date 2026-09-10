@@ -4,9 +4,10 @@
 //! `axle_codegen` (L3) can stamp them on synthesised HIR nodes
 //! without reaching into `axle_ast` (L1). Re-exported here.
 
+use axle_diagnostics::Span;
+
 use crate::expression::Expression;
 use crate::types::AxleType;
-use axle_diagnostics::Span;
 
 pub use axle_common::lang::{Mutability, OwnershipKind};
 

@@ -12,12 +12,14 @@
 
 #![cfg(target_os = "windows")]
 
-use axle_cli::pipeline::compile_to_binary;
-use scratch::ScratchExe;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use scratch::ScratchExe;
+
+use axle_cli::pipeline::compile_to_binary;
 
 #[path = "integration/scratch.rs"]
 mod scratch;

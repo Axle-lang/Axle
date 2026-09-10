@@ -5,9 +5,10 @@
 //! receiver, which leak it, which relax under a [`CapturePolicy`] — reads as
 //! one exhaustive list rather than as an appendix to the API.
 
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
-use std::collections::HashSet;
 
 use super::{place_root, CapturePolicy};
 

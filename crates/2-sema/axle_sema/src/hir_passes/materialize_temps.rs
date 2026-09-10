@@ -44,13 +44,14 @@
 //! statement — the same exposure the pass has always had on call arguments
 //! (`h(g(), toString(x))`), applied to more shapes rather than a new one.
 
-use crate::hir_passes::LocalMinter;
 use axle_common::Mutability;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::NodeBuilder;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType, NodeIdAllocator,
 };
+
+use crate::hir_passes::LocalMinter;
 
 /// Hoist every nested owned-`string` producer into a named temp so the
 /// FFI-string ownership analysis can free it at scope exit.

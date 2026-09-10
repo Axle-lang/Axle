@@ -4,10 +4,11 @@
 //! help. The handlers must keep working off the recovered / last-good
 //! analysis rather than blanking out.
 
+use tower_lsp::lsp_types::{InlayHintKind, InlayHintLabel, Position, Range};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
 use axle_lsp::{inlay_hints, signature_help};
-use tower_lsp::lsp_types::{InlayHintKind, InlayHintLabel, Position, Range};
 
 const PATH: &str = "/tmp/scratch.axle";
 

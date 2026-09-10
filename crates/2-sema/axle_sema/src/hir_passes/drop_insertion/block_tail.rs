@@ -11,12 +11,13 @@
 
 use std::collections::HashSet;
 
+use axle_hir::NodeBuilder;
+use axle_hir::{HirBlock, HirExprKind, HirStmt, HirStmtKind, HirType};
+
 use super::{
     collectors::{collect_exit_escaping_locals, collect_locals},
     CleanupEntry, ScopeSerial, Walker,
 };
-use axle_hir::NodeBuilder;
-use axle_hir::{HirBlock, HirExprKind, HirStmt, HirStmtKind, HirType};
 
 impl Walker<'_> {
     /// Stamp the throwing call(s) in a block's tail-expression

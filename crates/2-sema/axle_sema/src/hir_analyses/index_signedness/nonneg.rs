@@ -8,12 +8,14 @@
 //! reading are then the same thing in two places rather than two arithmetics
 //! that agree until they do not.
 
-use super::literal_nonneg;
-use crate::hir_analyses::nonneg_facts::{term_key, NonNegFacts, SRC_INDEX_SIGNEDNESS};
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExprKind, HirForPattern, HirStmt, HirStmtKind, LocalId};
 use axle_sema_kernel::interval::{Interval, POS_INF};
-use std::collections::HashSet;
+
+use super::literal_nonneg;
+use crate::hir_analyses::nonneg_facts::{term_key, NonNegFacts, SRC_INDEX_SIGNEDNESS};
 
 /// Collect every local id that is provably ≥ 0 in `body`.
 ///

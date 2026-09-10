@@ -5,10 +5,11 @@
 //! for that context — `.` → members only, `::` → enum variants /
 //! module exports, `use std::` → stdlib paths, etc.
 
+use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind, Position};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::completion;
 use axle_lsp::document::Document;
-use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind, Position};
 
 fn doc_with(source: &str) -> Document {
     let mut d = Document::new(source, 1);

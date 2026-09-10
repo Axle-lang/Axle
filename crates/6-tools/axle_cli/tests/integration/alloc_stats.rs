@@ -17,10 +17,12 @@
 //! codes — passes over it without a word. The `own`-parameter tests at the
 //! bottom are here for that reason and no other.
 
-use super::support::workspace_root;
+use std::process::Command;
+
 use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
 use axle_codegen::OptLevel;
-use std::process::Command;
+
+use super::support::workspace_root;
 
 /// A loop whose body builds a `Pair` holding two `Wrap`s, handed back across a
 /// call boundary so nothing can scalarise it away.

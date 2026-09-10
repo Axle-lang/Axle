@@ -7,8 +7,8 @@
 //! can't be split across files, so the bodies live there and this block
 //! stays a routing table. Capabilities live in [`crate::capabilities`].
 
-use crate::dispatch::Settle;
-use crate::document::Document;
+use std::path::Path;
+
 use dashmap::DashMap;
 use tower_lsp::jsonrpc::Result as LspResult;
 use tower_lsp::lsp_types::request::{GotoDeclarationParams, GotoDeclarationResponse};
@@ -35,7 +35,9 @@ use tower_lsp::{Client, LanguageServer};
 use tracing::instrument;
 
 use axle_fmt::{FmtConfig, FmtOverrides};
-use std::path::Path;
+
+use crate::dispatch::Settle;
+use crate::document::Document;
 
 pub struct AxleLanguageServer {
     pub client: Client,

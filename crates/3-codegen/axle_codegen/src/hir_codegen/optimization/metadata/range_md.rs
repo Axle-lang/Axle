@@ -30,11 +30,12 @@
 //! owns them — `@llvm.assume` in `expr::args`, which is
 //! control-dependent by construction — and never stamped here.
 
+use inkwell::values::InstructionOpcode;
+use inkwell::values::{BasicValueEnum, InstructionValue};
+
 use axle_codegen_kernel::MdBuilder;
 use axle_common::abi::llvm_md;
 use axle_hir::HirType;
-use inkwell::values::InstructionOpcode;
-use inkwell::values::{BasicValueEnum, InstructionValue};
 
 use crate::error::CodegenError;
 

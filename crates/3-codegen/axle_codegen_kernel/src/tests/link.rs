@@ -14,14 +14,15 @@
 //! `write_bitcode_to_memory` output — the exact producer the back-end feeds
 //! it — rather than a hand-typed byte string.
 
+use inkwell::attributes::AttributeLoc;
+use inkwell::context::Context;
+use inkwell::module::{Linkage, Module};
+
 use crate::link::{
     import_bitcode_as_available_externally, import_ir_as_available_externally,
     import_ir_as_linkonce_odr, link_bitcode_module, ModuleLinkError, LL_ATTR_TARGET_CPU,
     LL_ATTR_TARGET_FEATURES,
 };
-use inkwell::attributes::AttributeLoc;
-use inkwell::context::Context;
-use inkwell::module::{Linkage, Module};
 
 /// A textual leaf: one definition carrying host-CPU tuning (which the import
 /// paths strip) and one declaration (which they must leave alone). Trailing

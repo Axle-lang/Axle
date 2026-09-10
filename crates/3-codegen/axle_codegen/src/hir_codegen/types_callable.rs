@@ -10,9 +10,10 @@
 //! the env itself would be a second definition of the convention, and the
 //! two would agree until one of them was edited.
 
+use inkwell::types::{BasicMetadataTypeEnum, FunctionType, StructType};
+
 use axle_codegen_kernel::{code_fn_type, fat_pointer_type, CallShape};
 use axle_hir::HirType;
-use inkwell::types::{BasicMetadataTypeEnum, FunctionType, StructType};
 
 use super::types::HirTypeMapper;
 use crate::error::CodegenError;

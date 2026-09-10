@@ -6,12 +6,13 @@
 //! state at that node *more precise* and so proves more — the direction of the
 //! error is toward eliding a check nothing bounds.
 
-use super::*;
 use axle_diagnostics::Span;
 use axle_hir::{
     HirDoWhileStmt, HirExpr, HirExprKind, HirIfStmt, HirLoopMeta, HirNodeId, HirStmt, HirStmtKind,
     HirType, HirWhileStmt,
 };
+
+use super::*;
 
 fn sp() -> Span {
     Span::new(0, 1)

@@ -2,11 +2,12 @@
 //! atoms it delegates to (literal, identifier, unary, await, async
 //! block, struct init, array literal).
 
+use axle_ast::{Expression, ExpressionKind, Span, UnaryOp};
+use axle_lexer::Token;
+
 use super::PREFIX_BINDING_POWER;
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::{Expression, ExpressionKind, Span, UnaryOp};
-use axle_lexer::Token;
 
 impl Parser {
     pub fn parse_prefix(&mut self) -> Result<Expression, ParseError> {

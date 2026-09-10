@@ -5,11 +5,13 @@
 //! build walk — where the control-flow modelling and its soundness argument
 //! live — is not read alongside plain field projections.
 
+use std::collections::HashMap;
+
+use axle_sema_kernel::dataflow::propagate;
+
 use super::Cfg;
 use crate::hir_analyses::relational::cfg_types::Payload;
 use crate::hir_analyses::relational::record::Rec;
-use axle_sema_kernel::dataflow::propagate;
-use std::collections::HashMap;
 
 impl Cfg<'_> {
     /// The exit nodes (returns / throws + fallthrough tail).

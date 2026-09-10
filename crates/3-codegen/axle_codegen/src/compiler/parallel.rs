@@ -12,18 +12,21 @@
 //! left is the Axle half: which plan a worker builds, and what a split build
 //! reports.
 
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use inkwell::context::Context;
+
+use axle_codegen_kernel::UnitEmitError;
+use axle_common::Profiler;
+use axle_hir::HirProgram;
+
 use super::Compiler;
 use crate::binary::{write_module, MachineSource, ObjectEmit, TargetCpu};
 use crate::ensure_targets_for_triple;
 use crate::error::{internal_err, llvm_err_vec, msg, CodegenError};
 use crate::timings::{self, EMIT_DEPTH, IR_BUILD, LLVM_OPT, OBJ_EMIT};
 use crate::units::UnitPlan;
-use axle_codegen_kernel::UnitEmitError;
-use axle_common::Profiler;
-use axle_hir::HirProgram;
-use inkwell::context::Context;
-use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 /// What one unit spent, so a split build reports the stages a single-module
 /// build reports.

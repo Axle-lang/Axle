@@ -13,9 +13,10 @@
 //! constants, which is what lets a value check run without executing
 //! anything: the folded `i64` is read straight back off the returned value.
 
+use inkwell::context::Context;
+
 use super::i64_fn_fixture;
 use crate::{FnBuilder, IrError};
-use inkwell::context::Context;
 
 /// `mulhiₛ(l, m)` computed independently, in Rust, at 128 bits.
 fn mulhi_reference(l: i64, m: i64) -> i64 {

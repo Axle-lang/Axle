@@ -8,9 +8,10 @@
 //! the buffer is fully written by the stores below and the scope-exit
 //! `DropArray` releases it with `libc::free` reading the length header.
 
+use inkwell::values::BasicValueEnum;
+
 use axle_codegen_kernel::{ElemGep, InBounds, IndexProof};
 use axle_hir::{HirAllocStrategy, HirExpr, HirType};
-use inkwell::values::BasicValueEnum;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;

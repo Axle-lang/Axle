@@ -23,8 +23,9 @@
 //! The two samples allocate the same 1024 slots and exit 0 either way: what the
 //! pair separates is what can be *proven*, never what is computed.
 
-use super::support::{emit_ir, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir, workspace_root};
 
 const COVERED: &str = "tests/samples/compile_pass/optimize/malloc_count_bounded_covered.axle";
 const UNPROVEN: &str = "tests/samples/compile_pass/optimize/malloc_count_bounded_unproven.axle";

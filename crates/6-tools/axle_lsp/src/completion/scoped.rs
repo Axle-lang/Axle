@@ -6,15 +6,17 @@
 //! Kept apart from member completion so the two receiver kinds — a value
 //! (`.`) versus a type-level scope (`::`) — stay one responsibility each.
 
+use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
+
+use axle_hir::naming;
+use axle_hir::stdlib_metadata::{HirFunctionExport, HirModuleExport, Visibility};
+use axle_hir::HirTypeDef;
+
 use crate::completion::members::bare_method_name;
 use crate::completion::{apply_call_snippet, names_analysis, smethod_data};
 use crate::document::Document;
 use crate::render;
 use crate::stdlib::stdlib;
-use axle_hir::naming;
-use axle_hir::stdlib_metadata::{HirFunctionExport, HirModuleExport, Visibility};
-use axle_hir::HirTypeDef;
-use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
 
 /// `Namespace::|` completion. A `::` path names a *type-level* scope, so
 /// the only members it can reach are an enum's variants or a class's

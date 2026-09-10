@@ -1,14 +1,15 @@
 //! `class Name { … }` declarations and their constructor/field members.
 
-use crate::declarations::structs::MemberProbe;
-use crate::error::ParseError;
-use crate::messages::{ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_EXPECTED_METHOD_IN_WHEN};
-use crate::parser::Parser;
 use axle_ast::{
     Annotation, Block, ClassDecl, ClassMember, ConstructorDecl, DeclarationKind, StructField,
     Visibility, WhenBlock,
 };
 use axle_lexer::Token;
+
+use crate::declarations::structs::MemberProbe;
+use crate::error::ParseError;
+use crate::messages::{ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_EXPECTED_METHOD_IN_WHEN};
+use crate::parser::Parser;
 
 /// One parsed class/exception body item: a regular member, or a
 /// `when T: Bound { … }` conditional-method group. Routed into the

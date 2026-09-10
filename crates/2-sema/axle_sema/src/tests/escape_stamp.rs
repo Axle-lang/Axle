@@ -6,9 +6,10 @@
 //! sema; these compile source, so the two together say the fact is both correct
 //! and correctly read.
 
-use super::analyze_code;
 use axle_hir::visitor::{walk_hir_block, HirVisit};
 use axle_hir::{AllocEscape, HirExpr, HirExprKind, HirProgram};
+
+use super::analyze_code;
 
 /// The verdict on every allocation of the named function, in body order.
 ///

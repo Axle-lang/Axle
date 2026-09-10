@@ -31,10 +31,11 @@
 //!   default-constructed (`handle = 0`) instance fails cleanly
 //!   instead of dereferencing null.
 
-use crate::native::diagnostics;
 use axle_common::lang::exception_name as exception_class_name;
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_runtime::sync::Mutex;
+
+use crate::native::diagnostics;
 
 /// Heap-`Box` `value` and return its address as an `i64` handle.
 /// Never returns `0` for a real allocation.

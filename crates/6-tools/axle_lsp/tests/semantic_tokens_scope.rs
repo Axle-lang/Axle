@@ -7,10 +7,11 @@
 //! exactly `print` (length 5) and the string literal is a separate
 //! STRING token.
 
+use tower_lsp::lsp_types::SemanticTokens;
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
 use axle_lsp::semantic_tokens;
-use tower_lsp::lsp_types::SemanticTokens;
 
 fn doc_with(source: &str) -> Document {
     let mut d = Document::new(source, 1);

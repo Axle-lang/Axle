@@ -14,11 +14,13 @@
 //! the single stable offset the native `ExceptionPayload` ABI depends
 //! on even when a subclass re-declares it.
 
-use crate::hir_builder::ctx::FieldLayoutEntry;
-use crate::hir_builder::type_def::ast_visibility_to_hir;
+use std::collections::HashSet;
+
 use axle_diagnostics::Span;
 use axle_hir::HirField;
-use std::collections::HashSet;
+
+use crate::hir_builder::ctx::FieldLayoutEntry;
+use crate::hir_builder::type_def::ast_visibility_to_hir;
 
 /// Prepend `base_layout`'s entries to `own_layout`, skipping any name
 /// the derived class re-declares. Single source of the

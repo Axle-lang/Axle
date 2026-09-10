@@ -3,13 +3,14 @@
 //! [`super::emit_body`]. (Pass 1 declares the user struct types — see
 //! [`crate::hir_codegen::decl_types`].)
 
+use inkwell::module::Linkage;
+use inkwell::values::FunctionValue;
+
 use axle_codegen_kernel::{
     apply_fn_attr, apply_fn_memory_effect, apply_fn_plan, apply_fn_string, AttrKind, FnAttrPlan,
     LL_ATTR_TARGET_CPU, LL_ATTR_TARGET_FEATURES,
 };
 use axle_hir::{HirFunction, HirType};
-use inkwell::module::Linkage;
-use inkwell::values::FunctionValue;
 
 use super::return_policy::effective_return_type;
 use crate::error::CodegenError;

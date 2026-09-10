@@ -14,9 +14,10 @@
 //! shape (`f32xN` → `i32xN`, `f64xN` → `i64xN`); for integer lanes the
 //! mask shape equals the operand shape.
 
+use inkwell::values::BasicValueEnum;
+
 use axle_codegen_kernel::{expect_vector, FloatCmp, IntCmp};
 use axle_hir::{HirExpr, VectorShape};
-use inkwell::values::BasicValueEnum;
 
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};

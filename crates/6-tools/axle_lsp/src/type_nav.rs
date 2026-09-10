@@ -7,11 +7,13 @@
 //! span via `HirProgram::type_def_span` and resolve cross-file URIs from
 //! the span's source.
 
-use crate::conversions::{position_to_offset, to_tower_range, uri_for_source};
-use crate::document::Document;
+use tower_lsp::lsp_types::{Location, Position, Url};
+
 use axle_hir::ids::TypeId;
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef};
-use tower_lsp::lsp_types::{Location, Position, Url};
+
+use crate::conversions::{position_to_offset, to_tower_range, uri_for_source};
+use crate::document::Document;
 
 /// Navigate to the declaration of the cursor expression's type.
 pub fn type_definition_at(doc: &Document, uri: &Url, position: Position) -> Option<Location> {

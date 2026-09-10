@@ -12,15 +12,16 @@
 //! name reaching this lookup that is neither a local nor a parameter
 //! is, by construction, an undefined variable.
 
+use axle_diagnostics::Span;
+use axle_hir::naming::INTERNAL_PREFIX;
+use axle_hir::{CastKind, FunctionSig, HirCastExpr, HirExpr, HirExprKind, HirFieldExpr, HirType};
+
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::access::self_field_ref;
 use crate::hir_builder::null_scope::NullKey;
 use crate::hir_builder::scope::SymbolKind;
 use crate::hir_builder::type_scope::TypeKey;
-use axle_diagnostics::Span;
-use axle_hir::naming::INTERNAL_PREFIX;
-use axle_hir::{CastKind, FunctionSig, HirCastExpr, HirExpr, HirExprKind, HirFieldExpr, HirType};
 
 pub(crate) fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
     // `__`-prefixed identifiers are reserved for the compiler and

@@ -18,13 +18,14 @@
 //! the same enum the same way, and one resolution is what keeps the
 //! covered-variant set and the stamped discriminants in agreement.
 
+use axle_ast::Mutability;
+use axle_diagnostics::Span;
+use axle_hir::{HirEnumVariant, HirPattern, HirType, HirTypeDef, LocalId, TypeId};
+
 use super::pattern_lower::declare_pattern_local;
 use crate::error::msg::pattern as pat_msg;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use axle_ast::Mutability;
-use axle_diagnostics::Span;
-use axle_hir::{HirEnumVariant, HirPattern, HirType, HirTypeDef, LocalId, TypeId};
 
 /// Peel `Nullable` wrappers down to a `User(TypeId)` candidate — the
 /// enum a variant pattern matches against. Non-user shapes yield `None`.

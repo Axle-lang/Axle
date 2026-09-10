@@ -21,13 +21,14 @@
 //! and here is why" is a different statement from "nobody looked", and only the
 //! adapter can tell them apart.
 
-use super::*;
-use crate::pass::facts::{self, FactSet};
 use axle_hir::HirProgram;
 use axle_sema_kernel::error::KernelError;
 use axle_sema_kernel::pass::{
     always, no_hook, OrderSpec, PassTier, Pipeline, PipelineEntry, RewritePass, StampPass,
 };
+
+use super::*;
+use crate::pass::facts::{self, FactSet};
 
 /// What the analyses phase needs from the run: whether the optional rows run at
 /// all.

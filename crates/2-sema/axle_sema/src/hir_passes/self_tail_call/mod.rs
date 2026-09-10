@@ -72,6 +72,8 @@ mod rewrite;
 
 use std::collections::HashMap;
 
+use rewrite::{is_tail_self, Tre};
+
 use axle_ast::Mutability;
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
@@ -82,7 +84,6 @@ use axle_hir::{
 };
 
 use crate::hir_passes::LocalMinter;
-use rewrite::{is_tail_self, Tre};
 
 /// Rewrite every eligible self-tail-recursive function into a loop.
 pub(super) fn run(program: &mut HirProgram) {

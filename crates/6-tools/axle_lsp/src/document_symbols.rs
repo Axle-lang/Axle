@@ -6,12 +6,14 @@
 //! traits, aliases) appears at the root. Symbols defined in
 //! anonymous source ids (synthetic ctors, etc.) are skipped.
 
-use crate::conversions::to_tower_range;
-use crate::document::Document;
+use tower_lsp::lsp_types::{DocumentSymbol, SymbolKind};
+
 use axle_diagnostics::{SourceMap, Span};
 use axle_hir::ids::TypeId;
 use axle_hir::{HirFunction, HirProgram, HirTypeDef};
-use tower_lsp::lsp_types::{DocumentSymbol, SymbolKind};
+
+use crate::conversions::to_tower_range;
+use crate::document::Document;
 
 #[allow(deprecated)] // DocumentSymbol.deprecated — required field on the wire.
 pub fn symbols(doc: &Document) -> Vec<DocumentSymbol> {

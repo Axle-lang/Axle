@@ -29,12 +29,14 @@
 //! cache of whatever machine ran CI, and one of the two paths would go
 //! untested wherever the sample's table happened to land.
 
+use std::path::{Path, PathBuf};
+
+use scratch::ScratchExe;
+
 use axle_cli::pipeline::{
     compile_emit_with_opts, compile_to_binary_with_opts, EmitKind, PipelineOptions,
 };
 use axle_codegen::OptLevel;
-use scratch::ScratchExe;
-use std::path::{Path, PathBuf};
 
 #[path = "integration/scratch.rs"]
 mod scratch;

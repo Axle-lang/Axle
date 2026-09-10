@@ -5,8 +5,9 @@
 //! colocated with the position machinery; `axle_common::source`
 //! re-exports this module.
 
-use crate::Span;
 use std::path::PathBuf;
+
+use crate::Span;
 
 /// Identifier for a source file in a [`SourceMap`].
 ///

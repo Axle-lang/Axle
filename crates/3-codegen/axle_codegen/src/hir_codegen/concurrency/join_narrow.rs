@@ -14,10 +14,11 @@
 //! position names, so the caller does not have to say which. Exit: the
 //! builder sits in the walk's exit block, the destination buffer filled.
 
-use axle_codegen_kernel::{CountedLoop, CountedLoopLabels, ElemGep, Signedness};
-use axle_hir::HirType;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{IntValue, PointerValue};
+
+use axle_codegen_kernel::{CountedLoop, CountedLoopLabels, ElemGep, Signedness};
+use axle_hir::HirType;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::array_storage::widen_to_storage;

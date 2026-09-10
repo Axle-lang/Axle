@@ -14,9 +14,10 @@
 //! collection `axle_codegen` folds into a user module as
 //! `available_externally` so these hot leaves inline at their call sites.
 
-use axle_hir::query::borrowed_return::returns_receiver_field;
 use std::fs;
 use std::path::PathBuf;
+
+use axle_hir::query::borrowed_return::returns_receiver_field;
 
 /// Self-contained native hot leaves compiled to inlinable LLVM IR, as
 /// `(source relative to the crate, output file in $OUT_DIR, leaf name)`.

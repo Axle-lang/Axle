@@ -39,21 +39,20 @@
 //! send the user to the spelling that crashes, which is worse than saying
 //! nothing.
 
+use axle_ast::Expression as AstExpression;
+use axle_diagnostics::Span;
+use axle_hir::build::NodeBuilder;
+use axle_hir::{
+    BoundsCheckPolicy, HirAssignExpr, HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirType,
+    IndexSignedness,
+};
+
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::check_index_access;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::access_grp::access::require_integer_index;
 use crate::hir_builder::expr::convert_expression;
-use axle_ast::Expression as AstExpression;
-use axle_diagnostics::Span;
-use axle_hir::build::NodeBuilder;
-
-use axle_hir::{
-    BoundsCheckPolicy, HirAssignExpr, HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirType,
-    IndexSignedness,
-};
-
 use crate::hir_builder::expr::dispatch::calls::wrap_implicit_widening;
 
 /// Reserved intrinsic name for the unchecked read.

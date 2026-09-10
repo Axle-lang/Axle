@@ -15,12 +15,13 @@
 //! codegen exactly like a template; the instantiation that makes the caller
 //! concrete re-specialises the call through [`super::respecialise`].
 
+use axle_diagnostics::Span;
+use axle_hir::{FunctionId, HirExpr, HirFunction, HirType};
+
 use super::body_subst::BodySubstituter;
 use super::subst::{contains_type_param, substitute};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use axle_diagnostics::Span;
-use axle_hir::{FunctionId, HirExpr, HirFunction, HirType};
 
 /// Monomorphise a call to the generic free function `template_fid`: infer the
 /// concrete type arguments from `hir_args`, then return the specialised

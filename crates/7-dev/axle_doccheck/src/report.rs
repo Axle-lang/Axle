@@ -10,9 +10,10 @@
 //! print the same report: a diffable output is what lets CI show *what
 //! changed* rather than *that something is wrong*.
 
-use serde::Serialize;
 use std::fmt::Write as _;
 use std::path::Path;
+
+use serde::Serialize;
 
 /// The check that produced a finding. Stable strings — they are the key an
 /// exception entry is written against, so renaming one silently reactivates

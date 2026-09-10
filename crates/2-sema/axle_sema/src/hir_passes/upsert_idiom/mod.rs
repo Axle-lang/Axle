@@ -70,6 +70,9 @@ mod slot_preserving;
 #[cfg(test)]
 mod tests;
 
+use recognise::Upsert;
+use roles::UpsertOps;
+
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
@@ -77,8 +80,6 @@ use axle_hir::{
     HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, MethodId, NodeBuilder,
     NodeIdAllocator, ScalarSignedness, TypeId,
 };
-use recognise::Upsert;
-use roles::UpsertOps;
 
 /// Fuse every recognised lookup-then-update pair, in every function body.
 pub(crate) fn run(program: &mut HirProgram) {

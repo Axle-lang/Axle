@@ -53,7 +53,6 @@ use axle_sema_kernel::graph::cfg::{CfgError, CfgGraph};
 
 use super::edge::CallEdge;
 use super::resolve::FunctionIndex;
-
 use super::resolve::{resolve_alloc, resolve_target, CtorIndex};
 
 /// How a vtable slot is treated.

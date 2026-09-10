@@ -4,7 +4,6 @@
 //! implements — kept out of the dispatcher so `server.rs` stays a thin
 //! routing layer.
 
-use crate::semantic_tokens;
 use tower_lsp::lsp_types::{
     CallHierarchyServerCapability, CodeActionProviderCapability, CodeLensOptions,
     CompletionOptions, DeclarationCapability, DiagnosticOptions, DiagnosticServerCapabilities,
@@ -15,6 +14,8 @@ use tower_lsp::lsp_types::{
     TextDocumentSyncOptions, TextDocumentSyncSaveOptions, TypeDefinitionProviderCapability,
     WorkDoneProgressOptions,
 };
+
+use crate::semantic_tokens;
 
 /// Build the [`ServerCapabilities`] advertised in `initialize`.
 pub fn server_capabilities() -> ServerCapabilities {

@@ -5,10 +5,11 @@
 //! single-step [`HirProgram::class_base`]) but split out so neither file
 //! carries the other's bulk.
 
+use axle_sema_kernel::graph::chain::{walk_chain, Chain};
+
 use super::HirProgram;
 use crate::ids::TypeId;
 use crate::HirTypeDef;
-use axle_sema_kernel::graph::chain::{walk_chain, Chain};
 
 /// One step up the `base` chain, over the type table alone.
 ///

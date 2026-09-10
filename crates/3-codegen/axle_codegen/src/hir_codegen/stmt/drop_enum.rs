@@ -19,10 +19,11 @@
 //!
 //! Variants with no owning field fall through the `switch` default.
 
-use axle_codegen_kernel::{TagSwitch, TagSwitchLabels};
-use axle_hir::{ArrayElementCleanup, ElementOwnership, EnumPayloadDrop, HirType, LocalId, TypeId};
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::PointerValue;
+
+use axle_codegen_kernel::{TagSwitch, TagSwitchLabels};
+use axle_hir::{ArrayElementCleanup, ElementOwnership, EnumPayloadDrop, HirType, LocalId, TypeId};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

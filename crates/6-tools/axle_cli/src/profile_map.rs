@@ -20,10 +20,12 @@
 //! the only place the two can be joined, and it is written at the moment the
 //! artefact is.
 
-use crate::errors::SourceIndex;
-use axle_hir::HirProgram;
 use std::io::Write;
 use std::path::Path;
+
+use axle_hir::HirProgram;
+
+use crate::errors::SourceIndex;
 
 /// Extension appended to the artefact's own path.
 pub const MAP_EXTENSION: &str = "axlemap";

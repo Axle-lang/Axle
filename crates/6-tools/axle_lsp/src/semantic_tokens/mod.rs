@@ -33,9 +33,10 @@ mod legend;
 
 pub use legend::{legend, token_modifiers, token_types};
 
-use crate::document::Document;
 use collector::TokenCollector;
 use tower_lsp::lsp_types::{Range, SemanticTokens};
+
+use crate::document::Document;
 
 /// `textDocument/semanticTokens/full` — every classifiable token in the
 /// document.

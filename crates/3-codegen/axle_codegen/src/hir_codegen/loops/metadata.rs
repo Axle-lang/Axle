@@ -27,10 +27,11 @@
 //! `MdNode::distinct_self_referential` owns that shape, identity slot
 //! included, so this module hands it properties and nothing else.
 
+use inkwell::values::{BasicMetadataValueEnum, InstructionValue};
+
 use axle_codegen_kernel::{MdBuilder, MdNode};
 use axle_common::abi::loop_hints;
 use axle_common::{IntKind, VectorizeHint};
-use inkwell::values::{BasicMetadataValueEnum, InstructionValue};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;

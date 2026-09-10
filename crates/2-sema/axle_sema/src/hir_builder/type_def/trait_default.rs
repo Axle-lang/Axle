@@ -28,16 +28,18 @@
 //! relocates only the self-referential primitive bodies the build carries
 //! (guarded by `default_body_graftable`); richer ones need a shared remapper.
 
-use super::{as_named, supertypes};
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::function;
+use std::collections::{HashMap, HashSet};
+
 use axle_ast::declaration::{ClassDecl, ClassMember, TraitDecl, TraitMethod};
 use axle_diagnostics::Span;
 use axle_hir::{
     naming, FunctionId, HirExpr, HirFunction, HirFunctionKind, HirType, HirVisitMut,
     NodeIdAllocator, TraitDefaultImpl, TypeId,
 };
-use std::collections::{HashMap, HashSet};
+
+use super::{as_named, supertypes};
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::function;
 
 /// Reserve a `FunctionId` and record a `trait_default_impls` entry for every
 /// defaulted trait method `c` omits. Called from pass 1 (`preregister_ids`):

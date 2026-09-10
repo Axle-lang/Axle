@@ -27,9 +27,10 @@
 //! arithmetic / comparison / cast node — `const_fold`, `cse`, `licm`,
 //! `auto_vectorize`, …), so those nodes are stamped too.
 
+use std::collections::HashMap;
+
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef, ScalarSignedness, TypeId};
-use std::collections::HashMap;
 
 /// Entry point — stamp every scalar op node in every function body.
 pub(crate) fn run(program: &mut HirProgram) {

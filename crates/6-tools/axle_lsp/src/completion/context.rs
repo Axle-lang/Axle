@@ -2,9 +2,10 @@
 //! the cursor (no re-lex / re-parse) that classifies what the cursor sits
 //! in, so each context proposes only the relevant items.
 
-use crate::conversions::position_to_offset;
 use ropey::Rope;
 use tower_lsp::lsp_types::Position;
+
+use crate::conversions::position_to_offset;
 
 #[derive(Debug, Clone)]
 pub(super) enum CompletionContext {

@@ -9,14 +9,15 @@
 //! [`build_join_create`] helper, so both surfaces share one recognition
 //! site and one set of checks.
 
+use axle_ast::Expression as AstExpression;
+use axle_diagnostics::Span;
+use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirJoinCreate, HirType};
+
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::mem::array_concat::build_array_concat;
 use crate::hir_checks::async_check::handle_type_is_portable;
-use axle_ast::Expression as AstExpression;
-use axle_diagnostics::Span;
-use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirJoinCreate, HirType};
 
 /// Compiler-intrinsic dispatch for `Async::all(futures)`. Returns
 /// `Some(expr)` when `method` is `"all"`; `None` lets the caller fall

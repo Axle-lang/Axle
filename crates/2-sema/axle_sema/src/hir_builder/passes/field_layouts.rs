@@ -24,15 +24,16 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
-use crate::hir_builder::type_def::{as_named, layout};
-use crate::hir_builder::types::resolve_type_silent;
 use axle_ast::declaration::{ClassDecl, ClassMember, DeclarationKind};
 use axle_ast::Program;
 use axle_common::limits::MAX_INHERITANCE_DEPTH;
 use axle_diagnostics::Span;
 use axle_hir::TypeId;
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
+use crate::hir_builder::type_def::{as_named, layout};
+use crate::hir_builder::types::resolve_type_silent;
 
 /// One user class declaration reachable by `TypeId`, with the span the
 /// diagnostic points at.

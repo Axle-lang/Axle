@@ -34,13 +34,16 @@
 //!
 //! Entry: `render(unit, filter)`.
 
-use crate::compile::Unit;
-use crate::envelope::{Envelope, Verdict};
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::{json, Value};
+
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLocal, HirStmt, HirStmtKind, LocalId};
 use axle_sema::pretty::pretty_type;
-use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+
+use crate::compile::Unit;
+use crate::envelope::{Envelope, Verdict};
 
 /// What the caller asked to see.
 pub struct Filter<'a> {

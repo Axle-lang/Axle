@@ -13,8 +13,9 @@
 //! is what the kernel has no view on: which symbol aborts, what it is told,
 //! and how cold the abort path is.
 
-use super::{FnBuilder, GuardAbort, GuardLabels, IntCmp, IrResult, OrderRel, Signedness};
 use inkwell::values::{InstructionValue, IntValue};
+
+use super::{FnBuilder, GuardAbort, GuardLabels, IntCmp, IrResult, OrderRel, Signedness};
 
 /// The inclusive range of values an integer type holds, at a width wide
 /// enough for every one of them.

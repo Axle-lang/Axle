@@ -1,10 +1,11 @@
 //! Parse `for`, `while`, `do-while`, and `for-of` loops.
 
+use axle_ast::{ForPattern, Span, Statement, StatementKind, VectorizeHint};
+use axle_lexer::Token;
+
 use crate::error::ParseError;
 use crate::messages::{ERR_EXPECTED_FOR_PATTERN, ERR_FOR_PATTERN_EXPECTED_CLOSE};
 use crate::parser::Parser;
-use axle_ast::{ForPattern, Span, Statement, StatementKind, VectorizeHint};
-use axle_lexer::Token;
 
 impl Parser {
     /// Parse for or foreach loop, optionally carrying a `@vectorize`

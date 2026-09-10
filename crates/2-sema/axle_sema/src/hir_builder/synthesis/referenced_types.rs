@@ -11,17 +11,16 @@
 //! exhaustive — a new declaration or member shape is a missing arm in one
 //! file rather than a quiet gap inside a function that does something else.
 
+use axle_ast::declaration::DeclarationKind;
 /// Collect every type referenced by a class base / trait / member
 /// or a free-function signature across `ast`, flattened to a list of
 /// [`TypeRef`]s for `synthesize_user_class_bases` to resolve. Recording
 /// the outermost `<...>` lets the caller materialise generic
 /// instantiations eagerly, before `preregister_ids` reserves user slots.
-use axle_ast::declaration::DeclarationKind;
 use axle_ast::Program;
 
-use crate::hir_builder::declaration_visitor;
-
 use super::TypeRef;
+use crate::hir_builder::declaration_visitor;
 
 pub(super) fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
     use axle_ast::AxleType;

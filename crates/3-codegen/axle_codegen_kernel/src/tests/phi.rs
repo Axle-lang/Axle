@@ -12,11 +12,12 @@
 //! induction variable that silently split into two would miscompile every
 //! loop.
 
+use inkwell::context::Context;
+use inkwell::types::BasicTypeEnum;
+
 use super::i64_fn_fixture;
 use crate::builder::{IntCmp, PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH};
 use crate::{FnBuilder, IrError};
-use inkwell::context::Context;
-use inkwell::types::BasicTypeEnum;
 
 #[test]
 fn test_phi_two_matching_incomings_joins_the_branches() {

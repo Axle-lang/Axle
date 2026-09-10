@@ -39,10 +39,12 @@ mod subject;
 pub use blocker::Blocker;
 pub use subject::Subject;
 
+use std::cell::RefCell;
+
+use axle_common::journal::{Guard, Journal, JournalSlot};
+
 use crate::ids::{FunctionId, HirNodeId};
 use crate::Reason;
-use axle_common::journal::{Guard, Journal, JournalSlot};
-use std::cell::RefCell;
 
 /// What a pass concluded at one site.
 #[derive(Debug, Clone)]

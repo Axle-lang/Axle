@@ -14,14 +14,16 @@
 //! Exit invariant: a rendered [`SignatureHelp`], or `None` when no public
 //! stdlib `static fn` of that name exists.
 
-use crate::completion::{format_type_ref, stdlib_static_export};
-use crate::stdlib::stdlib;
-use axle_hir::stdlib_metadata::{HirClassExport, HirFunctionExport, Visibility};
-use axle_hir::{naming, BuiltinId};
 use tower_lsp::lsp_types::{
     Documentation, MarkupContent, MarkupKind, ParameterInformation, ParameterLabel, SignatureHelp,
     SignatureInformation,
 };
+
+use axle_hir::stdlib_metadata::{HirClassExport, HirFunctionExport, Visibility};
+use axle_hir::{naming, BuiltinId};
+
+use crate::completion::{format_type_ref, stdlib_static_export};
+use crate::stdlib::stdlib;
 
 /// Render a [`SignatureHelp`] from a stdlib metadata export, clamping the
 /// raw active index to the last declared parameter so an over-typed call

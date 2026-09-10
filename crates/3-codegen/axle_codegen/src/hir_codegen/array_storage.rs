@@ -11,9 +11,10 @@
 //! runs before a store (`SSA → storage`). Both are no-ops when the
 //! HIR type and its storage type already match.
 
+use inkwell::values::{BasicValueEnum, InstructionOpcode};
+
 use axle_codegen_kernel::{expect_int, operand_value};
 use axle_hir::{HirLValue, HirType};
-use inkwell::values::{BasicValueEnum, InstructionOpcode};
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;

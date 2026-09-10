@@ -1,10 +1,11 @@
 //! Postfix expression handlers: `.`, `?.`, `[]`, call, `++` / `--`,
 //! plus the shared call-argument list parsers.
 
-use crate::error::ParseError;
-use crate::parser::Parser;
 use axle_ast::{Expression, ExpressionKind, Span};
 use axle_lexer::Token;
+
+use crate::error::ParseError;
+use crate::parser::Parser;
 
 impl Parser {
     pub(super) fn parse_postfix_dot(

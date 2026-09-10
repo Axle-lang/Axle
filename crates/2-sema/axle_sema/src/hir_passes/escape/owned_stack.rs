@@ -42,13 +42,15 @@
 //! whichever operator made it: the scan counts `Assign` and `Compound`
 //! stores alike, so the gate reads every write a field receives.
 
-use super::owned_util::{collect_destructor_classes, owned_heap_field_indices};
+use std::collections::{HashMap, HashSet};
+
 use axle_hir::visitor::{walk_hir_expr, walk_hir_expr_mut, walk_hir_stmt, HirVisit, HirVisitMut};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirProgram, HirStmt, HirStmtKind,
     HirTypeDef, LocalId, TypeId,
 };
-use std::collections::{HashMap, HashSet};
+
+use super::owned_util::{collect_destructor_classes, owned_heap_field_indices};
 
 /// Promote the single-write owned-heap leaf children of every frame-confined
 /// (`StackAlloc`) inlined container to `StackAlloc`, and record each such

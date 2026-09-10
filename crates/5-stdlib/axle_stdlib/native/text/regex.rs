@@ -8,12 +8,14 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use crate::native::handles;
+use regex::Regex;
+
 use axle_common::lang::exception_name as exception_class_name;
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_runtime::sync::Mutex;
 use axle_stdlib_macros::axle_native;
-use regex::Regex;
+
+use crate::native::handles;
 
 /// Registry handle for a compiled regex pattern. Wraps a `regex::Regex`
 /// directly; immutable after construction so it can be shared across matchers.

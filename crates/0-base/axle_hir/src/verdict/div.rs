@@ -3,9 +3,10 @@
 //! Carried by [`crate::HirArithBinary`]; written by `axle_sema`'s divisor
 //! analyses, read by codegen's arithmetic lowering.
 
+use serde::{Deserialize, Serialize};
+
 use super::ProvenRange;
 use crate::stamp::Stamped;
-use serde::{Deserialize, Serialize};
 
 /// Everything the division lowering needs about one `Div` / `Mod` beyond its
 /// operands: the guard plan, and what an interval proof established about each

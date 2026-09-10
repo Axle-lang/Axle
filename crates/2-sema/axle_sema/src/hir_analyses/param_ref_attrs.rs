@@ -73,12 +73,14 @@
 //! Entry: the built HIR after drop-insertion / async lowering. Exit:
 //! every `HirParameter.abi_attrs.{readonly, writeonly, nocapture}` stamped.
 
-use super::param_abi_attrs::{param_lowers_to_pointer, AbiTypeIds};
-use crate::hir_checks::ownership::borrow_escape::is_escapable_ref;
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind};
 use axle_hir_facts::ownership::param::capture::{captured_params, place_root};
-use std::collections::HashSet;
+
+use super::param_abi_attrs::{param_lowers_to_pointer, AbiTypeIds};
+use crate::hir_checks::ownership::borrow_escape::is_escapable_ref;
 
 /// Stamp `abi_attrs.{readonly, writeonly, nocapture}` on every parameter
 /// of every user function in `program`.

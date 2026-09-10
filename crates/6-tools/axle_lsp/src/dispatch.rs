@@ -2,13 +2,15 @@
 //! re-analysis pipeline and the panic-trapping document accessor. Kept
 //! out of [`crate::server`] so the dispatcher stays pure trait routing.
 
+use std::panic::AssertUnwindSafe;
+use std::path::PathBuf;
+
+use tower_lsp::lsp_types::Url;
+
 use crate::analysis::analyze_project;
 use crate::diagnostics;
 use crate::document::Document;
 use crate::server::AxleLanguageServer;
-use std::panic::AssertUnwindSafe;
-use std::path::PathBuf;
-use tower_lsp::lsp_types::Url;
 
 /// Settle window before a `didChange` triggers analysis. 150 ms is long
 /// enough to coalesce a keystroke burst into one re-analysis, short

@@ -5,10 +5,11 @@
 //! A method rename rewrites only the call sites of *that* `(class, method)`
 //! pair, never a same-named method on a sibling class.
 
+use tower_lsp::lsp_types::{Position, Url};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
 use axle_lsp::rename;
-use tower_lsp::lsp_types::{Position, Url};
 
 fn doc_with(source: &str) -> Document {
     let mut d = Document::new(source, 1);

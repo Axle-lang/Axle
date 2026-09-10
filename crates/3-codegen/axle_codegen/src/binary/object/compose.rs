@@ -7,13 +7,14 @@
 
 use std::path::{Path, PathBuf};
 
-use axle_codegen_kernel::DEFAULT_RELOC;
-use axle_common::timed;
 use inkwell::context::Context;
 use inkwell::memory_buffer::MemoryBuffer;
 use inkwell::module::Module;
 use inkwell::targets::TargetMachine;
 use inkwell::OptimizationLevel;
+
+use axle_codegen_kernel::DEFAULT_RELOC;
+use axle_common::timed;
 
 use super::machine::write_module;
 use super::plan::{BinaryEmitPlan, MachineSource, ObjectEmit, TargetCpu};

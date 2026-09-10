@@ -42,11 +42,12 @@
 //! Language-agnostic (L0, R-09): the unit, sink, gating context and
 //! invalidation domain are all the caller's types.
 
+use axle_common::{timed, Profiler};
+
 use super::contract::{Changed, ScheduledPass};
 use super::order::{check_order, OrderSpec, PassTier};
 use super::PassObserver;
 use crate::error::KernelError;
-use axle_common::{timed, Profiler};
 
 /// Profiler nesting depth of a scheduled pass — one below the phase the driver
 /// is called under, so `axle build --verbose` nests each row inside it.

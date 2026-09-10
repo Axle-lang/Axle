@@ -11,9 +11,10 @@
 //! fields are LLVM constants, which skips the alloca + 3 stores +
 //! load round-trip a `0..10` literal would otherwise pay at -O0.
 
-use axle_hir::{HirExpr, HirType};
 use inkwell::types::{BasicType, StructType};
 use inkwell::values::{BasicValueEnum, IntValue};
+
+use axle_hir::{HirExpr, HirType};
 
 use super::{numeric, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};

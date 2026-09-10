@@ -7,10 +7,11 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use axle_codegen_kernel::{EmitFormat, Reloc};
-use axle_common::{timed, Profiler};
 use inkwell::context::Context;
 use inkwell::module::Module;
+
+use axle_codegen_kernel::{EmitFormat, Reloc};
+use axle_common::{timed, Profiler};
 
 use super::pipeline::HostTuning;
 use super::Compiler;

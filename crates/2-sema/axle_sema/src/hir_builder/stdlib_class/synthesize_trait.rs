@@ -11,12 +11,13 @@
 //! `ThreadPoolExecutor.execute(Runnable)`) to type-check in user
 //! compilation units.
 
-use super::free_function::with_saved_fn_counters;
-use super::type_ref::{lower_type_ref, resolve_throws_names};
-use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirTypeExportKind;
 use axle_hir::{HirEnumVariant, HirParameter, HirTraitMethod, HirTypeDef, TypeId};
+
+use super::free_function::with_saved_fn_counters;
+use super::type_ref::{lower_type_ref, resolve_throws_names};
+use crate::hir_builder::ctx::LowerCtx;
 
 /// Synthesise the trait named `iface_name` if the stdlib
 /// metadata knows about it. Returns the newly-allocated [`TypeId`]

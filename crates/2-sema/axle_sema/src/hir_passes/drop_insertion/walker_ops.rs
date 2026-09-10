@@ -9,13 +9,14 @@
 
 use std::collections::HashSet;
 
-use super::{collectors::collect_locals, CleanupEntry, Walker};
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, HirStmtRewrite, HirVisit};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl,
     LocalId,
 };
+
+use super::{collectors::collect_locals, CleanupEntry, Walker};
 
 /// The id-derived name a hoisted return-value temp carries. Single-sourced
 /// so [`Walker::hoist_into_temp`] reconstructs it from the id alone instead

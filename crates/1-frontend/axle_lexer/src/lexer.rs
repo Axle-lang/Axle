@@ -1,8 +1,11 @@
+use std::fmt;
+
+use logos::Logos;
+
+use axle_diagnostics::Span;
+
 use crate::error::LexError;
 use crate::token::Token;
-use axle_diagnostics::Span;
-use logos::Logos;
-use std::fmt;
 
 /// Token with its position in source code
 #[derive(Debug, Clone, PartialEq)]

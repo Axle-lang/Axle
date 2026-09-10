@@ -400,27 +400,3 @@ déplacerait simplement le problème.
 ce qu'il vaut parce que ses tests montent un module LLVM jouet en dix lignes ;
 s'il nommait `HirType`, tester une région de blocs demanderait de fabriquer du
 HIR, et un bug du φ se cacherait derrière un bug de la politique sema.
-
----
-
-## §88. L'ordre des `use` ne vaut que sur les fichiers que la branche a touchés 🟢
-
-Un fichier lit ses imports en trois groupes — `std`, les crates externes
-(`axle_codegen_kernel`, `inkwell`, …), puis `crate::` / `super::` — séparés par
-une ligne vide, ce qui laisse rustfmt trier chaque groupe et rend visible d'où
-vient un nom. La règle est écrite (G-6) et appliquée aux ~150 fichiers de la
-campagne des portes du kernel.
-
-Le reste de `crates/` est encore en un seul bloc trié alphabétiquement, où
-`crate::error` précède `axle_codegen_kernel::` sans que ce soit une décision.
-
-**Ce qui le bloque** : rien, sinon la taille — le geste est mécanique et
-vérifiable (`cargo fmt` puis `clippy`), mais il touche presque tous les fichiers
-du dépôt et noierait n'importe quel diff avec lequel il voyagerait. Il vaut son
-propre commit, et rien d'autre dedans.
-
-**Le piège à connaître** : un fichier de test porte des fixtures Rust dans des
-`r#"…"#`, dont les lignes commencent en colonne 0 par `use`. Un script qui
-balaie tout le fichier réécrit la fixture — et une fixture de
-`axle_internal_lint/tests/passes.rs` compte précisément ses lignes `use`. Ne
-traiter que le premier bloc d'imports après l'en-tête.

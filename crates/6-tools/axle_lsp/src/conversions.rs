@@ -11,10 +11,11 @@
 //! [`axle_diagnostics::source::column_utf16_to_bytes`], the symmetric
 //! inverse of the forward direction's `character` encoding.
 
-use axle_diagnostics::source::{column_utf16_to_bytes, LspRange as AxleLspRange};
-use axle_diagnostics::{SourceId, SourceMap};
 use ropey::Rope;
 use tower_lsp::lsp_types::{Position, Range, Url};
+
+use axle_diagnostics::source::{column_utf16_to_bytes, LspRange as AxleLspRange};
+use axle_diagnostics::{SourceId, SourceMap};
 
 /// Convert an LSP position to a byte offset inside the rope.
 /// Returns `None` if the position lies past the rope's last line.

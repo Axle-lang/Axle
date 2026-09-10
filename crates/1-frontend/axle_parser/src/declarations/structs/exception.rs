@@ -11,11 +11,12 @@
 //! exception (an exception always derives an exception); any entries
 //! after the first comma are traits.
 
-use crate::error::ParseError;
-use crate::parser::Parser;
 use axle_ast::{AxleType, ClassDecl, DeclarationKind};
 use axle_common::lang::exception_name;
 use axle_lexer::Token;
+
+use crate::error::ParseError;
+use crate::parser::Parser;
 
 impl Parser {
     /// Parse an `exception` declaration and desugar it to a `ClassDecl`

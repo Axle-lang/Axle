@@ -4,9 +4,10 @@
 //! `while` / `do-while` / `for` / `for-of` bodies; both `break` and
 //! `continue` resolve against the innermost loop.
 
-use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{HirFunction, HirStmt, HirStmtKind};
+
+use crate::error::SemanticError;
 
 /// Walk one function body and emit E0008 / E0013 for every stray
 /// `break` / `continue`.

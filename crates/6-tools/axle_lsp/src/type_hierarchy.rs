@@ -13,11 +13,13 @@
 //! Stdlib / synthesised types (no source span) are skipped, so the
 //! hierarchy shows only navigable, user-meaningful nodes.
 
-use crate::conversions::{position_to_offset, to_tower_range, uri_for_source};
-use crate::document::Document;
+use tower_lsp::lsp_types::{Position, SymbolKind, TypeHierarchyItem, Url};
+
 use axle_diagnostics::SourceMap;
 use axle_hir::{HirProgram, HirTypeDef, TypeId};
-use tower_lsp::lsp_types::{Position, SymbolKind, TypeHierarchyItem, Url};
+
+use crate::conversions::{position_to_offset, to_tower_range, uri_for_source};
+use crate::document::Document;
 
 /// Resolve the cursor to the single type-hierarchy root.
 pub fn prepare(doc: &Document, uri: &Url, position: Position) -> Option<Vec<TypeHierarchyItem>> {

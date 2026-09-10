@@ -10,9 +10,9 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirLenSource, HirStmt, HirStmtKind, HirType, LocalId,
 };
+use axle_hir_facts::place::index::{classify, IndexClass};
 
 use super::declared::{declared_in, declared_inside};
-use axle_hir_facts::place::index::{classify, IndexClass};
 
 /// One recognised gather, with everything the rewrite needs.
 ///

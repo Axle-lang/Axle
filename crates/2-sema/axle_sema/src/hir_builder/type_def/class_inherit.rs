@@ -12,14 +12,14 @@
 //! whatever the source declaration order. Exit: a resolved
 //! `(base, traits)` pair, and a field list in base-first offset order.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
 use axle_ast::declaration::ClassDecl;
 use axle_diagnostics::Span;
 use axle_hir::{HirField, TypeId};
 
 use super::as_named;
 use super::layout;
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
 
 /// Prepend the immediate base-class fields to `own_fields`/`own_layout`
 /// so a derived-class instance can read/write inherited fields (e.g.

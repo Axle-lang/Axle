@@ -15,13 +15,14 @@
 //! `BoundsCheckPolicy::Elided`: a missed proof leaves the conservative `Checked`
 //! in place, so an un-run pass costs guards and never safety.
 
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir::{BoundsCheckPolicy, HirExpr, HirLValue, HirLenSource, HirNodeId, Reason};
+use axle_sema_kernel::interval::Interval;
+
 use crate::hir_analyses::nonneg_facts::{interval_fits_index, SRC_RANGE};
 use crate::hir_analyses::range::env::Env;
 use crate::hir_analyses::range::eval::eval;
 use crate::hir_analyses::range::RangeCtx;
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::{BoundsCheckPolicy, HirExpr, HirLValue, HirLenSource, HirNodeId, Reason};
-use axle_sema_kernel::interval::Interval;
 
 /// Descend an assignment target: stamp nested index write sites and apply
 /// any embedded write in a `Field` / `Index` / `Deref` receiver path.

@@ -34,13 +34,15 @@
 //! that is the difference between a fold and a call, with nothing to weigh it
 //! against.
 
-use crate::hir_analyses::call_graph;
-use crate::hir_analyses::inline_expansion::{self, ExpandedSizes};
+use std::collections::HashSet;
+
 use axle_common::limits::{INLINE_ALWAYS_STMT_THRESHOLD, INLINE_HINT_STMT_THRESHOLD};
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::Reason;
 use axle_hir::{FunctionId, HirFunction, HirProgram, InlineHint};
-use std::collections::HashSet;
+
+use crate::hir_analyses::call_graph;
+use crate::hir_analyses::inline_expansion::{self, ExpandedSizes};
 
 /// Build the direct-call cycle set once, then stamp `inline_hint` for
 /// every function against it.

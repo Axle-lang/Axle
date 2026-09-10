@@ -1,12 +1,13 @@
 //! Unit tests for escape analysis — covers `EscapeCollector`
 //! marking rules + `StackPromoter` rewrite contract.
 
-use super::{promote_stack_allocations, stamp_escapes};
 use axle_diagnostics::Span;
 use axle_hir::{
     FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
     HirStmtKind, HirType, TypeId,
 };
+
+use super::{promote_stack_allocations, stamp_escapes};
 
 fn sp() -> Span {
     Span::dummy()

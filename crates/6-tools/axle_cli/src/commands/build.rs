@@ -1,10 +1,11 @@
 //! `axle build` — compile a `.axle` source to the requested artefact
 //! (binary / IR / bitcode / asm / object / HIR / AST dump).
 
+use std::path::Path;
+
 use axle_cli::manifest::Manifest;
 use axle_cli::pipeline;
 use axle_cli::pipeline::{EmitKind, PipelineOptions};
-use std::path::Path;
 
 pub(crate) fn build_command(
     input: &Path,

@@ -1,9 +1,10 @@
 //! [`SsaIdentity`] / [`LlvmTypeIdentity`] coverage — that two values keyed on
 //! them share a cache slot only when they are the same value.
 
-use crate::{FnBuilder, LlvmTypeIdentity, SsaIdentity};
 use inkwell::context::Context;
 use inkwell::types::BasicType;
+
+use crate::{FnBuilder, LlvmTypeIdentity, SsaIdentity};
 
 /// Two instructions with identical operands are two instructions, and the
 /// whole point of keying a CSE cache on identity is that they do not share a

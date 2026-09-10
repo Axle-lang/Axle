@@ -8,14 +8,16 @@
 //! cores. Keeping coverage test-file-driven means new runtime features
 //! ship as `.axle` samples rather than extra Rust tests.
 
+use std::fs;
+
+use axle_cli::pipeline::{analyze_capturing, run_check_pipeline, AnalysisOutcome};
+
 use crate::parallel::{parallel_map, worker_count};
 use crate::support::{
     collect_axle_files, compile_sample_to_exe, expected_error_code, expected_exit_code,
     expected_stderr, live_log, normalize_exit_code, outcome_matches_expected, outcome_summary,
     workspace_root,
 };
-use axle_cli::pipeline::{analyze_capturing, run_check_pipeline, AnalysisOutcome};
-use std::fs;
 
 /// A single `// EXPECTED_EXIT: N` sample, materialised once so workers
 /// can compile + run it without re-reading the file.

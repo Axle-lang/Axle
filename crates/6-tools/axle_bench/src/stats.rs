@@ -1,8 +1,9 @@
 //! Sample collection + descriptive statistics for benchmark runs.
 
+use serde::Serialize;
+
 use crate::error::msg;
 use crate::error::BenchError;
-use serde::Serialize;
 
 /// Descriptive stats for a series of execution-time samples (ms).
 ///

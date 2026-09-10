@@ -4,9 +4,10 @@
 //! runtime trampoline — neither benefits from CPU-specific kernels at
 //! the granularity we dispatch.
 
+use inkwell::values::BasicValueEnum;
+
 use axle_codegen_kernel::{expect_vector, IntCmp};
 use axle_hir::{HirExpr, VectorShape};
-use inkwell::values::BasicValueEnum;
 
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};

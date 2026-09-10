@@ -1,4 +1,3 @@
-use super::*;
 use axle_diagnostics::Span;
 use axle_hir::naming::{ctor_of, dtor_of};
 use axle_hir::{
@@ -7,6 +6,8 @@ use axle_hir::{
     HirLoopMeta, HirNodeId, HirType, HirTypeDef, HirVariableDecl, HirWhileStmt, IncDecOp, LocalId,
     ScalarSignedness,
 };
+
+use super::*;
 
 fn sp() -> Span {
     Span::dummy()

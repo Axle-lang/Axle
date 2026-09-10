@@ -1,12 +1,12 @@
 //! `f(args)` — free-function call lowering.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::{CallableResolution, LowerCtx};
-use crate::hir_builder::expr::convert_expression;
 use axle_ast::{AxleType, Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{HirCallTarget, HirExpr, HirType};
 
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::{CallableResolution, LowerCtx};
+use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::return_ty::{fn_return_type, resolve_return_type};
 use crate::hir_builder::expr::dispatch::calls::signature::{
     check_builtin_signature, check_call_signature, check_indirect_signature,

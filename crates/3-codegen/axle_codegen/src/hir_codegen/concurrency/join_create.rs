@@ -15,10 +15,11 @@
 //! it registers (a suspending state machine, not a blocking drive) is
 //! synthesised by [`super::join_resume::build_join_resume`].
 
-use axle_common::abi::{symbol, ASYNC_STATE_START};
-use axle_hir::HirJoinCreate;
 use inkwell::types::StructType;
 use inkwell::values::BasicValueEnum;
+
+use axle_common::abi::{symbol, ASYNC_STATE_START};
+use axle_hir::HirJoinCreate;
 
 use super::join_resume::build_join_resume;
 use crate::error::{internal_err, msg, CodegenError};

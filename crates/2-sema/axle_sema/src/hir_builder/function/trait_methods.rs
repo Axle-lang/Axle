@@ -10,14 +10,15 @@
 //! (`hir_checks::ownership::receiver_mut`) treats the graft as the contract
 //! intends.
 
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::function::builder::{HirFunctionBuilder, KindTemplate};
-use crate::hir_builder::function::throws::resolve_throws;
-use crate::hir_builder::types::resolve_type;
 use axle_ast::declaration::TraitMethod;
 use axle_ast::statement::Block as AstBlock;
 use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunction, HirType, TypeId};
+
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::function::builder::{HirFunctionBuilder, KindTemplate};
+use crate::hir_builder::function::throws::resolve_throws;
+use crate::hir_builder::types::resolve_type;
 
 /// The user-visible params of a trait method — its declared params with a
 /// leading `self` / `mut self` receiver stripped (the caller injects the

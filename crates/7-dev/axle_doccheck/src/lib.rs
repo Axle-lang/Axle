@@ -32,10 +32,11 @@ pub mod report;
 pub mod rust_comments;
 pub mod universe;
 
+use std::path::{Path, PathBuf};
+
 use corpus::Page;
 use exceptions::Exceptions;
 use report::Report;
-use std::path::{Path, PathBuf};
 use universe::Universe;
 
 /// What a run is pointed at.

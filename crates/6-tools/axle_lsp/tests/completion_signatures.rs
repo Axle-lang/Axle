@@ -8,10 +8,11 @@
 //! documentation lazily (a compact `data` descriptor up front, the markup
 //! filled in on `completionItem/resolve`).
 
+use tower_lsp::lsp_types::{CompletionItem, Position};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::completion;
 use axle_lsp::document::Document;
-use tower_lsp::lsp_types::{CompletionItem, Position};
 
 const PATH: &str = "/tmp/scratch.axle";
 

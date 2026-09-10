@@ -25,10 +25,11 @@
 
 #![no_main]
 
+use std::collections::BTreeMap;
+
 use libfuzzer_sys::fuzz_target;
 
 use axle_codegen_kernel::signed_magic_64;
-use std::collections::BTreeMap;
 
 fuzz_target!(|data: &[u8]| {
     let mut f = Feed::new(data);

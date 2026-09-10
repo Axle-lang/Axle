@@ -26,14 +26,15 @@
 //! today); its non-vacuity is proved by `oracle_flags_*`, which plant a
 //! violation into a genuinely analysed HIR and assert the checker fires.
 
+use std::collections::HashSet;
+use std::sync::OnceLock;
+
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
     walk_hir_expr, walk_hir_expr_mut, walk_hir_function, walk_hir_lambda, HirExpr, HirNodeId,
     HirProgram, HirType, HirVisit, HirVisitMut,
 };
 use axle_sema::AnalyzeOptions;
-use std::collections::HashSet;
-use std::sync::OnceLock;
 
 use super::support::{collect_axle_files, workspace_root};
 

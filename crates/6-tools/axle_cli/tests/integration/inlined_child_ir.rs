@@ -12,8 +12,9 @@
 //! value and allocates once; one that did not holds two pointers and allocates
 //! three times. Nothing else in the corpus separates the two.
 
-use super::support::{emit_ir_raw, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir_raw, workspace_root};
 
 /// The corpus sample this asserts the layout of. Its `Pair` is the shape the
 /// analysis targets and its `Loose` is the shape it refuses, so the pair of

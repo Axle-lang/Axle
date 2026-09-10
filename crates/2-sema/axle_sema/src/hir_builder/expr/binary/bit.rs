@@ -6,11 +6,12 @@
 //! operand. Already-errored subtrees (`Unit` / `Error`) pass
 //! through without a duplicate diagnostic.
 
+use axle_diagnostics::Span;
+use axle_hir::{BitOp, HirBitBinary, HirExpr, HirExprKind, HirType};
+
 use crate::assignability::{join_numeric, NumericJoin};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use axle_diagnostics::Span;
-use axle_hir::{BitOp, HirBitBinary, HirExpr, HirExprKind, HirType};
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,

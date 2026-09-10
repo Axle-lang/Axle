@@ -3,10 +3,11 @@
 //! between binary / LLVM IR / bitcode / assembly / object / HIR /
 //! AST dumps.
 
+use std::path::PathBuf;
+
 use super::front::run_analysis_pipeline;
 use super::{make_compiler, make_profiler, render, PipelineOptions};
 use crate::errors;
-use std::path::PathBuf;
 
 /// `--verbose` label for the whole HIR → binary phase (its sub-phases
 /// are labelled inside `Compiler::compile_hir_to_binary`).

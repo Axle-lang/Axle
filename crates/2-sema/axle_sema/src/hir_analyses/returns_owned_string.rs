@@ -24,12 +24,13 @@
 //! the pre-`materialize_temps` HIR — materialising temps only *adds* `let`
 //! bindings and never changes which return paths are owning producers.
 
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
-use std::collections::HashSet;
 
 pub(crate) fn compute(program: &mut HirProgram) {
     // Attestation is coupled to the work: the bit is flipped here, in the

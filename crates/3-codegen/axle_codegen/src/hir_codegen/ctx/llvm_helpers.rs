@@ -3,13 +3,14 @@
 //! holding a carrier reaches for, so an emit path names what it wants rather
 //! than how LLVM builds it.
 
-use axle_codegen_kernel::{
-    call_site_basic, expect_int, expect_ptr, opaque_ptr_type as kernel_opaque_ptr_type, Addr, Cond,
-    FnBuilder, MdBuilder,
-};
 use inkwell::types::{BasicTypeEnum, PointerType};
 use inkwell::values::{
     BasicValue, BasicValueEnum, CallSiteValue, InstructionValue, IntValue, PointerValue,
+};
+
+use axle_codegen_kernel::{
+    call_site_basic, expect_int, expect_ptr, opaque_ptr_type as kernel_opaque_ptr_type, Addr, Cond,
+    FnBuilder, MdBuilder,
 };
 
 use super::ProgramCodegen;

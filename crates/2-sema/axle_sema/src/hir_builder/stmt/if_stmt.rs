@@ -4,13 +4,14 @@
 //! then-block, the optional else-block, and (if present) recurse
 //! into the chained `else if` statement.
 
-use super::{block, convert_statement};
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
 use axle_diagnostics::Span;
 use axle_hir::{HirIfStmt, HirStmt, HirStmtKind};
+
+use super::{block, convert_statement};
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr;
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,

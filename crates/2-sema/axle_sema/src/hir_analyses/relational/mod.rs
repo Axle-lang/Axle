@@ -80,10 +80,11 @@ mod ty_facts;
 mod units;
 mod whole_program;
 
-use crate::hir_analyses::relational::read_solved::solve;
 use axle_hir::HirProgram;
 use axle_sema_kernel::bounds::{Intervals, Stores};
 use axle_sema_kernel::relational::Dbc;
+
+use crate::hir_analyses::relational::read_solved::solve;
 // Both feed the `#[cfg(test)]` hooks at the foot of this module (the
 // entry-fact and whole-program-verified probes); the production path reads the
 // solved state through `read_solved`.

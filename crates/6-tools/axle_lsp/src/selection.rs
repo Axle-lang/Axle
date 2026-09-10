@@ -6,10 +6,12 @@
 //! to the whole file. HIR expression spans nest properly, so sorting the
 //! containing spans by size yields the hierarchy directly.
 
+use tower_lsp::lsp_types::{Position, Range, SelectionRange};
+
+use axle_hir::{walk_hir_expr, walk_hir_program, HirExpr, HirVisit};
+
 use crate::conversions::{position_to_offset, to_tower_range};
 use crate::document::Document;
-use axle_hir::{walk_hir_expr, walk_hir_program, HirExpr, HirVisit};
-use tower_lsp::lsp_types::{Position, Range, SelectionRange};
 
 /// One [`SelectionRange`] chain per requested position.
 pub fn selection_ranges(doc: &Document, positions: &[Position]) -> Vec<SelectionRange> {

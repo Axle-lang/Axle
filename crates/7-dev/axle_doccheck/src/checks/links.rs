@@ -11,12 +11,14 @@
 //! exists is a reference that works. Only a target that resolves to nothing
 //! at all is a finding.
 
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use regex::Regex;
+
 use crate::corpus::{slug, Page};
 use crate::report::{Finding, Rule};
 use crate::Scan;
-use regex::Regex;
-use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 /// Check every link on every page. Returns the findings and how many links
 /// were examined, so a run that examined none cannot read as a clean one.

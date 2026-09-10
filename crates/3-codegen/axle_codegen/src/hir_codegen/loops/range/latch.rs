@@ -5,12 +5,14 @@
 //! back to the header — forms a unit of its own, separate from the body
 //! lowering that precedes it.
 
+use inkwell::values::{BasicValueEnum, IntValue};
+
+use axle_codegen_kernel::{expect_int, Block, IntWrapFlags};
+
 use super::metadata;
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, Block, IntWrapFlags};
-use inkwell::values::{BasicValueEnum, IntValue};
 
 /// Whether the induction step may carry the `nuw` (no-unsigned-wrap)
 /// flag. Only sound when sema proved both range bounds ≥ 0

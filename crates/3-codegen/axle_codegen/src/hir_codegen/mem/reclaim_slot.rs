@@ -15,6 +15,9 @@
 //! Exit invariant: the current block continues at `reclaim.cont`, so the
 //! following store lowers into a live block.
 
+use axle_codegen_kernel::{NullGuard, NullGuardLabels};
+use axle_hir::{ArrayElementCleanup, HirExpr};
+
 use crate::error::CodegenError;
 use crate::hir_codegen::alloc::array_free::{emit_dtor_then_free, emit_free_string_slot};
 use crate::hir_codegen::alloc::refcount::{emit_refcount_dec_with_drop, PointerNullability};
@@ -22,8 +25,6 @@ use crate::hir_codegen::alloc::transitions::emit_weak_dec_slot;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{NullGuard, NullGuardLabels};
-use axle_hir::{ArrayElementCleanup, HirExpr};
 
 /// Lower a single-slot reclaim: load `place`'s current value, skip if null,
 /// else apply `cleanup`.

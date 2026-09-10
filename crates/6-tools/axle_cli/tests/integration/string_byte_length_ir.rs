@@ -13,8 +13,9 @@
 //! what keeps the first from being vacuous — a sample where neither length was
 //! read would satisfy "no byte-length call" without having tested anything.
 
-use super::support::{emit_ir_raw, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir_raw, workspace_root};
 
 /// Reads `length` and `byteLength` on the same text, and asserts on the
 /// difference between them.

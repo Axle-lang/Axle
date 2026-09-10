@@ -11,11 +11,13 @@
 //! - [`rewrite_body_captures`] maps every captured read in the hoisted body
 //!   to an [`HirExprKind::EnvCapture`] leaf.
 
-use crate::hir_builder::ctx::LowerCtx;
+use std::collections::{HashMap, HashSet};
+
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_expr_mut, walk_hir_lvalue, HirVisit, HirVisitMut};
 use axle_hir::{CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirType};
-use std::collections::{HashMap, HashSet};
+
+use crate::hir_builder::ctx::LowerCtx;
 
 /// One captured enclosing binding: its source and the type of the value
 /// read (which becomes the environment field type).

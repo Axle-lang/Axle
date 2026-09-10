@@ -22,10 +22,12 @@
 //! to registers carries no `!tbaa` at all, so an optimised module would let a
 //! vacuous pass stand in for a real one. `-O0` keeps the loads in memory.
 
-use super::support::{emit_ir_raw, workspace_root};
+use std::collections::HashSet;
+
 use axle_codegen::OptLevel;
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use std::collections::HashSet;
+
+use super::support::{emit_ir_raw, workspace_root};
 
 /// Crosses the stdlib's per-module merge: `ArrayList` and `StringBuilder` are
 /// declared in two separate `.axle` modules, so the nodes this emits are the

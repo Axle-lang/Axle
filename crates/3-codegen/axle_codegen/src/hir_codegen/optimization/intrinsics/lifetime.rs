@@ -33,10 +33,11 @@
 //! `}`, so the colourer cannot reuse the slot for a sibling scope.
 //! Tightening this requires a HIR-side scope tracker.
 
-use axle_codegen_kernel::{get_or_declare_fn, opaque_ptr_type, FnBuilder, IrResult};
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::{FunctionValue, PointerValue};
+
+use axle_codegen_kernel::{get_or_declare_fn, opaque_ptr_type, FnBuilder, IrResult};
 
 use crate::labels;
 

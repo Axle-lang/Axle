@@ -10,8 +10,9 @@
 
 #![no_main]
 
-use libfuzzer_sys::fuzz_target;
 use std::ffi::CString;
+
+use libfuzzer_sys::fuzz_target;
 
 /// A fuzzed, NUL-free C string of bounded length.
 fn cstring_from(bytes: &mut impl Iterator<Item = u8>) -> CString {

@@ -12,9 +12,8 @@
 //! (no call / side effect); an impure receiver is skipped (leak-safe)
 //! rather than double-evaluated.
 
-use super::eligibility::FieldPlan;
-use super::ledger::{Accounting, Decline, Displaced, Verdict};
-use crate::hir_builder::synth_dtor::field_cleanup::{field_cleanup_stmt_with_receiver, OwnedField};
+use std::collections::HashSet;
+
 use axle_hir::visitor::{
     walk_block_rewrite, walk_hir_stmt, walk_stmt_rewrite, HirStmtRewrite, HirVisit,
 };
@@ -23,7 +22,10 @@ use axle_hir::{
     HirStmtKind, NodeIdAllocator,
 };
 use axle_sema_kernel::ownership::Claim;
-use std::collections::HashSet;
+
+use super::eligibility::FieldPlan;
+use super::ledger::{Accounting, Decline, Displaced, Verdict};
+use crate::hir_builder::synth_dtor::field_cleanup::{field_cleanup_stmt_with_receiver, OwnedField};
 
 /// Insert the reclaim before every eligible owned-field reassignment in
 /// every non-native, non-destructor function.

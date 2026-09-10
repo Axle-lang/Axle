@@ -35,11 +35,13 @@ pub(crate) mod visibility;
 
 pub(crate) use ctx::LowerCtx;
 
-use crate::SemanticError;
-use crate::Transform;
+use pipeline::{CrateFront, SemaPipeline};
+
 use axle_ast::Program;
 use axle_hir::{CrateId, HirProgram};
-use pipeline::{CrateFront, SemaPipeline};
+
+use crate::SemanticError;
+use crate::Transform;
 
 /// One crate of a workspace build, handed to [`build_workspace_with_opts`].
 /// The CLI parses each crate's merged source into a [`Program`] and

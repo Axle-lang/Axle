@@ -7,12 +7,14 @@
 mod cli_args;
 mod commands;
 
-use axle_cli::pipeline::{EmitKind, PipelineOptions};
-use axle_codegen::OptLevel;
+use std::path::{Path, PathBuf};
+
 use clap::Parser;
 use cli_args::{Cli, Commands};
 use colored::*;
-use std::path::{Path, PathBuf};
+
+use axle_cli::pipeline::{EmitKind, PipelineOptions};
+use axle_codegen::OptLevel;
 
 /// The level a build with no `-O` compiles at: every HIR transform, no LLVM IR
 /// pipeline — where a default build has always sat. Named rather than spelled

@@ -5,8 +5,9 @@
 //! Read by `emit_body`'s entry-point prologue, by the literal lowerers, and by
 //! the unwind edge.
 
-use crate::hir_codegen::ProgramCodegen;
 use axle_hir::{ColdArm, HirGlobal, HirNodeId, HirStmt, Interval};
+
+use crate::hir_codegen::ProgramCodegen;
 
 /// Whether the binary contains a `VectorBuiltin` call, so `main` must resolve
 /// the CPU's SIMD level before any user statement runs.

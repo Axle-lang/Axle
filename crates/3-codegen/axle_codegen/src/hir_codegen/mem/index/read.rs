@@ -3,12 +3,14 @@
 //! per-block store-forwarding cache so a repeated read of the same
 //! SSA GEP skips the load.
 
+use inkwell::values::BasicValueEnum;
+
+use axle_hir::HirType;
+
 use super::gep;
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_hir::HirType;
-use inkwell::values::BasicValueEnum;
 
 /// `arr[i]` — pick the GEP shape from `receiver.ty`.
 ///

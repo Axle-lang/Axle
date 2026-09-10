@@ -30,13 +30,14 @@
 //! immediately above the user-visible pointer — the array layout
 //! is `[ i64 capacity | i64 length ] [ T x capacity ]`.
 
+use inkwell::values::PointerValue;
+
 use axle_codegen_kernel::{
     expect_int, CountedLoop, CountedLoopLabels, ElemGep, NullGuard, NullGuardLabels, Signedness,
 };
 use axle_common::abi::fn_name;
 use axle_common::limits::{ARRAY_HEADER_KIND, ARRAY_HEADER_SIZE};
 use axle_hir::{ArrayElementCleanup, HirExpr, HirType};
-use inkwell::values::PointerValue;
 
 use super::runtime_call::RuntimeCall;
 use super::tier_resolver::emit_buffer_free;

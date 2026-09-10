@@ -11,6 +11,12 @@
 
 use std::collections::HashMap;
 
+use axle_ast::Program;
+use axle_common::{timed, Profiler};
+use axle_hir::{CrateId, HirProgram};
+
+use super::checks_schedule::{run_blocking_checks, CheckFlags};
+use super::support::{sort_errors, CrateFront};
 use crate::hir_builder::{synth_dtor, LowerCtx};
 use crate::hir_passes::pipeline::{PipelineConfig, TransformsToggle};
 use crate::pass::report::report_mandatory_transform;
@@ -18,12 +24,6 @@ use crate::pass::watch::run_step;
 use crate::{
     hir_analyses as analysis, hir_checks as checks, hir_passes as transforms, SemanticError,
 };
-use axle_ast::Program;
-use axle_common::{timed, Profiler};
-use axle_hir::{CrateId, HirProgram};
-
-use super::checks_schedule::{run_blocking_checks, CheckFlags};
-use super::support::{sort_errors, CrateFront};
 
 /// Owns the lowering context + derived config and threads them
 /// through the named phases via `&mut self`, so individual stages

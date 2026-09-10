@@ -12,11 +12,12 @@
 //! thing a call across the boundary cannot afford to get wrong; writing
 //! it also means a second ABI needs no new syntax, only a new spelling.
 
+use axle_ast::{Declaration, DeclarationKind, ExternAbi};
+use axle_lexer::Token;
+
 use crate::error::ParseError;
 use crate::messages;
 use crate::parser::Parser;
-use axle_ast::{Declaration, DeclarationKind, ExternAbi};
-use axle_lexer::Token;
 
 impl Parser {
     /// Consume a leading `extern "<abi>"` if one is written, and answer

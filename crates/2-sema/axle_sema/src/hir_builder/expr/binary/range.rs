@@ -4,10 +4,11 @@
 //! type. The `inclusive` flag on the HIR variant distinguishes the
 //! two.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirRangeBinary, HirType};
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,

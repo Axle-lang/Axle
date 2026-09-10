@@ -15,13 +15,16 @@
 //! analysis with no edit of its own. Stdlib symbols and imports are refused —
 //! they live outside the user's source, which this pass can't rewrite safely.
 
+use std::collections::HashMap;
+
+use tower_lsp::jsonrpc::{Error, ErrorCode};
+use tower_lsp::lsp_types::{Position, PrepareRenameResponse, TextEdit, Url, WorkspaceEdit};
+
+use axle_hir::HirProgram;
+
 use crate::conversions::{position_to_offset, to_tower_range};
 use crate::document::Document;
 use crate::references::{classify_cursor, collect_reference_spans, RefTarget};
-use axle_hir::HirProgram;
-use std::collections::HashMap;
-use tower_lsp::jsonrpc::{Error, ErrorCode};
-use tower_lsp::lsp_types::{Position, PrepareRenameResponse, TextEdit, Url, WorkspaceEdit};
 
 /// `textDocument/prepareRename` — return the current identifier's
 /// range iff it's renameable.

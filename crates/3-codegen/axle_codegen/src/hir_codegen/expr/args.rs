@@ -6,9 +6,10 @@
 //! loop so the sites stay a single `args::lower_args(...)?` call, and the
 //! per-argument bounds sema proved are announced from one place.
 
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
+
 use axle_codegen_kernel::{IntCmp, OrderRel};
 use axle_hir::{CallEffect, HirExpr, HirExprKind, Interval, ProvenRange, POS_INF};
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;

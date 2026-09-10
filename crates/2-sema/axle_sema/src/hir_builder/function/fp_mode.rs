@@ -6,11 +6,12 @@
 //! Read at function conversion and threaded into the `HirFunction`
 //! builder; codegen's fast-math stampers read the resulting field.
 
-use super::super::ctx::LowerCtx;
-use crate::error::SemanticError;
 use axle_ast::declaration::Annotation;
 use axle_diagnostics::Span;
 use axle_hir::FpMode;
+
+use super::super::ctx::LowerCtx;
+use crate::error::SemanticError;
 
 /// Resolve the `@fast` / `@strict` annotations to an [`FpMode`]. Neither
 /// present → `Contract` (the safe default); both present → a conflict

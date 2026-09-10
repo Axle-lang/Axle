@@ -2,13 +2,14 @@
 //! Kept together so adding a new statement shape touches one file
 //! for the data and one file (mod.rs) for the discriminant.
 
+use axle_common::Mutability;
+use axle_diagnostics::Span;
+
 use super::LoopUnrollDirective;
 use super::{HirBlock, HirStmt};
 use crate::expr::{HirExpr, HirRangeBinary};
 use crate::ids::{LocalId, TypeId};
 use crate::ty::HirType;
-use axle_common::Mutability;
-use axle_diagnostics::Span;
 
 /// `throw expr;` payload. `thrown_class` is the resolved class id
 /// after sema peels pointer/nullable wrappers off `value.ty` — the

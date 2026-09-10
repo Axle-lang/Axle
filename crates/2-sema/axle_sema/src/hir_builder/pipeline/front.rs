@@ -7,14 +7,15 @@
 //! discipline. The late phases (schedules, async lowering, invariants)
 //! stay in `orchestrate`.
 
+use axle_ast::declaration::UseDecl;
+use axle_ast::{DeclarationKind, Program};
+use axle_hir::{naming, CrateId};
+
 use super::orchestrate::SemaPipeline;
 use super::support::type_decl_name;
 use crate::hir_builder::ctx::IdTable;
 use crate::hir_builder::exports::{CrateExports, ExportedStatic};
 use crate::hir_builder::{passes, synthesis};
-use axle_ast::declaration::UseDecl;
-use axle_ast::{DeclarationKind, Program};
-use axle_hir::{naming, CrateId};
 
 impl SemaPipeline<'_> {
     /// Synthesis + name registration + body lowering for every crate,

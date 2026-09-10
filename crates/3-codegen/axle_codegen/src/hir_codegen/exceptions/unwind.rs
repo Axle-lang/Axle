@@ -13,8 +13,9 @@
 //! chain. Routes to an outer try-scope if available, else runs the
 //! standard cleanup chain and emits the runtime abort.
 
-use axle_common::abi::symbol;
 use inkwell::values::{IntValue, PointerValue};
+
+use axle_common::abi::symbol;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::cleanup::unwind_chain;

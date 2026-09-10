@@ -8,14 +8,15 @@
 //! the resume function with `axle_coro_create`, which hands back the
 //! `Future<T>` i64 handle.
 
+use inkwell::types::{PointerType, StructType};
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
+
 use axle_codegen_kernel::define_content_addressed;
 use axle_common::abi::{
     symbol, ASYNC_RESULT_DROP_NONE, ASYNC_RESULT_DROP_OWNED, ASYNC_RESULT_DROP_SHARED,
     ASYNC_RESULT_DROP_STRING, ASYNC_STATE_START,
 };
 use axle_hir::{HirCoroCreate, HirType};
-use inkwell::types::{PointerType, StructType};
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;

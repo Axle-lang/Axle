@@ -1,12 +1,13 @@
 //! The `for (i of L..n)` hoister — recognises the range shape, then hands
 //! off to the shared body scan / commit.
 
+use axle_hir::decision::Blocker;
+use axle_hir::{HirExprKind, HirForOfStmt, HirForPattern, LocalId, NodeIdAllocator};
+
 use super::bound_invariance::bound_is_invariant;
 use super::keys::nonneg_literal;
 use super::scan::{commit_hoist, scan_body};
 use super::verdict::loop_declined;
-use axle_hir::decision::Blocker;
-use axle_hir::{HirExprKind, HirForOfStmt, HirForPattern, LocalId, NodeIdAllocator};
 
 /// Try to hoist the per-iteration `arr[i]` guards of a `for (i of L..n)`
 /// loop into a single preheader precheck. A no-op unless the range shape,

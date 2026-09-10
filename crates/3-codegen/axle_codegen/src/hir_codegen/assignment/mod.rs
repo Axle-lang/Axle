@@ -27,13 +27,15 @@ mod store_shape;
 pub(super) use assign::{assign, compound};
 pub(super) use inc_dec::inc_dec;
 
+use inkwell::values::BasicValueEnum;
+
+use axle_codegen_kernel::expect_ptr;
+use axle_hir::{HirExpr, HirExprKind, HirType};
+
 use super::{allocation, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::labels;
-use axle_codegen_kernel::expect_ptr;
-use axle_hir::{HirExpr, HirExprKind, HirType};
-use inkwell::values::BasicValueEnum;
 
 /// Write to a field whose child sema folded **into** its parent
 /// (`inline_fields`): construct the child in the sub-object's storage instead

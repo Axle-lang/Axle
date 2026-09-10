@@ -16,9 +16,10 @@
 //! `@llvm.invariant.start` / `@llvm.invariant.end` are not emitted: they
 //! need an explicit lifetime tracker like the one in `lifetime.rs`.
 
+use inkwell::values::{BasicValueEnum, InstructionValue};
+
 use axle_codegen_kernel::MdBuilder;
 use axle_common::abi::llvm_md;
-use inkwell::values::{BasicValueEnum, InstructionValue};
 
 use crate::error::CodegenError;
 

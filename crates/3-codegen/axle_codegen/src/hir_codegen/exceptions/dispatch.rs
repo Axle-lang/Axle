@@ -1,10 +1,11 @@
 //! Try-body lowering, dispatch chain, catch-handler bodies, and the
 //! rethrow tail when no catch matches.
 
+use inkwell::values::{BasicValueEnum, FunctionValue, IntValue};
+
 use axle_codegen_kernel::{expect_ptr, Addr, Cond, IntCmp};
 use axle_common::abi::{symbol, EXCEPTION_CLASS_ID_KIND};
 use axle_hir::{HirBlock, HirCatchClause, TypeId};
-use inkwell::values::{BasicValueEnum, FunctionValue, IntValue};
 
 use super::try_layout::TryCatchLayout;
 use super::unwind::rethrow_exception;

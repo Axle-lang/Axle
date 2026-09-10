@@ -24,10 +24,11 @@
 //! expression carries [`MallocRuntimeCheck::RequireNonNegative`], and
 //! codegen emits the guard.
 
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
+
 use axle_codegen_kernel::{expect_ptr, IntCmp};
 use axle_common::limits::ARRAY_HEADER_SIZE;
 use axle_hir::{HirAllocStrategy, HirExpr, HirType, MallocRuntimeCheck};
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::elem_align_bytes;

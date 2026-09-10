@@ -27,8 +27,9 @@
 //! sign-correcting `ashr` bias must survive, and — the soundness check — the
 //! truncating-toward-zero result must still be exactly correct.
 
-use super::support::{emit_ir, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir, workspace_root};
 
 const NONNEG_SAMPLE: &str = "tests/samples/compile_pass/optimize/nonneg_div_pow2.axle";
 const CONTROL_SAMPLE: &str = "tests/samples/compile_pass/optimize/nonneg_div_pow2_control.axle";

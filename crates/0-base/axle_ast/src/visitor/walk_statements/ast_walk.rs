@@ -1,10 +1,9 @@
 //! Full AST recursion for statements / blocks / patterns against
 //! [`super::super::AstVisitor`].
 
+use super::super::{walk_declaration, walk_expression, walk_type, AstVisitor};
 use crate::pattern::Pattern;
 use crate::statement::{Block, Statement, StatementKind};
-
-use super::super::{walk_declaration, walk_expression, walk_type, AstVisitor};
 
 pub fn walk_block(visitor: &mut dyn AstVisitor, block: &Block) {
     visitor.visit_block(block);

@@ -5,9 +5,10 @@
 //! exhaustive on purpose (CONV-003/028) — a new `HirExprKind` breaks the build
 //! here and forces a read-vs-leak decision rather than being silently skipped.
 
-use super::EscapeCollector;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirType};
+
+use super::EscapeCollector;
 
 impl<'a> HirVisit for EscapeCollector<'a> {
     fn visit_block(&mut self, block: &HirBlock) {

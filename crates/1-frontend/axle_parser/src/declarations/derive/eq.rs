@@ -4,11 +4,12 @@
 //! `==`, ANDed together (`true` for a field-less class). Dispatched from
 //! [`super`]; the shared node builders live in [`super::build`].
 
+use axle_ast::declaration::ClassDecl;
+use axle_ast::{AxleType, BinaryOp, Expression};
+
 use super::build::{class_self_type, field_names, has_method, implement_trait};
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::declaration::ClassDecl;
-use axle_ast::{AxleType, BinaryOp, Expression};
 
 impl Parser {
     /// Inject the derived `equals` method into `class`. Errors when the

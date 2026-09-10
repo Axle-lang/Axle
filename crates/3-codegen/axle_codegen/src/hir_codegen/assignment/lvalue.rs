@@ -13,13 +13,14 @@
 //! element's *value* into a temporary — would hand out a pointer the
 //! write path never agrees with.
 
+use axle_codegen_kernel::{expect_ptr, Addr};
+use axle_hir::{HirExpr, HirLValue};
+
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::mem;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_ptr, Addr};
-use axle_hir::{HirExpr, HirLValue};
 
 /// Resolve a `HirLValue` to the address it writes through, carrying the type
 /// that address holds.

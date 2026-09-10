@@ -18,8 +18,9 @@
 //! therefore the same fact seen from both ends: the expression is gone, and
 //! the attribute it was suppressing is present.
 
-use super::support::{emit_ir, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir, workspace_root};
 
 const SAMPLE: &str =
     "tests/samples/compile_pass/l6_returned_object_is_dereferenceable_to_its_size.axle";

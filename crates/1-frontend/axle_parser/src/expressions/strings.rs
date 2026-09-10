@@ -2,9 +2,10 @@
 //! expressions inside `${…}` are re-parsed with a fresh `Parser`, then
 //! their spans are remapped to the surrounding source.
 
+use axle_ast::{Expression, ExpressionKind, Span, StringPart};
+
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::{Expression, ExpressionKind, Span, StringPart};
 
 impl Parser {
     pub(super) fn parse_string_or_interpolation(

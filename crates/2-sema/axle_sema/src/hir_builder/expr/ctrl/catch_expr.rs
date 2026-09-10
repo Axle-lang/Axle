@@ -25,13 +25,6 @@
 //! memory management of its own. Any change that drops the separate
 //! `let` (e.g. a direct init) must preserve that guarantee.
 
-use crate::assignability::AssignContext;
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::convert_expression;
-use crate::hir_builder::scope::{Symbol, SymbolKind};
-use crate::hir_builder::stmt::block;
-use crate::hir_builder::types::resolve_type;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{AxleType, Expression as AstExpression, Mutability};
 use axle_common::abi::runtime_fn::never_returns_axle;
@@ -40,6 +33,14 @@ use axle_hir::{
     HirAssignExpr, HirBlock, HirCatchClause, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
     HirTryCatchStmt, HirType, HirVariableDecl, LocalId,
 };
+
+use crate::assignability::AssignContext;
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::scope::{Symbol, SymbolKind};
+use crate::hir_builder::stmt::block;
+use crate::hir_builder::types::resolve_type;
 
 /// Synthetic slot holding the guarded expression's value across both
 /// arms — written once per arm, read as the block's trailing value.

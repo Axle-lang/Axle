@@ -3,10 +3,11 @@
 //! range filter that keeps a long file's hint count bounded to what's
 //! actually visible.
 
+use tower_lsp::lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position, Range};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
 use axle_lsp::inlay_hints::hints_in_range;
-use tower_lsp::lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position, Range};
 
 const PATH: &str = "/tmp/scratch.axle";
 

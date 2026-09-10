@@ -888,14 +888,24 @@ Derive `Debug` on data types so they print in diagnostics and tests. Do not
 derive `Copy` on a large struct (e.g. an inline `[u8; N]` buffer): an implicit
 stack copy at every move is a silent cost.
 
-### G-6 — Imports in three groups: `std`, external crates, then local
-A file's `use` block reads as three groups separated by a blank line — `std` /
-`core`, the external crates (`axle_codegen_kernel`, `axle_common`, `inkwell`,
-…), then `self` / `super` / `crate`. rustfmt sorts inside each group; the blank
-lines are what it will not invent, and they are what says at a glance whether a
-name comes from a dependency or from this crate. One `use` per path prefix: a
-second line naming a prefix the block already has is a merge nobody made.
+### G-6 — Imports in four groups: `std`, third-party, workspace, then local
+A file's `use` block reads as four groups separated by a blank line:
 
-Sorted flat, `crate::error` lands before `axle_codegen_kernel::` and the
-distinction disappears — which is the reading a back end being weaned off a
-dependency needs most. Migration state: [`§88`](../roadmap/refactor.md).
+1. `std` / `core` / `alloc`;
+2. the **third-party** crates — `inkwell`, `syn`, `tempfile`, …;
+3. the **workspace** crates — `axle_codegen_kernel`, `axle_common`, `axle_hir`, …;
+4. `self` / `super` / `crate`.
+
+rustfmt sorts inside each group; the blank lines are what it will not invent,
+and they are what the grouping is for. Sorted flat, the four collapse into one
+alphabetical list where `axle_codegen_kernel::` lands above `inkwell::` and
+`crate::error` above both — and the question a reader actually has, *is this
+name ours or a dependency's*, has no answer left in the layout.
+
+The line between 2 and 3 is the one that earns its blank line here: `inkwell` is
+the dependency this back end is being weaned off, and a file that names it is a
+file with work left in it. Keeping it in its own group above the workspace
+crates is what makes that visible at a glance instead of by grepping.
+
+One `use` per path prefix: a second line naming a prefix the block already has
+is a merge nobody made. Migration state: [`§88`](../roadmap/refactor.md).

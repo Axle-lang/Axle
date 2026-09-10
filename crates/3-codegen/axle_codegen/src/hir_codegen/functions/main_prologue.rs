@@ -21,9 +21,10 @@
 //! `HirFunction::is_program_entry`. Every other function stays untouched,
 //! so the cost is paid exactly once per program invocation.
 
-use axle_common::abi::symbol;
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::BasicMetadataValueEnum;
+
+use axle_common::abi::symbol;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;

@@ -17,10 +17,12 @@
 //! check catches only the half that is mechanically decidable — a line number
 //! past the end of the file — which is the half that is certainly wrong.
 
+use std::sync::OnceLock;
+
+use regex::Regex;
+
 use crate::report::{Finding, Rule};
 use crate::Scan;
-use regex::Regex;
-use std::sync::OnceLock;
 
 /// Repository roots a backticked path may claim. Anything else is prose.
 const ROOTS: [&str; 7] = [

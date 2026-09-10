@@ -23,8 +23,9 @@
 //! (class carrying `type_args`, or a free fn with empty `type_params`) is
 //! stamped `false` and emitted normally.
 
-use axle_hir::{HirProgram, HirTypeDef};
 use std::collections::HashSet;
+
+use axle_hir::{HirProgram, HirTypeDef};
 
 /// Run the template-body analysis over every function in `program`,
 /// writing the result to each [`axle_hir::HirFunction::is_template_body`].

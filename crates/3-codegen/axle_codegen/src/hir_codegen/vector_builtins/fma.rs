@@ -9,11 +9,12 @@
 //! - Otherwise, emit the inline `llvm.fma.vNfM` intrinsic — LLVM
 //!   legalises per the compile-time `target-features` baseline.
 
+use inkwell::types::VectorType;
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, VectorValue};
+
 use axle_codegen_kernel::{call_site_basic, expect_vector, get_or_declare_fn};
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorShape};
-use inkwell::types::VectorType;
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, VectorValue};
 
 use super::{has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};

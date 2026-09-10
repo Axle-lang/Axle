@@ -14,7 +14,6 @@
 use std::collections::BTreeMap;
 
 use crate::interval::POS_INF;
-
 use crate::relational::{relax_from, row_bound, Dbc, DiffKey, MaxBound};
 
 /// Project `dbc` onto its `interface` keys: a fresh [`Dbc`] over **only** those

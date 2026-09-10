@@ -11,8 +11,9 @@
 //! dangling pointer, so each refusal below is a shape that *looks* inlinable
 //! and is not, sitting next to the one that is.
 
-use super::analyze_code;
 use axle_hir::{HirProgram, TypeId};
+
+use super::analyze_code;
 
 /// The class named `name`, or a panic listing what the program does hold.
 fn class_id(program: &HirProgram, name: &str) -> TypeId {

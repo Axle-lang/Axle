@@ -42,12 +42,13 @@
 //! monitors does not leak. Debug builds assert against a 64 Ki
 //! live-entry cap as a tripwire for a runaway concurrent fan-out.
 
-use crate::hash::FxBuildHasher;
-use crate::sync::{current_tid, Mutex, RawMutex};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
+
+use crate::hash::FxBuildHasher;
+use crate::sync::{current_tid, Mutex, RawMutex};
 
 /// Debug counter: total `axle_mutex_lock` calls. One per
 /// `synchronized` entry, regardless of whether the call blocks.

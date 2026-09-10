@@ -26,14 +26,15 @@
 //! something else in a struct literal — and that difference is invisible at
 //! both sites, because each one reads as if it were the only one.
 
-use super::super::convert_expression;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr;
-use crate::hir_builder::expr::dispatch::calls::wrap_nullable_param;
 use axle_ast::expression::ExpressionKind as AstExprKind;
 use axle_ast::Expression as AstExpression;
 use axle_hir::build::NodeBuilder;
 use axle_hir::{HirExpr, HirType};
+
+use super::super::convert_expression;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr;
+use crate::hir_builder::expr::dispatch::calls::wrap_nullable_param;
 
 /// The element type a declared array-ish slot holds, or `None` when the slot
 /// is not one. `HeapOwned` counts: a `T[]` field resolves through the owning

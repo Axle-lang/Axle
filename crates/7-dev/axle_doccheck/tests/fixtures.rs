@@ -14,9 +14,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use tempfile::TempDir;
+
 use axle_doccheck::report::Rule;
 use axle_doccheck::{run, Config};
-use tempfile::TempDir;
 
 /// A synthetic repository: enough compiler surface for the closed namespaces
 /// to be populated, plus one documentation page under test.

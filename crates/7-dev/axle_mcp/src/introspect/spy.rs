@@ -15,17 +15,19 @@
 //!
 //! Entry: `render(unit, fn_name, binding, budget)`.
 
-use crate::compile::diag::line_col;
-use crate::compile::Unit;
-use crate::envelope::{Envelope, Verdict};
-use crate::error_model::ErrorInfo;
-use crate::introspect::Budget;
+use serde_json::{json, Value};
+
 use axle_hir::{
     walk_hir_expr, GlobalId, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirVisit,
     LocalId, ParamId,
 };
 use axle_sema::pretty::pretty_type;
-use serde_json::{json, Value};
+
+use crate::compile::diag::line_col;
+use crate::compile::Unit;
+use crate::envelope::{Envelope, Verdict};
+use crate::error_model::ErrorInfo;
+use crate::introspect::Budget;
 
 /// Which binding the spy tracks. A local / param is function-scoped; a
 /// global is program-wide (and never written).

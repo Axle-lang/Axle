@@ -8,11 +8,12 @@
 //! - emit the inline `llvm.vector.reduce.*` intrinsic, which LLVM
 //!   legalises per the compile-time `target-features` baseline.
 
+use inkwell::types::{BasicType, VectorType};
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, CallSiteValue, VectorValue};
+
 use axle_codegen_kernel::{call_site_basic, expect_float_type, expect_vector, get_or_declare_fn};
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
-use inkwell::types::{BasicType, VectorType};
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, CallSiteValue, VectorValue};
 
 use super::{has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};

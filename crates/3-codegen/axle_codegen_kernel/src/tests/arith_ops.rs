@@ -16,9 +16,10 @@
 
 use std::num::NonZeroU32;
 
-use axle_common::IntKind;
 use inkwell::context::Context;
 use inkwell::types::IntType;
+
+use axle_common::IntKind;
 
 use super::i64_fn_fixture;
 use crate::builder::{FloatCmp, IntCmp};

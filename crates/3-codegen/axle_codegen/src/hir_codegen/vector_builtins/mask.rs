@@ -16,9 +16,10 @@
 
 use std::num::NonZeroU32;
 
+use inkwell::values::{BasicValueEnum, IntValue, VectorValue};
+
 use axle_codegen_kernel::{expect_int, expect_vector, IntCmp, OrderRel};
 use axle_hir::{HirExpr, VectorShape};
-use inkwell::values::{BasicValueEnum, IntValue, VectorValue};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

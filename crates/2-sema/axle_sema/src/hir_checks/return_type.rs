@@ -6,13 +6,14 @@
 //! `assignability::is_assignable_checked` so `User↔User`
 //! honours the class `base` chain.
 
+use axle_hir::visitor::{walk_hir_stmt, HirVisit};
+use axle_hir::{HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId};
+
 use crate::assignability::{
     is_assignable_checked, is_subclass_of, plain_new_into_shared, AssignContext,
 };
 use crate::error::SemanticError;
 use crate::pretty::{pretty_type, pretty_type_id};
-use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId};
 
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     super::harness::for_each_user_function(program, errors, |f, errors| {

@@ -1,7 +1,6 @@
+use super::{walk_block, AstVisitor};
 use crate::expression::{Expression, ExpressionKind, LambdaBody, StringPart};
 use crate::types::AxleType;
-
-use super::{walk_block, AstVisitor};
 
 pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
     visitor.visit_expression(expr);

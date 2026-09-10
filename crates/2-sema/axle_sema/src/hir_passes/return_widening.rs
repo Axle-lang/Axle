@@ -22,9 +22,10 @@
 //! promotion is a codegen-only zero substitution; sema-side return
 //! statements compare against the source-declared type.
 
-use crate::hir_builder::expr::dispatch::calls::wrap_implicit_widening;
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{HirBlock, HirProgram, HirStmt, HirStmtKind, HirType, NodeIdAllocator};
+
+use crate::hir_builder::expr::dispatch::calls::wrap_implicit_widening;
 
 /// Insert implicit-widening casts on every return path whose value type
 /// differs from the declared return type.

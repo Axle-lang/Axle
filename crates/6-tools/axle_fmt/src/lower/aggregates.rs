@@ -7,6 +7,11 @@
 //! between top-level items. A member's start offset anchors that
 //! sequencing; the synthetic zero-width span carries only the position.
 
+use axle_ast::{
+    AxleType, ClassDecl, ClassMember, ConstructorDecl, EnumDecl, EnumVariant, Mutability, Span,
+    StructDecl, StructField,
+};
+
 use crate::doc::{concat, indent, text, Doc};
 use crate::lower::decls::{
     annotation_doc, function_decl_doc, generic_params, params_doc, throws_doc,
@@ -17,10 +22,6 @@ use crate::lower::types::type_str;
 use crate::lower::{
     blank_lines_before, lower_block, lower_seq, lower_seq_spaced, LowerCtx, SeqLevel,
     ALIGN_MAX_SPREAD,
-};
-use axle_ast::{
-    AxleType, ClassDecl, ClassMember, ConstructorDecl, EnumDecl, EnumVariant, Mutability, Span,
-    StructDecl, StructField,
 };
 
 /// Lower a `class` (or desugared `exception`) and its members.

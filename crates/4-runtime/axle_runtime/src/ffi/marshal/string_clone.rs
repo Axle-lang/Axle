@@ -25,8 +25,9 @@
 //! of the standalone-compiled inlinable leaves: it allocates, so the call to
 //! the allocator dominates and there is nothing for a fold to save.
 
-use super::{axle_string_byte_len, AxleString};
 use std::os::raw::c_char;
+
+use super::{axle_string_byte_len, AxleString};
 
 /// Copy the payload behind `ptr` into a freshly-allocated owned string.
 ///

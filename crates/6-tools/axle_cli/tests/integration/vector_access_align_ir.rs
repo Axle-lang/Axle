@@ -15,8 +15,9 @@
 //! rather than through a carve-out, so a change that hardcodes a number
 //! reddens one half or the other whichever way it guesses.
 
-use super::support::{emit_ir, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir, workspace_root};
 
 const SAMPLE: &str = "tests/samples/compile_pass/simd/vector_access_element_aligned.axle";
 

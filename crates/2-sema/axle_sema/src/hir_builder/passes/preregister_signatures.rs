@@ -7,13 +7,14 @@
 //! body. Without this, every recursive call would surface as
 //! `E0006 Wrong number of arguments`.
 
+use axle_ast::declaration::ClassMember;
+use axle_diagnostics::Span;
+use axle_hir::{naming, HirFunctionKind, ParamId};
+
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::declaration_visitor;
 use crate::hir_builder::types;
-use axle_ast::declaration::ClassMember;
-use axle_diagnostics::Span;
-use axle_hir::{naming, HirFunctionKind, ParamId};
 
 pub(super) struct SignatureVisitor;
 

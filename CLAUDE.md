@@ -277,8 +277,8 @@ renames, test counts. The git tag annotation may carry that detail.
   site. `use` at the top, the *shallowest* one that reaches it: `use super::{…}`
   inside a module family, crate-absolute `use crate::…` across families, never a
   `super::super::` chain. A type used only in `#[cfg(test)]` is imported *there*.
-  Three groups, blank-line separated: `std`, external crates, then local — one
-  `use` per path prefix (G-6).
+  Four groups, blank-line separated: `std`, third-party crates (`inkwell`, …),
+  workspace crates (`axle_*`), then local — one `use` per path prefix (G-6).
 - **Split by responsibility** (rule 8). A file is one responsibility with a `//!`
   that names it. The cap is a symptom; mixed responsibilities are the defect.
 - **Leave no shadow.** No dead code kept "in case", no half-applied rename, no

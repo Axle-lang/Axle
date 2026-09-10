@@ -37,11 +37,12 @@
 //!     that does not really run first. The refusal has to travel, and bailing
 //!     keeps every guard `Checked`.
 
+use std::collections::HashSet;
+
 use axle_hir::{HirBlock, HirElse, HirStmtKind, LocalId, ParamId};
 use axle_sema_kernel::graph::build::{
     BuiltCfg, Frontier, Jump, LoopOpening, LoopPlan, Shape, StructuredBuilder,
 };
-use std::collections::HashSet;
 
 use crate::hir_analyses::bounds_redundancy::access::{Access, Base};
 

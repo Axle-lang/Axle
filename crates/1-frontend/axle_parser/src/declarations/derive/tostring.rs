@@ -5,11 +5,12 @@
 //! usual `*ToString` coercion, so any field whose type renders to a string
 //! works (`"Class()"` for a field-less class).
 
+use axle_ast::declaration::ClassDecl;
+use axle_ast::{AxleType, Expression, StringPart};
+
 use super::build::{field_names, has_method, implement_trait};
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::declaration::ClassDecl;
-use axle_ast::{AxleType, Expression, StringPart};
 
 impl Parser {
     /// Inject the derived `toString` method. Errors on a collision with a

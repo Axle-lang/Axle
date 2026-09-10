@@ -27,6 +27,9 @@
 //! The pass is therefore one-sided in the safe direction: a prover that
 //! gives up forfeits a refinement and never mis-states one.
 
+use std::collections::HashMap;
+use std::num::NonZeroU32;
+
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::Reason;
@@ -34,8 +37,6 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTripCount,
     HirType, LocalId,
 };
-use std::collections::HashMap;
-use std::num::NonZeroU32;
 
 /// Walk every function body and stamp `meta.trip_count` on each loop
 /// whose iteration count this pass can bound.

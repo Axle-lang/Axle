@@ -21,11 +21,12 @@
 //! returns the bit width — matching the wrapper contract the
 //! stdlib documents.
 
-use axle_codegen_kernel::expect_int;
-use axle_hir::HirExpr;
 use inkwell::context::Context;
 use inkwell::types::{BasicType, IntType};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, IntValue};
+
+use axle_codegen_kernel::expect_int;
+use axle_hir::HirExpr;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

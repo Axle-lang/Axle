@@ -30,13 +30,12 @@ use axle_sema_kernel::dataflow::back_edge_targets;
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::relational::query_diff;
 
-use crate::hir_analyses::relational::MAX_HOPS;
-
 use crate::hir_analyses::relational::flow::node_kills;
 use crate::hir_analyses::relational::whole_program::keys::{interface_basis, local_key};
 use crate::hir_analyses::relational::whole_program::{
     call_sites_of, in_state_of, site_proves, Candidate, Round, Unit,
 };
+use crate::hir_analyses::relational::MAX_HOPS;
 
 /// candidates and a handful — which decides whether the fixpoint fits its budget
 /// at all.

@@ -31,14 +31,15 @@
 //! already handle for `let v = arr[i];` and need no case for an element that
 //! owns something.
 
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::access_grp::builtin_property_lowering::array_len_of;
 use axle_ast::statement::Block as AstBlock;
 use axle_common::VectorizeHint;
 use axle_diagnostics::Span;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind, HirType, LocalId,
 };
+
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::access_grp::builtin_property_lowering::array_len_of;
 
 /// The slot holding a computed iterable, evaluated once before the loop.
 const ITER_NAME: &str = "__for_iter";

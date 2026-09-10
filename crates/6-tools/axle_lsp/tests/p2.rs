@@ -1,9 +1,10 @@
 //! P2 handler tests: inlay hints and semantic tokens.
 
+use tower_lsp::lsp_types::{Position, Range};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
 use axle_lsp::{inlay_hints, semantic_tokens};
-use tower_lsp::lsp_types::{Position, Range};
 
 fn doc_with(source: &str) -> Document {
     let mut d = Document::new(source, 1);

@@ -13,15 +13,17 @@
 //! the target type is known, fall back to free conversion
 //! otherwise.
 
+use std::collections::HashMap;
+
+use axle_ast::declaration::{ClassMember, TraitDecl};
+use axle_diagnostics::Span;
+use axle_hir::naming;
+
 use crate::error::msg::internal::pre_pass_label;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::declaration_visitor;
 use crate::hir_builder::{function, type_def};
-use axle_ast::declaration::{ClassMember, TraitDecl};
-use axle_diagnostics::Span;
-use axle_hir::naming;
-use std::collections::HashMap;
 
 pub(super) struct LowerDeclarationsVisitor<'a> {
     /// Trait declarations by name. A trait's default method bodies live on

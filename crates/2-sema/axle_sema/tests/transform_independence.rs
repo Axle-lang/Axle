@@ -35,9 +35,8 @@
 
 mod support;
 
-use axle_sema_kernel::pass::PassTier;
-
 use axle_sema::{analyze_recovering, AnalyzeOptions, Transform};
+use axle_sema_kernel::pass::PassTier;
 
 /// The transforms `-O0` leaves out — every one classified
 /// [`PassTier::Optimise`], derived rather than listed so this harness and the

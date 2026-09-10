@@ -16,11 +16,12 @@
 //! projected here from codegen's authoritative `TargetData` layout, so
 //! the two can never drift on `N`.
 
+use inkwell::values::BasicValueEnum;
+use inkwell::values::InstructionOpcode;
+
 use axle_codegen_kernel::MdBuilder;
 use axle_common::abi::llvm_md;
 use axle_common::IntKind;
-use inkwell::values::BasicValueEnum;
-use inkwell::values::InstructionOpcode;
 
 use crate::error::CodegenError;
 

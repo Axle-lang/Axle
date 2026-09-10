@@ -124,6 +124,8 @@ mod legality;
 mod node;
 mod reduce;
 
+use legality::{index_bounds_proven_safe, is_pure_bound, select_lanes};
+
 use axle_common::SimdCapabilities;
 use axle_diagnostics::Span;
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
@@ -134,7 +136,6 @@ use axle_hir::{
     HirLocal, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, VectorElem,
     VectorShape,
 };
-use legality::{index_bounds_proven_safe, is_pure_bound, select_lanes};
 
 /// Rewrite every vectorisable element-wise loop in the program, choosing
 /// the lane count from what `caps` says the target executes natively.

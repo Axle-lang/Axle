@@ -17,10 +17,12 @@
 //! node once and stops when the queue empties, so there is no budget to
 //! exhaust and no partial result to guard against.
 
-use super::OriginMap;
+use std::collections::{HashMap, HashSet};
+
 use axle_hir::HirNodeId;
 use axle_sema_kernel::dataflow::propagate_bounded;
-use std::collections::{HashMap, HashSet};
+
+use super::OriginMap;
 
 /// What a reassignment `target = rhs` may store into `target`. Recorded
 /// during a walk and reconciled by [`seal`] once the escaping slots are known.

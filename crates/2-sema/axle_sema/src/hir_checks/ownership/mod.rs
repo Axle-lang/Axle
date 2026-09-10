@@ -19,8 +19,9 @@ pub mod flow;
 pub mod mutate;
 pub mod receiver_mut;
 
-use crate::error::SemanticError;
 use axle_hir::HirProgram;
+
+use crate::error::SemanticError;
 
 /// Entry point — called by `build_with_ctx` after the HIR is built.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {

@@ -41,7 +41,8 @@
 //! - **A resource stored in a struct field or a global.** Only locals are
 //!   tracked, so a resource that escapes into one is not this check's business.
 
-use crate::error::SemanticError;
+use std::collections::{HashMap, HashSet};
+
 use axle_common::abi;
 use axle_hir::naming::{CLOSEABLE_RELEASE_METHOD, CLOSEABLE_TRAIT_NAME};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
@@ -49,7 +50,8 @@ use axle_hir::{
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, LocalId,
     TypeId,
 };
-use std::collections::{HashMap, HashSet};
+
+use crate::error::SemanticError;
 
 /// Diagnostic span paired with the binding name — kept in declaration
 /// order so the final emission produces stable output.

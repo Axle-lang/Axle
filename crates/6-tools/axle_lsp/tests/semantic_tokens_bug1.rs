@@ -11,14 +11,16 @@
 //!
 //! Both are anchored on the binding's name identifier.
 
+use std::fs;
+use std::path::PathBuf;
+use std::process;
+
+use tower_lsp::lsp_types::SemanticTokens;
+
 use axle_lsp::analysis::analyze_project;
 use axle_lsp::document::Document;
 use axle_lsp::semantic_tokens;
 use axle_project::discover;
-use std::fs;
-use std::path::PathBuf;
-use std::process;
-use tower_lsp::lsp_types::SemanticTokens;
 
 fn scratch_src(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir()

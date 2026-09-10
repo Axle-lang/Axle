@@ -17,9 +17,10 @@
 //! for one layer down: an invalidation that is a *duty* is an invalidation
 //! somebody eventually does not discharge. It belongs to the operation.
 
+use inkwell::values::{BasicValueEnum, InstructionValue, PointerValue};
+
 use axle_codegen_kernel::Addr;
 use axle_hir::HirLValue;
-use inkwell::values::{BasicValueEnum, InstructionValue, PointerValue};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::optimization::tbaa;

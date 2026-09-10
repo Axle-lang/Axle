@@ -53,10 +53,11 @@ pub mod sets;
 
 pub use sets::{grow_worklist, propagate_bounded};
 
+use std::collections::VecDeque;
+
 use crate::dataflow::lattice::Lattice;
 use crate::error::KernelError;
 use crate::graph::build::BuiltCfg;
-use std::collections::VecDeque;
 
 /// What a solve is allowed to spend, and when widening starts.
 pub struct FixpointSpec {

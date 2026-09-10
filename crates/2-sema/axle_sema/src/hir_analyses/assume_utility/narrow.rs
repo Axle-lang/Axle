@@ -6,8 +6,9 @@
 //! stamping are different jobs, and keeping them apart is what lets the
 //! decision be re-derived without touching the program.
 
-use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirProgram, PassId, ProvenRange, Reason};
 use std::collections::HashSet;
+
+use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirProgram, PassId, ProvenRange, Reason};
 
 /// Narrow every argument range named by `inert` from `Proven` to
 /// [`ProvenRange::ProvenButInert`] — the bound stays, the announcement is

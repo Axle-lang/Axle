@@ -6,8 +6,9 @@
 //! pure function of one expression plus the function's binding-stability facts,
 //! and nothing here knows what a CFG node is.
 
-use axle_hir::{ArithOp, HirExpr, HirExprKind, LocalId, ParamId};
 use std::collections::HashSet;
+
+use axle_hir::{ArithOp, HirExpr, HirExprKind, LocalId, ParamId};
 
 /// The array base of a tracked index access — a bare, never-rebound binding
 /// (its stability is checked at record time). Two accesses share a base only

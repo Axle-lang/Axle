@@ -3,9 +3,10 @@
 //! compare that decides whether the loop body runs this iteration. Called
 //! by [`super::for_of_range`]; emits IR only through the guarded builder.
 
+use inkwell::values::BasicValueEnum;
+
 use axle_codegen_kernel::{expect_int, Block, IntCmp, OrderRel, Signedness};
 use axle_hir::HirExpr;
-use inkwell::values::BasicValueEnum;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};

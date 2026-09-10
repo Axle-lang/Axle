@@ -47,10 +47,10 @@
 //! pass leaves the strict literal-divisor set untouched (correct, just less
 //! elision), like [`super::div_guard`] / [`super::range`].
 
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{ArithOp, HirExpr, HirExprKind, HirNodeId, HirProgram};
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::visitor::{walk_hir_expr, HirVisit};
+use axle_hir::{ArithOp, HirExpr, HirExprKind, HirNodeId, HirProgram};
 use axle_sema_kernel::interval::Interval;
 
 use crate::hir_analyses::nonneg_facts::{interval_proves_positive, SRC_RANGE};

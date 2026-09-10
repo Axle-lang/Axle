@@ -5,10 +5,12 @@
 //! non-zero too: the allowlist rotting is the failure mode this tool has to
 //! survive, and it can only survive it by refusing to ignore it.
 
-use axle_doccheck::{find_repo_root, report::Report, run, Config};
-use clap::Parser;
 use std::path::PathBuf;
 use std::process::ExitCode;
+
+use clap::Parser;
+
+use axle_doccheck::{find_repo_root, report::Report, run, Config};
 
 #[derive(Parser)]
 #[command(

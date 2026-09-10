@@ -14,12 +14,13 @@
 //! the types it owns) is captured separately once the type-pattern
 //! grammar lands.
 
+use axle_diagnostics::Span;
+
 use super::annotation::Annotation;
 use super::function::{GenericParam, Parameter};
 use crate::expression::Expression;
 use crate::statement::Block;
 use crate::types::AxleType;
-use axle_diagnostics::Span;
 
 /// `trait Name<...> : Super1, Super2 { method signatures + defaults }`.
 #[derive(Debug, Clone)]

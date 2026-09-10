@@ -1,12 +1,13 @@
 //! Expression-level walker for the ownership lattice.
 
+use axle_hir::{HirExpr, HirExprKind, HirLValue};
+
 use super::{meet_all, walk_block, walk_branch_body};
 use crate::hir_checks::ownership::flow::diagnostics::{
     apply_call_consume, apply_lvalue_write, check_readable, key_of,
 };
 use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
-use axle_hir::{HirExpr, HirExprKind, HirLValue};
 
 /// Project a compound / inc-dec lvalue **root** to the binding key it
 /// reads-then-writes. A `Local` / `Param` target is the read half of a

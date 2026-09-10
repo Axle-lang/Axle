@@ -27,9 +27,11 @@
 //! the module is read at — and they do not, since a straight-line constructor
 //! is inlined into its caller.
 
-use super::support::{emit_ir, workspace_root};
-use axle_codegen::OptLevel;
 use std::collections::HashMap;
+
+use axle_codegen::OptLevel;
+
+use super::support::{emit_ir, workspace_root};
 
 /// A constructor allocating from an unbounded count and a synthesised
 /// destructor releasing the same buffer: both size computations, same module.

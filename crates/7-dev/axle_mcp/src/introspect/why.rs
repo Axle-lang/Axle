@@ -20,16 +20,19 @@
 //! what would supply it, because an answer that only restates the question
 //! sends the reader back to the pass's source — the trip this exists to save.
 
-use crate::compile::{make_compiler, Unit};
-use crate::envelope::{Envelope, Verdict};
-use crate::error_model::ErrorInfo;
-use crate::introspect::Budget;
+use std::collections::HashMap;
+
+use serde_json::json;
+
 use axle_codegen::attribution::{node_for_value, Lowering};
 use axle_codegen::OptLevel;
 use axle_hir::decision::{Blocker, Decision, Outcome, Subject};
 use axle_hir::{FunctionId, HirNodeId};
-use serde_json::json;
-use std::collections::HashMap;
+
+use crate::compile::{make_compiler, Unit};
+use crate::envelope::{Envelope, Verdict};
+use crate::error_model::ErrorInfo;
+use crate::introspect::Budget;
 
 /// Route a `why` query to its target.
 pub fn render(unit: &Unit, log: &[Decision], target: &str, budget: &Budget) -> Envelope {

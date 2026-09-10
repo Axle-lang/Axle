@@ -10,10 +10,11 @@
 //! LLVM enum attribute. Sema owns the inline decision; codegen reads
 //! the stamped hint and never inspects the function body.
 
-use axle_codegen_kernel::{apply_fn_attr, AttrKind};
-use axle_hir::{HirFunction, InlineHint};
 use inkwell::context::Context;
 use inkwell::values::FunctionValue;
+
+use axle_codegen_kernel::{apply_fn_attr, AttrKind};
+use axle_hir::{HirFunction, InlineHint};
 
 /// Translate the sema-stamped [`InlineHint::Hint`] variant into the
 /// LLVM `inlinehint` enum attribute. `Always` and `None` are

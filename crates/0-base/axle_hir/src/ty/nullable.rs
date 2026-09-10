@@ -22,8 +22,9 @@
 //! so a consumer that cannot reach the program still asks this rule
 //! rather than restating it.
 
-use super::HirType;
 use std::collections::HashSet;
+
+use super::HirType;
 
 /// `true` when `T | null` over `inner` lowers to the tagged
 /// `{ i1 present, T value }` pair rather than spending a sentinel.

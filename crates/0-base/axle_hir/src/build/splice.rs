@@ -35,10 +35,9 @@
 //! purity, recursion, a growth budget. Those are the caller's, and they are
 //! what makes one inliner differ from another in more than its map.
 
+use super::id_refresh::{refresh_stmt_ids, refresh_subtree_ids};
 use crate::visitor::{walk_hir_expr_mut, HirVisitMut};
 use crate::{HirExpr, HirStmt, NodeIdAllocator};
-
-use super::id_refresh::{refresh_stmt_ids, refresh_subtree_ids};
 
 /// What a [`SpliceMap`] did to a leaf, and therefore whether the walk
 /// continues into it.

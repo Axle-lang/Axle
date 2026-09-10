@@ -8,11 +8,13 @@
 //!
 //! Entry: `render(program, mode, budget)`.
 
+use serde_json::{json, Value};
+
+use axle_ast::{Declaration, DeclarationKind, Mutability, Program};
+
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 use crate::introspect::{clamp, Budget};
-use axle_ast::{Declaration, DeclarationKind, Mutability, Program};
-use serde_json::{json, Value};
 
 /// The source-level mutability keyword of a declaration — `const` / `let`
 /// for a variable, `None` for anything else. This is the one place the

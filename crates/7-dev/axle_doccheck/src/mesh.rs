@@ -17,10 +17,12 @@
 //! a wrong claim propagates furthest, so they are where review time is worth
 //! the most.
 
-use crate::corpus::Page;
-use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
+
+use serde::Serialize;
+
+use crate::corpus::Page;
 
 /// The mesh readings for one documentation tree.
 #[derive(Debug, Serialize)]

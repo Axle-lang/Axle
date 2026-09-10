@@ -27,8 +27,9 @@
 //! and the comparison stops separating the two. The raw module is the one place
 //! only sema has acted.
 
-use super::support::{emit_ir_raw, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir_raw, workspace_root};
 
 const COVERED: &str = "tests/samples/compile_pass/optimize/bounds_redundancy_covered.axle";
 const UNCOVERED: &str = "tests/samples/compile_pass/optimize/bounds_redundancy_uncovered.axle";

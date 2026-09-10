@@ -16,8 +16,9 @@
 //! half (every `narrowChecked` sample narrows from an `i32`), which is why
 //! the unsigned half is pinned here rather than left to a program to notice.
 
-use axle_common::IntKind;
 use inkwell::context::Context;
+
+use axle_common::IntKind;
 
 use super::i64_fn_fixture;
 use crate::{FnBuilder, GuardAbort, IntWindow, Signedness, WindowGuardLabels};

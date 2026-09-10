@@ -21,16 +21,17 @@
 //!     every `arr[i]` in the body sees `i < n`. The body has no tail
 //!     expression (which would run post-increment).
 
-use super::bound_invariance::bound_is_invariant;
-use super::keys::nonneg_literal;
-use super::scan::{commit_hoist, scan_body};
-use super::verdict::loop_declined;
 use axle_hir::decision::Blocker;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_hir::{
     ArithOp, CmpOp, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirWhileStmt,
     IncDecOp, LocalId, NodeIdAllocator,
 };
+
+use super::bound_invariance::bound_is_invariant;
+use super::keys::nonneg_literal;
+use super::scan::{commit_hoist, scan_body};
+use super::verdict::loop_declined;
 
 /// Try to hoist each counted `while` in a statement sequence.
 pub(super) fn hoist_while_seq(stmts: &mut [HirStmt], ids: &mut NodeIdAllocator) {

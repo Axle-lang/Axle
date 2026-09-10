@@ -22,8 +22,9 @@
 //! `Eq` nor `Hash`, so there is no second relation that could disagree with
 //! it.
 
-use super::HirType;
 use std::ops::Deref;
+
+use super::HirType;
 
 /// The names written on a tuple's positions, parallel to its elements.
 ///

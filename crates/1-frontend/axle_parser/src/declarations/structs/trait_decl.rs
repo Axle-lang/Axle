@@ -4,10 +4,11 @@
 //! closed by `;`, a required obligation — or carries a default body
 //! `{ … }` offered to every implementer. Supertraits are listed after `:`.
 
-use crate::error::ParseError;
-use crate::parser::Parser;
 use axle_ast::{AxleType, DeclarationKind, ImplSelfBody, ImplSelfBranch, TraitDecl, TraitMethod};
 use axle_lexer::Token;
+
+use crate::error::ParseError;
+use crate::parser::Parser;
 
 /// One parsed trait body item: a `fn` method obligation/default, or an
 /// `impl Self { … }` table (which expands to several primitive branches).

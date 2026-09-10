@@ -8,9 +8,10 @@
 //! the diagnostic renderer still highlights *something* even when
 //! the program is otherwise empty.
 
-use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{HirFunctionKind, HirProgram, HirType};
+
+use crate::error::SemanticError;
 
 /// Returns `true` when `f` is a free function named `main` with
 /// the executable-entry shape (no parameters, returns `i32` or

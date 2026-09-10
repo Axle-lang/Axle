@@ -5,11 +5,12 @@
 //! program computes — so a shape this file does not positively recognise is left
 //! exactly as it was, which costs a probe and nothing else.
 
-use super::roles::UpsertOps;
 use axle_hir::{
     HirCallTarget, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId, MapUpsertOps,
     MethodId, TypeId,
 };
+
+use super::roles::UpsertOps;
 
 /// One recognised pair, with everything the rewrite needs read out of it.
 pub(super) struct Upsert<'a> {

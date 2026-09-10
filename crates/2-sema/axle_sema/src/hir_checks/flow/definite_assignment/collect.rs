@@ -7,10 +7,11 @@
 //! baseline a deferred body is checked against). None of them emit a
 //! diagnostic — they only build the sets the dataflow consumes.
 
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::LocalId;
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind};
-use std::collections::HashSet;
 
 /// The locals eligible for the rule: declared without an initialiser
 /// AND never address-taken in the body. An address-taken local is

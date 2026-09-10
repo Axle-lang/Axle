@@ -2,10 +2,11 @@
 //! identifier, never the `fn` keyword (declaration) or the surrounding
 //! `f(args)` call (use site). Methods are renameable too.
 
+use tower_lsp::lsp_types::{Position, Url};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
 use axle_lsp::{references, rename};
-use tower_lsp::lsp_types::{Position, Url};
 
 fn doc_with(source: &str) -> Document {
     let mut d = Document::new(source, 1);

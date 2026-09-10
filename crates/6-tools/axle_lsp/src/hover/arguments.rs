@@ -11,9 +11,10 @@
 //! Exit invariant: the parameter block as Markdown, or `None` when the
 //! cursor isn't inside a resolvable argument.
 
-use crate::doc_comments::DocComments;
 use axle_diagnostics::SourceId;
 use axle_hir::{HirExprKind, HirProgram};
+
+use crate::doc_comments::DocComments;
 
 /// Whether `kind` is a bare literal value — the expressions whose hover
 /// carries no information beyond the type already shown elsewhere, so they

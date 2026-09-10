@@ -17,13 +17,14 @@
 //! parameters would otherwise bind `self` to the first user argument, and a
 //! corrupt `self` is a corrupt GEP.
 
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::function::lower_param::lower_param;
-use crate::hir_builder::scope::{Symbol, SymbolKind};
 use axle_ast::declaration::Parameter;
 use axle_diagnostics::Span;
 use axle_hir::naming;
 use axle_hir::{HirParameter, HirType, ParamId, SelfAbiKind, TypeId};
+
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::function::lower_param::lower_param;
+use crate::hir_builder::scope::{Symbol, SymbolKind};
 
 /// A declared object receiver: which class it points at, and how it was
 /// written.

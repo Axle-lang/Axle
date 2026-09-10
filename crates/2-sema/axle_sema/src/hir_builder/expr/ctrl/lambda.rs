@@ -26,19 +26,21 @@
 //! binding (E0733), or letting a capturing closure cross `spawn` / `await`
 //! (E0734) are each rejected with a pointed diagnostic.
 
-use super::lambda_capture::{reject_capture, rewrite_body_captures, scan_captures};
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::convert_expression;
-use crate::hir_builder::scope::{Symbol, SymbolKind};
-use crate::hir_builder::stmt::block;
-use crate::hir_builder::types::resolve_type;
+use std::collections::HashMap;
+
 use axle_ast::expression::{LambdaBody, LambdaParam};
 use axle_diagnostics::Span;
 use axle_hir::{
     Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, FunctionId, FunctionSig,
     HirBlock, HirClosure, HirExpr, HirExprKind, HirLambda, HirParameter, HirType, LambdaId,
 };
-use std::collections::HashMap;
+
+use super::lambda_capture::{reject_capture, rewrite_body_captures, scan_captures};
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::scope::{Symbol, SymbolKind};
+use crate::hir_builder::stmt::block;
+use crate::hir_builder::types::resolve_type;
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,

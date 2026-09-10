@@ -5,16 +5,18 @@
 //! `tests/samples/control_flow/try_*` can only check by observable
 //! behaviour.
 
-use crate::hir_codegen::compile_hir_to_module;
-use crate::hir_codegen::test_support::fn_from_stmts;
-use crate::labels;
+use inkwell::context::Context;
+
 use axle_common::abi::symbol;
 use axle_diagnostics::Span;
 use axle_hir::{
     FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirCatchClause, HirExpr, HirExprKind,
     HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTryCatchStmt, HirType, LocalId, TypeId,
 };
-use inkwell::context::Context;
+
+use crate::hir_codegen::compile_hir_to_module;
+use crate::hir_codegen::test_support::fn_from_stmts;
+use crate::labels;
 
 fn sp() -> Span {
     Span::dummy()

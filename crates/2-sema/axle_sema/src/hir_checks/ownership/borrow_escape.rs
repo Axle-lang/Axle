@@ -69,14 +69,16 @@
 //!   side for a defensive check — because the destination's tier is
 //!   stamped elsewhere and threading it here would only *relax* the rule.
 
-use crate::error::SemanticError;
+use std::collections::HashMap;
+
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, HirType, PlaceRef,
 };
 use axle_hir_facts::ownership::escape;
-use std::collections::HashMap;
+
+use crate::error::SemanticError;
 
 /// Run the borrow-escape check on one user function.
 pub(crate) fn check_function(

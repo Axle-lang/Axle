@@ -12,7 +12,6 @@
 //! `size_param <= recv.size()`).
 
 use axle_hir::{CmpOp, HirExpr, HirExprKind, LocalId};
-
 use axle_sema_kernel::relational::query_diff;
 
 use crate::hir_analyses::relational::fault_lower::recognise::{peel_cast, BoundedRead};

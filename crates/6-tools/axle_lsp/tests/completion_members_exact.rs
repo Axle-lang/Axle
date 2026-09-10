@@ -4,10 +4,11 @@
 //! filtered-out member, a wrongly-kinded item, or a leaked static/internal
 //! symbol makes the assertion fail rather than silently pass.
 
+use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind, Position};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::completion;
 use axle_lsp::document::Document;
-use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind, Position};
 
 const PATH: &str = "/tmp/scratch.axle";
 

@@ -9,9 +9,10 @@
 //!
 //! That single divergence lives here so the shared path reads as shared.
 
-use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::{ClassOrigin, HirField, HirType, HirTypeDef, TypeId};
+
+use crate::hir_builder::ctx::LowerCtx;
 
 /// Which template shape is being instantiated.
 pub(super) enum TemplateShape {

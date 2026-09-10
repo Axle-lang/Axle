@@ -5,8 +5,9 @@
 //! canonical place — the same rule sema (`SemanticError::*`) and codegen
 //! (`error::msg::*`) follow. No lexer site spells an error string inline.
 
-use axle_diagnostics::Span;
 use std::fmt;
+
+use axle_diagnostics::Span;
 
 /// Lexer error with location info.
 #[derive(Debug, Clone, PartialEq)]

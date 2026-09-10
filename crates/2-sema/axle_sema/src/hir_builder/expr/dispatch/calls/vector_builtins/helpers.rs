@@ -8,10 +8,11 @@
 //! diagnostics only through the `SemanticError::*` factories — no shape
 //! decision is taken here, and no IR-shaping fact is derived.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 
 /// Arity guard for an instance op's trailing (non-receiver) args.
 pub(super) fn expect_arity(

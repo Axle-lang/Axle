@@ -33,6 +33,8 @@
 
 mod substitute;
 
+use substitute::substitute_params;
+
 use axle_common::limits;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
@@ -40,8 +42,6 @@ use axle_hir::{
     NodeIdAllocator,
 };
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
-
-use substitute::substitute_params;
 
 /// Public entry point: walk every function body and inline trivial
 /// callee-bodies in place.

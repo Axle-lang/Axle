@@ -1,11 +1,13 @@
 //! `self` lowering — read the implicit receiver param.
 
+use inkwell::values::BasicValueEnum;
+
+use axle_hir::ParamId;
+
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_hir::ParamId;
-use inkwell::values::BasicValueEnum;
 
 /// `self` — loads the implicit receiver pointer.
 ///

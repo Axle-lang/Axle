@@ -13,6 +13,10 @@
 //! bound a traced run on Windows. A program with a main loop must be stopped
 //! by hand under ETW, or profiled without it — where the deadline does apply.
 
+use std::process::Command;
+
+use tempfile::TempDir;
+
 use super::supervise::{self, Ended};
 use super::{flamegraph, hot, ProfileReport, ProfileSpec, Sampler};
 use crate::consts::{
@@ -22,8 +26,6 @@ use crate::consts::{
 };
 use crate::error::msg;
 use crate::error::BenchError;
-use std::process::Command;
-use tempfile::TempDir;
 
 pub(super) fn profile(spec: ProfileSpec<'_>) -> Result<ProfileReport, BenchError> {
     let tmp = TempDir::new()?;

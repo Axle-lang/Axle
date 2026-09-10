@@ -21,18 +21,20 @@ mod export;
 mod lexical;
 mod trait_method;
 
-use crate::conversions::position_to_offset;
-use crate::document::Document;
-use axle_diagnostics::SourceId;
-use axle_hir::{
-    walk_hir_expr, walk_hir_program, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
-    HirProgram, HirVisit,
-};
 use lexical::LexCallee;
 use tower_lsp::lsp_types::{
     Documentation, MarkupContent, MarkupKind, ParameterInformation, ParameterLabel, Position,
     SignatureHelp, SignatureInformation,
 };
+
+use axle_diagnostics::SourceId;
+use axle_hir::{
+    walk_hir_expr, walk_hir_program, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
+    HirProgram, HirVisit,
+};
+
+use crate::conversions::position_to_offset;
+use crate::document::Document;
 
 pub fn signature_at(doc: &Document, position: Position) -> Option<SignatureHelp> {
     let offset = position_to_offset(&doc.rope, position)?;

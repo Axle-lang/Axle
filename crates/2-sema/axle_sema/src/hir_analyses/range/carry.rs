@@ -19,16 +19,17 @@
 //! of [`axle_hir::HirProgram::nonneg_values`] read an entry as a proof without
 //! re-deciding whether it is one.
 
+use axle_hir::{
+    HirArithBinary, HirCallExpr, HirCastExpr, NarrowingFit, PassId, ProvenRange, Reason, Stamped,
+};
+use axle_sema_kernel::interval::Interval;
+
 use crate::hir_analyses::nonneg_facts::{
     interval_proves_nonneg, interval_proves_positive, SRC_RANGE,
 };
 use crate::hir_analyses::range::env::Env;
 use crate::hir_analyses::range::eval::eval;
 use crate::hir_analyses::range::RangeCtx;
-use axle_hir::{
-    HirArithBinary, HirCallExpr, HirCastExpr, NarrowingFit, PassId, ProvenRange, Reason, Stamped,
-};
-use axle_sema_kernel::interval::Interval;
 
 /// State what this round proved about a division's two operands.
 ///

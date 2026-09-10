@@ -67,8 +67,9 @@
 
 mod rank;
 
-use axle_hir::{layout_solve, FieldShape, HirField, HirProgram, HirTypeDef, LayoutPolicy, TypeId};
 use std::collections::HashSet;
+
+use axle_hir::{layout_solve, FieldShape, HirField, HirProgram, HirTypeDef, LayoutPolicy, TypeId};
 
 /// Fill [`HirProgram::field_slots`] for every type worth packing.
 /// Idempotent: a rerun over an unchanged type table produces the same

@@ -17,12 +17,13 @@ mod struct_decl;
 mod trait_decl;
 mod type_alias;
 
+use axle_ast::{DeclarationKind, Mutability, Visibility};
+use axle_lexer::Token;
+
 use crate::declarations::functions::FnModifiers;
 use crate::error::ParseError;
 use crate::messages;
 use crate::parser::Parser;
-use axle_ast::{DeclarationKind, Mutability, Visibility};
-use axle_lexer::Token;
 
 /// What a member-shaped probe found.
 ///

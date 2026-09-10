@@ -9,9 +9,10 @@
 //! *address* rather than the buffer, which is the only question the
 //! GEP base depends on.
 
+use inkwell::values::{BasicValueEnum, PointerValue};
+
 use axle_codegen_kernel::expect_ptr;
 use axle_hir::{HirExpr, HirExprKind, HirType};
-use inkwell::values::{BasicValueEnum, PointerValue};
 
 use super::{cached_struct_field_gep, compute_index_gep, GepPlan};
 use crate::error::{internal_err, msg, CodegenError};

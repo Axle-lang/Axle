@@ -20,10 +20,12 @@
 //!
 //! An unusable sampler is a missing section of the report, not a failed run.
 
-use crate::error::BenchError;
-use serde::Serialize;
 use std::path::Path;
 use std::time::Duration;
+
+use serde::Serialize;
+
+use crate::error::BenchError;
 
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
 use crate::error::msg;

@@ -41,8 +41,9 @@
 //! compiler produces (`.claude/roadmap/perf.md` §6.9). The runtime owns
 //! every thread it spawns, so it has a point of its own to free at.
 
-use crate::lazy_slot::LazySlot;
 use std::alloc::Layout;
+
+use crate::lazy_slot::LazySlot;
 
 /// Frame blocks are allocated with 8-byte alignment (the widest scalar
 /// Axle stores inline). Must match `axle_spawn_args_alloc`.

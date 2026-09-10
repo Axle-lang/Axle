@@ -6,10 +6,11 @@
 //! the [`HirTraitMethod`] contract, so the popup is built from there rather
 //! than from a resolved `HirFunction`.
 
-use axle_hir::{HirProgram, HirTypeDef, TypeId};
 use tower_lsp::lsp_types::{
     ParameterInformation, ParameterLabel, SignatureHelp, SignatureInformation,
 };
+
+use axle_hir::{HirProgram, HirTypeDef, TypeId};
 
 /// Build a [`SignatureHelp`] popup from the `method_index`-th contract of the
 /// trait at `trait_id`.

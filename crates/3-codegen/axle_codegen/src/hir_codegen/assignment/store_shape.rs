@@ -11,12 +11,14 @@
 //! named. Anything unrecognised goes to the checked store and is refused there,
 //! which is what keeps a new mismatch from being waved through in silence.
 
+use inkwell::types::BasicTypeEnum;
+use inkwell::values::BasicValueEnum;
+
+use axle_codegen_kernel::Addr;
+
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::Addr;
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::BasicValueEnum;
 
 /// Reconcile a value with the shape the slot it is written to actually holds.
 ///

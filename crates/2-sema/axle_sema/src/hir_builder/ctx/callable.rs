@@ -2,8 +2,9 @@
 //! [`CallableResolution`] by cascading through builtins, top-level
 //! user functions, and `use`-aliased imports.
 
-use super::lower_ctx::LowerCtx;
 use axle_hir::{BuiltinId, FunctionId};
+
+use super::lower_ctx::LowerCtx;
 
 /// Result of [`LowerCtx::resolve_callable`]. Spelt as a typed enum so the
 /// call-site `match` exhaustiveness check catches a regression that forgets a

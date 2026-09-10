@@ -72,6 +72,8 @@
 //! alike. Carrying the tag over would make `axle_string_free` a no-op on the
 //! copy — a leak with nothing to report it.
 
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
+
 use axle_codegen_kernel::{
     apply_allocator_attrs, expect_ptr, Cond, FastPath, FastPathLabels, IntCmp, OrderRel,
 };
@@ -81,7 +83,6 @@ use axle_common::limits::{
     STRING_STATIC_LEN_TAG,
 };
 use axle_hir::HirExpr;
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 use super::ProgramCodegen;
 use crate::error::{msg, CodegenError};

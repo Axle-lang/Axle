@@ -4,11 +4,12 @@
 //! stdio streams, and receives the trailing `-- args` verbatim
 //! (appended after the module path on the `lli` command line).
 
-use axle_cli::pipeline;
-use axle_cli::pipeline::PipelineOptions;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+
+use axle_cli::pipeline;
+use axle_cli::pipeline::PipelineOptions;
 
 pub(crate) fn run_command(
     input: &Path,

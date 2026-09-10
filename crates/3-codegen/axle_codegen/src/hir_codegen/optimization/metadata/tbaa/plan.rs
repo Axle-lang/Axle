@@ -6,12 +6,14 @@
 //! (field types + `TargetData` offsets), never an HIR expression shape,
 //! so the offsets it stamps are the same ones the field GEPs use.
 
+use inkwell::types::StructType;
+
+use axle_hir::AliasClass;
+use axle_hir::{HirTypeDef, TypeId};
+
 use super::class::FieldDesc;
 use super::tree::FieldTbaaPlan;
 use crate::hir_codegen::{read, ProgramCodegen};
-use axle_hir::AliasClass;
-use axle_hir::{HirTypeDef, TypeId};
-use inkwell::types::StructType;
 
 /// Physical field descriptors for `origin`'s struct layout, or `None`
 /// when the type cannot be described as a flat list of single-slot

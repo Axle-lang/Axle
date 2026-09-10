@@ -11,13 +11,16 @@
 //!   signature, so it is out of scope. The action is built only when the
 //!   span maps to a well-formed LSP range, never as a half-formed edit.
 
-use crate::document::Document;
-use axle_diagnostics::{SourceId, Span};
-use axle_hir::{walk_hir_program, walk_hir_stmt, HirProgram, HirStmt, HirStmtKind, HirVisit};
 use std::collections::HashMap;
+
 use tower_lsp::lsp_types::{
     CodeAction, CodeActionKind, Diagnostic, Range, TextEdit, Url, WorkspaceEdit,
 };
+
+use axle_diagnostics::{SourceId, Span};
+use axle_hir::{walk_hir_program, walk_hir_stmt, HirProgram, HirStmt, HirStmtKind, HirVisit};
+
+use crate::document::Document;
 
 /// Which binding the lint flagged — read from the message wording. A
 /// local can be removed outright; a parameter can only be `_`-prefixed.

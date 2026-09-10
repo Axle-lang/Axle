@@ -4,9 +4,10 @@
 //! the derived serde impls. Methods on [`StdlibMetadata`] live in
 //! [`super`] (lookups + builders / defaults).
 
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::OnceLock;
+
+use serde::{Deserialize, Serialize};
 
 /// Serialize a `HashMap` in **canonical key-sorted order** so the bincode
 /// wire bytes are a pure function of the map's *contents*, not of the

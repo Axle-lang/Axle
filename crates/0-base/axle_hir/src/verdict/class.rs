@@ -4,9 +4,10 @@
 //! that synthesise or measure classes, read by codegen's type declaration and
 //! allocation lowering.
 
+use serde::{Deserialize, Serialize};
+
 use crate::ids::{FunctionId, TypeId};
 use crate::ty::HirType;
-use serde::{Deserialize, Serialize};
 
 /// Where a class comes from, and under which ABI contract its instances live.
 ///

@@ -5,9 +5,10 @@
 //! a wrong precedence silently swaps a compile-time length for a header load
 //! (or worse, the reverse) in every guard codegen emits.
 
-use super::*;
 use axle_diagnostics::Span;
 use axle_hir::{BoundsCheckPolicy, HirIndexExpr, HirNodeId, HirType, IndexSignedness};
+
+use super::*;
 
 fn local_expr(id: u32, ty: HirType) -> HirExpr {
     HirExpr::new(

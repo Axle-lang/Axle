@@ -13,10 +13,11 @@
 //! `if flag { }` by content. The parser already knows which construct it is
 //! reading; that is the answer, and it does not have to be guessed.
 
-use crate::error::ParseError;
-use crate::parser::Parser;
 use axle_ast::{Expression, ExpressionKind, FieldInit, Span};
 use axle_lexer::Token;
+
+use crate::error::ParseError;
+use crate::parser::Parser;
 
 impl Parser {
     /// Parse struct initialization — `Name { field: value, … }`, where a

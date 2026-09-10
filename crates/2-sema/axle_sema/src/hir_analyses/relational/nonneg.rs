@@ -54,15 +54,16 @@
 //! — is ⊤ and the local is excluded (the conservative direction: an unproven
 //! index keeps its bounds check).
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{ArithOp, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
-use axle_sema_kernel::dataflow::grow_fixpoint;
-use axle_sema_kernel::interval::{Interval, POS_INF};
 use std::collections::{HashMap, HashSet};
 
-use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RELATIONAL};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{ArithOp, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
 use axle_hir_facts::int::transfers;
 use axle_hir_facts::int::ty_range::int_type_range;
+use axle_sema_kernel::dataflow::grow_fixpoint;
+use axle_sema_kernel::interval::{Interval, POS_INF};
+
+use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RELATIONAL};
 
 /// The claim this pass deposits for a value it has proven `≥ 0`: a floor of
 /// zero, ceilinged by the **type's** own window.

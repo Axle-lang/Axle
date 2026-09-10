@@ -8,13 +8,8 @@
 //! Lifecycle / notification handlers (`initialize`, `did_*`) stay in
 //! `server.rs` — they own the document store and analysis lifecycle.
 
-use crate::server::AxleLanguageServer;
-use crate::{
-    call_hierarchy, code_actions, completion, diagnostics, document_symbols, folding, goto,
-    highlight, hover, inlay_hints, references, rename, selection, semantic_tokens, signature_help,
-    type_nav, workspace_symbols,
-};
 use std::panic::AssertUnwindSafe;
+
 use tower_lsp::jsonrpc::Result as LspResult;
 use tower_lsp::lsp_types::request::{GotoDeclarationParams, GotoDeclarationResponse};
 use tower_lsp::lsp_types::{
@@ -32,6 +27,13 @@ use tower_lsp::lsp_types::{
     WorkspaceSymbolParams,
 };
 use tracing::instrument;
+
+use crate::server::AxleLanguageServer;
+use crate::{
+    call_hierarchy, code_actions, completion, diagnostics, document_symbols, folding, goto,
+    highlight, hover, inlay_hints, references, rename, selection, semantic_tokens, signature_help,
+    type_nav, workspace_symbols,
+};
 
 impl AxleLanguageServer {
     #[instrument(skip_all)]

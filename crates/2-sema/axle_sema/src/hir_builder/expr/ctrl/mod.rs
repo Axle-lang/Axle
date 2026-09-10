@@ -15,15 +15,16 @@ mod lambda_capture;
 pub mod match_expr;
 pub mod match_type;
 
+use axle_ast::statement::Block as AstBlock;
+use axle_ast::Expression as AstExpression;
+use axle_diagnostics::Span;
+use axle_hir::{HirConditional, HirExpr, HirExprKind, HirType};
+
 use super::convert_expression;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::stmt::block;
-use axle_ast::statement::Block as AstBlock;
-use axle_ast::Expression as AstExpression;
-use axle_diagnostics::Span;
-use axle_hir::{HirConditional, HirExpr, HirExprKind, HirType};
 
 pub(crate) fn block_expr(ctx: &mut LowerCtx, body: &AstBlock, span: Span) -> HirExpr {
     let hb = block::convert(ctx, body);

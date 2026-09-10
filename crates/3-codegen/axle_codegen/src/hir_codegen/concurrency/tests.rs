@@ -7,11 +7,12 @@
 //! bare `ProgramCodegen` probe function and proves the emitted IR
 //! with `module.verify()`.
 
+use inkwell::context::Context;
+
 use axle_codegen_kernel::Abi64Encoding;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{ArenaId, ArraySize, HirProgram, HirType};
-use inkwell::context::Context;
 
 use super::abi64_map::abi64_encoding_of;
 use super::await_op::narrow_i64_to_hir_type;

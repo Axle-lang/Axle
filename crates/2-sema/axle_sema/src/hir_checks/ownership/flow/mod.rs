@@ -57,9 +57,11 @@ mod state;
 mod tracker;
 mod walk;
 
-use crate::error::SemanticError;
-use axle_hir::{HirFunction, HirProgram};
 use std::collections::HashMap;
+
+use axle_hir::{HirFunction, HirProgram};
+
+use crate::error::SemanticError;
 
 /// Run the flow-sensitive ownership tracker on a single function.
 pub(super) fn check_function(

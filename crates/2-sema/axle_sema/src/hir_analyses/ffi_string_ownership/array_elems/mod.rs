@@ -95,7 +95,10 @@
 
 mod disqualify;
 
-use super::facts::OwnedStringFacts;
+use std::collections::HashSet;
+
+use disqualify::disqualified_arrays;
+
 use axle_hir::visitor::{
     walk_hir_block_mut, walk_hir_function, walk_hir_stmt, HirVisit, HirVisitMut,
 };
@@ -103,8 +106,8 @@ use axle_hir::{
     ArrayElementCleanup, HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
     HirStmtKind, HirType, LocalId,
 };
-use disqualify::disqualified_arrays;
-use std::collections::HashSet;
+
+use super::facts::OwnedStringFacts;
 
 /// Upgrade the element cleanup of every local `string[]` proven to own its
 /// payloads, in every user function.

@@ -23,11 +23,12 @@
 //! a literal fails the build where it is declared, so nothing arrives here
 //! half-formed.
 
-use super::type_ref::lower_type_ref;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::ConstDefault;
 use axle_hir::{HirConstValue, HirGlobal};
+
+use super::type_ref::lower_type_ref;
+use crate::hir_builder::ctx::LowerCtx;
 
 /// Register the stdlib constant named `name` as a global of this program.
 ///

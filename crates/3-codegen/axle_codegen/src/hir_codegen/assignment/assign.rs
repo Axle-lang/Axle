@@ -6,9 +6,10 @@
 //! here and is shared with [`super::inc_dec`], the single-step special case of
 //! the compound path.
 
+use inkwell::values::{BasicValueEnum, IntValue};
+
 use axle_codegen_kernel::{expect_float, expect_int};
 use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirLValue, HirType};
-use inkwell::values::{BasicValueEnum, IntValue};
 
 use super::after_store::{after_store, attach_field_tbaa_load, Written};
 use super::lvalue::lvalue_ptr;

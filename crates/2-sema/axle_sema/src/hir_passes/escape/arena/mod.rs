@@ -48,13 +48,14 @@ mod escape;
 mod frame_util;
 mod promote;
 
+use escape::collect_frame_escape;
+use promote::ArenaPromoter;
+
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::HirProgram;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::owned_util::collect_teardown;
-use escape::collect_frame_escape;
-use promote::ArenaPromoter;
 
 /// Promote every scope-only-escaped `HeapAlloc` to `ArenaAlloc`.
 /// Must run **after** `super::promote_stack_allocations` — the

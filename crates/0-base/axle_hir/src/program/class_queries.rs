@@ -6,10 +6,11 @@
 //! anything about a *field* — the shape questions live on
 //! [`HirTypeDef`](crate::HirTypeDef) itself.
 
+use std::collections::HashSet;
+
 use super::HirProgram;
 use crate::ids::TypeId;
 use crate::program::HirTypeDef;
-use std::collections::HashSet;
 
 impl HirProgram {
     /// Every class-like definition, with its id — [`HirTypeDef::Class`] and

@@ -20,8 +20,9 @@
 //! Violations panic with a named invariant so libFuzzer reports them
 //! as distinct crashes.
 
-use axle_hir::{HirExpr, HirProgram, HirType, HirVisit};
 use std::collections::HashSet;
+
+use axle_hir::{HirExpr, HirProgram, HirType, HirVisit};
 
 /// Walk the whole program and panic on the first violated invariant.
 pub fn assert_hir_well_formed(hir: &HirProgram) {

@@ -2,13 +2,14 @@
 //! Resolves the base class via the codegen `class_bases` index, then
 //! calls `Base::__ctor(self, args…)`.
 
+use axle_hir::{HirSuperCall, ParamId};
+
 use super::args;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::read;
 use crate::labels;
-use axle_hir::{HirSuperCall, ParamId};
 
 /// `super(args)` inside a derived-class constructor.
 ///

@@ -12,10 +12,6 @@
 //! Every method mints fresh `HirNodeId`s off the shared allocator and is
 //! `pub(super)` so the classifier in [`super`] can drive it.
 
-use crate::hir_passes::auto_vectorize::legality;
-use crate::hir_passes::auto_vectorize::{
-    is_local, single_index_assign, VecBuild, VecCtx, VectorPlan, Vectorizer,
-};
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::NodeBuilder;
@@ -23,6 +19,11 @@ use axle_hir::{
     ArithOp, CmpOp, FpMode, HirArithBinary, HirBlock, HirCmpBinary, HirExpr, HirExprKind,
     HirForLoopStmt, HirForOfStmt, HirForPattern, HirIndexExpr, HirLocal, HirRangeBinary, HirStmt,
     HirStmtKind, HirType, HirVariableDecl, LocalId, UnaryOp, VectorOp,
+};
+
+use crate::hir_passes::auto_vectorize::legality;
+use crate::hir_passes::auto_vectorize::{
+    is_local, single_index_assign, VecBuild, VecCtx, VectorPlan, Vectorizer,
 };
 
 /// Source name given to a synthesised vector-loop local (induction or

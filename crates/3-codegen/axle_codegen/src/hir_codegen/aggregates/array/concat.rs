@@ -20,12 +20,13 @@
 //! 4. Copy each segment in order, threading a write cursor; a `Shared<U>`
 //!    slot is `RefcountInc`-ed as it is copied.
 
+use inkwell::types::BasicTypeEnum;
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
+
 use axle_codegen_kernel::{
     expect_int, expect_ptr, Addr, CountedLoop, CountedLoopLabels, ElemGep, Signedness,
 };
 use axle_hir::{HirAllocStrategy, HirArraySegment, HirExpr, HirType, RefcountAtomicity, TypeId};
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::refcount::PointerNullability;

@@ -47,8 +47,9 @@
 //! total. Rounding those to 16 would double the memory of the single most
 //! common block in the language to buy nothing.
 
-use crate::block_cache::BlockCache;
 use std::cell::UnsafeCell;
+
+use crate::block_cache::BlockCache;
 
 /// A string buffer's alignment requirement: the `i64` length header at its base.
 const ALIGN: usize = 8;

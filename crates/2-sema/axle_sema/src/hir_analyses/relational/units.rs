@@ -9,9 +9,9 @@
 
 use std::collections::HashMap;
 
-use crate::hir_analyses::relational::cfg::Cfg;
 use axle_hir::HirProgram;
 
+use crate::hir_analyses::relational::cfg::Cfg;
 use crate::hir_analyses::relational::nonneg;
 use crate::hir_analyses::relational::place_inv;
 use crate::hir_analyses::relational::terms;

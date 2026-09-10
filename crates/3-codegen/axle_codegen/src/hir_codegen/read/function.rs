@@ -3,9 +3,10 @@
 //! Read by the pass-2 signature declaration, by the pass-3 parameter binding,
 //! and by the call-site lowerers that need to know what the callee promises.
 
-use crate::hir_codegen::ProgramCodegen;
 use axle_hir::analysis::{PurityInfo, TerminationInfo};
 use axle_hir::{FunctionId, HirFunction, HirParameter, IntrinsicLowering, SelfAbiKind};
+
+use crate::hir_codegen::ProgramCodegen;
 
 /// How the `self` receiver crosses the ABI boundary.
 ///

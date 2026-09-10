@@ -17,9 +17,10 @@
 //! E0733) are enforced earlier, at lambda lowering; this pass owns only the
 //! concurrency gate.
 
-use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirType};
+
+use crate::error::SemanticError;
 
 /// Run the capturing-closure concurrency check on every user function.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {

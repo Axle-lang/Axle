@@ -33,10 +33,12 @@
 //! "descend through the main set, catching `await x` repeated across
 //! iterations" rule the runtime contract demands.
 
-use crate::error::SemanticError;
+use std::collections::{HashMap, HashSet};
+
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, PlaceRef};
-use std::collections::{HashMap, HashSet};
+
+use crate::error::SemanticError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum TaskKey {

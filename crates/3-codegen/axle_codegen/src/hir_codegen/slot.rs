@@ -17,9 +17,11 @@
 //! alloca of a `Direct` slot is a sema bug and surfaces as
 //! [`CodegenError::Internal`].
 
-use crate::error::{internal_err, msg, CodegenError};
-use axle_codegen_kernel::{Addr, FnBuilder};
 use inkwell::values::BasicValueEnum;
+
+use axle_codegen_kernel::{Addr, FnBuilder};
+
+use crate::error::{internal_err, msg, CodegenError};
 
 /// Storage classification for a `LocalId`. Either the binding lives
 /// as a direct SSA value (immutable, no alloca) or behind an entry-block

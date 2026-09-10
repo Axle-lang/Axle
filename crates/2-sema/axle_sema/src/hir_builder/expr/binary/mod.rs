@@ -1,9 +1,10 @@
 //! Binary-operator dispatch: arith / bit / cmp / logic / range.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirType};
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 
 pub mod arith;
 pub mod bit;

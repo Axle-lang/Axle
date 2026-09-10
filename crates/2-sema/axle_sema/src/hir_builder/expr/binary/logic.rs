@@ -3,10 +3,11 @@
 //! Kept separate from `BitBinary` because codegen must emit a
 //! branching pattern, not a bitwise op.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirLogicBinary, HirType, LogicOp};
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,

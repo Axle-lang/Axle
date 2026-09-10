@@ -28,9 +28,10 @@
 //! survives with a receiver that has an `impl Self` body — every such call is
 //! a static `Function` call.
 
-use crate::hir_builder::expr::dispatch::calls::trait_fallback::impl_self_fn_for;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, ImplSelfMethod};
+
+use crate::hir_builder::expr::dispatch::calls::trait_fallback::impl_self_fn_for;
 
 /// Retarget every primitive-receiver `TraitMethod` call to the receiver's
 /// `impl Self` body. Idempotent: a second run finds only `Function` targets.

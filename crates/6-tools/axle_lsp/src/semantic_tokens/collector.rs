@@ -7,13 +7,15 @@
 //! semantic logic — it reads spans and kinds sema already stamped on the
 //! HIR and maps them to legend indices.
 
-use super::legend::Tok;
+use ropey::Rope;
+
 use axle_diagnostics::{SourceId, Span};
 use axle_hir::{
     walk_hir_expr, walk_hir_function, walk_hir_program, HirExpr, HirFunction, HirProgram,
     HirTypeDef, HirVisit, TypeId,
 };
-use ropey::Rope;
+
+use super::legend::Tok;
 
 /// Raw, pre-encoding token: byte span, token type, and modifier bitset.
 /// Converted to delta-compressed LSP form by [`super::encode::encode_tokens`].

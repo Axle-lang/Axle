@@ -12,10 +12,11 @@
 //! from the byte-iterating FNV-1a hash loop in
 //! `axle/text/hashing.axle`.
 
+use inkwell::values::BasicValueEnum;
+
 use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::limits::STRING_STATIC_LEN_TAG;
 use axle_hir::HirExpr;
-use inkwell::values::BasicValueEnum;
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;

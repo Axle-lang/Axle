@@ -1,13 +1,14 @@
 //! Remaining P2 handler tests: code actions and workspace symbols.
 
-use axle_lsp::analysis::analyze_once;
-use axle_lsp::document::Document;
-use axle_lsp::{code_actions, workspace_symbols};
 use dashmap::DashMap;
 use tower_lsp::lsp_types::{
     CodeActionContext, CodeActionOrCommand, CodeActionParams, Diagnostic, NumberOrString,
     PartialResultParams, Position, Range, TextDocumentIdentifier, Url, WorkDoneProgressParams,
 };
+
+use axle_lsp::analysis::analyze_once;
+use axle_lsp::document::Document;
+use axle_lsp::{code_actions, workspace_symbols};
 
 fn doc_with(source: &str) -> Document {
     let mut d = Document::new(source, 1);

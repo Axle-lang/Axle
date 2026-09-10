@@ -5,11 +5,12 @@
 //! (with a per-element cleanup discriminator), `RefcountDec` for
 //! `Shared<T>` bindings.
 
-use super::Walker;
-use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::NodeBuilder;
 use axle_hir::{ArraySize, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId};
+
+use super::Walker;
+use crate::error::SemanticError;
 
 impl Walker<'_> {
     pub(super) fn mk_dec_stmt(&mut self, local: LocalId, span: Span) -> HirStmt {

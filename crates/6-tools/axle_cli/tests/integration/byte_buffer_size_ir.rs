@@ -15,8 +15,9 @@
 //! Read at `-O1` on the absolute count. Without the fold the module carries two
 //! `umul.with.overflow` calls and the first assertion fails.
 
-use super::support::{emit_ir, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir, workspace_root};
 
 const SAMPLE: &str = "tests/samples/compile_pass/optimize/byte_buffer_size_needs_no_multiply.axle";
 

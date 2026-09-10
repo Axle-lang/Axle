@@ -38,6 +38,10 @@ mod splice;
 mod write;
 
 use std::collections::HashMap;
+use std::collections::HashSet;
+
+use kill::{assigned_bindings, invalidates_all_guards};
+use recognise::{bounded_reads, length_accessor_fields, BoundedRead, LenAccessor};
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
@@ -46,14 +50,9 @@ use axle_hir::{
 };
 use axle_sema_kernel::relational::Dbc;
 
-use std::collections::HashSet;
-
-use crate::hir_analyses::relational::interproc_fault::{entry_facts, receiver_meta, RecvMeta};
-
 use crate::hir_analyses::relational::grow::{method_table, MethodTable};
+use crate::hir_analyses::relational::interproc_fault::{entry_facts, receiver_meta, RecvMeta};
 use crate::hir_analyses::relational::nonneg::nonneg_locals;
-use kill::{assigned_bindings, invalidates_all_guards};
-use recognise::{bounded_reads, length_accessor_fields, BoundedRead, LenAccessor};
 pub(super) use recognise::{length_return, non_fault_return, oob_guard_shape};
 use splice::{binding, call_fid, substitute};
 pub(super) use write::single_index_store;

@@ -19,9 +19,10 @@
 //! canonical `axle_panic_msg` helper should the table ever drift from
 //! the live class set, rather than emitting LLVM `unreachable` UB.
 
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
+
 use axle_codegen_kernel::{call_site_basic, expect_int, TagSwitch, TagSwitchLabels};
 use axle_hir::{CallEffect, HirExpr, HirType, TypeId};
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

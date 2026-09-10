@@ -16,12 +16,13 @@
 //! the *math* value is not over-approximating the *concrete* one, because Axle
 //! integers wrap.
 
-use crate::hir_analyses::range::env::{env_get, Env};
-use crate::hir_analyses::range::RangeCtx;
 use axle_hir::{CastKind, HirExpr, HirExprKind};
 use axle_hir_facts::int::transfers;
 use axle_hir_facts::int::ty_range::int_type_range;
 use axle_sema_kernel::interval::Interval;
+
+use crate::hir_analyses::range::env::{env_get, Env};
+use crate::hir_analyses::range::RangeCtx;
 
 /// The abstract interval of `expr` under `env`, without applying any embedded
 /// write. Unmodelled shapes and a non-widening cast fall to ⊤.

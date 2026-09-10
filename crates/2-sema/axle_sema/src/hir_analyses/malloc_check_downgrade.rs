@@ -28,10 +28,11 @@
 //! the product's unsigned reading meaningful, and discharging the trap needs a
 //! proven **upper** bound instead.
 
+use std::collections::HashMap;
+
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirProgram, MallocRuntimeCheck};
 use axle_sema_kernel::interval::Interval;
-use std::collections::HashMap;
 
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
 

@@ -34,10 +34,11 @@
 //! [`crate::os_thread::JoinHandle::join`] answers `Err(Panicked)` and
 //! `axle_thread_await` raises it as an `IllegalStateException` at the join.
 
+use std::sync::atomic::{AtomicI64, Ordering};
+
 use crate::os_thread::JoinHandle;
 use crate::task_table::ThreadOutcome;
 use crate::{halt, os_thread};
-use std::sync::atomic::{AtomicI64, Ordering};
 
 /// The single-threaded latch lives in [`crate::spawn_latch`]; the stdlib
 /// reads it through this module, so the names resolve here unchanged.

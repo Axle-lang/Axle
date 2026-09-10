@@ -6,8 +6,9 @@
 //! the function-scoped heap-pointer cache so subsequent indexed
 //! accesses skip a redundant `load ptr, ptr %arr`.
 
-use axle_codegen_kernel::Addr;
 use inkwell::values::BasicValueEnum;
+
+use axle_codegen_kernel::Addr;
 
 use super::{numeric, slot, HeapPtrSlot, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};

@@ -4,12 +4,13 @@
 //! so codegen can emit a single runtime call rather than walking a
 //! left-leaning `Binary(Add)` chain.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::leaves::literals;
 use axle_ast::expression::StringPart;
 use axle_diagnostics::Span;
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType};
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::leaves::literals;
 
 /// Build a `StringConcat` from a `Binary(Add, _, _)` whose left or
 /// right operand is of `HirType::String`. Non-string operands are

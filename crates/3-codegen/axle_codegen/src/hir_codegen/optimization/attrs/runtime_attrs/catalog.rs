@@ -14,12 +14,13 @@
 //! Adding an attribute is one line in [`RuntimeAttrSet`], one column in each
 //! row that carries it, and one line in `super`'s projection.
 
-use crate::hir_codegen::ctx::attr;
 use axle_codegen_kernel::AllocSizePlan;
 use axle_common::abi::host_symbol as host_sym;
 use axle_common::abi::stdlib_text;
 use axle_common::abi::symbol as sym;
 use axle_hir::analysis::MemoryEffect;
+
+use crate::hir_codegen::ctx::attr;
 
 /// Bool-flagged attribute set for a single runtime symbol. Adding
 /// a new attribute is one line in this struct + one column in

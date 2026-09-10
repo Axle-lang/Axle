@@ -8,12 +8,14 @@
 //!
 //! Entry: `render(unit, mode, opt, budget)`.
 
+use serde_json::{json, Value};
+
+use axle_codegen::OptLevel;
+
 use crate::compile::{codegen_fail, make_compiler, Unit};
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 use crate::introspect::{clamp, Budget};
-use axle_codegen::OptLevel;
-use serde_json::{json, Value};
 
 /// Emit the IR, then route to the requested view. Codegen failure yields
 /// a `DOMAIN` verdict with the codegen diagnostics.

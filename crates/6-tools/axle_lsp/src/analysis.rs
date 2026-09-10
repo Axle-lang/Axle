@@ -8,6 +8,8 @@
 //! The pipeline runs start-to-finish on every call — there is no
 //! incremental cache — which is fast enough for files under ~1 kLOC.
 
+use std::path::{Path, PathBuf};
+
 use axle_diagnostics::{SourceId, SourceMap, Span};
 use axle_hir::span_index::SpanIndex;
 use axle_hir::HirProgram;
@@ -15,7 +17,6 @@ use axle_lexer::{tokenize_recovering, LexError};
 use axle_parser::ParseError;
 use axle_project::ProjectModel;
 use axle_sema::SemanticError;
-use std::path::{Path, PathBuf};
 
 /// Successful analysis: HIR + span index ready for hover / goto-def.
 #[derive(Debug, Clone)]

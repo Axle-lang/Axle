@@ -16,16 +16,18 @@ mod input;
 
 pub use input::{compile_input, compile_input_profiled};
 
-use crate::envelope::{Envelope, Verdict};
-use crate::error_model::ErrorInfo;
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
 use axle_codegen::{Compiler, OptLevel};
 use axle_diagnostics::SourceMap;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
 use axle_lexer::tokenize_with_source;
 use axle_sema::AnalyzeOptions;
-use std::path::PathBuf;
-use std::sync::OnceLock;
+
+use crate::envelope::{Envelope, Verdict};
+use crate::error_model::ErrorInfo;
 
 /// Successful compilation of one unit of Axle input, reduced to what the
 /// introspection and emit tools need.

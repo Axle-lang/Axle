@@ -38,13 +38,14 @@
 mod assign_target;
 mod collect;
 
-use crate::error::SemanticError;
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::control_flow::{arm_leaves_join, body_can_break_or_continue, stmt_leaves_join};
+use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::LocalId;
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
+
+use crate::error::SemanticError;
 
 /// Run the definite-assignment rule over one function body.
 pub(super) fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {

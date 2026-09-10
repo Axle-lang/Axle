@@ -1,9 +1,10 @@
 //! P1 handler tests: signature help, references, rename.
 
+use tower_lsp::lsp_types::{Position, Url};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
 use axle_lsp::{highlight, references, rename, signature_help};
-use tower_lsp::lsp_types::{Position, Url};
 
 fn doc_with(source: &str) -> Document {
     let mut d = Document::new(source, 1);

@@ -6,11 +6,12 @@
 //! module picks this path when an operand is a `String` (or a
 //! `Nullable<String>`).
 
+use inkwell::types::BasicMetadataTypeEnum;
+use inkwell::values::BasicValueEnum;
+
 use axle_codegen_kernel::{expect_int, expect_ptr, Cond, CondGuard, CondGuardLabels, GuardedEdge};
 use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
 use axle_hir::{CmpOp, HirExpr, HirType};
-use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::values::BasicValueEnum;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;

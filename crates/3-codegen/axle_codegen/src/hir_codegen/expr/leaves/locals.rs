@@ -6,8 +6,9 @@
 //! caches alloca-backed loads — Direct slots return their SSA
 //! value verbatim with no IR emitted.
 
-use axle_hir::{LoadAbiAttrs, LocalId, ParamId};
 use inkwell::values::BasicValueEnum;
+
+use axle_hir::{LoadAbiAttrs, LocalId, ParamId};
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;

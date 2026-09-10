@@ -44,9 +44,10 @@
 //! radix body it lives in is never called for such a `T`), so its value is
 //! immaterial — it only has to type-check.
 
+use inkwell::values::{BasicValueEnum, IntValue};
+
 use axle_codegen_kernel::{expect_float, expect_int, FloatCmp};
 use axle_hir::{HirExpr, HirType, ScalarSignedness};
-use inkwell::values::{BasicValueEnum, IntValue};
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;

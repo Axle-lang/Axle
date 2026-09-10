@@ -6,11 +6,12 @@
 //! free functions to user code; the rest are reached via
 //! `use std::sys::<name>;`.
 
+use std::collections::BTreeMap;
+
 use axle_runtime::marshal::AxleString;
 use axle_runtime::os_time::{monotonic_nanos, sleep_millis, wall_clock_millis};
 use axle_runtime::sync::Mutex;
 use axle_stdlib_macros::axle_native;
-use std::collections::BTreeMap;
 
 // ─── Clocks ─────────────────────────────────────────────
 

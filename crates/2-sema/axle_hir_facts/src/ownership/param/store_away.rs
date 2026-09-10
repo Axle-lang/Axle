@@ -32,7 +32,8 @@
 //! is saturated along them by `dataflow::propagate`. The edge runs from the
 //! callee's parameter to the caller's, because inheritance flows that way.
 
-use crate::place::alias;
+use std::collections::{BTreeSet, HashMap};
+
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     FunctionId, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, LocalId, ParamId,
@@ -40,11 +41,10 @@ use axle_hir::{
 use axle_sema_kernel::dataflow::propagate;
 
 use crate::call::edge::CallEdge;
-
 use crate::call::param_index::{param_flow_graph, ParamIndex};
 use crate::call::resolve::FunctionIndex;
 use crate::call::resolve::{resolve_alloc, resolve_target, CtorIndex, ALLOC_SELF_OFFSET};
-use std::collections::{BTreeSet, HashMap};
+use crate::place::alias;
 
 /// `FunctionId.0` → parameter index → "this parameter is written into a
 /// location that outlives the call".

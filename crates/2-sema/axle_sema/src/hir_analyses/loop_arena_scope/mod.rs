@@ -42,12 +42,13 @@
 //! per-iter candidate costs one iteration's worth of arena footprint,
 //! whereas mis-firing on an escaping ref is a use-after-free.
 
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirForPattern, HirProgram, HirStmt, HirStmtKind, HirType,
     LocalId,
 };
-use std::collections::HashSet;
 
 mod checker;
 use checker::Checker;

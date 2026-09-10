@@ -1,9 +1,10 @@
 //! `foldingRange` + `selectionRange` handler tests.
 
+use tower_lsp::lsp_types::Position;
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
 use axle_lsp::{folding, selection};
-use tower_lsp::lsp_types::Position;
 
 fn doc_with(source: &str) -> Document {
     let mut d = Document::new(source, 1);

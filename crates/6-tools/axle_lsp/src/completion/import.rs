@@ -1,16 +1,19 @@
 //! Completion inside a `use a::b::|` path: stdlib module paths + symbols,
 //! and the project's own local module folders / files.
 
+use std::collections::HashSet;
+use std::path::Path;
+
+use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
+
+use axle_hir::naming;
+use axle_hir::stdlib_metadata::{HirFunctionExport, StdlibModule, Visibility};
+
 use super::type_ref::format_type_ref;
 use super::{class_data, fn_data, ranked, type_data, CompletionRank};
 use crate::document::Document;
 use crate::imports::module_use_path;
 use crate::stdlib::stdlib;
-use axle_hir::naming;
-use axle_hir::stdlib_metadata::{HirFunctionExport, StdlibModule, Visibility};
-use std::collections::HashSet;
-use std::path::Path;
-use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
 
 /// Import completion entry: stdlib paths first, then the project's local
 /// modules when the active document has a filesystem path.

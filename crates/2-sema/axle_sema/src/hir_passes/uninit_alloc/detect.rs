@@ -9,12 +9,11 @@ use axle_hir::{
     HirAssignExpr, HirExpr, HirExprKind, HirForPattern, HirLValue, HirStmt, HirStmtKind, LocalId,
 };
 
-use crate::hir_analyses::alloc_routing::array_repeat_freed_when_uninit;
-
 use super::local_uses::{
     block_can_divert, expr_mutates_local, expr_references_local, stmt_references_local,
     stmts_mutate_local,
 };
+use crate::hir_analyses::alloc_routing::array_repeat_freed_when_uninit;
 
 /// Match `let local : T = T[N](0)` (zero-byte fill, literal count).
 /// Returns the local id and `N` so the caller can match it against

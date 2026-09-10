@@ -18,11 +18,11 @@
 //!   `TypeParam(i) → args[i]` and `User(template) → User(instance)`
 //!   throughout.
 
-use crate::hir_builder::ctx::LowerCtx;
 use axle_hir::{HirFunction, HirType, TypeId};
 
 use super::body_subst::BodySubstituter;
 use super::subst::{rebind_kind_class, remap_user_id, substitute};
+use crate::hir_builder::ctx::LowerCtx;
 
 /// Per-instantiation context shared by every method clone within
 /// the same `ClassName<T1, T2, ...>` site. Bundles the five

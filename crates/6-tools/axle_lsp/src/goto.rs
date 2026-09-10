@@ -5,15 +5,17 @@
 //! below covers one `HirExprKind` that can reasonably be "navigated
 //! to". Unsupported variants return `None` (LSP convention).
 
-use crate::conversions::position_to_offset;
-use crate::document::Document;
+use tower_lsp::lsp_types::{Location, Position, Url};
+
 use axle_diagnostics::Span;
 use axle_hir::ids::TypeId;
 use axle_hir::{
     walk_hir_expr, walk_hir_program, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
     HirProgram, HirTypeDef, HirVisit, LocalId, ParamId,
 };
-use tower_lsp::lsp_types::{Location, Position, Url};
+
+use crate::conversions::position_to_offset;
+use crate::document::Document;
 
 /// Compute a single `Location` that the cursor at `position` resolves to.
 pub fn definition_at(doc: &Document, uri: &Url, position: Position) -> Option<Location> {

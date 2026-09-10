@@ -6,9 +6,10 @@
 //! Lives in `axle_hir` (L1): a pure HIR walk over `HirExpr` / `HirBlock`,
 //! usable by any HIR consumer.
 
+use std::collections::HashSet;
+
 use crate::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use crate::{CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, LocalId, ParamId};
-use std::collections::HashSet;
 
 /// Tracks whether a specific local binding escapes the block being walked.
 struct Escape {

@@ -4,11 +4,13 @@
 //! and the real-time `live_log` console stream. The sample harnesses in
 //! [`crate::samples`] drive these; nothing here runs a test itself.
 
-use crate::scratch::ScratchExe;
-use axle_cli::pipeline::{compile_emit_with_opts, AnalysisOutcome, EmitKind, PipelineOptions};
-use axle_codegen::OptLevel;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+use axle_cli::pipeline::{compile_emit_with_opts, AnalysisOutcome, EmitKind, PipelineOptions};
+use axle_codegen::OptLevel;
+
+use crate::scratch::ScratchExe;
 
 pub(crate) fn workspace_root() -> PathBuf {
     // Walk up from this crate's manifest to the ancestor whose Cargo.toml

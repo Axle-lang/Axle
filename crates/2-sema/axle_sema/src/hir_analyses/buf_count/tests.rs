@@ -2,12 +2,13 @@
 //! count that survives a re-binding is an unguarded access past the end of an
 //! allocation, in four separate consumers.
 
-use super::*;
 use axle_diagnostics::Span;
 use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirLocal, HirNodeId,
     HirStmt, HirStmtKind, HirType, LocalId,
 };
+
+use super::*;
 
 fn buffer_local(id: u32, count: u64) -> HirLocal {
     HirLocal {

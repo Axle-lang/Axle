@@ -24,16 +24,18 @@
 //! [`stdlib_handle_new`].
 
 pub(in crate::hir_codegen) use super::site::AllocSite;
+use inkwell::types::{BasicType, StructType};
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, IntValue, PointerValue};
+
+use axle_codegen_kernel::expect_ptr;
+use axle_hir::{HirExpr, HirNodeId, HirTypeDef, TypeId};
+
 use super::{arena_alloc, exceptions, ProgramCodegen};
 use crate::abi_resolver::runtime_symbol;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::args;
 use crate::hir_codegen::read;
 use crate::labels;
-use axle_codegen_kernel::expect_ptr;
-use axle_hir::{HirExpr, HirNodeId, HirTypeDef, TypeId};
-use inkwell::types::{BasicType, StructType};
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, IntValue, PointerValue};
 
 // ─────────────────────────────────────────────────────────────────
 // Public entry points

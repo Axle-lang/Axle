@@ -2,11 +2,12 @@
 //! / string lookup, exception query, class-base / method-lookup helpers.
 //! Node-id minting lives in the sibling [`super::node_id_alloc`].
 
+use axle_diagnostics::Span;
+use axle_sema_kernel::dataflow::{walk_ordered, Order};
+
 use super::HirProgram;
 use crate::ids::{FunctionId, LambdaId, MethodId, StringId, TypeId};
 use crate::program::{HirFunction, HirLambda, HirTypeDef};
-use axle_diagnostics::Span;
-use axle_sema_kernel::dataflow::{walk_ordered, Order};
 
 impl HirProgram {
     /// Look up a function by id. Panics on out-of-range ids because

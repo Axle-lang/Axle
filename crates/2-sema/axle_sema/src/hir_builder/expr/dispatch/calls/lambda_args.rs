@@ -8,11 +8,12 @@
 //! lowered by `ctrl::lambda::check`. The lookup is only paid when a lambda
 //! argument is actually present.
 
+use axle_ast::{Expression as AstExpression, ExpressionKind};
+use axle_hir::{HirCallTarget, HirExpr, HirType, TypeId};
+
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::resolution::resolve_method;
-use axle_ast::{Expression as AstExpression, ExpressionKind};
-use axle_hir::{HirCallTarget, HirExpr, HirType, TypeId};
 
 /// `true` when the argument expression is a lambda literal.
 pub(super) fn is_lambda_arg(a: &AstExpression) -> bool {

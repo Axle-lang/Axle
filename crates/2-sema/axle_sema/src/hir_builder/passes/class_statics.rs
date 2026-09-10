@@ -24,12 +24,12 @@
 //! that name; the duplicate check below is against a *second* static field of
 //! the same class and the same name.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_ast::declaration::StructField;
 use axle_hir::naming;
 
 use super::global_const_eval::eval_static_field_const;
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 
 /// Register `field` — a `static` member of class `class_name` — as the global
 /// its qualified name keys.

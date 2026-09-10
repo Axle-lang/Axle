@@ -14,10 +14,11 @@
 //! - **E0029** — a same-named method exists but its parameter types or
 //!   return type do not match the contract.
 //!
-use super::exception_check::{thrown_name_chain, type_name};
-use crate::error::SemanticError;
 use axle_hir::program::collect_trait_closure;
 use axle_hir::{HirFunction, HirProgram, HirTraitMethod, HirType, HirTypeDef, TypeId};
+
+use super::exception_check::{thrown_name_chain, type_name};
+use crate::error::SemanticError;
 
 /// Run the trait-conformance checks over `program`.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {

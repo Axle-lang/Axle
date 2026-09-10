@@ -4,8 +4,9 @@
 //! (inside a `/** … */` / `///` doc comment, or on a declaration in
 //! code); the editor filters by the partial the user is typing.
 
-use super::{ranked, CompletionRank};
 use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
+
+use super::{ranked, CompletionRank};
 
 /// Doc-comment tags — kept in step with the grammar's `doc-tags` rule
 /// and the `@param … @return` text the doc renderer recognises.

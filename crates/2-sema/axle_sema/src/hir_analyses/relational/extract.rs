@@ -6,12 +6,13 @@
 //! (which invalidate every relation naming them). No CFG state — just structural
 //! recognition, so it stays testable in isolation.
 
+use std::collections::{HashMap, HashSet};
+
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     ArithOp, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
 };
 use axle_sema_kernel::dataflow::propagate;
-use std::collections::{HashMap, HashSet};
 
 use crate::hir_analyses::relational::decompose::{
     is_self, operand_term, peel_widening_int_cast, place_of, term_binding,

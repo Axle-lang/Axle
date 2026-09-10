@@ -46,12 +46,12 @@
 //! (caller) call graph by [`axle_sema_kernel::dataflow::propagate`]. A
 //! user function absent from the resulting may-free set is `nofree`.
 
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{FunctionId, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
-use axle_sema_kernel::dataflow;
 use std::collections::HashSet;
 
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{FunctionId, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
 use axle_hir_facts::call::from_hir::{self, TraitPolicy};
+use axle_sema_kernel::dataflow;
 
 /// Raise `no_free` on every user function whose transitive callee set
 /// never frees. Run once, after `purity` (whose native whitelist this

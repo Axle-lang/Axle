@@ -2,11 +2,13 @@
 //! `Compiler::link_extra_bitcodes` folds `stdlib.bc` in, before
 //! LLVM's `default<OX>` pipeline.
 
-use crate::hir_codegen::shared_state;
-use crate::units::{BodyRole, UnitPlan};
+use std::collections::HashSet;
+
 use inkwell::module::{Linkage, Module};
 use inkwell::values::BasicValue;
-use std::collections::HashSet;
+
+use crate::hir_codegen::shared_state;
+use crate::units::{BodyRole, UnitPlan};
 
 /// Demote every non-exported **defined** symbol — functions and
 /// module-scope globals — from `Linkage::External` to

@@ -20,12 +20,13 @@
 //! Float overflow follows IEEE 754 (saturates to
 //! `±Inf`, never traps).
 
+use axle_diagnostics::Span;
+use axle_hir::{ArithOp, HirArithBinary, HirExpr, HirExprKind, HirType};
+
 use crate::assignability::{join_numeric, promote_numeric, NumericJoin};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::int_eval::limits;
-use axle_diagnostics::Span;
-use axle_hir::{ArithOp, HirArithBinary, HirExpr, HirExprKind, HirType};
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,

@@ -1,10 +1,11 @@
 //! Unit tests for function and method call lowering.
 
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::dispatch::calls::*;
 use axle_ast::{Expression, ExpressionKind, NodeId};
 use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirCallTarget, HirExprKind, MethodId, TypeId};
+
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::dispatch::calls::*;
 
 fn sp() -> Span {
     Span::new(0, 1)

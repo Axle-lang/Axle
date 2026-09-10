@@ -7,9 +7,10 @@
 //! that escape the synchronized body — without that, an early-exit
 //! path would leak the mutex permanently.
 
+use inkwell::values::PointerValue;
+
 use axle_common::abi::symbol;
 use axle_hir::HirExpr;
-use inkwell::values::PointerValue;
 
 use super::call_builder::RuntimeCall;
 use super::dispatch_stmt;

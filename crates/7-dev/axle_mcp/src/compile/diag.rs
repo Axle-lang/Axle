@@ -10,9 +10,10 @@
 //! plus the source string (for byte→line/col) and return `Vec<Value>`
 //! ready to drop into an [`crate::envelope::Envelope`].
 
-use axle_diagnostics::Span;
 use serde::Serialize;
 use serde_json::Value;
+
+use axle_diagnostics::Span;
 
 /// Default cap on diagnostics returned in one envelope. A program with
 /// hundreds of errors would otherwise flood the response; the reader gets

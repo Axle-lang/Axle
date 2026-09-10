@@ -33,10 +33,11 @@
 
 mod synth;
 
-use crate::hir_builder::ctx::LowerCtx;
 use axle_hir::{
     HirAllocStrategy, HirAllocation, HirExpr, HirExprKind, HirType, HirTypeDef, TypeId,
 };
+
+use crate::hir_builder::ctx::LowerCtx;
 
 /// How a boxed value's shim resolves and calls the concrete trait body.
 pub(super) enum BoxKind {

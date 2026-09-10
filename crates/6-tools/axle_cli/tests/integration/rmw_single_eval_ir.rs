@@ -16,8 +16,9 @@
 //! Read at O1 so LLVM's own CSE cannot merge the duplicate guard behind the
 //! pass's back and make an unfolded module look folded.
 
-use crate::support::{emit_ir, workspace_root};
 use axle_codegen::OptLevel;
+
+use crate::support::{emit_ir, workspace_root};
 
 const SAMPLE: &str = "tests/samples/compile_pass/optimize/rmw_index_single_guard.axle";
 

@@ -6,11 +6,12 @@
 //! still needs a `HirFunction` slot so calls type-check and codegen
 //! has somewhere to attach the FFI signature.
 
-use super::type_ref::{lower_type_ref, resolve_throws_names};
-use super::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirFunctionExport;
 use axle_hir::{FunctionId, HirBlock, HirFunction, HirParameter, HirType, TypeId};
+
+use super::type_ref::{lower_type_ref, resolve_throws_names};
+use super::LowerCtx;
 
 /// How the receiver of a native stdlib method crosses the ABI — the contract
 /// behind the `User(class_id)` receiver type [`make_native_params`] gives it.

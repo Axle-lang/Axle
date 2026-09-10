@@ -7,11 +7,13 @@
 //! way into a slot, an argument, or a return. What remains is the read: the
 //! three places that want the discriminant rather than the value.
 
+use inkwell::values::BasicValueEnum;
+
+use axle_hir::HirType;
+
 use crate::error::CodegenError;
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
-use axle_hir::HirType;
-use inkwell::values::BasicValueEnum;
 
 /// The discriminant of an enum operand.
 ///

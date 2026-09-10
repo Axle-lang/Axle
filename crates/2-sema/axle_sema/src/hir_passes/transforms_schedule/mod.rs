@@ -31,10 +31,6 @@ mod pre_check;
 use post_check::post_check_schedule;
 use pre_check::pre_check_schedule;
 
-use crate::pass::facts::{self, FactSet, SemaFact};
-use crate::pass::report::report_schedule_error;
-use crate::pass::watch;
-use crate::SemanticError;
 use axle_common::{Profiler, SimdCapabilities};
 use axle_hir::HirProgram;
 use axle_sema_kernel::error::KernelError;
@@ -48,6 +44,10 @@ use super::{
     factory_inline, gather_prefetch, inline_trivial, licm, monotonic_break, peephole,
     safe_field_narrow, self_tail_call, slot_class, strength_reduce, uninit_alloc,
 };
+use crate::pass::facts::{self, FactSet, SemaFact};
+use crate::pass::report::report_schedule_error;
+use crate::pass::watch;
+use crate::SemanticError;
 
 /// Target facts a transform needs beyond the HIR itself. Threaded as the
 /// schedule's sink because the kernel hands `run` the unit and the sink

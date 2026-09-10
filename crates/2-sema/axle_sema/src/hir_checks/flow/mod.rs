@@ -26,8 +26,9 @@ pub mod break_continue;
 pub mod definite_assignment;
 pub mod reachable_return;
 
-use crate::error::SemanticError;
 use axle_hir::HirProgram;
+
+use crate::error::SemanticError;
 
 /// Run every control-flow rule against `program`. Mirrors the
 /// loop in `return_type::check`; called alongside it from

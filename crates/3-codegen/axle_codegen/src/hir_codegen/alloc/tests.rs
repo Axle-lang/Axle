@@ -9,14 +9,16 @@
 //! `HirProgram` and assert the OOM poll is absent, locking the abort-on-OOM
 //! contract structurally.
 
-use crate::hir_codegen::compile_hir_to_module;
+use inkwell::context::Context;
+
 use axle_common::abi::symbol;
 use axle_diagnostics::Span;
 use axle_hir::{
     HirAllocation, HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirNodeId, HirProgram,
     HirStmt, HirStmtKind, HirType, HirTypeDef, Visibility,
 };
-use inkwell::context::Context;
+
+use crate::hir_codegen::compile_hir_to_module;
 
 /// Compile a `fn touch(c : shared<Cell>)` whose body both aliases
 /// (`RefcountInc`) and drops (`RefcountDec`) the shared parameter, so the

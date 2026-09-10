@@ -13,8 +13,9 @@
 //! The POD half is what gives the owned half meaning: a release on an element
 //! that owns nothing must lower to no code, and asserting only the owned half
 //! would pass on a lowering that released unconditionally — freeing a live value.
-use super::support::{emit_ir_raw, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir_raw, workspace_root};
 
 const SAMPLE: &str = "tests/samples/compile_pass/collections/hashmap_remove_releases_the_key.axle";
 

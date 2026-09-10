@@ -26,12 +26,13 @@
 //! call sites instead is how `obj?.field` once reached a field it could not
 //! see: there was one more site than anyone had counted.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::{LowerCtx, Sight};
-use crate::hir_builder::module_key::ModuleKey;
 use axle_ast::Visibility;
 use axle_diagnostics::Span;
 use axle_hir::{HirType, HirTypeDef, TypeId};
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::{LowerCtx, Sight};
+use crate::hir_builder::module_key::ModuleKey;
 
 /// The declaration form a member was written in — which is what decides the
 /// scope an *absent* marker names.

@@ -12,8 +12,9 @@
 //! program still runs correctly either way, just with an extra branch or,
 //! in the miscompile direction, a crash only a null-valued run would hit.
 
-use super::support::{emit_ir, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir, workspace_root};
 
 /// Every alias/drop of `a` (`Shared<Counter>`, never `Nullable`) is a
 /// provably non-null inc/dec.

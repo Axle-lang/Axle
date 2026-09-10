@@ -9,9 +9,10 @@
 //! destructured. Exit: the builder at the loop's exit block, every block
 //! terminated.
 
+use inkwell::values::InstructionValue;
+
 use axle_codegen_kernel::Block;
 use axle_hir::{HirBlock, HirExpr, HirTripCount};
-use inkwell::values::InstructionValue;
 
 use super::{labels_for, LoopShape};
 use crate::error::{internal_err, msg, CodegenError};

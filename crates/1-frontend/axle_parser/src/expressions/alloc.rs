@@ -1,9 +1,10 @@
 //! Allocation expressions: `new ClassName(args)`, `malloc<T>(count)`.
 
-use crate::error::ParseError;
-use crate::parser::Parser;
 use axle_ast::{AxleType, Expression, ExpressionKind};
 use axle_lexer::Token;
+
+use crate::error::ParseError;
+use crate::parser::Parser;
 
 impl Parser {
     pub(super) fn parse_malloc(&mut self) -> Result<Expression, ParseError> {

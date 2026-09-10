@@ -12,9 +12,10 @@
 //! loop-invariant runtime path in [`super::magic_div`]. Called from
 //! [`crate::hir_codegen::ops::arith::arith_int`].
 
+use inkwell::values::IntValue;
+
 use axle_codegen_kernel::signed_magic_64;
 use axle_hir::ArithOp;
-use inkwell::values::IntValue;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;

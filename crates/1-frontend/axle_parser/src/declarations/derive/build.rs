@@ -6,12 +6,13 @@
 //! `other.f`, a binary op, or the method wrapper. Keeps the per-trait files
 //! to just their folding logic.
 
-use crate::parser::Parser;
 use axle_ast::declaration::{ClassDecl, ClassMember};
 use axle_ast::{
     AxleType, BinaryOp, Block, Expression, ExpressionKind, FunctionDecl, OwnershipKind, Parameter,
     Span, Statement, StatementKind, StringPart,
 };
+
+use crate::parser::Parser;
 
 impl Parser {
     /// `self`

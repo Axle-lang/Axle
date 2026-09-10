@@ -102,12 +102,13 @@
 
 mod sig;
 
-use crate::hir_analyses::bounds_dom::sig::{
-    clear_all, drop_proofs_reading, note_index, target_invalidates, Domset,
-};
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
     HirBlock, HirElse, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
+};
+
+use crate::hir_analyses::bounds_dom::sig::{
+    clear_all, drop_proofs_reading, note_index, target_invalidates, Domset,
 };
 
 /// Entry point — stamp `BoundsCheckPolicy::Elided` on every dominated

@@ -18,9 +18,10 @@
 //! These methods live on `ProgramCodegen` so all other modules can
 //! call `cg.entry_slot(…)` uniformly.
 
-use axle_codegen_kernel::Addr;
 use inkwell::types::{BasicTypeEnum, StructType};
 use inkwell::values::{BasicValueEnum, PointerValue};
+
+use axle_codegen_kernel::Addr;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

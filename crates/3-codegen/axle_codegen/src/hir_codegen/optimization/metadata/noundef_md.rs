@@ -7,9 +7,10 @@
 //! (`ctx::llvm_helpers::typed_load`) gates this to scalar loads via
 //! `is_scalar_load`; `attach` itself assumes that contract.
 
+use inkwell::values::InstructionValue;
+
 use axle_codegen_kernel::MdBuilder;
 use axle_common::abi::llvm_md;
-use inkwell::values::InstructionValue;
 
 use crate::error::CodegenError;
 

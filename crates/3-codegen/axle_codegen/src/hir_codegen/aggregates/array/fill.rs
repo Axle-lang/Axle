@@ -12,10 +12,11 @@
 //! node (`Some(b)` ⇒ memset, `None` ⇒ loop): codegen reads the byte
 //! rather than re-classifying the lowered value (CONV-001).
 
-use axle_codegen_kernel::{CountedLoop, CountedLoopLabels, ElemGep, Signedness};
-use axle_hir::HirType;
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
+
+use axle_codegen_kernel::{CountedLoop, CountedLoopLabels, ElemGep, Signedness};
+use axle_hir::HirType;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;

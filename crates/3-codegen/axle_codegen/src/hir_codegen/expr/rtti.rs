@@ -32,9 +32,10 @@
 //! it sits: `tag_slot_ptr` for a class-typed receiver, `header_tag_ptr` for a
 //! trait-typed one.
 
+use inkwell::values::{BasicValueEnum, PointerValue};
+
 use axle_codegen_kernel::{expect_int, Addr, Cond, IntCmp};
 use axle_hir::{HirExpr, HirTypeDef, TypeId};
-use inkwell::values::{BasicValueEnum, PointerValue};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

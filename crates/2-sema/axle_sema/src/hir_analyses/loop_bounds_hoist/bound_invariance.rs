@@ -7,10 +7,12 @@
 //! disqualify a bound and admits everything else, so every shape must be
 //! classified explicitly.
 
-use super::keys::{is_mutated, place_key, ArrayKey};
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind};
-use std::collections::HashSet;
+
+use super::keys::{is_mutated, place_key, ArrayKey};
 
 /// Whether the loop bound is safe to precheck once at entry: it references no
 /// place the body reassigns, reads no memory whose per-iteration mutation the

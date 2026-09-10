@@ -13,10 +13,11 @@
 //! HIR-stamped fact" contract holds — `current_local` returns a borrow
 //! straight off `hir.functions[..].locals`.
 
+use axle_hir::HirLocal;
+
 use super::emit_state::LOCAL_INDEX_NONE;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
-use axle_hir::HirLocal;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Direct lookup of the `HirLocal` for the binding with id `id`

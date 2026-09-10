@@ -1,8 +1,9 @@
 //! `StructName { field: value, ... }` lowering — alloca-and-populate.
 
-use axle_hir::{HirFieldInit, TypeId};
 use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
+
+use axle_hir::{HirFieldInit, TypeId};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::expr::numeric::coerce_numeric;

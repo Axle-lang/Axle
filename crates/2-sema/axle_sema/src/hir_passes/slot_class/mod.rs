@@ -26,10 +26,10 @@ mod mutation_visitor;
 
 use std::collections::HashSet;
 
+use mutation_visitor::MutationVisitor;
+
 use axle_hir::visitor::HirVisit;
 use axle_hir::{HirFunction, HirLambda, HirProgram, SlotClass};
-
-use mutation_visitor::MutationVisitor;
 
 /// Walk every function and lambda body, downgrade params and
 /// locals that are **not** mutated and **not** address-taken from

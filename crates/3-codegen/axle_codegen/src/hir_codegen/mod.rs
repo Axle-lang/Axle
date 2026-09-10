@@ -102,11 +102,13 @@ pub(crate) use ctx::{
     ArenaGlobals, ArithCacheKey, Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen,
 };
 
-use crate::error::CodegenError;
-use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::HirProgram;
 use inkwell::context::Context;
 use inkwell::module::Module;
+
+use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir::HirProgram;
+
+use crate::error::CodegenError;
 
 /// Codegen tunables threaded into [`ProgramCodegen`]. Defaults
 /// reproduce the pre-knob behaviour byte-for-byte.

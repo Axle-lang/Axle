@@ -1,12 +1,14 @@
 //! Member completion (`receiver.|`) and scoped-path completion
 //! (`Namespace::|`).
 
-use crate::document::Document;
-use crate::render;
+use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
+
 use axle_hir::{
     naming, primitive_methods, HirExpr, HirProgram, HirType, HirTypeDef, HirVisit, TypeId,
 };
-use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
+
+use crate::document::Document;
+use crate::render;
 
 /// `snippets` is the client's `completionItem.snippetSupport` capability;
 /// when set, each method item carries a `name(${1:p})$0` call snippet.

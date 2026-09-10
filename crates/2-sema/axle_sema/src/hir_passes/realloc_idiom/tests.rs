@@ -4,8 +4,6 @@
 //! rewrite (the deletion without the stamp) is the silent miscompile this pass
 //! exists to avoid and is invisible from the stamp alone.
 
-use super::*;
-
 use axle_common::lang::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
@@ -15,6 +13,8 @@ use axle_hir::{
     HirMallocArray, HirRangeBinary, HirType, HirTypeDef, HirVariableDecl, HirWhileStmt,
     IndexSignedness, LocalId, MallocRuntimeCheck, ParamId, TypeId,
 };
+
+use super::*;
 
 fn sp() -> Span {
     Span::new(0, 1)

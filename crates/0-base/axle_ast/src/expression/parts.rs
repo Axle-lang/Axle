@@ -3,8 +3,9 @@
 //! - [`FieldInit`] is used by `ExpressionKind::StructInit`.
 //! - [`StringPart`] is used by `ExpressionKind::StringInterpolation`.
 
-use super::Expression;
 use axle_diagnostics::Span;
+
+use super::Expression;
 
 #[derive(Debug, Clone)]
 pub struct FieldInit {

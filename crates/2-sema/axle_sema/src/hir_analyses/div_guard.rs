@@ -32,11 +32,12 @@
 //! `codegen::ops::const_div` (no guard at all), so this stamp is the
 //! belt-and-braces path for the residual literal `idiv` sites.
 
+use std::collections::HashSet;
+
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::Reason;
 use axle_hir::{ArithOp, HirExpr, HirExprKind, HirNodeId, HirProgram};
-use std::collections::HashSet;
 
 /// Entry point — stamp `program.div_guard_safe` and each node's own
 /// `DivGuard` for every function. Idempotent: both are rebuilt from scratch

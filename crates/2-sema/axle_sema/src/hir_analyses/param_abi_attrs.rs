@@ -60,11 +60,12 @@
 //! parameter and never re-inspects `HirType` — "codegen reads, sema
 //! decides".
 
+use std::collections::HashSet;
+
 use axle_common::OwnershipKind;
 use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
 use axle_hir::Reason;
 use axle_hir::{HirProgram, HirType, HirTypeDef, ParamAbiAttrs, TypeId};
-use std::collections::HashSet;
 
 /// Stamp `abi_attrs` on every parameter of every function in
 /// `program`. `nonnull` / `noundef` are type-derived; `noalias`

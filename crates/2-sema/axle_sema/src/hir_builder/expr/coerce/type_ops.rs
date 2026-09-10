@@ -14,6 +14,12 @@
 //! distinct node shape, and the lowered `HirTypeCheck` carries no
 //! negation flag.
 
+use axle_ast::types::AxleType;
+use axle_ast::Expression as AstExpression;
+use axle_diagnostics::Span;
+use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, HirTypeCheck};
+use axle_sema_kernel::interval::Interval;
+
 use super::cast_classify::{
     classify_cast, classify_user_cast, is_enum_type, UserCastReject, UserCastVerdict,
 };
@@ -21,11 +27,6 @@ use crate::hir_builder::bounds::infer::infer_range;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::types::resolve_type;
-use axle_ast::types::AxleType;
-use axle_ast::Expression as AstExpression;
-use axle_diagnostics::Span;
-use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, HirTypeCheck};
-use axle_sema_kernel::interval::Interval;
 
 pub(crate) fn cast(
     ctx: &mut LowerCtx,

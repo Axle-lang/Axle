@@ -49,13 +49,14 @@
 //! clamp the minting pass applies; this reads the place the way an address-of
 //! does, with the guard policy sema stamped.
 
+use inkwell::values::{BasicValueEnum, IntValue};
+
 use axle_codegen_kernel::{
     expect_int, get_or_declare_fn, Cond, CondGuard, CondGuardLabels, GuardedEdge, IntCmp, OrderRel,
     PrefetchLocality, PrefetchSpec,
 };
 use axle_common::abi::host_symbol;
 use axle_hir::{HirExpr, HirExprKind, HirIndexExpr, HirLenSource};
-use inkwell::values::{BasicValueEnum, IntValue};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::elem_size_bytes;

@@ -76,11 +76,11 @@
 mod pattern;
 mod rewrite;
 
-use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::{HirFunction, HirProgram, HirStmt, HirStmtKind, NodeIdAllocator};
-
 use pattern::{detect_monotonic_flag_pattern, ForbiddenLocals};
 use rewrite::rewrite_body_with_break;
+
+use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
+use axle_hir::{HirFunction, HirProgram, HirStmt, HirStmtKind, NodeIdAllocator};
 
 /// Public entry: walk every function in `program` and apply the
 /// monotonic-flag → break transform in place.

@@ -10,9 +10,10 @@
 //! point), and [`super::seal`] owns the alias fixpoint that closes over the
 //! reassignment edges both promotion stages record.
 
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+
 use super::seal::{seal, ReassignSource, SealPlan};
 use super::{OriginMap, OriginVariants};
-use axle_hir_facts::ownership::retention::OwnershipFacts;
 mod walk;
 
 use axle_hir::visitor::HirVisit;

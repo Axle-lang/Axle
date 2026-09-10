@@ -35,7 +35,8 @@
 //! the pass is a no-op for the optimiser's benefit — the rewrite
 //! ends up identical to what instcombine would emit.
 
-use crate::hir_analyses::index_signedness::compute_nonneg_locals;
+use std::collections::HashSet;
+
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::visitor::{
     walk_hir_expr_mut, walk_hir_function_mut, walk_hir_lambda_mut, HirVisitMut,
@@ -45,7 +46,8 @@ use axle_hir::{
     ArithOp, BitOp, CastKind, HirBitBinary, HirExpr, HirExprKind, HirFunction, HirLambda,
     HirProgram, HirUnaryExpr, LocalId, NodeIdAllocator, UnaryOp,
 };
-use std::collections::HashSet;
+
+use crate::hir_analyses::index_signedness::compute_nonneg_locals;
 
 /// Public entry: apply strength reduction across every function in
 /// `program`.

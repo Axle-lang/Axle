@@ -38,13 +38,15 @@
 //! missing the case both levels get identically wrong — which the differential
 //! is not the right instrument for anyway.
 
+use std::fs;
+
+use axle_codegen::OptLevel;
+
 use crate::parallel::{parallel_map, worker_count};
 use crate::support::{
     collect_axle_files, compile_sample_to_exe_at, expected_exit_code, live_log,
     normalize_exit_code, workspace_root,
 };
-use axle_codegen::OptLevel;
-use std::fs;
 
 /// Per-run watchdog. Matches the run-only corpus's ceiling and for the same
 /// reason: a deadlocking `spawn` / `await` sample would otherwise freeze its

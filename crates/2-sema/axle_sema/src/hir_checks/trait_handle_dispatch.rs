@@ -60,11 +60,12 @@
 
 use std::collections::HashMap;
 
-use crate::error::SemanticError;
-use crate::pretty::type_name;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, TypeId};
+
+use crate::error::SemanticError;
+use crate::pretty::type_name;
 
 /// Reject every `(trait, handle class)` pair whose trait some call site
 /// dispatches through. One E0610 per pair, at the dispatch.

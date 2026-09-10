@@ -1,12 +1,13 @@
 //! Function declarations and their parameter / generic shapes.
 
+use axle_diagnostics::Span;
+
 use super::annotation::Annotation;
 use super::extern_abi::ExternLink;
 use super::variable::OwnershipKind;
 use super::Visibility;
 use crate::statement::Block;
 use crate::types::AxleType;
-use axle_diagnostics::Span;
 
 /// The receiver-parameter name a method declares (`self`). The parser
 /// emits exactly this string for a `self` / `mut self` / `own self`

@@ -15,12 +15,13 @@
 //! for resolution). The result type is the method's return type made nullable
 //! (`R | null`), pointer-shaped and value-primitive `R` alike.
 
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::convert_expression;
-use crate::hir_builder::expr::dispatch::calls::safe_nav;
 use axle_ast::{Expression as AstExpression, ExpressionKind as AstKind, NodeId};
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirType};
+
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::expr::dispatch::calls::safe_nav;
 
 pub(crate) fn safe_method_call(
     ctx: &mut LowerCtx,

@@ -7,11 +7,12 @@
 //! the branch-weight profile and the merge's terminator, which are facts
 //! about the *program* the kernel has no view on.
 
+use inkwell::values::InstructionValue;
+
 use axle_codegen_kernel::{
     Cond, CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge,
 };
 use axle_hir::{ColdArm, HirBlock, HirElseRef, HirExpr};
-use inkwell::values::InstructionValue;
 
 use super::{dispatcher, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};

@@ -24,12 +24,13 @@
 //! * E0713 — `spawn` target that is not a direct call / `new` (builtin,
 //!   trait method, lambda, import, constructor, …)
 
-use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
     NestedItemRef,
 };
+
+use crate::error::SemanticError;
 
 /// Walk the HIR program and push an error per unlowered shape.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {

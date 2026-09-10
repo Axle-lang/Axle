@@ -14,11 +14,12 @@
 //! direction: a rejected constant is a typed error at the site that asked, an
 //! accepted wrong one is a literal no later pass has reason to question.
 
-use axle_common::{IntBits, IntKind};
 use inkwell::context::Context;
 use inkwell::types::{BasicTypeEnum, IntType, PointerType};
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use inkwell::AddressSpace;
+
+use axle_common::{IntBits, IntKind};
 
 use super::{Cond, FnBuilder, IntWindow, IrError, IrResult};
 

@@ -35,12 +35,13 @@ pub use dispatch::{calls, concurrency};
 pub use leaves::{identifier, literals, scoped_path, self_expr};
 pub use mem::{allocation, collections};
 
-use super::ctx::LowerCtx;
-use crate::error::SemanticError;
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirType, IncDecOp, LogicOp};
+
+use super::ctx::LowerCtx;
+use crate::error::SemanticError;
 
 /// Convert an AST expression to its HIR counterpart.
 pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> HirExpr {

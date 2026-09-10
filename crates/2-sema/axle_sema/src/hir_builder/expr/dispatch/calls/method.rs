@@ -6,15 +6,15 @@ mod finish;
 
 pub(super) use finish::{finish_method_call, MethodCallSite, ReceiverSource};
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::convert_expression;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{
     primitive_methods, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId,
 };
 
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::resolution::{resolve_method, resolve_overload};
 use crate::hir_builder::expr::dispatch::calls::signature::check_indirect_signature;
 use crate::hir_builder::expr::dispatch::calls::static_call::is_static_receiver;

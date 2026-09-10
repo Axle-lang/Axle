@@ -24,10 +24,11 @@ pub mod types;
 
 use std::collections::HashMap;
 
+use axle_ast::{Block, Program, Span};
+
 use crate::comments::{comment_doc, Comment, Trivia};
 use crate::config::FmtConfig;
 use crate::doc::{concat, indent, layout, text, Doc};
-use axle_ast::{Block, Program, Span};
 
 /// Largest width spread (longest minus shortest entry) within a run for which
 /// columns are still aligned — used both for trailing comments and for field

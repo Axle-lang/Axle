@@ -11,8 +11,9 @@
 //! asserts an invariant is *absent* is therefore an anti-OOB tripwire, not a
 //! missed-optimisation check.
 
-use super::analyze_code;
 use axle_hir::{HirClassInvariant, HirFieldTerm};
+
+use super::analyze_code;
 
 /// The canonical container shape: a buffer, a length and a capacity, with the
 /// length never passing the capacity and the capacity never passing the buffer.

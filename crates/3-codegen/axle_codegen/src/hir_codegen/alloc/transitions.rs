@@ -32,11 +32,12 @@
 //! `Shared.try_unwrap(...)` call sites to these HIR variants lives in
 //! `axle_sema::hir_builder::expr::dispatch::calls::shared_call::shared_transition_call`.
 
+use inkwell::values::{BasicValueEnum, PointerValue};
+use inkwell::AtomicOrdering;
+
 use axle_codegen_kernel::{expect_ptr, CondBranch, CondBranchLabels, SyncScope};
 use axle_common::abi::{fn_name, symbol};
 use axle_hir::{HirExpr, HirType};
-use inkwell::values::{BasicValueEnum, PointerValue};
-use inkwell::AtomicOrdering;
 
 use super::runtime_call::RuntimeCall;
 use super::ProgramCodegen;

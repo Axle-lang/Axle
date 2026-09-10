@@ -16,10 +16,11 @@
 //! The helper declares the intrinsic lazily (one decl per
 //! module) and emits the call at the builder's current position.
 
-use axle_codegen_kernel::{get_or_declare_fn, Cond};
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::FunctionValue;
+
+use axle_codegen_kernel::{get_or_declare_fn, Cond};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;

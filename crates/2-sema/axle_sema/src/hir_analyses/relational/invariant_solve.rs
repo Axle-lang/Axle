@@ -7,11 +7,11 @@
 //! derived, which inherit, which gates withdraw an edge — reads as policy, and
 //! the mechanism it stands on reads separately.
 
-use axle_sema_kernel::dataflow::lattice::Lifted;
-use axle_sema_kernel::relational::{query_diff, Dbc, DiffKey, MaxBound};
+use std::collections::HashMap;
 
 use axle_hir::HirFunction;
-use std::collections::HashMap;
+use axle_sema_kernel::dataflow::lattice::Lifted;
+use axle_sema_kernel::relational::{query_diff, Dbc, DiffKey, MaxBound};
 
 use crate::hir_analyses::relational::cfg::Cfg;
 use crate::hir_analyses::relational::flow::{meet_states, node_kills, run_dataflow};

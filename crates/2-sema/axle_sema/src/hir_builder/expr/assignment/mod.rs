@@ -19,6 +19,14 @@
 //! invisible — and the shapes it must decline, starting with a
 //! side-effecting index — are stated in that module.
 
+use axle_ast::expression::BinaryOp as AstBinaryOp;
+use axle_ast::Expression as AstExpression;
+use axle_diagnostics::Span;
+use axle_hir::{
+    BitOp, CompoundOp, HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr,
+    HirLValue, HirType, IncDecOp, LogicOp, PlaceRef,
+};
+
 use super::coerce::into_slot;
 use super::convert_expression;
 use super::logic_binary;
@@ -27,13 +35,6 @@ use super::thin_fn;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use axle_ast::expression::BinaryOp as AstBinaryOp;
-use axle_ast::Expression as AstExpression;
-use axle_diagnostics::Span;
-use axle_hir::{
-    BitOp, CompoundOp, HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr,
-    HirLValue, HirType, IncDecOp, LogicOp, PlaceRef,
-};
 
 mod classify;
 mod narrowing;

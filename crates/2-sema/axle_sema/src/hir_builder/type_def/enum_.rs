@@ -6,17 +6,19 @@
 //! type (tag width, default `i32`) and each variant's **discriminant** (the
 //! runtime tag) — explicit (`Red = 5`) or auto-incremented (`prev + 1`).
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
-use crate::hir_builder::int_eval::limits;
-use crate::hir_builder::types::resolve_type;
-use crate::hir_builder::visibility::{resolve_rung, MemberForm};
+use std::collections::{HashMap, HashSet};
+
 use axle_ast::declaration::EnumDecl;
 use axle_ast::expression::{BinaryOp, Expression, ExpressionKind, UnaryOp};
 use axle_common::lang::next_enum_discriminant;
 use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirEnumVariant, HirType, HirTypeDef, MethodId, TypeId};
-use std::collections::{HashMap, HashSet};
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
+use crate::hir_builder::int_eval::limits;
+use crate::hir_builder::types::resolve_type;
+use crate::hir_builder::visibility::{resolve_rung, MemberForm};
 
 /// Backing type when no `: T` annotation is present.
 const DEFAULT_BACKING: HirType = HirType::I32;

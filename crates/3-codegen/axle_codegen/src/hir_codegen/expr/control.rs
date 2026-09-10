@@ -3,9 +3,10 @@
 //! All three produce a value and are lowered as basic-block
 //! diamonds with a phi at the merge.
 
+use inkwell::values::BasicValueEnum;
+
 use axle_codegen_kernel::{CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge};
 use axle_hir::{HirBlock, HirExpr, HirNullCoalesce, HirType};
-use inkwell::values::BasicValueEnum;
 
 use super::{dispatch_stmt, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};

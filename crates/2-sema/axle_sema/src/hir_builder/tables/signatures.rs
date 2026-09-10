@@ -7,9 +7,11 @@
 //! (CONV-017): a lookup by name and a lookup of a resolved item's members are
 //! read by different callers and change for different reasons.
 
-use super::{FieldLayoutEntry, IdTable, MethodEntry};
-use axle_hir::{FunctionId, HirType, TypeId};
 use std::collections::{HashMap, HashSet};
+
+use axle_hir::{FunctionId, HirType, TypeId};
+
+use super::{FieldLayoutEntry, IdTable, MethodEntry};
 
 /// Phase-2 output: shape information for every type and function
 /// reachable in the program.

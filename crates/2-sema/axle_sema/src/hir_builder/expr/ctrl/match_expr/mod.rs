@@ -16,20 +16,22 @@ mod exhaustive;
 mod pattern_lower;
 mod pattern_variant;
 
-use crate::assignability::AssignContext;
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::convert_expression;
-use axle_ast::statement::MatchArm;
-use axle_ast::Expression as AstExpression;
-use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType};
 use std::collections::HashSet;
 
 use exhaustive::{
     is_match_exhaustive, missing_enum_variants, pattern_covers_null, pattern_is_catch_all,
 };
 use pattern_lower::convert_pattern;
+
+use axle_ast::statement::MatchArm;
+use axle_ast::Expression as AstExpression;
+use axle_diagnostics::Span;
+use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType};
+
+use crate::assignability::AssignContext;
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,

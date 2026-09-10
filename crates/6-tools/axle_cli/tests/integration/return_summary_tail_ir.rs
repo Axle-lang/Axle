@@ -29,8 +29,9 @@
 //! accident of the value* (`s` never exceeds 3 at runtime), which is precisely
 //! why the run corpus cannot catch this and the assertion is on the IR.
 
-use super::support::{emit_ir, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir, workspace_root};
 
 const COVERED: &str = "tests/samples/compile_pass/optimize/return_summary_tail_covered.axle";
 const UNPROVEN: &str = "tests/samples/compile_pass/optimize/return_summary_tail_unproven.axle";

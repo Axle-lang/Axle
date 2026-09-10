@@ -11,10 +11,11 @@
 //! `size.0`. The rule itself lives on `axle_hir::TupleShape`, which is what
 //! every assignability check reads.
 
-use crate::error::ParseError;
-use crate::parser::Parser;
 use axle_ast::AxleType;
 use axle_lexer::Token;
+
+use crate::error::ParseError;
+use crate::parser::Parser;
 
 impl Parser {
     /// Parse a type that begins with `(`, having not yet consumed it.

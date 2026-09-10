@@ -16,10 +16,11 @@
 //! n)`), `None` the libc tier (`libc::free(base)`) — the free-side
 //! mirror of `resolve_tier`'s deallocator column.
 
+use inkwell::values::PointerValue;
+
 use axle_common::abi::{fn_name, symbol};
 use axle_common::limits::ARRAY_HEADER_SIZE;
 use axle_hir::HirAllocStrategy;
-use inkwell::values::PointerValue;
 
 use super::runtime_call::RuntimeCall;
 use super::ProgramCodegen;

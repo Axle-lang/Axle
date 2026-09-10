@@ -18,11 +18,12 @@
 //! the second half of the same report: the command took a required file, and
 //! a workspace has no single file to name.
 
-use crate::support::workspace_root;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
+
+use crate::support::workspace_root;
 
 /// The cap handed to `--timeout`, in seconds.
 const CAP_SECS: u64 = 3;

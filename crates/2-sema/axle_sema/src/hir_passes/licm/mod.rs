@@ -77,6 +77,8 @@
 mod invariance;
 mod load_hoist;
 
+use invariance::{HoistFacts, LoopDeps};
+
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
 use axle_hir::{
@@ -85,7 +87,6 @@ use axle_hir::{
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 
 use crate::hir_passes::LocalMinter;
-use invariance::{HoistFacts, LoopDeps};
 
 /// Hoist loop-invariant scalar `let`s, pure non-throwing calls, and
 /// buried invariant sub-expressions out of every function's loops.

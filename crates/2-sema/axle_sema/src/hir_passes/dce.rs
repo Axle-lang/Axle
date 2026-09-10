@@ -25,6 +25,8 @@
 //! pass to fixed point — see [`prune_to_fixpoint`] for the round
 //! budget and which way exhausting it runs.
 
+use std::collections::HashSet;
+
 use axle_common::limits;
 use axle_hir::visitor::{
     walk_hir_block, walk_hir_block_mut, walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit,
@@ -32,7 +34,6 @@ use axle_hir::visitor::{
 };
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind};
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
-use std::collections::HashSet;
 
 pub(super) fn run(program: &mut HirProgram) {
     let mut pruner = DcePruner;

@@ -12,8 +12,9 @@
 //! inside it — the two displacements compose, and composing them the other way
 //! would put a user field where every RTTI read expects the tag.
 
-use super::support::{emit_ir_raw, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir_raw, workspace_root};
 
 /// The corpus sample this asserts the layout of. Its `Mixed` and `Boxed` are
 /// both declared narrow-wide-narrow, which is what makes the assertions

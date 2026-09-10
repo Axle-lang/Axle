@@ -16,9 +16,8 @@
 
 use axle_common::abi::narrow_trap::Readings;
 
-use crate::diag::diag_eprint;
-
 use super::{registry, slot};
+use crate::diag::diag_eprint;
 
 /// Terminal abort path. Called by the codegen epilogue when an exception
 /// reaches a function with no enclosing try-scope and no outer caller

@@ -23,17 +23,18 @@ mod scoped;
 mod snippets;
 mod type_ref;
 
-use crate::analysis::Analysis;
-use crate::conversions::position_to_offset;
-use crate::document::Document;
-use crate::stdlib::stdlib;
 use std::collections::HashSet;
+
+use context::CompletionContext;
 use tower_lsp::lsp_types::{
     Command, CompletionItem, CompletionItemLabelDetails, Documentation, InsertTextFormat,
     MarkupContent, MarkupKind, Position,
 };
 
-use context::CompletionContext;
+use crate::analysis::Analysis;
+use crate::conversions::position_to_offset;
+use crate::document::Document;
+use crate::stdlib::stdlib;
 
 /// Receiver-type resolution by name, shared with signature help's lexical
 /// method path (`receiver.method(`). Re-exported so it reads as one

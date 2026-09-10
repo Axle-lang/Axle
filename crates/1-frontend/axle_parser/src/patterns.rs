@@ -5,11 +5,12 @@
 //! - `parse_pattern()` — Parse a single pattern (binding, variant, literal, wildcard)
 //! - `parse_match_arms()` — Parse a match body (after `{` has been consumed)
 
+use axle_ast::{ExpressionKind, MatchArm, Pattern};
+use axle_lexer::Token;
+
 use crate::error::ParseError;
 use crate::messages::ERR_EXPECTED_MATCH_ARM_SEPARATOR;
 use crate::parser::Parser;
-use axle_ast::{ExpressionKind, MatchArm, Pattern};
-use axle_lexer::Token;
 
 impl Parser {
     /// Parse a single base pattern (without Or).

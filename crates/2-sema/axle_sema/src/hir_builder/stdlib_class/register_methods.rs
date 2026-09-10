@@ -4,14 +4,15 @@
 //! `instance.method(args)` call. Constructor synthesis lives in the
 //! sibling [`super::register`].
 
+use axle_diagnostics::Span;
+use axle_hir::stdlib_metadata::HirClassExport;
+use axle_hir::{FunctionId, MethodId, TypeId};
+
 use super::generic_template::synthesise_generic_template_fn;
 use super::native_fn::synthesise_native_fn;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
 use crate::hir_builder::visibility::from_export;
-use axle_diagnostics::Span;
-use axle_hir::stdlib_metadata::HirClassExport;
-use axle_hir::{FunctionId, MethodId, TypeId};
 
 /// Synthesise and register one native `HirFunction` per method the
 /// class export declares. Returns the per-method `FunctionId`s in

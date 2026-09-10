@@ -6,9 +6,10 @@
 //! The div/mod UB guards and the reading of sema's per-node division
 //! facts live next door in [`super::div_guard`].
 
+use inkwell::values::{BasicValueEnum, FloatMathValue, FloatValue, IntMathValue, IntValue};
+
 use axle_codegen_kernel::{expect_float, expect_int, expect_vector, FnBuilder, SsaIdentity};
 use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
-use inkwell::values::{BasicValueEnum, FloatMathValue, FloatValue, IntMathValue, IntValue};
 
 use super::div_guard::{self, SignedDivGuard};
 use super::vector_div_guard::emit_vector_div_guard;

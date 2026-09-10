@@ -31,12 +31,13 @@
 //! slower, never wrong. Gated to `-O1`+ by the caller: at `-O0` LLVM runs no
 //! LICM, so the prep would be a per-iteration division-bearing call.
 
+use inkwell::values::IntValue;
+
 use axle_codegen_kernel::{
     expect_int, expect_struct, CondBranch, CondBranchLabels, IntCmp, OrderRel, ShapedReturn,
 };
 use axle_common::abi::symbol;
 use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
-use inkwell::values::IntValue;
 
 use super::arith::arith_int;
 use super::const_div::{magic_remainder, shift_and_signbit};

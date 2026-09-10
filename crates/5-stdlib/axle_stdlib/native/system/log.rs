@@ -10,11 +10,12 @@
 //! program, whether or not anything ever logs. Nothing is truncated on the
 //! way: the runtime writer takes the bytes as given.
 
+use core::sync::atomic::{AtomicI32, Ordering};
+
 use axle_runtime::diag::eprint_bytes;
 use axle_runtime::marshal::AxleString;
 use axle_runtime::os_time::wall_clock_millis;
 use axle_stdlib_macros::axle_native;
-use core::sync::atomic::{AtomicI32, Ordering};
 
 const LEVEL_TRACE: i32 = 0;
 const LEVEL_DEBUG: i32 = 10;

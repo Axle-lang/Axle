@@ -7,11 +7,6 @@
 //! home-implementation table are layered on by later passes; the contract
 //! (the method signatures) lowers here.
 
-use super::as_named;
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::function;
-use crate::hir_builder::types::resolve_type;
 use axle_ast::declaration::{
     ImplSelfBody, ImplSelfBranch, Parameter, TraitDecl, TraitMethod, TypePattern,
 };
@@ -21,6 +16,12 @@ use axle_diagnostics::Span;
 use axle_hir::{
     naming, HirFunction, HirParameter, HirTraitMethod, HirType, HirTypeDef, ImplSelfMethod, TypeId,
 };
+
+use super::as_named;
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::function;
+use crate::hir_builder::types::resolve_type;
 
 /// Lower one trait contract method signature.
 fn lower_contract_method(

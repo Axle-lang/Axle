@@ -20,8 +20,9 @@
 //! every doubling loop regardless of positivity would pass the first
 //! assertion and fail the second.
 
-use super::support::{emit_ir, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir, workspace_root};
 
 const BOUNDED: &str = "tests/samples/compile_pass/optimize/doubling_loop_is_trip_bounded.axle";
 const UNPROVEN: &str =

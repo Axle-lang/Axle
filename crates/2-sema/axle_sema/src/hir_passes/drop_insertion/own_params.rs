@@ -27,11 +27,11 @@
 
 use axle_hir::NodeBuilder;
 use axle_hir::{HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, HirVariableDecl, ParamId};
+use axle_hir_facts::ownership::param::capture::CapturePolicy;
+use axle_sema_kernel::ownership::Origin;
 
 use super::release::{Backed, Withheld};
 use super::{is_drop_owned_object, Walker};
-use axle_hir_facts::ownership::param::capture::CapturePolicy;
-use axle_sema_kernel::ownership::Origin;
 
 /// The `own` parameters of a type the ledger releases, each with the verdict
 /// its body earns.

@@ -5,10 +5,11 @@
 //! constant array and needs no storage at all; anything else is built in
 //! an alloca, slot by slot, and loaded back as the aggregate value.
 
-use axle_codegen_kernel::{expect_array_type, ElemGep};
-use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{ArrayValue, BasicValueEnum};
+
+use axle_codegen_kernel::{expect_array_type, ElemGep};
+use axle_hir::{HirExpr, HirType};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;

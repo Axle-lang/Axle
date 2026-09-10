@@ -13,8 +13,9 @@
 //! does on the value side. The three that do not are the three with a body of
 //! their own, each stating why.
 
-use axle_codegen_kernel::{Block, SsaIdentity};
 use inkwell::values::{BasicValueEnum, PointerValue};
+
+use axle_codegen_kernel::{Block, SsaIdentity};
 
 use super::cache_keys;
 use super::emit_state::HeapPtrSlot;

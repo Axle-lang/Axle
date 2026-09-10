@@ -58,12 +58,11 @@ mod narrow;
 mod tested;
 
 use inert::inert_arguments;
+use narrow::narrow_inert_arg_ranges;
 use tested::tested_params;
 
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram};
-use narrow::narrow_inert_arg_ranges;
 
 /// Fill [`HirProgram::assume_suppressed`].
 pub(crate) fn run(program: &mut HirProgram) {

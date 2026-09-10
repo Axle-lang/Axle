@@ -6,8 +6,9 @@
 //! aligned with codegen's id-based `catch` dispatch — two exception classes
 //! sharing a simple name across crates must not cover one another.
 
-use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
 use std::collections::HashSet;
+
+use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
 
 /// Walk the `thrown` exception's class `base` chain **once**, collecting
 /// both the ancestor [`TypeId`]s (every level) and their class names

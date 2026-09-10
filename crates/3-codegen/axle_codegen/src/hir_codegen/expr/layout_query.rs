@@ -19,10 +19,12 @@
 //! program?) is sema's, and the transcription of a target fact is
 //! codegen's.
 
+use inkwell::values::{BasicValue, BasicValueEnum};
+
+use axle_hir::{HirLayoutQuery, HirType};
+
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
-use axle_hir::{HirLayoutQuery, HirType};
-use inkwell::values::{BasicValue, BasicValueEnum};
 
 /// Lower a layout query to its `i64` constant.
 pub(in crate::hir_codegen) fn lower<'ctx>(

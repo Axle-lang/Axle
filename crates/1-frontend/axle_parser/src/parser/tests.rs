@@ -1,11 +1,12 @@
 //! Parser infrastructure tests.
 
+use axle_ast::{BinaryOp, ExpressionKind, Span};
+use axle_lexer::{SpannedToken, Token};
+
 use super::Parser;
 use crate::operator::{
     compound_to_binary_op, infix_binding_power, postfix_binding_power, prefix_binding_power,
 };
-use axle_ast::{BinaryOp, ExpressionKind, Span};
-use axle_lexer::{SpannedToken, Token};
 
 #[test]
 fn test_parser_creation() {

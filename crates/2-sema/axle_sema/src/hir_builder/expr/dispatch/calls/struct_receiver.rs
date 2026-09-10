@@ -11,8 +11,9 @@
 //! whose definition is a `Struct` is wrapped — every other receiver shape
 //! is returned verbatim.
 
-use crate::hir_builder::ctx::LowerCtx;
 use axle_hir::{HirExpr, HirExprKind, HirType};
+
+use crate::hir_builder::ctx::LowerCtx;
 
 /// Wrap a struct value receiver in `&receiver` so it reaches the method as
 /// the pointer `self` its signature declares; leave any other receiver

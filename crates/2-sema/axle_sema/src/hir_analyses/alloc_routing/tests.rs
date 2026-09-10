@@ -2,12 +2,13 @@
 //! the routing decision for each shape so a refactor that changes
 //! the mapping is caught.
 
-use super::strategy::{array_repeat_freed_when_uninit, decide_array_repeat, decide_malloc_array};
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 use axle_diagnostics::Span;
 use axle_hir::{
     HirAllocStrategy, HirExpr, HirExprKind, HirMallocArray, HirNodeId, HirType, MallocRuntimeCheck,
 };
+
+use super::strategy::{array_repeat_freed_when_uninit, decide_array_repeat, decide_malloc_array};
 
 fn lit_int(v: i128, ty: HirType) -> HirExpr {
     HirExpr::new(

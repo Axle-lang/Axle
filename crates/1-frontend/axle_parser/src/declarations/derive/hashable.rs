@@ -6,11 +6,12 @@
 //! in one width. Fields must be `i64`-castable (the numeric case); a
 //! non-numeric field surfaces as an `as`-cast error downstream.
 
+use axle_ast::declaration::ClassDecl;
+use axle_ast::{AxleType, BinaryOp, Expression};
+
 use super::build::{field_names, has_method, implement_trait};
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::declaration::ClassDecl;
-use axle_ast::{AxleType, BinaryOp, Expression};
 
 impl Parser {
     /// Inject the derived `hashCode` method. Errors on a collision with a

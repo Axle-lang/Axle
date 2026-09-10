@@ -2,10 +2,11 @@
 //! per stage (lexer / parser / lint), on top of `diagnostics_meta.rs`'s
 //! coverage of the sema-error path.
 
+use tower_lsp::lsp_types::{DiagnosticSeverity, DiagnosticTag, NumberOrString, Position, Range};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::diagnostics::collect_for_source;
 use axle_lsp::lints;
-use tower_lsp::lsp_types::{DiagnosticSeverity, DiagnosticTag, NumberOrString, Position, Range};
 
 const PATH: &str = "/tmp/scratch.axle";
 

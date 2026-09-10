@@ -5,8 +5,9 @@
 //! router that emits no IR itself — even the one-line bool / char / null
 //! constructions, for symmetry with `lower_int` / `lower_float`.
 
-use axle_hir::HirType;
 use inkwell::values::BasicValueEnum;
+
+use axle_hir::HirType;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

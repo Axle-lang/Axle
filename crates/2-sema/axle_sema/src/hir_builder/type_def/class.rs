@@ -12,13 +12,13 @@
 //! plus the field layout and method table its accesses are resolved against —
 //! each method entry carrying the rung `member_rung` settled for it.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
 use axle_ast::declaration::{ClassDecl, ClassMember};
 use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirField, HirTypeDef, TypeId};
 
 use super::{diagnose_duplicate_fields, lower_field, record_field_layout_with_vis};
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
 
 pub(in crate::hir_builder) fn class_def(
     ctx: &mut LowerCtx,

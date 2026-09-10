@@ -22,12 +22,6 @@
 //! (`hir_analyses::nonneg_facts`): it refuses the ⊥ that a guard contradicting
 //! the converged loop head leaves behind — a reachability claim, not a bound.
 
-use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
-use crate::hir_analyses::range::carry;
-use crate::hir_analyses::range::env::{env_get, env_set, join_env, Env};
-use crate::hir_analyses::range::interp::exec_block;
-use crate::hir_analyses::range::place::{maybe_elide, stamp_lvalue};
-use crate::hir_analyses::range::RangeCtx;
 use axle_hir::{
     ArithOp, CastKind, CompoundOp, HirCallTarget, HirExpr, HirExprKind, HirLValue, IncDecOp,
     UnaryOp,
@@ -35,6 +29,13 @@ use axle_hir::{
 use axle_hir_facts::int::transfers;
 use axle_hir_facts::int::ty_range::{fit_or_top, int_type_range};
 use axle_sema_kernel::interval::Interval;
+
+use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
+use crate::hir_analyses::range::carry;
+use crate::hir_analyses::range::env::{env_get, env_set, join_env, Env};
+use crate::hir_analyses::range::interp::exec_block;
+use crate::hir_analyses::range::place::{maybe_elide, stamp_lvalue};
+use crate::hir_analyses::range::RangeCtx;
 
 /// Descend into an operand whose *result* the interval domain cannot bound —
 /// a dereference, a handle probe, an `arr.length`. The walk still matters (the

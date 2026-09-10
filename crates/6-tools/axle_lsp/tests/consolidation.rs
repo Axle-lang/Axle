@@ -2,10 +2,11 @@
 //! token columns, semantic-tokens range, documentHighlight Read/Write,
 //! call hierarchy, structured code-action data, and `///` line-doc hover.
 
+use tower_lsp::lsp_types::{DocumentHighlightKind, HoverContents, Position, Range, SemanticTokens};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
 use axle_lsp::{call_hierarchy, code_actions, highlight, hover, inlay_hints, semantic_tokens};
-use tower_lsp::lsp_types::{DocumentHighlightKind, HoverContents, Position, Range, SemanticTokens};
 
 fn doc_with(source: &str) -> Document {
     let mut d = Document::new(source, 1);

@@ -15,15 +15,17 @@
 //! `const_exact` is the *value* door and refuses what the width does not hold
 //! (see [`crate::builder::consts`]).
 
+use std::num::NonZeroU32;
+
+use inkwell::context::Context;
+use inkwell::types::{BasicTypeEnum, IntType};
+
 use super::i64_fn_fixture;
 use crate::builder::{
     expect_array_type, expect_float_type, expect_int_type, expect_ptr_type, expect_struct_type,
     expect_vector_type,
 };
 use crate::{FnBuilder, IrError};
-use inkwell::context::Context;
-use inkwell::types::{BasicTypeEnum, IntType};
-use std::num::NonZeroU32;
 
 #[test]
 fn test_const_i8_carries_the_i8_width_and_value() {

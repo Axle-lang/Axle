@@ -21,7 +21,6 @@
 //! Every answer is one-sided: `false` only forfeits an optimisation,
 //! `true` is a claim codegen turns into `mustprogress`.
 
-use axle_hir_facts::place::addr_taken;
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
@@ -29,6 +28,7 @@ use axle_hir::{
     ArithOp, CmpOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirLValue,
     IncDecOp, LocalId, ParamId,
 };
+use axle_hir_facts::place::addr_taken;
 
 /// A scalar binding root — the only lvalues whose whole value a plain
 /// `x = …` / `x++` rebinds. `Field` / `Index` / `Deref` writes reach

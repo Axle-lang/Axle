@@ -24,6 +24,7 @@
 //! [`labels`]: axle_sema::SemanticError::labels
 
 use ariadne::{Color, Label, Report, ReportKind, Source};
+
 use axle_diagnostics::{SourceId, Span};
 
 /// The source texts a diagnostic may point into, keyed by the

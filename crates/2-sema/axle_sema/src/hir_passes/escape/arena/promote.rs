@@ -1,12 +1,13 @@
 //! HIR rewriter — converts a `HirExprKind::HeapAlloc` whose id is
 //! **not** in the frame-escape set to a `HirExprKind::ArenaAlloc`.
 
+use std::collections::{HashMap, HashSet};
+
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
     ArenaId, Finalization, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirNodeId,
     TypeId,
 };
-use std::collections::{HashMap, HashSet};
 
 use super::super::owned_util::{finalization_of, ClassTeardown};
 

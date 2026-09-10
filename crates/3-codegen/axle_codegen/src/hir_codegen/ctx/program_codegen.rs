@@ -14,14 +14,15 @@
 
 use std::collections::HashMap;
 
-use axle_codegen_kernel::{Addr, GlobalScope, MdBuilder};
-use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::HirProgram;
 use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::values::{BasicValueEnum, FunctionValue, GlobalValue, PointerValue};
+
+use axle_codegen_kernel::{Addr, GlobalScope, MdBuilder};
+use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir::HirProgram;
 
 use super::emit_state::EmitState;
 use crate::error::{internal_err, msg, CodegenError};

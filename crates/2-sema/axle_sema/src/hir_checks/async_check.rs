@@ -27,10 +27,11 @@
 //!   i.e. a plain function paying frame + handle overhead for nothing —
 //!   drop the `async`.
 
-use crate::error::SemanticError;
 use axle_common::abi::fn_name::MAIN;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType};
+
+use crate::error::SemanticError;
 
 /// Whether a `spawn` result / `await` result type can ride the uniform
 /// `i64` task/future handle ABI. Mirrors the cases the codegen

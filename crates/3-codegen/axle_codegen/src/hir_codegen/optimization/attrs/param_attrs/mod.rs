@@ -22,10 +22,11 @@ pub mod dereferenceable;
 pub mod nullness;
 pub mod ref_attrs;
 
-use axle_codegen_kernel::{nth_param, AttrKind, FnAttrPlan};
-use axle_hir::HirParameter;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::FunctionValue;
+
+use axle_codegen_kernel::{nth_param, AttrKind, FnAttrPlan};
+use axle_hir::HirParameter;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::ProgramCodegen;

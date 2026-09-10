@@ -1,5 +1,9 @@
 //! Statement-level walker for the ownership lattice.
 
+use axle_common::OwnershipKind;
+use axle_diagnostics::Span;
+use axle_hir::{HirStmt, HirStmtKind};
+
 use super::branches::{collect_block_locals, walk_loop_body_fixpoint};
 use super::expr::walk_expr;
 use super::{meet_all, walk_block, walk_scoped_block};
@@ -7,9 +11,6 @@ use crate::error::SemanticError;
 use crate::hir_checks::ownership::flow::diagnostics::key_of;
 use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
-use axle_common::OwnershipKind;
-use axle_diagnostics::Span;
-use axle_hir::{HirStmt, HirStmtKind};
 
 /// Statement-level walker.
 ///

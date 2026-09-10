@@ -1,14 +1,15 @@
 //! `StructDecl` → `HirTypeDef::Struct` lowering.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
+use std::collections::HashMap;
+
 use axle_ast::declaration::StructDecl;
 use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirField, HirTypeDef, MethodId, TypeId};
 
 use super::{diagnose_duplicate_fields, field_default, lower_field, record_field_layout_with_vis};
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
 use crate::hir_builder::visibility::{resolve_rung, MemberForm};
-use std::collections::HashMap;
 
 pub(in crate::hir_builder) fn struct_def(
     ctx: &mut LowerCtx,

@@ -59,8 +59,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::collectors::peel_to_backed;
-use super::release::Backed;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     ArraySize, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt,
@@ -69,6 +67,9 @@ use axle_hir::{
 use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::alias::peel_transparent;
+
+use super::collectors::peel_to_backed;
+use super::release::Backed;
 
 /// What each function leaves the caller holding, at index `fid.0`.
 ///

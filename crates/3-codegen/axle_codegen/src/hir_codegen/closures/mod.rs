@@ -20,10 +20,11 @@
 //! from the ordered capture field types — so LLVM interns one anonymous
 //! struct and the store side and the load side agree by identity.
 
-use axle_codegen_kernel::{expect_ptr, expect_struct, nth_param};
-use axle_hir::{CaptureSource, EnvTier, HirClosure, HirType, LocalId};
 use inkwell::types::{BasicType, StructType};
 use inkwell::values::BasicValueEnum;
+
+use axle_codegen_kernel::{expect_ptr, expect_struct, nth_param};
+use axle_hir::{CaptureSource, EnvTier, HirClosure, HirType, LocalId};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

@@ -6,11 +6,12 @@
 //! common shape); a divergent constructor surfaces as an arity/type error
 //! downstream.
 
+use axle_ast::declaration::ClassDecl;
+use axle_ast::Expression;
+
 use super::build::{class_self_type, field_names, has_method, implement_trait};
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::declaration::ClassDecl;
-use axle_ast::Expression;
 
 impl Parser {
     /// Inject the derived `clone` method. Errors on a collision with a

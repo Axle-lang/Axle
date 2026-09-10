@@ -19,11 +19,12 @@
 //! `refcount_balance`, not exactly-*once*, so each keeps its own dec and it
 //! registers directly.
 
+use axle_hir::{HirExprKind, HirStmt, HirStmtKind, HirType};
+use axle_hir_facts::ownership::rc::scope_exit_dec_due;
+
 use super::release::ReleasePlan;
 use super::{classify_array_buffer_init, is_drop_owned_object, Walker};
 use crate::error::SemanticError;
-use axle_hir::{HirExprKind, HirStmt, HirStmtKind, HirType};
-use axle_hir_facts::ownership::rc::scope_exit_dec_due;
 
 impl Walker<'_> {
     /// Register the scope-exit cleanup a `VariableDecl` contributes (if any)

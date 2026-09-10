@@ -32,6 +32,8 @@
 //! a bounded recursion. A path buffer that is one helper's frame would become
 //! one per level.
 
+use std::ptr;
+
 use super::ffi::{
     self, ByHandleFileInformation, Handle, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
     FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_QUERY_ONLY,
@@ -42,7 +44,6 @@ use super::wide::WidePath;
 use super::{mutate, query};
 use crate::fs_shims::path::CPath;
 use crate::fs_shims::Kind;
-use std::ptr;
 
 /// One directory, held open for as long as the walk is inside it.
 ///

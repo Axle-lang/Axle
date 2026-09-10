@@ -6,12 +6,14 @@
 //! source. No LSP state — the collector owns the walk; this module owns the
 //! byte arithmetic.
 
-use crate::conversions::to_tower_range;
-use crate::render::render_type;
-use axle_diagnostics::{SourceMap, Span};
-use axle_hir::{HirProgram, HirVariableDecl};
 use ropey::Rope;
 use tower_lsp::lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position};
+
+use axle_diagnostics::{SourceMap, Span};
+use axle_hir::{HirProgram, HirVariableDecl};
+
+use crate::conversions::to_tower_range;
+use crate::render::render_type;
 
 /// A `: T` type hint on an inferred `let` / `const` declaration, anchored
 /// just before the assignment `=`. `None` when the declaration has no

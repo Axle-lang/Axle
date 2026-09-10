@@ -18,10 +18,13 @@ mod loops;
 mod ops;
 mod stmt;
 
-use super::pretty_type;
-use axle_hir::{HirFunction, HirProgram, HirTypeDef};
 use std::fmt::Write;
+
 use stmt::write_block;
+
+use axle_hir::{HirFunction, HirProgram, HirTypeDef};
+
+use super::pretty_type;
 
 /// Pretty-print an entire [`HirProgram`] in a dense, indented shape
 /// suitable for `axle build --emit=hir`. Output is deterministic

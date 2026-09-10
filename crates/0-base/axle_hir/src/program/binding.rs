@@ -5,10 +5,11 @@
 //! decisions are made by sema passes; codegen consumes the
 //! annotated fields without re-deriving them.
 
-use crate::ids::{LocalId, ParamId};
-use crate::ty::HirType;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
+
+use crate::ids::{LocalId, ParamId};
+use crate::ty::HirType;
 
 /// Storage class for a parameter — picked by sema's
 /// `slot_class_annotate` pass and consumed by codegen's

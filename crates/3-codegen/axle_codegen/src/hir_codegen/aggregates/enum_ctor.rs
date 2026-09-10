@@ -13,9 +13,10 @@
 //! payload-bearing enum routes here with an empty payload: the alloca is zeroed
 //! and only the tag is written.
 
-use axle_hir::{HirExpr, TypeId};
 use inkwell::types::{BasicType, BasicTypeEnum};
 use inkwell::values::BasicValueEnum;
+
+use axle_hir::{HirExpr, TypeId};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
