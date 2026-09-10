@@ -15,9 +15,7 @@
 //! row that carries it, and one line in `super`'s projection.
 
 use axle_codegen_kernel::annotate::AllocSizePlan;
-use axle_common::abi::host_symbol as host_sym;
-use axle_common::abi::stdlib_text;
-use axle_common::abi::symbol as sym;
+use axle_common::abi::{host_symbol as host_sym, stdlib_text, symbol as sym};
 use axle_hir::analysis::MemoryEffect;
 
 use crate::hir_codegen::ctx::attr;

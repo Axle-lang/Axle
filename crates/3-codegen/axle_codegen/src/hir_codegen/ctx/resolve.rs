@@ -11,8 +11,7 @@ use inkwell::values::{FunctionValue, IntValue, PointerValue};
 
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::support::AbiLayout;
-use axle_hir::HirTypeDef;
-use axle_hir::{LocalId, ParamId};
+use axle_hir::{HirTypeDef, LocalId, ParamId};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

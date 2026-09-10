@@ -6,10 +6,9 @@
 use inkwell::context::Context;
 
 use axle_diagnostics::Span;
-use axle_hir::HirAllocStrategy;
 use axle_hir::{
-    HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
-    HirStmtKind, HirType, HirTypeDef,
+    HirAllocStrategy, HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirFunction, HirNodeId,
+    HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
 };
 
 use crate::hir_codegen::compile_hir_to_module;

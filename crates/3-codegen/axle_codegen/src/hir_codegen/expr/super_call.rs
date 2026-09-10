@@ -2,8 +2,7 @@
 //! Resolves the base class via the codegen `class_bases` index, then
 //! calls `Base::__ctor(self, args…)`.
 
-use axle_hir::TypeId;
-use axle_hir::{HirSuperCall, ParamId};
+use axle_hir::{HirSuperCall, ParamId, TypeId};
 
 use super::{args, ProgramCodegen};
 use crate::error::{internal_err, msg, unsupported, CodegenError};

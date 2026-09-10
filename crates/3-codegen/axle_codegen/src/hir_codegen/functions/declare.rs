@@ -15,8 +15,9 @@ use super::return_policy::effective_return_type;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::attr;
 use crate::hir_codegen::optimization::attrs::call_conv;
-use crate::hir_codegen::optimization::param_attrs;
-use crate::hir_codegen::optimization::{fn_attrs, inline_hint, return_attrs, runtime_attrs};
+use crate::hir_codegen::optimization::{
+    fn_attrs, inline_hint, param_attrs, return_attrs, runtime_attrs,
+};
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::units::BodyRole;
 

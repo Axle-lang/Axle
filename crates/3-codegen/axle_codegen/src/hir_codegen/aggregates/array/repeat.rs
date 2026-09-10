@@ -13,8 +13,7 @@ use super::alloc::{malloc_array_buffer, try_calloc_buffer, try_stack_alloc_buffe
 use super::fill::fill_heap_buffer_with;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
-use crate::hir_codegen::{array_storage, mem};
-use crate::hir_codegen::{read, ProgramCodegen};
+use crate::hir_codegen::{array_storage, mem, read, ProgramCodegen};
 use crate::labels;
 
 /// `T[count]` / `T[count](value)` lowering. Reads the

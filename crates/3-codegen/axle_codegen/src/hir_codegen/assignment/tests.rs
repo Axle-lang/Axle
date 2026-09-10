@@ -8,11 +8,9 @@ use inkwell::context::Context;
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, BitOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId,
-    HirProgram, HirStmt, HirStmtKind, HirType, IncDecOp, LocalId, Visibility,
-};
-use axle_hir::{
-    BoundsCheckPolicy, HirLenSource, IndexSignedness, ParamAbiAttrs, ParamId, SlotClass,
+    ArithOp, BitOp, BoundsCheckPolicy, CompoundOp, HirBlock, HirExpr, HirExprKind, HirFunction,
+    HirLValue, HirLenSource, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, IncDecOp,
+    IndexSignedness, LocalId, ParamAbiAttrs, ParamId, SlotClass, Visibility,
 };
 
 use crate::hir_codegen::compile_hir_to_module;

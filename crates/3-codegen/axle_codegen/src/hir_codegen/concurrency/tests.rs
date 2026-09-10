@@ -12,8 +12,7 @@ use inkwell::context::Context;
 use axle_codegen_kernel::widths::Abi64Encoding;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::HirTypeDef;
-use axle_hir::{ArenaId, ArraySize, HirProgram, HirType};
+use axle_hir::{ArenaId, ArraySize, HirProgram, HirType, HirTypeDef};
 
 use super::abi64_map::abi64_encoding_of;
 use super::await_op::narrow_i64_to_hir_type;

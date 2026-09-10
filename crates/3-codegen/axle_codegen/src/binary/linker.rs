@@ -25,8 +25,7 @@ use std::{env, fs};
 use axle_codegen_kernel::machine;
 use axle_codegen_kernel::machine::{LldError, LldFlavor, Reloc};
 
-use crate::error::msg;
-use crate::error::{emit_err, CodegenError};
+use crate::error::{emit_err, msg, CodegenError};
 use crate::target::TargetSpec;
 
 mod argv;

@@ -10,8 +10,7 @@ use axle_codegen_kernel::regions::{
 };
 use axle_hir::{HirBlock, HirExpr, HirNullCoalesce, HirType};
 
-use super::numeric;
-use super::{dispatch_stmt, ProgramCodegen};
+use super::{dispatch_stmt, numeric, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::nullable::{self, NullTest};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};

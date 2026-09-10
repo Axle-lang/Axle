@@ -11,10 +11,8 @@ use super::bind_params::bind_parameters;
 use super::return_policy::{effective_return_type, emit_default_return};
 use super::{main_prologue, prof_hooks};
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::dispatch_stmt as stmt;
 use crate::hir_codegen::exit::ExitReason;
-use crate::hir_codegen::{builtins, read};
-use crate::hir_codegen::{EmitFnCtx, ProgramCodegen};
+use crate::hir_codegen::{builtins, dispatch_stmt as stmt, read, EmitFnCtx, ProgramCodegen};
 use crate::labels::LL_ENTRY_BB;
 
 /// Emit the body of the `index`-th function. Walks `f.body.stmts`,

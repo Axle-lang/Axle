@@ -10,8 +10,7 @@ use std::{env, fs, process, thread};
 
 use axle_common::abi::libraries;
 
-use crate::error::msg;
-use crate::error::{emit_err, CodegenError};
+use crate::error::{emit_err, msg, CodegenError};
 use crate::target::TargetSpec;
 
 /// Leaf name every emitted object shares; a split build appends its unit index

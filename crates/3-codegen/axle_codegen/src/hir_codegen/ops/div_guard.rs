@@ -13,8 +13,7 @@
 use inkwell::values::{FloatValue, IntValue};
 
 use axle_codegen_kernel::compare::{FloatCmp, IntCmp};
-use axle_hir::HirType;
-use axle_hir::{ArithOp, HirArithBinary, Interval, ProvenRange, ScalarSignedness};
+use axle_hir::{ArithOp, HirArithBinary, HirType, Interval, ProvenRange, ScalarSignedness};
 
 use super::guard_msg;
 use crate::error::CodegenError;

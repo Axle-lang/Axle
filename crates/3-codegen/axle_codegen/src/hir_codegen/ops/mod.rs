@@ -13,7 +13,7 @@
 //! - [`cmp`]: comparisons (numeric + pointer-pair shortcut).
 //! - this file: bitwise + unary ops (small, no auxiliary state).
 
-use super::optimization;
+use super::{optimization, ProgramCodegen};
 
 mod arith;
 pub(in crate::hir_codegen) mod cmp;
@@ -29,7 +29,6 @@ pub(in crate::hir_codegen) use cmp::cmp;
 pub(in crate::hir_codegen) use div_guard::SignedDivGuard;
 pub(in crate::hir_codegen) use float_intrinsic::lower as lower_float_intrinsic;
 
-use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::labels;
 use axle_codegen_kernel::compare::IntCmp;

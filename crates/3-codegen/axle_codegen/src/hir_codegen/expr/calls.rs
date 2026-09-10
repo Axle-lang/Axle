@@ -13,11 +13,9 @@ use inkwell::values::{BasicValueEnum, FunctionValue};
 
 use axle_codegen_kernel::calls::CallShape;
 use axle_codegen_kernel::downcast;
-use axle_hir::TailPosition;
-use axle_hir::{CallEffect, HirCallTarget, HirExpr, HirNodeId, HirType};
+use axle_hir::{CallEffect, HirCallTarget, HirExpr, HirNodeId, HirType, TailPosition};
 
-use super::trait_dispatch;
-use super::{allocation, args, builtins, exceptions, ProgramCodegen};
+use super::{allocation, args, builtins, exceptions, trait_dispatch, ProgramCodegen};
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::alloc::arena_inline;
 use crate::hir_codegen::optimization::attrs::call_conv;

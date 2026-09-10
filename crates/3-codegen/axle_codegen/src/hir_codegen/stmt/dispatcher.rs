@@ -9,14 +9,11 @@
 //! standard builtin path, so this dispatcher stays a strict
 //! one-statement-in / one-shape-out transcriber.
 
-use axle_hir::NestedItemRef;
-use axle_hir::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::{HirBlock, HirStmt, HirStmtKind, NestedItemRef};
 
-use super::dispatch_expr as expr;
-use super::ProgramCodegen;
 use super::{
-    break_continue, cleanup, drop_enum, exceptions, free_stmt, if_stmt, loops, return_stmt,
-    super_call, synchronized, var_decl,
+    break_continue, cleanup, dispatch_expr as expr, drop_enum, exceptions, free_stmt, if_stmt,
+    loops, return_stmt, super_call, synchronized, var_decl, ProgramCodegen,
 };
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::array_free;

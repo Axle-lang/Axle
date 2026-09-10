@@ -22,8 +22,7 @@ use crate::binary::{
     module_to_binary_with_cpu, module_to_binary_with_machine, object_path, objects_to_binary,
     BinaryEmitPlan, MachineSource, ObjectEmit, TargetCpu,
 };
-use crate::error::llvm_err_vec as codegen_err_vec;
-use crate::error::{msg, CodegenError};
+use crate::error::{llvm_err_vec as codegen_err_vec, msg, CodegenError};
 use crate::timings::{EMIT_LINK, IR_BUILD, LLVM_OPT, REACH_PROBE, STAGE_DEPTH};
 use crate::units::{self, EmittedSet, UnitPlan};
 

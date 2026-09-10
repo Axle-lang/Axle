@@ -13,8 +13,7 @@ use inkwell::types::{BasicType, BasicTypeEnum, FunctionType, PointerType, Struct
 
 use axle_codegen_kernel::calls::FnParams;
 use axle_codegen_kernel::types;
-use axle_hir::{nullable, HirTypeDef};
-use axle_hir::{ArraySize, HirType, TypeId};
+use axle_hir::{nullable, ArraySize, HirType, HirTypeDef, TypeId};
 
 use crate::error::{internal_err, msg, CodegenError};
 

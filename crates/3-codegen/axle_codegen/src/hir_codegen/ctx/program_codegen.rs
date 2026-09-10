@@ -32,8 +32,9 @@ use crate::abi_resolver::AbiResolver;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::builtins::{self, BuiltinRouter};
 use crate::hir_codegen::optimization::tbaa::TbaaTree;
-use crate::hir_codegen::{decl_types, functions, shared_state, types};
-use crate::hir_codegen::{dispatch_expr, CodegenOptions};
+use crate::hir_codegen::{
+    decl_types, dispatch_expr, functions, shared_state, types, CodegenOptions,
+};
 use crate::units;
 
 /// Lazy holder for the five thread-local globals backing the

@@ -13,8 +13,7 @@ use axle_common::abi::symbol;
 use axle_hir::HirExpr;
 
 use super::call_builder::RuntimeCall;
-use super::dispatch_stmt;
-use super::{Cleanup, ProgramCodegen};
+use super::{dispatch_stmt, Cleanup, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::cleanup::emit_cleanup;
 use crate::labels;

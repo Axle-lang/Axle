@@ -13,10 +13,9 @@ use super::try_layout::TryCatchLayout;
 use super::unwind::rethrow_exception;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::TryScope;
-use crate::hir_codegen::dispatch_stmt;
 use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::slot::LocalSlot;
-use crate::hir_codegen::{read, ProgramCodegen};
+use crate::hir_codegen::{dispatch_stmt, read, ProgramCodegen};
 use crate::labels;
 
 /// Phase 2 — push the try-scope, lower the body, pop, and bridge

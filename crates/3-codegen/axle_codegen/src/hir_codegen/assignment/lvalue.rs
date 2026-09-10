@@ -15,8 +15,7 @@
 
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::Addr;
-use axle_hir::TypeId;
-use axle_hir::{HirExpr, HirLValue};
+use axle_hir::{HirExpr, HirLValue, TypeId};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;

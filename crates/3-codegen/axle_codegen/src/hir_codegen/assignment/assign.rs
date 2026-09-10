@@ -9,8 +9,7 @@
 use inkwell::values::{BasicValueEnum, IntValue};
 
 use axle_codegen_kernel::downcast;
-use axle_hir::ScalarSignedness;
-use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirLValue, HirType};
+use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirLValue, HirType, ScalarSignedness};
 
 use super::after_store::{after_store, attach_field_tbaa_load, Written};
 use super::lvalue::lvalue_ptr;

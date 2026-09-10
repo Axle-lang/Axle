@@ -13,8 +13,7 @@ pub mod noundef_md;
 pub mod range_md;
 pub mod tbaa;
 
-use inkwell::values::InstructionOpcode;
-use inkwell::values::{BasicValueEnum, InstructionValue};
+use inkwell::values::{BasicValueEnum, InstructionOpcode, InstructionValue};
 
 use axle_codegen_kernel::downcast;
 

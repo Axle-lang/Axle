@@ -9,15 +9,14 @@
 //! canonical type peelers the dispatch uses to pick the right GEP
 //! shape.
 
-use axle_hir::{BoundsCheckPolicy, HirExprKind, HirLenSource, IndexSignedness};
+use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirLenSource, IndexSignedness};
 
 use super::length::{emit_bounds_trap, load_dynamic_array_len};
-use crate::hir_codegen::ctx::{CastCacheKey, GepCacheKey};
+use crate::hir_codegen::ctx::{CastCacheKey, CastOp, GepCacheKey, GepIndex};
 
 pub(super) use super::plan::{Addressing, GepPlan};
 use super::receiver;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ctx::{CastOp, GepIndex};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::bounds::{InBounds, IndexProof};
@@ -25,7 +24,6 @@ use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Addr, ElemGep};
 use axle_codegen_kernel::support::{LlvmTypeIdentity, SsaIdentity};
 use axle_codegen_kernel::types;
-use axle_hir::HirExpr;
 use inkwell::values::{IntValue, PointerValue};
 
 /// One indexed access and every fact sema stamped on it.

@@ -31,8 +31,7 @@ use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::downcast;
 use axle_hir::{HirExpr, HirNodeId, HirTypeDef, TypeId};
 
-use super::arena_finalizer;
-use super::{arena_alloc, exceptions, ProgramCodegen};
+use super::{arena_alloc, arena_finalizer, exceptions, ProgramCodegen};
 use crate::abi_resolver::runtime_symbol;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::args;

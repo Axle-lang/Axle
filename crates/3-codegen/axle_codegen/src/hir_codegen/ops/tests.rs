@@ -8,10 +8,8 @@ use inkwell::context::Context;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, CmpOp, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
-};
-use axle_hir::{
-    BitOp, BoundsCheckPolicy, HirLenSource, IndexSignedness, ParamAbiAttrs, ScalarSignedness,
+    ArithOp, BitOp, BoundsCheckPolicy, CmpOp, HirExpr, HirExprKind, HirLenSource, HirNodeId,
+    HirProgram, HirStmt, HirStmtKind, HirType, IndexSignedness, ParamAbiAttrs, ScalarSignedness,
     SlotClass, UnaryOp,
 };
 

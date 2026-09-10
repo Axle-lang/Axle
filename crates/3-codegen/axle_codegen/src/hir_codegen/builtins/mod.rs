@@ -44,8 +44,7 @@ use inkwell::values::BasicValueEnum;
 
 use axle_codegen_kernel::support::{Arity, BuiltinDispatcher};
 use axle_common::abi::fn_name;
-use axle_hir::builtins;
-use axle_hir::{BuiltinId, HirExpr};
+use axle_hir::{builtins, BuiltinId, HirExpr};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

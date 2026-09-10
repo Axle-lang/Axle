@@ -9,12 +9,10 @@ use axle_common::abi::symbol;
 use axle_common::{Mutability, OwnershipKind};
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, ArrayElementCleanup, BoundsCheckPolicy, HirAllocStrategy, HirLenSource,
-    IndexSignedness, MallocRuntimeCheck, ParamAbiAttrs, ParamId, ScalarSignedness, SlotClass,
-};
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirField, HirFieldInit, HirFunction, HirNodeId, HirProgram,
-    HirStmt, HirStmtKind, HirType, HirTypeDef, Visibility,
+    ArithOp, ArrayElementCleanup, BoundsCheckPolicy, HirAllocStrategy, HirBlock, HirExpr,
+    HirExprKind, HirField, HirFieldInit, HirFunction, HirLenSource, HirNodeId, HirProgram, HirStmt,
+    HirStmtKind, HirType, HirTypeDef, IndexSignedness, MallocRuntimeCheck, ParamAbiAttrs, ParamId,
+    ScalarSignedness, SlotClass, Visibility,
 };
 
 use crate::hir_codegen::compile_hir_to_module;

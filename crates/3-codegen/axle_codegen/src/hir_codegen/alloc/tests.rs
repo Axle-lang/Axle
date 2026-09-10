@@ -13,10 +13,9 @@ use inkwell::context::Context;
 
 use axle_common::abi::symbol;
 use axle_diagnostics::Span;
-use axle_hir::{HirAllocStrategy, ParamId};
 use axle_hir::{
-    HirAllocation, HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirNodeId, HirProgram,
-    HirStmt, HirStmtKind, HirType, HirTypeDef, Visibility,
+    HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirExprKind, HirField, HirFunction,
+    HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId, Visibility,
 };
 
 use crate::hir_codegen::compile_hir_to_module;

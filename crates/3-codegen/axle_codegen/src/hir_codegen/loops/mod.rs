@@ -9,8 +9,7 @@
 
 use emit::{emit_body_and_latch, emit_condition, emit_update_block, IterationScope, LoopBlocks};
 
-use axle_hir::LoopUnrollDirective;
-use axle_hir::{HirBlock, HirExpr, HirStmt, HirTripCount};
+use axle_hir::{HirBlock, HirExpr, HirStmt, HirTripCount, LoopUnrollDirective};
 
 use super::{dispatch_stmt, ProgramCodegen};
 use crate::error::{msg, CodegenError};

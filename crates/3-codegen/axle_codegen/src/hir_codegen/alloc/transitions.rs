@@ -39,8 +39,7 @@ use axle_codegen_kernel::atomics::SyncScope;
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels};
 use axle_common::abi::{fn_name, symbol};
-use axle_hir::RefcountAtomicity;
-use axle_hir::{HirExpr, HirType};
+use axle_hir::{HirExpr, HirType, RefcountAtomicity};
 
 use super::runtime_call::RuntimeCall;
 use super::{refcount, ProgramCodegen};

@@ -25,8 +25,7 @@ use std::hash::Hash;
 use inkwell::values::{BasicValueEnum, InstructionValue};
 
 use super::block_cache_state::BlockCaches;
-use super::ProgramCodegen;
-use super::{block_caches, cache_keys};
+use super::{block_caches, cache_keys, ProgramCodegen};
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Both per-block caches (`local_load_cache` + `heap_ptr_cache`)

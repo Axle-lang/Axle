@@ -12,8 +12,7 @@
 use inkwell::values::BasicValueEnum;
 
 use axle_codegen_kernel::ir::{Block, PhiSeal};
-use axle_hir::RangeSignedness;
-use axle_hir::{HirBlock, HirExpr};
+use axle_hir::{HirBlock, HirExpr, RangeSignedness};
 
 use super::{metadata, precheck};
 use crate::error::{internal_err, msg, CodegenError};

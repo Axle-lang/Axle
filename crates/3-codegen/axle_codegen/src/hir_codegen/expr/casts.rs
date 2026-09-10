@@ -14,8 +14,7 @@ use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::module;
 use axle_codegen_kernel::widths::IntWrapFlags;
 use axle_common::abi::{narrow_trap, symbol};
-use axle_hir::NarrowingFit;
-use axle_hir::{CastKind, ScalarSignedness};
+use axle_hir::{CastKind, NarrowingFit, ScalarSignedness};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};

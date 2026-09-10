@@ -14,8 +14,7 @@ use axle_codegen_kernel::ir::{Addr, Block};
 use axle_hir::{HirExpr, HirType};
 
 use super::match_pattern::pattern_matches;
-use super::numeric;
-use super::{slot, ProgramCodegen};
+use super::{numeric, slot, ProgramCodegen};
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::runtime::call_builder;
 use crate::labels;

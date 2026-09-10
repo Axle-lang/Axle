@@ -8,8 +8,7 @@
 
 use inkwell::types::StructType;
 
-use axle_hir::AliasClass;
-use axle_hir::{HirTypeDef, TypeId};
+use axle_hir::{AliasClass, HirTypeDef, TypeId};
 
 use super::class::FieldDesc;
 use super::tree::FieldTbaaPlan;

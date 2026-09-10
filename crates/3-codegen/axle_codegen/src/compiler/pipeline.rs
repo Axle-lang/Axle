@@ -20,8 +20,7 @@ use axle_codegen_kernel::module::ModuleLinkError;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 
 use super::Compiler;
-use crate::error::llvm_err_vec as codegen_err_vec;
-use crate::error::{msg, CodegenError};
+use crate::error::{llvm_err_vec as codegen_err_vec, msg, CodegenError};
 use crate::post_link::{internalize_post_link, link_visible_symbols, prune_dead_externals};
 use crate::units::UnitPlan;
 use crate::{hir_codegen, post_link, TargetSpec};

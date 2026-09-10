@@ -4,10 +4,9 @@ use inkwell::context::Context;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{ArithOp, HirElse, ScalarSignedness, SlotClass};
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
-    HirType,
+    ArithOp, HirBlock, HirElse, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
+    HirStmtKind, HirType, ScalarSignedness, SlotClass,
 };
 
 use crate::hir_codegen::compile_hir_to_module;
