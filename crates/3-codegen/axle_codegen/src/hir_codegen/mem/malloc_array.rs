@@ -25,18 +25,18 @@
 //! codegen emits the guard.
 
 use axle_codegen_kernel::{expect_ptr, IntCmp};
-use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
+use axle_common::limits::ARRAY_HEADER_SIZE;
 use axle_hir::{HirAllocStrategy, HirExpr, HirType, MallocRuntimeCheck};
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::elem_align_bytes;
 use crate::hir_codegen::alloc::tier_resolver::{resolve_tier, TierOps};
+use crate::hir_codegen::mem::alloc_base::dynamic_array_alloc_base;
 use crate::hir_codegen::mem::array_alloc_guards;
 use crate::hir_codegen::mem::array_size::{
     array_total_bytes, widen_count_to_i64, ArraySize, CountBound,
 };
-use crate::hir_codegen::mem::header::{dynamic_array_alloc_base, header_slot};
 use crate::hir_codegen::read::program::proven_count_ceiling;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -332,21 +332,9 @@ fn write_array_header<'ctx, 'hir>(
     let user = cg
         .ir()
         .payload_past_header(base, ARRAY_HEADER_SIZE, labels::LL_ARR_HDR_USER_GEP)?;
-    let cap_slot = header_slot(
-        cg,
-        user,
-        ARRAY_HEADER_SIZE,
-        ARRAY_CAP_OFFSET,
-        labels::LL_ARR_HDR_CAP_GEP,
-    )?;
+    let cap_slot = cg.ir().array_cap_field(user, labels::LL_ARR_HDR_CAP_GEP)?;
     cg.ir().store_at(cap_slot, count)?;
-    let len_slot = header_slot(
-        cg,
-        user,
-        ARRAY_HEADER_SIZE,
-        ARRAY_LEN_OFFSET,
-        labels::LL_ARR_HDR_LEN_GEP,
-    )?;
+    let len_slot = cg.ir().array_len_field(user, labels::LL_ARR_HDR_LEN_GEP)?;
     cg.ir().store_at(len_slot, count)?;
     Ok(user)
 }

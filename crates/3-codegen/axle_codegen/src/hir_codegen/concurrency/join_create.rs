@@ -16,7 +16,6 @@
 //! synthesised by [`super::join_resume::build_join_resume`].
 
 use axle_common::abi::{symbol, ASYNC_STATE_START};
-use axle_common::limits::ARRAY_LEN_OFFSET;
 use axle_hir::HirJoinCreate;
 use inkwell::types::StructType;
 use inkwell::values::BasicValueEnum;
@@ -25,7 +24,6 @@ use super::join_resume::build_join_resume;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
-use crate::hir_codegen::mem::header_slot;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
@@ -44,13 +42,9 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
 
     // Runtime element count off the futures buffer's `[cap|length]` header —
     // mirrors `array_concat`'s spread-length read (`ARRAY_LEN_OFFSET`).
-    let len_gep = header_slot(
-        cg,
-        futures_ptr,
-        axle_common::limits::ARRAY_HEADER_SIZE,
-        ARRAY_LEN_OFFSET,
-        labels::LL_JOIN_LEN_GEP,
-    )?;
+    let len_gep = cg
+        .ir()
+        .array_len_field(futures_ptr, labels::LL_JOIN_LEN_GEP)?;
     let count = cg.ir().load_int_at(len_gep, labels::LL_JOIN_LEN_GEP)?;
 
     // One join-resume function per call site: it alone knows `T`

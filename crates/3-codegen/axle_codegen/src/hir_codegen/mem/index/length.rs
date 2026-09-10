@@ -12,7 +12,6 @@
 //! evidence the `inbounds` claim rests on.
 
 use axle_codegen_kernel::{expect_int, GuardAbort, GuardLabels, InBounds};
-use axle_common::limits::ARRAY_LEN_OFFSET;
 use axle_hir::HirExpr;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
@@ -32,13 +31,7 @@ pub(in crate::hir_codegen) fn load_dynamic_array_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     base_ptr: PointerValue<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let len_gep = crate::hir_codegen::mem::header_slot(
-        cg,
-        base_ptr,
-        axle_common::limits::ARRAY_HEADER_SIZE,
-        ARRAY_LEN_OFFSET,
-        labels::LL_IDX_LEN_GEP,
-    )?;
+    let len_gep = cg.ir().array_len_field(base_ptr, labels::LL_IDX_LEN_GEP)?;
     let len_loaded = cg.ir().load_at(len_gep, labels::LL_IDX_LEN_LOAD)?;
     invariant_md::attach_to_load_value(cg.context, len_loaded)?;
     Ok(expect_int(

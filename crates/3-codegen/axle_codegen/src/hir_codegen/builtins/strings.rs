@@ -13,7 +13,7 @@
 //! `axle/text/hashing.axle`.
 
 use axle_codegen_kernel::{expect_int, expect_ptr};
-use axle_common::limits::{STRING_HEADER_SIZE, STRING_STATIC_LEN_TAG};
+use axle_common::limits::STRING_STATIC_LEN_TAG;
 use axle_hir::HirExpr;
 use inkwell::values::BasicValueEnum;
 
@@ -125,25 +125,19 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
         "__string_byte_len source AxleString lowers to a pointer",
     )?;
 
-    let i64_ty = cg.context.i64_type();
-    // The header sits immediately before the payload, so the slot offset is
-    // the negated header size — derived from the `axle_common::limits` SSOT
-    // rather than restated, so a header-layout change moves both together.
-    let header_offset = -(STRING_HEADER_SIZE as i64);
-    let header_ptr = crate::hir_codegen::mem::header_slot(
-        cg,
-        s_ptr,
-        STRING_HEADER_SIZE,
-        header_offset,
-        labels::LL_STRLEN_HEADER_PTR,
-    )?;
+    let header_ptr = cg
+        .ir()
+        .string_len_field(s_ptr, labels::LL_STRLEN_HEADER_PTR)?;
     let raw = cg
         .ir()
         .load_int_at(header_ptr, labels::LL_STRLEN_HEADER_LOAD)?;
     // Mask off the static-literal tag: a literal's header carries the
     // length OR'd with the high bit, so an unmasked read would report
-    // ~2^63 bytes.
-    let mask = i64_ty.const_int(!STRING_STATIC_LEN_TAG, false);
+    // ~2^63 bytes. The mask takes its width from the value it masks, which
+    // took it from the slot — the door named it, so this site does not.
+    let mask = cg
+        .ir()
+        .const_int_of(raw.get_type(), !STRING_STATIC_LEN_TAG, false);
     let len = cg.ir().and(raw, mask, labels::LL_STRLEN_LEN)?;
     Ok(len.into())
 }

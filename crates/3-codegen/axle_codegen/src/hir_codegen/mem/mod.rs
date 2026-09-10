@@ -5,7 +5,7 @@
 //! direct struct accesses, indexing, and the `malloc<T>(count)`
 //! array helper.
 //!
-//! Split into four sub-modules so each file stays focused on a
+//! Split into sub-modules so each file stays focused on a
 //! single piece of the read path:
 //!
 //! * [`field`] — `obj.field` and `obj?.field`.
@@ -16,6 +16,8 @@
 //! * [`malloc_array`] — `malloc<T>(count)` typed array allocation.
 //! * [`array_size`] — the `header + count * sizeof(T)` byte arithmetic
 //!   both heap-array paths share, and its overflow policy.
+//! * [`alloc_base`] — the libc allocation base behind a dynamic array's
+//!   user-visible pointer.
 //!
 //! The re-exports below expose every helper at the short
 //! `super::mem::*` path so call sites in `expr.rs` and
@@ -23,21 +25,21 @@
 //! `crate::hir_codegen::mem::index::*` etc. is equally valid when
 //! one specific helper is needed.
 
+mod alloc_base;
 mod array_alloc_guards;
 mod array_size;
 mod field;
-mod header;
 mod index;
 mod malloc_array;
 pub(in crate::hir_codegen) mod prefetch;
 pub(in crate::hir_codegen) mod reclaim_slot;
 mod struct_init;
 
+pub(in crate::hir_codegen) use alloc_base::dynamic_array_alloc_base;
 pub(in crate::hir_codegen) use array_size::{
     array_total_bytes, emit_checked_total_bytes, ArraySize, CountBound,
 };
 pub(super) use field::{field, safe_field};
-pub(in crate::hir_codegen) use header::{dynamic_array_alloc_base, header_slot};
 pub(in crate::hir_codegen) use index::cached_struct_field_gep;
 pub(super) use index::{
     array_len, compute_index_gep, index, stamped_array_len, GepPlan, IndexAccess,

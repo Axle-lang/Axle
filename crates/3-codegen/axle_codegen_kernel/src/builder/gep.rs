@@ -23,8 +23,9 @@
 #![allow(unsafe_code)]
 
 use axle_common::limits::{
-    SHARED_COUNT_KIND, SHARED_SIZE_KIND, SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET,
-    SHARED_WEAK_OFFSET,
+    ARRAY_CAP_OFFSET, ARRAY_HEADER_KIND, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET, SHARED_COUNT_KIND,
+    SHARED_SIZE_KIND, SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET, SHARED_WEAK_OFFSET,
+    STRING_HEADER_SIZE, STRING_LEN_KIND, STRING_LEN_OFFSET,
 };
 use axle_common::IntKind;
 use inkwell::types::{ArrayType, BasicType, BasicTypeEnum};
@@ -392,6 +393,70 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             IndexProof::Unbounded { .. } => self.element_gep_unchecked(shape, ptr, idx, name)?,
         };
         Ok(p)
+    }
+
+    /// The **length** slot of the dynamic array whose payload is `payload` —
+    /// the count of live elements.
+    ///
+    /// # Errors
+    /// Propagates [`Self::header_slot`]'s, which the layout constants make
+    /// unreachable: they are checked against each other in `limits`.
+    pub fn array_len_field(&self, payload: PointerValue<'ctx>, name: &str) -> IrResult<Addr<'ctx>> {
+        self.array_header_field(payload, ARRAY_LEN_OFFSET, name)
+    }
+
+    /// The **capacity** slot of that array — the allocated element count, and
+    /// the byte the libc allocation starts at.
+    ///
+    /// # Errors
+    /// See [`Self::array_len_field`].
+    pub fn array_cap_field(&self, payload: PointerValue<'ctx>, name: &str) -> IrResult<Addr<'ctx>> {
+        self.array_header_field(payload, ARRAY_CAP_OFFSET, name)
+    }
+
+    /// The tagged length slot of the `string` whose payload is `payload`.
+    ///
+    /// The value read carries [`STRING_STATIC_LEN_TAG`](axle_common::limits::STRING_STATIC_LEN_TAG)
+    /// in its high bit for a literal, so a caller wanting a count masks it off.
+    /// That is the caller's, not this door's: the slot holds what it holds, and
+    /// one of the two readers wants the tag.
+    ///
+    /// # Errors
+    /// See [`Self::array_len_field`].
+    pub fn string_len_field(
+        &self,
+        payload: PointerValue<'ctx>,
+        name: &str,
+    ) -> IrResult<Addr<'ctx>> {
+        self.header_slot(
+            payload,
+            STRING_HEADER_SIZE,
+            STRING_LEN_OFFSET,
+            self.int_type_of(STRING_LEN_KIND).as_basic_type_enum(),
+            name,
+        )
+    }
+
+    /// The one place a dynamic-array header offset becomes an address.
+    ///
+    /// The offset and the width come from the same `limits` block, which states
+    /// them as one fact — the capacity slot's width *is* the distance to the
+    /// length one. A site that named the offset itself would be free to reach it
+    /// at another width, and an `i32` read at `-8` takes half a length and the
+    /// four bytes beside it with nothing to say so.
+    fn array_header_field(
+        &self,
+        payload: PointerValue<'ctx>,
+        offset: i64,
+        name: &str,
+    ) -> IrResult<Addr<'ctx>> {
+        self.header_slot(
+            payload,
+            ARRAY_HEADER_SIZE,
+            offset,
+            self.int_type_of(ARRAY_HEADER_KIND).as_basic_type_enum(),
+            name,
+        )
     }
 
     /// A slot inside the header a buffer carries immediately before its
@@ -895,6 +960,104 @@ mod tests {
                 header_offset_in_ir(&ir, "size"),
                 Some(axle_common::limits::SHARED_SIZE_OFFSET),
                 "size accessor must GEP at SHARED_SIZE_OFFSET (-8)"
+            );
+        });
+    }
+
+    // The array / string header accessors, held to the same contract: the
+    // offset is the `limits` constant and the width is the kind named beside
+    // it. Both halves are asserted, because a slot reached at the right offset
+    // and read at the wrong width takes half a field and the bytes next to it,
+    // which opaque pointers make invisible to LLVM.
+
+    #[test]
+    fn test_array_len_field_uses_the_common_offset_and_kind() {
+        use axle_common::limits::{ARRAY_HEADER_KIND, ARRAY_LEN_OFFSET};
+
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            let addr = fb.array_len_field(base, "len").expect("emits");
+            assert_eq!(
+                addr.holds(),
+                ctx.custom_width_int_type(
+                    std::num::NonZeroU32::new(ARRAY_HEADER_KIND.bits()).expect("a width")
+                )
+                .expect("LLVM holds the array header's width")
+                .as_basic_type_enum(),
+                "the slot holds what ARRAY_HEADER_KIND declares"
+            );
+            let ir = module.print_to_string().to_string();
+            assert_eq!(
+                header_offset_in_ir(&ir, "len"),
+                Some(ARRAY_LEN_OFFSET),
+                "the length accessor must GEP at ARRAY_LEN_OFFSET"
+            );
+        });
+    }
+
+    #[test]
+    fn test_array_cap_field_uses_the_common_offset() {
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            fb.array_cap_field(base, "cap").expect("emits");
+            let ir = module.print_to_string().to_string();
+            assert_eq!(
+                header_offset_in_ir(&ir, "cap"),
+                Some(axle_common::limits::ARRAY_CAP_OFFSET),
+                "the capacity accessor must GEP at ARRAY_CAP_OFFSET"
+            );
+        });
+    }
+
+    /// The two array slots are distinct words. Aliasing them would make a
+    /// capacity write land on the length, and the bounds guard would then read
+    /// the allocated count rather than the live one — an in-allocation read
+    /// past the last element, which no guard reports.
+    #[test]
+    fn test_the_two_array_slots_do_not_alias() {
+        use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_KIND, ARRAY_LEN_OFFSET};
+
+        assert!(ARRAY_CAP_OFFSET + ARRAY_HEADER_KIND.width().bytes() <= ARRAY_LEN_OFFSET);
+    }
+
+    #[test]
+    fn test_string_len_field_uses_the_common_offset_and_kind() {
+        use axle_common::limits::{STRING_LEN_KIND, STRING_LEN_OFFSET};
+
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            let addr = fb.string_len_field(base, "slen").expect("emits");
+            assert_eq!(
+                u64::from(addr.holds().into_int_type().get_bit_width()),
+                u64::from(STRING_LEN_KIND.bits()),
+                "the slot holds what STRING_LEN_KIND declares"
+            );
+            let ir = module.print_to_string().to_string();
+            assert_eq!(
+                header_offset_in_ir(&ir, "slen"),
+                Some(STRING_LEN_OFFSET),
+                "the string accessor must GEP at STRING_LEN_OFFSET"
+            );
+        });
+    }
+
+    /// A string's header is narrower than an array's, and the doors must not
+    /// be interchangeable: reaching an array offset on a string payload reads
+    /// the eight bytes *before* its allocation. `header_slot`'s check is what
+    /// refuses it, and this is the assertion that the two doors declare
+    /// different headers rather than sharing one by accident.
+    #[test]
+    fn test_a_string_header_does_not_hold_an_array_offset() {
+        use axle_common::limits::{ARRAY_CAP_OFFSET, STRING_HEADER_SIZE, STRING_LEN_KIND};
+
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            assert!(
+                fb.header_slot(
+                    base,
+                    STRING_HEADER_SIZE,
+                    ARRAY_CAP_OFFSET,
+                    fb.int_type_of(STRING_LEN_KIND).as_basic_type_enum(),
+                    "bad",
+                )
+                .is_err(),
+                "an array's capacity offset is outside a string's header"
             );
         });
     }

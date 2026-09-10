@@ -373,7 +373,11 @@ est ailleurs — une signature assemblée à la main peut nommer une largeur et 
 construire une autre, ce qui n'est signalé qu'au `module.verify()`, loin du
 site. `builtins/bits.rs` a livré exactement cette forme.
 
-**Ce qui est désormais tenu** : les 38 symboles que `abi::runtime_fn` catalogue.
+**Ce qui est désormais tenu** : les en-têtes d'objet runtime, et les 38 symboles
+que `abi::runtime_fn` catalogue. Un en-tête de tableau, de chaîne ou de
+`Shared<T>` se lit par une porte du kernel qui prend son offset *et* sa largeur
+au même bloc de `axle_common::limits`, donc aucun site ne peut plus atteindre la
+bonne fente à la mauvaise largeur.
 `declare_runtime` construit la signature depuis la ligne du tableau au lieu de
 la recevoir du site. Le garde entre sites qui existait déjà ne voyait pas ce
 cas-là : il compare une déclaration à ce que le *premier* site avait demandé,
@@ -397,18 +401,18 @@ HIR, et un bug du φ se cacherait derrière un bug de la politique sema.
 
 ---
 
-## §83. Vingt-quatre `load` / `store` gardent leur type restaté 🟢
+## §83. Dix-sept `load` / `store` gardent leur type restaté 🟢
 
 Le résidu après les portes `Addr` et les chargements typés. Le compte est passé
-de **97 bruts / 43 typés** à **24 / 114** dans la production de `axle_codegen` ;
-ce qui reste
-n'est pas de l'oubli, c'est trois familles dont chacune bute sur autre chose.
+de **97 bruts / 43 typés** à **17 / 126** dans la production de `axle_codegen` ;
+ce qui reste n'est pas de l'oubli, c'est trois familles dont chacune bute sur
+autre chose.
 
 | famille | sites | ce qui bloque |
 |---|---|---|
 | le pointeur vient du HIR (`deref`, `await` de la boîte de résultat, receveur d'index) | ~6 | le type est `type_mapper.map(&expr.ty)` — il n'existe pas avant le site, donc il n'y a rien à faire porter à l'adresse en amont. `Addr::assume` y serait honnête et sans gain. |
-| l'adresse est un objet runtime dont le layout est une convention ABI (champ message d'une exception, tag d'un receveur de trait, en-tête de capacité d'un tableau) | ~8 | l'offset et la largeur vivent dans `axle_common::abi` / `limits`, pas dans un type LLVM. La bonne forme est une porte par objet — comme `shared_strong_field` pour l'en-tête `Shared<T>` — pas un `Addr` posé au site. |
-| `store` d'un `const_zero()` agrégat (memset structurel) | ~4 | l'adresse sort d'un `malloc` brut ; il n'y a pas d'allocation typée à qui demander. |
+| l'adresse est un objet runtime dont le layout est une convention ABI (champ message d'une exception, tag d'un receveur de trait) | ~4 | l'offset et la largeur vivent dans `axle_common::abi` / `limits`, pas dans un type LLVM. La bonne forme est une porte par objet — `shared_strong_field` pour l'en-tête `Shared<T>`, `array_len_field` / `array_cap_field` / `string_len_field` pour ceux des tableaux et des chaînes — pas un `Addr` posé au site. Ces deux-là n'en ont pas encore. |
+| `store` vers une adresse fraîchement allouée (memset structurel d'un agrégat, écriture d'en-tête, terminateur NUL) | ~7 | l'adresse sort d'un `malloc` brut ; il n'y a pas d'allocation typée à qui demander. |
 
 **Pourquoi ce n'est pas urgent** : ces sites restatent un type que le site
 *possède* déjà, calculé une ligne au-dessus — là où les 71 sites corrigés
@@ -439,40 +443,3 @@ propre commit, et rien d'autre dedans.
 balaie tout le fichier réécrit la fixture — et une fixture de
 `axle_internal_lint/tests/passes.rs` compte précisément ses lignes `use`. Ne
 traiter que le premier bloc d'imports après l'en-tête.
-
----
-
-## §89. Les 135 largeurs restantes de `hir_codegen` attendent un fait, pas une porte 🟢
-
-`hir_codegen` demande encore 135 fois une largeur au `Context` du porteur :
-`cg.context.i64_type()` et ses frères. La tentation est d'ajouter
-`FnBuilder::i64_type()` et de balayer. **C'est mesuré, et ça ne paie pas** : le
-balayage a été écrit puis annulé, et il rallongeait le code.
-
-La raison est que la largeur y sert deux choses, et une seule est un fait :
-
-| usage | ce que ça vaut |
-|---|---|
-| minter une constante (`const_exact(i64_ty, n)`) | `const_exact_of(IntKind::I64, n)` supprime la liaison — sauf que dans la majorité des fichiers la liaison survit pour autre chose, et l'appel s'allonge d'un import |
-| nourrir un `fn_type`, un `load`, un `ptr_to_int`, un `array_type_of` | le site a besoin d'un type LLVM, et le demander au builder plutôt qu'au contexte est un renommage |
-
-Ce qui paie est ailleurs, et le compteur de références l'a montré : une largeur
-qui est un **fait d'ABI énoncé deux fois**. Elle est désormais nommée une seule
-fois (`limits::SHARED_COUNT_KIND`), l'offset du champ suivant en dérive, le
-kernel construit le type LLVM depuis elle et le site de lowering le lit sur
-l'`Addr`. Reste la même forme ailleurs : **l'id de classe d'exception est `i32`
-à cinq sites** (`exceptions/{dispatch,throw,try_layout,post_call_check}.rs`),
-et sa largeur est un contrat avec `axle_register_exception_class` côté runtime,
-pas un type LLVM choisi au site.
-
-**Ce qui le bloque** : rien de conceptuel. Le geste est celui du refcount —
-nommer le `IntKind` là où le contrat vit (`axle_common`), le faire lire par la
-porte qui construit l'adresse, et laisser le site lire la largeur sur ce qu'il
-reçoit. Ce qui manque est la porte : l'id de classe n'a pas d'accesseur kernel
-équivalent à `shared_strong_field`, donc il n'y a encore rien qui porte la
-largeur jusqu'au site.
-
-**Le garde qui existe déjà** : `inkwell-does-not-grow` ne compte pas ces
-sites — `cg.context.i64_type()` ne nomme pas `inkwell`. Une réduction ici ne se
-verra donc pas dans son plafond, et c'est la bonne raison de ne pas la mesurer
-avec.

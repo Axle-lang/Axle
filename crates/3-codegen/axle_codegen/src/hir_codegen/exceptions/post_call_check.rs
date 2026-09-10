@@ -207,7 +207,7 @@ fn take_exception_into_ssa<'ctx>(
     let class_val = expect_int(
         RuntimeCall::new(cg, symbol::CURRENT_EXCEPTION_CLASS_ID)
             .build_basic(labels::LL_CLASS_ID_LOAD_CALL)?,
-        "current exception class id is an i32",
+        "CURRENT_EXCEPTION_CLASS_ID returns the class id as an integer",
     )?;
     let ptr_val = expect_ptr(
         RuntimeCall::new(cg, symbol::TAKE_EXCEPTION).build_basic(labels::LL_TAKE_EXCEPTION_CALL)?,

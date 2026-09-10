@@ -7,6 +7,8 @@ use axle_codegen_kernel::{Addr, Block};
 use inkwell::types::BasicType;
 use inkwell::values::FunctionValue;
 
+use axle_common::abi::EXCEPTION_CLASS_ID_KIND;
+
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -60,9 +62,12 @@ impl<'ctx> TryCatchLayout<'ctx> {
         has_finally: bool,
     ) -> Result<Self, CodegenError> {
         let ptr_ty = cg.opaque_ptr_type();
-        let i32_ty = cg.context.i32_type();
+        // The class slot's width is the runtime's, not this site's — every
+        // reader below takes it off the `Addr`, so it is stated once here and
+        // read from `abi` rather than spelled.
+        let class_ty = cg.ir().int_type_of(EXCEPTION_CLASS_ID_KIND);
         let value_slot = cg.entry_slot(ptr_ty.as_basic_type_enum(), labels::LL_TRY_VALUE)?;
-        let class_slot = cg.entry_slot(i32_ty.as_basic_type_enum(), labels::LL_TRY_CLASS)?;
+        let class_slot = cg.entry_slot(class_ty.as_basic_type_enum(), labels::LL_TRY_CLASS)?;
         let dispatch_bb = cg.ir().append_in(function, labels::LL_TRY_DISPATCH);
         let exit_bb = cg.ir().append_in(function, labels::LL_TRY_EXIT);
         let mut handler_bbs = Vec::with_capacity(n_catches);

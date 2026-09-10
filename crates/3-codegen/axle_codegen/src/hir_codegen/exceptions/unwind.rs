@@ -14,8 +14,7 @@
 //! standard cleanup chain and emits the runtime abort.
 
 use axle_common::abi::symbol;
-use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::values::{BasicMetadataValueEnum, IntValue, PointerValue};
+use inkwell::values::{IntValue, PointerValue};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::cleanup::unwind_chain;
@@ -75,13 +74,9 @@ pub(super) fn emit_unwind_propagation<'ctx>(
     class_id: IntValue<'ctx>,
 ) -> Result<(), CodegenError> {
     unwind_chain::run(cg)?;
-    let i32_ty = cg.context.i32_type();
     RuntimeCall::new(cg, symbol::THROW)
         .arg_ptr(value)
-        .arg(
-            BasicMetadataValueEnum::IntValue(class_id),
-            BasicMetadataTypeEnum::IntType(i32_ty),
-        )
+        .arg_int(class_id)
         .build(labels::LL_THROW_CALL)?;
     emit_unwind_terminator(cg)
 }

@@ -1,10 +1,11 @@
 //! `throw expr;` statement lowering.
 
 use axle_codegen_kernel::expect_ptr;
-use axle_common::abi::{symbol, EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID};
+use axle_common::abi::{
+    symbol, EXCEPTION_CLASS_ID_KIND, EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID,
+};
 use axle_hir::{HirThrowStmt, HirType};
-use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, PointerValue};
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 use super::unwind::emit_unwind_terminator;
 use crate::error::{internal_err, msg, CodegenError};
@@ -65,11 +66,7 @@ pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
             return Ok(());
         }
         cg.emit_cleanups_above_depth(scope.cleanup_depth)?;
-        let class_const = cg
-            .context
-            .i32_type()
-            .const_int(class_id.unwrap_or(NO_CLASS_ID) as u64, false);
-        return scope.store_and_branch(cg, ptr, class_const);
+        return scope.store_and_branch(cg, ptr, class_id_const(cg, class_id));
     }
 
     // ── Abort path ───────────────────────────────────────────────
@@ -154,6 +151,19 @@ fn emit_native_throw_and_unwind<'ctx, 'hir>(
     emit_unwind_terminator(cg)
 }
 
+/// The class id an exception carries, at the width [`EXCEPTION_CLASS_ID_KIND`]
+/// declares — [`NO_CLASS_ID`] when sema resolved none, which is a non-class
+/// throw or a native one the registry does not know.
+///
+/// Minted through the kind rather than at a locally spelled `i32`: the width is
+/// `axle_throw`'s, and the sites that pass it must not be free to disagree with
+/// the slot `try_layout` allocates for the same value.
+fn class_id_const<'ctx>(cg: &ProgramCodegen<'ctx, '_>, class_id: Option<u32>) -> IntValue<'ctx> {
+    let id = class_id.unwrap_or(NO_CLASS_ID);
+    cg.ir()
+        .const_of_kind(EXCEPTION_CLASS_ID_KIND, i128::from(id))
+}
+
 /// Stash `(ptr, class_id)` into the runtime thread-local slots via
 /// `__axle_throw`. Non-terminal — returns normally so the caller
 /// chains its own propagation/abort terminator (`emit_unwind_terminator`).
@@ -162,14 +172,10 @@ pub(super) fn emit_runtime_stash<'ctx, 'hir>(
     ptr: PointerValue<'ctx>,
     class_id: Option<u32>,
 ) -> Result<(), CodegenError> {
-    let i32_ty = cg.context.i32_type();
-    let class_const = i32_ty.const_int(class_id.unwrap_or(NO_CLASS_ID) as u64, false);
+    let class_const = class_id_const(cg, class_id);
     RuntimeCall::new(cg, symbol::THROW)
         .arg_ptr(ptr)
-        .arg(
-            BasicMetadataValueEnum::IntValue(class_const),
-            BasicMetadataTypeEnum::IntType(i32_ty),
-        )
+        .arg_int(class_const)
         .build(labels::LL_THROW_CALL)?;
     Ok(())
 }

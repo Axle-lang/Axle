@@ -34,7 +34,7 @@ use axle_codegen_kernel::{
     expect_int, CountedLoop, CountedLoopLabels, ElemGep, NullGuard, NullGuardLabels, Signedness,
 };
 use axle_common::abi::fn_name;
-use axle_common::limits::{ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
+use axle_common::limits::{ARRAY_HEADER_KIND, ARRAY_HEADER_SIZE};
 use axle_hir::{ArrayElementCleanup, HirExpr, HirType};
 use inkwell::values::PointerValue;
 
@@ -183,10 +183,10 @@ pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(
     // it through `base` rather than re-deriving `arr_ptr + ARRAY_CAP_OFFSET`
     // keeps one address under one name — the two GEPs were byte-identical and
     // differed only in their label.
+    let cap_ty = cg.ir().int_type_of(ARRAY_HEADER_KIND);
     let cap = expect_int(
-        cg.ir()
-            .load(cg.context.i64_type(), base, labels::LL_ARR_FREE_CAP)?,
-        "dynamic-array capacity header is i64",
+        cg.ir().load(cap_ty, base, labels::LL_ARR_FREE_CAP)?,
+        "a dynamic-array header slot holds ARRAY_HEADER_KIND",
     )?;
     let n = array_total_bytes(
         cg,
@@ -268,17 +268,12 @@ where
     let i64_ty = cg.context.i64_type();
     let opaque_ptr_ty = cg.opaque_ptr_type();
 
-    // Length lives at `ARRAY_LEN_OFFSET` from the user pointer. The
-    // shared `header_slot` helper owns the byte-offset GEP and its
-    // SAFETY, so the free walk, the header write, and the bounds guard
-    // all address the slot through one offset table.
-    let len_ptr = crate::hir_codegen::mem::header_slot(
-        cg,
-        arr_ptr,
-        ARRAY_HEADER_SIZE,
-        ARRAY_LEN_OFFSET,
-        labels::LL_ARR_FREE_LEN_GEP,
-    )?;
+    // The kernel's length door owns the offset and the SAFETY of the backward
+    // GEP, so the free walk, the header write and the bounds guard all reach
+    // the slot through one layout table.
+    let len_ptr = cg
+        .ir()
+        .array_len_field(arr_ptr, labels::LL_ARR_FREE_LEN_GEP)?;
     let len_val = cg.ir().load_int_at(len_ptr, labels::LL_ARR_FREE_LEN)?;
 
     // Entry-block alloca: `emit_element_walk` can run inside a user loop (a
@@ -313,8 +308,8 @@ where
     // the buffer's own length header — which only a header-bearing dynamic
     // array carries, the entry invariant of this walk. So `arr_ptr[iv]`
     // lands inside the element storage, discharging the `inbounds`
-    // obligation `element_gep` carries; the walk's own `header_slot` step
-    // rests on the same layout invariant. The GEP computes an address
+    // obligation `element_gep` carries; the walk's own header read rests
+    // on the same layout invariant. The GEP computes an address
     // without dereferencing.
     let slot_gep = unsafe {
         cg.ir().element_gep(

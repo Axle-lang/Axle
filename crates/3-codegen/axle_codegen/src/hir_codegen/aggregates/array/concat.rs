@@ -23,7 +23,6 @@
 use axle_codegen_kernel::{
     expect_int, expect_ptr, Addr, CountedLoop, CountedLoopLabels, ElemGep, Signedness,
 };
-use axle_common::limits::ARRAY_LEN_OFFSET;
 use axle_hir::{HirAllocStrategy, HirArraySegment, HirExpr, HirType, RefcountAtomicity, TypeId};
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
@@ -258,13 +257,9 @@ fn spread_len<'ctx, 'hir>(
     if let Some(n) = source.ty.static_array_len() {
         return Ok(cg.ir().const_exact(cg.context.i64_type(), i128::from(n))?);
     }
-    let len_gep = crate::hir_codegen::mem::header_slot(
-        cg,
-        src_ptr,
-        axle_common::limits::ARRAY_HEADER_SIZE,
-        ARRAY_LEN_OFFSET,
-        labels::LL_CONCAT_LEN_GEP,
-    )?;
+    let len_gep = cg
+        .ir()
+        .array_len_field(src_ptr, labels::LL_CONCAT_LEN_GEP)?;
     let len = cg.ir().load_at(len_gep, labels::LL_CONCAT_SPREAD_LEN)?;
     Ok(expect_int(len, "dynamic array length loads as an i64")?)
 }

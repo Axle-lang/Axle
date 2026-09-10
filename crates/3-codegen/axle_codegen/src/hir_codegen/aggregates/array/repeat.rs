@@ -165,13 +165,9 @@ fn array_repeat_headered<'ctx, 'hir>(
     // a second evaluation could observe a larger value than the allocation
     // sized the buffer for and overrun it. The header length is the i64
     // element count `malloc_array_core` stored at `ARRAY_LEN_OFFSET`.
-    let len_slot = crate::hir_codegen::mem::header_slot(
-        cg,
-        buffer_ptr,
-        axle_common::limits::ARRAY_HEADER_SIZE,
-        axle_common::limits::ARRAY_LEN_OFFSET,
-        crate::labels::LL_ARR_HDR_LEN_GEP,
-    )?;
+    let len_slot = cg
+        .ir()
+        .array_len_field(buffer_ptr, crate::labels::LL_ARR_HDR_LEN_GEP)?;
     let count_v = cg
         .ir()
         .load_int_at(len_slot, crate::labels::LL_ARR_HDR_LEN_LOAD)?;

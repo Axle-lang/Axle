@@ -63,6 +63,15 @@ takes it from there rather than restating it:
   already knew the type it landed on, since it needed it to compute the offset.
   Carrying that answer forward in the value is what lets the access check
   instead of trust.
+- `array_len_field` / `array_cap_field` / `string_len_field`, and
+  `shared_strong_field` with its two siblings — the header slots that sit
+  *behind* a user-visible payload pointer. Offset and width come out of the
+  same `axle_common::limits` block, so a lowering that once wrote `-8` beside
+  its own `i64_type()` can no longer reach the right slot at the wrong width —
+  a read that takes half a field and the bytes next to it, and that opaque
+  pointers leave LLVM nothing to object to. `header_slot` is the checked
+  primitive underneath: a slot not wholly inside the declared header is a
+  typed refusal, not a walk into whatever precedes the buffer.
 - `Addr::assume(ptr, holds)` — for a pointer the builder did not compute: a
   parameter, a global, a value a call returned. Named `assume` because the
   claim is the caller's, and named so it is one grep.
@@ -79,6 +88,21 @@ The mismatch that used to be silent is a typed `Shape` refusal, and the
 restatement that used to drift is gone: a group of slots whose types are
 declared together (`ChunkSlots`' base pointer and its `i64` offset cap) cannot
 be swapped at a call site, because they no longer have the same type.
+
+### Widths come from a fact, not from a door
+
+`FnBuilder` exposes no `i64_type()` / `i32_type()`, and that is a decision
+rather than a gap. Asking the builder for a width instead of the context
+renames the caller and answers nothing; a site that keeps the binding for a
+second use only gets longer for it.
+
+What pays is narrower: a width that is an **ABI contract stated twice**. The
+refcount counters, the exception class id, and the array and string headers are
+each named once as an `IntKind` in `axle_common`, the neighbouring field's
+offset derives from that same constant, and the kernel builds the LLVM type
+from it — so the lowering site reads the width off what it is handed. A width
+that is merely a `HirType`'s translation belongs to `HirTypeMapper` instead,
+and a local `i1` predicate belongs to neither.
 
 ### Position scoping
 

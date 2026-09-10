@@ -2,7 +2,7 @@
 //! rethrow tail when no catch matches.
 
 use axle_codegen_kernel::{expect_ptr, Addr, Cond, IntCmp};
-use axle_common::abi::symbol;
+use axle_common::abi::{symbol, EXCEPTION_CLASS_ID_KIND};
 use axle_hir::{HirBlock, HirCatchClause, TypeId};
 use inkwell::values::{BasicValueEnum, FunctionValue, IntValue};
 
@@ -110,13 +110,13 @@ fn match_any_id<'ctx, 'hir>(
     ids: &[u32],
     dispatch_idx: usize,
 ) -> Result<Cond<'ctx>, CodegenError> {
-    let i32_ty = cg.context.i32_type();
     let mut acc: Option<Cond<'ctx>> = None;
     for (j, id) in ids.iter().enumerate() {
         let cmp = cg.ir().int_compare(
             IntCmp::Eq,
             class_val,
-            cg.ir().const_exact(i32_ty, i128::from(*id))?,
+            cg.ir()
+                .const_of_kind(EXCEPTION_CLASS_ID_KIND, i128::from(*id)),
             &labels::ll_try_dispatch_cmp_sub(dispatch_idx, j),
         )?;
         acc = Some(match acc {

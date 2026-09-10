@@ -78,11 +78,24 @@ pub use runtime_fn::*;
 /// `e.message` reads at runtime.
 pub const EXCEPTION_MESSAGE_FIELD_INDEX: u32 = 0;
 
+/// The width an exception class id crosses the FFI boundary at.
+///
+/// A contract, not a codegen choice: `axle_register_exception_class` takes one,
+/// `axle_current_exception_class_id` answers one, and `axle_throw` carries one
+/// beside the payload. Named here, beside the sentinel that has to fit in it,
+/// so the slot codegen allocates, the constants it mints and the argument it
+/// passes all read the same number instead of each spelling `i32`.
+pub const EXCEPTION_CLASS_ID_KIND: crate::IntKind = crate::IntKind::U32;
+
 /// Sentinel class id meaning "no class" — a non-class throw, or a
 /// native throw of a class absent from the runtime registry. Shared by
 /// codegen's throw lowering (`__axle_throw`'s `class_id` operand) and the
 /// runtime exception slot's empty state.
 pub const NO_CLASS_ID: u32 = u32::MAX;
+
+// The sentinel is the widest id there is, so it must be one the declared width
+// holds — otherwise it is truncated at the call and collides with a real class.
+const _: () = assert!(NO_CLASS_ID as i128 == EXCEPTION_CLASS_ID_KIND.max());
 
 /// LLVM `fastcc` calling-convention id (`llvm::CallingConv::Fast`). The
 /// single source for the numeric convention codegen stamps — via

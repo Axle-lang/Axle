@@ -85,7 +85,6 @@ use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 use super::ProgramCodegen;
 use crate::error::{msg, CodegenError};
-use crate::hir_codegen::mem::header_slot;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::labels;
 
@@ -167,23 +166,14 @@ fn read_masked_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     src: PointerValue<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    // The header sits immediately before the payload; the offset is the negated
-    // header size, derived from the `axle_common::limits` SSOT rather than
-    // restated, exactly as `strings::lower_string_byte_len` addresses it.
-    let header_offset = -(STRING_HEADER_SIZE as i64);
-    let header_ptr = header_slot(
-        cg,
-        src,
-        STRING_HEADER_SIZE,
-        header_offset,
-        labels::LL_STR_CLONE_HDR,
-    )?;
+    let header_ptr = cg.ir().string_len_field(src, labels::LL_STR_CLONE_HDR)?;
     let raw = cg.ir().load_int_at(header_ptr, labels::LL_STR_CLONE_RAW)?;
 
+    // The mask's width is the value's, which is the slot's — see
+    // `strings::lower_string_byte_len`, which masks the same header.
     let mask = cg
-        .context
-        .i64_type()
-        .const_int(!STRING_STATIC_LEN_TAG, false);
+        .ir()
+        .const_int_of(raw.get_type(), !STRING_STATIC_LEN_TAG, false);
     Ok(cg.ir().and(raw, mask, labels::LL_STR_CLONE_LEN)?)
 }
 
