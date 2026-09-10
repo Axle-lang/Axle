@@ -9,12 +9,14 @@
 //! stays the back-end's decision — this module names no Axle concept
 //! (R-09: the L0 kernel depends only on inkwell).
 //!
-//! Entry points: [`md_string`] / [`md_node`] assemble the operands,
-//! [`kind_id`] resolves the numeric kind, and [`set_metadata`] performs
-//! the attach — the failure the raw `set_metadata(..).ok()` idiom drops
-//! comes back typed so a caller can `?` it. [`branch_weights_node`] is the
-//! one LLVM-fixed shape the kernel spells out, since a back-end has no
-//! freedom in how a `!prof` profile is laid out.
+//! The door is [`MdBuilder`]: it holds the context, builds the operands and
+//! the node, resolves the kind and performs the attach in one call. The
+//! primitives it is built on — `md_string` / `md_node` / `kind_id` /
+//! `set_metadata` / `branch_weights_node` — stay crate-private, because a back
+//! end reaching past the door would assemble a node the door never checked and
+//! pair it with a kind chosen somewhere else. `set_metadata` also returns the
+//! failure the raw `inst.set_metadata(..).ok()` idiom drops, typed so a caller
+//! can `?` it.
 //! [`MdNode::distinct_self_referential`] (in `distinct.rs`) builds the one
 //! node shape LLVM will not unique, for the consumers that key on identity.
 
@@ -82,7 +84,7 @@ impl<'ctx> MdNode<'ctx> {
 /// The string form is an *operand* — LLVM only attaches node-form
 /// metadata. It has no way *into* [`set_metadata`], which takes an
 /// [`MdNode`]: use this to build the operands of an [`md_node`].
-pub fn md_string<'ctx>(ctx: &'ctx Context, text: &str) -> MetadataValue<'ctx> {
+pub(crate) fn md_string<'ctx>(ctx: &'ctx Context, text: &str) -> MetadataValue<'ctx> {
     ctx.metadata_string(text)
 }
 
@@ -93,7 +95,7 @@ pub fn md_string<'ctx>(ctx: &'ctx Context, text: &str) -> MetadataValue<'ctx> {
 /// The node is *uniqued*: two structurally identical calls fold to one
 /// instance. A node whose identity must survive uniquing is built by
 /// [`MdNode::distinct_self_referential`] instead.
-pub fn md_node<'ctx>(
+pub(crate) fn md_node<'ctx>(
     ctx: &'ctx Context,
     operands: &[BasicMetadataValueEnum<'ctx>],
 ) -> MdNode<'ctx> {
@@ -105,7 +107,7 @@ pub fn md_node<'ctx>(
 /// The id is stable per context per name (the same name always resolves
 /// to the same id, distinct names to distinct ids), so a caller passes
 /// the result straight to [`set_metadata`].
-pub fn kind_id(ctx: &Context, name: &str) -> u32 {
+pub(crate) fn kind_id(ctx: &Context, name: &str) -> u32 {
     ctx.get_kind_id(name)
 }
 
@@ -122,7 +124,7 @@ pub fn kind_id(ctx: &Context, name: &str) -> u32 {
 ///
 /// # Errors
 /// [`IrError::Shape`] when LLVM refuses the attachment.
-pub fn set_metadata<'ctx>(
+pub(crate) fn set_metadata<'ctx>(
     inst: InstructionValue<'ctx>,
     kind_id: u32,
     node: MdNode<'ctx>,
@@ -140,7 +142,11 @@ pub fn set_metadata<'ctx>(
 /// reads the ratio to lay cold blocks out of the hot path. The back-end
 /// decides the weights and which edge is cold; the kernel only lays out
 /// the fixed tuple LLVM's profile reader expects.
-pub fn branch_weights_node<'ctx>(ctx: &'ctx Context, taken: u32, not_taken: u32) -> MdNode<'ctx> {
+pub(crate) fn branch_weights_node<'ctx>(
+    ctx: &'ctx Context,
+    taken: u32,
+    not_taken: u32,
+) -> MdNode<'ctx> {
     let i32_ty = ctx.i32_type();
     md_node(
         ctx,

@@ -164,7 +164,7 @@ fn emit_field_teardown<'ctx>(
         EnumPayloadDrop::None => {}
         EnumPayloadDrop::StringFree => {
             RuntimeCall::new(cg, symbol::STRING_FREE)
-                .arg_ptr(sv)
+                .arg(sv)
                 .build(labels::LL_FFI_STR_FREE_CALL)?;
         }
         EnumPayloadDrop::Object(class) => emit_dtor_then_free(cg, Some(class), sv)?,

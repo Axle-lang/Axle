@@ -214,9 +214,9 @@ twice, and the two can disagree. Nothing is loud about it: a declaration built
 from the wrong list is a valid declaration, and what LLVM eventually refuses is
 a call against it, several layers from the site that mis-typed the argument.
 
-`CallArgs` holds the values alone. `param_types` derives the rest on the spot
-and stores nothing, `fn_type` / `fn_type_void` / `shaped_fn_type` build the
-signature from that, and `FnBuilder::call` takes the same value. So the two
+`CallArgs` holds the values alone. `fn_type` / `fn_type_void` /
+`shaped_fn_type` derive the parameter types on the spot and store nothing, and
+`FnBuilder::call` takes the same value. So the two
 lists become one, and the intrinsic sites that used to spell their parameters
 beside their arguments — the bit family, the vector reduces, `fma`, the string
 comparisons, the seeded hash — now declare exactly what they pass.
@@ -241,9 +241,11 @@ longer spells either.
 
 ## `metadata` — nodes, and the carrier that stamps them
 
-`md_node` / `md_string` / `kind_id` / `set_metadata` are the primitives, and
 `MdNode` is what LLVM will accept on an instruction, so handing a bare string
-where a node was meant is a compile error rather than a runtime refusal.
+where a node was meant is a compile error rather than a runtime refusal. The
+primitives underneath — `md_node` / `md_string` / `kind_id` / `set_metadata` —
+are crate-private: reaching past `MdBuilder` would assemble a node the door
+never checked and pair it with a kind chosen somewhere else.
 `MdNode::distinct_self_referential` builds the one shape LLVM will not unique,
 for the consumers that key on identity.
 

@@ -81,7 +81,7 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     let alloc_sym = runtime_symbol(fn_name::SHARED_ALLOC)?;
     let shared = expect_ptr(
         RuntimeCall::new(cg, alloc_sym)
-            .arg_int(size)
+            .arg(size)
             .build_basic(labels::LL_SHARED_ALLOC)?,
         "axle_shared_alloc returns a pointer",
     )?;
@@ -101,7 +101,7 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     // resolver so this `free` matches the allocator's `free` symbol.
     let free_sym = runtime_symbol(fn_name::FREE)?;
     RuntimeCall::new(cg, free_sym)
-        .arg_ptr(src)
+        .arg(src)
         .build(labels::LL_SHARE_WRAP_FREE)?;
     Ok(shared.into())
 }
@@ -175,7 +175,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     cg.memcpy_buffer(own, align, shared, align, size)?;
     let free_sym = runtime_symbol(fn_name::SHARED_FREE)?;
     RuntimeCall::new(cg, free_sym)
-        .arg_ptr(shared)
+        .arg(shared)
         .build(labels::LL_TRY_UNWRAP_SHARED_FREE)?;
     // This arm does not leave from the block it entered: `emit_struct_malloc`
     // branches on the allocator's answer, so it continues in that guard's
@@ -205,7 +205,7 @@ pub(in crate::hir_codegen) fn emit_downgrade<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let ptr = cg.lower_expr(inner)?.expect_pointer("downgrade source")?;
     RuntimeCall::new(cg, symbol::SHARED_DOWNGRADE)
-        .arg_ptr(ptr)
+        .arg(ptr)
         .build_basic(labels::LL_DOWNGRADE)
 }
 
@@ -218,7 +218,7 @@ pub(in crate::hir_codegen) fn emit_upgrade<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let ptr = cg.lower_expr(inner)?.expect_pointer("upgrade source")?;
     RuntimeCall::new(cg, symbol::WEAK_UPGRADE)
-        .arg_ptr(ptr)
+        .arg(ptr)
         .build_basic(labels::LL_UPGRADE)
 }
 
@@ -250,7 +250,7 @@ pub(in crate::hir_codegen) fn emit_weak_dec_slot<'ctx, 'hir>(
     ptr: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
     RuntimeCall::new(cg, symbol::WEAK_DECREMENT)
-        .arg_ptr(ptr)
+        .arg(ptr)
         .build(labels::LL_WEAK_DEC)?;
     Ok(())
 }

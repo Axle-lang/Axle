@@ -28,7 +28,7 @@ pub(in crate::hir_codegen) fn emit_cleanup<'ctx, 'hir>(
     match cleanup {
         Cleanup::MutexUnlock(lock_ptr) => {
             RuntimeCall::new(cg, symbol::MUTEX_UNLOCK)
-                .arg_ptr(lock_ptr)
+                .arg(lock_ptr)
                 .build(labels::LL_SYNC_CALL)?;
             Ok(())
         }

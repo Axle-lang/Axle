@@ -29,7 +29,7 @@ use inkwell::types::StructType;
 use inkwell::values::{FunctionValue, PointerValue};
 
 use axle_codegen_kernel::{
-    expect_int, expect_ptr, nth_param, Addr, Block, CallArgs, CondGuard, CondGuardLabels,
+    expect_int, expect_ptr, nth_param, Addr, Block, CallArgs, CondGuard, CondGuardLabels, FnParams,
     GuardedEdge, IntCmp, SplitLabels, SynthFn, SynthFnPlan,
 };
 use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
@@ -112,7 +112,7 @@ fn open_resume_fn<'ctx>(
         &cg.mcg.module,
         SynthFnPlan {
             name: &name,
-            signature: i64_ty.fn_type(&[ptr_ty.into()], false),
+            signature: FnParams::new().and(ptr_ty).fn_type(i64_ty.into()),
             entry: labels::LL_JOIN_RESUME_ENTRY,
         },
     )?;

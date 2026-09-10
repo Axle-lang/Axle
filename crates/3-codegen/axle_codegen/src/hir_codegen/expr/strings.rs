@@ -91,8 +91,8 @@ fn concat_variadic<'ctx, 'hir>(
         .ir()
         .const_exact(cg.context.i64_type(), parts.len() as i128)?;
     RuntimeCall::new(cg, symbol::STRING_CONCAT_N)
-        .arg_ptr(arr_alloca.ptr())
-        .arg_int(count)
+        .arg(arr_alloca.ptr())
+        .arg(count)
         .build_basic(labels::LL_STR_CONCAT_N_CALL)
 }
 

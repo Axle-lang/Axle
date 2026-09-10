@@ -51,7 +51,7 @@ pub(in crate::hir_codegen) fn emit_enter<'ctx>(
     let i64_ty = cg.context.i64_type();
     let id = cg.ir().const_exact(i64_ty, i128::from(f.id.0))?;
     let depth = RuntimeCall::new(cg, symbol::PROF_ENTER)
-        .arg_int(id)
+        .arg(id)
         .build(LL_PROF_ENTER)?;
     // The slot is written with the depth the call answered, in the entry
     // block, so `mem2reg` can sink it back into a register once the optimiser
@@ -87,7 +87,7 @@ pub(in crate::hir_codegen) fn emit_exit(
         "the profiler's depth slot holds the i64 the entry hook returned",
     )?;
     RuntimeCall::new(cg, symbol::PROF_EXIT)
-        .arg_int(depth)
+        .arg(depth)
         .build(LL_PROF_EXIT)?;
     Ok(())
 }

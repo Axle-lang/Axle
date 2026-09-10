@@ -120,14 +120,14 @@ pub(in crate::hir_codegen) fn emit_buffer_free<'ctx, 'hir>(
             let sym = runtime_symbol(fn_name::HUGE_FREE)?;
             let size = cg.ir().const_exact(cg.context.i64_type(), i128::from(n))?;
             RuntimeCall::new(cg, sym)
-                .arg_ptr(base)
-                .arg_int(size)
+                .arg(base)
+                .arg(size)
                 .build(labels::LL_HUGE_FREE_CALL)?;
         }
         None => {
             let sym = runtime_symbol(fn_name::FREE)?;
             RuntimeCall::new(cg, sym)
-                .arg_ptr(base)
+                .arg(base)
                 .build(labels::LL_FREE_CALL)?;
         }
     }

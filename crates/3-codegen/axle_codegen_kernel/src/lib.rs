@@ -134,13 +134,12 @@ pub use builder::{
     abi_fn_type, array_type_of, call_site_basic, code_fn_type, expect_aggregate_struct,
     expect_array_type, expect_float, expect_float_type, expect_int, expect_int_type, expect_ptr,
     expect_ptr_type, expect_struct, expect_struct_type, expect_vector, expect_vector_type,
-    fat_pointer_type, instruction_of, nth_param, opaque_ptr_type, operand_value, shaped_fn_type,
-    stamp_fast_math, stamp_fast_math_on_value, tag_first_constant, Abi64Encoding, Addr,
-    ArgMismatch, Block, CallArgs, CallShape, Cond, ElemGep, FastMath, FloatCmp, FnBuilder,
-    FnParams, GuardAbort, GuardLabels, GuardSplit, InBounds, IndexProof, IntCmp, IntWindow,
-    IntWrapFlags, IrError, IrResult, OrderRel, PhiSeal, PrefetchCache, PrefetchLocality,
-    PrefetchRw, PrefetchSpec, ShapedReturn, Signedness, SplitLabels, SyncScope, WindowGuard,
-    WindowGuardLabels,
+    fat_pointer_type, instruction_of, nth_param, opaque_ptr_type, operand_value, stamp_fast_math,
+    stamp_fast_math_on_value, tag_first_constant, Abi64Encoding, Addr, ArgMismatch, Block,
+    CallArgs, CallShape, Cond, ElemGep, FastMath, FloatCmp, FnBuilder, FnParams, GuardAbort,
+    GuardLabels, GuardSplit, InBounds, IndexProof, IntCmp, IntWindow, IntWrapFlags, IrError,
+    IrResult, OrderRel, PhiSeal, PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec,
+    ShapedReturn, Signedness, SplitLabels, SyncScope, WindowGuard, WindowGuardLabels,
 };
 pub use builtins::{Arity, BuiltinDispatcher};
 pub use cond_branch::{
@@ -161,9 +160,7 @@ pub use link::{
     import_ir_as_linkonce_odr, link_bitcode_module, ModuleLinkError, LL_ATTR_TARGET_CPU,
     LL_ATTR_TARGET_FEATURES,
 };
-pub use metadata::{
-    branch_weights_node, kind_id, md_node, md_string, set_metadata, MdBuilder, MdNode, MdOperand,
-};
+pub use metadata::{MdBuilder, MdNode, MdOperand};
 pub use native_ir::{NativeIrFoldError, NativeIrLeaf, NativeIrRegistry};
 pub use passes::{run_pipeline, MergeFunctions, PassPipeline};
 pub use scoped_cache::{BlockScoped, CacheScope, Clearable, FnScoped, ScopedCache, ScopedCacheSet};

@@ -52,8 +52,8 @@
 use inkwell::values::{BasicValueEnum, IntValue};
 
 use axle_codegen_kernel::{
-    expect_int, get_or_declare_fn, CallArgs, Cond, CondGuard, CondGuardLabels, GuardedEdge, IntCmp,
-    OrderRel, PrefetchLocality, PrefetchSpec,
+    expect_int, get_or_declare_fn, CallArgs, Cond, CondGuard, CondGuardLabels, FnParams,
+    GuardedEdge, IntCmp, OrderRel, PrefetchLocality, PrefetchSpec,
 };
 use axle_common::abi::host_symbol;
 use axle_hir::{HirExpr, HirExprKind, HirIndexExpr, HirLenSource};
@@ -157,7 +157,10 @@ fn host_cache_size<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     // Declared through the funnel so the purity attributes the catalogue holds
     // for this symbol are stamped on the first declaration.
-    let func = cg.declare_shaped_fn(host_symbol::LLC_BYTES, i64_ty.fn_type(&[], false))?;
+    let func = cg.declare_shaped_fn(
+        host_symbol::LLC_BYTES,
+        FnParams::new().fn_type(i64_ty.into()),
+    )?;
     let entry = cg.ir().entry_block(cg.current_function()?)?;
     let site = cg
         .ir()

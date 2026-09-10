@@ -20,7 +20,7 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::FunctionValue;
 
-use axle_codegen_kernel::{get_or_declare_fn, CallArgs, Cond};
+use axle_codegen_kernel::{get_or_declare_fn, CallArgs, Cond, FnParams};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
@@ -45,9 +45,8 @@ pub(in crate::hir_codegen) fn intr_assume<'ctx>(
     module: &Module<'ctx>,
 ) -> Result<FunctionValue<'ctx>, CodegenError> {
     let i1_ty = context.bool_type();
-    let void_ty = context.void_type();
-    let fn_ty = void_ty.fn_type(&[i1_ty.into()], false);
-    Ok(get_or_declare_fn(module, INTR_ASSUME, fn_ty)?)
+    let signature = FnParams::new().and(i1_ty).fn_type_void(context);
+    Ok(get_or_declare_fn(module, INTR_ASSUME, signature)?)
 }
 
 /// Emit `call void @llvm.assume(i1 %cond)` at the builder's

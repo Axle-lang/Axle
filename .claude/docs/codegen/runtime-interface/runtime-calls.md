@@ -29,11 +29,8 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
         ret: ShapedReturn,
     ) -> Self;
 
-    // Argument shapes
-    pub fn arg(self, value: BasicMetadataValueEnum<'ctx>,
-                     ty:    BasicMetadataTypeEnum<'ctx>) -> Self;
-    pub fn arg_ptr(self, ptr: PointerValue<'ctx>)        -> Self;
-    pub fn arg_int(self, v:   IntValue<'ctx>)            -> Self;
+    // One argument, whatever its shape
+    pub fn arg(self, value: impl Into<BasicMetadataValueEnum<'ctx>>) -> Self;
 
     // Terminal builders
     pub fn build(self, label: &str)
@@ -47,11 +44,11 @@ Typical call — no shape stated anywhere:
 
 ```rust
 RuntimeCall::new(cg, symbol::ARENA_ALLOCATE)
-    .arg_int(size_value)
+    .arg(size_value)
     .build_basic(labels::LL_ARENA_ALLOC)?;
 
 RuntimeCall::new(cg, symbol::PANIC_MSG)
-    .arg_ptr(msg_ptr)
+    .arg(msg_ptr)
     .build(label)?;
 ```
 
@@ -66,10 +63,12 @@ types: `Handle` for a pointer the callee produced, `WordPair` for the register
 pair `axle_sdiv_magic` answers in. It has no `Void`, because a `void` return is
 one `ReturnTy` can spell and a symbol with one wants a row.
 
-The typed shortcuts (`arg_ptr`, `arg_int`) cover the only argument
-shapes the runtime ABI uses. `arg` is the escape hatch for
-unusual signatures — no `arg_float` / `arg_struct` exists because no
-runtime primitive needs them.
+`arg` takes the value and nothing else. The parameter type the declaration
+needs is the value's own — every LLVM value carries it — so the builder holds
+one list where it used to hold the values beside a restatement of their types,
+and there is nothing left for the two to disagree about. One door rather than
+one per operand kind: a pointer, an integer and a struct answer the same
+question, and three spellings of the same push only made a caller pick.
 
 ## Sibling helpers in the same module
 
@@ -139,7 +138,8 @@ assembled the signature *from* those arguments, where any set of them agreed
 with itself. `RuntimeCall::shaped(cg, symbol, ret)` is the door for a symbol
 resolved by a name mangled at the site, or one answering a shape `ReturnTy`
 cannot spell: `axle_sdiv_magic` returns a `{ i64, i64 }` pair, built by the
-kernel's `shaped_fn_type` so no back-end site assembles an LLVM type to say it.
+kernel's `CallArgs::shaped_fn_type`, which reads the parameters off the
+arguments, so no back-end site assembles an LLVM type to say it.
 
 Both declaration doors are idempotent and bypass `ModuleCg::declare_function`
 (and its freeze assert) by design — runtime externs are addressed by symbol name, never by

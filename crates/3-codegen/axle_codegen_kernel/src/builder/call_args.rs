@@ -21,9 +21,7 @@
 
 use inkwell::context::Context;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum, FunctionType};
-use inkwell::values::{
-    BasicMetadataValueEnum, BasicValueEnum, FunctionValue, IntValue, PointerValue,
-};
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue, PointerValue};
 
 use crate::builder::signature::{shaped_fn_type, ShapedReturn};
 use crate::builder::{IrError, IrResult};
@@ -108,20 +106,6 @@ impl<'ctx> CallArgs<'ctx> {
         }
     }
 
-    /// The argument at `index`, read as an integer.
-    ///
-    /// # Errors
-    /// As [`Self::ptr_at`].
-    pub fn int_at(&self, index: usize) -> IrResult<IntValue<'ctx>> {
-        match self.values.get(index) {
-            Some(BasicMetadataValueEnum::IntValue(v)) => Ok(*v),
-            _ => Err(IrError::shape_detail(
-                ARG_KIND,
-                format!("argument {index} is not an integer"),
-            )),
-        }
-    }
-
     /// The argument at `index` when it is an integer constant, else `None`.
     ///
     /// A question, not a claim: a caller asks whether a length was known at
@@ -137,19 +121,21 @@ impl<'ctx> CallArgs<'ctx> {
     /// The parameter types these arguments imply — derived on the spot, never
     /// stored, which is what keeps them from drifting off the values.
     ///
-    /// # Errors
-    /// [`IrError::Shape`] on a metadata operand, which is an argument LLVM
-    /// accepts at a call and which no signature can declare a parameter for.
-    /// Nothing in the language lowers to one; the refusal is here so that
-    /// staying true is not a thing to remember.
-    pub fn param_types(&self) -> IrResult<Vec<BasicMetadataTypeEnum<'ctx>>> {
+    /// Private: the three signature doors and [`Self::mismatch_against`] are
+    /// how a caller reaches this answer, and a fourth way in would be a way to
+    /// hold the types apart from the values again.
+    ///
+    /// Refuses a metadata operand, which is an argument LLVM accepts at a call
+    /// and which no signature can declare a parameter for. Nothing in the
+    /// language lowers to one.
+    fn param_types(&self) -> IrResult<Vec<BasicMetadataTypeEnum<'ctx>>> {
         self.values.iter().map(param_type_of).collect()
     }
 
     /// The signature of a callee taking these arguments and answering `ret`.
     ///
     /// # Errors
-    /// As [`Self::param_types`].
+    /// See [`Self::fn_type`].
     pub fn fn_type(&self, ret: BasicTypeEnum<'ctx>) -> IrResult<FunctionType<'ctx>> {
         Ok(ret.fn_type(&self.param_types()?, false))
     }
@@ -157,7 +143,7 @@ impl<'ctx> CallArgs<'ctx> {
     /// The signature of a callee taking these arguments and answering nothing.
     ///
     /// # Errors
-    /// As [`Self::param_types`].
+    /// See [`Self::fn_type`].
     pub fn fn_type_void(&self, ctx: &'ctx Context) -> IrResult<FunctionType<'ctx>> {
         Ok(ctx.void_type().fn_type(&self.param_types()?, false))
     }
@@ -166,7 +152,7 @@ impl<'ctx> CallArgs<'ctx> {
     /// see [`ShapedReturn`].
     ///
     /// # Errors
-    /// As [`Self::param_types`].
+    /// See [`Self::fn_type`].
     pub fn shaped_fn_type(
         &self,
         ctx: &'ctx Context,
@@ -185,7 +171,7 @@ impl<'ctx> CallArgs<'ctx> {
     /// disagreement rather than a tautology.
     ///
     /// # Errors
-    /// As [`Self::param_types`].
+    /// See [`Self::fn_type`].
     pub fn mismatch_against(&self, callee: FunctionValue<'ctx>) -> IrResult<Option<ArgMismatch>> {
         let declared = callee.get_type().get_param_types();
         let given = self.param_types()?;
@@ -249,12 +235,6 @@ impl<'ctx> FnParams<'ctx> {
     pub fn and(mut self, ty: impl Into<BasicMetadataTypeEnum<'ctx>>) -> Self {
         self.push(ty);
         self
-    }
-
-    /// Insert `ty` at the front — a receiver prepended to a method's
-    /// parameters, or an environment pointer to a closure's.
-    pub fn push_front(&mut self, ty: impl Into<BasicMetadataTypeEnum<'ctx>>) {
-        self.types.insert(0, ty.into());
     }
 
     /// How many parameters.

@@ -16,7 +16,9 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
 
-use axle_codegen_kernel::{apply_call_param_align, get_or_declare_fn, opaque_ptr_type, CallArgs};
+use axle_codegen_kernel::{
+    apply_call_param_align, get_or_declare_fn, opaque_ptr_type, CallArgs, FnParams,
+};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
@@ -41,12 +43,13 @@ fn intr_memset_inline<'ctx>(
     let i8_ty = context.i8_type();
     let i64_ty = context.i64_type();
     let i1_ty = context.bool_type();
-    let void_ty = context.void_type();
-    let fn_ty = void_ty.fn_type(
-        &[ptr_ty.into(), i8_ty.into(), i64_ty.into(), i1_ty.into()],
-        false,
-    );
-    Ok(get_or_declare_fn(module, INTR_MEMSET_INLINE, fn_ty)?)
+    let signature = FnParams::new()
+        .and(ptr_ty)
+        .and(i8_ty)
+        .and(i64_ty)
+        .and(i1_ty)
+        .fn_type_void(context);
+    Ok(get_or_declare_fn(module, INTR_MEMSET_INLINE, signature)?)
 }
 
 /// Emit `call void @llvm.memset.inline(ptr align A %dst, i8 %val, i64 N,

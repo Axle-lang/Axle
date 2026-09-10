@@ -11,24 +11,31 @@ use inkwell::context::Context;
 
 use crate::{ArgMismatch, CallArgs, FnParams};
 
-/// The parameter list is the arguments' own types, in order — not a second
-/// list a caller could get wrong.
+/// The declared parameters are the arguments' own types, in order — not a
+/// second list a caller could get wrong. Read back off the signature, which is
+/// where the derivation becomes observable.
 #[test]
-fn test_param_types_are_the_arguments_own_types_in_order() {
+fn test_the_signature_declares_the_arguments_own_types_in_order() {
     let ctx = Context::create();
     let args = CallArgs::new()
         .and(ctx.i32_type().const_int(1, false))
         .and(ctx.ptr_type(inkwell::AddressSpace::default()).const_null())
         .and(ctx.f64_type().const_float(2.0));
 
-    let tys = args.param_types().expect("value operands have types");
-    assert_eq!(tys.len(), 3, "one parameter per argument");
-    assert!(tys[0].is_int_type(), "an i32 argument declares an int");
+    let declared = args
+        .fn_type_void(&ctx)
+        .expect("value operands have types")
+        .get_param_types();
+    assert_eq!(declared.len(), 3, "one parameter per argument");
+    assert!(declared[0].is_int_type(), "an i32 argument declares an int");
     assert!(
-        tys[1].is_pointer_type(),
+        declared[1].is_pointer_type(),
         "a pointer argument declares a pointer"
     );
-    assert!(tys[2].is_float_type(), "an f64 argument declares a float");
+    assert!(
+        declared[2].is_float_type(),
+        "an f64 argument declares a float"
+    );
 }
 
 /// The signature answers what the caller names, over the parameters it did not
@@ -106,20 +113,19 @@ fn test_mismatch_against_reports_a_wrong_argument_count() {
 }
 
 /// [`FnParams`] is the same signature builder where there are no values yet —
-/// a function about to be defined — and the receiver it prepends lands first.
+/// a function about to be defined, whose parameter types come from the front
+/// end rather than from anything already lowered.
 #[test]
-fn test_fn_params_push_front_puts_the_receiver_in_slot_zero() {
+fn test_fn_params_declares_what_it_was_pushed_in_order() {
     let ctx = Context::create();
-    let i64t = ctx.i64_type();
-    let ptr = ctx.ptr_type(inkwell::AddressSpace::default());
-    let mut params = FnParams::new().and(i64t);
-    params.push_front(ptr);
+    let params = FnParams::new()
+        .and(ctx.ptr_type(inkwell::AddressSpace::default()))
+        .and(ctx.i64_type());
 
-    let ty = params.fn_type_void(&ctx);
-    let declared = ty.get_param_types();
-    assert!(declared[0].is_pointer_type(), "the receiver is slot 0");
+    let declared = params.fn_type_void(&ctx).get_param_types();
     assert!(
-        declared[1].is_int_type(),
-        "and the declared parameter follows"
+        declared[0].is_pointer_type(),
+        "slot 0 is what was pushed first"
     );
+    assert!(declared[1].is_int_type(), "and slot 1 what followed");
 }

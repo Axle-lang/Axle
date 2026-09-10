@@ -223,11 +223,12 @@ pub(in crate::hir_codegen) fn emit_hash_seed_init(
     cg: &mut ProgramCodegen,
 ) -> Result<(), CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let fn_ty = i64_ty.fn_type(&[], false);
     let symbol = stdlib_symbol::mangle(mod_path::RANDOM, fn_name::NEXT_I64);
-    let func = cg.declare_shaped_fn(&symbol, fn_ty)?;
+    let args = CallArgs::new();
+    let signature = args.fn_type(i64_ty.into())?;
+    let func = cg.declare_shaped_fn(&symbol, signature)?;
     for name in [LL_HASH_SEED_LO, LL_HASH_SEED_HI] {
-        let site = cg.ir().call(func, &CallArgs::new(), labels::LL_NOOP)?;
+        let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
         let word = cg.call_basic_value(site, msg::HASH_KEY_NATIVE_NO_VALUE.to_string())?;
         let g = hash_seed_global(cg, name)?;
         cg.ir().store_at(g, word)?;
@@ -291,9 +292,10 @@ fn call_hash_string<'ctx, 'hir>(
     let symbol = stdlib_symbol::mangle(mod_path::HASHING, fn_name::HASH_STRING_SEEDED);
     let i64_ty = cg.context.i64_type();
     let (k0, k1) = load_hash_key(cg)?;
+
     let args = CallArgs::new().and(s).and(k0).and(k1);
-    let fn_ty = args.fn_type(i64_ty.into())?;
-    let func = cg.declare_shaped_fn(&symbol, fn_ty)?;
+    let signature = args.fn_type(i64_ty.into())?;
+    let func = cg.declare_shaped_fn(&symbol, signature)?;
     let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
     cg.call_basic_value(site, msg::HASH_KEY_NATIVE_NO_VALUE.to_string())
 }

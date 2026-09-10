@@ -8,7 +8,7 @@
 //! - emit the inline `llvm.vector.reduce.*` intrinsic, which LLVM
 //!   legalises per the compile-time `target-features` baseline.
 
-use inkwell::types::VectorType;
+use inkwell::types::{BasicTypeEnum, VectorType};
 use inkwell::values::{BasicValueEnum, CallSiteValue, VectorValue};
 
 use axle_codegen_kernel::{
@@ -37,6 +37,22 @@ fn finish_reduce<'ctx>(
     Ok(basic)
 }
 
+/// Declare `intrinsic` at the signature its arguments imply, and call it.
+///
+/// The three reduce paths differ in which intrinsic they name and what they
+/// pass; the steps between are the same at each, and writing them out three
+/// times is three places for the declared return to drift off the lane type.
+fn call_reduce_intrinsic<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    intrinsic: &str,
+    args: &CallArgs<'ctx>,
+    answers: BasicTypeEnum<'ctx>,
+    label: &str,
+) -> Result<CallSiteValue<'ctx>, CodegenError> {
+    let func = get_or_declare_fn(&cg.mcg.module, intrinsic, args.fn_type(answers)?)?;
+    Ok(cg.ir().call(func, args, label)?)
+}
+
 /// `v.sum()` — float lanes use `fadd` reduce (needs a `0.0` start
 /// accumulator); integer lanes use `add` reduce (no start).
 pub(super) fn lower_sum<'ctx, 'hir>(
@@ -60,25 +76,30 @@ pub(super) fn lower_sum<'ctx, 'hir>(
             },
         );
     }
+
     let elem_ll = vec_ty.get_element_type();
     let scalar_tag = shape.elem.bit_tag();
-    if shape.elem.is_float() {
-        let intrinsic_name = labels::ll_reduce_fadd_intrinsic(shape.lanes, scalar_tag);
+
+    // A float reduction is ordered and so takes a start accumulator; an integer
+    // one is associative and takes none. That is the whole difference.
+    let (intrinsic, call_args, label) = if shape.elem.is_float() {
         let zero =
             expect_float_type(elem_ll, "vec fadd-reduce accumulator lane is a float")?.const_zero();
-        let args = CallArgs::new().and(zero).and(v);
-        let fn_ty = args.fn_type(elem_ll)?;
-        let func = get_or_declare_fn(&cg.mcg.module, &intrinsic_name, fn_ty)?;
-        let site = cg.ir().call(func, &args, labels::LL_VEC_REDUCE_FADD)?;
-        finish_reduce(cg, site)
+        (
+            labels::ll_reduce_fadd_intrinsic(shape.lanes, scalar_tag),
+            CallArgs::new().and(zero).and(v),
+            labels::LL_VEC_REDUCE_FADD,
+        )
     } else {
-        let intrinsic_name = labels::ll_reduce_iadd_intrinsic(shape.lanes, scalar_tag);
-        let args = CallArgs::new().and(v);
-        let fn_ty = args.fn_type(elem_ll)?;
-        let func = get_or_declare_fn(&cg.mcg.module, &intrinsic_name, fn_ty)?;
-        let site = cg.ir().call(func, &args, labels::LL_VEC_REDUCE_IADD)?;
-        finish_reduce(cg, site)
-    }
+        (
+            labels::ll_reduce_iadd_intrinsic(shape.lanes, scalar_tag),
+            CallArgs::new().and(v),
+            labels::LL_VEC_REDUCE_IADD,
+        )
+    };
+
+    let site = call_reduce_intrinsic(cg, &intrinsic, &call_args, elem_ll, label)?;
+    finish_reduce(cg, site)
 }
 
 /// `v.max()` / `v.min()` — horizontal reduction to the lane scalar.
@@ -112,47 +133,29 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
             },
         );
     }
+
     let elem_ll = vec_ty.get_element_type();
     let scalar_tag = shape.elem.bit_tag();
-    let (intrinsic_name, label) = if shape.elem.is_float() {
-        if is_max {
-            (
-                labels::ll_reduce_fmax_intrinsic(shape.lanes, scalar_tag),
-                labels::LL_VEC_REDUCE_FMAX,
-            )
-        } else {
-            (
-                labels::ll_reduce_fmin_intrinsic(shape.lanes, scalar_tag),
-                labels::LL_VEC_REDUCE_FMIN,
-            )
-        }
+
+    // Which end of the range is asked for names the label; which opcode reaches
+    // it depends on the lane type as well — a float lane has its own intrinsic,
+    // and an integer lane's signedness picks `smax`/`smin` over `umax`/`umin`.
+    let label = if is_max {
+        labels::LL_VEC_REDUCE_FMAX
     } else {
-        // Integer lanes: the lane signedness picks `smax/smin` vs
-        // `umax/umin`.
-        let signed = shape.elem.is_signed();
-        match (is_max, signed) {
-            (true, true) => (
-                labels::ll_reduce_smax_intrinsic(shape.lanes, scalar_tag),
-                labels::LL_VEC_REDUCE_FMAX,
-            ),
-            (false, true) => (
-                labels::ll_reduce_smin_intrinsic(shape.lanes, scalar_tag),
-                labels::LL_VEC_REDUCE_FMIN,
-            ),
-            (true, false) => (
-                labels::ll_reduce_umax_intrinsic(shape.lanes, scalar_tag),
-                labels::LL_VEC_REDUCE_FMAX,
-            ),
-            (false, false) => (
-                labels::ll_reduce_umin_intrinsic(shape.lanes, scalar_tag),
-                labels::LL_VEC_REDUCE_FMIN,
-            ),
-        }
+        labels::LL_VEC_REDUCE_FMIN
     };
-    let args = CallArgs::new().and(v);
-    let fn_ty = args.fn_type(elem_ll)?;
-    let func = get_or_declare_fn(&cg.mcg.module, &intrinsic_name, fn_ty)?;
-    let site = cg.ir().call(func, &args, label)?;
+    let intrinsic = match (shape.elem.is_float(), shape.elem.is_signed(), is_max) {
+        (true, _, true) => labels::ll_reduce_fmax_intrinsic(shape.lanes, scalar_tag),
+        (true, _, false) => labels::ll_reduce_fmin_intrinsic(shape.lanes, scalar_tag),
+        (false, true, true) => labels::ll_reduce_smax_intrinsic(shape.lanes, scalar_tag),
+        (false, true, false) => labels::ll_reduce_smin_intrinsic(shape.lanes, scalar_tag),
+        (false, false, true) => labels::ll_reduce_umax_intrinsic(shape.lanes, scalar_tag),
+        (false, false, false) => labels::ll_reduce_umin_intrinsic(shape.lanes, scalar_tag),
+    };
+
+    let call_args = CallArgs::new().and(v);
+    let site = call_reduce_intrinsic(cg, &intrinsic, &call_args, elem_ll, label)?;
     finish_reduce(cg, site)
 }
 
@@ -175,31 +178,30 @@ fn emit_runtime_reduce<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inputs: &ReduceInputs<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    // Which trampoline: the op, the lane type and the lane count name one.
     let op_tag = inputs
         .op
         .reduce_op_tag()
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_UNSUPPORTED_OP))?;
-    let vec_ty = inputs.vec_ty;
-    let elem_ll = vec_ty.get_element_type();
-    // Spill slots MUST live in the entry block: dropping the alloca
-    // here would re-allocate per loop iteration and stack-overflow
-    // any non-trivial reduction inside a hot loop. See
-    // `alloc/stack.rs::entry_slot` for the canonical idiom.
-    let in_ptr = cg.entry_slot(vec_ty.into(), labels::LL_VEC_REDUCE_IN)?;
-    let out_ptr = cg.entry_slot(elem_ll, labels::LL_VEC_REDUCE_OUT)?;
-    cg.ir().store_at(in_ptr, inputs.v)?;
-    let ptr_ty = cg.opaque_ptr_type();
-    let void_ty = cg.context.void_type();
-    let fn_ty = void_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
-    let sym = symbol::simd_reduce_symbol(op_tag, inputs.shape.elem.bit_tag(), inputs.shape.lanes);
-    let f = cg.declare_shaped_fn(&sym, fn_ty)?;
-    let _ = cg.ir().call(
-        f,
-        &CallArgs::new().and(in_ptr.ptr()).and(out_ptr.ptr()),
-        labels::LL_VEC_REDUCE_OUT,
-    )?;
-    let loaded = cg.ir().load_at(out_ptr, labels::LL_VEC_REDUCE_OUT)?;
-    Ok(loaded)
+    let symbol =
+        symbol::simd_reduce_symbol(op_tag, inputs.shape.elem.bit_tag(), inputs.shape.lanes);
+
+    // It takes its operand and leaves its answer through memory, so both need a
+    // slot. Both MUST be entry-block allocas: one emitted here would re-run on
+    // every iteration of a hot loop and overflow the stack — `alloc/stack.rs`'s
+    // `entry_slot` is the canonical idiom.
+    let operand = cg.entry_slot(inputs.vec_ty.into(), labels::LL_VEC_REDUCE_IN)?;
+    let answer = cg.entry_slot(inputs.vec_ty.get_element_type(), labels::LL_VEC_REDUCE_OUT)?;
+    cg.ir().store_at(operand, inputs.v)?;
+
+    // Call it, then read the answer back out of its slot.
+    let args = CallArgs::new().and(operand.ptr()).and(answer.ptr());
+    let signature = args.fn_type_void(cg.context)?;
+    let trampoline = cg.declare_shaped_fn(&symbol, signature)?;
+    cg.ir().call(trampoline, &args, labels::LL_NOOP)?;
+    cg.ir()
+        .load_at(answer, labels::LL_VEC_REDUCE_OUT)
+        .map_err(Into::into)
 }
 
 #[cfg(test)]

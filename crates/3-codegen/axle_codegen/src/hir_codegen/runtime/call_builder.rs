@@ -13,10 +13,11 @@
 //! `void`, because a `void` return is one the table can hold and a symbol that
 //! has one wants a row.
 //!
-//! [`Self::arg_ptr`] and [`Self::arg_int`] are the two argument shapes the
-//! runtime ABI has; [`Self::arg`] takes an unusual one.
+//! [`Self::arg`] adds one argument, whatever its shape.
 
-use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
+use inkwell::values::{
+    BasicMetadataValueEnum, BasicValueEnum, FunctionValue, IntValue, PointerValue,
+};
 
 use axle_codegen_kernel::{call_site_basic, ArgMismatch, CallArgs, Cond, ShapedReturn};
 use axle_common::abi::symbol;
@@ -66,34 +67,19 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
         }
     }
 
-    /// Add an argument of a shape neither shortcut covers — a float, a
-    /// vector, a struct returned by value.
+    /// Add one argument, in call order.
     ///
     /// It takes the value and nothing else: the parameter type the declaration
     /// needs comes from the value itself, so there is no second list to state
-    /// it in and nothing for it to disagree with.
-    pub(in crate::hir_codegen) fn arg(mut self, value: BasicValueEnum<'ctx>) -> Self {
+    /// it in and nothing for it to disagree with. One door rather than one per
+    /// operand kind — a pointer, an integer and a struct returned by value all
+    /// answer the same question, and three spellings of `push` only made a
+    /// caller pick.
+    pub(in crate::hir_codegen) fn arg(
+        mut self,
+        value: impl Into<BasicMetadataValueEnum<'ctx>>,
+    ) -> Self {
         self.args.push(value);
-        self
-    }
-
-    /// Shortcut for a single pointer argument — the common case.
-    pub(in crate::hir_codegen) fn arg_ptr(mut self, ptr: PointerValue<'ctx>) -> Self {
-        self.args.push(ptr);
-        self
-    }
-
-    /// Shortcut for a single integer argument — a `size_t`, an arena mark, an
-    /// index or a length, all `i64` on the 64-bit target ABI.
-    ///
-    /// On a [`RuntimeCall::new`] the width is checked against the row at
-    /// [`Self::build`], so a narrow value — a missing `sext` / `zext` — is a
-    /// typed refusal rather than an allocation size read from half a register.
-    /// A [`RuntimeCall::shaped`] call has no row to check against and declares
-    /// the symbol at whatever width it is handed, which is the cost of that
-    /// door and the reason it is the smaller of the two.
-    pub(in crate::hir_codegen) fn arg_int(mut self, v: IntValue<'ctx>) -> Self {
-        self.args.push(v);
         self
     }
 
@@ -240,7 +226,7 @@ pub(in crate::hir_codegen) fn emit_panic_msg<'ctx, 'hir>(
     let msg_ptr = cg.panic_message_ptr(msg)?;
 
     RuntimeCall::new(cg, symbol::PANIC_MSG)
-        .arg_ptr(msg_ptr)
+        .arg(msg_ptr)
         .build(label)?;
     cg.ir().unreachable()?;
     Ok(())
@@ -289,8 +275,8 @@ pub(in crate::hir_codegen) fn emit_oob_guard<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     emit_guard_with(cg, bad, panic_bb_label, ok_bb_label, |cg| {
         RuntimeCall::new(cg, symbol::PANIC_OOB)
-            .arg_int(index)
-            .arg_int(len)
+            .arg(index)
+            .arg(len)
             .build(call_label)?;
         cg.ir().unreachable()?;
         Ok(())
@@ -395,7 +381,7 @@ mod tests {
         let ptr = cg.opaque_ptr_type().const_null();
 
         let result = RuntimeCall::new(&mut cg, symbol::FREE)
-            .arg_ptr(ptr)
+            .arg(ptr)
             .build_basic(labels::LL_NOOP);
 
         assert!(

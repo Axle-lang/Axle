@@ -257,7 +257,7 @@ fn emit_shared_alloc<'ctx, 'hir>(
     // allocator matches the `axle_shared_free` the scope-exit drop emits.
     let alloc_sym = runtime_symbol(fn_name::SHARED_ALLOC)?;
     let ret = RuntimeCall::new(cg, alloc_sym)
-        .arg_int(size_i64)
+        .arg(size_i64)
         .build(labels::LL_SHARED_ALLOC)?;
     let ptr = expect_ptr(
         ret.ok_or_else(|| internal_err(msg::runtime_alloc_void(alloc_sym)))?,

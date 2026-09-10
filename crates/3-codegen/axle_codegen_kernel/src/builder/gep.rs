@@ -22,16 +22,10 @@
 // make this `allow` expressible — no other module may repeat it.
 #![allow(unsafe_code)]
 
-use inkwell::types::{ArrayType, BasicType, BasicTypeEnum};
+use inkwell::types::{BasicType, BasicTypeEnum};
 use inkwell::values::{IntValue, PointerValue};
 
-use axle_common::limits::{
-    ARRAY_CAP_OFFSET, ARRAY_HEADER_KIND, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET, SHARED_COUNT_KIND,
-    SHARED_SIZE_KIND, SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET, SHARED_WEAK_OFFSET,
-    STRING_HEADER_SIZE, STRING_LEN_KIND, STRING_LEN_OFFSET,
-};
-use axle_common::IntKind;
-
+use super::addr::{Addr, ElemGep};
 use super::bounds::IndexProof;
 use super::{FnBuilder, IrError, IrResult, TERMINATED_GEP};
 
@@ -44,105 +38,6 @@ const PROOF_NAMES_ANOTHER_INDEX: &str =
 const HEADER_SLOT_OFFSET: &str = "header_slot: the slot is not inside the declared header";
 /// See [`FnBuilder::header_slot`].
 const HEADER_SLOT_HOLDS: &str = "header_slot: a header slot holds an integer word";
-
-/// How an indexable buffer lays its elements out, and — inseparably — the
-/// LLVM type the element GEP addresses through.
-///
-/// This is the crux the type exists to protect: a two-index `[0, i]` GEP is
-/// correct *only* on an array-typed pointee, and a flat `[i]` GEP *only* on
-/// an element-typed pointee. Splitting "which GEP shape" (a bool) from
-/// "which pointee type" across two call-site computations lets them drift —
-/// a `[0, i]` on a scalar pointee, or a `[i]` on an array, silently computes
-/// the wrong address. Carrying both in one value makes that mismatch
-/// unrepresentable: [`FnBuilder::element_gep`] reads the shape and cannot
-/// pair the wrong index count with the wrong pointee.
-#[derive(Debug, Clone, Copy)]
-pub enum ElemGep<'ctx> {
-    /// The element sits inline in a fixed `[N x T]` array (a `T[N]` stored
-    /// in its parent object). Addressed with `[0, i]` on the array type:
-    /// index 0 steps over the single array, `i` selects the element.
-    Inline(ArrayType<'ctx>),
-    /// The element sits in a flat `T`-typed buffer reached through a
-    /// pointer (a heap allocation). Addressed with `[i]` striding by the
-    /// element type.
-    Flat(BasicTypeEnum<'ctx>),
-}
-
-impl<'ctx> ElemGep<'ctx> {
-    /// The pointee type the GEP walks through — the array type for
-    /// [`Self::Inline`], the element type for [`Self::Flat`]. A caller keys
-    /// a GEP CSE cache on this so the two shapes never collide.
-    pub fn pointee(self) -> BasicTypeEnum<'ctx> {
-        match self {
-            ElemGep::Inline(arr) => arr.as_basic_type_enum(),
-            ElemGep::Flat(elem) => elem,
-        }
-    }
-
-    /// `true` for the inline `[0, i]` shape — for a cache key that must
-    /// distinguish it from the flat `[i]` shape addressing the same base.
-    pub fn is_inline(self) -> bool {
-        matches!(self, ElemGep::Inline(_))
-    }
-
-    /// The type the computed address **lands on** — which is not
-    /// [`Self::pointee`] for the inline shape: a `[0, i]` walks through the
-    /// `[N x T]` and arrives at a `T`.
-    ///
-    /// The two are asked in different places and confusing them is a
-    /// wrong-width access, so each has its own name: `pointee` is what the GEP
-    /// walks, this is what the resulting address holds.
-    pub fn element_type(self) -> BasicTypeEnum<'ctx> {
-        match self {
-            ElemGep::Inline(arr) => arr.get_element_type(),
-            ElemGep::Flat(elem) => elem,
-        }
-    }
-}
-
-/// An address together with the type it holds.
-///
-/// An LLVM pointer carries no pointee type, so nothing about `store v, ptr`
-/// says whether `v` is what that slot holds — storing an `i8` into a slot laid
-/// out `{ i1, i8 }` is well-formed IR that writes one byte at the field's base
-/// and leaves the rest as it was. Nothing refuses it, nothing faults, and the
-/// program answers wrongly: the costliest way to be wrong, because only a test
-/// that reads the value back can see it.
-///
-/// Every address computation in this builder already knows the type it lands
-/// on — it needed it to compute the offset. Carrying that answer forward, in
-/// the value, is what lets [`FnBuilder::store_at`] and [`FnBuilder::load_at`]
-/// check instead of trust. The caller never restates the type, so the two
-/// cannot disagree.
-#[derive(Debug, Clone, Copy)]
-pub struct Addr<'ctx> {
-    ptr: PointerValue<'ctx>,
-    holds: BasicTypeEnum<'ctx>,
-}
-
-impl<'ctx> Addr<'ctx> {
-    /// Assert that `ptr` addresses a `holds` — for a pointer this builder did
-    /// not compute: a function parameter, a global, a value returned by a call.
-    ///
-    /// Named `assume` because that is what it is. Every address this builder
-    /// *does* compute comes back as an [`Addr`] already, so reaching for this
-    /// is a claim about a pointer whose provenance is elsewhere, and the claim
-    /// is the caller's.
-    pub fn assume(ptr: PointerValue<'ctx>, holds: BasicTypeEnum<'ctx>) -> Self {
-        Self { ptr, holds }
-    }
-
-    /// The raw pointer — for handing to a call, storing as a value, or
-    /// comparing. Reading *through* it goes through [`FnBuilder::load_at`].
-    pub fn ptr(self) -> PointerValue<'ctx> {
-        self.ptr
-    }
-
-    /// The type this address holds.
-    pub fn holds(self) -> BasicTypeEnum<'ctx> {
-        self.holds
-    }
-}
 
 impl<'ctx> FnBuilder<'ctx, '_> {
     /// `getelementptr inbounds` — the address of the `indices`-th element of
@@ -231,77 +126,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         // SAFETY: the caller's in-allocation obligation, propagated by this fn
         // being `unsafe`; `gep_in_bounds` performs the position guard.
         unsafe { self.gep_in_bounds(i8_ty, ptr, &[offset], name) }
-    }
-
-    /// The **strong** count of the `Shared<T>` object whose payload is
-    /// `user_ptr` (refcount-header offset 0). See
-    /// [`Self::shared_header_field`] for why these are safe.
-    pub fn shared_strong_field(
-        &self,
-        user_ptr: PointerValue<'ctx>,
-        name: &str,
-    ) -> IrResult<Addr<'ctx>> {
-        self.shared_header_field(user_ptr, SHARED_STRONG_OFFSET, SHARED_COUNT_KIND, name)
-    }
-
-    /// The `u32` **weak** count of the `Shared<T>` object whose payload is
-    /// `user_ptr` (refcount-header offset 4).
-    ///
-    /// No emitter reads it — the weak count is the runtime's, which computes the
-    /// offset itself. Exported all the same, for
-    /// [`expect_ptr_type`](super::expect_ptr_type)'s reason: `shared_header_field`
-    /// is private, so these three *are* the door, and a hole in it is filled by
-    /// hand-writing the offset at a lowering site.
-    pub fn shared_weak_field(
-        &self,
-        user_ptr: PointerValue<'ctx>,
-        name: &str,
-    ) -> IrResult<Addr<'ctx>> {
-        self.shared_header_field(user_ptr, SHARED_WEAK_OFFSET, SHARED_COUNT_KIND, name)
-    }
-
-    /// The payload-**size** field of the `Shared<T>` object whose payload is
-    /// `user_ptr` (refcount-header offset 8), read on dealloc.
-    ///
-    /// Unread, and exported, for [`Self::shared_weak_field`]'s reasons.
-    pub fn shared_size_field(
-        &self,
-        user_ptr: PointerValue<'ctx>,
-        name: &str,
-    ) -> IrResult<Addr<'ctx>> {
-        self.shared_header_field(user_ptr, SHARED_SIZE_OFFSET, SHARED_SIZE_KIND, name)
-    }
-
-    /// The one place a `Shared<T>` refcount-header offset is materialised into
-    /// a GEP. Unlike the general `unsafe` GEP family, these accessors are
-    /// **safe**: the offset is a compile-time constant from
-    /// [`axle_common::limits`] and the in-allocation obligation is discharged
-    /// by the shared-alloc invariant — `user_ptr` always carries a
-    /// `SHARED_HEADER_SIZE`-byte header before it, so offsets 0/4/8 within that
-    /// header stay inside the allocation. Centralising the three field offsets
-    /// here keeps codegen from hand-writing `-16` / `-12` / `-8` and from
-    /// drifting off the runtime that allocates and frees the block.
-    fn shared_header_field(
-        &self,
-        user_ptr: PointerValue<'ctx>,
-        offset: i64,
-        holds: IntKind,
-        name: &str,
-    ) -> IrResult<Addr<'ctx>> {
-        let off = self.const_i64(offset);
-        // SAFETY: discharged by the shared-alloc header invariant documented
-        // above — the constant offset lands inside `user_ptr`'s allocation.
-        let ptr = unsafe { self.byte_gep(user_ptr, off, name) }?;
-        // The offset and the width are one fact about the header layout, and
-        // `limits` states it once: `SHARED_WEAK_OFFSET` *is* the strong field's
-        // width away from `SHARED_STRONG_OFFSET`. Taking the type from the same
-        // constant the offset came from is what keeps them from disagreeing —
-        // an offset reached at the wrong width reads across two fields and
-        // nothing says so.
-        Ok(Addr::assume(
-            ptr,
-            self.int_type_of(holds).as_basic_type_enum(),
-        ))
     }
 
     /// `getelementptr inbounds` to the `idx`-th element of an indexable
@@ -394,70 +218,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             IndexProof::Unbounded { .. } => self.element_gep_unchecked(shape, ptr, idx, name)?,
         };
         Ok(p)
-    }
-
-    /// The **length** slot of the dynamic array whose payload is `payload` —
-    /// the count of live elements.
-    ///
-    /// # Errors
-    /// Propagates [`Self::header_slot`]'s, which the layout constants make
-    /// unreachable: they are checked against each other in `limits`.
-    pub fn array_len_field(&self, payload: PointerValue<'ctx>, name: &str) -> IrResult<Addr<'ctx>> {
-        self.array_header_field(payload, ARRAY_LEN_OFFSET, name)
-    }
-
-    /// The **capacity** slot of that array — the allocated element count, and
-    /// the byte the libc allocation starts at.
-    ///
-    /// # Errors
-    /// See [`Self::array_len_field`].
-    pub fn array_cap_field(&self, payload: PointerValue<'ctx>, name: &str) -> IrResult<Addr<'ctx>> {
-        self.array_header_field(payload, ARRAY_CAP_OFFSET, name)
-    }
-
-    /// The tagged length slot of the `string` whose payload is `payload`.
-    ///
-    /// The value read carries [`STRING_STATIC_LEN_TAG`](axle_common::limits::STRING_STATIC_LEN_TAG)
-    /// in its high bit for a literal, so a caller wanting a count masks it off.
-    /// That is the caller's, not this door's: the slot holds what it holds, and
-    /// one of the two readers wants the tag.
-    ///
-    /// # Errors
-    /// See [`Self::array_len_field`].
-    pub fn string_len_field(
-        &self,
-        payload: PointerValue<'ctx>,
-        name: &str,
-    ) -> IrResult<Addr<'ctx>> {
-        self.header_slot(
-            payload,
-            STRING_HEADER_SIZE,
-            STRING_LEN_OFFSET,
-            self.int_type_of(STRING_LEN_KIND).as_basic_type_enum(),
-            name,
-        )
-    }
-
-    /// The one place a dynamic-array header offset becomes an address.
-    ///
-    /// The offset and the width come from the same `limits` block, which states
-    /// them as one fact — the capacity slot's width *is* the distance to the
-    /// length one. A site that named the offset itself would be free to reach it
-    /// at another width, and an `i32` read at `-8` takes half a length and the
-    /// four bytes beside it with nothing to say so.
-    fn array_header_field(
-        &self,
-        payload: PointerValue<'ctx>,
-        offset: i64,
-        name: &str,
-    ) -> IrResult<Addr<'ctx>> {
-        self.header_slot(
-            payload,
-            ARRAY_HEADER_SIZE,
-            offset,
-            self.int_type_of(ARRAY_HEADER_KIND).as_basic_type_enum(),
-            name,
-        )
     }
 
     /// A slot inside the header a buffer carries immediately before its
@@ -611,38 +371,12 @@ impl<'ctx> FnBuilder<'ctx, '_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_common::limits;
-    use std::num::NonZeroU32;
 
     use super::ElemGep;
-    use crate::builder::{FnBuilder, IrError};
-    use inkwell::context::Context;
-    use inkwell::types::BasicType;
-    use inkwell::AddressSpace;
+    use crate::builder::with_fn_builder;
+    use crate::builder::IrError;
 
     use axle_common::limits::SHARED_HEADER_SIZE;
-
-    /// A `void(ptr)` definition, positioned at its entry block, with a
-    /// `FnBuilder` over it and the incoming pointer param as the GEP base.
-    /// Everything a GEP test needs; the closure receives `(fb, base)`.
-    macro_rules! with_fn_builder {
-        ($ctx:ident, $module:ident, $builder:ident, $fb:ident, $base:ident, $body:block) => {{
-            let $ctx = Context::create();
-            let $module = $ctx.create_module("t");
-            let $builder = $ctx.create_builder();
-            let ptr = $ctx.ptr_type(AddressSpace::default());
-            let f = $module.add_function("f", $ctx.void_type().fn_type(&[ptr.into()], false), None);
-            let entry = $ctx.append_basic_block(f, "entry");
-            $builder.position_at_end(entry);
-            let $fb = FnBuilder::new(&$ctx, &$builder);
-            let $base = f
-                .get_nth_param(0)
-                .expect("f has one pointer param")
-                .into_pointer_value();
-            $body
-        }};
-    }
-
     /// The shared refcount header is exactly 16 bytes laid out
     /// `[ strong: u32 | weak: u32 | size: u64 ]` immediately before the user
     /// pointer, so the three header fields sit at byte offsets -16 / -12 / -8
@@ -681,6 +415,9 @@ mod tests {
             }
         });
     }
+    use inkwell::context::Context;
+    use inkwell::types::BasicType;
+    use inkwell::AddressSpace;
 
     /// The header check covers **both** ends. A slot that starts inside the
     /// header but whose width runs past the payload boundary is refused: it
@@ -919,54 +656,6 @@ mod tests {
     // also tied to. A drift here (accessor vs const) is a silent
     // wrong-counter address; this locks the two together against the real
     // SSOT (not a mirrored literal).
-    fn header_offset_in_ir(ir: &str, name: &str) -> Option<i64> {
-        // Match `getelementptr inbounds i8, ptr %x, i64 <off>` feeding a value
-        // named `<name>`, extracting the signed byte offset.
-        ir.lines()
-            .find(|l| l.contains(name) && l.contains("getelementptr"))
-            .and_then(|l| l.rsplit("i64 ").next())
-            .and_then(|tail| tail.split(|c: char| !c.is_ascii_digit() && c != '-').next())
-            .and_then(|n| n.parse::<i64>().ok())
-    }
-
-    #[test]
-    fn test_shared_strong_field_uses_common_strong_offset() {
-        with_fn_builder!(ctx, module, builder, fb, base, {
-            fb.shared_strong_field(base, "strong").expect("emits");
-            let ir = module.print_to_string().to_string();
-            assert_eq!(
-                header_offset_in_ir(&ir, "strong"),
-                Some(limits::SHARED_STRONG_OFFSET),
-                "strong accessor must GEP at SHARED_STRONG_OFFSET (-16)"
-            );
-        });
-    }
-
-    #[test]
-    fn test_shared_weak_field_uses_common_weak_offset() {
-        with_fn_builder!(ctx, module, builder, fb, base, {
-            fb.shared_weak_field(base, "weak").expect("emits");
-            let ir = module.print_to_string().to_string();
-            assert_eq!(
-                header_offset_in_ir(&ir, "weak"),
-                Some(limits::SHARED_WEAK_OFFSET),
-                "weak accessor must GEP at SHARED_WEAK_OFFSET (-12)"
-            );
-        });
-    }
-
-    #[test]
-    fn test_shared_size_field_uses_common_size_offset() {
-        with_fn_builder!(ctx, module, builder, fb, base, {
-            fb.shared_size_field(base, "size").expect("emits");
-            let ir = module.print_to_string().to_string();
-            assert_eq!(
-                header_offset_in_ir(&ir, "size"),
-                Some(limits::SHARED_SIZE_OFFSET),
-                "size accessor must GEP at SHARED_SIZE_OFFSET (-8)"
-            );
-        });
-    }
 
     // The array / string header accessors, held to the same contract: the
     // offset is the `limits` constant and the width is the kind named beside
@@ -974,112 +663,6 @@ mod tests {
     // and read at the wrong width takes half a field and the bytes next to it,
     // which opaque pointers make invisible to LLVM.
 
-    #[test]
-    fn test_array_len_field_uses_the_common_offset_and_kind() {
-        use axle_common::limits::{ARRAY_HEADER_KIND, ARRAY_LEN_OFFSET};
-
-        with_fn_builder!(ctx, module, builder, fb, base, {
-            let addr = fb.array_len_field(base, "len").expect("emits");
-            assert_eq!(
-                addr.holds(),
-                ctx.custom_width_int_type(
-                    NonZeroU32::new(ARRAY_HEADER_KIND.bits()).expect("a width")
-                )
-                .expect("LLVM holds the array header's width")
-                .as_basic_type_enum(),
-                "the slot holds what ARRAY_HEADER_KIND declares"
-            );
-            let ir = module.print_to_string().to_string();
-            assert_eq!(
-                header_offset_in_ir(&ir, "len"),
-                Some(ARRAY_LEN_OFFSET),
-                "the length accessor must GEP at ARRAY_LEN_OFFSET"
-            );
-        });
-    }
-
-    #[test]
-    fn test_array_cap_field_uses_the_common_offset() {
-        with_fn_builder!(ctx, module, builder, fb, base, {
-            fb.array_cap_field(base, "cap").expect("emits");
-            let ir = module.print_to_string().to_string();
-            assert_eq!(
-                header_offset_in_ir(&ir, "cap"),
-                Some(limits::ARRAY_CAP_OFFSET),
-                "the capacity accessor must GEP at ARRAY_CAP_OFFSET"
-            );
-        });
-    }
-
-    /// The two array slots are distinct words. Aliasing them would make a
-    /// capacity write land on the length, and the bounds guard would then read
-    /// the allocated count rather than the live one — an in-allocation read
-    /// past the last element, which no guard reports.
-    #[test]
-    fn test_the_two_array_slots_do_not_alias() {
-        use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_KIND, ARRAY_LEN_OFFSET};
-
-        assert!(ARRAY_CAP_OFFSET + ARRAY_HEADER_KIND.width().bytes() <= ARRAY_LEN_OFFSET);
-    }
-
-    #[test]
-    fn test_string_len_field_uses_the_common_offset_and_kind() {
-        use axle_common::limits::{STRING_LEN_KIND, STRING_LEN_OFFSET};
-
-        with_fn_builder!(ctx, module, builder, fb, base, {
-            let addr = fb.string_len_field(base, "slen").expect("emits");
-            assert_eq!(
-                u64::from(addr.holds().into_int_type().get_bit_width()),
-                u64::from(STRING_LEN_KIND.bits()),
-                "the slot holds what STRING_LEN_KIND declares"
-            );
-            let ir = module.print_to_string().to_string();
-            assert_eq!(
-                header_offset_in_ir(&ir, "slen"),
-                Some(STRING_LEN_OFFSET),
-                "the string accessor must GEP at STRING_LEN_OFFSET"
-            );
-        });
-    }
-
-    /// A string's header is narrower than an array's, and the doors must not
-    /// be interchangeable: reaching an array offset on a string payload reads
-    /// the eight bytes *before* its allocation. `header_slot`'s check is what
-    /// refuses it, and this is the assertion that the two doors declare
-    /// different headers rather than sharing one by accident.
-    #[test]
-    fn test_a_string_header_does_not_hold_an_array_offset() {
-        use axle_common::limits::{ARRAY_CAP_OFFSET, STRING_HEADER_SIZE, STRING_LEN_KIND};
-
-        with_fn_builder!(ctx, module, builder, fb, base, {
-            assert!(
-                fb.header_slot(
-                    base,
-                    STRING_HEADER_SIZE,
-                    ARRAY_CAP_OFFSET,
-                    fb.int_type_of(STRING_LEN_KIND).as_basic_type_enum(),
-                    "bad",
-                )
-                .is_err(),
-                "an array's capacity offset is outside a string's header"
-            );
-        });
-    }
-
     // The three accessors address DISTINCT, non-overlapping words — never the
     // same offset (which would alias two counters onto one slot).
-    #[test]
-    fn test_shared_header_accessors_address_distinct_offsets() {
-        use axle_common::limits::{SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET, SHARED_WEAK_OFFSET};
-
-        let offs = [SHARED_STRONG_OFFSET, SHARED_WEAK_OFFSET, SHARED_SIZE_OFFSET];
-        for i in 0..offs.len() {
-            for j in (i + 1)..offs.len() {
-                assert_ne!(offs[i], offs[j], "header field offsets must be distinct");
-            }
-        }
-        // strong before weak before size, 4 bytes apart then 4 more.
-        assert_eq!(SHARED_WEAK_OFFSET - SHARED_STRONG_OFFSET, 4);
-        assert_eq!(SHARED_SIZE_OFFSET - SHARED_WEAK_OFFSET, 4);
-    }
 }

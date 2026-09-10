@@ -226,7 +226,7 @@ fn emit_caught_exception_free<'ctx, 'hir>(
     };
     let obj = expect_ptr(raw, "caught exception value loads as a pointer")?;
     RuntimeCall::new(cg, symbol::EXCEPTION_FREE)
-        .arg_ptr(obj)
+        .arg(obj)
         .build(labels::LL_EXCEPTION_FREE_CALL)?;
     Ok(())
 }

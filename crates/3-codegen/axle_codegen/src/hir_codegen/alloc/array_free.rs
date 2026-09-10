@@ -208,8 +208,8 @@ pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(
     )?;
     let sym = runtime_symbol(fn_name::HUGE_FREE)?;
     RuntimeCall::new(cg, sym)
-        .arg_ptr(base)
-        .arg_int(n)
+        .arg(base)
+        .arg(n)
         .build(labels::LL_HUGE_FREE_CALL)?;
     Ok(())
 }
@@ -226,7 +226,7 @@ pub(in crate::hir_codegen) fn emit_free_string_slot<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let free_sym = runtime_symbol(fn_name::STRING_FREE)?;
     RuntimeCall::new(cg, free_sym)
-        .arg_ptr(slot_ptr)
+        .arg(slot_ptr)
         .build(labels::LL_ARR_FREE_STRING_CALL)?;
     Ok(())
 }
@@ -251,7 +251,7 @@ pub(in crate::hir_codegen) fn emit_dtor_then_free<'ctx, 'hir>(
     }
     let free_sym = runtime_symbol(fn_name::FREE)?;
     RuntimeCall::new(cg, free_sym)
-        .arg_ptr(ptr)
+        .arg(ptr)
         .build(labels::LL_FREE_CALL)?;
     Ok(())
 }

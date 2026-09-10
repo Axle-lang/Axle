@@ -102,9 +102,13 @@ pub enum ShapedReturn {
     WordPair,
 }
 
-/// The LLVM signature of an uncatalogued symbol: parameter types the caller
-/// holds, and a return named rather than built.
-pub fn shaped_fn_type<'ctx>(
+/// The LLVM signature of an uncatalogued symbol: a return named rather than
+/// built, over parameter types the caller holds.
+///
+/// Crate-private: [`CallArgs::shaped_fn_type`](crate::CallArgs::shaped_fn_type)
+/// is the door, and it derives the parameters from the arguments. Reaching this
+/// directly is how the two lists came apart in the first place.
+pub(crate) fn shaped_fn_type<'ctx>(
     ctx: &'ctx Context,
     params: &[BasicMetadataTypeEnum<'ctx>],
     ret: ShapedReturn,

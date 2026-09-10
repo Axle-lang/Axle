@@ -34,7 +34,7 @@ use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
 
 use axle_codegen_kernel::{
     call_site_basic, expect_int, expect_ptr, nth_param, CallArgs, Cond, CondBranch,
-    CondBranchLabels, SynthFn, SynthFnPlan,
+    CondBranchLabels, FnParams, SynthFn, SynthFnPlan,
 };
 use axle_common::abi::symbol;
 use axle_hir::HirType;
@@ -64,7 +64,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
 
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.opaque_ptr_type();
-    let thunk_ty = i64_ty.fn_type(&[ptr_ty.into()], false);
+    let thunk_ty = FnParams::new().and(ptr_ty).fn_type(i64_ty.into());
     let synth = SynthFn::open(
         &cg.ir(),
         &cg.mcg.module,

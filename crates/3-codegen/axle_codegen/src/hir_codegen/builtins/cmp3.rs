@@ -204,8 +204,8 @@ fn call_string_compare<'ctx, 'hir>(
     let symbol = stdlib_symbol::mangle(mod_path::TEXT, stdlib_text::STRING_COMPARE);
     let i32_ty = cg.context.i32_type();
     let args = CallArgs::new().and(a).and(b);
-    let fn_ty = args.fn_type(i32_ty.into())?;
-    let func = cg.declare_shaped_fn(&symbol, fn_ty)?;
+    let signature = args.fn_type(i32_ty.into())?;
+    let func = cg.declare_shaped_fn(&symbol, signature)?;
     let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
     cg.call_basic_value(site, msg::COMPARE_STRING_NATIVE_NO_VALUE.to_string())
 }

@@ -145,8 +145,8 @@ fn emit_native_throw_and_unwind<'ctx, 'hir>(
         "exception message field loads as a pointer",
     )?;
     RuntimeCall::new(cg, symbol::NATIVE_THROW)
-        .arg_ptr(name_ptr)
-        .arg_ptr(message)
+        .arg(name_ptr)
+        .arg(message)
         .build(labels::LL_THROW_CALL)?;
     emit_unwind_terminator(cg)
 }
@@ -174,8 +174,8 @@ pub(super) fn emit_runtime_stash<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let class_const = class_id_const(cg, class_id);
     RuntimeCall::new(cg, symbol::THROW)
-        .arg_ptr(ptr)
-        .arg_int(class_const)
+        .arg(ptr)
+        .arg(class_const)
         .build(labels::LL_THROW_CALL)?;
     Ok(())
 }

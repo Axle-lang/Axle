@@ -76,8 +76,8 @@ pub(super) fn emit_unwind_propagation<'ctx>(
 ) -> Result<(), CodegenError> {
     unwind_chain::run(cg)?;
     RuntimeCall::new(cg, symbol::THROW)
-        .arg_ptr(value)
-        .arg_int(class_id)
+        .arg(value)
+        .arg(class_id)
         .build(labels::LL_THROW_CALL)?;
     emit_unwind_terminator(cg)
 }

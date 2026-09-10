@@ -87,13 +87,10 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
     // Fold `<N x i1>` to one `i1` via `llvm.vector.reduce.or.vNi1`.
     let intrinsic_name = labels::ll_reduce_or_i1_intrinsic(lanes);
     let bool_ty = cg.ir().bool_type();
-    let fn_ty = bool_ty.fn_type(&[bad_vec.get_type().into()], false);
-    let func = get_or_declare_fn(&cg.mcg.module, &intrinsic_name, fn_ty)?;
-    let site = cg.ir().call(
-        func,
-        &CallArgs::new().and(bad_vec),
-        labels::LL_VDIV_GUARD_ANY,
-    )?;
+    let args = CallArgs::new().and(bad_vec);
+    let signature = args.fn_type(bool_ty.into())?;
+    let func = get_or_declare_fn(&cg.mcg.module, &intrinsic_name, signature)?;
+    let site = cg.ir().call(func, &args, labels::LL_VDIV_GUARD_ANY)?;
     let any_bad = Cond::assume(expect_int(
         call_site_basic(site)
             .ok_or_else(|| error::internal_err(msg::VECTOR_DIV_GUARD_NO_REDUCE_VALUE))?,

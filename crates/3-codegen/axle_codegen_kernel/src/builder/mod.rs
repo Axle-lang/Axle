@@ -144,6 +144,7 @@ pub struct FnBuilder<'ctx, 'a> {
 }
 
 mod abi64;
+mod addr;
 mod arith;
 mod block;
 mod bounds;
@@ -157,6 +158,7 @@ mod fat_ptr;
 mod flags;
 mod fp_flags;
 mod gep;
+mod header_fields;
 mod memory;
 mod ops;
 mod overflow;
@@ -170,6 +172,7 @@ mod vector;
 mod window;
 
 pub use abi64::Abi64Encoding;
+pub use addr::{Addr, ElemGep};
 pub use block::Block;
 pub use bounds::{GuardAbort, GuardLabels, GuardSplit, InBounds, IndexProof, SplitLabels};
 pub use call_args::{ArgMismatch, CallArgs, FnParams};
@@ -185,11 +188,10 @@ pub use downcast::{
 pub use fat_ptr::fat_pointer_type;
 pub use flags::IntWrapFlags;
 pub use fp_flags::{stamp_fast_math, stamp_fast_math_on_value, FastMath};
-pub use gep::{Addr, ElemGep};
 pub use ops::SyncScope;
 pub use phi_seal::PhiSeal;
 pub use prefetch::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec};
-pub use signature::{abi_fn_type, array_type_of, nth_param, shaped_fn_type, ShapedReturn};
+pub use signature::{abi_fn_type, array_type_of, nth_param, ShapedReturn};
 pub use tagged::tag_first_constant;
 pub use window::{IntWindow, WindowGuard, WindowGuardLabels};
 
@@ -390,3 +392,32 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         Ok(phi.as_basic_value())
     }
 }
+
+/// A `void(ptr)` definition, positioned at its entry block, with a [`FnBuilder`]
+/// over it and the incoming pointer param as the base address. Everything an
+/// address test needs; the body receives `(fb, base)`.
+///
+/// Defined once here rather than in each module that addresses memory: two
+/// copies of a harness are two definitions of what "a base pointer" is, and a
+/// test that passes against a different one proves less than it reads.
+#[cfg(test)]
+macro_rules! with_fn_builder {
+    ($ctx:ident, $module:ident, $builder:ident, $fb:ident, $base:ident, $body:block) => {{
+        let $ctx = inkwell::context::Context::create();
+        let $module = $ctx.create_module("t");
+        let $builder = $ctx.create_builder();
+        let ptr = $ctx.ptr_type(inkwell::AddressSpace::default());
+        let f = $module.add_function("f", $ctx.void_type().fn_type(&[ptr.into()], false), None);
+        let entry = $ctx.append_basic_block(f, "entry");
+        $builder.position_at_end(entry);
+        let $fb = $crate::builder::FnBuilder::new(&$ctx, &$builder);
+        let $base = f
+            .get_nth_param(0)
+            .expect("f has one pointer param")
+            .into_pointer_value();
+        $body
+    }};
+}
+
+#[cfg(test)]
+pub(crate) use with_fn_builder;

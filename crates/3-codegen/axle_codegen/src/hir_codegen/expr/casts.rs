@@ -320,11 +320,13 @@ fn int_to_float<'ctx, 'hir>(
     signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let iv = expect_int(v, "IntToFloat cast source lowers to an integer")?;
-    let fty = expect_float_type(target_ty, "IntToFloat cast target is a float type")?;
+    let float_ty = expect_float_type(target_ty, "IntToFloat cast target is a float type")?;
     let out = if signedness.is_signed() {
-        cg.ir().signed_int_to_float(iv, fty, labels::LL_SITOFP)?
+        cg.ir()
+            .signed_int_to_float(iv, float_ty, labels::LL_SITOFP)?
     } else {
-        cg.ir().unsigned_int_to_float(iv, fty, labels::LL_UITOFP)?
+        cg.ir()
+            .unsigned_int_to_float(iv, float_ty, labels::LL_UITOFP)?
     };
     Ok(out.into())
 }
@@ -361,11 +363,11 @@ fn float_to_int<'ctx, 'hir>(
     } else {
         labels::ll_fptoui_sat_intrinsic(int_ty.get_bit_width(), float_bits)
     };
-    let fty = int_ty.fn_type(&[fv.get_type().into()], false);
-    let func = get_or_declare_fn(&cg.mcg.module, &name, fty)?;
-    let call = cg
-        .ir()
-        .call(func, &CallArgs::new().and(fv), labels::LL_FPTOSI_SAT)?;
+
+    let args = CallArgs::new().and(fv);
+    let signature = args.fn_type(int_ty.into())?;
+    let func = get_or_declare_fn(&cg.mcg.module, &name, signature)?;
+    let call = cg.ir().call(func, &args, labels::LL_FPTOSI_SAT)?;
     cg.call_basic_value(call, msg::FPTOSI_SAT_NO_VALUE)
 }
 

@@ -362,12 +362,12 @@ pub(in crate::hir_codegen) fn emit_arena_reset_to_mark<'ctx, 'hir>(
     // Slow: hand the whole reset to the runtime, which frees the excess
     // chunks/bigs and writes every global back — including the two counts.
     RuntimeCall::new(cg, symbol::ARENA_RESET_TO_MARK)
-        .arg_int(mark)
-        .arg_ptr(g.cursor.ptr())
-        .arg_ptr(g.chunk_base.ptr())
-        .arg_ptr(g.chunk_end.ptr())
-        .arg_ptr(g.chunks_len.ptr())
-        .arg_ptr(g.bigs_len.ptr())
+        .arg(mark)
+        .arg(g.cursor.ptr())
+        .arg(g.chunk_base.ptr())
+        .arg(g.chunk_end.ptr())
+        .arg(g.chunks_len.ptr())
+        .arg(g.bigs_len.ptr())
         .build(labels::LL_ARENA_RESET_TO_MARK_CALL)?;
     // The runtime rewound `@axle_arena_cursor`; reload the slot from it.
     if let Some(slot) = slot {

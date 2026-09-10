@@ -82,19 +82,19 @@ fn emit_llvm_fma<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     inputs: &FmaInputs<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let intrinsic_name = labels::ll_fma_intrinsic(inputs.shape.lanes, inputs.shape.elem.bit_tag());
-    let module = &cg.mcg.module;
-    let vec_ty = inputs.vec_ty;
+    let intrinsic = labels::ll_fma_intrinsic(inputs.shape.lanes, inputs.shape.elem.bit_tag());
     let args = CallArgs::new().and(inputs.a).and(inputs.b).and(inputs.c);
-    let fty = args.fn_type(vec_ty.into())?;
-    let func = get_or_declare_fn(module, &intrinsic_name, fty)?;
-    let call = cg.ir().call(func, &args, labels::LL_VEC_FMA)?;
-    let basic =
-        call_site_basic(call).ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
+    let signature = args.fn_type(inputs.vec_ty.into())?;
+    let func = get_or_declare_fn(&cg.mcg.module, &intrinsic, signature)?;
+
+    let site = cg.ir().call(func, &args, labels::LL_VEC_FMA)?;
+    let product =
+        call_site_basic(site).ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
+
     // Under `@fast`, `reassoc`/`contract` let a chain of `fma`s (an
     // unrolled dot-product) reassociate; a no-op under `Contract`.
-    fast_math::apply_to_value(basic, cg.state.bindings.current_fp_mode);
-    Ok(basic)
+    fast_math::apply_to_value(product, cg.state.bindings.current_fp_mode);
+    Ok(product)
 }
 
 /// Emit a call to `__axle_simd_fma_<elem>x<lanes>(a*, b*, c*, out*)`.
@@ -107,39 +107,32 @@ fn emit_runtime_fma<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inputs: &FmaInputs<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let vec_ty = inputs.vec_ty;
-    // Spill slots MUST live in the entry block — matches the doc
-    // comment above and `alloc/stack.rs::entry_slot`'s rule.
-    // Emitting the alloca at the current insert point re-allocates a
-    // fresh stack slot per loop iteration, overflowing the stack on
-    // any hot SIMD kernel.
-    let a_ptr = cg.entry_slot(vec_ty.into(), labels::LL_VEC_FMA_A)?;
-    let b_ptr = cg.entry_slot(vec_ty.into(), labels::LL_VEC_FMA_B)?;
-    let c_ptr = cg.entry_slot(vec_ty.into(), labels::LL_VEC_FMA_C)?;
-    let out_ptr = cg.entry_slot(vec_ty.into(), labels::LL_VEC_FMA_OUT)?;
-    cg.ir().store_at(a_ptr, inputs.a)?;
-    cg.ir().store_at(b_ptr, inputs.b)?;
-    cg.ir().store_at(c_ptr, inputs.c)?;
+    // The trampoline takes its three operands and leaves its answer through
+    // memory, so each needs a slot. All four MUST be entry-block allocas: one
+    // emitted here would re-run on every iteration of a hot SIMD loop and
+    // overflow the stack — `alloc/stack.rs`'s `entry_slot` is the idiom.
+    let vec_ty = inputs.vec_ty.into();
+    let a = cg.entry_slot(vec_ty, labels::LL_VEC_FMA_A)?;
+    let b = cg.entry_slot(vec_ty, labels::LL_VEC_FMA_B)?;
+    let c = cg.entry_slot(vec_ty, labels::LL_VEC_FMA_C)?;
+    let answer = cg.entry_slot(vec_ty, labels::LL_VEC_FMA_OUT)?;
+    cg.ir().store_at(a, inputs.a)?;
+    cg.ir().store_at(b, inputs.b)?;
+    cg.ir().store_at(c, inputs.c)?;
 
-    let ptr_ty = cg.opaque_ptr_type();
-    let void_ty = cg.context.void_type();
-    let fn_ty = void_ty.fn_type(
-        &[ptr_ty.into(), ptr_ty.into(), ptr_ty.into(), ptr_ty.into()],
-        false,
-    );
-    let sym = symbol::simd_fma_symbol(inputs.shape.elem.bit_tag(), inputs.shape.lanes);
-    let f = cg.declare_shaped_fn(&sym, fn_ty)?;
-    let _ = cg.ir().call(
-        f,
-        &CallArgs::new()
-            .and(a_ptr.ptr())
-            .and(b_ptr.ptr())
-            .and(c_ptr.ptr())
-            .and(out_ptr.ptr()),
-        labels::LL_VEC_FMA,
-    )?;
-    let loaded = cg.ir().load_at(out_ptr, labels::LL_VEC_FMA_OUT)?;
-    Ok(loaded)
+    // Call it, then read the answer back out of its slot.
+    let symbol = symbol::simd_fma_symbol(inputs.shape.elem.bit_tag(), inputs.shape.lanes);
+    let args = CallArgs::new()
+        .and(a.ptr())
+        .and(b.ptr())
+        .and(c.ptr())
+        .and(answer.ptr());
+    let signature = args.fn_type_void(cg.context)?;
+    let trampoline = cg.declare_shaped_fn(&symbol, signature)?;
+    cg.ir().call(trampoline, &args, labels::LL_NOOP)?;
+    cg.ir()
+        .load_at(answer, labels::LL_VEC_FMA_OUT)
+        .map_err(Into::into)
 }
 
 #[cfg(test)]

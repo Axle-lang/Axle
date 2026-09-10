@@ -56,10 +56,10 @@ pub(super) fn lower_abs<'ctx, 'hir>(
     let intrinsic_name = labels::ll_abs_intrinsic(bits);
     let bool_ty = cg.ir().bool_type();
     let is_int_min_poison = bool_ty.const_zero();
-    let args = CallArgs::new().and(int_v).and(is_int_min_poison);
-    let fn_ty = args.fn_type(int_ty.as_basic_type_enum())?;
-    let func = cg.declare_shaped_fn(&intrinsic_name, fn_ty)?;
-    let site = cg.ir().call(func, &args, labels::LL_ABS)?;
+    let call_args = CallArgs::new().and(int_v).and(is_int_min_poison);
+    let signature = call_args.fn_type(int_ty.as_basic_type_enum())?;
+    let func = cg.declare_shaped_fn(&intrinsic_name, signature)?;
+    let site = cg.ir().call(func, &call_args, labels::LL_ABS)?;
     cg.call_basic_value(site, msg::LLVM_ABS_NO_VALUE)
 }
 
@@ -213,10 +213,10 @@ fn lower_funnel_rotate<'ctx, 'hir>(
     // declaration reads those three widths off the arguments rather than
     // restating them, so a count brought to the wrong width cannot be declared
     // away.
-    let args = CallArgs::new().and(value).and(value).and(count);
-    let fn_ty = args.fn_type(int_ty.as_basic_type_enum())?;
-    let func = cg.declare_shaped_fn(intrinsic, fn_ty)?;
-    let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
+    let call_args = CallArgs::new().and(value).and(value).and(count);
+    let signature = call_args.fn_type(int_ty.as_basic_type_enum())?;
+    let func = cg.declare_shaped_fn(intrinsic, signature)?;
+    let site = cg.ir().call(func, &call_args, labels::LL_NOOP)?;
     cg.call_basic_value(site, msg::bit_intrinsic_no_value(intrinsic))
 }
 
@@ -246,8 +246,8 @@ fn lower_unary_intrinsic<'ctx, 'hir>(
     if needs_is_zero_poison {
         call_args.push(cg.ir().bool_type().const_zero());
     }
-    let fn_ty = call_args.fn_type(int_ty.as_basic_type_enum())?;
-    let func = cg.declare_shaped_fn(intrinsic, fn_ty)?;
+    let signature = call_args.fn_type(int_ty.as_basic_type_enum())?;
+    let func = cg.declare_shaped_fn(intrinsic, signature)?;
     let site = cg.ir().call(func, &call_args, labels::LL_NOOP)?;
     cg.call_basic_value(site, msg::bit_intrinsic_no_value(intrinsic))
 }

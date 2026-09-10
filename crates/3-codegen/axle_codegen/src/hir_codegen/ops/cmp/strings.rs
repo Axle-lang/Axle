@@ -64,8 +64,8 @@ pub(in crate::hir_codegen) fn string_equals<'ctx, 'hir>(
     let symbol = stdlib_symbol::mangle(mod_path::TEXT, stdlib_text::STRING_EQUALS);
     let bool_ty = cg.ir().bool_type();
     let args = CallArgs::new().and(a).and(b);
-    let fn_ty = args.fn_type(bool_ty.into())?;
-    let func = cg.declare_shaped_fn(&symbol, fn_ty)?;
+    let signature = args.fn_type(bool_ty.into())?;
+    let func = cg.declare_shaped_fn(&symbol, signature)?;
     let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
     Ok(Cond::assume(expect_int(
         cg.call_basic_value(site, msg::STRING_EQ_NATIVE_NO_VALUE.to_string())?,

@@ -153,7 +153,7 @@ fn emit_magic<'ctx, 'hir>(
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
     let call = RuntimeCall::shaped(cg, symbol::SDIV_MAGIC, ShapedReturn::WordPair)
-        .arg_int(r)
+        .arg(r)
         .build_basic(labels::LL_MAGIC_CALL)?;
     let agg = expect_struct(call, "axle_sdiv_magic returns { i64 magic, i64 aux }")?;
     let magic = cg.ir().extract_value(agg, 0, labels::LL_MAGIC_M)?;

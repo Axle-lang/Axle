@@ -91,7 +91,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let buf = self.ir().load_at(alloca, labels::LL_FFI_STR_PTR)?;
         let buf_ptr = buf.expect_pointer("ffi_string_free")?;
         RuntimeCall::new(self, symbol::STRING_FREE)
-            .arg_ptr(buf_ptr)
+            .arg(buf_ptr)
             .build(labels::LL_FFI_STR_FREE_CALL)?;
         self.ir().store_at(alloca, opaque_ptr_ty.const_null())?;
         Ok(())

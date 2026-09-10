@@ -12,7 +12,6 @@
 //! Codegen reads the stamped fact off the callee — it never inspects
 //! the symbol name to pick the intrinsic (CONV-001).
 
-use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
 
 use axle_codegen_kernel::{expect_float, CallArgs};
@@ -60,11 +59,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     if lowered.get_type() != f64_ty {
         return Err(internal_err(msg::float_intrinsic_operand_not_f64(&symbol)));
     }
-    let fn_ty = f64_ty.fn_type(&[f64_ty.as_basic_type_enum().into()], false);
-    let func = cg.declare_shaped_fn(&symbol, fn_ty)?;
-    let site = cg
-        .ir()
-        .call(func, &CallArgs::new().and(lowered), labels::LL_NOOP)?;
+    let call_args = CallArgs::new().and(lowered);
+    let signature = call_args.fn_type(f64_ty.into())?;
+    let func = cg.declare_shaped_fn(&symbol, signature)?;
+    let site = cg.ir().call(func, &call_args, labels::LL_NOOP)?;
     let basic = cg.call_basic_value(site, msg::float_intrinsic_no_value(&symbol))?;
     // `sqrt` under `@fast` gains `afn`/`nnan`/`ninf` (domain-check-free
     // approximation); the exact libm intrinsics take no useful flag, and

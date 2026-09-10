@@ -27,7 +27,7 @@ pub(in crate::hir_codegen) fn lower_string_free<'ctx, 'hir>(
     let v = cg.lower_expr(operand)?;
     let ptr = v.expect_pointer("string_free")?;
     RuntimeCall::new(cg, symbol::STRING_FREE)
-        .arg_ptr(ptr)
+        .arg(ptr)
         .build(labels::LL_FFI_STR_FREE_CALL)?;
     Ok(())
 }
@@ -42,7 +42,7 @@ pub(in crate::hir_codegen) fn lower_mutex_destroy<'ctx, 'hir>(
     let v = cg.lower_expr(operand)?;
     let ptr = v.expect_pointer("mutex_destroy")?;
     RuntimeCall::new(cg, symbol::MUTEX_DESTROY)
-        .arg_ptr(ptr)
+        .arg(ptr)
         .build(labels::LL_SYNC_CALL)?;
     Ok(())
 }

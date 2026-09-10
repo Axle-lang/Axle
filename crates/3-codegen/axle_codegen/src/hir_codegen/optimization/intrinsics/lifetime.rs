@@ -37,7 +37,9 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::{FunctionValue, PointerValue};
 
-use axle_codegen_kernel::{get_or_declare_fn, opaque_ptr_type, CallArgs, FnBuilder, IrResult};
+use axle_codegen_kernel::{
+    get_or_declare_fn, opaque_ptr_type, CallArgs, FnBuilder, FnParams, IrResult,
+};
 
 use crate::labels;
 
@@ -71,9 +73,11 @@ fn declare_lifetime_intrinsic<'ctx>(
 ) -> IrResult<FunctionValue<'ctx>> {
     let ptr_ty = opaque_ptr_type(context);
     let i64_ty = context.i64_type();
-    let void_ty = context.void_type();
-    let fn_ty = void_ty.fn_type(&[i64_ty.into(), ptr_ty.into()], false);
-    get_or_declare_fn(module, name, fn_ty)
+    let signature = FnParams::new()
+        .and(i64_ty)
+        .and(ptr_ty)
+        .fn_type_void(context);
+    get_or_declare_fn(module, name, signature)
 }
 
 /// Idempotently fetch / declare the `llvm.lifetime.start.p0`
