@@ -201,7 +201,7 @@ pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
             &cg.ir(),
             ptr,
             NullGuardLabels {
-                test: labels::LL_REFCOUNT_INC_NULL_CMP,
+                compare: labels::LL_REFCOUNT_INC_NULL_CMP,
                 work: labels::LL_REFCOUNT_INC_DO_BB,
                 join: labels::LL_REFCOUNT_INC_CONT_BB,
             },
@@ -296,7 +296,7 @@ pub(in crate::hir_codegen) fn emit_dec_is_last<'ctx, 'hir>(
             &cg.ir(),
             ptr,
             NullGuardLabels {
-                test: labels::LL_REFCOUNT_DEC_NULL_CMP,
+                compare: labels::LL_REFCOUNT_DEC_NULL_CMP,
                 work: labels::LL_REFCOUNT_DEC_DO_BB,
                 join: labels::LL_REFCOUNT_DEC_CONT_BB,
             },

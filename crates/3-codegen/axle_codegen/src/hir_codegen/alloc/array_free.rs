@@ -144,7 +144,7 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
 /// their agreement is checked.
 pub(in crate::hir_codegen) fn null_guard_labels() -> NullGuardLabels<'static> {
     NullGuardLabels {
-        test: labels::LL_ARR_FREE_GUARD_NULL,
+        compare: labels::LL_ARR_FREE_GUARD_NULL,
         work: labels::LL_ARR_FREE_WORK_BB,
         join: labels::LL_ARR_FREE_DONE_BB,
     }
@@ -299,7 +299,7 @@ where
             latch: labels::LL_ARR_FREE_LATCH,
             exit: labels::LL_ARR_FREE_EXIT_BB,
             iv: labels::LL_ARR_FREE_IV,
-            test: labels::LL_ARR_FREE_IN_RANGE,
+            compare: labels::LL_ARR_FREE_IN_RANGE,
             next: labels::LL_ARR_FREE_NEXT,
         },
     )?;
@@ -325,7 +325,7 @@ where
         &cg.ir(),
         elem,
         NullGuardLabels {
-            test: labels::LL_ARR_FREE_IS_NULL,
+            compare: labels::LL_ARR_FREE_IS_NULL,
             work: labels::LL_ARR_FREE_CLEANUP_BB,
             join: labels::LL_ARR_FREE_SLOT_DONE_BB,
         },

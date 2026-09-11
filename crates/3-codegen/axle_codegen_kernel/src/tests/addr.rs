@@ -14,15 +14,17 @@
 //! this pair was written for.
 
 use super::i64_fn_fixture;
-use crate::bounds::{GuardAbort, GuardLabels, InBounds, IndexProof};
+use crate::bounds::{GuardAbort, GuardLabels, InBounds, IndexProof, SplitLabels};
 use crate::calls::CallArgs;
 use crate::ir::{Addr, ElemGep, FnBuilder, IrError};
 
 /// The names both guard tests emit under.
 const GUARD_LABELS: GuardLabels<'static> = GuardLabels {
     compare: "oob.cmp",
-    abort_block: "oob.panic",
-    ok_block: "oob.ok",
+    split: SplitLabels {
+        abort_block: "oob.panic",
+        ok_block: "oob.ok",
+    },
     abort_call: "oob.call",
 };
 use inkwell::context::Context;
@@ -171,7 +173,7 @@ fn test_guard_index_folds_away_when_the_compare_cannot_be_true() {
 
     let idx = ctx.i64_type().const_int(1, false);
     let len = ctx.i64_type().const_int(4, false);
-    let (_proof, br) = fb
+    let emitted = fb
         .guard_index(
             idx,
             len,
@@ -183,7 +185,7 @@ fn test_guard_index_folds_away_when_the_compare_cannot_be_true() {
         )
         .unwrap();
 
-    assert!(br.is_none(), "a folded compare emits no branch");
+    assert!(emitted.branch.is_none(), "a folded compare emits no branch");
     assert_eq!(
         f.count_basic_blocks(),
         1,
@@ -203,7 +205,7 @@ fn test_guard_index_emits_the_branch_and_leaves_the_builder_on_the_ok_path() {
 
     let idx = f.get_first_param().unwrap().into_int_value();
     let len = ctx.i64_type().const_int(4, false);
-    let (_proof, br) = fb
+    let emitted = fb
         .guard_index(
             idx,
             len,
@@ -214,7 +216,10 @@ fn test_guard_index_emits_the_branch_and_leaves_the_builder_on_the_ok_path() {
             },
         )
         .unwrap();
-    assert!(br.is_some(), "a runtime compare emits a branch to annotate");
+    assert!(
+        emitted.branch.is_some(),
+        "a runtime compare emits a branch to annotate"
+    );
 
     // The builder continues in the ok block, so what follows is reachable.
     fb.ret(Some(&ctx.i64_type().const_zero())).unwrap();

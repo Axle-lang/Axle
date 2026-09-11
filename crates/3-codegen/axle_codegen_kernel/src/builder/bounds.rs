@@ -133,6 +133,7 @@ pub struct GuardAbort<'ctx, 'a> {
 /// silently ignores — and a caller filling them would get a compare and a call
 /// named after nothing, with no error to say so. Its one caller passed `""`
 /// for both, which was the tell.
+#[derive(Clone, Copy)]
 pub struct SplitLabels<'a> {
     /// The block the out-of-range path branches to.
     pub abort_block: &'a str,
@@ -140,27 +141,33 @@ pub struct SplitLabels<'a> {
     pub ok_block: &'a str,
 }
 
+/// What a guard emitted: the claim it minted, and the branch it emitted to
+/// mint it.
+///
+/// A named pair, because the `None` says something the two `Option`s of a tuple
+/// could not: the compare folded to a constant false, so nothing was emitted
+/// and there is no branch to weight. Its sibling `WindowGuard` already names
+/// the same answer where it holds several.
+pub struct GuardEmission<'ctx> {
+    /// The in-bounds claim, which holds either way — a compare that cannot be
+    /// true is a proof.
+    pub proof: InBounds<'ctx>,
+    /// The `cond_br`, for a caller with a branch-weight profile to attach.
+    /// `None` when the compare folded and no branch exists.
+    pub branch: Option<InstructionValue<'ctx>>,
+}
+
 /// The names the emitted guard carries — [`SplitLabels`] plus the compare and
 /// the call [`FnBuilder::guard_condition`] also emits.
 pub struct GuardLabels<'a> {
     /// Names the compare whose true value takes the abort path.
     pub compare: &'a str,
-    /// The block the out-of-range path branches to.
-    pub abort_block: &'a str,
-    /// The block execution continues in.
-    pub ok_block: &'a str,
+    /// The two blocks, composed rather than restated: a guard *is* a split
+    /// plus a compare and a call, and spelling the two names again here is two
+    /// places for them to drift.
+    pub split: SplitLabels<'a>,
     /// Names the call inside the abort block.
     pub abort_call: &'a str,
-}
-
-impl<'a> GuardLabels<'a> {
-    /// The two names a split needs, out of the four a full guard carries.
-    pub fn split(&self) -> SplitLabels<'a> {
-        SplitLabels {
-            abort_block: self.abort_block,
-            ok_block: self.ok_block,
-        }
-    }
 }
 
 impl<'ctx> FnBuilder<'ctx, '_> {
@@ -190,7 +197,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         len: IntValue<'ctx>,
         labels: GuardLabels<'_>,
         on_out_of_range: GuardAbort<'ctx, '_>,
-    ) -> IrResult<(InBounds<'ctx>, Option<InstructionValue<'ctx>>)> {
+    ) -> IrResult<GuardEmission<'ctx>> {
         // Unsigned is the guard's whole trick: a negative index read that way
         // is a huge value, so one compare catches both ends.
         let bad = self.int_compare(IntCmp::unsigned(OrderRel::Ge), idx, len, labels.compare)?;
@@ -216,15 +223,15 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         bad: Cond<'ctx>,
         labels: GuardLabels<'_>,
         on_out_of_range: GuardAbort<'ctx, '_>,
-    ) -> IrResult<(InBounds<'ctx>, Option<InstructionValue<'ctx>>)> {
-        let Some(split) = self.guard_split(bad, &labels.split())? else {
-            return Ok((
-                InBounds {
+    ) -> IrResult<GuardEmission<'ctx>> {
+        let Some(split) = self.guard_split(bad, &labels.split)? else {
+            return Ok(GuardEmission {
+                proof: InBounds {
                     reason: "the range compare folded to a constant false",
                     index: about,
                 },
-                None,
-            ));
+                branch: None,
+            });
         };
         self.call(
             on_out_of_range.panic_fn,
@@ -232,13 +239,13 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             labels.abort_call,
         )?;
         self.unreachable()?;
-        Ok((
-            InBounds {
+        Ok(GuardEmission {
+            proof: InBounds {
                 reason: "a runtime compare made the out-of-range path unreachable",
                 index: about,
             },
-            Some(self.resume_after_guard(split)),
-        ))
+            branch: Some(self.resume_after_guard(split)),
+        })
     }
 
     /// The guard skeleton alone: fold a compare that cannot be true, else

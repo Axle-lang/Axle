@@ -28,7 +28,7 @@
 
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
 
-use axle_codegen_kernel::bounds::GuardAbort;
+use axle_codegen_kernel::bounds::{GuardAbort, SplitLabels};
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::{IntCmp, OrderRel};
 use axle_codegen_kernel::heap;
@@ -99,9 +99,11 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
             },
             AllocLabels {
                 call: labels::LL_MALLOC_ARR,
-                is_null: labels::LL_ARR_ALLOC_NULL,
-                abort_block: labels::LL_ARR_ALLOC_NULL_PANIC,
-                ok_block: labels::LL_ARR_ALLOC_NULL_OK,
+                compare: labels::LL_ARR_ALLOC_NULL,
+                split: SplitLabels {
+                    abort_block: labels::LL_ARR_ALLOC_NULL_PANIC,
+                    ok_block: labels::LL_ARR_ALLOC_NULL_OK,
+                },
                 abort_call: labels::LL_ARR_ALLOC_NULL_ABORT,
             },
             GuardAbort {

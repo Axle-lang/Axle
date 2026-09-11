@@ -52,7 +52,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         &cg.ir(),
         elem,
         NullGuardLabels {
-            test: labels::LL_RECLAIM_IS_NULL,
+            compare: labels::LL_RECLAIM_IS_NULL,
             work: labels::LL_RECLAIM_CLEANUP_BB,
             join: labels::LL_RECLAIM_CONT_BB,
         },

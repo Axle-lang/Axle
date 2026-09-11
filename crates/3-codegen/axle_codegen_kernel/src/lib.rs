@@ -114,7 +114,7 @@ pub mod regions {
 /// on a compare about another index.
 pub mod bounds {
     pub use crate::builder::{
-        GuardAbort, GuardLabels, GuardSplit, InBounds, IndexProof, IntWindow, SplitLabels,
+        GuardAbort, GuardEmission, GuardLabels, GuardSplit, InBounds, IndexProof, SplitLabels,
         WindowGuard, WindowGuardLabels,
     };
 }
@@ -142,7 +142,6 @@ pub mod downcast {
         call_site_basic, expect_aggregate_struct, expect_array_type, expect_float,
         expect_float_type, expect_int, expect_int_type, expect_ptr, expect_ptr_type, expect_struct,
         expect_struct_type, expect_vector, expect_vector_type, instruction_of, operand_value,
-        tag_first_constant,
     };
 }
 
@@ -151,10 +150,11 @@ pub mod downcast {
 /// A width comes from an [`IntKind`](axle_common::IntKind), never from a
 /// spelling — that is the difference between the two that can be checked. The
 /// others settle a decision the site would otherwise re-make: the address space,
-/// a fat pointer's field order, and the refusal on a count past LLVM's `u32`.
+/// a fat pointer's field order, the refusal on a count past LLVM's `u32`, and
+/// the constant an enum's tag-only case is.
 pub mod types {
     pub use crate::builder::{
-        array_type_of, fat_pointer_type, int_type_of, opaque_ptr_type, TypedAs,
+        array_type_of, fat_pointer_type, int_type_of, opaque_ptr_type, tag_first_constant, TypedAs,
     };
 }
 
@@ -173,7 +173,7 @@ pub mod compare {
 /// wrong operand still type-checks and computes at the narrow width, and a `u32`
 /// sign-extended sets thirty-two high bits an `and` then keeps.
 pub mod widths {
-    pub use crate::builder::{Abi64Encoding, IntWrapFlags};
+    pub use crate::builder::{Abi64Encoding, IntWindow, IntWrapFlags};
 }
 
 /// How far an operation synchronises.

@@ -46,7 +46,7 @@ pub struct CountedLoopLabels<'a> {
     /// Names the loaded induction variable.
     pub iv: &'a str,
     /// Names the `iv < bound` comparison.
-    pub test: &'a str,
+    pub compare: &'a str,
     /// Names the incremented counter.
     pub next: &'a str,
 }
@@ -107,8 +107,12 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
 
         fb.position(header);
         let iv = expect_int(fb.load_at(slot, labels.iv)?, COUNTER_IS_INT)?;
-        let in_range =
-            fb.int_compare(IntCmp::ordered(OrderRel::Lt, order), iv, bound, labels.test)?;
+        let in_range = fb.int_compare(
+            IntCmp::ordered(OrderRel::Lt, order),
+            iv,
+            bound,
+            labels.compare,
+        )?;
         fb.cond_br(in_range, body, exit)?;
 
         fb.position(body);

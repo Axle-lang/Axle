@@ -177,7 +177,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
         &cg.ir(),
         recv_ptr,
         NullGuardLabels {
-            test: labels::LL_SAFE_ISNULL,
+            compare: labels::LL_SAFE_ISNULL,
             work: labels::LL_SAFE_LOAD,
             join: labels::LL_SAFE_MERGE,
         },

@@ -163,7 +163,7 @@ fn emit_loop_fill<'ctx, 'hir>(
             latch: labels::LL_ARR_FILL_LATCH,
             exit: labels::LL_ARR_FILL_EXIT,
             iv: labels::LL_ARR_FILL_CUR,
-            test: labels::LL_ARR_FILL_CMP,
+            compare: labels::LL_ARR_FILL_CMP,
             next: labels::LL_ARR_FILL_NEXT,
         },
     )?;

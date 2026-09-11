@@ -72,7 +72,7 @@ pub(super) fn narrow_children_into<'ctx>(
             latch: labels::LL_JOIN_RESUME_LATCH,
             exit: labels::LL_JOIN_RESUME_EXIT_BB,
             iv: labels::LL_JOIN_RESUME_JV,
-            test: labels::LL_JOIN_RESUME_IN_RANGE,
+            compare: labels::LL_JOIN_RESUME_IN_RANGE,
             next: labels::LL_JOIN_RESUME_J_NEXT,
         },
     )?;

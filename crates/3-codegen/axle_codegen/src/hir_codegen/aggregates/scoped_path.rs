@@ -4,7 +4,7 @@
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValue, BasicValueEnum};
 
-use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::types;
 use axle_hir::TypeId;
 
 use crate::error::{internal_err, msg, CodegenError};
@@ -67,5 +67,5 @@ pub(in crate::hir_codegen) fn scoped_path<'ctx, 'hir>(
         .type_mapper
         .user_type(namespace.0)
         .ok_or_else(|| internal_err(msg::scoped_path_not_enum(namespace)))?;
-    Ok(downcast::tag_first_constant(enum_st, tag)?.as_basic_value_enum())
+    Ok(types::tag_first_constant(enum_st, tag)?.as_basic_value_enum())
 }

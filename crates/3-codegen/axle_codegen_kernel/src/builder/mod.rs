@@ -55,7 +55,9 @@ mod window;
 pub use abi64::Abi64Encoding;
 pub use addr::{Addr, ElemGep};
 pub use block::Block;
-pub use bounds::{GuardAbort, GuardLabels, GuardSplit, InBounds, IndexProof, SplitLabels};
+pub use bounds::{
+    GuardAbort, GuardEmission, GuardLabels, GuardSplit, InBounds, IndexProof, SplitLabels,
+};
 pub use call_args::{ArgMismatch, CallArgs, FnParams};
 pub use callable::{code_fn_type, CallShape};
 pub use compare::{FloatCmp, IntCmp, OrderRel, Signedness};

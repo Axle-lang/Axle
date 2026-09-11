@@ -15,7 +15,9 @@
 
 use inkwell::values::{InstructionValue, IntValue};
 
-use super::{FnBuilder, GuardAbort, GuardLabels, IntCmp, IrResult, OrderRel, Signedness};
+use super::{
+    FnBuilder, GuardAbort, GuardLabels, IntCmp, IrResult, OrderRel, Signedness, SplitLabels,
+};
 
 /// The inclusive range of values an integer type holds, at a width wide
 /// enough for every one of them.
@@ -95,10 +97,9 @@ pub struct WindowGuardLabels<'a> {
     pub low_compare: &'a str,
     /// Names the compare against the window's ceiling.
     pub high_compare: &'a str,
-    /// The block a missed bound branches to.
-    pub abort_block: &'a str,
-    /// The block execution continues in.
-    pub ok_block: &'a str,
+    /// The two blocks, composed for [`GuardLabels`]'s reason: a guard is a
+    /// split plus its compares and its call.
+    pub split: SplitLabels<'a>,
     /// Names the call inside the abort block.
     pub abort_call: &'a str,
 }
@@ -175,15 +176,14 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             // cast from `i128` has already produced those bits.
             let bound = width.const_int(bound as u64, bound < 0);
             let bad = self.int_compare(pred, value, bound, compare)?;
-            let (_, br) = self.guard_condition(
+            let emitted = self.guard_condition(
                 // The guard is about `value`; the evidence it mints is
                 // therefore about `value` and cannot be carried to a GEP index.
                 value,
                 bad,
                 GuardLabels {
                     compare,
-                    abort_block: labels.abort_block,
-                    ok_block: labels.ok_block,
+                    split: labels.split,
                     abort_call: labels.abort_call,
                 },
                 GuardAbort {
@@ -191,7 +191,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
                     args: abort.args,
                 },
             )?;
-            guard.branches.extend(br);
+            guard.branches.extend(emitted.branch);
         }
         Ok(guard)
     }

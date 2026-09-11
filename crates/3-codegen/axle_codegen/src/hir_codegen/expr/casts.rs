@@ -7,12 +7,12 @@
 use inkwell::types::{BasicTypeEnum, IntType};
 use inkwell::values::{BasicValueEnum, FunctionValue, IntValue};
 
-use axle_codegen_kernel::bounds::{GuardAbort, IntWindow, WindowGuardLabels};
+use axle_codegen_kernel::bounds::{GuardAbort, SplitLabels, WindowGuardLabels};
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::Signedness;
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::module;
-use axle_codegen_kernel::widths::IntWrapFlags;
+use axle_codegen_kernel::widths::{IntWindow, IntWrapFlags};
 use axle_common::abi::{narrow_trap, symbol};
 use axle_hir::{CastKind, NarrowingFit, ScalarSignedness};
 
@@ -192,8 +192,10 @@ fn checked_narrow<'ctx, 'hir>(
         WindowGuardLabels {
             low_compare: labels::LL_NARROW_LO_CMP,
             high_compare: labels::LL_NARROW_HI_CMP,
-            abort_block: labels::LL_NARROW_PANIC,
-            ok_block: labels::LL_NARROW_OK,
+            split: SplitLabels {
+                abort_block: labels::LL_NARROW_PANIC,
+                ok_block: labels::LL_NARROW_OK,
+            },
             abort_call: labels::LL_NARROW_CALL,
         },
         GuardAbort {

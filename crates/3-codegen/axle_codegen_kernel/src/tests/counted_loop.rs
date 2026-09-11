@@ -16,7 +16,7 @@ fn labels() -> CountedLoopLabels<'static> {
         latch: "loop.cont",
         exit: "loop.exit",
         iv: "i",
-        test: "in.range",
+        compare: "in.range",
         next: "i.next",
     }
 }

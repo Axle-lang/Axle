@@ -153,7 +153,7 @@ impl<'ctx> CondGuard<'ctx> {
 /// The three blocks a [`NullGuard`] names.
 pub struct NullGuardLabels<'a> {
     /// Names the `ptr == null` comparison.
-    pub test: &'a str,
+    pub compare: &'a str,
     /// Holds the guarded work.
     pub work: &'a str,
     /// Reached by both paths.
@@ -181,7 +181,7 @@ impl<'ctx> NullGuard<'ctx> {
         ptr: PointerValue<'ctx>,
         labels: NullGuardLabels<'_>,
     ) -> IrResult<Self> {
-        let is_null = fb.is_null(ptr, labels.test)?;
+        let is_null = fb.is_null(ptr, labels.compare)?;
         Ok(Self(CondGuard::open(
             fb,
             is_null,

@@ -13,7 +13,7 @@
 
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
-use axle_codegen_kernel::bounds::{GuardAbort, GuardLabels, InBounds};
+use axle_codegen_kernel::bounds::{GuardAbort, GuardLabels, InBounds, SplitLabels};
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::downcast;
 use axle_common::abi::symbol;
@@ -108,13 +108,15 @@ pub(in crate::hir_codegen) fn emit_bounds_trap<'ctx, 'hir>(
     len_v: IntValue<'ctx>,
 ) -> Result<InBounds<'ctx>, CodegenError> {
     let panic_fn = cg.declare_runtime(symbol::PANIC_OOB)?;
-    let (proof, br) = cg.ir().guard_index(
+    let emitted = cg.ir().guard_index(
         idx_i64,
         len_v,
         GuardLabels {
             compare: labels::LL_IDX_BOUNDS_CMP,
-            abort_block: labels::LL_IDX_BOUNDS_PANIC,
-            ok_block: labels::LL_IDX_BOUNDS_OK,
+            split: SplitLabels {
+                abort_block: labels::LL_IDX_BOUNDS_PANIC,
+                ok_block: labels::LL_IDX_BOUNDS_OK,
+            },
             abort_call: labels::LL_IDX_BOUNDS_CALL,
         },
         GuardAbort {
@@ -125,8 +127,8 @@ pub(in crate::hir_codegen) fn emit_bounds_trap<'ctx, 'hir>(
     // The abort path is cold — which is a judgement about this program, not
     // about the geometry, so the kernel hands the branch back rather than
     // deciding it.
-    if let Some(br) = br {
+    if let Some(br) = emitted.branch {
         branch_weights::attach(cg.md(), br, BranchProfile::RuntimeErrorGuard)?;
     }
-    Ok(proof)
+    Ok(emitted.proof)
 }

@@ -42,11 +42,10 @@ pub struct AllocLabels<'a> {
     /// Names the call to the allocator.
     pub call: &'a str,
     /// Names the `icmp eq ptr … null`.
-    pub is_null: &'a str,
-    /// The block the null path branches to.
-    pub abort_block: &'a str,
-    /// The block execution continues in.
-    pub ok_block: &'a str,
+    pub compare: &'a str,
+    /// The two blocks, composed for `GuardLabels`'s reason: this is the same
+    /// split skeleton, over a null check rather than a range one.
+    pub split: SplitLabels<'a>,
     /// Names the call inside the panic block.
     pub abort_call: &'a str,
 }
@@ -85,13 +84,7 @@ pub fn emit_checked_alloc<'ctx>(
     // blocks, the branch, the call, the `unreachable`, and the constant fold a
     // second copy would not have. What it does not mint is a proof — an
     // `InBounds` is about an index, and a null check bounds nothing.
-    let split = ir.guard_split(
-        ir.is_null(ptr, labels.is_null)?,
-        &SplitLabels {
-            abort_block: labels.abort_block,
-            ok_block: labels.ok_block,
-        },
-    )?;
+    let split = ir.guard_split(ir.is_null(ptr, labels.compare)?, &labels.split)?;
     if let Some(split) = split {
         ir.call(on_null.panic_fn, on_null.args, labels.abort_call)?;
         ir.unreachable()?;

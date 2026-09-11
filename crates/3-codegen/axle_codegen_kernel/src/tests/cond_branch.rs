@@ -397,7 +397,7 @@ fn null_guard_hands_back_the_branch_it_emitted() {
         &fb,
         ptr,
         NullGuardLabels {
-            test: "isnull",
+            compare: "isnull",
             work: "work",
             join: "join",
         },
@@ -438,7 +438,7 @@ fn null_guard_join_reads_the_slot_both_paths_left_written() {
         &fb,
         ptr,
         NullGuardLabels {
-            test: "isnull",
+            compare: "isnull",
             work: "work",
             join: "join",
         },
@@ -483,7 +483,7 @@ fn null_guard_seal_joins_the_work_answer_with_the_skip_value() {
         &fb,
         ptr,
         NullGuardLabels {
-            test: "isnull",
+            compare: "isnull",
             work: "work",
             join: "join",
         },
@@ -533,7 +533,7 @@ fn null_guard_seal_keys_the_phi_on_the_block_the_body_ends_in() {
         &fb,
         ptr,
         NullGuardLabels {
-            test: "isnull",
+            compare: "isnull",
             work: "work",
             join: "join",
         },
@@ -589,7 +589,7 @@ fn null_guard_seal_over_a_self_terminated_body_keeps_only_the_skip_value() {
         &fb,
         ptr,
         NullGuardLabels {
-            test: "isnull",
+            compare: "isnull",
             work: "work",
             join: "join",
         },

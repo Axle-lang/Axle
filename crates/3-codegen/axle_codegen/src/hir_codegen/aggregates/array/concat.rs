@@ -336,7 +336,7 @@ fn copy_spread<'ctx, 'hir>(
             latch: labels::LL_CONCAT_LATCH,
             exit: labels::LL_CONCAT_EXIT_BB,
             iv: labels::LL_CONCAT_JV,
-            test: labels::LL_CONCAT_IN_RANGE,
+            compare: labels::LL_CONCAT_IN_RANGE,
             next: labels::LL_CONCAT_J_NEXT,
         },
     )?;

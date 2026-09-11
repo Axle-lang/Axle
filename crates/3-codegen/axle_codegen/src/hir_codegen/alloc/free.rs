@@ -103,7 +103,7 @@ pub(in crate::hir_codegen) fn lower_drop_owned_object<'ctx, 'hir>(
         &cg.ir(),
         ptr,
         NullGuardLabels {
-            test: labels::LL_DROP_OWNED_IS_NULL,
+            compare: labels::LL_DROP_OWNED_IS_NULL,
             work: labels::LL_DROP_OWNED_DO_BB,
             join: labels::LL_DROP_OWNED_END_BB,
         },
