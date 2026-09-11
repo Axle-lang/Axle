@@ -186,7 +186,7 @@ fn emit_loop_fill<'ctx, 'hir>(
 
 #[cfg(test)]
 mod size_inclusion_tests {
-    use super::super::layout::align_for_size;
+    use crate::hir_codegen::aggregates::array::layout::align_for_size;
     use crate::hir_codegen::types::HirTypeMapper;
     use axle_hir::HirType;
     use inkwell::context::Context;

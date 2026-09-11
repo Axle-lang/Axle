@@ -26,8 +26,8 @@ pub(in crate::hir_codegen) fn self_abi(f: &HirFunction) -> SelfAbiKind {
 /// native shim `__axle_stdlib_<module>_<C>_new(args)` allocates the handle and
 /// returns it. Every other shape passes its parameters through unchanged.
 ///
-/// This is the single answer both the declaration ([`super::super::functions::declare`])
-/// and the body's parameter binding ([`super::super::functions::bind_params`])
+/// This is the single answer both the declaration ([`crate::hir_codegen::functions::declare`])
+/// and the body's parameter binding ([`crate::hir_codegen::functions::bind_params`])
 /// read, so the LLVM slot a parameter binds to is derived from the same fact
 /// that decided whether the slot exists.
 ///

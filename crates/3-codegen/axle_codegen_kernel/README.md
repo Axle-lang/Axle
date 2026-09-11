@@ -16,17 +16,22 @@ in this crate — the back-end should be reading stamped HIR fields and choosing
 shapes, not re-deriving how to call an intrinsic. The test is mechanical: if
 the code would still make sense to a back-end for a different language, move it.
 
-`axle_internal_lint`'s `raw-builder-in-codegen` protects that boundary: every codegen IR op
-goes through this crate's guarded `FnBuilder` (via `cg.ir()`), and a raw
-`cg.mcg.builder` use — re-implementing an op this crate already exposes, such
-as `extract_value` / `int_add` / `int_compare` / `is_null` — is rejected. The
-gate carries fixtures of its own (`tools/watchdogs/test_watchdogs.sh`).
+`axle_internal_lint`'s `raw-builder-in-codegen` protects that boundary: every
+codegen IR op goes through this crate's guarded `FnBuilder` (via `cg.ir()`), and
+a raw `cg.mcg.builder` use — re-implementing an op this crate already exposes,
+such as `extract_value` / `int_add` / `int_compare` / `is_null` — is rejected.
+The rule is asked of the syntax tree rather than of the text: a text scanner is
+written against one spelling of a shape, and rustfmt produces another by
+splitting a chain across lines, so a reformatted violation reads as compliance.
+Its fixtures are in
+[`crates/7-dev/axle_internal_lint/tests/passes.rs`](../../7-dev/axle_internal_lint/tests/passes.rs).
 
 ## `unsafe`
 
-`#![deny(unsafe_code)]`, with four audited `#[allow]`s — `builder/gep.rs`,
-`builder/flags.rs`, `metadata/distinct.rs`, `lld.rs` — and no others. The crate
-header names the same four; a fifth may not repeat the `allow`.
+`#![deny(unsafe_code)]`, with four audited `#[allow]`s in production —
+`builder/gep.rs`, `builder/flags.rs`, `metadata/distinct.rs`, `lld.rs` — and no
+others. (`src/tests/gep.rs` carries one too, to exercise the `unsafe fn` GEP
+family the first of them owns.)
 
 Each covers an operation LLVM offers no safe path to, and each is here rather
 than in the back-end for the same reason: the alternative is every call site
@@ -43,13 +48,16 @@ re-deriving the same raw plumbing behind its own `// SAFETY:` note.
   instruction is built, guarded by an opcode check.
 - **`metadata/distinct.rs`** — a `distinct !{<self>, …}` node needs operand 0
   rewritten in place, which inkwell 0.9 exposes no constructor for.
+- **`lld.rs`** — LLD's entry point is C++, so the call crosses a shim and
+  reaching it is `unsafe`. Driving the linker in-process is what keeps it from
+  being a version other than the one the compiler was built against.
 
 Centralising `unsafe` is what `unsafe` encapsulation is for; `deny` rather than
-`forbid` exists only to make those three `allow`s expressible.
+`forbid` exists only to make those four `allow`s expressible.
 
-## Modules
+## The surface
 
-Twenty-seven of them, in five jobs — and every one of them **private**. The
+Twenty-seven implementation modules, and every one of them **private**. The
 crate's whole surface is the sixteen namespaces `lib.rs` publishes, grouped by
 the job a name does rather than by the file it lives in. An implementation
 module a consumer could also import would be a second front door onto the same
@@ -89,7 +97,12 @@ A namespace groups by job, not by source file: a file is one responsibility
 under a line cap, which makes `builder/` two dozen of them, a distinction no
 caller has a use for.
 
-### The builder
+The five sections below walk those sixteen doors. A module name in them is the
+name of a **private** file — it says where a thing is implemented and where to
+go to change it, never how to import it; the door is always the namespace the
+table above lists.
+
+### The builder — `ir`, `types`, `compare`, `widths`, `atomics`, `fp`, `prefetch`
 
 `builder/` is the crate's floor: `FnBuilder<'ctx, 'a>` holds the `Context` and
 the `Builder`, and every op goes through it. The current function is derived
@@ -103,9 +116,14 @@ closed. Both φ builders — one-shot `phi` and two-phase `PhiSeal` — report a
 given malformation in the same words.
 
 It also types what LLVM leaves untyped. `Block`, `Cond`, `Addr` and `InBounds`
-are opaque handles rather than raw inkwell values, so a branch cannot test the
-low bit of a truncated integer and an address cannot be loaded at a type it does
-not hold. The `expect_int` / `expect_float` / `expect_ptr` / `expect_struct` /
+are opaque handles rather than raw inkwell values, so a branch takes a `Cond`
+and not whatever integer is to hand, and an address carries the type it is read
+at instead of leaving each load to restate one. What the handle buys is that the
+assumption has a name and a place to be stated: `Cond::assume` and
+`Addr::assume` are the doors a back end passes an inkwell value through, and
+each call site says in one string why the value has the shape claimed. It is not
+a proof — it is the difference between an invariant written down once and one
+nobody wrote. The `expect_int` / `expect_float` / `expect_ptr` / `expect_struct` /
 `expect_vector` downcasts are the `IrResult` alternative to inkwell's panicking
 `into_*_value()`: the caller states its operand-kind invariant, and a mismatch
 surfaces as the named `Shape` error instead of an abort.
@@ -128,7 +146,7 @@ form inkwell has no constructor for. And `type_size_i64` / `type_align_i64`
 normalise the ABI measures as `i64` operands, the SSA counterpart of what
 `layout` answers as a compile-time number.
 
-### The regions
+### The regions — `regions`
 
 A region owns a control-flow shape end to end — its blocks, its branches, and
 the φ that joins it. Each is `#[must_use]`, so an unsealed arm is a compile
@@ -143,27 +161,58 @@ error rather than a block LLVM rejects far from the site that built it.
 | `tag_switch` | the n-way branch on an integer tag |
 | `synth_fn` | a function the compiler invents mid-emission: declared `Internal`, and the caller's insertion point **restored**, the step whose omission emits the caller's next instruction into the helper and still verifies |
 
-### Types, attributes, metadata
+### The guard, and the proof it mints — `bounds`, `calls`, `downcast`, `heap`
 
-`target` also names the vocabulary of machine construction. LLVM offers four
+An indexed access is two acts that must not be spelled apart: the compare that
+establishes the index is inside the allocation, and the address computation that
+claims it is. `bounds` makes them one. `GuardSplit` is the skeleton — a compare,
+a cold block that calls and never returns, an ok block execution resumes in —
+and what it hands back is an `InBounds`, the claim minted by *that* guard about
+*that* index. `IndexProof` is where it is spent: `element_addr` takes one, so an
+`inbounds` GEP cannot rest on a compare about another index, and the arm that
+rests on nothing is `IndexProof::Unbounded { because }`, which names its silence
+and routes to the GEP that makes no claim. The asymmetry is why the proof is a
+value and not a `bool`: an unguarded `inbounds` lets the optimiser fold against
+a range nobody established, and a bounds check further down disappears — a clean
+trap becomes a wrong read. `IntWindow` and `WindowGuard` are the same shape for
+a narrowing cast, and `InBounds::assume_static` is the door for a claim the
+front end proved rather than the guard, carrying the reason it was allowed.
+
+`calls` keeps a call's operands and its signature from being stated twice:
+`CallArgs` holds the values and derives the parameter types from them, so the
+two cannot disagree, and `FnParams` is that builder where there are no values
+yet. `heap` is an allocation as one unit — the call, its attributes and the
+null refusal — because an allocator call that skips any of the three is the one
+that is wrong. `downcast` is how a value or an instruction is read back
+fallibly, including `instruction_of`, which recovers the instruction a
+metadata stamp attaches to.
+
+### Types, attributes, metadata — `annotate`
+
+`attr_plan` carries `FnAttrPlan` — one function's LLVM attribute set as
+comparable data, so a back-end derives a plan and tests it by equality with no
+LLVM context; `apply_fn_plan` is the single site that attaches one, and the one
+that refuses an operand LLVM would reject. `attributes` is the raw attachment
+beneath it, and `metadata` builds and attaches the nodes. A metadata stamp needs
+no builder — it annotates an instruction that already exists — so `MdBuilder`
+holds the context alone.
+
+The answers that are *not* annotations leave by other doors, and are listed here
+because they are what a reader of this section goes on to want: `layout` for
+datalayout size and alignment, `identity` for turning an LLVM value or type into
+a typed key a map can hold, and `strength_reduce` for a division's
+magic-multiply constants — all three under `support` — plus `intrinsics`, the
+get-or-declare-by-canonical-name registry, under `module`.
+
+### Emission and linking — `machine`, `module`
+
+`target` names the vocabulary of machine construction. LLVM offers four
 relocation models; `Reloc` names the two that have a linker half, because a link
 line asks only *is this static* and treats every other answer as
 position-independent — a third value would put PIC flags over code that is not,
 with nothing in between to report it. `emit`'s `EmitFormat` does the same for
 the artefact kind, so a caller states which one it wants without reaching for
 the backend's own spelling.
-
-`attr_plan` carries `FnAttrPlan` — one function's LLVM attribute set as
-comparable data, so a back-end derives a plan and tests it by equality with no
-LLVM context; `apply_fn_plan` is the single site that attaches one, and the one
-that refuses an operand LLVM would reject. `attributes` is the raw attachment
-beneath it. `layout` answers datalayout size and alignment queries, `metadata`
-builds and attaches the nodes, `intrinsics` is the get-or-declare-by-canonical-
-name registry, `strength_reduce` the magic-multiply constants for a division,
-`target` the `TargetMachine` construction, and `identity` turns an LLVM value or
-type into a typed key a map can hold.
-
-### Emission and linking
 
 `emit` holds `verify_and_write`, the one place either codegen crate names
 `TargetMachine::write_to_file` — it verifies and *then* writes, and returns both
@@ -204,17 +253,18 @@ shares, plus the local-exec TLS model the binary-wide scopes pin. That
 distinction only bites for *state* — an allocator cursor, a hash key — where two
 `internal` copies agree on the symbol and disagree on the storage.
 
-### Support
+### Support — `support`
 
-`alloc` is heap allocation as one unit: the call, its attributes, and the
-refusal check. `builtins` is `BuiltinDispatcher<C, A, V, E>`, the generic
-id → (arity, lowering) router: a back-end registers each builtin with an `Arity`
-contract, then dispatches, and the kernel validates the count and routes or
-hands back a shaped error. `scoped_cache` invalidates a group of value caches by
-the scope each declares, and its `live_entries()` is what makes a flush test
-honest — a cache missing from the registration contributes nothing to the count,
-so the seeded-before assertion fails and names the omission. `dense_map` is the
-vec-backed map for a monotone `u32` key.
+Not IR: the stores and oracles a back end would otherwise re-invent, each with
+an invariant worth holding in one place. `builtins` is
+`BuiltinDispatcher<C, A, V, E>`, the generic id → (arity, lowering) router: a
+back-end registers each builtin with an `Arity` contract, then dispatches, and
+the kernel validates the count and routes or hands back a shaped error.
+`scoped_cache` invalidates a group of value caches by the scope each declares,
+and its `live_entries()` is what makes a flush test honest — a cache missing
+from the registration contributes nothing to the count, so the seeded-before
+assertion fails and names the omission. `dense_map` is the vec-backed map for a
+monotone `u32` key.
 
 ## Consumers
 

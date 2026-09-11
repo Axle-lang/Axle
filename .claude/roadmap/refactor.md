@@ -400,3 +400,32 @@ déplacerait simplement le problème.
 ce qu'il vaut parce que ses tests montent un module LLVM jouet en dix lignes ;
 s'il nommait `HirType`, tester une région de blocs demanderait de fabriquer du
 HIR, et un bug du φ se cacherait derrière un bug de la politique sema.
+
+## §81. Une entrée `pub` d'une table SSOT meurt sans que rien ne rougisse 🟢
+
+`labels.rs` et `error/msg/*` sont les deux tables que CONV-005…009 rendent
+obligatoires : un label LLVM et un message de diagnostic s'écrivent là et nulle
+part ailleurs. Leurs entrées sont `pub` dans un `pub mod`, donc `dead_code` ne
+les voit jamais. Quand le dernier site qui lisait une entrée disparaît, l'entrée
+reste, et le prochain lecteur de la table croit qu'elle décrit un chemin vivant.
+
+Une vingtaine d'entrées sont dans cet état, toutes antérieures à la campagne
+des portes du kernel :
+
+| fichier | entrées |
+|---|---|
+| `labels.rs` | `LL_MCALL`, `LOOP_PREFIX_WHILE` / `_DO` / `_FOR` / `_INFINITE`, `LL_FOR_BIND`, `LL_LOOP_BODY`, `LL_LOOP_EXIT`, `LL_ALLOC_SIZE`, `LL_HEAP_ALLOC`, `LL_ARENA_ALLOC`, `LL_TRY_UNWRAP_IS_UNIQUE`, `LL_ARR_DATA_BYTES`, `LL_ARR_TOTAL_BYTES`, `LL_FPTOSI`, `LL_CPD`, `LL_ID`, `LL_JOIN_RESUME_STATUS` |
+| `error/msg/invariants.rs` | `FFI_STRING_FREE_NON_PTR`, `REALLOC_RETURNED_NO_POINTER`, `LVALUE_BINDING_HAS_NO_TYPE`, `ARRAY_FILL_VALUE_NOT_REPLICABLE`, `REFCOUNT_OP_NOT_POINTER`, `REFCOUNT_DEC_VOID_RETURN` |
+| `error/msg/cast.rs` | `arith_coerce_non_numeric_for_float` |
+
+**Repro** — une passe de fréquence d'identifiants sur `crates/**/*.rs` : une
+entrée dont le nom n'apparaît qu'à sa propre ligne de définition n'est lue par
+personne. Deux minutes en Python, et c'est aussi ce qui a trouvé celles que la
+campagne des portes venait d'orphaniner.
+
+**Le garde qui le tiendrait fixé** : un `check_*` qui compte les occurrences de
+chaque `pub const LL_*` / `pub const *: &str` de ces deux arbres et refuse celles
+qui n'en ont qu'une. Écrit contre la forme rustfmt (`pub const NOM:` en début de
+ligne), avec une fixture qui porte une entrée morte et doit être rejetée. Le
+nettoyage sans le garde ne vaut qu'une fois : la table repart en dette à la
+prochaine campagne qui remplace un chemin d'émission.

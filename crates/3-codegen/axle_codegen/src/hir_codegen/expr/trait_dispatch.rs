@@ -19,8 +19,9 @@
 //! canonical `axle_panic_msg` helper should the table ever drift from
 //! the live class set, rather than emitting LLVM `unreachable` UB.
 
-use inkwell::values::BasicValueEnum;
+use inkwell::values::{BasicValueEnum, PointerValue};
 
+use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::regions::{TagSwitch, TagSwitchLabels};
 use axle_hir::{CallEffect, HirExpr, HirType, TypeId};
@@ -54,16 +55,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // Lower the call args once (the receiver plus the user args); every
     // case calls the same argument values, only the callee differs.
     let lowered = args::lower_args(cg, args, args::ArgProofs::Stamped(effect))?;
-    // The receiver is the most likely value to have been mis-shaped by
-    // an upstream arg wrap, so guard the pointer category explicitly
-    // (mirroring the guarded receiver matches in `match_expr`) instead
-    // of letting inkwell's `into_pointer_value` panic on a mismatch.
-    // Argument 0 is the receiver, and it is the value most likely to have been
-    // mis-shaped by an upstream arg wrap, so the pointer category is asked for
-    // rather than assumed.
-    let recv_ptr = lowered
-        .ptr_at(0)
-        .map_err(|_| internal_err(msg::TRAIT_DISPATCH_RECEIVER_NOT_PTR))?;
+    let recv_ptr = receiver_ptr(&lowered)?;
 
     let tag = downcast::expect_int(
         cg.ir()
@@ -143,4 +135,24 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         Some(slot) => Ok(cg.typed_load(slot, result_ty, labels::LL_TRAIT_DISPATCH_VAL)?),
         None => Ok(cg.unit_placeholder()),
     }
+}
+
+/// The object pointer the `__type_id` is read from — argument 0, the receiver
+/// sema prepends.
+///
+/// Two refusals rather than the kernel door's one, because they name different
+/// drifts: an absent receiver is sema failing to prepend it, a non-pointer one
+/// is an upstream arg wrap having reshaped it. The category is asked rather
+/// than assumed because the receiver is the argument a wrap is likeliest to
+/// have touched.
+///
+/// # Errors
+/// [`CodegenError`] in both of those cases.
+fn receiver_ptr<'ctx>(lowered: &CallArgs<'ctx>) -> Result<PointerValue<'ctx>, CodegenError> {
+    if lowered.is_empty() {
+        return Err(internal_err(msg::TRAIT_DISPATCH_NO_RECEIVER));
+    }
+    lowered
+        .ptr_at(0)
+        .map_err(|_| internal_err(msg::TRAIT_DISPATCH_RECEIVER_NOT_PTR))
 }

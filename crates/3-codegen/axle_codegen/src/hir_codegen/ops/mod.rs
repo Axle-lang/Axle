@@ -13,8 +13,6 @@
 //! - [`cmp`]: comparisons (numeric + pointer-pair shortcut).
 //! - this file: bitwise + unary ops (small, no auxiliary state).
 
-use super::{optimization, ProgramCodegen};
-
 mod arith;
 pub(in crate::hir_codegen) mod cmp;
 mod const_div;
@@ -29,13 +27,16 @@ pub(in crate::hir_codegen) use cmp::cmp;
 pub(in crate::hir_codegen) use div_guard::SignedDivGuard;
 pub(in crate::hir_codegen) use float_intrinsic::lower as lower_float_intrinsic;
 
-use crate::error::CodegenError;
-use crate::labels;
+use inkwell::values::{BasicValueEnum, IntValue};
+
 use axle_codegen_kernel::compare::IntCmp;
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::FnBuilder;
 use axle_hir::{BitOp, HirExpr, HirType, ScalarSignedness, UnaryOp};
-use inkwell::values::{BasicValueEnum, IntValue};
+
+use super::{optimization, ProgramCodegen};
+use crate::error::CodegenError;
+use crate::labels;
 
 /// Lower a bitwise op. `>>` is arithmetic (sign-replicating, `ashr`);
 /// `>>>` is logical (zero-fill, `lshr`).

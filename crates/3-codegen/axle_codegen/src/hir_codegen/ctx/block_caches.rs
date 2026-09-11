@@ -68,9 +68,11 @@ impl<'a, 'ctx> BlockCacheRegistry<'a, 'ctx> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::cache_keys::{ArithCacheKey, CastCacheKey, CastOp, GepCacheKey, GepIndex};
-    use super::super::emit_state::HeapPtrSlot;
     use super::*;
+    use crate::hir_codegen::ctx::cache_keys::{
+        ArithCacheKey, CastCacheKey, CastOp, GepCacheKey, GepIndex,
+    };
+    use crate::hir_codegen::ctx::emit_state::HeapPtrSlot;
     use crate::labels;
     use axle_codegen_kernel::support::{LlvmTypeId, LlvmTypeIdentity, SsaIdentity};
     use axle_hir::{ArithOp, HirNodeId};

@@ -2,9 +2,10 @@
 //!
 //! [`RuntimeCall::new`] names a catalogued symbol and reads its shape from
 //! `abi::runtime_fn`. The call site supplies values and nothing else: the
-//! return type it used to state, and the parameter widths it used to imply
-//! from the values it happened to pass, both come from the row the runtime's
-//! own `extern "C"` is written against.
+//! return type and the parameter widths both come from the row the runtime's
+//! own `extern "C"` is written against, so a site cannot state a signature the
+//! callee does not have — the linker resolves the symbol either way, nothing
+//! faults at the boundary, and the callee reads a frame the caller never built.
 //!
 //! [`RuntimeCall::shaped`] is the door for the rest — a symbol computed at the
 //! site, or one answering a shape `ReturnTy` cannot spell. There the caller
@@ -32,7 +33,7 @@ use crate::labels;
 
 /// Fluent builder — see the module doc. Construct via [`RuntimeCall::new`] or
 /// [`RuntimeCall::shaped`], add each argument, then `.build(label)`.
-pub(crate) struct RuntimeCall<'cg, 'ctx, 'hir> {
+pub(in crate::hir_codegen) struct RuntimeCall<'cg, 'ctx, 'hir> {
     cg: &'cg mut ProgramCodegen<'ctx, 'hir>,
     symbol: &'cg str,
     /// What a [`RuntimeCall::shaped`] caller says comes back; `None` when the
@@ -97,9 +98,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
     /// # Errors
     /// For a catalogued symbol, `msg::runtime_arg_count_off_catalogue` or
     /// `msg::runtime_arg_type_off_catalogue` when the values do not match the
-    /// row — a wrong count, or a width the row does not declare. That is the
-    /// check the old shape could not make: it built the signature *from* the
-    /// arguments, so any set of them agreed with itself.
+    /// row — a wrong count, or a width the row does not declare.
     pub(in crate::hir_codegen) fn build(
         self,
         label: &str,
@@ -159,10 +158,11 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
 
 /// Refuse arguments that are not what the declared function takes.
 ///
-/// The comparison the builder could not make while it assembled the signature
-/// from the arguments: any set of them agreed with itself. Now the declaration
-/// comes from the catalogue, so the values have something to be wrong against
-/// — a count the callee does not take, or a width it does not read.
+/// The comparison is possible only because the declaration comes from the
+/// catalogue rather than from the arguments: a signature assembled out of the
+/// values agrees with any set of them, so the values have nothing to be wrong
+/// against. Against the row they do — a count the callee does not take, or a
+/// width it does not read.
 fn check_args_against<'ctx>(
     symbol: &str,
     f: FunctionValue<'ctx>,

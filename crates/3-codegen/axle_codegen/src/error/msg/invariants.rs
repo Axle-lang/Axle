@@ -279,15 +279,6 @@ pub const UNSUPPORTED_FOR_OVER_NON_RANGE: &str =
     "for-of/for-in over a non-Range iterable — iterator protocol \
      lowering is pending; only `for (x of lo..hi)` is currently supported";
 
-// ── `fill_heap_buffer` invariants — `aggregates::array::fill_heap_buffer`
-//    uses these for the three internal-bug paths (no enclosing
-//    function, detached BB, and the unsized-element case the
-//    `memset` fast path can hit if a future type lands without a
-//    statically-known size). Centralised here so a future rename
-//    of either helper only edits one site.
-
-pub const FILL_HEAP_BUFFER_NO_INSERT_BLOCK: &str = "fill_heap_buffer: no insert block";
-pub const FILL_HEAP_BUFFER_DETACHED_BLOCK: &str = "fill_heap_buffer: detached block";
 /// `aggregates::array::concat` — the spread copy loop needs the enclosing
 /// function to append its loop blocks; a detached builder is an invariant
 /// break upstream.
@@ -357,8 +348,6 @@ pub const REALLOC_OLD_BASE_NOT_A_POINTER: &str =
      arms";
 pub const ARENA_INLINE_SLOW_VOID: &str =
     "axle_arena_alloc_slow callsite produced no basic value (signature mismatch in slow-path declaration)";
-pub const ARENA_INLINE_NO_INSERT_BLOCK: &str =
-    "emit_arena_alloc called without an active insert block / parent function";
 
 // ── `self` / `super` / class hierarchy invariants ────────────────────────
 
@@ -436,15 +425,6 @@ pub const SPAWN_COMPOSITE_RESULT_NONE: &str =
     "spawn thunk: composite result is None on the box path — target returned \
      void but the HIR type is composite; sema's async return-type gate (E0729) \
      should prevent this";
-/// Builder had no active insert block after emitting the composite-box
-/// or composite-throw basic block inside a spawn thunk. Indicates an
-/// LLVM IR builder state violation — should never occur in practice.
-pub const THUNK_COMPOSITE_NO_INSERT_BLOCK: &str =
-    "spawn thunk: builder has no active insert block after composite-result branch";
-
-pub const DROP_ENUM_NO_BLOCK: &str =
-    "internal: DropEnumPayload emitted with no current basic block — the \
-     drop-insertion pass placed the cleanup outside a function body";
 
 // ── Control-flow invariants ──────────────────────────────────────────────
 

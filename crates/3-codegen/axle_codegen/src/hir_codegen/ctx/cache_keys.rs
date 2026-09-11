@@ -27,10 +27,10 @@ use axle_codegen_kernel::support::{LlvmTypeId, SsaId};
 /// index and a `sext`ed signed one — so they must not share a cache slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum CastOp {
-    /// `build_int_s_extend`.
+    /// The high bit fills the destination.
     SignExtend,
-    /// `build_int_z_extend`, chosen at the GEP-index widening site when the
-    /// index is provably non-negative.
+    /// Zeroes fill it — chosen at the GEP-index widening site when the index
+    /// is provably non-negative, so the non-negativity travels onward.
     ZeroExtend,
 }
 

@@ -38,8 +38,9 @@ use crate::error::CodegenError;
 /// this one — it stamps the count, not the weight).
 const UNKNOWN_LOOP_BACKEDGE_WEIGHT: u32 = 1024;
 
-/// Per-profile branch weight pair. `(true_taken, false_taken)`
-/// matches the operand order of `build_conditional_branch`.
+/// Per-profile branch weight pair. `(true_taken, false_taken)` matches the
+/// operand order of `cond_br`, which is the order a region's `branch()` hands
+/// back — so a profile attached to a region weights the edge its labels name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BranchProfile {
     /// Post-call `axle_has_exception` poll: the throw path is

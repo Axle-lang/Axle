@@ -9,7 +9,7 @@
 //! (the dispatcher-handler exception to the `lower_`/`emit_` naming rule).
 
 use axle_common::abi::symbol;
-use axle_hir::{CallEffect, HirCallTarget, HirExpr, HirExprKind, HirType};
+use axle_hir::{CallEffect, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::alloc::dtor;
@@ -70,7 +70,7 @@ pub(in crate::hir_codegen) fn lower_close_stdlib_handle<'ctx, 'hir>(
         handle.id,
         handle.span,
         HirType::Unit,
-        HirExprKind::Call(axle_hir::HirCallExpr {
+        HirExprKind::Call(HirCallExpr {
             target: HirCallTarget::Function(teardown),
             args: vec![handle.clone()],
             callee_span: handle.span,

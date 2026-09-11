@@ -75,7 +75,7 @@ pub(in crate::hir_codegen) fn cold_if_arm(cg: &ProgramCodegen<'_, '_>, id: HirNo
 /// The largest value sema proved an allocation's element count can take, keyed by
 /// the count expression's node id, or `None` when no finite ceiling was proved.
 ///
-/// Read by [`super::super::mem::array_size`] to decide whether the byte-size
+/// Read by [`crate::hir_codegen::mem::array_size`] to decide whether the byte-size
 /// arithmetic can overflow. The ceiling lives in `HirProgram::nonneg_values`
 /// (the interval `range` recorded for that node) rather than on the payload,
 /// because the same interval already travels there for the `count >= 0` question

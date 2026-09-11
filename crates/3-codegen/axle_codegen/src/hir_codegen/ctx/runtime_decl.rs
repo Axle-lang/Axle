@@ -58,9 +58,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// instantiation; a SIMD kernel, one per lane count; a stdlib name mangled
     /// from a module path. Everything else goes through [`Self::declare_runtime`].
     ///
-    /// **Bypasses [`ModuleCg::declare_function`] by design**: dedup is by symbol
-    /// name, so nothing here touches the `mcg.functions` index that
-    /// [`ModuleCg::functions`]'s freeze protects.
+    /// **Bypasses `ModuleCg::declare_function` by design**: dedup is by symbol
+    /// name, so nothing here touches the `mcg.functions` index that its freeze
+    /// protects.
     ///
     /// # Errors
     /// `msg::runtime_symbol_is_catalogued` when `symbol` has a row: the table

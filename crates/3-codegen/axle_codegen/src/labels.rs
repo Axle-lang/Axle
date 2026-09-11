@@ -1105,27 +1105,16 @@ pub const LL_JOIN_RESUME_EXIT_BB: &str = "join_resume.exit";
 pub const LL_SPAWN_ARGS_ALLOC: &str = "spawn_args_alloc";
 pub const LL_SPAWN_ARGS_FREE: &str = "spawn_args_free";
 pub const LL_SPAWN_BODY_CALL: &str = "spawn_body_call";
-pub const LL_SPAWN_RET_ZEXT_I64: &str = "zext_i64";
-pub const LL_SPAWN_RET_SEXT_I64: &str = "sext_i64";
-pub const LL_SPAWN_RET_F32_TO_F64: &str = "spawn_ret_f32_to_f64";
-pub const LL_SPAWN_RET_F64_BITS: &str = "spawn_ret_f64_bits";
 pub const LL_SPAWN_RET_PTR_TO_I64: &str = "spawn_ret_ptr_to_i64";
 /// The spawn result crossing into the runtime's uniform `i64` slot.
 ///
-/// One name for every encoding, where the widen side once carried one per
-/// shape: the kernel's `widen_to_abi64` names its own intermediate steps, so a
-/// per-shape name here would only describe half of a conversion the reader can
-/// see in full.
+/// One name for every encoding: the kernel's `widen_to_abi64` names its own
+/// intermediate steps, so a per-shape name here would describe half of a
+/// conversion the reader can see in full.
 pub const LL_SPAWN_RET_ABI64: &str = "spawn_ret_abi64";
 /// The await result crossing back out of that slot — the mirror of
 /// [`LL_SPAWN_RET_ABI64`], and named as one for the same reason.
 pub const LL_AWAIT_ABI64: &str = "await_abi64";
-pub const LL_AWAIT_TRUNC_BOOL: &str = "trunc_bool";
-pub const LL_AWAIT_TRUNC_I8: &str = "trunc_i8";
-pub const LL_AWAIT_TRUNC_I16: &str = "trunc_i16";
-pub const LL_AWAIT_TRUNC_I32: &str = "trunc_i32";
-pub const LL_AWAIT_F64_BITS: &str = "await_f64_bits";
-pub const LL_AWAIT_F64_TO_F32: &str = "await_f64_to_f32";
 pub const LL_AWAIT_TO_PTR: &str = "await_to_ptr";
 pub const LL_SPAWN_RET_BOX_ALLOC: &str = "spawn_ret_box_alloc";
 pub const LL_AWAIT_BOX_LOAD: &str = "await_box_load";

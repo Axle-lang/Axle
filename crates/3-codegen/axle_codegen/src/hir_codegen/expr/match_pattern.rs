@@ -128,10 +128,6 @@ fn match_struct<'ctx, 'hir>(
             phys_idx,
             &labels::ll_field_gep(phys_idx),
         )?;
-        // Load the field with its declared LLVM type. The struct
-        // layout already encoded the right elem type, so a
-        // `build_load` against the loaded BasicTypeEnum reads the
-        // exact width.
         // The width is the address's — asked of the struct once, by the GEP
         // that computed the offset, rather than a second time here.
         let field_val = cg.ir().load_at(gep, labels::LL_FIELD_LOAD)?;
@@ -149,8 +145,8 @@ fn match_struct<'ctx, 'hir>(
 }
 
 /// Lower an or-pattern: `(scrut matches a) | (scrut matches b) | …`.
-/// Folds each branch's `i1` result with `build_or` so the dispatcher
-/// gets a single bool back. An empty branch list is a sema bug
+/// Folds the branches' predicates with `cond_or` so the dispatcher gets one
+/// predicate back. An empty branch list is a sema bug
 /// (it would always match nothing) — fail loudly with `Internal`
 /// instead of silently emitting `const_bool(false)`, which would
 /// compile to a match arm that never fires.
@@ -191,9 +187,8 @@ fn match_null_literal<'ctx, 'hir>(
 }
 
 /// Emit `icmp eq scrutinee, <const>` for a single literal arm
-/// (int, bool, char). `signed` mirrors how the constant is encoded
-/// against `IntType::const_int` so negative i32 / i64 patterns
-/// compare correctly.
+/// (int, bool, char). `signed` says whether the literal's high bit fills the
+/// scrutinee's width, so a negative i32 / i64 pattern compares correctly.
 fn match_int_eq<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     scrutinee: BasicValueEnum<'ctx>,
@@ -235,7 +230,7 @@ fn match_string_literal<'ctx, 'hir>(
 /// Lower a range pattern (`lo..hi` / `lo..=hi`) to
 /// `(scrut >= lo) & (scrut < hi)` (or `<= hi` when inclusive). Both
 /// halves use signed comparisons so negative bounds work; the trailing
-/// `build_and` produces the single `i1` the dispatcher returns.
+/// `cond_and` produces the single predicate the dispatcher returns.
 ///
 /// Lo / hi are arbitrary HIR expressions (constant or runtime) —
 /// `lower_expr` materialises them; LLVM folds the constant case at

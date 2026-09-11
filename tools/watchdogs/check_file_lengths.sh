@@ -42,7 +42,7 @@ ORGANIC_ALLOWLIST=(
     'crates/2-sema/axle_sema/src/hir_builder/ctx/lower_ctx.rs'  # the LowerCtx state container — cohesive lowering state, no natural split
     'crates/0-base/axle_hir/src/ty/classify.rs'      # one enumerated verdict per HirType variant per predicate — flat predicate table, no natural split
     'crates/2-sema/axle_sema/src/hir_passes/escape/arena/escape.rs'  # frame-escape walker + the rustfmt-expanded exhaustive HirExprKind no-op enumeration (compile-forced arena-UAF guard) — the overage is a flat variant list, no cohesion split
-    'crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/catalog.rs'  # one LLVM attribute set per runtime symbol — a flat table with no cohesion boundary to cut at; its projection and appliers live in the sibling mod.rs
+    'crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/catalog.rs'  # one LLVM attribute set per runtime symbol — a flat table with no cohesion boundary to cut at; its projection and appliers live in the sibling plan.rs
     'crates/0-base/axle_hir/src/visitor/visit.rs'  # the HIR visitor descent skeleton — one arm per HirExprKind/HirStmtKind, the exhaustiveness contract lives in one match, no cohesion split
     'crates/0-base/axle_hir/src/visitor/visit_mut.rs'  # the mutable twin of visit.rs — same one-arm-per-kind exhaustive descent skeleton, the CONV-028 contract lives in one match, no cohesion split
     'crates/2-sema/axle_sema/src/hir_analyses/param_ref_attrs.rs'  # per-variant reference-attribute walker — flat HirExprKind enumeration, no natural split (sibling of escape/arena/escape.rs)

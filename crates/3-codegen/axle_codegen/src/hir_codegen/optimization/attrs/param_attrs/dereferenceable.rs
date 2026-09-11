@@ -8,9 +8,9 @@
 //! loads through it, plus `align(align_of)` for aligned accesses and
 //! vectorisation, opaque pointers having erased the pointee alignment.
 //! Both are projections of one sized-live-pointee fact, read off the
-//! kernel's [`crate::hir_codegen::ProgramCodegen::abi_layout`] oracle
-//! through [`super::super::pointee::layout_of`] — the copy the return
-//! slot shares — with no extra sema.
+//! kernel's [`crate::hir_codegen::ProgramCodegen::abi_layout`] oracle through
+//! [`pointee::layout_of`] — the copy the return slot shares — with no extra
+//! sema.
 //!
 //! ## Soundness — why only own / shared / borrow / arenaref of a class
 //!
