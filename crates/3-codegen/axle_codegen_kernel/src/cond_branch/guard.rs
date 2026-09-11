@@ -5,7 +5,7 @@ use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, InstructionValue, PointerValue};
 
 use crate::builder::{expect_int, Cond, FnBuilder, IrError, IrResult};
-use crate::diamond::Diamond;
+use crate::diamond::{BranchOutcome, Diamond};
 use crate::ir::Block;
 
 /// A φ joining two `i1` incomings answered something else, which cannot happen
@@ -114,13 +114,11 @@ impl<'ctx> CondGuard<'ctx> {
     ) -> IrResult<BasicValueEnum<'ctx>> {
         let work = fb.branch_to_with(self.join, Some(work_value))?;
         fb.position(self.join);
-        Diamond::seal(
-            fb,
-            ty,
-            work,
-            (Some(skip_value), Some(self.entry)),
-            phi_label,
-        )
+        let skip = BranchOutcome::Reached {
+            block: self.entry,
+            value: Some(skip_value),
+        };
+        Diamond::seal(fb, ty, work, skip, phi_label)
     }
 
     /// The same close for a region whose two paths are both **predicates**.

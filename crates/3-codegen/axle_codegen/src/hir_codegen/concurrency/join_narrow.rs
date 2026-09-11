@@ -69,7 +69,7 @@ pub(super) fn narrow_children_into<'ctx>(
         CountedLoopLabels {
             header: labels::LL_JOIN_RESUME_COND_BB,
             body: labels::LL_JOIN_RESUME_BODY_BB,
-            cont: labels::LL_JOIN_RESUME_CONT_BB,
+            latch: labels::LL_JOIN_RESUME_LATCH,
             exit: labels::LL_JOIN_RESUME_EXIT_BB,
             iv: labels::LL_JOIN_RESUME_JV,
             test: labels::LL_JOIN_RESUME_IN_RANGE,

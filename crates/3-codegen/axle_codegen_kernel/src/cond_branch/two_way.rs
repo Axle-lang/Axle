@@ -36,14 +36,23 @@ pub struct CondBranch<'ctx> {
     branch: InstructionValue<'ctx>,
 }
 
-/// The same region past its `then` arm, builder in the `else` one.
+/// A two-sided region past its first arm, builder in the second one.
 ///
-/// It carries the `then` arm's outcome because that pair is what the φ is keyed
-/// on, and it stops being observable the moment the builder leaves.
-#[must_use = "the `else` arm has no terminator until the region is closed"]
+/// It carries the first arm's outcome because that is what the φ is keyed on.
+/// Shared by [`CondBranch`] and [`FastPath`](crate::regions::FastPath): the two
+/// differ only on the open side.
+#[must_use = "the second arm has no terminator until the region is closed"]
 pub struct CondBranchElse<'ctx> {
     join: Block<'ctx>,
     then: BranchOutcome<'ctx>,
+}
+
+impl<'ctx> CondBranchElse<'ctx> {
+    /// The state a region reaches when its first arm is sealed. `pub(crate)`
+    /// because only a region opens one.
+    pub(crate) fn past_first_arm(join: Block<'ctx>, then: BranchOutcome<'ctx>) -> Self {
+        Self { join, then }
+    }
 }
 
 impl<'ctx> CondBranch<'ctx> {

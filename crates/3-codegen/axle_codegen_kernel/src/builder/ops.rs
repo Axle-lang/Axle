@@ -336,19 +336,19 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
 
     /// [`Self::branch_to`], paired with the value the arm produced.
     ///
-    /// A dead arm carries no value: `(None, None)` is [`crate::regions::Diamond::seal`]'s
-    /// spelling for a branch with nowhere to come from, and pairing here is what
-    /// stops each caller from remembering to drop the value itself.
+    /// A dead arm carries no value, so the value is dropped with the edge
+    /// rather than left for each caller to remember.
     ///
     /// # Errors
-    /// Propagates an inkwell builder error from the branch.
+    /// Propagates an inkwell builder error from the branch. The outcome cannot
+    /// be malformed — the value is taken only when the edge is live.
     pub(crate) fn branch_to_with(
         &self,
         dst: Block<'ctx>,
         value: Option<BasicValueEnum<'ctx>>,
     ) -> IrResult<BranchOutcome<'ctx>> {
         let exit = self.branch_to(dst)?;
-        Ok((exit.and(value), exit))
+        BranchOutcome::read(exit.and(value), exit)
     }
 
     /// Bitwise `lhs ^ rhs`.

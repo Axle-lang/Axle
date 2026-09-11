@@ -106,18 +106,13 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
 /// What one declaration's attribute plan takes in, one source of evidence at a
 /// time.
 ///
-/// Methods on the plan rather than free functions over it, because the plan is
-/// the subject: each reads a fact — the build's target, a sema stamp, the unit
-/// plan — and folds it in. `cg` is the environment those facts are read
-/// through, not what the action is about (CONV-010).
+/// Methods on the plan because the plan is what they mutate; `cg` is the
+/// environment the facts are read through (CONV-010). Each hands the plan back,
+/// so the whole set is one expression. [`Self::with_params`] is the only
+/// fallible one and closes the chain.
 ///
-/// Each takes the plan and hands it back, so a declaration's whole attribute
-/// set reads as one expression and no step can be written without its answer
-/// being used. [`Self::with_params`] is the only fallible one and closes the
-/// chain, the shape `RuntimeCall`'s `.arg(…).build(…)?` already has here.
-///
-/// An extension trait because [`FnAttrPlan`] is the kernel's, and the kernel
-/// may name none of the Axle types these read.
+/// An extension trait because [`FnAttrPlan`] is the kernel's, which may name
+/// none of the Axle types these read.
 trait DeclaredAttrs {
     /// `"target-cpu"` / `"target-features"` from the build's options. Takes
     /// nothing at `-O0`, where both are `None`.

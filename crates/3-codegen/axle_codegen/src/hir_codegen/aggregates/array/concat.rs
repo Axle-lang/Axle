@@ -332,7 +332,7 @@ fn copy_spread<'ctx, 'hir>(
         CountedLoopLabels {
             header: labels::LL_CONCAT_COND_BB,
             body: labels::LL_CONCAT_BODY_BB,
-            cont: labels::LL_CONCAT_CONT_BB,
+            latch: labels::LL_CONCAT_LATCH,
             exit: labels::LL_CONCAT_EXIT_BB,
             iv: labels::LL_CONCAT_JV,
             test: labels::LL_CONCAT_IN_RANGE,

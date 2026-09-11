@@ -13,7 +13,7 @@ fn labels() -> CountedLoopLabels<'static> {
     CountedLoopLabels {
         header: "loop.head",
         body: "loop.body",
-        cont: "loop.cont",
+        latch: "loop.cont",
         exit: "loop.exit",
         iv: "i",
         test: "in.range",
@@ -168,7 +168,7 @@ fn test_counted_loop_hands_back_a_latch_the_body_can_rejoin() {
     );
 
     let walk = CountedLoop::open(&fb, slot, bound, Signedness::Unsigned, labels()).expect("open");
-    fb.br(walk.cont()).expect("the body skips to the latch");
+    fb.br(walk.latch()).expect("the body skips to the latch");
     walk.close(&fb).expect("close");
     fb.ret(Some(&i64t.const_zero())).expect("the exit returns");
 

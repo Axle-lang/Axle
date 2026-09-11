@@ -300,7 +300,7 @@ where
         CountedLoopLabels {
             header: labels::LL_ARR_FREE_HEADER_BB,
             body: labels::LL_ARR_FREE_BODY_BB,
-            cont: labels::LL_ARR_FREE_CONT_BB,
+            latch: labels::LL_ARR_FREE_LATCH,
             exit: labels::LL_ARR_FREE_EXIT_BB,
             iv: labels::LL_ARR_FREE_IV,
             test: labels::LL_ARR_FREE_IN_RANGE,

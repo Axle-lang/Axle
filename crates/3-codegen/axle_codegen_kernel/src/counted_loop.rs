@@ -37,8 +37,10 @@ pub struct CountedLoopLabels<'a> {
     pub header: &'a str,
     /// Names the block the caller emits its work into.
     pub body: &'a str,
-    /// Names the latch — where the counter is incremented.
-    pub cont: &'a str,
+    /// Names the latch — where the counter is incremented. Not `cont`: a
+    /// `TagSwitch`'s `cont` is past its region, and a loop's latch is inside
+    /// one, so sharing the word gets the increment where the exit was meant.
+    pub latch: &'a str,
     /// Names the block that follows the loop.
     pub exit: &'a str,
     /// Names the loaded induction variable.
@@ -62,7 +64,7 @@ const SLOT_TYPE_MISMATCH: &str =
 pub struct CountedLoop<'ctx, 'a> {
     slot: Addr<'ctx>,
     header: Block<'ctx>,
-    cont: Block<'ctx>,
+    latch: Block<'ctx>,
     exit: Block<'ctx>,
     iv: IntValue<'ctx>,
     next_label: &'a str,
@@ -93,7 +95,7 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
         let function = fb.current_function()?;
         let header = fb.append_in(function, labels.header);
         let body = fb.append_in(function, labels.body);
-        let cont = fb.append_in(function, labels.cont);
+        let latch = fb.append_in(function, labels.latch);
         let exit = fb.append_in(function, labels.exit);
 
         let counter_ty = bound.get_type();
@@ -113,7 +115,7 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
         Ok(Self {
             slot,
             header,
-            cont,
+            latch,
             exit,
             iv,
             next_label: labels.next,
@@ -128,8 +130,8 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
     /// The latch block. A body that branches away on its own — an inner
     /// guard skipping the rest of an iteration — targets this to rejoin
     /// the loop rather than leaving it.
-    pub fn cont(&self) -> Block<'ctx> {
-        self.cont
+    pub fn latch(&self) -> Block<'ctx> {
+        self.latch
     }
 
     /// Close the loop: reach the latch, increment, branch back, and leave
@@ -142,8 +144,8 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
     /// Propagates an inkwell builder error from the branches or the
     /// increment.
     pub fn close(self, fb: &FnBuilder<'ctx, '_>) -> IrResult<()> {
-        fb.branch_to(self.cont)?;
-        fb.position(self.cont);
+        fb.branch_to(self.latch)?;
+        fb.position(self.latch);
         let one = self.iv.get_type().const_int(1, false);
         let next = fb.int_add(self.iv, one, self.next_label)?;
         fb.store_at(self.slot, next)?;

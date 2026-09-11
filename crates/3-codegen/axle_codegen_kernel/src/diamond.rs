@@ -17,10 +17,62 @@ use inkwell::values::BasicValueEnum;
 use crate::builder::{FnBuilder, IrError, IrResult};
 use crate::ir::Block;
 
-/// A lowered branch: its value and the block it exits from, or `(None,
-/// None)` when the branch terminated early (`return` / `throw` / `break`)
-/// and never reached the merge.
-pub type BranchOutcome<'ctx> = (Option<BasicValueEnum<'ctx>>, Option<Block<'ctx>>);
+/// One side of the merge: whether the arm reached it, and with what.
+///
+/// A value with no edge to carry it has no spelling here — it would name an
+/// incoming block that is not a predecessor, which `verify()` rejects far from
+/// the arm that lost its block. The value stays optional inside `Reached`
+/// because a region that only rejoins produces none; whether that is wrong is
+/// the close's to say, not the type's.
+pub enum BranchOutcome<'ctx> {
+    /// Never reached the merge: the arm returned, threw or broke.
+    Dead,
+    /// Reached it from `block`.
+    Reached {
+        /// The block the arm ends in, which is the φ's incoming — not the
+        /// block it started in, which an arm that opened control flow of its
+        /// own has already left.
+        block: Block<'ctx>,
+        /// What it produced there, when the region answers something.
+        value: Option<BasicValueEnum<'ctx>>,
+    },
+}
+
+impl<'ctx> BranchOutcome<'ctx> {
+    /// Read an arm out of what the builder answered: the block it ended in,
+    /// and the value it produced there.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) for the one combination
+    /// that describes no arm — a value whose block is gone.
+    pub(crate) fn read(
+        value: Option<BasicValueEnum<'ctx>>,
+        block: Option<Block<'ctx>>,
+    ) -> IrResult<Self> {
+        match (value, block) {
+            (None, None) => Ok(Self::Dead),
+            (value, Some(block)) => Ok(Self::Reached { block, value }),
+            (Some(_), None) => Err(IrError::shape(VALUE_WITHOUT_EDGE)),
+        }
+    }
+
+    /// The arm as the φ needs it: a value and the block it comes from.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the arm rejoined
+    /// without a value. The merge then has a predecessor with no incoming,
+    /// which `verify()` reports far from the arm that skipped it.
+    fn incoming(self) -> IrResult<Option<(BasicValueEnum<'ctx>, Block<'ctx>)>> {
+        match self {
+            Self::Dead => Ok(None),
+            Self::Reached {
+                block,
+                value: Some(value),
+            } => Ok(Some((value, block))),
+            Self::Reached { value: None, .. } => Err(IrError::shape(EDGE_WITHOUT_VALUE)),
+        }
+    }
+}
 
 /// The 2-way diamond φ-seal.
 pub struct Diamond;
@@ -47,10 +99,9 @@ impl Diamond {
     /// beforehand (it owns the richer type-mismatch diagnostic).
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when an arm is malformed — a value with no edge to
-    /// the merge, or an edge with no value. A `seal` is the close of a region
-    /// that *answers* something, so every arm reaching the merge owes an
-    /// incoming. Propagates an inkwell builder error from the φ.
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when an arm rejoined with
+    /// no value: a `seal` answers something, so every arm reaching the merge
+    /// owes an incoming. Propagates an inkwell builder error from the φ.
     pub fn seal<'ctx>(
         fb: &FnBuilder<'ctx, '_>,
         ty: BasicTypeEnum<'ctx>,
@@ -58,58 +109,18 @@ impl Diamond {
         els: BranchOutcome<'ctx>,
         phi_label: &str,
     ) -> IrResult<BasicValueEnum<'ctx>> {
-        match (Arm::read(then)?, Arm::read(els)?) {
-            (Arm::Dead, Arm::Dead) => {
+        match (then.incoming()?, els.incoming()?) {
+            (None, None) => {
                 fb.unreachable()?;
                 Ok(fb.zero_of(ty))
             }
-            (Arm::Live { value, block }, Arm::Dead) | (Arm::Dead, Arm::Live { value, block }) => {
-                fb.phi(ty, &[(value, block)], phi_label)
-            }
-            (
-                Arm::Live {
-                    value: tv,
-                    block: tb,
-                },
-                Arm::Live {
-                    value: ev,
-                    block: eb,
-                },
-            ) => {
+            (Some(one), None) | (None, Some(one)) => fb.phi(ty, &[one], phi_label),
+            (Some((tv, tb)), Some((ev, eb))) => {
                 if tv == ev {
                     return Ok(tv);
                 }
                 fb.phi(ty, &[(tv, tb), (ev, eb)], phi_label)
             }
-        }
-    }
-}
-
-/// One side of the merge, as the seal reads it.
-///
-/// The [`BranchOutcome`] pair has four shapes and only two are meaningful, so
-/// it is narrowed once here rather than matched on at each arm of the seal.
-enum Arm<'ctx> {
-    /// Never reached the merge: the arm returned, threw or broke.
-    Dead,
-    /// Reached it from `block`, carrying `value`.
-    Live {
-        value: BasicValueEnum<'ctx>,
-        block: Block<'ctx>,
-    },
-}
-
-impl<'ctx> Arm<'ctx> {
-    /// Narrow an outcome, refusing the two shapes that describe no arm.
-    ///
-    /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) naming which half is missing.
-    fn read(outcome: BranchOutcome<'ctx>) -> IrResult<Self> {
-        match outcome {
-            (None, None) => Ok(Self::Dead),
-            (Some(value), Some(block)) => Ok(Self::Live { value, block }),
-            (Some(_), None) => Err(IrError::shape(VALUE_WITHOUT_EDGE)),
-            (None, Some(_)) => Err(IrError::shape(EDGE_WITHOUT_VALUE)),
         }
     }
 }

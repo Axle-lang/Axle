@@ -101,7 +101,7 @@ pub mod regions {
     };
     pub use crate::counted_loop::{CountedLoop, CountedLoopLabels};
     pub use crate::diamond::{BranchOutcome, Diamond};
-    pub use crate::fast_path::{FastPath, FastPathFallback, FastPathLabels};
+    pub use crate::fast_path::{FastPath, FastPathLabels};
     pub use crate::synth_fn::{SynthFn, SynthFnPlan};
     pub use crate::tag_switch::{TagSwitch, TagSwitchLabels};
 }

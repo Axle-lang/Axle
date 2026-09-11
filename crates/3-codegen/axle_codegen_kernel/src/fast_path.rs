@@ -13,11 +13,10 @@
 //! Exit: the builder at the join, with the φ of both paths — or at the join
 //! with no φ, for a path that produces nothing.
 
-use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, InstructionValue};
 
 use crate::builder::{Cond, FnBuilder, IrError, IrResult};
-use crate::diamond::{BranchOutcome, Diamond};
+use crate::cond_branch::CondBranchElse;
 use crate::ir::Block;
 
 /// The hot path ended in no block, so there is nothing to sink the fallback
@@ -48,13 +47,6 @@ pub struct FastPathLabels<'a> {
 pub struct FastPath<'ctx> {
     fallback: Block<'ctx>,
     join: Block<'ctx>,
-}
-
-/// The same path past its hot side, builder in the fallback.
-#[must_use = "the fallback has no terminator until the path is sealed"]
-pub struct FastPathFallback<'ctx> {
-    join: Block<'ctx>,
-    fast: BranchOutcome<'ctx>,
 }
 
 impl<'ctx> FastPath<'ctx> {
@@ -100,9 +92,12 @@ impl<'ctx> FastPath<'ctx> {
     /// fallback.
     ///
     /// `None` is a path that answers nothing, and pairs with
-    /// [`FastPathFallback::close`]. A value passed for a block that already
+    /// [`CondBranchElse::close`]. A value passed for a block that already
     /// terminated is discarded rather than stored — the same reading
     /// [`crate::regions::CondBranch::otherwise`] applies.
+    ///
+    /// The answer is [`CondBranchElse`]: past the hot arm nothing is left that
+    /// is specific to a fast path.
     ///
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when the hot path ended in no block, or when LLVM
@@ -112,7 +107,7 @@ impl<'ctx> FastPath<'ctx> {
         self,
         fb: &FnBuilder<'ctx, '_>,
         value: Option<BasicValueEnum<'ctx>>,
-    ) -> IrResult<FastPathFallback<'ctx>> {
+    ) -> IrResult<CondBranchElse<'ctx>> {
         let last_hot = fb
             .insert_block()
             .ok_or_else(|| IrError::shape(NO_HOT_BLOCK))?;
@@ -122,40 +117,6 @@ impl<'ctx> FastPath<'ctx> {
             .and_then(|()| self.join.move_after(self.fallback))
             .map_err(|()| IrError::shape(REORDER_REFUSED))?;
         fb.position(self.fallback);
-        Ok(FastPathFallback {
-            join: self.join,
-            fast,
-        })
-    }
-}
-
-impl<'ctx> FastPathFallback<'ctx> {
-    /// Close a path that produces no value, leaving the builder at the join.
-    ///
-    /// # Errors
-    /// Propagates an inkwell builder error from the branch.
-    pub fn close(self, fb: &FnBuilder<'ctx, '_>) -> IrResult<()> {
-        fb.branch_to(self.join)?;
-        fb.position(self.join);
-        Ok(())
-    }
-
-    /// Close a path that produces a value: seal the fallback, land at the
-    /// join, return the φ of type `ty`.
-    ///
-    /// # Errors
-    /// Propagates the branch's error and [`Diamond::seal`]'s — which is what
-    /// refuses paths that disagree about producing a value, in either
-    /// direction.
-    pub fn seal(
-        self,
-        fb: &FnBuilder<'ctx, '_>,
-        ty: BasicTypeEnum<'ctx>,
-        fallback_value: Option<BasicValueEnum<'ctx>>,
-        phi_label: &str,
-    ) -> IrResult<BasicValueEnum<'ctx>> {
-        let slow = fb.branch_to_with(self.join, fallback_value)?;
-        fb.position(self.join);
-        Diamond::seal(fb, ty, self.fast, slow, phi_label)
+        Ok(CondBranchElse::past_first_arm(self.join, fast))
     }
 }
