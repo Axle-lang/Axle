@@ -29,9 +29,12 @@ result. The kernel states this contract explicitly in every interface.
 
 ## Purity boundary (R-09)
 
-The kernels depend only on `axle_common` (`axle_sema_kernel`) or `inkwell`
-(`axle_codegen_kernel`), and reference no Axle domain type (`HirProgram`,
-`HirExpr`, `AxleType`, …). `tools/watchdogs/check_l0_purity.sh` greps their
+The kernels reference no Axle domain type (`HirProgram`, `HirExpr`,
+`AxleType`, …), and read only the **mechanism** half of `axle_common`:
+`IntKind` / `IntBits` and `strength_reduce`, which name no language. Its
+policy half stays above them — `limits` states where a field of an Axle
+object lives, `abi` names Axle's runtime symbols, and a kernel reading
+either is one another language's back end cannot reuse. `tools/watchdogs/check_l0_purity.sh` greps their
 sources and manifests; `tools/watchdogs/check_layers.sh` pins the forbidden
 edges.
 

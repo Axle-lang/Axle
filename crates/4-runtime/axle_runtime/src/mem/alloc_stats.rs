@@ -12,7 +12,7 @@
 //!
 //! These shims are never called by an ordinary build. `axle build
 //! --alloc-stats` redirects the module's allocator declarations onto them
-//! (`axle_codegen_kernel::redirect::redirect_allocators`, whose
+//! (`axle_codegen`'s `compiler::alloc_stats::redirect_allocators`, whose
 //! `ALLOC_STATS_REDIRECTS` table is where the pairing with these names lives),
 //! which is what makes the counting free when it is off: the emitted code calls
 //! `malloc` exactly as before, and the linker drops everything here. Because

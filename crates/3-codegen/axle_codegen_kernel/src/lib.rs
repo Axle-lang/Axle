@@ -70,7 +70,6 @@ mod native_ir;
 mod passes;
 mod redirect;
 mod scoped_cache;
-mod strength_reduce;
 mod synth_fn;
 mod tag_switch;
 mod target;
@@ -128,8 +127,8 @@ pub mod bounds {
 /// yet.
 pub mod calls {
     pub use crate::builder::{
-        abi_fn_type, code_fn_type, nth_param, ArgMismatch, CallArgs, CallShape, FnParams,
-        ShapedReturn,
+        abi_fn_type, code_fn_type, nth_param, AbiParam, AbiReturn, ArgMismatch, CallArgs,
+        CallShape, FnParams, ShapedReturn,
     };
 }
 
@@ -242,7 +241,9 @@ pub mod module {
         LL_ATTR_TARGET_CPU, LL_ATTR_TARGET_FEATURES,
     };
     pub use crate::native_ir::{NativeIrFoldError, NativeIrLeaf, NativeIrRegistry};
-    pub use crate::redirect::{redirect_allocators, RedirectOutcome, ALLOC_STATS_REDIRECTS};
+    pub use crate::redirect::{
+        redirect_symbol, redirect_symbols, RedirectOutcome, ERR_EMPTY_SYMBOL, ERR_REDIRECT_TO_SELF,
+    };
 }
 
 /// Target, optimisation, emission — from a module to a file.
@@ -275,5 +276,4 @@ pub mod support {
     pub use crate::scoped_cache::{
         BlockScoped, CacheScope, Clearable, FnScoped, ScopedCache, ScopedCacheSet,
     };
-    pub use crate::strength_reduce::signed_magic_64;
 }

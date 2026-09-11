@@ -26,6 +26,7 @@ use super::join_resume::build_join_resume;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+use crate::hir_codegen::mem::ObjectHeaders;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 

@@ -43,7 +43,7 @@ pub const STRING_POOL_FREE: &str = "axle_string_pool_free";
 // module's allocator *declarations* onto these names, so the tally covers
 // stdlib and runtime allocations as well as the user's; an ordinary build
 // never names them and the linker drops them. Paired with the libc constants
-// above in `axle_codegen_kernel::module::ALLOC_STATS_REDIRECTS`, the one place
+// above in `axle_codegen`'s `compiler::alloc_stats::ALLOC_STATS_REDIRECTS`, the one place
 // the pairing is written down.
 pub const STATS_MALLOC: &str = "__axle_stats_malloc";
 pub const STATS_CALLOC: &str = "__axle_stats_calloc";

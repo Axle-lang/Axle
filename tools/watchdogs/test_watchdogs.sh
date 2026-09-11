@@ -371,6 +371,7 @@ expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purit
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_kind"                   "a kernel source naming HirExprKind is rejected — a word-anchored HirExpr missed it"
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_dep_table"              "a [dependencies.axle_hir] table is rejected — the crate names the table, not a line in it"
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_dep_platform"           "a [target.'cfg(windows)'.dependencies] axle_hir is rejected"
+expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_policy"                 "a kernel reading axle_common::limits is rejected — the dependency is allowed, the layout half is not"
 expect_gate pass check_l0_purity.sh                        "${FIXTURES}/l0_purity/good"                       "a comment naming the consumer crate is prose, not a dependency"
 expect_gate fail check_no_local_id_in_metadata_label.sh    "${FIXTURES}/no_local_id_in_metadata_label/bad_numeric"       "a TBAA node label factory taking a numeric id is rejected"
 expect_gate fail check_no_local_id_in_metadata_label.sh    "${FIXTURES}/no_local_id_in_metadata_label/bad_numeric_split" "the same factory is rejected with its signature split across lines"

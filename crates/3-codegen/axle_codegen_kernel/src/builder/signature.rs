@@ -14,8 +14,6 @@ use inkwell::context::Context;
 use inkwell::types::{ArrayType, BasicMetadataTypeEnum, BasicType, FunctionType};
 use inkwell::values::{BasicValueEnum, FunctionValue};
 
-use axle_common::abi::runtime_fn::{ParamTy, ReturnTy};
-
 use super::{opaque_ptr_type, IrError, IrResult};
 
 /// The signature being walked has more parameters than the function declares.
@@ -58,33 +56,65 @@ pub fn array_type_of<'ctx, T: BasicType<'ctx>>(elem: T, count: u64) -> IrResult<
     Ok(elem.array_type(n))
 }
 
-/// The LLVM signature an `abi::runtime_fn` row describes.
+/// A parameter of a C-ABI signature the caller holds without LLVM in reach.
 ///
-/// The catalogue states a runtime symbol's shape in types it can name without
-/// LLVM — `ParamTy` / `ReturnTy` — and this is the one place that turns them
-/// into a `FunctionType`. It lives here because a caller that assembled the
-/// parameter list itself would import inkwell's type enums to do it, which is
-/// the dependency the back end is being taken off.
+/// The kernel's own copy, for the reason [`crate::support::Arity`] is one: a
+/// back end's table states a signature in whatever vocabulary it has, and maps
+/// onto this at the registration point. Reading the back end's enum instead
+/// would put this crate on the domain table that declares it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AbiParam {
+    /// An opaque pointer.
+    Ptr,
+    /// A 32-bit integer.
+    I32,
+    /// A 64-bit integer.
+    I64,
+    /// A 64-bit float.
+    F64,
+}
+
+/// What such a signature answers with. [`AbiParam`]'s companion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AbiReturn {
+    /// Nothing.
+    Void,
+    /// An opaque pointer.
+    Ptr,
+    /// A 32-bit integer.
+    I32,
+    /// A 64-bit integer.
+    I64,
+    /// An `i1` — what a polling primitive answers.
+    Bool,
+}
+
+/// The LLVM signature an ABI row describes.
+///
+/// The one place a signature stated without LLVM becomes a `FunctionType`. It
+/// lives here because a caller that assembled the parameter list itself would
+/// import inkwell's type enums to do it, which is the dependency the back end
+/// is being taken off.
 pub fn abi_fn_type<'ctx>(
     ctx: &'ctx Context,
-    params: &[ParamTy],
-    ret: ReturnTy,
+    params: &[AbiParam],
+    ret: AbiReturn,
 ) -> FunctionType<'ctx> {
     let params: Vec<BasicMetadataTypeEnum<'ctx>> = params
         .iter()
         .map(|p| match p {
-            ParamTy::Ptr => opaque_ptr_type(ctx).into(),
-            ParamTy::I32 => ctx.i32_type().into(),
-            ParamTy::I64 => ctx.i64_type().into(),
-            ParamTy::F64 => ctx.f64_type().into(),
+            AbiParam::Ptr => opaque_ptr_type(ctx).into(),
+            AbiParam::I32 => ctx.i32_type().into(),
+            AbiParam::I64 => ctx.i64_type().into(),
+            AbiParam::F64 => ctx.f64_type().into(),
         })
         .collect();
     match ret {
-        ReturnTy::Void => ctx.void_type().fn_type(&params, false),
-        ReturnTy::Ptr => opaque_ptr_type(ctx).fn_type(&params, false),
-        ReturnTy::I32 => ctx.i32_type().fn_type(&params, false),
-        ReturnTy::I64 => ctx.i64_type().fn_type(&params, false),
-        ReturnTy::Bool => ctx.bool_type().fn_type(&params, false),
+        AbiReturn::Void => ctx.void_type().fn_type(&params, false),
+        AbiReturn::Ptr => opaque_ptr_type(ctx).fn_type(&params, false),
+        AbiReturn::I32 => ctx.i32_type().fn_type(&params, false),
+        AbiReturn::I64 => ctx.i64_type().fn_type(&params, false),
+        AbiReturn::Bool => ctx.bool_type().fn_type(&params, false),
     }
 }
 

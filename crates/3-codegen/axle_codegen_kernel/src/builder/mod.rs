@@ -39,7 +39,6 @@ mod fat_ptr;
 mod flags;
 mod fp_flags;
 mod gep;
-mod header_fields;
 mod memory;
 mod ops;
 mod overflow;
@@ -77,7 +76,7 @@ pub use fp_flags::{stamp_fast_math, stamp_fast_math_on_value, FastMath};
 pub use ops::SyncScope;
 pub use phi_seal::PhiSeal;
 pub use prefetch::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec};
-pub use signature::{abi_fn_type, array_type_of, nth_param, ShapedReturn};
+pub use signature::{abi_fn_type, array_type_of, nth_param, AbiParam, AbiReturn, ShapedReturn};
 pub use tagged::tag_first_constant;
 pub use window::{IntWindow, WindowGuard, WindowGuardLabels};
 

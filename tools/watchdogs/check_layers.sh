@@ -193,10 +193,11 @@ done
 
 # Upward edges that are declared and accepted, each "<crate>:<dep>". An entry
 # here is a claim somebody made, not a hole: both kernels reach `axle_common`
-# for the constants and ABI names the whole workspace shares, and say so in
-# their own `//! Depends on:` line. Whether that is the right shape is an
-# architectural question — this gate's job is to keep it *visible* rather than
-# let the next one in be silent.
+# for its machine-integer vocabulary (`IntKind` / `IntBits`,
+# `strength_reduce`), which names no language, and say so in their own
+# `//! Depends on:` line. *Which part* of that crate a kernel may read is
+# R-09's answer, held by check_l0_purity.sh: the layout and ABI halves are
+# policy and stay above. This gate holds the edge; that one holds its shape.
 DECLARED_UPWARD=(
     "axle_sema_kernel:axle_common"
     "axle_codegen_kernel:axle_common"

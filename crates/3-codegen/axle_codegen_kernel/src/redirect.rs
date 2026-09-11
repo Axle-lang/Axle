@@ -26,26 +26,23 @@
 //! peephole would have removed. That is a bounded, one-directional bias: the
 //! redirected build never allocates *less* than the plain one.
 //!
-//! Pure inkwell mechanism — references no domain type (R-09). The names it
-//! pairs come from `axle_common::abi`, the shared constant table both the
-//! back-end and the runtime already read; *whether* to run a redirect is the
-//! back-end's decision and the only part of this that lives outside here.
+//! Pure inkwell mechanism — it names no symbol of its own. *Which* pairs to
+//! apply, and whether to apply any, is the back end's, and the table lives
+//! with the flag that installs it.
 
 use inkwell::module::Module;
-
-use axle_common::abi;
 
 use crate::builder::{IrError, IrResult};
 
 /// The refusal when a redirect is asked for with an empty symbol name. An empty
 /// name matches nothing and would read as [`RedirectOutcome::Absent`] — a
 /// well-formed "nothing to do" answer to a malformed question.
-pub(crate) const ERR_EMPTY_SYMBOL: &str = "a redirect needs two non-empty symbol names";
+pub const ERR_EMPTY_SYMBOL: &str = "a redirect needs two non-empty symbol names";
 
 /// The refusal when a symbol is redirected onto itself. Harmless to perform and
 /// impossible to mean, so it is a mistake at the call site rather than a state
 /// of the module.
-pub(crate) const ERR_REDIRECT_TO_SELF: &str = "a symbol cannot be redirected onto itself";
+pub const ERR_REDIRECT_TO_SELF: &str = "a symbol cannot be redirected onto itself";
 
 /// The refusal when a table entry could not be applied for a reason that is
 /// *about the module*: the source carries a body here, or the target name is
@@ -75,78 +72,6 @@ pub enum RedirectOutcome {
     TargetExists,
 }
 
-/// Every symbol `--alloc-stats` swaps in a compiled module, paired with its
-/// counting stand-in.
-///
-/// Written down once, here, rather than at the call site: a table missing one
-/// entry leaves a build reporting less than it did, which reads as a result
-/// rather than as a gap. The names come from
-/// [`axle_common::abi::symbol`], so a pair cannot drift from the symbol the
-/// back-end emits or from the one the runtime defines.
-///
-/// Four families, for four different reasons — and the first is not an
-/// allocator at all, which is why the table is named for the *flag* rather
-/// than for allocation:
-///
-/// * **The exit.** `__axle_exit` is swapped for one that writes the tally
-///   before leaving. A guard taken at runtime would leave the reporter — and
-///   the formatting and panic path behind it — linked into every binary; only
-///   deciding here lets the linker discard it.
-/// * **The libc four.** `free` is redirected alongside the three allocating
-///   entries because the gap between allocations and frees is itself a reading
-///   — a build that allocates far more than it frees is holding memory,
-///   whatever its peak looks like.
-/// * **The huge tier.** `__axle_runtime_huge_alloc` and its pair are runtime
-///   functions, so the `libc::malloc` / `libc::free` they perform happens
-///   inside the staticlib where no module-level redirect reaches it. Omitting
-///   them made every array-heavy program read as allocating and never freeing.
-/// * **The string-buffer recycler.** Not a libc entry at all, but the entry a
-///   string buffer actually goes through — and the one the corpus allocates
-///   millions of times. Omitting it made `word_freq_topk` report thirty
-///   allocations where it performs three million: an allocation the compiler
-///   routed somewhere new is not one that stopped happening.
-pub const ALLOC_STATS_REDIRECTS: [(&str, &str); 10] = [
-    // **The exit.** Not an allocator: the tally has to be *written*, and the
-    // write cannot live in the ordinary exit. `report` formats, formatting
-    // reaches the panic-with-backtrace path, and a guard taken at runtime —
-    // "return when nothing was counted" — leaves that whole chain linked into
-    // every binary. Redirecting the exit here is what lets the linker discard
-    // it from a build that did not ask to be measured.
-    (abi::symbol::EXIT, abi::symbol::STATS_EXIT),
-    (abi::symbol::MALLOC, abi::symbol::STATS_MALLOC),
-    (abi::symbol::CALLOC, abi::symbol::STATS_CALLOC),
-    (abi::symbol::REALLOC, abi::symbol::STATS_REALLOC),
-    (abi::symbol::FREE, abi::symbol::STATS_FREE),
-    (abi::symbol::HUGE_ALLOC, abi::symbol::STATS_HUGE_ALLOC),
-    (abi::symbol::HUGE_CALLOC, abi::symbol::STATS_HUGE_CALLOC),
-    (abi::symbol::HUGE_FREE, abi::symbol::STATS_HUGE_FREE),
-    (
-        abi::symbol::STRING_POOL_ALLOC,
-        abi::symbol::STATS_STRING_POOL_ALLOC,
-    ),
-    (
-        abi::symbol::STRING_POOL_FREE,
-        abi::symbol::STATS_STRING_POOL_FREE,
-    ),
-];
-
-/// Redirect every allocator entry this module references onto its counting
-/// stand-in, and report how many were redirected.
-///
-/// Intended to run on the *linked* module — after the stdlib and runtime
-/// bitcodes are folded in — so the tally covers their allocations too. An
-/// allocator the module never references is simply absent (see
-/// [`RedirectOutcome::Absent`]), so a count below the table's length is normal:
-/// no single program calls every entry.
-///
-/// # Errors
-///
-/// See [`redirect_symbols`]: an entry refused for a reason about the module is
-/// an error, an entry the module never references is not.
-pub fn redirect_allocators(module: &Module<'_>) -> IrResult<usize> {
-    redirect_symbols(module, &ALLOC_STATS_REDIRECTS)
-}
-
 /// Apply a table of redirects, returning how many were performed.
 ///
 /// A pair the module never references is skipped and the others still run —
@@ -163,7 +88,7 @@ pub fn redirect_allocators(module: &Module<'_>) -> IrResult<usize> {
 ///
 /// [`IrError::IllegalArgument`] for a malformed pair (see [`redirect_symbol`]),
 /// [`IrError::Shape`](crate::ir::IrError::Shape) for a pair refused by the state of the module.
-pub(crate) fn redirect_symbols(module: &Module<'_>, pairs: &[(&str, &str)]) -> IrResult<usize> {
+pub fn redirect_symbols(module: &Module<'_>, pairs: &[(&str, &str)]) -> IrResult<usize> {
     let mut applied = 0usize;
     for (from, to) in pairs {
         match redirect_symbol(module, from, to)? {
@@ -191,11 +116,7 @@ pub(crate) fn redirect_symbols(module: &Module<'_>, pairs: &[(&str, &str)]) -> I
 /// name, or a symbol redirected onto itself. Neither describes a state of the
 /// module, so neither is a [`RedirectOutcome`]: they are mistakes one line up,
 /// and returning `Absent` for them would answer a question nobody asked.
-pub(crate) fn redirect_symbol(
-    module: &Module<'_>,
-    from: &str,
-    to: &str,
-) -> IrResult<RedirectOutcome> {
+pub fn redirect_symbol(module: &Module<'_>, from: &str, to: &str) -> IrResult<RedirectOutcome> {
     if from.is_empty() || to.is_empty() {
         return Err(IrError::IllegalArgument {
             what: ERR_EMPTY_SYMBOL,
@@ -289,75 +210,6 @@ mod tests {
             RedirectOutcome::IsDefinition
         );
         assert!(module.get_function("alloc").is_some(), "left in place");
-    }
-
-    /// Every allocator entry a module can reference is in the table. A build
-    /// that covers all but one reports less than it did — a number wrong in the
-    /// direction of looking good, which is the failure this test exists to make
-    /// impossible. Two entries are here because their absence was caught that
-    /// way: the huge tier frees through the runtime, so an array-heavy program
-    /// read as never freeing; and the string recycler is where a string buffer
-    /// actually goes, so `word_freq_topk` reported a handful of allocations
-    /// against the millions it performs.
-    #[test]
-    fn test_alloc_stats_redirects_cover_every_allocator_entry() {
-        let sources: Vec<&str> = ALLOC_STATS_REDIRECTS
-            .iter()
-            .map(|(from, _)| *from)
-            .collect();
-        for entry in [
-            abi::symbol::MALLOC,
-            abi::symbol::CALLOC,
-            abi::symbol::REALLOC,
-            abi::symbol::FREE,
-            abi::symbol::HUGE_ALLOC,
-            abi::symbol::HUGE_CALLOC,
-            abi::symbol::HUGE_FREE,
-            abi::symbol::STRING_POOL_ALLOC,
-            abi::symbol::STRING_POOL_FREE,
-        ] {
-            assert!(sources.contains(&entry), "`{entry}` is not redirected");
-        }
-    }
-
-    /// Each source is redirected once and each target used once. A repeated
-    /// entry would leave the second redirect finding its target occupied and
-    /// silently doing nothing.
-    #[test]
-    fn test_allocator_redirects_have_no_duplicate() {
-        for (i, (from, to)) in ALLOC_STATS_REDIRECTS.iter().enumerate() {
-            for (other_from, other_to) in ALLOC_STATS_REDIRECTS.iter().skip(i + 1) {
-                assert_ne!(from, other_from, "`{from}` is redirected twice");
-                assert_ne!(to, other_to, "`{to}` is a target twice");
-            }
-        }
-    }
-
-    /// The batch applies to a module referencing only part of the family, which
-    /// is every real module: absent entries are skipped, present ones move.
-    #[test]
-    fn test_redirect_allocators_moves_only_what_the_module_references() {
-        let ctx = Context::create();
-        let module = ctx.create_module("alloc");
-        let i64t = ctx.i64_type();
-        let ptr = ctx.ptr_type(inkwell::AddressSpace::default());
-        module.add_function(
-            abi::symbol::MALLOC,
-            ptr.fn_type(&[i64t.into()], false),
-            None,
-        );
-        module.add_function(
-            abi::symbol::FREE,
-            ctx.void_type().fn_type(&[ptr.into()], false),
-            None,
-        );
-        assert_eq!(
-            redirect_allocators(&module).expect("a well-formed table"),
-            2
-        );
-        assert!(module.get_function(abi::symbol::STATS_MALLOC).is_some());
-        assert!(module.get_function(abi::symbol::STATS_FREE).is_some());
-        assert!(module.get_function(abi::symbol::MALLOC).is_none());
     }
 
     /// A malformed pair is a mistake one line up, not a state of the module, so

@@ -132,7 +132,7 @@ libc `malloc` / `calloc` / `realloc` / `free`, the huge tier's sized trio
 (`__axle_runtime_huge_alloc` / `_huge_calloc` / `_huge_free`), and the
 string-buffer recycler's pair (`axle_string_pool_alloc` /
 `axle_string_pool_free`) — the authoritative list is
-`axle_codegen_kernel::module::ALLOC_STATS_REDIRECTS`, which a test holds
+`axle_codegen::compiler::alloc_stats::ALLOC_STATS_REDIRECTS`, which a test holds
 complete. Each of the last two families was added because its absence was
 *measured*, and an entry left out reads as a program that allocates less. The
 string pool counts as its own family rather than under `malloc` because it *is*
@@ -161,7 +161,7 @@ Three properties are deliberate:
 - **It redirects the declaration, not the call sites.** A `call` references the
   callee value, so renaming the declaration moves every reference at once —
   there is no per-site walk that could miss one
-  (`axle_codegen_kernel::redirect`). The declaration keeps its `allockind` /
+  (`axle_codegen_kernel::module::redirect_symbols`). The declaration keeps its `allockind` /
   `alloc-family` attributes, so LLVM still reasons about it as an allocator.
 - **It runs after the stdlib and runtime bitcodes are folded in**, so a
   collection's allocations are counted, not just the user's. That is where the

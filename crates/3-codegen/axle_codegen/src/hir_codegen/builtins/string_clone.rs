@@ -89,6 +89,7 @@ use axle_hir::HirExpr;
 
 use super::ProgramCodegen;
 use crate::error::{msg, CodegenError};
+use crate::hir_codegen::mem::ObjectHeaders;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::labels;
 

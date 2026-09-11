@@ -28,7 +28,7 @@ use inkwell::types::FunctionType;
 use inkwell::values::FunctionValue;
 
 use axle_codegen_kernel::calls;
-use axle_common::abi::runtime_fn::def_for_symbol;
+use axle_common::abi::runtime_fn::{def_for_symbol, ParamTy, ReturnTy};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -48,7 +48,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ) -> Result<FunctionValue<'ctx>, CodegenError> {
         let def = def_for_symbol(symbol)
             .ok_or_else(|| internal_err(msg::runtime_symbol_uncatalogued(symbol)))?;
-        let fn_ty = calls::abi_fn_type(self.context, def.params, def.ret);
+        let params: Vec<calls::AbiParam> = def.params.iter().copied().map(abi_param).collect();
+        let fn_ty = calls::abi_fn_type(self.context, &params, abi_return(def.ret));
         self.declare_named(symbol, fn_ty)
     }
 
@@ -105,5 +106,31 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // location".
         runtime_attrs::apply(self.context, symbol, fn_val)?;
         Ok(fn_val)
+    }
+}
+
+/// The catalogue's parameter vocabulary, mapped onto the kernel's.
+///
+/// Two enums for one set of shapes, on purpose: the row belongs to Axle's
+/// runtime table and the kernel names no Axle table, so the two meet at this
+/// `match` rather than by one crate reading the other's type. A shape added on
+/// either side breaks here, which is where it should.
+fn abi_param(p: ParamTy) -> calls::AbiParam {
+    match p {
+        ParamTy::Ptr => calls::AbiParam::Ptr,
+        ParamTy::I32 => calls::AbiParam::I32,
+        ParamTy::I64 => calls::AbiParam::I64,
+        ParamTy::F64 => calls::AbiParam::F64,
+    }
+}
+
+/// [`abi_param`]'s companion for the return position.
+fn abi_return(r: ReturnTy) -> calls::AbiReturn {
+    match r {
+        ReturnTy::Void => calls::AbiReturn::Void,
+        ReturnTy::Ptr => calls::AbiReturn::Ptr,
+        ReturnTy::I32 => calls::AbiReturn::I32,
+        ReturnTy::I64 => calls::AbiReturn::I64,
+        ReturnTy::Bool => calls::AbiReturn::Bool,
     }
 }

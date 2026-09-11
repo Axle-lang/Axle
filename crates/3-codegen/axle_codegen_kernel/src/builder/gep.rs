@@ -250,7 +250,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// [`IrError::IllegalArgument`] when `holds` is not an integer, or when
     /// the slot it names is not wholly inside `[-header_bytes, 0)`; otherwise
     /// propagates the GEP's error.
-    pub(crate) fn header_slot(
+    pub fn header_slot(
         &self,
         payload: PointerValue<'ctx>,
         header_bytes: u64,
@@ -376,26 +376,18 @@ mod tests {
     use crate::builder::with_fn_builder;
     use crate::builder::IrError;
 
-    use axle_common::limits::SHARED_HEADER_SIZE;
-    /// The shared refcount header is exactly 16 bytes laid out
-    /// `[ strong: u32 | weak: u32 | size: u64 ]` immediately before the user
-    /// pointer, so the three header fields sit at byte offsets -16 / -12 / -8
-    /// from it. This locks the numeric contract the `shared_*_field` accessors
-    /// transcribe: a change to `SHARED_HEADER_SIZE` or the layout reddens here.
+    /// A byte GEP strides `i8` and carries the exact offset it was handed,
+    /// negative ones included.
+    ///
+    /// The negative side is what a header walk rests on: a caller reaching a
+    /// slot behind a payload pointer passes `-n`, and an offset silently
+    /// widened or re-signed would address a different word with nothing to
+    /// fault. Which offsets an Axle object's header holds is not asked here —
+    /// that contract is the back end's, and `mem::object_header` holds it.
     #[test]
-    fn test_byte_gep_shared_header_fields_use_exact_negative_offsets() {
-        let header = SHARED_HEADER_SIZE as i64;
-        assert_eq!(header, 16, "the header is 16 bytes");
-        let strong_off = -header; // header + 0
-        let weak_off = -header + 4; // header + 4 (after strong u32)
-        let size_off = -header + 8; // header + 8 (after weak u32)
-        assert_eq!(
-            (strong_off, weak_off, size_off),
-            (-16, -12, -8),
-            "the -16 / -12 / -8 header field offsets are the frozen contract"
-        );
+    fn test_byte_gep_strides_i8_at_the_exact_offset_given() {
         with_fn_builder!(ctx, module, builder, fb, base, {
-            for off in [strong_off, weak_off, size_off] {
+            for off in [-16, -12, -8] {
                 let o = fb.const_i64(off);
                 // SAFETY: test-only; `base` is a live entry-block param, the
                 // offset is a byte-granular address computation, nothing is
@@ -408,13 +400,11 @@ mod tests {
                 "byte GEP strides i8; got:\n{ir}"
             );
             for needle in ["i64 -16", "i64 -12", "i64 -8"] {
-                assert!(
-                    ir.contains(needle),
-                    "missing header offset {needle}; got:\n{ir}"
-                );
+                assert!(ir.contains(needle), "missing offset {needle}; got:\n{ir}");
             }
         });
     }
+
     use inkwell::context::Context;
     use inkwell::types::BasicType;
     use inkwell::AddressSpace;
@@ -649,20 +639,4 @@ mod tests {
             "flat pointee is the element type"
         );
     }
-
-    // The production `shared_{strong,weak,size}_field` accessors must emit a
-    // GEP at EXACTLY the byte offset the centralized `axle_common::limits`
-    // constant names — the layout↔accessor contract the runtime `Header` is
-    // also tied to. A drift here (accessor vs const) is a silent
-    // wrong-counter address; this locks the two together against the real
-    // SSOT (not a mirrored literal).
-
-    // The array / string header accessors, held to the same contract: the
-    // offset is the `limits` constant and the width is the kind named beside
-    // it. Both halves are asserted, because a slot reached at the right offset
-    // and read at the wrong width takes half a field and the bytes next to it,
-    // which opaque pointers make invisible to LLVM.
-
-    // The three accessors address DISTINCT, non-overlapping words — never the
-    // same offset (which would alias two counters onto one slot).
 }

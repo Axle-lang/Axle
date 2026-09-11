@@ -14,6 +14,7 @@
 //! in [`emit`]. Bitcode linking + multi-bitcode merge live in
 //! `super::linker`.
 
+mod alloc_stats;
 mod codegen_options;
 mod emit;
 mod parallel;
@@ -105,7 +106,7 @@ pub struct Compiler {
     target_features: Option<String>,
     /// Intent bit: this build counts its allocations. Redirects the linked
     /// module's allocator declarations onto the runtime's counting stand-ins
-    /// (`axle_codegen_kernel::redirect::redirect_allocators`), which then
+    /// (see `alloc_stats`), which then
     /// report at exit. Off by default, and off is byte-identical to a build
     /// that has never heard of the flag — the redirect is the whole mechanism,
     /// so there is nothing to pay for when it does not run.

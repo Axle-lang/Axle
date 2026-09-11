@@ -7,7 +7,7 @@ cross-compiling to Windows links a PE image even from a Linux runner.
 The two platforms reach LLD differently, and the asymmetry is the point.
 
 A **Windows** image is linked **in this process**, through
-`axle_codegen_kernel::lld`: LLD is a library as well as an executable, and the
+`axle_codegen_kernel::machine`'s `lld_link`: LLD is a library as well as an executable, and the
 argv this stage builds is already the complete `lld-link` command line, so a
 subprocess would add nothing. Linking it in is what lets a user compile with no
 `lld-link.exe` on their `PATH` — the linker ships inside the compiler and cannot
@@ -25,7 +25,7 @@ invariants be asserted by a test that reads a vector rather than a process.
 
 | | Windows | Unix |
 |---|---|---|
-| Linker reached | `axle_codegen_kernel::lld` (`lld-link` argv), in-process | `cc`/`gcc`/`clang` driver, `-fuse-ld=lld` (`ld.lld`), subprocess |
+| Linker reached | `axle_codegen_kernel::machine::lld_link` (`lld-link` argv), in-process | `cc`/`gcc`/`clang` driver, `-fuse-ld=lld` (`ld.lld`), subprocess |
 | Entry point | CRT's `mainCRTStartup` (no `/ENTRY`) | `_start` from `crt1.o` (`-e main` would skip CRT init) |
 | Dead-code drop | `/OPT:REF,ICF` | `-Wl,--gc-sections` (+ `-Wl,--icf=safe -Wl,-O2` on ELF; `-Wl,-dead_strip` on macOS) |
 | Debug info | `/DEBUG` (sidecar `.pdb`), gated on `AXLE_DEBUG_INFO` | `-Wl,--strip-debug` instead of `-Wl,--strip-all`, same gate |

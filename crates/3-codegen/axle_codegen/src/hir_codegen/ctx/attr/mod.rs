@@ -1,7 +1,7 @@
 //! Back-end-owned attribute glue over the kernel attribute mechanism.
 //!
 //! The mechanism of stamping an LLVM attribute lives in the L0 kernel
-//! ([`axle_codegen_kernel::attributes`]): the `apply_fn_attr` /
+//! ([`axle_codegen_kernel::annotate`]): the `apply_fn_attr` /
 //! `apply_param_attr` / `apply_return_attr` family behind the closed
 //! [`axle_codegen_kernel::annotate::AttrKind`] enum, plus the integer-valued
 //! `apply_fn_allocsize` / `apply_fn_memory_effect` /

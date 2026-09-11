@@ -20,6 +20,7 @@ use axle_hir::HirExpr;
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;
+use crate::hir_codegen::mem::ObjectHeaders;
 use crate::labels;
 
 /// `string_byte_at(s, i) : i32` — load the unsigned byte at

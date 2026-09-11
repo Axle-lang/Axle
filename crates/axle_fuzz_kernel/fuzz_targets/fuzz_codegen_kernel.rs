@@ -5,7 +5,7 @@
 //! # Why the oracle is a differential and not "it did not crash"
 //!
 //! Both surfaces are total functions that always return *something plausible*.
-//! `support::signed_magic_64` hands back a `(magic, shift)` pair the back-end substitutes
+//! `strength_reduce::signed_magic_64` hands back a `(magic, shift)` pair the back-end substitutes
 //! for a hardware `idiv`, so a wrong pair is a **silent miscompile of every
 //! division by that constant** — the program computes a wrong quotient and exits
 //! 0. `DenseMap` backs the codegen caches, so a lost or aliased entry hands a
@@ -30,7 +30,7 @@ use std::collections::BTreeMap;
 use libfuzzer_sys::fuzz_target;
 
 use axle_codegen_kernel::support::DenseMap;
-use axle_codegen_kernel::support;
+use axle_common::strength_reduce;
 
 fuzz_target!(|data: &[u8]| {
     let mut f = Feed::new(data);
@@ -45,7 +45,7 @@ fuzz_target!(|data: &[u8]| {
 /// feeding them would be testing a contract nobody offers.
 fn magic_division(f: &mut Feed<'_>) {
     let d = f.divisor();
-    let (magic, shift) = support::signed_magic_64(d);
+    let (magic, shift) = strength_reduce::signed_magic_64(d);
 
     for n in f.dividends() {
         let got = magic_divide(n, d, magic, shift);
@@ -57,7 +57,7 @@ fn magic_division(f: &mut Feed<'_>) {
         assert_eq!(
             got,
             n / d,
-            "support::signed_magic_64({d}) = ({magic}, {shift}) computes {n} / {d} as \
+            "strength_reduce::signed_magic_64({d}) = ({magic}, {shift}) computes {n} / {d} as \
              {got} instead of {} — every division by this constant is \
              miscompiled, and the program still exits 0",
             n / d

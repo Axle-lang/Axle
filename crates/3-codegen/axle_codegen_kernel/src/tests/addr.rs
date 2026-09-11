@@ -13,10 +13,6 @@
 //! a value payload lowers to, and storing a bare `i8` into it is the miscompile
 //! this pair was written for.
 
-use axle_common::limits::{
-    SHARED_HEADER_SIZE, SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET, SHARED_WEAK_OFFSET,
-};
-
 use super::i64_fn_fixture;
 use crate::bounds::{GuardAbort, GuardLabels, InBounds, IndexProof};
 use crate::calls::CallArgs;
@@ -441,54 +437,5 @@ fn test_a_typed_load_refuses_an_address_holding_another_shape() {
     assert!(
         fb.load_ptr_at(holds_a_pointer, "v").is_ok(),
         "and answers a pointer, which is what it holds"
-    );
-}
-
-/// The three `Shared<T>` header fields tile the header, at the widths the
-/// addresses report.
-///
-/// Read off the `Addr`s rather than compared to the constants they were built
-/// from, which would only assert the table against itself. What this catches
-/// is a field reached at a width that leaves a gap or laps the next field —
-/// the shape where a refcount write lands across the strong count and the weak
-/// one, and nothing faults.
-#[test]
-fn test_the_shared_header_fields_tile_the_header() {
-    let ctx = Context::create();
-    let module = ctx.create_module("hdr");
-    let b = ctx.create_builder();
-    let f = module.add_function("f", ctx.void_type().fn_type(&[], false), None);
-    b.position_at_end(ctx.append_basic_block(f, "entry"));
-    let fb = FnBuilder::new(&ctx, &b);
-    let base = fb
-        .alloca_in_entry(ctx.i8_type(), "block")
-        .expect("the entry block is open");
-
-    let width = |a: crate::ir::Addr<'_>| {
-        a.holds()
-            .into_int_type()
-            .get_bit_width()
-            .checked_div(8)
-            .expect("a byte width")
-            .into()
-    };
-    let strong: i64 = width(fb.shared_strong_field(base, "s").expect("strong"));
-    let weak: i64 = width(fb.shared_weak_field(base, "w").expect("weak"));
-    let size: i64 = width(fb.shared_size_field(base, "z").expect("size"));
-
-    assert_eq!(
-        SHARED_WEAK_OFFSET - SHARED_STRONG_OFFSET,
-        strong,
-        "the weak count sits exactly one strong count past the strong one"
-    );
-    assert_eq!(
-        SHARED_SIZE_OFFSET - SHARED_WEAK_OFFSET,
-        weak,
-        "the size field sits exactly one weak count past the weak one"
-    );
-    assert_eq!(
-        strong + weak + size,
-        SHARED_HEADER_SIZE as i64,
-        "the three fields fill the header with no gap and no overlap"
     );
 }

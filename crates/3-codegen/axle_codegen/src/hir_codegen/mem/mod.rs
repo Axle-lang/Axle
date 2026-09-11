@@ -31,6 +31,7 @@ mod array_size;
 mod field;
 mod index;
 mod malloc_array;
+mod object_header;
 pub(in crate::hir_codegen) mod prefetch;
 pub(in crate::hir_codegen) mod reclaim_slot;
 mod struct_init;
@@ -47,6 +48,7 @@ pub(super) use index::{
 pub(in crate::hir_codegen) use index::{place_base_ptr, receiver_base_ptr};
 pub(super) use malloc_array::malloc_array;
 pub(in crate::hir_codegen) use malloc_array::malloc_array_core;
+pub(in crate::hir_codegen) use object_header::ObjectHeaders;
 pub(super) use struct_init::struct_init;
 
 #[cfg(test)]

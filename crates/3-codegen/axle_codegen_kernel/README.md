@@ -4,9 +4,13 @@ The low-level, **HIR-agnostic** mechanism on which `axle_codegen` builds
 its lowerers. It owns the raw LLVM plumbing a back-end repeats — behind a
 small carrier that exposes intention-named operations.
 
-Depends only on `inkwell`. References no HIR / Axle type (`HirProgram`,
-`HirExpr`, …) — enforced by `tools/watchdogs/check_l0_purity.sh` (rule R-09) and
-`tools/watchdogs/check_layers.sh`.
+Depends on `inkwell`, and on the **mechanism** half of `axle_common`:
+`IntKind` / `IntBits`, the vocabulary of a machine integer, which names no
+language. It reads none of that crate's policy — `limits` states where a field
+of an Axle object lives, `abi` names Axle's runtime symbols, and both stay
+above. It references no HIR / Axle type (`HirProgram`, `HirExpr`, …). All three
+halves are enforced by `tools/watchdogs/check_l0_purity.sh` (rule R-09), with
+`tools/watchdogs/check_layers.sh` pinning the edge itself.
 
 ## What belongs here
 

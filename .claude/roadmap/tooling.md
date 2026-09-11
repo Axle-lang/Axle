@@ -399,7 +399,7 @@ String)>` à une carte portant ces noms, à travers `use_paths` → `graph` →
 ## §42 — Les deux côtés du compteur d'allocations ne couvrent pas les mêmes chemins
 
 `--alloc-stats` redirige `malloc` / `free` via
-`axle_codegen_kernel::redirect::redirect_allocators`, qui réécrit les références
+`axle_codegen::compiler::alloc_stats::redirect_allocators`, qui réécrit les références
 **dans le module LLVM**. Or `axle_runtime` appelle `libc::free` depuis son propre
 code — 32 sites — et cette archive est *liée*, pas fusionnée. Ces libérations ne
 sont donc jamais comptées, alors que l'allocation correspondante, faite par le

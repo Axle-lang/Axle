@@ -31,8 +31,9 @@ use crate::ir::{IrError, IrResult};
 pub use writer::{MdBuilder, MdOperand};
 
 /// LLVM's canonical discriminator string for a `!prof` branch-weight
-/// node. This is an LLVM-fixed metadata token, not an Axle concept, so
-/// the kernel owns it (R-09 keeps this crate off `axle_common`).
+/// node. An LLVM-fixed metadata token rather than an Axle concept, so it is
+/// the kernel's own: the shared ABI table names Axle's symbols, and this is
+/// not one.
 const BRANCH_WEIGHTS: &str = "branch_weights";
 
 /// A metadata **node** (`!{ … }`), as distinct from a metadata operand.

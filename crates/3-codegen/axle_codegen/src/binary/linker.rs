@@ -5,7 +5,7 @@
 //!
 //! The two platforms reach lld differently, and the asymmetry is deliberate.
 //! A Windows image is linked **in this process**, through
-//! [`axle_codegen_kernel::lld`]: the argv this module builds is already the
+//! [`axle_codegen_kernel::machine::lld_link`]: the argv this module builds is already the
 //! complete `lld-link` command line, so there is nothing for a subprocess to
 //! add — and not spawning one is what lets a user compile without
 //! `lld-link.exe` on their `PATH`.

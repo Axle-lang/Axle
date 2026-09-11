@@ -47,6 +47,7 @@ use super::{dtor, transitions, ProgramCodegen};
 use crate::abi_resolver::runtime_symbol;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+use crate::hir_codegen::mem::ObjectHeaders;
 use crate::hir_codegen::mem::{array_total_bytes, dynamic_array_alloc_base, ArraySize, CountBound};
 use crate::labels;
 

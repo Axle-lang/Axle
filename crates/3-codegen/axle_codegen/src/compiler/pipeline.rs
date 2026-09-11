@@ -19,7 +19,7 @@ use axle_codegen_kernel::module;
 use axle_codegen_kernel::module::ModuleLinkError;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 
-use super::Compiler;
+use super::{alloc_stats, Compiler};
 use crate::error::{llvm_err_vec as codegen_err_vec, msg, CodegenError};
 use crate::post_link::{internalize_post_link, link_visible_symbols, prune_dead_externals};
 use crate::units::UnitPlan;
@@ -112,7 +112,7 @@ impl Compiler {
             // half-instrumented binary that looks exactly like a whole one and
             // reports fewer allocations than were made. A build that cannot
             // measure what it was asked to measure must fail, not shrug.
-            module::redirect_allocators(&module).map_err(|e| vec![CodegenError::from(e)])?;
+            alloc_stats::redirect_allocators(&module).map_err(|e| vec![CodegenError::from(e)])?;
         }
         prune_dead_externals(&module);
         // `internalize_post_link` exists to let `globaldce` drop

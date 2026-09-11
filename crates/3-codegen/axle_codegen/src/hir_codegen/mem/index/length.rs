@@ -21,6 +21,7 @@ use axle_hir::{HirExpr, HirLenSource};
 
 use super::receiver;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::mem::ObjectHeaders;
 use crate::hir_codegen::optimization::invariant_md;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::ProgramCodegen;

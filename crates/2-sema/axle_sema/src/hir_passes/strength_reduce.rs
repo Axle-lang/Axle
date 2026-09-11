@@ -26,7 +26,7 @@
 //! * A **constant non-power-of-two** divisor (`x % C`, `x / C`) is
 //!   already lowered to an exact magic-multiply by codegen's
 //!   `ops::const_div::const_int_div_strength_reduce` at every opt level
-//!   (the number theory lives in `axle_codegen_kernel::support::signed_magic_64`),
+//!   (the number theory lives in `axle_common::strength_reduce::signed_magic_64`),
 //!   so this HIR pass adds nothing there — a second producer would be a
 //!   drift channel for the same sequence.
 //!

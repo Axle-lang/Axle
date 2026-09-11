@@ -348,7 +348,7 @@ pub(crate) struct EmitState<'ctx> {
 mod tests {
     use super::LOCAL_INDEX_NONE;
 
-    // `DenseMap` lives in `axle_codegen_kernel::dense_map`, which owns its
+    // `DenseMap` lives behind `axle_codegen_kernel::support`, which owns its
     // round-trip / grow / out-of-range unit tests.
 
     #[test]

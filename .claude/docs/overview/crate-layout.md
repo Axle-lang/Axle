@@ -85,7 +85,7 @@ All runtime symbols are `pub const &str` in `axle_common::abi`. Never hand-typed
 ### R-05 — `IR → binary` stays in `axle_codegen::binary`
 `axle_cli` orchestrates, doesn't shell-exec `llc` / `lld` directly. Nor does
 `axle_codegen`: LLD is **linked into the compiler** and called through
-`axle_codegen_kernel::lld`, so a Windows image needs no `lld-link.exe` on the
+`axle_codegen_kernel::machine::lld_link`, so a Windows image needs no `lld-link.exe` on the
 user's `PATH`. Held by `tools/watchdogs/check_lld_invocation_is_confined.sh`.
 The Unix path still spawns `cc`, which is not the linker but what supplies
 `crt1.o`, the dynamic loader and the sysroot paths.
@@ -117,7 +117,9 @@ test edge is not a layering edge, which is why `axle_hir_facts` can depend on
 `crate-type = ["staticlib", "rlib"]`. The `staticlib` produces `libaxle_runtime.a`, linked by `axle_codegen::binary` (via `lld`) into every user binary. The `rlib` is also depended on by `axle_cli`, `axle_lsp`, `axle_stdlib` (and, dev-only, the sema / codegen test suites) for shared type definitions (`AxleException`, `marshal::*`, class-name constants consumed by `axle_hir::stdlib_metadata`). What R-08 actually forbids is _string-literaling runtime symbol names on the compiler side_ — those go through `axle_common::abi::*`.
 
 ### R-09 — L0 kernel crates stay Axle-agnostic
-The L0 kernel crates (`axle_sema_kernel`, `axle_codegen_kernel`) hold *mechanism*, not *policy*: a generic pass scheduler, a monotone fixpoint engine, an LLVM IR builder. They depend only on `axle_common` (`axle_sema_kernel`) or `inkwell` and LLVM's archives (`axle_codegen_kernel`) and reference no Axle domain type (`HirProgram`, `HirExpr`, `AxleType`, …). `axle_sema` / `axle_codegen` build their policy on top. `tools/watchdogs/check_l0_purity.sh` greps their sources and manifests; `tools/watchdogs/check_layers.sh` pins the forbidden edges. This is what makes the mechanic reusable and testable in isolation from Axle's semantics.
+The L0 kernel crates (`axle_sema_kernel`, `axle_codegen_kernel`) hold *mechanism*, not *policy*: a generic pass scheduler, a monotone fixpoint engine, an LLVM IR builder. They reference no Axle domain type (`HirProgram`, `HirExpr`, `AxleType`, …), and beyond `inkwell` and LLVM's archives they depend on **one half** of `axle_common`.
+
+The rule is about modules, not crates, because the crate holds both kinds. `IntKind` / `IntBits` and `strength_reduce` are mechanism — a width, an extension rule, the number theory of a magic multiply — and name no language, so a kernel reads them. `axle_common::limits` and `axle_common::abi` are policy: `limits` states where a field of an *Axle* object lives (a dynamic array's `[cap|len]` prefix, a `Shared<T>`'s refcount header, a string's tagged length) and `abi` names the symbols of Axle's runtime. A kernel that reads either is one a back end for another language cannot reuse, which is the whole of the rule. That half is what separates a mechanism worth extracting from a second copy of the back end. `axle_sema` / `axle_codegen` build their policy on top. `tools/watchdogs/check_l0_purity.sh` greps their sources and manifests; `tools/watchdogs/check_layers.sh` pins the forbidden edges. This is what makes the mechanic reusable and testable in isolation from Axle's semantics.
 
 ## Centralised strings
 

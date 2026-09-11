@@ -13,6 +13,7 @@ use inkwell::values::PointerValue;
 use axle_codegen_kernel::ir::Addr;
 
 use crate::error::CodegenError;
+use crate::hir_codegen::mem::ObjectHeaders;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
