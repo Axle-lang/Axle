@@ -10,7 +10,7 @@ use inkwell::types::{BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
 
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::support::AbiLayout;
+use axle_codegen_kernel::machine::AbiLayout;
 use axle_hir::{HirTypeDef, LocalId, ParamId};
 
 use super::ProgramCodegen;

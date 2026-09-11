@@ -58,7 +58,7 @@ pub fn array_type_of<'ctx, T: BasicType<'ctx>>(elem: T, count: u64) -> IrResult<
 
 /// A parameter of a C-ABI signature the caller holds without LLVM in reach.
 ///
-/// The kernel's own copy, for the reason [`crate::support::Arity`] is one: a
+/// The kernel's own copy, for the reason [`crate::dispatch::Arity`] is one: a
 /// back end's table states a signature in whatever vocabulary it has, and maps
 /// onto this at the registration point. Reading the back end's enum instead
 /// would put this crate on the domain table that declares it.

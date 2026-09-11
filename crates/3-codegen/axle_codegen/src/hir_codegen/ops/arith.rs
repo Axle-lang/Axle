@@ -8,9 +8,9 @@
 
 use inkwell::values::{BasicValueEnum, FloatMathValue, FloatValue, IntMathValue, IntValue};
 
+use axle_codegen_kernel::caches::SsaIdentity;
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::FnBuilder;
-use axle_codegen_kernel::support::SsaIdentity;
 use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
 
 use super::div_guard::{self, SignedDivGuard};

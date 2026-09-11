@@ -20,7 +20,7 @@ use crate::hir_codegen::{read, ProgramCodegen};
 /// that does not match the expected `header + fields (+ trailing tag)`
 /// layout — a mismatch means a layout surprise we refuse to guess at).
 ///
-/// Offsets come from the same [`AbiLayout`](axle_codegen_kernel::support::AbiLayout)
+/// Offsets come from the same [`AbiLayout`](axle_codegen_kernel::machine::AbiLayout)
 /// oracle the field GEPs use, so a descriptor can never claim a wrong
 /// offset. The RTTI `__type_id` tag slot (leading for a normal class,
 /// trailing for a throwable) is described as its real `i32`.

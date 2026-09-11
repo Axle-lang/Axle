@@ -62,7 +62,7 @@ Centralising `unsafe` is what `unsafe` encapsulation is for; `deny` rather than
 ## The surface
 
 Every implementation module is **private**. The crate's whole surface is the
-sixteen namespaces `lib.rs` publishes, grouped by the job a name does rather
+namespaces `lib.rs` publishes, grouped by the job a name does rather
 than by the file it lives in. An implementation
 module a consumer could also import would be a second front door onto the same
 crate: the two would answer differently about what is delivered, and a name
@@ -94,14 +94,15 @@ each. A caller imports one line per namespace it uses.
 | `heap` | allocation as one unit: call, attributes, refusal |
 | `annotate` | attributes and metadata on what was emitted |
 | `module` | defining and folding at module level |
-| `machine` | target, optimisation, emission |
-| `support` | the bookkeeping a back end rides on |
+| `machine` | target, its measures, optimisation, emission |
+| `caches` | remembering a value, and the keys that find it again |
+| `dispatch` | routing a builtin id to its lowering |
 
 A namespace groups by job, not by source file: a file is one responsibility
 under a line cap, which makes `builder/` two dozen of them, a distinction no
 caller has a use for.
 
-The five sections below walk those sixteen doors. A module name in them is the
+The five sections below walk those doors. A module name in them is the
 name of a **private** file — it says where a thing is implemented and where to
 go to change it, never how to import it; the door is always the namespace the
 table above lists.
@@ -259,10 +260,12 @@ shares, plus the local-exec TLS model the binary-wide scopes pin. That
 distinction only bites for *state* — an allocator cursor, a hash key — where two
 `internal` copies agree on the symbol and disagree on the storage.
 
-### Support — `support`
+### Caches and dispatch — `caches`, `dispatch`
 
-Not IR: the stores and oracles a back end would otherwise re-invent, each with
-an invariant worth holding in one place. `builtins` is
+Not IR: the stores a back end would otherwise re-invent, and the keys that find
+them again — an `SsaId` exists so a cache can key on a value LLVM gives no name
+to, which is why the identities sit with the caches rather than with the types
+they name. `builtins` is
 `BuiltinDispatcher<C, A, V, E>`, the generic id → (arity, lowering) router: a
 back-end registers each builtin with an `Arity` contract, then dispatches, and
 the kernel validates the count and routes or hands back a shaped error.

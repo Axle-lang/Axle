@@ -12,9 +12,9 @@
 use inkwell::values::{IntValue, PointerValue};
 
 use axle_codegen_kernel::bounds::{InBounds, IndexProof};
+use axle_codegen_kernel::caches::{LlvmTypeIdentity, SsaIdentity};
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Addr, ElemGep};
-use axle_codegen_kernel::support::{LlvmTypeIdentity, SsaIdentity};
 use axle_codegen_kernel::types;
 use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirLenSource, IndexSignedness};
 

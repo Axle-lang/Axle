@@ -4,8 +4,8 @@
 use inkwell::context::Context;
 use inkwell::types::BasicType;
 
+use crate::caches::{LlvmTypeIdentity, SsaIdentity};
 use crate::ir::FnBuilder;
-use crate::support::{LlvmTypeIdentity, SsaIdentity};
 
 /// Two instructions with identical operands are two instructions, and the
 /// whole point of keying a CSE cache on identity is that they do not share a

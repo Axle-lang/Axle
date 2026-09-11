@@ -193,7 +193,7 @@ pub(crate) struct ProgramCodegen<'ctx, 'hir> {
     /// per compilation by
     /// [`crate::hir_codegen::builtins::build_builtin_dispatcher`] instead
     /// of being rebuilt on every builtin call. `lower_builtin_call`
-    /// consults it through [`axle_codegen_kernel::support::BuiltinDispatcher::lookup`],
+    /// consults it through [`axle_codegen_kernel::dispatch::BuiltinDispatcher::lookup`],
     /// which copies the `(Arity, fn)` entry out so the field's `&self`
     /// borrow is released before the lowering re-borrows `self` mutably.
     pub(crate) builtins: BuiltinRouter<'ctx, 'hir>,

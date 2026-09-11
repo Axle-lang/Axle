@@ -23,8 +23,8 @@
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
+use axle_codegen_kernel::caches::SsaIdentity;
 use axle_codegen_kernel::compare::{IntCmp, OrderRel};
-use axle_codegen_kernel::support::SsaIdentity;
 use axle_hir::{
     ArrayBulkMode, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirExpr,
     HirRangeBinary, HirType,

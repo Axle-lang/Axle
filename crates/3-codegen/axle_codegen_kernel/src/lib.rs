@@ -21,7 +21,7 @@
 //! A free function keeps its namespace the way `mem::take` does —
 //! `downcast::expect_int(v)`, `types::int_type_of(ctx, kind)`,
 //! `module::get_or_declare_fn(m, name, ty)` — while a type carries its own
-//! domain and is written bare (G-7). Sixteen of them, one per job a name does:
+//! domain and is written bare (G-7). One per job a name does:
 //!
 //! | Namespace | What it answers |
 //! |---|---|
@@ -39,8 +39,9 @@
 //! | [`heap`] | allocation as one unit: call, attributes, refusal |
 //! | [`annotate`] | attributes and metadata on what was emitted |
 //! | [`module`] | defining and folding at module level |
-//! | [`machine`] | target, optimisation, emission |
-//! | [`support`] | the bookkeeping a back end rides on |
+//! | [`machine`] | target, its measures, optimisation, emission |
+//! | [`caches`] | remembering a value, and the keys that find it again |
+//! | [`dispatch`] | routing a builtin id to its lowering |
 //!
 //! A namespace groups by **job**, not by source file. A file is one
 //! responsibility under a line cap, which makes `builder/` two dozen of them —
@@ -252,6 +253,7 @@ pub mod module {
 /// against.
 pub mod machine {
     pub use crate::emit::{verify_and_write, BackendError, EmitFormat, EmitTimings};
+    pub use crate::layout::AbiLayout;
     pub use crate::lld::{link as lld_link, Flavor as LldFlavor, LldError};
     pub use crate::passes::{run_pipeline, MergeFunctions, PassPipeline};
     pub use crate::target::{
@@ -261,16 +263,28 @@ pub mod machine {
     pub use crate::units::{emit_units, UnitEmitError};
 }
 
-/// Bookkeeping a back end rides on.
+/// Remembering a value, and the keys that find it again.
 ///
-/// Not IR: the stores and oracles that would otherwise be re-invented per back
-/// end, each with an invariant worth holding in one place.
-pub mod support {
-    pub use crate::builtins::{Arity, BuiltinDispatcher, LowerFn};
+/// The identities are here rather than beside the types they name, because
+/// that is what they are for: an [`SsaId`](caches::SsaId) exists so a cache can
+/// key on a value LLVM gives no name to, and holding it apart from the caches
+/// would be holding a key apart from its lock.
+///
+/// The scope is a property of the cache, not of a `clear()` somebody remembers
+/// to call: a group invalidates by the scope each of its members declares.
+pub mod caches {
     pub use crate::dense_map::DenseMap;
     pub use crate::identity::{LlvmTypeId, LlvmTypeIdentity, SsaId, SsaIdentity};
-    pub use crate::layout::AbiLayout;
     pub use crate::scoped_cache::{
         BlockScoped, CacheScope, Clearable, FnScoped, ScopedCache, ScopedCacheSet,
     };
+}
+
+/// Routing a builtin id to the lowering registered for it.
+///
+/// Generic over carrier, argument, value and error, so it names no Axle type: a
+/// back end registers each builtin with an arity contract and dispatches, and
+/// the kernel validates the count and routes or hands back a shaped error.
+pub mod dispatch {
+    pub use crate::builtins::{Arity, BuiltinDispatcher, LowerFn};
 }

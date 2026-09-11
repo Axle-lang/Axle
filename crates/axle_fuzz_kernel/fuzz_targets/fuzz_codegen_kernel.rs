@@ -29,7 +29,7 @@ use std::collections::BTreeMap;
 
 use libfuzzer_sys::fuzz_target;
 
-use axle_codegen_kernel::support::DenseMap;
+use axle_codegen_kernel::caches::DenseMap;
 use axle_common::strength_reduce;
 
 fuzz_target!(|data: &[u8]| {

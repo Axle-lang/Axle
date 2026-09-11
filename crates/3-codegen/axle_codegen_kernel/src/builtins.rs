@@ -18,7 +18,7 @@
 //! [`register`]: BuiltinDispatcher::register
 //! [`dispatch`]: BuiltinDispatcher::dispatch
 
-use crate::support::DenseMap;
+use crate::caches::DenseMap;
 
 /// Argument-count contract for a registered builtin.
 ///
