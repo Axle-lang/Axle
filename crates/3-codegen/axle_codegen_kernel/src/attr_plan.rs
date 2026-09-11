@@ -13,9 +13,12 @@
 //! plain value with `PartialEq`, so a test asserts an *equality of plans*
 //! and fails the moment a derivation changes policy — no LLVM context
 //! needed, no IR text parsed. [`apply_fn_plan`] is then the single site that
-//! touches inkwell, and the only place where an operand LLVM would reject
-//! (a non-power-of-two `align`, a slot past the function's arity) is caught
-//! as a typed error rather than at a `verify()` far downstream.
+//! touches inkwell — the per-attribute appliers beneath it are crate-private,
+//! so a back end has no second way to attach one — and the only place where an
+//! operand LLVM would reject (a non-power-of-two `align`, a slot past the
+//! function's arity) is caught as a typed error rather than at a `verify()`
+//! far downstream. A refusal leaves nothing attached, which a derivation
+//! attaching as it went could not offer.
 //!
 //! R-09: the plan describes LLVM attributes, not source-language facts.
 //! *Which* attributes a function deserves stays entirely the back-end's

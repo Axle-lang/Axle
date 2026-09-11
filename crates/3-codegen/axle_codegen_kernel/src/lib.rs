@@ -219,10 +219,7 @@ pub mod annotate {
         ParamAttrPlan, ReturnAttrPlan,
     };
     pub use crate::attributes::{
-        apply_call_param_align, apply_call_param_attr, apply_fn_allocsize, apply_fn_attr,
-        apply_fn_memory_effect, apply_fn_string, apply_param_align, apply_param_attr,
-        apply_param_dereferenceable, apply_return_attr, apply_return_dereferenceable,
-        set_call_conv, set_call_site_conv, Access, AttrKind, MemoryEffectSpec,
+        apply_call_param_align, set_call_site_conv, Access, AttrKind, MemoryEffectSpec,
     };
     pub use crate::metadata::{MdBuilder, MdNode, MdOperand};
 }

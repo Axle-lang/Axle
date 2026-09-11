@@ -14,10 +14,7 @@ use inkwell::attributes::AttributeLoc;
 use inkwell::context::Context;
 use inkwell::values::CallSiteValue;
 
-use super::{
-    enum_attr, require_representable_align, valued_attr, AttrKind, SPELL_ALIGN,
-    SPELL_DEREFERENCEABLE_OR_NULL,
-};
+use super::{require_representable_align, valued_attr, SPELL_ALIGN, SPELL_DEREFERENCEABLE_OR_NULL};
 use crate::builder::IrResult;
 
 /// Attach `align(n)` to the **return** of a direct call site — an allocator's
@@ -51,31 +48,16 @@ pub(crate) fn apply_call_return_dereferenceable_or_null<'ctx>(
     );
 }
 
-/// Attach a zero-payload enum attribute to parameter `param_idx` of a
-/// direct *call site* (as opposed to the callee declaration). The
-/// `@llvm.memcpy.inline` / `@llvm.memset.inline` lowerings stamp `align`
-/// on their pointer operands this way — use `apply_call_param_valued`
-/// for the integer-valued forms.
+/// Attach `align(n)` to parameter `param_idx` of a direct call site, used by
+/// the inline memcpy / memset lowerings to widen the emitted load+store to a
+/// vector.
 ///
-/// The zero-payload form has no back-end caller, and that follows from where
-/// the facts live: sema stamps its nullness and aliasing verdicts on the
+/// The only call-site parameter attribute with a caller, and that follows from
+/// where the facts live. Sema stamps its nullness and aliasing verdicts on the
 /// **parameter**, which `functions::declare` reads onto the declaration, and
 /// nothing proves a fact about one call that the declaration cannot state for
-/// every call. Exported as the call-site peer of
-/// [`apply_param_attr`](super::apply_param_attr), for the reason
-/// [`expect_ptr_type`](crate::downcast::expect_ptr_type) is.
-pub fn apply_call_param_attr<'ctx>(
-    context: &'ctx Context,
-    site: CallSiteValue<'ctx>,
-    kind: AttrKind,
-    param_idx: u32,
-) {
-    site.add_attribute(AttributeLoc::Param(param_idx), enum_attr(context, kind));
-}
-
-/// Attach `align(n)` to parameter `param_idx` of a direct call site — the
-/// call-site mirror of [`apply_param_align`](crate::annotate::apply_param_align), used by the inline
-/// memcpy / memset lowerings to widen the emitted load+store to a vector.
+/// every call. An alignment is the exception: it is a property of the pointer
+/// this call was handed, not of the parameter every caller fills.
 ///
 /// # Errors
 /// [`IrError::Shape`](crate::ir::IrError::Shape) when `n` is not a non-zero power of two within LLVM's

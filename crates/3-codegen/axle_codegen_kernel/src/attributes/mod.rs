@@ -32,7 +32,7 @@
 
 mod call_site;
 
-pub use call_site::{apply_call_param_align, apply_call_param_attr, set_call_site_conv};
+pub use call_site::{apply_call_param_align, set_call_site_conv};
 pub(crate) use call_site::{apply_call_return_align, apply_call_return_dereferenceable_or_null};
 
 use inkwell::attributes::{Attribute, AttributeLoc};
@@ -254,7 +254,11 @@ fn require_representable_align(n: u64) -> IrResult<()> {
 
 /// Attach a zero-payload enum attribute (`nounwind`, `cold`, …) to the
 /// function itself.
-pub fn apply_fn_attr<'ctx>(context: &'ctx Context, llvm_fn: FunctionValue<'ctx>, kind: AttrKind) {
+pub(crate) fn apply_fn_attr<'ctx>(
+    context: &'ctx Context,
+    llvm_fn: FunctionValue<'ctx>,
+    kind: AttrKind,
+) {
     llvm_fn.add_attribute(AttributeLoc::Function, enum_attr(context, kind));
 }
 
@@ -264,7 +268,7 @@ pub fn apply_fn_attr<'ctx>(context: &'ctx Context, llvm_fn: FunctionValue<'ctx>,
 /// `(elt_size << 32) | num_elts`, with `num_elts = 0xFFFFFFFF` meaning
 /// "no count argument" (single-arg `allocsize(elt_size)`, the `malloc`
 /// shape). The two-argument form is for `calloc`-like allocators.
-pub fn apply_fn_allocsize<'ctx>(
+pub(crate) fn apply_fn_allocsize<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     elt_size_arg: u32,
@@ -283,7 +287,7 @@ pub fn apply_fn_allocsize<'ctx>(
 /// an effect that equals LLVM's implicit default (full read-write) is
 /// better expressed by *not* calling this than by attaching a redundant
 /// attribute.
-pub fn apply_fn_memory_effect<'ctx>(
+pub(crate) fn apply_fn_memory_effect<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     effect: MemoryEffectSpec,
@@ -297,7 +301,7 @@ pub fn apply_fn_memory_effect<'ctx>(
 /// Attach a string key/value attribute (`"frame-pointer"="all"`, …) to
 /// the function. String attributes are not gated by a kind-id table, so
 /// this always succeeds.
-pub fn apply_fn_string<'ctx>(
+pub(crate) fn apply_fn_string<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     key: &str,
@@ -309,7 +313,7 @@ pub fn apply_fn_string<'ctx>(
 
 /// Attach a zero-payload enum attribute (`nonnull`, `noalias`, `readonly`,
 /// `captures`, …) to parameter `param_idx` of `llvm_fn`.
-pub fn apply_param_attr<'ctx>(
+pub(crate) fn apply_param_attr<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     kind: AttrKind,
@@ -322,7 +326,7 @@ pub fn apply_param_attr<'ctx>(
 /// addresses at least `n` bytes of a live allocation, letting LLVM
 /// speculate / hoist loads through it. The caller guarantees `n` is a
 /// sound lower bound (an over-stated `n` is UB on a speculative load).
-pub fn apply_param_dereferenceable<'ctx>(
+pub(crate) fn apply_param_dereferenceable<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     n: u64,
@@ -342,7 +346,7 @@ pub fn apply_param_dereferenceable<'ctx>(
 /// # Errors
 /// [`IrError::Shape`](crate::ir::IrError::Shape) when `n` is not a non-zero power of two within LLVM's
 /// range — a value LLVM would reject at `verify()`, long after this site.
-pub fn apply_param_align<'ctx>(
+pub(crate) fn apply_param_align<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     n: u64,
@@ -358,7 +362,7 @@ pub fn apply_param_align<'ctx>(
 
 /// Attach a zero-payload enum attribute (`noalias`, `nonnull`, `noundef`)
 /// to the return position of `llvm_fn`.
-pub fn apply_return_attr<'ctx>(
+pub(crate) fn apply_return_attr<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     kind: AttrKind,
@@ -371,7 +375,7 @@ pub fn apply_return_attr<'ctx>(
 /// returned pointer addresses a known minimum of live bytes. Same
 /// obligation: `n` is a sound lower bound, and overstating it is UB on a
 /// speculated load.
-pub fn apply_return_dereferenceable<'ctx>(
+pub(crate) fn apply_return_dereferenceable<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     n: u64,
@@ -385,7 +389,7 @@ pub fn apply_return_dereferenceable<'ctx>(
 /// Set the LLVM calling convention on a function *definition*. `conv` is
 /// the numeric convention id (e.g. `fastcc`); the back-end owns the choice
 /// and the decl↔call-site symmetry it must preserve.
-pub fn set_call_conv(llvm_fn: FunctionValue<'_>, conv: u32) {
+pub(crate) fn set_call_conv(llvm_fn: FunctionValue<'_>, conv: u32) {
     llvm_fn.set_call_conventions(conv);
 }
 
@@ -852,34 +856,6 @@ mod tests {
         assert!(
             !ir.contains("align"),
             "a refused alignment must attach nothing; got:\n{ir}"
-        );
-    }
-
-    /// A call-site enum parameter attribute (`nonnull`) attaches on the call
-    /// operand via [`apply_call_param_attr`].
-    #[test]
-    fn test_apply_call_param_attr_enum_attaches_on_operand() {
-        let context = Context::create();
-        let module = context.create_module("t");
-        let ptr = context.ptr_type(AddressSpace::default());
-        let void = context.void_type();
-        let callee = module.add_function("g", void.fn_type(&[ptr.into()], false), None);
-        let caller = module.add_function("f", void.fn_type(&[ptr.into()], false), None);
-        let builder = context.create_builder();
-        builder.position_at_end(context.append_basic_block(caller, "entry"));
-        let arg = caller
-            .get_nth_param(0)
-            .expect("caller has one param")
-            .into_pointer_value();
-        let site = builder
-            .build_call(callee, &[arg.into()], "c")
-            .expect("build call");
-        apply_call_param_attr(&context, site, AttrKind::Nonnull, 0);
-        builder.build_return(None).expect("ret void");
-        let ir = module.print_to_string().to_string();
-        assert!(
-            ir.contains("nonnull"),
-            "call-site nonnull must attach on the operand; got:\n{ir}"
         );
     }
 

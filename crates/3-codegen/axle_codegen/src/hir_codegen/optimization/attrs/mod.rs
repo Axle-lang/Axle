@@ -5,7 +5,6 @@
 //! parameter deserve?" — never modify IR control flow.
 
 pub mod call_conv;
-pub mod fn_attrs;
 pub mod inline_hint;
 pub mod param_attrs;
 pub mod pointee;

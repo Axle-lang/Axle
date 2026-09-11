@@ -1,12 +1,13 @@
 //! Back-end-owned attribute glue over the kernel attribute mechanism.
 //!
 //! The mechanism of stamping an LLVM attribute lives in the L0 kernel
-//! ([`axle_codegen_kernel::annotate`]): the `apply_fn_attr` /
-//! `apply_param_attr` / `apply_return_attr` family behind the closed
-//! [`axle_codegen_kernel::annotate::AttrKind`] enum, plus the integer-valued
-//! `apply_fn_allocsize` / `apply_fn_memory_effect` /
-//! `apply_param_dereferenceable` / `apply_param_align` functions. The
-//! derivers under `optimization/attrs/**` call those directly.
+//! ([`axle_codegen_kernel::annotate`]), behind one door: a derivation under
+//! `optimization/attrs/**` files into an
+//! [`axle_codegen_kernel::annotate::FnAttrPlan`] and
+//! [`axle_codegen_kernel::annotate::apply_fn_plan`] attaches it. The raw
+//! per-attribute appliers are the kernel's own, reached through nothing else,
+//! so a function is never half-attributed by a derivation that failed after
+//! the first one landed.
 //!
 //! What stays on the codegen side, because the L0 kernel may not name an
 //! Axle type, is the thin glue two modules here hold:

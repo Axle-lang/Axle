@@ -25,7 +25,7 @@
 //! function that is not address-taken is reached *only* through
 //! `expr/calls.rs`, so its decl↔call convention stays symmetric.
 
-use inkwell::values::{CallSiteValue, FunctionValue};
+use inkwell::values::CallSiteValue;
 
 use axle_codegen_kernel::annotate;
 use axle_common::abi::LLVM_CALLCONV_FAST;
@@ -64,20 +64,20 @@ fn has_internal_linkage(cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> bool {
         || cg.opts.unit.bodies.role(f.id.index()) == BodyRole::Replicated
 }
 
-/// Stamp `fastcc` on an eligible function *definition*. No-op otherwise
-/// (the LLVM default `ccc` is left in place).
-pub(in crate::hir_codegen) fn apply_to_decl<'ctx>(
-    cg: &ProgramCodegen<'ctx, '_>,
-    llvm_fn: FunctionValue<'ctx>,
+/// The calling convention an eligible function *definition* earns, or `None`
+/// for the LLVM default `ccc`.
+///
+/// Answered rather than attached, so it travels on the declaration's one
+/// attribute plan instead of landing through a second door.
+pub(in crate::hir_codegen) fn decl_conv(
+    cg: &ProgramCodegen<'_, '_>,
     f: &HirFunction,
-) {
-    if is_fastcc_eligible(cg, f) {
-        annotate::set_call_conv(llvm_fn, LLVM_CALLCONV_FAST);
-    }
+) -> Option<u32> {
+    is_fastcc_eligible(cg, f).then_some(LLVM_CALLCONV_FAST)
 }
 
 /// Stamp `fastcc` on a *direct call site* whose resolved callee is
-/// eligible — the mirror of [`apply_to_decl`]. No-op when the callee is
+/// eligible — the mirror of [`decl_conv`]. No-op when the callee is
 /// unknown or ineligible, keeping the call `ccc`.
 pub(in crate::hir_codegen) fn apply_to_call_site<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
