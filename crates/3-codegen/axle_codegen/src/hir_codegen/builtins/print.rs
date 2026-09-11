@@ -175,10 +175,8 @@ fn emit_print_arg<'ctx, 'hir>(
         None => fmt_ptr,
         Some(is_null) => {
             let null_fmt = fmt_of(cg, NULL_TEXT)?;
-            let chosen = cg
-                .ir()
-                .select(is_null, null_fmt, fmt_ptr, labels::LL_PRINT_NULL_FMT)?;
-            downcast::expect_ptr(chosen, "the selected print format is a string pointer")?
+            cg.ir()
+                .select(is_null, null_fmt, fmt_ptr, labels::LL_PRINT_NULL_FMT)?
         }
     };
     let fn_val = cg.declare_runtime(spec.symbol)?;

@@ -151,8 +151,7 @@ fn test_call_overflow_intrinsic_umul_i32_unpacks_at_a_narrower_width() {
 
     let picked = fb
         .select(overflowed, i32t.const_zero(), value, "sel")
-        .unwrap()
-        .into_int_value();
+        .unwrap();
     let out = fb.int_z_extend(picked, i64t, "w").unwrap();
     fb.ret(Some(&out)).unwrap();
     assert_valid!(module);

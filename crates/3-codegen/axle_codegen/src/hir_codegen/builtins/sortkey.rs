@@ -124,7 +124,6 @@ fn float64_key<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let f = downcast::expect_float(v, "sortKey float operand lowers to a float")?;
     let bits = cg.ir().bit_cast(f, i64_ty, labels::LL_NOOP)?;
-    let bits = downcast::expect_int(bits, "bitcast f64 yields i64")?;
     let transformed = order_preserving(cg, bits, 63)?;
     // Any NaN → maximum key, so every NaN sorts after every non-NaN
     // (matching `compare`'s NaN-last order). `fcmp uno x, x` is true iff x
@@ -136,7 +135,7 @@ fn float64_key<'ctx, 'hir>(
     let key = cg
         .ir()
         .select(is_nan, all_ones, transformed, labels::LL_NOOP)?;
-    Ok(key)
+    Ok(key.into())
 }
 
 /// `f32` → order-preserving 32-bit key zero-extended into `i64`, NaN last.
@@ -148,7 +147,6 @@ fn float32_key<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let f = downcast::expect_float(v, "sortKey float operand lowers to a float")?;
     let bits = cg.ir().bit_cast(f, i32_ty, labels::LL_NOOP)?;
-    let bits = downcast::expect_int(bits, "bitcast f32 yields i32")?;
     let transformed = order_preserving(cg, bits, 31)?;
     let wide = cg.ir().int_z_extend(transformed, i64_ty, labels::LL_NOOP)?;
     let is_nan = cg
@@ -158,7 +156,7 @@ fn float32_key<'ctx, 'hir>(
     // stay the largest among them.
     let nan_key = cg.ir().const_u64(0xFFFF_FFFF);
     let key = cg.ir().select(is_nan, nan_key, wide, labels::LL_NOOP)?;
-    Ok(key)
+    Ok(key.into())
 }
 
 /// The order-preserving float bit transform on an `N`-bit integer bit

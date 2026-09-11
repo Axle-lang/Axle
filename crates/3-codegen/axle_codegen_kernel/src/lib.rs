@@ -153,7 +153,9 @@ pub mod downcast {
 /// others settle a decision the site would otherwise re-make: the address space,
 /// a fat pointer's field order, and the refusal on a count past LLVM's `u32`.
 pub mod types {
-    pub use crate::builder::{array_type_of, fat_pointer_type, int_type_of, opaque_ptr_type};
+    pub use crate::builder::{
+        array_type_of, fat_pointer_type, int_type_of, opaque_ptr_type, TypedAs,
+    };
 }
 
 /// The relation, and how the operands are read.

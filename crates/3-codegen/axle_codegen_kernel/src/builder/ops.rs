@@ -15,7 +15,8 @@ use inkwell::{AtomicOrdering, AtomicRMWBinOp};
 
 use super::PhiSeal;
 use super::{
-    Block, Cond, FloatCmp, FnBuilder, IntCmp, IrResult, TERMINATED_RET, TERMINATED_SWITCH,
+    typed, Block, Cond, FloatCmp, FnBuilder, IntCmp, IrResult, TypedAs, TERMINATED_RET,
+    TERMINATED_SWITCH,
 };
 use crate::builder::CallArgs;
 use crate::diamond::BranchOutcome;
@@ -397,13 +398,13 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn bit_cast<V: BasicValue<'ctx>, T: BasicType<'ctx>>(
+    pub fn bit_cast<V: BasicValue<'ctx>, T: TypedAs<'ctx>>(
         &self,
         value: V,
         ty: T,
         name: &str,
-    ) -> IrResult<BasicValueEnum<'ctx>> {
-        Ok(self.builder.build_bit_cast(value, ty, name)?)
+    ) -> IrResult<T::Value> {
+        typed::at::<T>(self.builder.build_bit_cast(value, ty, name)?)
     }
 
     /// Begin a two-phase φ as a [`PhiSeal`](super::PhiSeal) type-state: an empty φ whose

@@ -261,14 +261,11 @@ fn emit_buffer_realloc<'ctx, 'hir>(
         ptr_ty_null.const_null(),
         labels::LL_REALLOC_OLD_IS_NULL,
     )?;
-    let old_base = downcast::expect_ptr(
-        cg.ir().select(
-            is_null,
-            ptr_ty_null.const_null(),
-            raw_base,
-            labels::LL_REALLOC_OLD_BASE,
-        )?,
-        msg::REALLOC_OLD_BASE_NOT_A_POINTER,
+    let old_base = cg.ir().select(
+        is_null,
+        ptr_ty_null.const_null(),
+        raw_base,
+        labels::LL_REALLOC_OLD_BASE,
     )?;
     let realloc = cg.declare_runtime(symbol::REALLOC)?;
     cg.emit_checked_alloc(

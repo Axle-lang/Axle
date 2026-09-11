@@ -103,11 +103,9 @@ fn pack_lane_bits<'ctx>(
                 .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))?,
         )
         .map_err(|_| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))?;
-    let packed: IntValue<'ctx> = downcast::expect_int(
+    let packed: IntValue<'ctx> =
         cg.ir()
-            .bit_cast(cmp, packed_ty, labels::LL_VEC_MOVEMASK_PACKED)?,
-        "movemask: bitcast packs lane bits into an integer",
-    )?;
+            .bit_cast(cmp, packed_ty, labels::LL_VEC_MOVEMASK_PACKED)?;
     let i32_ty = cg.context.i32_type();
     let widened = cg
         .ir()

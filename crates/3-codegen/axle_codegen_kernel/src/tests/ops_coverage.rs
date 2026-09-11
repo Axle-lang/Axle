@@ -39,10 +39,7 @@ fn arithmetic_and_pointer_ops_build_valid_ir() {
     let notnull = fb.is_not_null(slot, "isnn").unwrap();
     let addr = fb.ptr_to_int(slot, i64t, "p2i").unwrap();
     let cond_sum = fb.cond_and(null_test, notnull, "and2").unwrap();
-    let picked = fb
-        .select(cond_sum, masked, addr, "sel")
-        .unwrap()
-        .into_int_value();
+    let picked = fb.select(cond_sum, masked, addr, "sel").unwrap();
     fb.ret(Some(&picked)).unwrap();
 
     assert_valid!(module);
@@ -70,7 +67,7 @@ fn memory_ops_build_valid_ir() {
     fb.memset(dst, 8, i8t.const_zero(), i64t.const_int(8, false))
         .unwrap();
     fb.memcpy(dst, 8, src, 8, i64t.const_int(8, false)).unwrap();
-    let loaded = fb.load(i64t, dst, "ld").unwrap().into_int_value();
+    let loaded = fb.load(i64t, dst, "ld").unwrap();
     fb.ret(Some(&loaded)).unwrap();
 
     assert_valid!(module);
@@ -92,7 +89,7 @@ fn bitwise_and_cast_ops_build_valid_ir() {
     let s = fb.int_s_extend_or_bit_cast(n, i64t, "sbc").unwrap();
     let z = fb.int_z_extend_or_bit_cast(s, i64t, "zbc").unwrap();
     let as_f64 = fb.bit_cast(z, ctx.f64_type(), "bc").unwrap();
-    let back = fb.bit_cast(as_f64, i64t, "bc2").unwrap().into_int_value();
+    let back = fb.bit_cast(as_f64, i64t, "bc2").unwrap();
     let flag = fb.const_bool(true);
     let wide_flag = fb.int_z_extend(flag.as_int(), i64t, "flag").unwrap();
     let out = fb.int_add(back, wide_flag, "out").unwrap();

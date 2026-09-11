@@ -15,8 +15,8 @@ use inkwell::values::{
 };
 
 use super::{
-    expect_int, expect_int_type, expect_ptr, expect_ptr_type, Addr, Cond, FnBuilder, IrError,
-    IrResult,
+    expect_int, expect_int_type, expect_ptr, expect_ptr_type, instruction_of, typed, Addr, Cond,
+    FnBuilder, IrError, IrResult, TypedAs,
 };
 use crate::globals;
 
@@ -223,13 +223,13 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn load<T: BasicType<'ctx>>(
+    pub fn load<T: TypedAs<'ctx>>(
         &self,
         pointee_ty: T,
         ptr: PointerValue<'ctx>,
         name: &str,
-    ) -> IrResult<BasicValueEnum<'ctx>> {
-        Ok(self.builder.build_load(pointee_ty, ptr, name)?)
+    ) -> IrResult<T::Value> {
+        typed::at::<T>(self.builder.build_load(pointee_ty, ptr, name)?)
     }
 
     /// Load a `pointee_ty` value from an address with **no alignment
@@ -246,19 +246,17 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when the emitted value is not an instruction the
     /// alignment can be set on; otherwise propagates an inkwell
     /// [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn load_unaligned<T: BasicType<'ctx>>(
+    pub fn load_unaligned<T: TypedAs<'ctx>>(
         &self,
         pointee_ty: T,
         ptr: PointerValue<'ctx>,
         name: &str,
-    ) -> IrResult<BasicValueEnum<'ctx>> {
+    ) -> IrResult<T::Value> {
         let loaded = self.builder.build_load(pointee_ty, ptr, name)?;
-        let inst = loaded
-            .as_instruction_value()
-            .ok_or_else(|| IrError::shape(LOAD_NOT_AN_INSTRUCTION))?;
+        let inst = instruction_of(loaded).ok_or_else(|| IrError::shape(LOAD_NOT_AN_INSTRUCTION))?;
         inst.set_alignment(1)
             .map_err(|_| IrError::shape(LOAD_ALIGNMENT_REFUSED))?;
-        Ok(loaded)
+        typed::at::<T>(loaded)
     }
 
     /// GEP the `index`-th field of a `pointee_ty` aggregate at `ptr`

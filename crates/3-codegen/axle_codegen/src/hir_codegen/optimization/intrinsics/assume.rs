@@ -134,11 +134,7 @@ mod tests {
         // so it isn't constant-folded.
         let i64_ty = context.i64_type();
         let slot = cg.ir().alloca_in_entry(i64_ty, "x").expect("alloca");
-        let loaded = cg
-            .ir()
-            .load(i64_ty, slot, "v")
-            .expect("load")
-            .into_int_value();
+        let loaded = cg.ir().load(i64_ty, slot, "v").expect("load");
         let cond = cg
             .ir()
             .int_compare(IntCmp::Ne, loaded, i64_ty.const_zero(), "ne")

@@ -2,7 +2,6 @@
 
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
-use axle_codegen_kernel::downcast;
 use axle_common::abi::{
     symbol, EXCEPTION_CLASS_ID_KIND, EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID,
 };
@@ -140,10 +139,7 @@ fn emit_native_throw_and_unwind<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let name_ptr = intern_cstring(cg, class_name, labels::LL_CSTR)?;
     let ptr_ty = cg.opaque_ptr_type();
-    let message = downcast::expect_ptr(
-        cg.ir().load(ptr_ty, value, labels::LL_THROW_MSG)?,
-        "exception message field loads as a pointer",
-    )?;
+    let message = cg.ir().load(ptr_ty, value, labels::LL_THROW_MSG)?;
     RuntimeCall::new(cg, symbol::NATIVE_THROW)
         .arg(name_ptr)
         .arg(message)

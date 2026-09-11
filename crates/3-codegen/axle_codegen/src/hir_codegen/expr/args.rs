@@ -213,7 +213,8 @@ fn array_arg_pointer<'ctx>(
                     let ptr_ty = cg.opaque_ptr_type();
                     Ok(cg
                         .ir()
-                        .load(ptr_ty, a.ptr(), labels::LL_ARRAY_ARG_PTR_LOAD)?)
+                        .load(ptr_ty, a.ptr(), labels::LL_ARRAY_ARG_PTR_LOAD)?
+                        .into())
                 }
             }
         }
@@ -284,7 +285,7 @@ mod tests {
     fn dynamic_i32<'ctx>(cg: &mut ProgramCodegen<'ctx, '_>) -> BasicValueEnum<'ctx> {
         let i32_ty = cg.context.i32_type();
         let slot = cg.ir().alloca_in_entry(i32_ty, "x").expect("alloca");
-        cg.ir().load(i32_ty, slot, "v").expect("load")
+        cg.ir().load(i32_ty, slot, "v").expect("load").into()
     }
 
     /// A `CallEffect` whose single argument carries `range`.

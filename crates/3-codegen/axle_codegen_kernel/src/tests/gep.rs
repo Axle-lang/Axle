@@ -327,7 +327,7 @@ fn test_element_gep_flat_emits_single_index_gep_on_the_element_type() {
     // A flat heap buffer: an opaque pointer to i64 elements.
     let base = fb.alloca_in_entry(fb.opaque_ptr_type(), "buf").unwrap();
     let buf = crate::downcast::expect_ptr(
-        fb.load(fb.opaque_ptr_type(), base, "p").unwrap(),
+        fb.load(fb.opaque_ptr_type(), base, "p").unwrap().into(),
         "loaded a pointer",
     )
     .unwrap();

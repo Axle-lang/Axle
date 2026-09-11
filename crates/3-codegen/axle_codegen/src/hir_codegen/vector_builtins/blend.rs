@@ -43,10 +43,10 @@ pub(super) fn lower_select<'ctx, 'hir>(
         .vector_int_compare(IntCmp::Ne, mask_vec, zero, labels::LL_VEC_SELECT)?;
     let blended = cg.ir().blend(cmp, a_vec, b_vec, labels::LL_VEC_SELECT)?;
     let want = vec_llvm_ty(cg, shape)?;
-    if blended.get_type() != want.into() {
+    if blended.get_type() != want {
         return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
     }
-    Ok(blended)
+    Ok(blended.into())
 }
 
 /// `Tx<L>.shuffle(v, indices)` — permute lanes of `v` by a const

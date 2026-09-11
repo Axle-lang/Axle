@@ -86,7 +86,7 @@ fn test_split_fat_pointer_reads_both_halves_as_pointers() {
 
     // Round-trip the data half through a load, so the split's field indices
     // must be real: a split reading field 0 twice would still type-check.
-    let loaded = fb.load(i64t, data_half, "ld").unwrap().into_int_value();
+    let loaded = fb.load(i64t, data_half, "ld").unwrap();
     fb.ret(Some(&loaded)).unwrap();
 
     let ir = module.print_to_string().to_string();

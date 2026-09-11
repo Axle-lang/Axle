@@ -50,10 +50,7 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
     // those bounds, the byte-granular step `s_ptr + i` stays inside the
     // backing allocation, so `byte_gep`'s `inbounds` obligation holds.
     let elem_ptr = unsafe { cg.ir().byte_gep(s_ptr, i_val, labels::LL_NOOP)? };
-    let byte = downcast::expect_int(
-        cg.ir().load(i8_ty, elem_ptr, labels::LL_NOOP)?,
-        "__string_byte_at loaded byte is an i8",
-    )?;
+    let byte = cg.ir().load(i8_ty, elem_ptr, labels::LL_NOOP)?;
     // Zero-extend to i32 so callers can `& 0xff` / arithmetic-mix
     // without sign-extending high bytes. Matches the FFI shim's
     // i32 return that pure-Axle callers already consume.
@@ -98,7 +95,10 @@ pub(super) fn lower_string_word_at<'ctx, 'hir>(
     // `s_ptr + off` all sit inside the backing allocation, so `byte_gep`'s
     // `inbounds` obligation holds for the whole word.
     let word_ptr = unsafe { cg.ir().byte_gep(s_ptr, off, labels::LL_NOOP)? };
-    Ok(cg.ir().load_unaligned(i64_ty, word_ptr, labels::LL_NOOP)?)
+    Ok(cg
+        .ir()
+        .load_unaligned(i64_ty, word_ptr, labels::LL_NOOP)?
+        .into())
 }
 
 /// `string_len(s) : i64` — the O(1) length-header read. Every

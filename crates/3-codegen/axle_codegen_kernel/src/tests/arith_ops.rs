@@ -18,6 +18,7 @@ use std::num::NonZeroU32;
 
 use inkwell::context::Context;
 use inkwell::types::IntType;
+use inkwell::values::VectorValue;
 
 use axle_common::IntKind;
 
@@ -174,10 +175,7 @@ fn test_float_arithmetic_emits_one_instruction_per_operation() {
     // builder and the instruction never reaches the module.
     let slot = fb.alloca_in_entry(f64t, "s").expect("alloca builds");
     fb.store(slot, f64t.const_float(3.0)).expect("store builds");
-    let x = fb
-        .load(f64t, slot, "x")
-        .expect("load builds")
-        .into_float_value();
+    let x = fb.load(f64t, slot, "x").expect("load builds");
 
     let a = fb.float_add(x, x, "a").expect("fadd builds");
     let b = fb.float_sub(a, x, "b").expect("fsub builds");
@@ -422,24 +420,18 @@ fn test_the_arith_wrappers_serve_the_lane_wise_path() {
 
     let slot = fb.alloca_in_entry(v4i32, "v").expect("alloca builds");
     fb.store(slot, v4i32.const_zero()).expect("store builds");
-    let lanes = fb
-        .load(v4i32, slot, "l")
-        .expect("load builds")
-        .into_vector_value();
+    let lanes = fb.load(v4i32, slot, "l").expect("load builds");
 
     let doubled = fb.int_add(lanes, lanes, "a").expect("lane-wise add builds");
     let wide = fb
         .int_s_extend(doubled, i64t.vec_type(4), "b")
         .expect("lane-wise sext builds");
     let mask = ctx.bool_type().vec_type(4).const_zero();
-    let picked = fb
+    // The annotation is the assertion: a lane-wise select answers at its
+    // operands' kind, so a scalar answer would not compile.
+    let _picked: VectorValue<'_> = fb
         .blend(mask, wide, wide, "c")
         .expect("lane-wise select builds");
-
-    assert!(
-        picked.is_vector_value(),
-        "a lane-wise select must yield a vector, not a scalar"
-    );
     fb.ret(Some(&i64t.const_zero())).expect("ret builds");
     assert_valid!(module);
 }

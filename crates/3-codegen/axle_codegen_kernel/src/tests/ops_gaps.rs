@@ -37,9 +37,7 @@ fn test_load_unaligned_states_byte_alignment_where_a_plain_load_states_the_natur
     let loose = fb
         .load_unaligned(i64t, slot, "loose")
         .expect("unaligned load builds");
-    let sum = fb
-        .int_add(natural.into_int_value(), loose.into_int_value(), "out")
-        .expect("add builds");
+    let sum = fb.int_add(natural, loose, "out").expect("add builds");
     fb.ret(Some(&sum)).expect("ret builds");
 
     let ir = module.print_to_string().to_string();

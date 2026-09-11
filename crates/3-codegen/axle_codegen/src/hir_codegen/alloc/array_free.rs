@@ -34,7 +34,6 @@ use inkwell::values::PointerValue;
 
 use axle_codegen_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_kernel::compare::Signedness;
-use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::ElemGep;
 use axle_codegen_kernel::regions::{CountedLoop, CountedLoopLabels, NullGuard, NullGuardLabels};
 use axle_common::abi::fn_name;
@@ -189,10 +188,7 @@ pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(
     // keeps one address under one name — the two GEPs were byte-identical and
     // differed only in their label.
     let cap_ty = cg.ir().int_type_of(ARRAY_HEADER_KIND);
-    let cap = downcast::expect_int(
-        cg.ir().load(cap_ty, base, labels::LL_ARR_FREE_CAP)?,
-        "a dynamic-array header slot holds ARRAY_HEADER_KIND",
-    )?;
+    let cap = cg.ir().load(cap_ty, base, labels::LL_ARR_FREE_CAP)?;
     let n = array_total_bytes(
         cg,
         ArraySize {

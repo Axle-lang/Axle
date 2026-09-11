@@ -70,15 +70,14 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
     // (`== null`); an ordering against `null` is vacuously `false`.
     if matches!(other_raw, BasicValueEnum::PointerValue(_)) {
         let res = match op {
-            CmpOp::NotEq => present.as_int().into(),
+            CmpOp::NotEq => present.as_int(),
             CmpOp::Eq => cg
                 .ir()
                 .cond_not(present, labels::LL_NULLABLE_IS_NULL)?
-                .as_int()
-                .into(),
-            _ => absent.into(),
+                .as_int(),
+            _ => absent,
         };
-        return Ok(Some(res));
+        return Ok(Some(res.into()));
     }
 
     // A second tagged nullable: both payloads exist only when both are
@@ -105,18 +104,16 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
         let both_absent = cg
             .ir()
             .const_exact(bool_ty, i128::from(matches!(op, CmpOp::Eq)))?;
-        let one_sided = downcast::expect_int(
-            cg.ir()
-                .select(neither, both_absent, absent, labels::LL_NULLABLE_SELECT)?,
-            "nullable one-sided select is i1",
-        )?;
+        let one_sided = cg
+            .ir()
+            .select(neither, both_absent, absent, labels::LL_NULLABLE_SELECT)?;
         let res = cg.ir().select(
             both_present,
             payload_cmp,
             one_sided,
             labels::LL_NULLABLE_SELECT,
         )?;
-        return Ok(Some(res));
+        return Ok(Some(res.into()));
     }
 
     // Concrete value: compare the payload at the inner type, fold in the
@@ -129,5 +126,5 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
     let res = cg
         .ir()
         .select(present, payload_cmp, absent, labels::LL_NULLABLE_SELECT)?;
-    Ok(Some(res))
+    Ok(Some(res.into()))
 }

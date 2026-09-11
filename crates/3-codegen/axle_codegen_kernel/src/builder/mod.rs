@@ -48,6 +48,7 @@ mod prefetch;
 mod signature;
 mod sizes;
 mod tagged;
+mod typed;
 mod vector;
 mod window;
 
@@ -78,6 +79,7 @@ pub use phi_seal::PhiSeal;
 pub use prefetch::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec};
 pub use signature::{abi_fn_type, array_type_of, nth_param, AbiParam, AbiReturn, ShapedReturn};
 pub use tagged::tag_first_constant;
+pub use typed::TypedAs;
 pub use window::{IntWindow, WindowGuard, WindowGuardLabels};
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {

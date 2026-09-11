@@ -24,7 +24,6 @@ use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 use axle_codegen_kernel::compare::{IntCmp, OrderRel};
-use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::support::SsaIdentity;
 use axle_hir::{
     ArrayBulkMode, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirExpr,
@@ -387,13 +386,9 @@ fn clamp_count_nonneg<'ctx, 'hir>(
         zero,
         labels::LL_ARR_FILL_COUNT_I64,
     )?;
-    let clamped = cg
+    Ok(cg
         .ir()
-        .select(is_nonneg, count, zero, labels::LL_ARR_FILL_COUNT_I64)?;
-    Ok(downcast::expect_int(
-        clamped,
-        "count-clamp select yields an integer",
-    )?)
+        .select(is_nonneg, count, zero, labels::LL_ARR_FILL_COUNT_I64)?)
 }
 
 fn is_zero_constant(v: IntValue) -> bool {

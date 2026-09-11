@@ -16,10 +16,10 @@
 
 use inkwell::types::{FloatType, IntType, PointerType};
 use inkwell::values::{
-    BasicValue, BasicValueEnum, FloatMathValue, FloatValue, IntMathValue, IntValue, PointerValue,
-    VectorValue,
+    FloatMathValue, FloatValue, IntMathValue, IntValue, PointerValue, VectorValue,
 };
 
+use super::typed::{self, SameKind};
 use super::{Cond, FnBuilder, IrError, IrResult};
 
 /// Names for the intermediate values of the high-multiply sequence. The
@@ -223,14 +223,14 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn select<V: BasicValue<'ctx>>(
+    pub fn select<V: SameKind<'ctx>>(
         &self,
         cond: Cond<'ctx>,
         then: V,
         els: V,
         name: &str,
-    ) -> IrResult<BasicValueEnum<'ctx>> {
-        Ok(self.builder.build_select(cond.as_int(), then, els, name)?)
+    ) -> IrResult<V> {
+        typed::same(self.builder.build_select(cond.as_int(), then, els, name)?)
     }
 
     /// `a || b`, as a predicate.
@@ -286,14 +286,14 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn blend<V: BasicValue<'ctx>>(
+    pub fn blend<V: SameKind<'ctx>>(
         &self,
         mask: VectorValue<'ctx>,
         then: V,
         els: V,
         name: &str,
-    ) -> IrResult<BasicValueEnum<'ctx>> {
-        Ok(self.builder.build_select(mask, then, els, name)?)
+    ) -> IrResult<V> {
+        typed::same(self.builder.build_select(mask, then, els, name)?)
     }
 
     /// Reinterpret `ptr` as the integer type `int_ty` (`ptrtoint`).

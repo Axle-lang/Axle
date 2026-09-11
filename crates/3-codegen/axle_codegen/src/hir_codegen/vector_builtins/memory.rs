@@ -52,7 +52,6 @@
 
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::downcast;
 use axle_common::IntKind;
 use axle_hir::{HirExpr, VectorShape};
 
@@ -91,16 +90,14 @@ pub(super) fn lower_load<'ctx, 'hir>(
     let gep = compute_index_gep(cg, access, plan)?.ptr();
     let vec_ty = vec_llvm_ty(cg, shape)?;
     let loaded = cg.ir().load(vec_ty, gep, labels::LL_VEC_LOAD)?;
-    // `build_load <NxT>` always produces a `VectorValue` whose
-    // `.as_instruction()` is the backing `load` op. Override the vector
-    // type's own alignment down to the element's — `&buf[i]` is only
-    // element-aligned for a free `i`.
-    let inst = downcast::expect_vector(loaded, "vector builtin load produces a vector value")?
+    // Override the vector type's own alignment down to the element's —
+    // `&buf[i]` is only element-aligned for a free `i`.
+    let inst = loaded
         .as_instruction()
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
     inst.set_alignment(lane_align(cg, shape))
         .map_err(|_| internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED))?;
-    Ok(loaded)
+    Ok(loaded.into())
 }
 
 /// `Tx<L>.store(buf, i, v)` — typed `<L x T>` store at `&buf[i]`.
