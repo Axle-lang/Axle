@@ -200,7 +200,7 @@ pub mod prefetch {
 
 /// Heap allocation as one unit: the call, its attributes, and the refusal check.
 pub mod heap {
-    pub use crate::alloc::{emit_checked_alloc, AllocLabels, AllocRequest, NullAbort};
+    pub use crate::alloc::{emit_checked_alloc, AllocLabels, AllocRequest};
 }
 
 /// Annotating what was emitted: attributes, and metadata nodes.

@@ -28,10 +28,11 @@
 
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
 
+use axle_codegen_kernel::bounds::GuardAbort;
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::{IntCmp, OrderRel};
 use axle_codegen_kernel::heap;
-use axle_codegen_kernel::heap::{AllocLabels, AllocRequest, NullAbort};
+use axle_codegen_kernel::heap::{AllocLabels, AllocRequest};
 use axle_common::abi;
 
 use crate::error::CodegenError;
@@ -99,11 +100,11 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
             AllocLabels {
                 call: labels::LL_MALLOC_ARR,
                 is_null: labels::LL_ARR_ALLOC_NULL,
-                panic_block: labels::LL_ARR_ALLOC_NULL_PANIC,
+                abort_block: labels::LL_ARR_ALLOC_NULL_PANIC,
                 ok_block: labels::LL_ARR_ALLOC_NULL_OK,
                 abort_call: labels::LL_ARR_ALLOC_NULL_ABORT,
             },
-            NullAbort {
+            GuardAbort {
                 panic_fn,
                 args: &CallArgs::new().and(msg_ptr),
             },

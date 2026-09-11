@@ -116,7 +116,7 @@ impl<'ctx> InBounds<'ctx> {
 /// What the abort block calls when the index is out of range.
 ///
 /// A function and its arguments rather than a closure, for the reason
-/// [`crate::alloc::NullAbort`] takes that shape: the abort is one call and an
+/// the heap allocator's null check takes that shape: the abort is one call and an
 /// `unreachable`, and taking it as data keeps this module free of the caller's
 /// error type.
 pub struct GuardAbort<'ctx, 'a> {
