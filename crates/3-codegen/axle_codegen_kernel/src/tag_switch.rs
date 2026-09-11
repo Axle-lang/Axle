@@ -57,7 +57,7 @@ impl<'ctx> TagSwitch<'ctx> {
     /// may still emit into it before the first arm.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape)(crate::builder::IrError) when the builder sits in no
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the builder sits in no
     /// function or in no block.
     pub fn open(
         fb: &FnBuilder<'ctx, '_>,
@@ -85,7 +85,7 @@ impl<'ctx> TagSwitch<'ctx> {
     /// [`Self::close`] add that branch when the block is still open.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape)(crate::builder::IrError) when the builder sits in no
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the builder sits in no
     /// function.
     pub fn arm(&mut self, fb: &FnBuilder<'ctx, '_>, tag_value: IntValue<'ctx>) -> IrResult<()> {
         self.seal_open_case(fb)?;
@@ -111,7 +111,7 @@ impl<'ctx> TagSwitch<'ctx> {
     /// refusal the caller emits itself.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape)(crate::builder::IrError) when the block the region
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the block the region
     /// opened from was terminated before the switch could be emitted into it —
     /// the caller ended its entry block after [`Self::open`], and the cases
     /// have no reachable predecessor. Otherwise propagates an inkwell builder

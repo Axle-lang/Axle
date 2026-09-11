@@ -1,13 +1,9 @@
 //! Which allocator entries `--alloc-stats` redirects onto their counting
 //! stand-ins.
 //!
-//! The mechanism — rewriting every reference to one symbol into a reference to
-//! another, and refusing a definition rather than silently leaving it alone —
-//! is `module::redirect_symbols`'s, and names no language. What is here is the
-//! *table*: ten pairs of Axle runtime symbols, and the decision that this flag
-//! is what installs them.
-//!
-//! Run on the **linked** module, after the stdlib and runtime bitcodes are
+//! The rewriting itself is `module::redirect_symbols`'s and names no language;
+//! what is here is the table of Axle runtime symbols and the flag that installs
+//! it. Run on the **linked** module, after the stdlib and runtime bitcodes are
 //! folded in, so the tally covers their allocations too.
 
 use inkwell::module::Module;
@@ -18,26 +14,20 @@ use axle_common::abi::symbol;
 
 /// The symbols `--alloc-stats` swaps, paired with what they become.
 ///
-/// Four families, for four different reasons — and the first is not an
-/// allocator at all, which is why the table is named for the *flag* rather than
-/// for allocation:
+/// Four families, and the first is not an allocator — which is why the table is
+/// named for the flag:
 ///
-/// * **The exit.** `__axle_exit` is swapped for one that writes the tally
-///   before leaving. A guard taken at runtime would leave the reporter — and
-///   the formatting and panic path behind it — linked into every binary; only
-///   deciding at compile time lets the linker discard it.
-/// * **The libc four.** `free` is redirected alongside the three allocating
-///   entries because the gap between allocations and frees is itself a reading:
-///   a build that allocates far more than it frees is holding memory, whatever
-///   its peak looks like.
-/// * **The huge tier.** `__axle_runtime_huge_alloc` and its pair are runtime
-///   functions, so the `libc::malloc` / `libc::free` they perform happens
-///   inside the staticlib where no module-level redirect reaches it. Without
-///   them an array-heavy program reads as allocating and never freeing.
-/// * **The string-buffer recycler.** Not a libc entry at all, but the one a
-///   string buffer actually goes through, and the one a text-heavy program
-///   reaches most. An allocation the compiler routed somewhere new is not one
-///   that stopped happening, and leaving it out is what makes the tally say so.
+/// * **The exit**, swapped for one that writes the tally. Deciding at compile
+///   time is what lets the linker discard the reporter, and the formatting and
+///   panic path behind it, from a build that did not ask to be measured.
+/// * **The libc four**, `free` included: the gap between allocations and frees
+///   is itself a reading.
+/// * **The huge tier**, whose `libc::malloc` / `libc::free` happen inside the
+///   staticlib where no module-level redirect reaches them. Without these an
+///   array-heavy program reads as never freeing.
+/// * **The string-buffer recycler**, where a string buffer actually goes. An
+///   allocation the compiler routed somewhere new is not one that stopped
+///   happening.
 pub(crate) const ALLOC_STATS_REDIRECTS: [(&str, &str); 10] = [
     (symbol::EXIT, symbol::STATS_EXIT),
     (symbol::MALLOC, symbol::STATS_MALLOC),

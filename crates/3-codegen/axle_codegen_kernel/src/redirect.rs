@@ -37,12 +37,12 @@ use crate::builder::{IrError, IrResult};
 /// The refusal when a redirect is asked for with an empty symbol name. An empty
 /// name matches nothing and would read as [`RedirectOutcome::Absent`] — a
 /// well-formed "nothing to do" answer to a malformed question.
-pub const ERR_EMPTY_SYMBOL: &str = "a redirect needs two non-empty symbol names";
+pub(crate) const ERR_EMPTY_SYMBOL: &str = "a redirect needs two non-empty symbol names";
 
 /// The refusal when a symbol is redirected onto itself. Harmless to perform and
 /// impossible to mean, so it is a mistake at the call site rather than a state
 /// of the module.
-pub const ERR_REDIRECT_TO_SELF: &str = "a symbol cannot be redirected onto itself";
+pub(crate) const ERR_REDIRECT_TO_SELF: &str = "a symbol cannot be redirected onto itself";
 
 /// The refusal when a table entry could not be applied for a reason that is
 /// *about the module*: the source carries a body here, or the target name is
@@ -58,7 +58,7 @@ pub(crate) const ERR_REDIRECT_REFUSED: &str = "a redirect could not be applied t
 /// request with nothing to do, and a caller redirecting a set of symbols should
 /// not have to know in advance which ones this module happens to reference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RedirectOutcome {
+pub(crate) enum RedirectOutcome {
     /// The declaration was renamed; every reference now resolves to `to`.
     Redirected,
     /// No function named `from` exists in this module.
@@ -116,7 +116,11 @@ pub fn redirect_symbols(module: &Module<'_>, pairs: &[(&str, &str)]) -> IrResult
 /// name, or a symbol redirected onto itself. Neither describes a state of the
 /// module, so neither is a [`RedirectOutcome`]: they are mistakes one line up,
 /// and returning `Absent` for them would answer a question nobody asked.
-pub fn redirect_symbol(module: &Module<'_>, from: &str, to: &str) -> IrResult<RedirectOutcome> {
+pub(crate) fn redirect_symbol(
+    module: &Module<'_>,
+    from: &str,
+    to: &str,
+) -> IrResult<RedirectOutcome> {
     if from.is_empty() || to.is_empty() {
         return Err(IrError::IllegalArgument {
             what: ERR_EMPTY_SYMBOL,

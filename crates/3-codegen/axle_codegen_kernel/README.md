@@ -61,9 +61,9 @@ Centralising `unsafe` is what `unsafe` encapsulation is for; `deny` rather than
 
 ## The surface
 
-Twenty-seven implementation modules, and every one of them **private**. The
-crate's whole surface is the sixteen namespaces `lib.rs` publishes, grouped by
-the job a name does rather than by the file it lives in. An implementation
+Every implementation module is **private**. The crate's whole surface is the
+sixteen namespaces `lib.rs` publishes, grouped by the job a name does rather
+than by the file it lives in. An implementation
 module a consumer could also import would be a second front door onto the same
 crate: the two would answer differently about what is delivered, and a name
 reachable by only one of them is a name nobody decided to publish. Keeping the
@@ -155,11 +155,13 @@ normalise the ABI measures as `i64` operands, the SSA counterpart of what
 A region owns a control-flow shape end to end — its blocks, its branches, and
 the φ that joins it. Each is `#[must_use]`, so an unsealed arm is a compile
 error rather than a block LLVM rejects far from the site that built it.
+Every one of them ends in the same private join, which decides on the **edges**:
+a returning arm owes no incoming, and a dead pair ends in `unreachable` rather
+than an empty φ.
 
 | region | the shape it owns |
 |---|---|
 | `cond_branch` | two arms that rejoin (`CondBranch`), and one guarded body (`CondGuard` / `NullGuard`) |
-| `diamond` | the join itself: `Diamond::seal` decides on the **edges**, so a returning arm owes no incoming and a dead pair ends in `unreachable` rather than an empty φ |
 | `fast_path` | a hot path whose n preconditions share one fallback, sunk behind the hot blocks so a dump reads in the order control takes |
 | `counted_loop` | `for i in 0..bound` — header, latch and the `+1`, with the slot type checked against the bound |
 | `tag_switch` | the n-way branch on an integer tag |

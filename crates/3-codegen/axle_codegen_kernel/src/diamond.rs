@@ -24,7 +24,7 @@ use crate::ir::Block;
 /// the arm that lost its block. The value stays optional inside `Reached`
 /// because a region that only rejoins produces none; whether that is wrong is
 /// the close's to say, not the type's.
-pub enum BranchOutcome<'ctx> {
+pub(crate) enum BranchOutcome<'ctx> {
     /// Never reached the merge: the arm returned, threw or broke.
     Dead,
     /// Reached it from `block`.
@@ -75,7 +75,7 @@ impl<'ctx> BranchOutcome<'ctx> {
 }
 
 /// The 2-way diamond φ-seal.
-pub struct Diamond;
+pub(crate) struct Diamond;
 
 impl Diamond {
     /// Land at the merge block (the builder is already positioned there)
@@ -102,7 +102,7 @@ impl Diamond {
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when an arm rejoined with
     /// no value: a `seal` answers something, so every arm reaching the merge
     /// owes an incoming. Propagates an inkwell builder error from the φ.
-    pub fn seal<'ctx>(
+    pub(crate) fn seal<'ctx>(
         fb: &FnBuilder<'ctx, '_>,
         ty: BasicTypeEnum<'ctx>,
         then: BranchOutcome<'ctx>,

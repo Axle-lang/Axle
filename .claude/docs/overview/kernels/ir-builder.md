@@ -524,7 +524,7 @@ and that is the half a hand-rolled copy gets wrong:
 None of the three is visible at the arm. No region here asks the caller for a
 block: one `seal_arm_at` reads the builder's position when the arm is sealed,
 which is by construction the block the arm ends in, and an arm that terminated
-itself contributes `(None, None)` — `Diamond::seal`'s spelling for a dead
+itself contributes `(None, None)` — the join's spelling for a dead
 branch. All three regions call it, so they cannot answer that question
 differently.
 

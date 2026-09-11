@@ -63,9 +63,9 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
     let i32_ty = cg.context.i32_type();
     for (i, v) in values.into_iter().enumerate() {
         let idx_i = cg.ir().const_exact(i32_ty, i as i128)?;
-        // The alloca is `[N x T]` with `N == elements.len()` (asserted above)
-        // and `i` runs below it, so the claim is one the kernel *checks*
-        // rather than one this site asserts.
+        // `slots` is the stamped `[N x T]`'s own length, so the index is
+        // discharged against the type the alloca actually has rather than
+        // against the count it was built from.
         let inside = InBounds::from_const_bound(idx_i, slots).ok_or_else(|| {
             internal_err(msg::literal_slot_not_in_its_own_buffer(i, slots as usize))
         })?;

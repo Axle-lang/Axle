@@ -100,7 +100,7 @@ pub mod regions {
         NullGuard, NullGuardLabels,
     };
     pub use crate::counted_loop::{CountedLoop, CountedLoopLabels};
-    pub use crate::diamond::{BranchOutcome, Diamond};
+
     pub use crate::fast_path::{FastPath, FastPathLabels};
     pub use crate::synth_fn::{SynthFn, SynthFnPlan};
     pub use crate::tag_switch::{TagSwitch, TagSwitchLabels};
@@ -238,9 +238,7 @@ pub mod module {
         LL_ATTR_TARGET_CPU, LL_ATTR_TARGET_FEATURES,
     };
     pub use crate::native_ir::{NativeIrFoldError, NativeIrLeaf, NativeIrRegistry};
-    pub use crate::redirect::{
-        redirect_symbol, redirect_symbols, RedirectOutcome, ERR_EMPTY_SYMBOL, ERR_REDIRECT_TO_SELF,
-    };
+    pub use crate::redirect::redirect_symbols;
 }
 
 /// Target, optimisation, emission — from a module to a file.

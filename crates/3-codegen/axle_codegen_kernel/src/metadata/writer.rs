@@ -125,7 +125,7 @@ impl<'ctx> MdBuilder<'ctx> {
     /// used nowhere else, which is every stamp but a TBAA tag's.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape)(crate::ir::IrError) when LLVM refuses the attachment for
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when LLVM refuses the attachment for
     /// this instruction and kind.
     pub fn stamp(
         self,

@@ -1,29 +1,18 @@
 //! The header slots an Axle runtime object carries *behind* its user-visible
-//! pointer.
+//! pointer: a `Shared<T>`'s refcount header, a dynamic array's
+//! `[ capacity | length ]` pair, and a string's tagged length. Each states its
+//! layout in `axle_common::limits`, and these accessors are the only place
+//! those offsets become an address.
 //!
-//! Three object shapes have one, and each states its layout in
-//! `axle_common::limits`: a `Shared<T>`'s refcount header, a dynamic array's
-//! `[ capacity | length ]` pair, and a string's tagged length. The accessors
-//! here are the only place those offsets become an address.
+//! On this side of the kernel because every offset names a field of an *Axle*
+//! object, which another language's back end has none of (R-09). The kernel
+//! keeps the half that survives the translation:
+//! [`FnBuilder::header_slot`] refuses a slot not wholly inside the header the
+//! caller declares.
 //!
-//! # Why they are on this side of the kernel
-//!
-//! Every offset below names where a field of an *Axle* object lives. A back end
-//! for another language has no `Shared<T>`, no `[cap|len]` prefix and no tagged
-//! string length, so none of it would mean anything to one — which is the test
-//! `axle_codegen_kernel`'s README states for what may live down there (R-09).
-//! What the kernel owns is the half that survives the translation:
-//! [`FnBuilder::header_slot`] takes a payload pointer, a header width and a
-//! negative offset, and refuses a slot that is not wholly inside the header the
-//! caller declares. That door checks both ends; these six name what is behind
-//! them.
-//!
-//! Every accessor is **safe** for that reason. The offset is a compile-time
-//! constant from `limits` and the walk goes through the checked door, so the
-//! in-allocation obligation is discharged there. What is left for a caller to
-//! get wrong — reaching the right slot at the wrong width — is removed by taking
-//! the width from the same `limits` block the offset came from, so the two
-//! cannot be stated apart.
+//! Each accessor is **safe** for that reason, and takes its width from the
+//! same `limits` block the offset came from, so the two cannot be stated
+//! apart.
 
 use inkwell::types::BasicType;
 use inkwell::values::PointerValue;
@@ -46,11 +35,9 @@ pub(in crate::hir_codegen) trait ObjectHeaders<'ctx> {
     /// The **strong** count of the `Shared<T>` object whose payload is
     /// `user_ptr` (refcount-header offset 0).
     ///
-    /// The only one of the three refcount-header fields that is a door: the
-    /// weak count and the payload size are the runtime's, which computes their
-    /// offsets itself. They are still held to the layout — the tiling test
-    /// below reaches them through `shared_header_field` — but a door nothing
-    /// emits through is a door nobody maintains.
+    /// The only one of the three refcount-header fields with a door: the weak
+    /// count and the payload size are the runtime's, and the tiling test below
+    /// holds them to the layout without one.
     ///
     /// # Errors
     /// Propagates the kernel door's, which the layout constants make
@@ -121,11 +108,9 @@ impl<'ctx> ObjectHeaders<'ctx> for FnBuilder<'ctx, '_> {
 
 /// The one place a `Shared<T>` refcount-header offset becomes an address.
 ///
-/// The in-allocation obligation is the shared-alloc invariant's: `user_ptr`
-/// always carries a `SHARED_HEADER_SIZE`-byte header before it, so an offset
-/// within that header stays inside the allocation. Naming the three offsets
-/// here is what keeps codegen from writing `-16` / `-12` / `-8` by hand and
-/// drifting off the runtime that allocates and frees the block.
+/// `user_ptr` always carries a `SHARED_HEADER_SIZE`-byte header before it, so
+/// an offset within it stays inside the allocation. Naming the three here is
+/// what keeps a lowering from writing `-16` / `-12` / `-8` by hand.
 fn shared_header_field<'ctx>(
     ir: &FnBuilder<'ctx, '_>,
     user_ptr: PointerValue<'ctx>,
@@ -138,11 +123,10 @@ fn shared_header_field<'ctx>(
 
 /// The one place a dynamic-array header offset becomes an address.
 ///
-/// The offset and the width come from the same `limits` block, which states
-/// them as one fact — the capacity slot's width *is* the distance to the length
-/// one. A site that named the offset itself would be free to reach it at another
-/// width, and an `i32` read at `-8` takes half a length and the four bytes
-/// beside it with nothing to say so.
+/// The offset and the width come from the same `limits` block — the capacity
+/// slot's width *is* the distance to the length one. Reaching the right offset
+/// at another width takes half a field and the bytes beside it, with nothing
+/// to say so.
 fn array_header_field<'ctx>(
     ir: &FnBuilder<'ctx, '_>,
     payload: PointerValue<'ctx>,

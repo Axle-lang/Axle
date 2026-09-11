@@ -278,7 +278,8 @@ fn store_slot<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let inside = InBounds::assume_static(
         idx,
-        "the write cursor runs in 0..total, the summed segment length the buffer was allocated for",
+        "a write offset below `total`: the cursor advances by exactly what each segment \
+         contributes, and a spread's `cursor + j` stays under the next cursor because j < len",
     );
     let gep = cg.ir().element_addr(
         ElemGep::Flat(elem_storage_ty),

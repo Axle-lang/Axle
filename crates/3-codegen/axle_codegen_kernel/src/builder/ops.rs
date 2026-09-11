@@ -187,7 +187,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// `ptr` must be aligned to `value`'s width and the width a power-of-two
     /// ≥ 8; both are enforced by inkwell and surface as a
-    /// [`BuilderError`](inkwell::builder::BuilderError)(inkwell::builder::BuilderError).
+    /// [`BuilderError`](inkwell::builder::BuilderError).
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError) (an operand width that is not a

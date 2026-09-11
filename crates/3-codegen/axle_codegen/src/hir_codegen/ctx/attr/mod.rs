@@ -5,9 +5,9 @@
 //! `optimization/attrs/**` files into an
 //! [`axle_codegen_kernel::annotate::FnAttrPlan`] and
 //! [`axle_codegen_kernel::annotate::apply_fn_plan`] attaches it. The raw
-//! per-attribute appliers are the kernel's own, reached through nothing else,
-//! so a function is never half-attributed by a derivation that failed after
-//! the first one landed.
+//! per-attribute appliers are the kernel's own, so a declaration is never
+//! half-attributed by a derivation that failed after the first one landed. A
+//! call site is the exception the plan does not model.
 //!
 //! What stays on the codegen side, because the L0 kernel may not name an
 //! Axle type, is the thin glue two modules here hold:
