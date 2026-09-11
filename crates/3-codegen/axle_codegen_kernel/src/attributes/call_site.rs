@@ -14,7 +14,8 @@ use inkwell::attributes::AttributeLoc;
 use inkwell::context::Context;
 use inkwell::values::CallSiteValue;
 
-use super::{require_representable_align, valued_attr, SPELL_ALIGN, SPELL_DEREFERENCEABLE_OR_NULL};
+use super::align::require_representable_align;
+use super::kind::{valued_attr, SPELL_ALIGN, SPELL_DEREFERENCEABLE_OR_NULL};
 use crate::builder::IrResult;
 
 /// Attach `align(n)` to the **return** of a direct call site — an allocator's
