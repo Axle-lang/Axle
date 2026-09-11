@@ -18,6 +18,7 @@ pub mod logic;
 mod match_enum;
 pub mod match_expr;
 mod match_pattern;
+mod narrow_guard;
 pub mod numeric;
 pub mod range_value;
 pub mod rtti;

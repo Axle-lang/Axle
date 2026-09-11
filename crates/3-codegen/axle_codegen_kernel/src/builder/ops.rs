@@ -1,47 +1,20 @@
-//! [`FnBuilder`] memory / compare / call / cast operations.
+//! Leaving a block, and the compares that decide which one is next.
 //!
-//! Second `impl` block for [`super::FnBuilder`] — the store / load /
-//! alloca / compare / call / intrinsic / width-cast ops, split from the
-//! control-flow core in `mod.rs` and the integer arithmetic in `arith.rs`
-//! to keep each file focused. Being a descendant module of the struct's,
-//! it reaches the private `ctx` / `builder` fields directly.
+//! `ret`, `switch`, the branch that reports whether it emitted, the φ builders
+//! — and the three comparisons, because a compare exists to feed one of them.
+//! Everything a block does *inside* itself is elsewhere: `arith`, `bitwise`,
+//! `casts`, `memory`, `aggregate`, `atomics`, `calls_emit`.
 
-use inkwell::types::{BasicType, FloatType, FunctionType, IntType};
+use inkwell::types::BasicType;
 use inkwell::values::{
-    AggregateValue, AggregateValueEnum, BasicValue, BasicValueEnum, CallSiteValue, FloatValue,
-    FunctionValue, InstructionValue, IntMathValue, IntValue, PointerValue,
+    BasicValue, BasicValueEnum, FloatValue, InstructionValue, IntValue, PointerValue,
 };
-use inkwell::{AtomicOrdering, AtomicRMWBinOp};
 
 use super::PhiSeal;
 use super::{
-    typed, Block, Cond, FloatCmp, FnBuilder, IntCmp, IrResult, TypedAs, TERMINATED_RET,
-    TERMINATED_SWITCH,
+    Block, Cond, FloatCmp, FnBuilder, IntCmp, IrResult, TERMINATED_RET, TERMINATED_SWITCH,
 };
-use crate::builder::CallArgs;
 use crate::diamond::BranchOutcome;
-
-/// How far a fence synchronises.
-///
-/// A two-variant type rather than the `bool` LLVM's C API takes, because
-/// `false` at a call site says nothing about which of the two it selects — and
-/// the two differ by whether other threads observe the ordering at all, which
-/// is the whole question a fence is emitted to settle.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SyncScope {
-    /// Ordered against every thread in the system — what a handoff between
-    /// threads needs.
-    System,
-    /// Ordered only against this thread, which constrains the compiler and
-    /// costs no barrier instruction.
-    SingleThread,
-}
-
-impl SyncScope {
-    fn is_single_thread(self) -> bool {
-        matches!(self, SyncScope::SingleThread)
-    }
-}
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Emit a `return value` (or `return void` when `value` is `None`).
@@ -113,28 +86,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         Ok(self.builder.build_alloca(ty, name)?)
     }
 
-    /// Emit a call at the **top of `block`**, wherever the builder currently
-    /// sits, and leave the builder where it was.
-    ///
-    /// For a value that must dominate every use in the function without relying
-    /// on a later pass to hoist it: the entry block dominates everything, and a
-    /// call placed there is outside every loop by construction. The caller owns
-    /// the claim that the callee is safe to run unconditionally — placing it in
-    /// the entry block executes it on every path through the function, including
-    /// paths that would never have reached the original site.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError) from the call.
-    pub fn call_at_top_of(
-        &self,
-        block: Block<'ctx>,
-        function: FunctionValue<'ctx>,
-        args: &CallArgs<'ctx>,
-        name: &str,
-    ) -> IrResult<CallSiteValue<'ctx>> {
-        self.with_position_at_top_of(block, |fb| fb.call(function, args, name))
-    }
-
     /// Float comparison. [`FloatCmp`] names the source operator and carries
     /// the NaN answer that operator means.
     ///
@@ -153,141 +104,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
             rhs,
             name,
         )?))
-    }
-
-    /// Bitwise `not value`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn not<T: IntMathValue<'ctx>>(&self, value: T, name: &str) -> IrResult<T> {
-        Ok(self.builder.build_not(value, name)?)
-    }
-
-    /// Extract field `index` of the aggregate `agg` (`extractvalue`). Returns
-    /// the field as a [`BasicValueEnum`].
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError) (e.g. `index` out of range).
-    pub fn extract_value<A: AggregateValue<'ctx>>(
-        &self,
-        agg: A,
-        index: u32,
-        name: &str,
-    ) -> IrResult<BasicValueEnum<'ctx>> {
-        Ok(self.builder.build_extract_value(agg, index, name)?)
-    }
-
-    /// Emit an `atomicrmw <op> ptr, value <ordering>`, returning the value
-    /// held at `ptr` **before** the operation (LLVM `atomicrmw` yields the
-    /// old value). The kernel-guarded read-modify-write: the caller supplies
-    /// the target pointer, the integer operand, and the `AtomicRMWBinOp` +
-    /// `AtomicOrdering`. The ordering must match the memory contract the
-    /// pointed-to location obeys — the kernel takes it verbatim and does not
-    /// decide it (an inlined refcount bump, for one, must reuse the exact
-    /// ordering its runtime counterpart uses, or a data race results).
-    ///
-    /// `ptr` must be aligned to `value`'s width and the width a power-of-two
-    /// ≥ 8; both are enforced by inkwell and surface as a
-    /// [`BuilderError`](inkwell::builder::BuilderError).
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError) (an operand width that is not a
-    /// power-of-two ≥ 8, or an ordering invalid for a read-modify-write such
-    /// as `NotAtomic` / `Unordered`).
-    pub fn atomicrmw(
-        &self,
-        op: AtomicRMWBinOp,
-        ptr: PointerValue<'ctx>,
-        value: IntValue<'ctx>,
-        ordering: AtomicOrdering,
-        name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
-        let old = self.builder.build_atomicrmw(op, ptr, value, ordering)?;
-        old.set_name(name);
-        Ok(old)
-    }
-
-    /// Emit a `fence` with the given ordering and synchronisation scope.
-    ///
-    /// It takes no name, and that is the point: a fence is void-typed, and
-    /// naming a void instruction is invalid IR `module.verify()` rejects. A
-    /// parameter whose only legal value is `""` is a trap the door removes
-    /// rather than documents.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn fence(
-        &self,
-        ordering: AtomicOrdering,
-        scope: SyncScope,
-    ) -> IrResult<InstructionValue<'ctx>> {
-        Ok(self
-            .builder
-            .build_fence(ordering, scope.is_single_thread(), "")?)
-    }
-
-    /// Emit `call function(args)` named `name`, returning the call site
-    /// (callers read its basic value, or ignore it for a void call).
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn call(
-        &self,
-        function: FunctionValue<'ctx>,
-        args: &CallArgs<'ctx>,
-        name: &str,
-    ) -> IrResult<CallSiteValue<'ctx>> {
-        Ok(self.builder.build_call(function, args.values(), name)?)
-    }
-
-    /// Emit an indirect `call` through a function pointer, given the callee's
-    /// LLVM `fn_ty` signature. Used for calling a first-class function value
-    /// (a lambda / function reference) whose concrete callee is not known at
-    /// build time.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn call_indirect(
-        &self,
-        fn_ty: FunctionType<'ctx>,
-        fn_ptr: PointerValue<'ctx>,
-        args: &CallArgs<'ctx>,
-        name: &str,
-    ) -> IrResult<CallSiteValue<'ctx>> {
-        Ok(self
-            .builder
-            .build_indirect_call(fn_ty, fn_ptr, args.values(), name)?)
-    }
-
-    /// Sign-extend (or bit-cast when already wide enough) `value` to
-    /// `ty`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn int_s_extend_or_bit_cast(
-        &self,
-        value: IntValue<'ctx>,
-        ty: IntType<'ctx>,
-        name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
-        Ok(self
-            .builder
-            .build_int_s_extend_or_bit_cast(value, ty, name)?)
-    }
-
-    /// Zero-extend (or bit-cast) `value` to `ty`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn int_z_extend_or_bit_cast(
-        &self,
-        value: IntValue<'ctx>,
-        ty: IntType<'ctx>,
-        name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
-        Ok(self
-            .builder
-            .build_int_z_extend_or_bit_cast(value, ty, name)?)
     }
 
     /// Emit a `switch` on `value` with the given `(case_value, block)`
@@ -352,61 +168,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         BranchOutcome::read(exit.and(value), exit)
     }
 
-    /// Bitwise `lhs ^ rhs`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn xor<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
-        Ok(self.builder.build_xor(lhs, rhs, name)?)
-    }
-
-    /// Bitwise `lhs | rhs`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn or<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
-        Ok(self.builder.build_or(lhs, rhs, name)?)
-    }
-
-    /// Truncate `value` to the narrower float type `ty`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn float_trunc(
-        &self,
-        value: FloatValue<'ctx>,
-        ty: FloatType<'ctx>,
-        name: &str,
-    ) -> IrResult<FloatValue<'ctx>> {
-        Ok(self.builder.build_float_trunc(value, ty, name)?)
-    }
-
-    /// Extend `value` to the wider float type `ty`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn float_ext(
-        &self,
-        value: FloatValue<'ctx>,
-        ty: FloatType<'ctx>,
-        name: &str,
-    ) -> IrResult<FloatValue<'ctx>> {
-        Ok(self.builder.build_float_ext(value, ty, name)?)
-    }
-
-    /// Bit-cast `value` to `ty` (no bit reinterpretation cost).
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn bit_cast<V: BasicValue<'ctx>, T: TypedAs<'ctx>>(
-        &self,
-        value: V,
-        ty: T,
-        name: &str,
-    ) -> IrResult<T::Value> {
-        typed::at::<T>(self.builder.build_bit_cast(value, ty, name)?)
-    }
-
     /// Begin a two-phase φ as a [`PhiSeal`](super::PhiSeal) type-state: an empty φ whose
     /// incomings are added later and whose `seal()` refuses a zero-incoming
     /// (invalid-IR) φ, enforcing the "≥1 incoming before use" precondition
@@ -421,25 +182,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         name: &str,
     ) -> IrResult<super::PhiSeal<'ctx>> {
         Ok(PhiSeal::new(self.builder.build_phi(ty, name)?))
-    }
-
-    /// Insert `value` at field `index` of the aggregate `agg`, named `name`
-    /// — the guarded wrapper over `build_insert_value`. Returns an
-    /// [`AggregateValueEnum`] (not a [`BasicValueEnum`]); downcast it with
-    /// [`super::expect_aggregate_struct`] instead of the panicking
-    /// `into_struct_value()`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError) (e.g. `index` out of range for
-    /// the aggregate).
-    pub fn insert_value<A: AggregateValue<'ctx>, V: BasicValue<'ctx>>(
-        &self,
-        agg: A,
-        value: V,
-        index: u32,
-        name: &str,
-    ) -> IrResult<AggregateValueEnum<'ctx>> {
-        Ok(self.builder.build_insert_value(agg, value, index, name)?)
     }
 
     // The safe field GEP lives here; general pointer arithmetic is the

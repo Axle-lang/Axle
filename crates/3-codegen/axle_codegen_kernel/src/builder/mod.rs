@@ -24,12 +24,17 @@ pub struct FnBuilder<'ctx, 'a> {
 
 mod abi64;
 mod addr;
+mod aggregate;
 mod arith;
+mod atomics;
+mod bitwise;
 mod block;
 mod block_ops;
 mod bounds;
 mod call_args;
 mod callable;
+mod calls_emit;
+mod casts;
 mod compare;
 mod cond;
 mod consts;
@@ -54,6 +59,7 @@ mod window;
 
 pub use abi64::Abi64Encoding;
 pub use addr::{Addr, ElemGep};
+pub use atomics::SyncScope;
 pub use block::Block;
 pub use bounds::{
     GuardAbort, GuardEmission, GuardLabels, GuardSplit, InBounds, IndexProof, SplitLabels,
@@ -76,7 +82,6 @@ pub(crate) use error::{
 pub use fat_ptr::fat_pointer_type;
 pub use flags::IntWrapFlags;
 pub use fp_flags::{stamp_fast_math, stamp_fast_math_on_value, FastMath};
-pub use ops::SyncScope;
 pub use phi_seal::PhiSeal;
 pub use prefetch::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec};
 pub use signature::{abi_fn_type, array_type_of, nth_param, AbiParam, AbiReturn, ShapedReturn};
