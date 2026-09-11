@@ -49,9 +49,18 @@ pub struct InBounds<'ctx> {
 ///
 /// The absence of a proof is a **value**, not a caller-written excuse and not a
 /// silent default: it routes [`FnBuilder::element_addr`] to the GEP that makes
-/// no claim. That is what makes an unbacked `inbounds` unrepresentable rather
-/// than merely discouraged — there is no path from a caller to the `inbounds`
-/// keyword that does not pass through an [`InBounds`](crate::bounds::InBounds) this module minted.
+/// no claim. That is what makes an unbacked *indexed* `inbounds`
+/// unrepresentable rather than merely discouraged: `element_gep` is
+/// crate-private, so no caller reaches an element address without passing
+/// through an [`InBounds`](crate::bounds::InBounds) this module minted.
+///
+/// [`FnBuilder::byte_gep`] is the other family and stays `unsafe`, because its
+/// obligation is not an index: a byte step at a runtime offset has no bound to
+/// compare against, so there is no proof to mint and an `unsafe fn` is the
+/// honest way to say the obligation is the caller's. The header walk built on
+/// it is the exception that needs no `unsafe` —
+/// [`FnBuilder::header_slot`](crate::ir::FnBuilder::header_slot) checks both
+/// ends of the slot against the header the caller declares.
 ///
 /// The shape is [`crate`]'s house pattern for "no proof": an arm of the answer
 /// that a consumer must handle, mirroring `axle_sema_kernel`'s

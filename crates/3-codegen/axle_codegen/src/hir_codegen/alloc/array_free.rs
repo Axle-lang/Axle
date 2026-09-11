@@ -32,6 +32,7 @@
 
 use inkwell::values::PointerValue;
 
+use axle_codegen_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_kernel::compare::Signedness;
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::ElemGep;
@@ -307,22 +308,19 @@ where
         },
     )?;
     let iv = walk.iv();
-    // SAFETY: `iv` is bounded by the `SLT iv, len_val` header check above
-    // (this block only runs when `iv < len`), and `len_val` was read from
-    // the buffer's own length header — which only a header-bearing dynamic
-    // array carries, the entry invariant of this walk. So `arr_ptr[iv]`
-    // lands inside the element storage, discharging the `inbounds`
-    // obligation `element_gep` carries; the walk's own header read rests
-    // on the same layout invariant. The GEP computes an address
-    // without dereferencing.
-    let slot_gep = unsafe {
-        cg.ir().element_gep(
-            ElemGep::Flat(opaque_ptr_ty.into()),
-            arr_ptr,
-            iv,
-            labels::LL_ARR_FREE_SLOT_GEP,
-        )?
-    };
+    let inside = InBounds::assume_static(
+        iv,
+        "the loop header's `iv < len` gates this block, and len was read from the buffer's own \
+         length header — which only a header-bearing dynamic array carries, this walk's entry \
+         invariant",
+    );
+    let slot_gep = cg.ir().element_addr(
+        ElemGep::Flat(opaque_ptr_ty.into()),
+        arr_ptr,
+        iv,
+        IndexProof::Bounded(inside),
+        labels::LL_ARR_FREE_SLOT_GEP,
+    )?;
     let elem = cg.ir().load_ptr_at(slot_gep, labels::LL_ARR_FREE_ELEM)?;
     // An unwritten capacity slot is zeroed, so a slot can hold null whatever
     // its element type says; the release runs only on the ones that hold

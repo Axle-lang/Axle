@@ -153,7 +153,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when the block is already terminated; otherwise
     /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub unsafe fn element_gep(
+    pub(crate) unsafe fn element_gep(
         &self,
         shape: ElemGep<'ctx>,
         ptr: PointerValue<'ctx>,
@@ -175,10 +175,16 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// The address of element `idx`, carrying the element type — and taking
     /// the in-bounds evidence rather than propagating an obligation.
     ///
-    /// Not `unsafe`, and that is the change: the obligation used to travel as a
-    /// paragraph beside an `unsafe` block, with nothing tying the paragraph to
-    /// the guard it named. [`InBounds`](crate::bounds::InBounds) is that tie. `proof` is unused in the
-    /// body on purpose — its whole job is to have been produced.
+    /// Not `unsafe`, and that is the point. An obligation carried by a
+    /// paragraph beside an `unsafe` block has nothing tying it to the guard it
+    /// names, so moving the guard leaves the paragraph behind, still
+    /// true-looking. [`InBounds`](crate::bounds::InBounds) is that tie, and
+    /// `proof` is unused in the body on purpose — its whole job is to have
+    /// been produced.
+    ///
+    /// This is the **only** way to an `inbounds` element address from outside
+    /// the crate: [`Self::element_gep`] is crate-private, so there is no
+    /// spelling that reaches the keyword without evidence.
     ///
     /// # Errors
     /// Propagates [`Self::element_gep`]'s error.

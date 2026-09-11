@@ -19,6 +19,7 @@
 use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
 
+use axle_codegen_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_kernel::calls::ShapedReturn;
 use axle_codegen_kernel::ir::ElemGep;
 use axle_codegen_kernel::types;
@@ -75,17 +76,17 @@ fn concat_variadic<'ctx, 'hir>(
     for (i, part) in parts.iter().enumerate() {
         let value = cg.lower_expr(part)?;
         let idx_i = cg.ir().const_exact(i32_ty, i as i128)?;
-        // SAFETY: `i` ranges over `0..parts.len()` and the alloca is
-        // `[parts.len() x ptr]`, so the inline `[0, i]` GEP addresses an
-        // in-bounds slot of the array.
-        let slot = unsafe {
-            cg.ir().element_gep(
-                ElemGep::Inline(arr_ty),
-                arr_alloca.ptr(),
-                idx_i,
-                &labels::ll_str_concat_part(i),
-            )?
-        };
+        // The alloca is `[parts.len() x ptr]` and `i` runs below it, so the
+        // claim is one the kernel *checks* rather than one this site asserts.
+        let inside = InBounds::from_const_bound(idx_i, parts.len() as u64)
+            .ok_or_else(|| internal_err(msg::literal_slot_not_in_its_own_buffer(i, parts.len())))?;
+        let slot = cg.ir().element_addr(
+            ElemGep::Inline(arr_ty),
+            arr_alloca.ptr(),
+            idx_i,
+            IndexProof::Bounded(inside),
+            &labels::ll_str_concat_part(i),
+        )?;
         cg.ir().store_at(slot, value)?;
     }
 

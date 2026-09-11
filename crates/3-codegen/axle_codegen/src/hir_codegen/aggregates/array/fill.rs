@@ -15,6 +15,7 @@
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
+use axle_codegen_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_kernel::compare::Signedness;
 use axle_codegen_kernel::ir::ElemGep;
 use axle_codegen_kernel::regions::{CountedLoop, CountedLoopLabels};
@@ -167,17 +168,18 @@ fn emit_loop_fill<'ctx, 'hir>(
         },
     )?;
 
-    // SAFETY: the induction variable is kept in `0..count` by the header's
-    // own test, and `buffer` is the `count`-element allocation being filled,
-    // so the in-bounds GEP never steps past the backing storage.
-    let gep = unsafe {
-        cg.ir().element_gep(
-            ElemGep::Flat(elem_ty),
-            buffer,
-            walk.iv(),
-            labels::LL_ARR_FILL_GEP,
-        )?
-    };
+    let iv = walk.iv();
+    let inside = InBounds::assume_static(
+        iv,
+        "the counted loop's own header keeps the induction variable in 0..count, the element count the buffer was allocated for",
+    );
+    let gep = cg.ir().element_addr(
+        ElemGep::Flat(elem_ty),
+        buffer,
+        iv,
+        IndexProof::Bounded(inside),
+        labels::LL_ARR_FILL_GEP,
+    )?;
     cg.ir().store_at(gep, v)?;
 
     walk.close(&cg.ir())?;

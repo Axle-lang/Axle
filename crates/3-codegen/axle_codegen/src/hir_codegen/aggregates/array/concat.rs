@@ -23,6 +23,7 @@
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
+use axle_codegen_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_kernel::compare::Signedness;
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Addr, ElemGep};
@@ -275,15 +276,17 @@ fn store_slot<'ctx, 'hir>(
     v: BasicValueEnum<'ctx>,
     label: &str,
 ) -> Result<(), CodegenError> {
-    // SAFETY: `idx` is the write cursor, kept in `0..total` by construction
-    // (`total` is the summed segment length the buffer was allocated for),
-    // and `buffer_ptr` is the element-0 user pointer of that buffer — so a
-    // single-index GEP addresses an in-bounds slot; the emitted GEP is a
-    // non-dereferencing address computation.
-    let gep = unsafe {
-        cg.ir()
-            .element_gep(ElemGep::Flat(elem_storage_ty), buffer_ptr, idx, label)?
-    };
+    let inside = InBounds::assume_static(
+        idx,
+        "the write cursor runs in 0..total, the summed segment length the buffer was allocated for",
+    );
+    let gep = cg.ir().element_addr(
+        ElemGep::Flat(elem_storage_ty),
+        buffer_ptr,
+        idx,
+        IndexProof::Bounded(inside),
+        label,
+    )?;
     cg.ir().store_at(gep, v)?;
     Ok(())
 }
@@ -338,17 +341,17 @@ fn copy_spread<'ctx, 'hir>(
     )?;
     let jv = walk.iv();
 
-    // SAFETY: the induction variable is kept in `0..len` by the header's own
-    // test, and `spread.src` is the element-0 pointer of the spread source,
-    // so the load is in bounds.
-    let src_gep = unsafe {
-        cg.ir().element_gep(
-            ElemGep::Flat(spread.elem_storage),
-            spread.src,
-            jv,
-            labels::LL_CONCAT_SRC_GEP,
-        )?
-    };
+    let inside = InBounds::assume_static(
+        jv,
+        "the counted loop's own header keeps the induction variable in 0..len, the spread source's length",
+    );
+    let src_gep = cg.ir().element_addr(
+        ElemGep::Flat(spread.elem_storage),
+        spread.src,
+        jv,
+        IndexProof::Bounded(inside),
+        labels::LL_CONCAT_SRC_GEP,
+    )?;
     let elem = cg.ir().load_at(src_gep, labels::LL_CONCAT_ELEM)?;
     emit_copy_inc(cg, spread.inc, elem)?;
 

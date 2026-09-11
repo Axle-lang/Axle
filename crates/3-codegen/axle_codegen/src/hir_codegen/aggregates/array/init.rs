@@ -8,11 +8,12 @@
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{ArrayValue, BasicValueEnum};
 
+use axle_codegen_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::ElemGep;
 use axle_hir::{HirExpr, HirType};
 
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::{array_storage, ProgramCodegen};
 use crate::labels;
 
@@ -39,14 +40,10 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
     let arr_ty =
         downcast::expect_array_type(llvm_ty, "an array literal lowers to an [N x T] array")?;
     // Sema derives an `[a, b, c]` literal's `Static(N)` from its element
-    // count, so `array_ty`'s stamped `N` equals `elements.len()`. The
-    // `[0, i]` GEP + store below rely on that equality for in-bounds
-    // addressing; assert it in debug builds as defence in depth.
-    debug_assert_eq!(
-        arr_ty.len() as usize,
-        elements.len(),
-        "array literal element count must match the stamped [N x T] length",
-    );
+    // count, so `array_ty`'s stamped `N` equals `elements.len()`. The store
+    // loop below does not rest on that equality: it discharges each index
+    // against the stamped `N` itself, in every build profile.
+    let slots = u64::from(arr_ty.len());
     let elem_hir = array_ty.array_element();
 
     let mut values = Vec::with_capacity(elements.len());
@@ -66,18 +63,19 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
     let i32_ty = cg.context.i32_type();
     for (i, v) in values.into_iter().enumerate() {
         let idx_i = cg.ir().const_exact(i32_ty, i as i128)?;
-        // SAFETY: `i` ranges over `0..elements.len()`, and sema guarantees
-        // the stamped array type is `[elements.len() x T]` (asserted above),
-        // so the alloca is `[N x T]` with `N == elements.len()` and the
-        // inline `[0, i]` GEP addresses an in-bounds slot of the array.
-        let gep = unsafe {
-            cg.ir().element_gep(
-                ElemGep::Inline(arr_ty),
-                alloca.ptr(),
-                idx_i,
-                &labels::ll_array_elem(i),
-            )?
-        };
+        // The alloca is `[N x T]` with `N == elements.len()` (asserted above)
+        // and `i` runs below it, so the claim is one the kernel *checks*
+        // rather than one this site asserts.
+        let inside = InBounds::from_const_bound(idx_i, slots).ok_or_else(|| {
+            internal_err(msg::literal_slot_not_in_its_own_buffer(i, slots as usize))
+        })?;
+        let gep = cg.ir().element_addr(
+            ElemGep::Inline(arr_ty),
+            alloca.ptr(),
+            idx_i,
+            IndexProof::Bounded(inside),
+            &labels::ll_array_elem(i),
+        )?;
         cg.ir().store_at(gep, v)?;
     }
     cg.ir()

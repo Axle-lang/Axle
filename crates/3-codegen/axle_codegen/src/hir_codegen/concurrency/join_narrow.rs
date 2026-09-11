@@ -17,6 +17,7 @@
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{IntValue, PointerValue};
 
+use axle_codegen_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_kernel::compare::Signedness;
 use axle_codegen_kernel::ir::ElemGep;
 use axle_codegen_kernel::regions::{CountedLoop, CountedLoopLabels};
@@ -77,33 +78,35 @@ pub(super) fn narrow_children_into<'ctx>(
     )?;
     let jv = loop_.iv();
 
-    // SAFETY: the induction variable is kept in `0..count` by the header's own
-    // test, and `walk.raw` is the element-0 pointer of a fresh `i64[count]`
-    // buffer built by `axle_join_take_raw`.
-    let raw_gep = unsafe {
-        cg.ir().element_gep(
-            ElemGep::Flat(i64_ty.into()),
-            walk.raw,
-            jv,
-            labels::LL_JOIN_RESUME_RAW_GEP,
-        )?
-    };
+    let in_raw = InBounds::assume_static(
+        jv,
+        "the counted loop's own header keeps the induction variable in 0..count, the length of \
+         the i64 buffer axle_join_take_raw built",
+    );
+    let raw_gep = cg.ir().element_addr(
+        ElemGep::Flat(i64_ty.into()),
+        walk.raw,
+        jv,
+        IndexProof::Bounded(in_raw),
+        labels::LL_JOIN_RESUME_RAW_GEP,
+    )?;
     let raw_elem = cg
         .ir()
         .load_int_at(raw_gep, labels::LL_JOIN_RESUME_RAW_ELEM)?;
     let narrowed = narrow_i64_to_hir_type(cg, raw_elem, walk.elem)?;
     let storage_v = widen_to_storage(cg, narrowed, walk.elem)?;
 
-    // SAFETY: the same bound; `walk.dst` is the element-0 pointer of the
-    // freshly allocated `T[count]` buffer.
-    let dst_gep = unsafe {
-        cg.ir().element_gep(
-            ElemGep::Flat(walk.elem_storage),
-            walk.dst,
-            jv,
-            labels::LL_JOIN_RESUME_DST_GEP,
-        )?
-    };
+    let in_dst = InBounds::assume_static(
+        jv,
+        "the same bound, against the freshly allocated destination buffer of the same count",
+    );
+    let dst_gep = cg.ir().element_addr(
+        ElemGep::Flat(walk.elem_storage),
+        walk.dst,
+        jv,
+        IndexProof::Bounded(in_dst),
+        labels::LL_JOIN_RESUME_DST_GEP,
+    )?;
     cg.ir().store_at(dst_gep, storage_v)?;
 
     Ok(loop_.close(&cg.ir())?)
