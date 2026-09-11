@@ -164,85 +164,214 @@ fn header_field<'ctx>(
 #[cfg(test)]
 mod tests {
     use inkwell::context::Context;
+    use inkwell::types::BasicType;
+    use inkwell::values::PointerValue;
 
-    use axle_common::limits::{SHARED_SIZE_KIND, SHARED_SIZE_OFFSET, SHARED_WEAK_OFFSET};
+    use axle_common::limits::{
+        ARRAY_CAP_OFFSET, ARRAY_HEADER_KIND, ARRAY_LEN_OFFSET, SHARED_SIZE_KIND,
+        SHARED_SIZE_OFFSET, SHARED_WEAK_OFFSET, STRING_HEADER_SIZE, STRING_LEN_KIND,
+        STRING_LEN_OFFSET,
+    };
 
     use super::*;
 
-    /// The three `Shared<T>` header fields tile the header, at the widths the
-    /// addresses report.
-    ///
-    /// Read off the `Addr`s rather than compared to the constants they were
-    /// built from, which would only assert the table against itself. What this
-    /// catches is a field reached at a width that leaves a gap or laps the next
-    /// field — the shape where a refcount write lands across the strong count
-    /// and the weak one, and nothing faults.
-    #[test]
-    fn test_the_shared_header_fields_tile_the_header() {
-        let ctx = Context::create();
-        let module = ctx.create_module("hdr");
-        let b = ctx.create_builder();
-        let f = module.add_function("f", ctx.void_type().fn_type(&[], false), None);
-        b.position_at_end(ctx.append_basic_block(f, "entry"));
-        let fb = FnBuilder::new(&ctx, &b);
-        let base = fb
-            .alloca_in_entry(ctx.i8_type(), "block")
-            .expect("the entry block is open");
-
-        let width = |a: Addr<'_>| -> i64 {
-            a.holds()
-                .into_int_type()
-                .get_bit_width()
-                .checked_div(8)
-                .expect("a byte width")
-                .into()
-        };
-        let slot = |offset, kind| {
-            width(shared_header_field(&fb, base, offset, kind, "f").expect("a header slot"))
-        };
-        let strong = slot(SHARED_STRONG_OFFSET, SHARED_COUNT_KIND);
-        let weak = slot(SHARED_WEAK_OFFSET, SHARED_COUNT_KIND);
-        let size = slot(SHARED_SIZE_OFFSET, SHARED_SIZE_KIND);
-
-        assert_eq!(
-            SHARED_WEAK_OFFSET - SHARED_STRONG_OFFSET,
-            strong,
-            "the weak count sits exactly one strong count past the strong one"
-        );
-        assert_eq!(
-            SHARED_SIZE_OFFSET - SHARED_WEAK_OFFSET,
-            weak,
-            "the size field sits exactly one weak count past the weak one"
-        );
-        assert_eq!(
-            strong + weak + size,
-            SHARED_HEADER_SIZE as i64,
-            "the three fields fill the header with no gap and no overlap"
-        );
+    /// A `void(ptr)` definition positioned at its entry block, with the
+    /// incoming pointer as the base address — everything an address test needs.
+    macro_rules! with_base {
+        ($ctx:ident, $module:ident, $builder:ident, $fb:ident, $base:ident, $body:block) => {{
+            let $ctx = Context::create();
+            let $module = $ctx.create_module("t");
+            let $builder = $ctx.create_builder();
+            let ptr = $ctx.ptr_type(inkwell::AddressSpace::default());
+            let f = $module.add_function("f", $ctx.void_type().fn_type(&[ptr.into()], false), None);
+            $builder.position_at_end($ctx.append_basic_block(f, "entry"));
+            let $fb = FnBuilder::new(&$ctx, &$builder);
+            let $base: PointerValue<'_> = f
+                .get_nth_param(0)
+                .expect("f has one pointer param")
+                .into_pointer_value();
+            $body
+        }};
     }
 
-    /// A slot whose width runs past the payload boundary is refused by the
-    /// kernel door these accessors ride, so a header field can only ever be
-    /// reached at a width the header actually holds.
+    /// The signed byte offset of the `getelementptr` feeding the value named
+    /// `name` — what the accessor actually emitted, read back out of the IR
+    /// rather than compared against the constant it was built from.
+    fn header_offset_in_ir(ir: &str, name: &str) -> Option<i64> {
+        ir.lines()
+            .find(|l| l.contains(name) && l.contains("getelementptr"))
+            .and_then(|l| l.rsplit("i64 ").next())
+            .and_then(|tail| tail.split(|c: char| !c.is_ascii_digit() && c != '-').next())
+            .and_then(|n| n.parse::<i64>().ok())
+    }
+
+    /// Each of the three `Shared<T>` accessors GEPs at the offset `limits`
+    /// names for it. The table and the accessor are the two halves the runtime
+    /// `offset_of!` asserts tie together on its side; this is the codegen half.
+    #[test]
+    fn test_shared_accessors_gep_at_the_offsets_limits_names() {
+        with_base!(ctx, module, builder, fb, base, {
+            fb.shared_strong_field(base, "strong").expect("emits");
+            let ir = module.print_to_string().to_string();
+            assert_eq!(
+                header_offset_in_ir(&ir, "strong"),
+                Some(SHARED_STRONG_OFFSET),
+                "the strong accessor must GEP at SHARED_STRONG_OFFSET"
+            );
+        });
+        for (offset, kind, name) in [
+            (SHARED_WEAK_OFFSET, SHARED_COUNT_KIND, "weak"),
+            (SHARED_SIZE_OFFSET, SHARED_SIZE_KIND, "size"),
+        ] {
+            with_base!(ctx, module, builder, fb, base, {
+                shared_header_field(&fb, base, offset, kind, name).expect("emits");
+                let ir = module.print_to_string().to_string();
+                assert_eq!(
+                    header_offset_in_ir(&ir, name),
+                    Some(offset),
+                    "the {name} field must GEP at the offset limits names"
+                );
+            });
+        }
+    }
+
+    /// The three address distinct, adjacent words. Aliasing two would put a
+    /// refcount write across the strong count and the weak one, and nothing
+    /// faults.
+    #[test]
+    fn test_the_shared_header_fields_tile_the_header() {
+        with_base!(ctx, module, builder, fb, base, {
+            let width = |a: Addr<'_>| -> i64 {
+                a.holds()
+                    .into_int_type()
+                    .get_bit_width()
+                    .checked_div(8)
+                    .expect("a byte width")
+                    .into()
+            };
+            let slot = |offset, kind| {
+                width(shared_header_field(&fb, base, offset, kind, "f").expect("a header slot"))
+            };
+            let strong = slot(SHARED_STRONG_OFFSET, SHARED_COUNT_KIND);
+            let weak = slot(SHARED_WEAK_OFFSET, SHARED_COUNT_KIND);
+            let size = slot(SHARED_SIZE_OFFSET, SHARED_SIZE_KIND);
+
+            assert_eq!(
+                SHARED_WEAK_OFFSET - SHARED_STRONG_OFFSET,
+                strong,
+                "the weak count sits exactly one strong count past the strong one"
+            );
+            assert_eq!(
+                SHARED_SIZE_OFFSET - SHARED_WEAK_OFFSET,
+                weak,
+                "the size field sits exactly one weak count past the weak one"
+            );
+            assert_eq!(
+                strong + weak + size,
+                SHARED_HEADER_SIZE as i64,
+                "the three fields fill the header with no gap and no overlap"
+            );
+        });
+    }
+
+    /// The array length slot is reached at the offset *and* the width `limits`
+    /// states together. Right offset at the wrong width takes half a length and
+    /// the bytes beside it, which opaque pointers make invisible to LLVM.
+    #[test]
+    fn test_array_len_field_uses_the_common_offset_and_kind() {
+        with_base!(ctx, module, builder, fb, base, {
+            let addr = fb.array_len_field(base, "len").expect("emits");
+            assert_eq!(
+                u64::from(addr.holds().into_int_type().get_bit_width()),
+                u64::from(ARRAY_HEADER_KIND.bits()),
+                "the slot holds what ARRAY_HEADER_KIND declares"
+            );
+            let ir = module.print_to_string().to_string();
+            assert_eq!(
+                header_offset_in_ir(&ir, "len"),
+                Some(ARRAY_LEN_OFFSET),
+                "the length accessor must GEP at ARRAY_LEN_OFFSET"
+            );
+        });
+    }
+
+    #[test]
+    fn test_array_cap_field_uses_the_common_offset() {
+        with_base!(ctx, module, builder, fb, base, {
+            fb.array_cap_field(base, "cap").expect("emits");
+            let ir = module.print_to_string().to_string();
+            assert_eq!(
+                header_offset_in_ir(&ir, "cap"),
+                Some(ARRAY_CAP_OFFSET),
+                "the capacity accessor must GEP at ARRAY_CAP_OFFSET"
+            );
+        });
+    }
+
+    /// The two array slots are distinct words. Aliasing them would make a
+    /// capacity write land on the length, and the bounds guard would then read
+    /// the allocated count rather than the live one — an in-allocation read
+    /// past the last element, which no guard reports.
+    #[test]
+    fn test_the_two_array_slots_do_not_alias() {
+        assert!(ARRAY_CAP_OFFSET + ARRAY_HEADER_KIND.width().bytes() <= ARRAY_LEN_OFFSET);
+    }
+
+    #[test]
+    fn test_string_len_field_uses_the_common_offset_and_kind() {
+        with_base!(ctx, module, builder, fb, base, {
+            let addr = fb.string_len_field(base, "slen").expect("emits");
+            assert_eq!(
+                u64::from(addr.holds().into_int_type().get_bit_width()),
+                u64::from(STRING_LEN_KIND.bits()),
+                "the slot holds what STRING_LEN_KIND declares"
+            );
+            let ir = module.print_to_string().to_string();
+            assert_eq!(
+                header_offset_in_ir(&ir, "slen"),
+                Some(STRING_LEN_OFFSET),
+                "the string accessor must GEP at STRING_LEN_OFFSET"
+            );
+        });
+    }
+
+    /// A string's header is narrower than an array's, and the doors must not be
+    /// interchangeable: reaching an array offset on a string payload reads the
+    /// bytes *before* its allocation. The kernel's slot check is what refuses
+    /// it, and this is the assertion that the two declare different headers
+    /// rather than sharing one by accident.
+    #[test]
+    fn test_a_string_header_does_not_hold_an_array_offset() {
+        with_base!(ctx, module, builder, fb, base, {
+            let _ = &module;
+            assert!(
+                fb.header_slot(
+                    base,
+                    STRING_HEADER_SIZE,
+                    ARRAY_CAP_OFFSET,
+                    fb.int_type_of(STRING_LEN_KIND).as_basic_type_enum(),
+                    "bad",
+                )
+                .is_err(),
+                "an array's capacity offset is outside a string's header"
+            );
+        });
+    }
+
+    /// A slot whose width runs past the payload boundary is refused by the same
+    /// door, so a header field can only be reached at a width the header holds.
     #[test]
     fn test_a_slot_wider_than_its_header_is_refused() {
-        let ctx = Context::create();
-        let module = ctx.create_module("hdr");
-        let b = ctx.create_builder();
-        let f = module.add_function("f", ctx.void_type().fn_type(&[], false), None);
-        b.position_at_end(ctx.append_basic_block(f, "entry"));
-        let fb = FnBuilder::new(&ctx, &b);
-        let base = fb
-            .alloca_in_entry(ctx.i8_type(), "block")
-            .expect("the entry block is open");
-
-        assert!(
-            header_field(&fb, base, 4, -4, IntKind::I64, "too.wide").is_err(),
-            "an 8-byte slot at -4 of a 4-byte header runs past the payload"
-        );
-        assert!(
-            header_field(&fb, base, 8, -8, IntKind::I64, "exact").is_ok(),
-            "and the slot that exactly fills the header is accepted"
-        );
+        with_base!(ctx, module, builder, fb, base, {
+            let _ = &module;
+            assert!(
+                header_field(&fb, base, 4, -4, IntKind::I64, "too.wide").is_err(),
+                "an 8-byte slot at -4 of a 4-byte header runs past the payload"
+            );
+            assert!(
+                header_field(&fb, base, 8, -8, IntKind::I64, "exact").is_ok(),
+                "and the slot that exactly fills the header is accepted"
+            );
+        });
     }
 }
