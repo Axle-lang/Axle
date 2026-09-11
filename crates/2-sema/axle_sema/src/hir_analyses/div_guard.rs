@@ -36,8 +36,7 @@ use std::collections::HashSet;
 
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::Reason;
-use axle_hir::{ArithOp, HirExpr, HirExprKind, HirNodeId, HirProgram};
+use axle_hir::{ArithOp, HirExpr, HirExprKind, HirNodeId, HirProgram, Reason};
 
 use super::div_facts;
 
@@ -111,18 +110,15 @@ impl HirVisit for DivGuardStamper<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::DivGuard;
-    use axle_hir::FunctionId;
-    use axle_hir::HirCallTarget;
-    use axle_hir::ParamId;
-
-    use super::*;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        CompoundOp, HirArithBinary, HirBlock, HirCompoundExpr, HirExpr, HirFunction, HirLValue,
-        HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, ScalarSignedness,
+        CompoundOp, DivGuard, FunctionId, HirArithBinary, HirBlock, HirCallTarget, HirCompoundExpr,
+        HirExpr, HirFunction, HirLValue, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl,
+        LocalId, ParamId, ScalarSignedness,
     };
+
+    use super::*;
 
     fn node(id: u32, ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), ty, kind)

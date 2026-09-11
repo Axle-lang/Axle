@@ -20,10 +20,9 @@
 use std::collections::HashSet;
 use std::mem;
 
-use axle_hir::builtins;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, TailPosition,
+    builtins, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, TailPosition,
 };
 
 /// Stamp `effect.tail_position` and `effect.preserves_caller_locals` on
@@ -106,12 +105,13 @@ fn preserves_caller_locals(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         CallEffect, HirCallExpr, HirType, LocalId, MethodId, TypeId, VectorElem, VectorOp,
         VectorShape,
     };
+
+    use super::*;
 
     fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

@@ -20,11 +20,10 @@ mod stmt;
 
 use std::fmt::Write;
 
-use stmt::write_block;
-
 use axle_hir::{HirFunction, HirProgram, HirTypeDef};
 
 use super::pretty_type;
+use stmt::write_block;
 
 /// Pretty-print an entire [`HirProgram`] in a dense, indented shape
 /// suitable for `axle build --emit=hir`. Output is deterministic
@@ -305,18 +304,16 @@ fn write_lambda(
 
 #[cfg(test)]
 mod tests {
-    use axle_common::Mutability;
-    use axle_common::OwnershipKind;
-    use axle_hir::ScalarSignedness;
-
-    use super::expr::expr_to_str;
-    use super::*;
+    use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
         ArithOp, FunctionId, HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction,
         HirFunctionKind, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
-        HirVariableDecl, LocalId, ParamId,
+        HirVariableDecl, LocalId, ParamId, ScalarSignedness,
     };
+
+    use super::expr::expr_to_str;
+    use super::*;
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(

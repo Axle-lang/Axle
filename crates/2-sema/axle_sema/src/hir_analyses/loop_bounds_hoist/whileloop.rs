@@ -23,10 +23,9 @@
 
 use axle_hir::decision::Blocker;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
-use axle_hir::CompoundOp;
 use axle_hir::{
-    ArithOp, CmpOp, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirWhileStmt,
-    IncDecOp, LocalId, NodeIdAllocator,
+    ArithOp, CmpOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
+    HirWhileStmt, IncDecOp, LocalId, NodeIdAllocator,
 };
 
 use super::bound_invariance::bound_is_invariant;
@@ -220,12 +219,12 @@ impl HirVisit for LocalUse {
 #[cfg(test)]
 mod tests {
     use axle_ast::Mutability;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirArithBinary, HirAssignExpr, HirIncDecExpr, HirNodeId, HirType, HirVariableDecl,
     };
+
+    use super::*;
 
     fn nid() -> HirNodeId {
         HirNodeId::new(0)

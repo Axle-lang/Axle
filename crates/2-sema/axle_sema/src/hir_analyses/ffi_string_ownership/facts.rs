@@ -6,8 +6,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::builtins;
-use axle_hir::{HirCallTarget, HirProgram};
+use axle_hir::{builtins, HirCallTarget, HirProgram};
 use axle_hir_facts::ownership::param::capture::captured_params_with;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;

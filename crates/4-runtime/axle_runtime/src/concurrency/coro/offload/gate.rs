@@ -91,13 +91,13 @@ pub(super) fn started_pool() -> Option<&'static Arc<Pool>> {
 #[cfg(test)]
 mod tests {
     use std::ptr;
-
-    use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
     // `sleep` only — threads come from `crate::os_thread` in production; a
     // test module is not in the shipped archive.
     use std::thread;
+
+    use super::*;
 
     /// The first-use gate builds exactly one value however many callers race
     /// for it, and every one of them gets that value.

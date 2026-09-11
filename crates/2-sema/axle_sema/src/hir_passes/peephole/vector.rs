@@ -85,9 +85,10 @@ fn match_eq_under_movemask(expr: &HirExpr) -> Option<(VectorShape, HirExpr, HirE
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirCallExpr, HirCallTarget, HirNodeId, HirType, LocalId, VectorElem};
+
+    use super::*;
 
     fn operand(shape: VectorShape, slot: u32) -> HirExpr {
         HirExpr::new(

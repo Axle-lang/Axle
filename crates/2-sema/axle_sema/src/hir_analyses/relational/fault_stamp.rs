@@ -64,12 +64,13 @@ impl HirVisitMut for FaultStamper<'_> {
 mod tests {
     use std::iter;
 
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirFunction, HirStmt, HirStmtKind,
         HirType,
     };
+
+    use super::*;
 
     /// A call node at `id` with no arguments.
     fn call(id: u32) -> HirExpr {

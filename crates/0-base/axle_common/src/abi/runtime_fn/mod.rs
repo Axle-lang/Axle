@@ -136,9 +136,10 @@ pub fn never_returns_axle(axle_name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
     use crate::abi::fn_name;
-    use std::collections::HashSet;
 
     #[test]
     fn test_resolve_symbol_finds_a_catalogued_name() {

@@ -37,14 +37,13 @@ pub(crate) use ctx::LowerCtx;
 
 use std::borrow::Cow;
 
-use pipeline::{CrateFront, SemaPipeline};
-
 use axle_ast::Program;
 use axle_common::target::TargetFacts;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{CrateId, HirProgram};
 
 use crate::{SemanticError, Transform};
+use pipeline::{CrateFront, SemaPipeline};
 
 /// One crate of a workspace build, handed to [`build_workspace_with_opts`].
 /// The CLI parses each crate's merged source into a [`Program`] and
@@ -407,8 +406,9 @@ pub fn build_workspace_with_opts(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
+
+    use super::*;
 
     #[test]
     fn build_hir_returns_empty_program_for_empty_ast() {

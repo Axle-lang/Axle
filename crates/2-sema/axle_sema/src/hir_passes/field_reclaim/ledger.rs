@@ -187,9 +187,10 @@ impl Accounting {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirStmt, HirStmtKind};
+
+    use super::*;
 
     /// A store whose receiver has a shallow root: successive stores through it
     /// are successive generations of one place.

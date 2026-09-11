@@ -93,8 +93,9 @@ impl PostDomTree {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::collections::HashSet;
+
+    use super::*;
 
     fn b(i: u32) -> BlockId {
         BlockId(i)

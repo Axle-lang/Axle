@@ -11,8 +11,7 @@
 //! front end's output that has to carry the cast, and a hand-built payload
 //! would only prove the test agrees with the author's model of it.
 
-use axle_hir::HirStmtKind;
-use axle_hir::{CastKind, HirExpr, HirExprKind, HirType};
+use axle_hir::{CastKind, HirExpr, HirExprKind, HirStmtKind, HirType};
 
 use crate::tests::analyze_code;
 

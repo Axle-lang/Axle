@@ -166,14 +166,12 @@ fn with_ext(base: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use axle_common::target::Arch;
-    use std::env;
+    use std::{env, fs, process};
+
+    use axle_common::target::{Arch, Platform, TargetFacts, TargetPredicate};
 
     use super::*;
     use crate::ports::{Port, PortTable};
-    use axle_common::target::{Platform, TargetFacts, TargetPredicate};
-    use std::fs;
-    use std::process;
 
     fn scratch(tag: &str) -> PathBuf {
         let dir = env::temp_dir().join(format!("axle_port_resolve_{}_{}", process::id(), tag));

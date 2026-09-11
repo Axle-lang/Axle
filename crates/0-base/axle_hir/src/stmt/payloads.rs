@@ -5,11 +5,9 @@
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 
-use super::LoopUnrollDirective;
-use super::{HirBlock, HirStmt};
+use super::{HirBlock, HirStmt, LoopUnrollDirective};
 use crate::expr::{HirExpr, HirRangeBinary};
-use crate::ids::FunctionId;
-use crate::ids::{LocalId, TypeId};
+use crate::ids::{FunctionId, LocalId, TypeId};
 use crate::ty::HirType;
 
 /// `throw expr;` payload. `thrown_class` is the resolved class id

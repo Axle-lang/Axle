@@ -15,11 +15,10 @@ use std::collections::HashMap;
 
 use axle_common::limits::MEMCPY_INLINE_MAX_BYTES;
 use axle_diagnostics::Span;
-use axle_hir::array_fill;
 use axle_hir::{
-    ArrayBulkMode, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirAssignExpr, HirBlock, HirExpr,
-    HirExprKind, HirLValue, HirRangeBinary, HirStmt, HirStmtKind, HirType, LiteralRef, LocalId,
-    PlaceRef,
+    array_fill, ArrayBulkMode, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirAssignExpr,
+    HirBlock, HirExpr, HirExprKind, HirLValue, HirRangeBinary, HirStmt, HirStmtKind, HirType,
+    LiteralRef, LocalId, PlaceRef,
 };
 
 use super::alias::{peel_local, AliasMap};

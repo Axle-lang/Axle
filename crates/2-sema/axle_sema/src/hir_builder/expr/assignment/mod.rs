@@ -414,14 +414,12 @@ pub(crate) fn lvalue_type(ctx: &LowerCtx, lv: &HirLValue) -> HirType {
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
-    use axle_ast::Mutability;
-    use axle_hir::ArraySize;
+    use axle_ast::{Expression, ExpressionKind, Mutability, NodeId};
+    use axle_hir::{ArithOp, ArraySize, BitOp, HirType, LocalId};
 
     use super::*;
+    use crate::error::ErrorCode;
     use crate::hir_builder::scope::{Symbol, SymbolKind};
-    use axle_ast::{Expression, ExpressionKind, NodeId};
-    use axle_hir::{ArithOp, BitOp, HirType, LocalId};
 
     fn sp() -> Span {
         Span::new(0, 1)

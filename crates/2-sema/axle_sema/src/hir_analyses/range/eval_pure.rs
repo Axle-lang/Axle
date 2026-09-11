@@ -44,17 +44,17 @@ pub(crate) fn eval_pure(ctx: &RangeCtx, env: &Env, expr: &HirExpr) -> Interval {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ParamId;
+    use std::collections::HashSet;
+
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArithOp, HirArithBinary, HirCastExpr, HirExprKind, HirNodeId, HirType, LocalId, ParamId,
+        ScalarSignedness,
+    };
 
     use super::*;
     use crate::hir_analyses::range::env::Env;
     use crate::hir_analyses::range::RangeCtx;
-    use axle_diagnostics::Span;
-    use axle_hir::ArithOp;
-    use axle_hir::{
-        HirArithBinary, HirCastExpr, HirExprKind, HirNodeId, HirType, LocalId, ScalarSignedness,
-    };
-    use std::collections::HashSet;
 
     fn ctx() -> RangeCtx {
         RangeCtx::for_test(Default::default())

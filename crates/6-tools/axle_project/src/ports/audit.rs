@@ -179,8 +179,7 @@ fn walk_dirs(dir: &Path, out: &mut BTreeSet<String>) {
 
 #[cfg(test)]
 mod tests {
-    use std::env;
-    use std::process;
+    use std::{env, process};
 
     use super::*;
     use crate::ports::testing::{section, table};

@@ -60,15 +60,13 @@ pub fn root_binding_of_expr(expr: &HirExpr) -> Option<RootBinding> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::BoundsCheckPolicy;
-    use axle_hir::HirLenSource;
-    use axle_hir::IndexSignedness;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirFieldExpr, HirIndexExpr, HirNodeId, HirType, LoadAbiAttrs, LocalId, ParamId, TypeId,
+        BoundsCheckPolicy, HirFieldExpr, HirIndexExpr, HirLenSource, HirNodeId, HirType,
+        IndexSignedness, LoadAbiAttrs, LocalId, ParamId, TypeId,
     };
+
+    use super::*;
 
     fn node(kind: HirExprKind, ty: HirType) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

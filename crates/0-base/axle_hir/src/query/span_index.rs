@@ -139,14 +139,14 @@ impl HirVisit for Collector {
 
 #[cfg(test)]
 mod tests {
-    use crate::HirFunctionKind;
+    use axle_diagnostics::Span;
 
     use super::*;
+    use crate::HirFunctionKind;
     use crate::{
         FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
         HirStmtKind, HirType,
     };
-    use axle_diagnostics::Span;
 
     fn sp(src: SourceId, a: u32, b: u32) -> Span {
         Span::with_source(src, a, b)

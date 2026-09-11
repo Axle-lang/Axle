@@ -108,11 +108,12 @@ fn negate_cmp(op: CmpOp) -> CmpOp {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ScalarSignedness;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirCmpBinary, HirLogicBinary, HirNodeId, HirType, LocalId, ParamId, ScalarSignedness,
+    };
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirCmpBinary, HirLogicBinary, HirNodeId, HirType, LocalId, ParamId};
 
     fn local(id: u32) -> HirExpr {
         HirExpr::new(

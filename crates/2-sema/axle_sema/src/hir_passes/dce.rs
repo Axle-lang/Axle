@@ -32,8 +32,9 @@ use axle_hir::visitor::{
     walk_hir_block, walk_hir_block_mut, walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit,
     HirVisitMut,
 };
-use axle_hir::CaptureSource;
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{
+    CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
+};
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
 pub(super) fn run(program: &mut HirProgram) {
@@ -148,10 +149,11 @@ impl HirVisit for LocalReadCollector {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{HirAssignExpr, HirFunction, HirNodeId, HirType, HirVariableDecl, LocalId};
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

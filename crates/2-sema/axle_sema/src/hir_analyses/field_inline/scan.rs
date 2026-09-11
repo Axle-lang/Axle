@@ -13,10 +13,9 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
-use axle_hir::{visitor, HirStmtKind};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
-    HirProgram, HirTypeDef, TypeId,
+    visitor, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
+    HirLValue, HirProgram, HirStmtKind, HirTypeDef, TypeId,
 };
 
 use super::FieldRef;

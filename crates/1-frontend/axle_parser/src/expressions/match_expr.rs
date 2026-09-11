@@ -68,9 +68,10 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use crate::Parser;
     use axle_ast::{Expression, ExpressionKind, MatchTypeBody, TypePattern};
     use axle_lexer::tokenize;
+
+    use crate::Parser;
 
     fn parse_expr(src: &str) -> Result<Expression, ()> {
         let tokens = tokenize(src).expect("lex");

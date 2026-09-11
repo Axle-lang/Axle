@@ -450,10 +450,10 @@ pub unsafe extern "C" fn axle_libc_stdin() -> *mut libc::FILE {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::CString;
     use std::ptr;
 
     use super::*;
-    use std::ffi::CString;
 
     #[test]
     fn test_decode_format_null_pointer_returns_none() {

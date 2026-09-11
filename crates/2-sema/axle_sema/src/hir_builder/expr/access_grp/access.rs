@@ -8,8 +8,7 @@
 //! lowering; the null guard is materialised by a later desugar
 //! pass rather than at this lowering site.
 
-use axle_ast::Expression as AstExpression;
-use axle_ast::ExpressionKind;
+use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_common::NodeId;
 use axle_diagnostics::Span;
 use axle_hir::builtin_properties::builtin_property;
@@ -371,14 +370,12 @@ pub(in crate::hir_builder::expr) fn require_integer_index(
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_builder::scope::Symbol;
-    use crate::hir_builder::scope::SymbolKind;
-    use axle_ast::Mutability;
-    use axle_ast::Visibility;
+    use axle_ast::{Expression, ExpressionKind, Mutability, NodeId, Visibility};
     use axle_hir::LocalId;
 
     use super::*;
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use crate::hir_builder::scope::Symbol;
+    use crate::hir_builder::scope::SymbolKind;
 
     fn sp() -> Span {
         Span::new(0, 1)

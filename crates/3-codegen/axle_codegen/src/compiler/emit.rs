@@ -367,16 +367,14 @@ fn defined_symbols(module: &Module<'_>) -> HashSet<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+    use std::{env, fs, process, thread};
+
     use axle_codegen_kernel::machine::Reloc;
-    use std::env;
-    use std::fs;
-    use std::process;
-    use std::thread;
 
     use super::ensure_parent_dir;
     use crate::compiler::Compiler;
     use crate::target::{Arch, Platform, TargetSpec};
-    use std::path::Path;
 
     /// The bitcode blob path must stay `PIC` even when the source
     /// `Compiler` was configured for a final ELF/Linux executable

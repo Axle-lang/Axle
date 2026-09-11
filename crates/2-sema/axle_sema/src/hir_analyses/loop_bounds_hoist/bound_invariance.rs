@@ -148,12 +148,10 @@ impl HirVisit for BoundInvariance<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirLValue;
-    use axle_hir::HirLenSource;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirLValue, HirLenSource, HirNodeId, HirType, IncDecOp, LocalId};
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirNodeId, HirType, IncDecOp, LocalId};
 
     fn local(id: u32) -> HirExpr {
         HirExpr::new(

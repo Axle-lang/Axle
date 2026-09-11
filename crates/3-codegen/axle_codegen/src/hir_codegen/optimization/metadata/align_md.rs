@@ -48,10 +48,11 @@ pub(in crate::hir_codegen) fn attach<'ctx>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use inkwell::context::Context;
     use inkwell::values::BasicValue;
     use inkwell::AddressSpace;
+
+    use super::*;
 
     /// Stamp `!align 4` on a real `i32` load and confirm both that
     /// the metadata lands in the IR *and* that the resulting module

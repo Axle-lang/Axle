@@ -81,19 +81,14 @@ pub fn written_locals(body: &axle_hir::HirBlock) -> HashSet<u32> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ArithOp;
-    use axle_hir::BoundsCheckPolicy;
-    use axle_hir::FunctionId;
-    use axle_hir::HirLenSource;
-    use axle_hir::IndexSignedness;
-    use axle_hir::ScalarSignedness;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        Capture, CaptureMode, CaptureSource, EnvTier, HirAssignExpr, HirBlock, HirClosure,
-        HirForLoopStmt, HirLValue, HirLoopMeta, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
+        ArithOp, BoundsCheckPolicy, Capture, CaptureMode, CaptureSource, EnvTier, FunctionId,
+        HirAssignExpr, HirBlock, HirClosure, HirForLoopStmt, HirLValue, HirLenSource, HirLoopMeta,
+        HirNodeId, HirStmt, HirStmtKind, HirType, IndexSignedness, LocalId, ScalarSignedness,
     };
+
+    use super::*;
 
     fn expr(kind: HirExprKind, ty: HirType) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

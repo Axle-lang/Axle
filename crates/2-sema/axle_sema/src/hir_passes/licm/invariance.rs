@@ -17,10 +17,9 @@ use std::mem;
 use axle_ast::Mutability;
 use axle_hir::analysis::{MemoryEffect, PurityInfo};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{record_binding_write, HirLValue};
 use axle_hir::{
-    ArithOp, FunctionId, HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind,
-    HirVariableDecl, LocalId, NodeIdAllocator, ParamId,
+    record_binding_write, ArithOp, FunctionId, HirBlock, HirExpr, HirExprKind, HirForPattern,
+    HirLValue, HirStmt, HirStmtKind, HirVariableDecl, LocalId, NodeIdAllocator, ParamId,
 };
 
 use super::load_hoist::{computes_something, contains_trapping_load};
@@ -446,16 +445,13 @@ fn hoist_in_place(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::BoundsCheckPolicy;
-    use axle_hir::HirLenSource;
-    use axle_hir::IndexSignedness;
-    use axle_hir::LoadAbiAttrs;
-    use axle_hir::ScalarSignedness;
-    use axle_hir::TypeId;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        BoundsCheckPolicy, HirArithBinary, HirLenSource, HirNodeId, HirType, IndexSignedness,
+        LoadAbiAttrs, ScalarSignedness, TypeId,
+    };
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirArithBinary, HirNodeId, HirType};
 
     /// An empty purity / may-throw snapshot — every `Call` in these
     /// fixtures is therefore judged opaque (not proven pure), matching

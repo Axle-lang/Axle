@@ -221,13 +221,12 @@ fn is_already_named(e: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::FunctionId;
-    use axle_hir::HirFieldExpr;
-    use axle_hir::ParamId;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        FunctionId, HirCallExpr, HirCallTarget, HirFieldExpr, HirNodeId, LocalId, ParamId, TypeId,
+    };
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirCallExpr, HirCallTarget, HirNodeId, LocalId, TypeId};
 
     fn owned_ty() -> HirType {
         HirType::Array {

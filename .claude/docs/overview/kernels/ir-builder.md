@@ -17,7 +17,7 @@ guarded surface whole with no exception carved out of it.
 
 ## One front door
 
-Every implementation module is private, and the crate's surface is the sixteen
+Every implementation module is private, and the crate's surface is the
 namespaces `lib.rs` publishes, each grouped by the job a name does. The
 headings below name where code *lives*; they are not import paths.
 
@@ -38,7 +38,7 @@ nothing, reading as a helper of whatever file called it.
 
 So the surface groups by job: `ir`, `regions`, `bounds`, `calls`, `downcast`,
 `types`, `compare`, `widths`, `atomics`, `fp`, `prefetch`, `heap`, `annotate`,
-`module`, `machine`, `support`. A free function or a const takes its namespace —
+`module`, `machine`, `caches`, `dispatch`. A free function or a const takes its namespace —
 `downcast::expect_int(v)`, `types::int_type_of(ctx, kind)`,
 `machine::DEFAULT_RELOC`. A type keeps the bare name, because a type carries its
 own domain: `Addr`, `FnBuilder`, `IntCmp`.

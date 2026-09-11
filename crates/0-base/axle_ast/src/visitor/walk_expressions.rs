@@ -1,6 +1,5 @@
 use super::{walk_block, AstVisitor};
-use crate::expression::MatchTypeBody;
-use crate::expression::{Expression, ExpressionKind, LambdaBody, StringPart};
+use crate::expression::{Expression, ExpressionKind, LambdaBody, MatchTypeBody, StringPart};
 use crate::types::AxleType;
 
 pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
@@ -274,22 +273,22 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::NodeId;
+    use axle_diagnostics::Span;
+
+    use super::*;
     use crate::declaration::ClassDecl;
     use crate::declaration::StructDecl;
     use crate::declaration::TypePattern;
+    use crate::declaration::{Declaration, FunctionDecl};
     use crate::expression::BinaryOp;
     use crate::expression::FieldInit;
     use crate::expression::MatchTypeArm;
     use crate::expression::UnaryOp;
+    use crate::pattern::Pattern;
     use crate::program::Program;
     use crate::statement::MatchArm;
-
-    use super::*;
-    use crate::declaration::{Declaration, FunctionDecl};
-    use crate::pattern::Pattern;
     use crate::statement::{Block, Statement, StatementKind};
-    use axle_common::NodeId;
-    use axle_diagnostics::Span;
 
     struct CountingVisitor {
         expression_count: usize,

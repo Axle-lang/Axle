@@ -368,17 +368,15 @@ impl DomElision {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirLoopMeta;
-    use axle_hir::IndexSignedness;
-
-    use super::*;
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArithOp, ArraySize, BoundsCheckPolicy, CmpOp, HirArithBinary, HirAssignExpr, HirCmpBinary,
-        HirFieldExpr, HirIfStmt, HirIndexExpr, HirLenSource, HirNodeId, HirType, HirVariableDecl,
-        HirWhileStmt, LocalId, ScalarSignedness, TypeId,
+        HirFieldExpr, HirIfStmt, HirIndexExpr, HirLenSource, HirLoopMeta, HirNodeId, HirType,
+        HirVariableDecl, HirWhileStmt, IndexSignedness, LocalId, ScalarSignedness, TypeId,
     };
+
+    use super::*;
 
     fn node(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

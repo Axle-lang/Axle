@@ -14,8 +14,7 @@ use axle_ast::declaration::VariableDecl as AstVarDecl;
 use axle_ast::types::AxleType;
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::HirExprKind;
-use axle_hir::{HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl};
+use axle_hir::{HirExprKind, HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl};
 
 use crate::assignability::{self, AssignContext};
 use crate::error::msg::types::decl_label;
@@ -334,13 +333,14 @@ fn promote_array_size(declared: HirType, init_ty: Option<&HirType>, rebind: Rebi
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::hir_builder::scope::SymbolKind;
     use axle_ast::declaration::Mutability;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::types::AxleType;
     use axle_common::NodeId;
     use axle_hir::HirExprKind;
+
+    use super::*;
+    use crate::hir_builder::scope::SymbolKind;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -411,9 +411,10 @@ mod tests {
     /// costs the most when it is wrong — the shapes it must leave alone.
     /// Every case below is one `let` an author can write.
     mod promote {
+        use axle_hir::{ArraySize, HirType};
+
         use super::super::promote_array_size;
         use crate::hir_builder::rebound::Rebind;
-        use axle_hir::{ArraySize, HirType};
 
         fn dynamic(elem: HirType) -> HirType {
             HirType::Array {

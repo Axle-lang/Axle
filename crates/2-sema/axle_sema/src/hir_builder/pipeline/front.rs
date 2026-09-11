@@ -17,9 +17,8 @@ use axle_hir::{naming, CrateId};
 use super::orchestrate::SemaPipeline;
 use super::support::type_decl_name;
 use crate::hir_builder::ctx::IdTable;
-use crate::hir_builder::declaration_visitor;
 use crate::hir_builder::exports::{CrateExports, ExportedStatic};
-use crate::hir_builder::{passes, synthesis};
+use crate::hir_builder::{declaration_visitor, passes, synthesis};
 
 impl SemaPipeline<'_> {
     /// Synthesis + name registration + body lowering for every crate,

@@ -185,10 +185,11 @@ impl ActivePorts {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::target::{Arch, Platform};
+
     use super::*;
     use crate::manifest::OneOrMany;
     use crate::ports::testing::{linux, section, table};
-    use axle_common::target::{Arch, Platform};
 
     #[test]
     fn test_active_picks_the_port_whose_condition_holds() {

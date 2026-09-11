@@ -124,20 +124,18 @@ mod legality;
 mod node;
 mod reduce;
 
-use legality::{index_bounds_proven_safe, is_pure_bound, select_lanes};
-
 use axle_common::SimdCapabilities;
 use axle_diagnostics::Span;
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
-use axle_hir::Reason;
 use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirLValue,
-    HirLocal, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, VectorElem,
-    VectorShape,
+    HirLocal, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, Reason,
+    VectorElem, VectorShape,
 };
 
 use crate::hir_passes;
+use legality::{index_bounds_proven_safe, is_pure_bound, select_lanes};
 
 /// Rewrite every vectorisable element-wise loop in the program, choosing
 /// the lane count from what `caps` says the target executes natively.
@@ -414,8 +412,9 @@ fn single_index_assign(body: &HirBlock) -> Option<&HirAssignExpr> {
 }
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_hir::{HirAssignExpr, HirLValue, HirNodeId};
+
+    use super::*;
 
     fn lit(n: i128) -> HirExpr {
         HirExpr::new(

@@ -25,10 +25,9 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::error::BenchError;
-
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
 use crate::error::msg;
+use crate::error::BenchError;
 
 /// Rendering folded stacks to an SVG. Public because the driver folds the
 /// instrumented call tree itself — it owns the function names — and needs

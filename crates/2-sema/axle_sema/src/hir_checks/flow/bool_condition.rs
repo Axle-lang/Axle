@@ -67,15 +67,14 @@ fn require_bool(
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
-    use axle_hir::HirFunctionKind;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirDoWhileStmt, HirExprKind, HirForLoopStmt, HirIfStmt, HirNodeId,
-        HirStmt, HirWhileStmt,
+        FunctionId, HirBlock, HirDoWhileStmt, HirExprKind, HirForLoopStmt, HirFunctionKind,
+        HirIfStmt, HirNodeId, HirStmt, HirWhileStmt,
     };
+
+    use super::*;
+    use crate::error::ErrorCode;
 
     fn sp() -> Span {
         Span::dummy()

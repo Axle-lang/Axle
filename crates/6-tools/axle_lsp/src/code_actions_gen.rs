@@ -24,8 +24,7 @@ use tower_lsp::lsp_types::{
 };
 
 use axle_diagnostics::{SourceId, SourceMap, Span};
-use axle_hir::{naming, HirCallTarget};
-use axle_hir::{HirExprKind, HirField, HirProgram, HirTypeDef, TypeId};
+use axle_hir::{naming, HirCallTarget, HirExprKind, HirField, HirProgram, HirTypeDef, TypeId};
 use axle_lexer::Token;
 
 use crate::analysis::Analysis;

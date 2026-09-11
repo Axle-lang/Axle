@@ -241,16 +241,14 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirNodeId;
-    use axle_hir::HirType;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirExpr, HirExprKind, HirLValue, HirNodeId, HirType, LocalId};
+    use axle_sema_kernel::ownership::Origin;
 
     use super::super::release::{Backed, ReleasePlan};
     use super::super::test_support::{local_operand, with_walker};
     use super::super::{CleanupScope, Walker};
     use super::ScopeSerial;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirExpr, HirExprKind, HirLValue, LocalId};
-    use axle_sema_kernel::ownership::Origin;
 
     /// A reassignment `a = c`, the shape `defuse_realiased_assigns` is handed.
     fn assign(target: u32, src: u32) -> HirExpr {

@@ -379,8 +379,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
 mod tests {
 
     use super::ElemGep;
-    use crate::builder::with_fn_builder;
-    use crate::builder::IrError;
+    use crate::builder::{with_fn_builder, IrError};
 
     /// A byte GEP strides `i8` and carries the exact offset it was handed,
     /// negative ones included.

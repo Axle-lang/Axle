@@ -109,13 +109,15 @@ fn is_basic_const(v: BasicValueEnum<'_>) -> Option<BasicValueEnum<'_>> {
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_codegen::compile_hir_to_module;
+    use inkwell::context::Context;
+
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirProgram,
         HirRangeBinary, HirStmt, HirStmtKind, HirType, ParamId,
     };
-    use inkwell::context::Context;
+
+    use crate::hir_codegen::compile_hir_to_module;
 
     fn sp() -> Span {
         Span::dummy()

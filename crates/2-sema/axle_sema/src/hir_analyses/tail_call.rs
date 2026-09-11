@@ -129,12 +129,13 @@ fn args_are_by_value_scalar(call: &HirCallExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
         HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
     };
+
+    use super::*;
 
     fn lit(id: u32) -> HirExpr {
         HirExpr::new(

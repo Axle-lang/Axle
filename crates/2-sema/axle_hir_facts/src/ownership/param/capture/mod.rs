@@ -193,15 +193,14 @@ pub fn captured_params_policy(
 #[cfg(test)]
 mod tests {
     use axle_common::Mutability;
-    use axle_hir::CastKind;
-    use axle_hir::LocalId;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirIndexExpr,
-        HirLValue, HirNodeId, HirStmt, HirStmtKind, HirSuperCall, HirType, ParamId, TypeId,
+        CastKind, FunctionId, HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr,
+        HirIndexExpr, HirLValue, HirNodeId, HirStmt, HirStmtKind, HirSuperCall, HirType, LocalId,
+        ParamId, TypeId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

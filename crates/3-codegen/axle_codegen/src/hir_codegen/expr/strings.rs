@@ -115,16 +115,16 @@ fn lower_pair<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::StringId;
+    use inkwell::context::Context;
 
-    use crate::hir_codegen::expr::compile_hir_to_module;
     use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
-        HirType,
+        HirType, StringId,
     };
-    use inkwell::context::Context;
+
+    use crate::hir_codegen::expr::compile_hir_to_module;
 
     fn str_literal(id: u32) -> HirExpr {
         HirExpr::new(

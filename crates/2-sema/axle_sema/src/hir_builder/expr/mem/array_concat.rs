@@ -13,10 +13,9 @@ use std::mem;
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArraySize, HirArraySegment, HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType,
-    HirVariableDecl, TypeId,
+    ArraySize, HirAllocStrategy, HirArraySegment, HirBlock, HirExpr, HirExprKind, HirStmt,
+    HirStmtKind, HirType, HirVariableDecl, RefcountAtomicity, TypeId,
 };
-use axle_hir::{HirAllocStrategy, RefcountAtomicity};
 
 use super::collections::{is_scalar_elem, is_trait_object};
 use crate::assignability::AssignContext;

@@ -158,13 +158,14 @@ impl<'a> UnsupportedCheck<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::error::ErrorCode;
     use axle_diagnostics::Span;
     use axle_hir::{
         BuiltinId, FunctionId, HirBlock, HirCallExpr, HirExpr, HirFunction, HirFunctionKind,
         HirNodeId, HirType, LambdaId, TypeId,
     };
+
+    use super::*;
+    use crate::error::ErrorCode;
 
     fn sp() -> Span {
         Span::dummy()

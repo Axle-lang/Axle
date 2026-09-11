@@ -116,13 +116,12 @@ impl AstVisitor for ReboundNames {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::expression::BinaryOp;
-
-    use super::*;
-    use axle_ast::expression::Expression;
+    use axle_ast::expression::{BinaryOp, Expression};
     use axle_ast::statement::{Statement, StatementKind};
     use axle_ast::NodeId;
     use axle_diagnostics::Span;
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

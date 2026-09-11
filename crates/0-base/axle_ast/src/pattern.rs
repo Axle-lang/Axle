@@ -52,11 +52,11 @@ pub enum ForPattern {
 
 #[cfg(test)]
 mod tests {
-    use crate::expression::ExpressionKind;
-
-    use super::*;
     use axle_common::NodeId;
     use axle_diagnostics::Span;
+
+    use super::*;
+    use crate::expression::ExpressionKind;
 
     #[test]
     fn test_pattern_binding() {

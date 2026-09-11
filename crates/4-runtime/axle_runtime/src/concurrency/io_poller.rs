@@ -205,9 +205,10 @@ pub(crate) fn teardown() {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::{arm, forget_dropped, has_armed, rearm, teardown, wait_ready, Armed};
     use crate::coro::{PollInterest, RawSocketHandle};
-    use std::time::Duration;
 
     /// A handle no event queue will accept. It stands in for the reasons a
     /// *live* handle is refused — the queue does not take this kind, the

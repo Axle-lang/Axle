@@ -11,8 +11,7 @@
 
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::ArraySize;
-use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirJoinCreate, HirType};
+use axle_hir::{ArraySize, HirArraySegment, HirExpr, HirExprKind, HirJoinCreate, HirType};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

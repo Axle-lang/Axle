@@ -36,12 +36,8 @@ pub(crate) use trait_methods::{
     convert_default_method, convert_default_method_value, convert_impl_self_method,
 };
 
-use builder::{HirFunctionBuilder, KindTemplate};
-use throws::resolve_throws;
-
-use axle_ast::declaration::Parameter;
 use axle_ast::declaration::{
-    Annotation, AnnotationArg, ConstructorDecl, FunctionDecl as AstFunctionDecl,
+    Annotation, AnnotationArg, ConstructorDecl, FunctionDecl as AstFunctionDecl, Parameter,
 };
 use axle_ast::expression::ExpressionKind;
 use axle_ast::statement::Block as AstBlock;
@@ -52,6 +48,8 @@ use axle_hir::{naming, HirFunction, HirType, TypeId};
 use super::ctx::LowerCtx;
 use super::types::resolve_type;
 use crate::error::SemanticError;
+use builder::{HirFunctionBuilder, KindTemplate};
+use throws::resolve_throws;
 
 /// Outcome of scanning a declaration's attributes for a
 /// `@link_name(...)` annotation.
@@ -406,9 +404,6 @@ pub(crate) fn convert_destructor(
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
-
-    use super::*;
     use axle_ast::declaration::{Mutability, Parameter, VariableDecl};
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::statement::{Block, Statement, StatementKind};
@@ -416,6 +411,9 @@ mod tests {
     use axle_ast::OwnershipKind;
     use axle_common::NodeId;
     use axle_hir::HirType;
+
+    use super::*;
+    use crate::error::ErrorCode;
 
     fn sp() -> Span {
         Span::new(0, 1)

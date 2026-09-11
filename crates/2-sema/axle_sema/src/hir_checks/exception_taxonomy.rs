@@ -8,8 +8,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::primitive_methods;
-use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
+use axle_hir::{primitive_methods, HirProgram, HirType, HirTypeDef, TypeId};
 
 /// Walk the `thrown` exception's class `base` chain **once**, collecting
 /// both the ancestor [`TypeId`]s (every level) and their class names

@@ -401,13 +401,10 @@ fn is_zero_constant(v: IntValue) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_common::OwnershipKind;
-    use axle_hir::array_fill;
-    use axle_hir::HirBlock;
-    use axle_hir::LocalId;
-    use axle_hir::RangeSignedness;
-
     use axle_diagnostics::Span;
-    use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirType};
+    use axle_hir::{
+        array_fill, HirBlock, HirExpr, HirExprKind, HirNodeId, HirType, LocalId, RangeSignedness,
+    };
 
     fn lit(kind: HirExprKind, ty: HirType) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
@@ -460,12 +457,14 @@ mod tests {
     /// OOB write) is caught at the IR level.
     #[test]
     fn array_fill_dynamic_range_clamps_count_to_nonneg() {
-        use crate::hir_codegen::compile_hir_to_module;
+        use inkwell::context::Context;
+
         use axle_hir::{
             FillByte, HirArrayFillStmt, HirFunction, HirParameter, HirProgram, HirRangeBinary,
             HirStmt, HirStmtKind, ParamId,
         };
-        use inkwell::context::Context;
+
+        use crate::hir_codegen::compile_hir_to_module;
 
         let span = Span::dummy();
         let mk_expr = |kind, ty| HirExpr::new(HirNodeId::new(0), span, ty, kind);
@@ -527,12 +526,14 @@ mod tests {
     /// constant — the single-byte fast path for a non-literal fill.
     #[test]
     fn array_fill_runtime_byte_lowers_to_memset() {
-        use crate::hir_codegen::compile_hir_to_module;
+        use inkwell::context::Context;
+
         use axle_hir::{
             FillByte, HirArrayFillStmt, HirFunction, HirParameter, HirProgram, HirRangeBinary,
             HirStmt, HirStmtKind, ParamId,
         };
-        use inkwell::context::Context;
+
+        use crate::hir_codegen::compile_hir_to_module;
 
         let span = Span::dummy();
         let mk_expr = |kind, ty| HirExpr::new(HirNodeId::new(0), span, ty, kind);
@@ -590,12 +591,14 @@ mod tests {
     /// idiom is that codegen never emits a conditional branch for it.
     #[test]
     fn array_move_shift_left_lowers_to_memmove_no_loop() {
-        use crate::hir_codegen::compile_hir_to_module;
+        use inkwell::context::Context;
+
         use axle_hir::{
             HirArrayMoveStmt, HirFunction, HirParameter, HirProgram, HirRangeBinary, HirStmt,
             HirStmtKind, ParamId,
         };
-        use inkwell::context::Context;
+
+        use crate::hir_codegen::compile_hir_to_module;
 
         let span = Span::dummy();
         let mk_expr = |kind, ty| HirExpr::new(HirNodeId::new(0), span, ty, kind);

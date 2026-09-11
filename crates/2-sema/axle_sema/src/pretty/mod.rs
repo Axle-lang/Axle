@@ -12,8 +12,7 @@
 //! `axle_internal_lint`'s `diag-message-inline` enforces zero `{:?}` on
 //! types in user-facing strings.
 
-use axle_hir::ArraySize;
-use axle_hir::{HirType, HirTypeDef, TypeId};
+use axle_hir::{ArraySize, HirType, HirTypeDef, TypeId};
 
 mod hir_dump;
 pub use hir_dump::{pretty_hir, pretty_hir_with, DumpDetail};

@@ -122,15 +122,15 @@ fn machine_error(e: TargetMachineError) -> CodegenError {
 
 #[cfg(test)]
 mod tests {
-    use axle_codegen_kernel::machine::EmitFormat;
-    use std::env;
-    use std::fs;
     use std::path::PathBuf;
-    use std::process;
+    use std::{env, fs, process};
 
-    use super::*;
     use inkwell::context::Context;
     use inkwell::OptimizationLevel;
+
+    use axle_codegen_kernel::machine::EmitFormat;
+
+    use super::*;
 
     /// A module whose only function's entry block has no terminator: it
     /// assembles, and it does not verify.

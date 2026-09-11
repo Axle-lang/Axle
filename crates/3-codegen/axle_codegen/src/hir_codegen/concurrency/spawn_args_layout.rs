@@ -47,8 +47,9 @@ impl<'ctx> SpawnArgsLayout<'ctx> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use inkwell::types::BasicType;
+
+    use super::*;
 
     #[test]
     fn test_spawn_args_layout_empty_is_empty() {

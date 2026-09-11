@@ -162,8 +162,9 @@ pub(crate) use def_error;
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::Span;
+
+    use super::*;
 
     #[test]
     fn test_display_renders_code_message_then_hint() {

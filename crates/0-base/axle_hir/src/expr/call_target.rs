@@ -148,12 +148,12 @@ impl HirLValue {
 
 #[cfg(test)]
 mod tests {
-    use crate::ids::HirNodeId;
-    use crate::ty::HirType;
     use axle_diagnostics::Span;
 
     use super::*;
     use crate::expr::vector_op::{VectorElem, VectorOp, VectorShape};
+    use crate::ids::HirNodeId;
+    use crate::ty::HirType;
 
     #[test]
     fn referenceable_function_id_only_for_function_target() {

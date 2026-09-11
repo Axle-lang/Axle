@@ -218,8 +218,7 @@ pub(crate) fn verify_runtime_libs_available(target: &TargetSpec) -> Result<(), C
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-    use std::process;
+    use std::{fs, process};
 
     /// The set rule is what keeps one build from mixing two toolchains, and the
     /// question it asks of each search directory is all-or-nothing. A partial

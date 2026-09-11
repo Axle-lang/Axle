@@ -186,11 +186,11 @@ pub(crate) fn check_method_visible(
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
-
-    use super::*;
     use axle_diagnostics::SourceId;
     use axle_hir::{CrateId, TypeId};
+
+    use super::*;
+    use crate::error::ErrorCode;
 
     /// A sight naming `owner`, declared in `module`, at `rung`.
     fn sight(rung: Visibility, module: ModuleKey, owner: Option<TypeId>) -> Sight {

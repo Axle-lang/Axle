@@ -73,11 +73,10 @@ pub(crate) type FxBuildHasher = BuildHasherDefault<FxI64Hasher>;
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
+    use std::hash::Hash;
 
     use super::*;
-    use std::collections::HashMap;
-    use std::hash::Hash;
 
     fn hash_of<T: Hash>(value: &T) -> u64 {
         let mut hasher = FxI64Hasher::default();

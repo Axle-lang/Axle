@@ -214,12 +214,13 @@ impl HirVisit for SpawnScanner<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
         HirStmtKind, HirType, TypeId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

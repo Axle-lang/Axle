@@ -161,8 +161,9 @@ pub(crate) fn branch_weights_node<'ctx>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use inkwell::context::Context;
+
+    use super::*;
 
     /// A node built by [`md_node`] attaches to a fresh instruction and
     /// both the kind and the node's string operand round-trip into the

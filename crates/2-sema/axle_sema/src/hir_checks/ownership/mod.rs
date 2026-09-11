@@ -46,15 +46,14 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
-    use axle_hir::SlotClass;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLocal,
-        HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
+        HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, SlotClass,
     };
+
+    use super::*;
+    use crate::error::ErrorCode;
 
     /// Synthetic `free(x); x;` that the flow tracker flags as E0506.
     fn program_with_free_then_use() -> HirProgram {

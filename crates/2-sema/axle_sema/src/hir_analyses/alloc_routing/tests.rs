@@ -4,9 +4,9 @@
 
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 use axle_diagnostics::Span;
-use axle_hir::LocalId;
 use axle_hir::{
-    HirAllocStrategy, HirExpr, HirExprKind, HirMallocArray, HirNodeId, HirType, MallocRuntimeCheck,
+    HirAllocStrategy, HirExpr, HirExprKind, HirMallocArray, HirNodeId, HirType, LocalId,
+    MallocRuntimeCheck,
 };
 
 use super::strategy::{array_repeat_freed_when_uninit, decide_array_repeat, decide_malloc_array};
@@ -226,13 +226,14 @@ fn malloc_array_huge_total_routes_huge_alloc() {
 mod router {
     use std::collections::HashSet;
 
-    use super::super::AllocRouter;
     use axle_diagnostics::Span;
     use axle_hir::visitor::HirVisitMut;
     use axle_hir::{
         ArenaId, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind,
         HirNodeId, HirType, TypeId,
     };
+
+    use super::super::AllocRouter;
 
     fn alloc_payload() -> HirAllocation {
         HirAllocation {

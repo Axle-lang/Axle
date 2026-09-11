@@ -303,16 +303,14 @@ impl HirVisit for LocalFree {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::analysis::MemoryEffect;
-    use axle_hir::analysis::PurityInfo;
+    use axle_diagnostics::Span;
+    use axle_hir::analysis::{MemoryEffect, PurityInfo};
+    use axle_hir::{
+        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
+        HirStmt, HirStmtKind, HirType,
+    };
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::HirCallTarget;
-    use axle_hir::{
-        HirBlock, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirNodeId, HirStmt, HirStmtKind,
-        HirType,
-    };
 
     fn sp() -> Span {
         Span::dummy()

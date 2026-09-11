@@ -34,8 +34,7 @@
 use inkwell::types::{BasicMetadataTypeEnum, FunctionType};
 use inkwell::values::{FunctionValue, PointerValue};
 
-use super::CallArgs;
-use super::{FnBuilder, IrError, IrResult};
+use super::{CallArgs, FnBuilder, IrError, IrResult};
 
 /// Whether the prefetched line is going to be read or written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -16,10 +16,9 @@ use axle_hir::visitor::{
     walk_hir_catch_clause_mut, walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt_mut,
     HirVisitMut,
 };
-use axle_hir::NodeBuilder;
 use axle_hir::{
     HirAssignExpr, HirBlock, HirCatchClause, HirExpr, HirExprKind, HirFieldExpr, HirLValue,
-    HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, NodeIdAllocator,
+    HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, NodeBuilder, NodeIdAllocator,
 };
 use axle_hir_facts::cfg::unwind;
 
@@ -288,12 +287,11 @@ pub(super) fn rewrite_unwind_cleanups(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::LocalId;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirFunction, HirNodeId, HirProgram, LocalId};
 
     use super::*;
     use crate::hir_passes::async_lowering::frame::build_for;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirFunction, HirNodeId, HirProgram};
 
     fn sp() -> Span {
         Span::new(0, 1)

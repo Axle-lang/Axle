@@ -214,15 +214,16 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
 #[cfg(test)]
 mod tests {
-    use axle_common::Mutability;
+    use inkwell::context::Context;
 
-    use crate::hir_codegen::compile_hir_to_module;
+    use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirFunction, HirLocal, HirProgram, HirStmt, HirStmtKind, HirType,
         HirVariableDecl, LocalId,
     };
-    use inkwell::context::Context;
+
+    use crate::hir_codegen::compile_hir_to_module;
 
     /// Build `fn f() { let s : String; }` where `s` is flagged
     /// `owns_ffi_string`, compile it, and return the emitted IR. The

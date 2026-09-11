@@ -72,10 +72,6 @@ mod sites;
 
 use std::collections::{HashMap, HashSet};
 
-use keys::{exit_summary, instantiate, local_key};
-use propose::propose;
-use sites::{add_granted, call_sites_of, granted_entry_facts, site_proves};
-
 use axle_common::limits;
 use axle_hir::{FunctionId, LocalId};
 use axle_sema_kernel::dataflow::lattice::Lifted;
@@ -87,6 +83,9 @@ use axle_sema_kernel::relational::{query_diff, Dbc, DiffKey, MaxBound};
 use crate::hir_analyses::relational::cfg::Cfg;
 use crate::hir_analyses::relational::flow::{solve_unit, SolveInputs};
 use crate::hir_analyses::relational::{grow, invariant, trace, St, MAX_HOPS};
+use keys::{exit_summary, instantiate, local_key};
+use propose::propose;
+use sites::{add_granted, call_sites_of, granted_entry_facts, site_proves};
 
 /// One function's prepared analysis inputs, built once and re-solved each round.
 pub(super) struct Unit<'a> {

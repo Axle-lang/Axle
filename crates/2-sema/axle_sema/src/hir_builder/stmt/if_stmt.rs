@@ -7,8 +7,7 @@
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
 use axle_diagnostics::Span;
-use axle_hir::{control_flow, HirElse};
-use axle_hir::{HirIfStmt, HirStmt, HirStmtKind};
+use axle_hir::{control_flow, HirElse, HirIfStmt, HirStmt, HirStmtKind};
 
 use super::{block, convert_statement};
 use crate::hir_builder::ctx::LowerCtx;
@@ -58,6 +57,7 @@ pub(crate) fn check(
     if else_block.is_none() && else_if.is_none() && control_flow::arm_leaves_join(&then_hir) {
         use crate::hir_builder::bounds::propagate;
         use crate::hir_builder::{null_propagate, type_propagate};
+
         propagate::propagate_from_negated_condition(&cond, &mut ctx.fn_ctx.bounds_scope);
         null_propagate::propagate_from_negated_condition(&cond, &mut ctx.fn_ctx.null_scope);
         type_propagate::propagate_from_negated_condition(&cond, &mut ctx.fn_ctx.type_scope);
@@ -80,9 +80,10 @@ pub(crate) fn check(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

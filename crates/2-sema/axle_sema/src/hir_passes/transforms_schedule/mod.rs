@@ -28,15 +28,12 @@
 mod post_check;
 mod pre_check;
 
-use post_check::post_check_schedule;
-use pre_check::pre_check_schedule;
-
 use axle_common::{Profiler, SimdCapabilities};
 use axle_hir::HirProgram;
 use axle_sema_kernel::error::KernelError;
-use axle_sema_kernel::pass::ScheduledPass;
 use axle_sema_kernel::pass::{
     no_hook, Changed, FnPass, OrderSpec, PassTier, Pipeline, PipelineEntry, RewritePass,
+    ScheduledPass,
 };
 
 use super::pipeline::{PipelineConfig, TransformsToggle};
@@ -49,6 +46,8 @@ use crate::pass::facts::{self, FactSet, SemaFact};
 use crate::pass::report::report_schedule_error;
 use crate::pass::watch;
 use crate::SemanticError;
+use post_check::post_check_schedule;
+use pre_check::pre_check_schedule;
 
 /// Target facts a transform needs beyond the HIR itself. Threaded as the
 /// schedule's sink because the kernel hands `run` the unit and the sink
@@ -227,14 +226,13 @@ pub(crate) fn post_check_order_specs() -> Result<Vec<OrderSpec>, KernelError> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ScalarSignedness;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArithOp, HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirStmt,
-        HirStmtKind, HirType, LocalId,
+        HirStmtKind, HirType, LocalId, ScalarSignedness,
     };
+
+    use super::*;
 
     /// `inline_trivial` substitutes a literal argument verbatim, so the
     /// post-check half is where `x + 0` first appears. The pre-check

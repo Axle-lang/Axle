@@ -116,13 +116,14 @@ pub fn refresh_block_ids(block: &mut HirBlock, ids: &mut NodeIdAllocator) {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use super::*;
     use crate::expr::{HirArithBinary, HirExprKind, ScalarSignedness};
     use crate::ops::ArithOp;
     use crate::stmt::{HirBlock, HirStmtKind};
     use crate::ty::HirType;
     use crate::visitor::{walk_hir_expr, HirVisit};
-    use axle_diagnostics::Span;
 
     fn literal(id: u32) -> HirExpr {
         HirExpr::new(

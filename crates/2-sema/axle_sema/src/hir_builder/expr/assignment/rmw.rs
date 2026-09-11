@@ -205,17 +205,14 @@ fn same_expr(a: &HirExpr, b: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ArraySize;
-    use axle_hir::CallEffect;
-    use axle_hir::FunctionId;
-    use axle_hir::ScalarSignedness;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        BitOp, BoundsCheckPolicy, HirArithBinary, HirBitBinary, HirCallExpr, HirCallTarget,
-        HirIndexExpr, HirLenSource, HirNodeId, IndexSignedness, LocalId,
+        ArraySize, BitOp, BoundsCheckPolicy, CallEffect, FunctionId, HirArithBinary, HirBitBinary,
+        HirCallExpr, HirCallTarget, HirIndexExpr, HirLenSource, HirNodeId, IndexSignedness,
+        LocalId, ScalarSignedness,
     };
+
+    use super::*;
 
     fn node(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::new(0, 1), ty, kind)

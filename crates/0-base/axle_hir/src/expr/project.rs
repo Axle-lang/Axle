@@ -284,12 +284,13 @@ pub enum MutationRef<'a> {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use super::*;
     use crate::expr::{HirMatchArm, HirMatchTypeArm, HirMatchTypePattern};
     use crate::ids::HirNodeId;
     use crate::pattern::HirPattern;
     use crate::ty::HirType;
-    use axle_diagnostics::Span;
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(

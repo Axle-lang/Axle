@@ -85,13 +85,14 @@ impl HirProgram {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use super::*;
     use crate::ids::ParamId;
     use crate::program::{ClassFacts, HirField, HirFunction, HirFunctionKind};
     use crate::stdlib_metadata::Visibility;
     use crate::stmt::HirBlock;
     use crate::ty::{ArraySize, HirType};
-    use axle_diagnostics::Span;
 
     fn dyn_arr() -> HirType {
         HirType::Array {

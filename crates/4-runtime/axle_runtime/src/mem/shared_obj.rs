@@ -329,12 +329,12 @@ pub extern "C" fn axle_weak_upgrade(user_ptr: *mut u8) -> *mut u8 {
 
 #[cfg(test)]
 mod tests {
-    use crate::refcount;
     use std::env;
     use std::process::Command;
 
     use super::*;
     use crate::halt;
+    use crate::refcount;
 
     #[test]
     fn test_layout_for_includes_header_and_matches_alignment() {

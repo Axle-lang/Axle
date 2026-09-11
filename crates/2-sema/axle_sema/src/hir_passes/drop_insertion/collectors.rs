@@ -23,6 +23,8 @@ pub(crate) use axle_hir_facts::place::receiver::{
     lvalue_field_key, projection_field_key, PlaceRoot,
 };
 
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
@@ -30,7 +32,6 @@ use axle_hir::{
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::alias;
-use std::collections::HashSet;
 
 /// Enum `TypeId`s with ≥1 resource-owning payload field (`string` or an
 /// owning object `HeapOwned<User>`) — a local of one gets a scope-exit
@@ -607,12 +608,11 @@ impl HirVisit for AssignPairs {
 
 #[cfg(test)]
 mod exit_escape_tests {
-    use axle_hir::FunctionId;
-
-    use super::*;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
-    use axle_hir::{CallEffect, HirCallExpr, HirNodeId, HirType};
+    use axle_hir::{CallEffect, FunctionId, HirCallExpr, HirNodeId, HirType};
+
+    use super::*;
 
     fn local(id: u32) -> HirExpr {
         HirExpr::new(
@@ -666,11 +666,11 @@ mod exit_escape_tests {
 
 #[cfg(test)]
 mod ctor_arg_tests {
-    use crate::tests;
     use axle_hir::TypeIndices;
     use axle_hir_facts::place::writes;
 
     use super::*;
+    use crate::tests;
 
     /// The source of `tests/samples/compile_pass/memory/
     /// array_argument_parked_in_a_constructor_field.axle`, minus its header.
@@ -857,11 +857,10 @@ fn main() : i32 {
 
 #[cfg(test)]
 mod peel_tests {
-    use axle_hir::CastKind;
+    use axle_diagnostics::Span;
+    use axle_hir::{CastKind, HirNodeId, HirType};
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirNodeId, HirType};
 
     fn ex(kind: HirExprKind) -> HirExpr {
         HirExpr::new(

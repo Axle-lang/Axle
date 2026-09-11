@@ -375,13 +375,13 @@ fn unlocks_count() -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use crate::marshal::AxleException;
-
-    use super::*;
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc as StdArc, Mutex as StdMutex};
     use std::thread;
     use std::time::{Duration, Instant};
+
+    use super::*;
+    use crate::marshal::AxleException;
 
     /// All tests in this module mutate the process-global lock
     /// registry (`KEYS`) and the `LOCKS` / `UNLOCKS` counters via

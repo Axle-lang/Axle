@@ -7,10 +7,9 @@
 //! to just their folding logic.
 
 use axle_ast::declaration::{ClassDecl, ClassMember};
-use axle_ast::Visibility;
 use axle_ast::{
     AxleType, BinaryOp, Block, Expression, ExpressionKind, FunctionDecl, OwnershipKind, Parameter,
-    Span, Statement, StatementKind, StringPart,
+    Span, Statement, StatementKind, StringPart, Visibility,
 };
 
 use crate::parser::Parser;

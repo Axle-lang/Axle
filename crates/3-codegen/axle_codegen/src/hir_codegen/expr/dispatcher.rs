@@ -232,14 +232,16 @@ fn lower_kind<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use crate::error::CodegenError;
-    use crate::hir_codegen::compile_hir_to_module;
+    use inkwell::context::Context;
+
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
         HirType, LambdaId,
     };
-    use inkwell::context::Context;
+
+    use crate::error::CodegenError;
+    use crate::hir_codegen::compile_hir_to_module;
 
     /// Compile a single-function program whose body returns `expr`, and
     /// return the codegen result. The function returns `i32` so a leaf

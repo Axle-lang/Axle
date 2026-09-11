@@ -334,9 +334,8 @@ compile_error!(
 
 #[cfg(test)]
 mod tests {
-    use crate::spawn_latch::test_override;
-
     use super::*;
+    use crate::spawn_latch::test_override;
 
     /// Names are prefixed so a parallel test binary cannot collide with an
     /// ordinary variable, and each test removes what it set.

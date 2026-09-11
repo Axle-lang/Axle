@@ -11,8 +11,7 @@ use std::mem;
 
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::walk_hir_expr_mut;
-use axle_hir::{EnvTier, HirType};
-use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirVisitMut, Reason, TypeId};
+use axle_hir::{EnvTier, HirExpr, HirExprKind, HirNodeId, HirType, HirVisitMut, Reason, TypeId};
 
 /// File this pass's verdict for one allocation or one closure environment.
 ///

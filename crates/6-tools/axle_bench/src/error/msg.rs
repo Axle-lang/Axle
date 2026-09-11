@@ -14,8 +14,7 @@
 // half on every build.
 #![allow(dead_code)]
 
-use std::fmt::Write as _;
-use std::fmt::{Debug, Display};
+use std::fmt::{Debug, Display, Write as _};
 
 // ── Generic ────────────────────────────────────────────────────────
 

@@ -10,8 +10,7 @@
 //! `axle_hir::expr::vector_op` so codegen + sema agree on the shape.
 
 use axle_diagnostics::Span;
-use axle_hir::ArraySize;
-use axle_hir::{HirExpr, HirExprKind, HirType, VectorElem, VectorOp, VectorShape};
+use axle_hir::{ArraySize, HirExpr, HirExprKind, HirType, VectorElem, VectorOp, VectorShape};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

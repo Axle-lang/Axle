@@ -390,9 +390,10 @@ impl<D: Descend> Descent<'_, D> {
 
 #[cfg(test)]
 mod tests {
+    use axle_sema_kernel::graph::dominators::{BlockId, DomTree};
+
     use super::*;
     use crate::test_support::analyze_code;
-    use axle_sema_kernel::graph::dominators::{BlockId, DomTree};
 
     /// A payload that records whether each node came from a real statement.
     #[derive(Default)]

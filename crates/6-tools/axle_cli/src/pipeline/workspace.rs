@@ -17,9 +17,8 @@
 use axle_diagnostics::SourceMap;
 use axle_sema::AnalyzeOptions;
 
-use super::emit;
 use super::front::{parse_unit, source_index, FileFrame};
-use super::{errors, make_profiler, render, stdlib_metadata, EmitKind, PipelineOptions};
+use super::{emit, errors, make_profiler, render, stdlib_metadata, EmitKind, PipelineOptions};
 
 /// Compile a resolved workspace (≥2 crates) to the requested artefact.
 ///

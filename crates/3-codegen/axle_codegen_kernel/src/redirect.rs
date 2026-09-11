@@ -148,9 +148,10 @@ pub(crate) fn redirect_symbol(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use inkwell::context::Context;
     use inkwell::module::Module;
+
+    use super::*;
 
     /// A module declaring `alloc` and calling it once from `caller`.
     fn module_calling_a_declaration<'ctx>(ctx: &'ctx Context) -> Module<'ctx> {

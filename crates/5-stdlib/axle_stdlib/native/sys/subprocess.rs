@@ -238,10 +238,9 @@ fn __axle_stdlib_process_ProcessBuilder___release(handle: i64) {
 
 #[cfg(test)]
 mod tests {
-    use std::thread;
+    use std::{ptr, thread};
 
     use super::*;
-    use std::ptr;
 
     /// The shell of the host, and the flag that makes it run one command
     /// line.

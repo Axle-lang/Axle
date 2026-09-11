@@ -394,8 +394,9 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_lexer::tokenize;
+
+    use super::*;
 
     fn parse_type_ok(source: &str) -> AxleType {
         let tokens = tokenize(source).expect("Lexer failed");

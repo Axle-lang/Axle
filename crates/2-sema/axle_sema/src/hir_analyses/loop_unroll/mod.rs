@@ -32,9 +32,10 @@ use axle_common::limits::{
 };
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::Reason;
-use axle_hir::{HirBlock, HirExpr, HirForPattern, HirNodeId, HirProgram, HirStmt, HirStmtKind};
-use axle_hir::{HirTripCount, LoopUnrollDirective};
+use axle_hir::{
+    HirBlock, HirExpr, HirForPattern, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTripCount,
+    LoopUnrollDirective, Reason,
+};
 
 /// Walk every function body and stamp `meta.unroll_directive` on
 /// each loop statement.
@@ -232,16 +233,14 @@ fn decide_for_with_induction(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirExprKind;
-    use axle_hir::HirLenSource;
-
-    use super::*;
     use axle_common::VectorizeHint;
     use axle_diagnostics::Span;
     use axle_hir::{
-        BoundsCheckPolicy, HirIndexExpr, HirNodeId, HirRangeBinary, HirType, IndexSignedness,
-        LocalId, RangeSignedness,
+        BoundsCheckPolicy, HirExprKind, HirIndexExpr, HirLenSource, HirNodeId, HirRangeBinary,
+        HirType, IndexSignedness, LocalId, RangeSignedness,
     };
+
+    use super::*;
 
     fn expr(kind: axle_hir::HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)

@@ -12,8 +12,10 @@
 use std::collections::HashMap;
 
 use axle_common::Mutability;
-use axle_hir::{visitor, ArithOp, CastKind, FunctionId, HirLValue};
-use axle_hir::{HirCallExpr, HirFunction, HirFunctionKind, HirNodeId, MapUpsertOps};
+use axle_hir::{
+    visitor, ArithOp, CastKind, FunctionId, HirCallExpr, HirFunction, HirFunctionKind, HirLValue,
+    HirNodeId, MapUpsertOps,
+};
 
 use super::*;
 

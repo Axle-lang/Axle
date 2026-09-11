@@ -417,9 +417,8 @@ compile_error!(
 
 #[cfg(test)]
 mod tests {
-    use std::hint;
-    use std::panic;
     use std::sync::mpsc;
+    use std::{hint, panic};
 
     use super::*;
 

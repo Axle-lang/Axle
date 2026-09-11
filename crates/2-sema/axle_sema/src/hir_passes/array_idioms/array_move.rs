@@ -175,14 +175,13 @@ fn const_int_leaf(expr: &HirExpr) -> Option<i128> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::BoundsCheckPolicy;
-    use axle_hir::HirLenSource;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirArithBinary, HirIndexExpr, HirNodeId, HirType, IndexSignedness, RangeSignedness,
+        BoundsCheckPolicy, HirArithBinary, HirIndexExpr, HirLenSource, HirNodeId, HirType,
+        IndexSignedness, RangeSignedness,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

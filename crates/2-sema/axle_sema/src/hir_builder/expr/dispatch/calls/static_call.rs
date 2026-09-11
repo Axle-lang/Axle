@@ -10,8 +10,7 @@
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::naming::{ASYNC_RECEIVER_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME};
-use axle_hir::{builtins, HirTypeDef};
-use axle_hir::{HirCallTarget, HirExpr, HirType, TypeId};
+use axle_hir::{builtins, HirCallTarget, HirExpr, HirType, HirTypeDef, TypeId};
 
 use super::named_args;
 use crate::error::SemanticError;

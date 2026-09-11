@@ -106,15 +106,14 @@ fn stamped_cleanups_mut(edge: &mut UnwindEdge) -> Option<&mut [HirStmt]> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ArenaId;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AwaitRuntime, CallEffect, FunctionId, HirAllocStrategy, HirAllocation, HirArenaAllocation,
-        HirAwait, HirAwaitTimeout, HirCallExpr, HirCallTarget, HirNodeId, HirStmtKind, HirType,
-        TypeId,
+        ArenaId, AwaitRuntime, CallEffect, FunctionId, HirAllocStrategy, HirAllocation,
+        HirArenaAllocation, HirAwait, HirAwaitTimeout, HirCallExpr, HirCallTarget, HirNodeId,
+        HirStmtKind, HirType, TypeId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

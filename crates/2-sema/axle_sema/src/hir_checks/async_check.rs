@@ -346,18 +346,14 @@ impl AsyncRules<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ArenaId;
-    use axle_hir::AwaitRuntime;
-    use axle_hir::HirAllocStrategy;
-    use axle_hir::HirNodeId;
-    use axle_hir::TypeId;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArenaId, AwaitRuntime, FunctionId, HirAllocStrategy, HirAwait, HirBlock, HirFunction,
+        HirNodeId, HirStmt, HirType, HirWhileStmt, LocalId, TypeId,
+    };
 
     use super::*;
     use crate::error::ErrorCode;
-    use axle_diagnostics::Span;
-    use axle_hir::{
-        FunctionId, HirAwait, HirBlock, HirFunction, HirStmt, HirType, HirWhileStmt, LocalId,
-    };
 
     fn sp() -> Span {
         Span::new(0, 1)

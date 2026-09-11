@@ -81,11 +81,13 @@ pub(in crate::hir_codegen) fn plan(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
+    use inkwell::context::Context;
+
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{HirProgram, TypeId};
-    use inkwell::context::Context;
+
+    use super::*;
+    use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
 
     /// The class the assertions read: `{ i64, i64 }`, so its ABI size is a
     /// value to compare against rather than whatever the target makes of an

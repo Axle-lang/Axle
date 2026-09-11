@@ -38,21 +38,16 @@ pub(super) use emit_body::emit_body;
 
 #[cfg(test)]
 mod tests {
-    use axle_common::Mutability;
-    use axle_common::OwnershipKind;
-    use axle_hir::ArenaId;
-    use axle_hir::HirAllocStrategy;
-    use axle_hir::HirTypeDef;
-    use axle_hir::LocalId;
-    use axle_hir::ParamAbiAttrs;
-    use axle_hir::ParamId;
-    use axle_hir::SelfAbiKind;
-    use axle_hir::SlotClass;
+    use inkwell::context::Context;
+
+    use axle_common::{Mutability, OwnershipKind};
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArenaId, HirAllocStrategy, HirBlock, HirFunction, HirProgram, HirType, HirTypeDef, LocalId,
+        ParamAbiAttrs, ParamId, SelfAbiKind, SlotClass, Visibility,
+    };
 
     use crate::hir_codegen::compile_hir_to_module;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirFunction, HirProgram, HirType, Visibility};
-    use inkwell::context::Context;
 
     fn bare_fn(name: &str, ret: HirType) -> HirFunction {
         HirFunction {

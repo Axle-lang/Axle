@@ -80,10 +80,9 @@ use axle_hir::visitor::{
 };
 use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
-    HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, ParamId,
-    ParamRcConvention,
+    HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder, NodeIdAllocator, ParamId,
+    ParamRcConvention, PointerNullability,
 };
-use axle_hir::{NodeBuilder, PointerNullability};
 use axle_hir_facts::ownership::rc::{classify_init, is_inc_balanced_shared, RcInitSource};
 
 /// Prepend a `RefcountInc` before every `VariableDecl` whose init aliases
@@ -389,15 +388,13 @@ impl HirStmtRewrite for Walker<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_common::OwnershipKind;
-    use axle_hir::HirParameter;
-
-    use super::*;
-    use axle_common::Mutability;
+    use axle_common::{Mutability, OwnershipKind};
     use axle_hir::{
         HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirFieldExpr, HirLocal,
-        HirNodeId, HirVariableDecl, TypeId,
+        HirNodeId, HirParameter, HirVariableDecl, TypeId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

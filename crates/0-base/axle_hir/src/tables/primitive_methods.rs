@@ -11,8 +11,7 @@
 //! The RHS symbols live in [`axle_common::abi::stdlib_text`], shared with
 //! the `extern "C" fn __stringX` declarations in `stdlib/axle/text/text.axle`.
 
-use axle_common::abi::stdlib_math as math_sym;
-use axle_common::abi::stdlib_text as sym;
+use axle_common::abi::{stdlib_math as math_sym, stdlib_text as sym};
 
 use crate::HirType;
 

@@ -118,14 +118,14 @@ pub(crate) fn widen_interval(old: Interval, new: Interval, thresholds: &[i128]) 
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{HashMap, HashSet};
+
+    use axle_hir::HirType;
     use axle_hir_facts::int::ty_range;
-    use std::collections::HashSet;
+    use axle_sema_kernel::interval::{Interval, NEG_INF};
 
     use super::*;
     use crate::hir_analyses::range::RangeCtx;
-    use axle_hir::HirType;
-    use axle_sema_kernel::interval::{Interval, NEG_INF};
-    use std::collections::HashMap;
 
     fn empty_ctx() -> RangeCtx {
         RangeCtx::for_test(Default::default())

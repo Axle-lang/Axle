@@ -20,8 +20,7 @@
 use axle_ast::declaration::Parameter;
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::naming;
-use axle_hir::{HirParameter, HirType, ParamId, SelfAbiKind, TypeId};
+use axle_hir::{naming, HirParameter, HirType, ParamId, SelfAbiKind, TypeId};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::function::lower_param::lower_param;

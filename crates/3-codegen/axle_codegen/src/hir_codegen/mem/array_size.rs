@@ -280,8 +280,9 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use super::CountBound;
     use axle_common::limits::ARRAY_HEADER_SIZE;
+
+    use super::CountBound;
 
     /// The one that is not an optimisation: an unproven count must keep the
     /// checked pair, because a wrapped product under-allocates a buffer whose

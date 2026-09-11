@@ -179,19 +179,18 @@ fn order_preserving<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use crate::error::CodegenError;
-    use axle_hir::builtins;
-    use axle_hir::StringId;
+    use inkwell::context::Context;
 
-    use crate::hir_codegen::compile_hir_to_module;
-    use crate::hir_codegen::test_support::fn_from_stmts;
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
     use axle_hir::{
-        BuiltinId, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt,
-        HirStmtKind, HirType,
+        builtins, BuiltinId, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt,
+        HirStmtKind, HirType, StringId,
     };
-    use inkwell::context::Context;
+
+    use crate::error::CodegenError;
+    use crate::hir_codegen::compile_hir_to_module;
+    use crate::hir_codegen::test_support::fn_from_stmts;
 
     fn sp() -> Span {
         Span::dummy()

@@ -138,7 +138,7 @@ Allocation arms route into `alloc/` and ownership transitions into
 
 `calls::lower_call` routes `HirCallTarget::Builtin(id)` to
 `builtins::lower_builtin_call`, which builds a generic
-`axle_codegen_kernel::support::BuiltinDispatcher` (the L0 kernel router) and registers
+`axle_codegen_kernel::dispatch::BuiltinDispatcher` (the L0 kernel router) and registers
 one entry per builtin from the `axle_hir::builtins::BUILTINS` SSOT table —
 each entry pairing the table's `Arity` with a per-area lowering fn, resolved
 by name so a `BUILTINS` reorder never silently misroutes.

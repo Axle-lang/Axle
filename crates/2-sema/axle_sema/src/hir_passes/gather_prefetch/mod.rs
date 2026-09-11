@@ -79,18 +79,17 @@ mod recognise;
 #[cfg(test)]
 mod tests;
 
-use recognise::Gather;
-
 use axle_common::limits::PREFETCH_DISTANCE;
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{visitor, HirForPattern, Reason};
 use axle_hir::{
-    ArithOp, BoundsCheckPolicy, CastKind, CmpOp, HirArithBinary, HirArrayLen, HirBlock,
-    HirCastExpr, HirCmpBinary, HirConditional, HirExpr, HirExprKind, HirIndexExpr, HirLenSource,
-    HirProgram, HirStmt, HirStmtKind, HirType, IndexSignedness, LocalId, NodeBuilder,
-    NodeIdAllocator, ScalarSignedness,
+    visitor, ArithOp, BoundsCheckPolicy, CastKind, CmpOp, HirArithBinary, HirArrayLen, HirBlock,
+    HirCastExpr, HirCmpBinary, HirConditional, HirExpr, HirExprKind, HirForPattern, HirIndexExpr,
+    HirLenSource, HirProgram, HirStmt, HirStmtKind, HirType, IndexSignedness, LocalId, NodeBuilder,
+    NodeIdAllocator, Reason, ScalarSignedness,
 };
+
+use recognise::Gather;
 
 /// Insert a lookahead prefetch ahead of every recognised gather.
 pub(crate) fn run(program: &mut HirProgram) {

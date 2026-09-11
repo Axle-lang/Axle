@@ -5,8 +5,7 @@
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
-use axle_hir::HirTypeDef;
-use axle_hir::{HirExpr, HirExprKind, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirType, HirTypeDef};
 
 use super::signature::{wrap_implicit_widening, wrap_nullable_param};
 use crate::assignability::AssignContext;

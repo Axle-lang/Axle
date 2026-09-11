@@ -78,12 +78,13 @@ impl<'a> RangeChecker<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirFunction,
         HirFunctionKind, HirNodeId, HirStmt, HirStmtKind, LocalId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

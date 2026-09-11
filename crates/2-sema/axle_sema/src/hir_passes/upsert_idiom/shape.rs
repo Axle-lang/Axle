@@ -163,14 +163,13 @@ impl HirVisit for Params {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ArithOp;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirFunction, HirIndexExpr, HirNodeId, HirParameter, HirStmt, HirStmtKind,
-        LocalId, ParamId, TypeId,
+        ArithOp, HirBlock, HirFunction, HirIndexExpr, HirNodeId, HirParameter, HirStmt,
+        HirStmtKind, LocalId, ParamId, TypeId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::dummy()

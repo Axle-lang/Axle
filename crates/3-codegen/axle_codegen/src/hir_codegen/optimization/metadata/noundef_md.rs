@@ -32,10 +32,11 @@ pub(in crate::hir_codegen) fn attach<'ctx>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use inkwell::context::Context;
     use inkwell::values::BasicValue;
     use inkwell::AddressSpace;
+
+    use super::*;
 
     #[test]
     fn noundef_is_stamped_on_load() {

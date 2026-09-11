@@ -16,10 +16,9 @@
 use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::LogicOp;
 use axle_hir::{
     CmpOp, FunctionId, HirAccessor, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt,
-    HirStmtKind, TypeId,
+    HirStmtKind, LogicOp, TypeId,
 };
 
 use crate::hir_analyses::relational::ty_facts::int_bits;
@@ -260,12 +259,10 @@ pub(super) fn peel_cast(e: &HirExpr) -> &HirExpr {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ParamId;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirBlock, HirIfStmt, HirNodeId, HirStmt, HirType, LocalId, ParamId};
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::HirType;
-    use axle_hir::{HirBlock, HirIfStmt, HirNodeId, HirStmt, LocalId};
 
     fn node(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)

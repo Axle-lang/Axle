@@ -194,9 +194,10 @@ fn unix_user_libs(argv: &mut Vec<OsString>, link: &LinkConfig) {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
     use crate::target::{Arch, Platform};
-    use std::path::PathBuf;
 
     /// The argument vector as one string, which is what every assertion below
     /// reads. Substring and offset checks over the joined line are how an

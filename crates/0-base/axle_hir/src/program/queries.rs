@@ -412,12 +412,12 @@ pub fn collect_trait_closure(program: &HirProgram, start: TypeId, out: &mut Vec<
 #[cfg(test)]
 mod tests {
     use axle_common::limits;
+    use axle_diagnostics::Span;
 
     use super::*;
     use crate::program::HirFunction;
     use crate::stmt::HirBlock;
     use crate::ty::HirType;
-    use axle_diagnostics::Span;
 
     // ── HirProgram query helpers ────────────────────────────────────
 

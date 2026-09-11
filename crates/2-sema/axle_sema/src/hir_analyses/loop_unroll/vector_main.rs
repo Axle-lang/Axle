@@ -50,13 +50,13 @@ pub(super) fn is_vector_main_body(body: &HirBlock) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::LocalId;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        CallEffect, HirCallExpr, HirExpr, HirNodeId, HirStmt, HirType, VectorElem, VectorShape,
+        CallEffect, HirCallExpr, HirExpr, HirNodeId, HirStmt, HirType, LocalId, VectorElem,
+        VectorShape,
     };
+
+    use super::*;
 
     fn shape() -> VectorShape {
         VectorShape::new(VectorElem::F32, 4)

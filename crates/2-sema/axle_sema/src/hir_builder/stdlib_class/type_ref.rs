@@ -5,11 +5,9 @@
 
 use axle_ast::Span;
 use axle_hir::stdlib_metadata::HirTypeRef;
-use axle_hir::{ArenaId, ArraySize, FnAbi};
-use axle_hir::{HirType, TupleShape};
+use axle_hir::{ArenaId, ArraySize, FnAbi, HirType, TupleShape};
 
-use super::LowerCtx;
-use super::{synthesize, synthesize_trait, synthesize_value_type};
+use super::{synthesize, synthesize_trait, synthesize_value_type, LowerCtx};
 use crate::error::SemanticError;
 
 /// Convert the serialisable `HirTypeRef` shape to a `HirType`.
@@ -204,10 +202,11 @@ pub(super) fn stdlib_visibility_to_ast(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ArraySize;
+
     use super::*;
     use crate::error::ErrorCode;
     use crate::hir_builder::ctx::LowerCtx;
-    use axle_hir::ArraySize;
 
     fn sp() -> Span {
         Span::new(0, 1)

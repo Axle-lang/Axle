@@ -10,9 +10,8 @@ use inkwell::values::{
     BasicValue, BasicValueEnum, FloatValue, InstructionValue, IntValue, PointerValue,
 };
 
-use super::PhiSeal;
 use super::{
-    Block, Cond, FloatCmp, FnBuilder, IntCmp, IrResult, TERMINATED_RET, TERMINATED_SWITCH,
+    Block, Cond, FloatCmp, FnBuilder, IntCmp, IrResult, PhiSeal, TERMINATED_RET, TERMINATED_SWITCH,
 };
 use crate::diamond::BranchOutcome;
 

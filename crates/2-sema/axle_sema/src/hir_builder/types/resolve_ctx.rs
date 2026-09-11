@@ -10,8 +10,9 @@
 use axle_ast::{AxleType, ExternAbi};
 use axle_diagnostics::Span;
 use axle_hir::naming::{FUTURE_TYPE_NAME, SHARED_TYPE_NAME, TASK_TYPE_NAME, WEAK_TYPE_NAME};
-use axle_hir::{naming, FnAbi};
-use axle_hir::{ArraySize, FunctionSig, HirType, TupleShape, VectorElem, VectorShape};
+use axle_hir::{
+    naming, ArraySize, FnAbi, FunctionSig, HirType, TupleShape, VectorElem, VectorShape,
+};
 
 use super::{names::builtin_generic_wrapper, names::parse_simd_vec_name, tables, type_param_index};
 use crate::hir_builder::ctx::{IdTable, SignatureTable};

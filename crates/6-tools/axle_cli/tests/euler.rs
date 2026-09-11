@@ -21,9 +21,9 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{self, Duration, Instant, SystemTime};
 use std::{env, thread};
 
-use scratch::ScratchExe;
-
 use axle_cli::pipeline::compile_to_binary;
+
+use scratch::ScratchExe;
 
 #[path = "integration/scratch.rs"]
 mod scratch;

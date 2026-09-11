@@ -7,8 +7,7 @@
 //! through without a duplicate diagnostic.
 
 use axle_diagnostics::Span;
-use axle_hir::ScalarSignedness;
-use axle_hir::{BitOp, HirBitBinary, HirExpr, HirExprKind, HirType};
+use axle_hir::{BitOp, HirBitBinary, HirExpr, HirExprKind, HirType, ScalarSignedness};
 
 use crate::assignability::{join_numeric, NumericJoin};
 use crate::error::SemanticError;
@@ -87,12 +86,11 @@ pub(crate) fn check(
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
-    use axle_hir::HirNodeId;
+    use axle_hir::{HirNodeId, HirType};
 
     use super::*;
+    use crate::error::ErrorCode;
     use crate::hir_builder::expr::leaves::literals;
-    use axle_hir::HirType;
 
     fn sp() -> Span {
         Span::new(0, 1)

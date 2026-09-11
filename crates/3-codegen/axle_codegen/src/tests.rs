@@ -18,6 +18,7 @@ fn mk_trivial_int_return_fn(name: &str, id: u32, is_native: bool) -> axle_hir::H
         FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirStmt, HirStmtKind,
         HirType,
     };
+
     let sp = Span::dummy();
     HirFunction {
         id: FunctionId::new(id),

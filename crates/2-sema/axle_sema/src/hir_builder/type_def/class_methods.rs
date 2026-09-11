@@ -19,8 +19,7 @@
 use std::collections::HashMap;
 
 use axle_ast::declaration::{ClassDecl, ClassMember};
-use axle_ast::AxleType;
-use axle_ast::{FunctionDecl, Visibility};
+use axle_ast::{AxleType, FunctionDecl, Visibility};
 use axle_diagnostics::Span;
 use axle_hir::naming::is_internal;
 use axle_hir::{naming, FunctionId, MethodId};

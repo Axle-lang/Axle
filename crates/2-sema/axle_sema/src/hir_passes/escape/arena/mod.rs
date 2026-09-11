@@ -48,14 +48,13 @@ mod escape;
 mod frame_util;
 mod promote;
 
-use escape::collect_frame_escape;
-use promote::ArenaPromoter;
-
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::HirProgram;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::owned_util::collect_teardown;
+use escape::collect_frame_escape;
+use promote::ArenaPromoter;
 
 /// Promote every scope-only-escaped `HeapAlloc` to `ArenaAlloc`.
 /// Must run **after** `super::promote_stack_allocations` — the
@@ -97,21 +96,18 @@ pub(super) fn promote_arena_allocations(program: &mut HirProgram, facts: &Owners
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_builder::synth_dtor;
     use axle_ast::Mutability;
-    use axle_hir::HirAllocStrategy;
-    use axle_hir::HirFunctionKind;
-    use axle_hir::HirTypeDef;
-    use axle_hir::LocalId;
-
-    use super::*;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAllocation, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirProgram, HirStmt, HirStmtKind, HirType, TypeId,
+        FunctionId, HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirExprKind, HirFunction,
+        HirFunctionKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId,
+        TypeId,
     };
     use axle_hir_facts::ownership::retention::OwnershipFacts;
+
+    use super::*;
+    use crate::hir_builder::synth_dtor;
 
     fn sp() -> Span {
         Span::dummy()
@@ -351,6 +347,7 @@ mod tests {
     fn arg_to_async_borrowed_param_stays_heap() {
         use axle_hir::expr::{HirCallExpr, HirCallTarget};
         use axle_hir::{HirParameter, ParamId};
+
         // OwnershipKind is already imported at the test-module top.
         let ty = TypeId::new(0);
         // Callee fid 1 is async with one Borrowed object parameter.

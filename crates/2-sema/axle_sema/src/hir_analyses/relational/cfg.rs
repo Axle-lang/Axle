@@ -62,8 +62,7 @@ use crate::hir_analyses::relational::decompose::{
     mask_operands, operand_affine, product_operand, quotient_operand, selection_operands, to_edge,
     Selection,
 };
-use crate::hir_analyses::relational::extract::len_of_target;
-use crate::hir_analyses::relational::extract::{lvalue_term, self_alias_locals};
+use crate::hir_analyses::relational::extract::{len_of_target, lvalue_term, self_alias_locals};
 use crate::hir_analyses::relational::invariant::InvEdge;
 use crate::hir_analyses::relational::record::Rec;
 use crate::hir_analyses::relational::seed::seed_assign;

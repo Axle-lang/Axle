@@ -14,9 +14,8 @@ use inkwell::values::{IntValue, VectorValue};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::{FloatCmp, IntCmp};
-use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::Cond;
-use axle_codegen_kernel::module;
+use axle_codegen_kernel::{downcast, module};
 use axle_hir::HirType;
 
 use super::guard_msg;

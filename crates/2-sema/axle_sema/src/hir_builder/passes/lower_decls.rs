@@ -16,9 +16,9 @@
 use std::collections::HashMap;
 
 use axle_ast::declaration::{
-    ClassDecl, ConstructorDecl, EnumDecl, FunctionDecl, StructDecl, TypeAliasDecl,
+    ClassDecl, ClassMember, ConstructorDecl, EnumDecl, FunctionDecl, StructDecl, TraitDecl,
+    TypeAliasDecl,
 };
-use axle_ast::declaration::{ClassMember, TraitDecl};
 use axle_ast::statement::Block;
 use axle_diagnostics::Span;
 use axle_hir::naming;
@@ -26,8 +26,7 @@ use axle_hir::naming;
 use crate::error::msg::internal::pre_pass_label;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::declaration_visitor;
-use crate::hir_builder::{function, type_def};
+use crate::hir_builder::{declaration_visitor, function, type_def};
 
 pub(super) struct LowerDeclarationsVisitor<'a> {
     /// Trait declarations by name. A trait's default method bodies live on
@@ -394,11 +393,9 @@ fn lower_destructor(ctx: &mut LowerCtx, class_name: &str, body: &Block, span: Sp
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::{naming, HirExprKind, HirFunctionKind, HirStmtKind};
+
     use crate::tests::analyze_code;
-    use axle_hir::naming;
-    use axle_hir::HirExprKind;
-    use axle_hir::HirFunctionKind;
-    use axle_hir::HirStmtKind;
 
     /// Two overloaded class methods (same name, different signature) each
     /// lower into their OWN reserved `FunctionId` slot, with genuinely

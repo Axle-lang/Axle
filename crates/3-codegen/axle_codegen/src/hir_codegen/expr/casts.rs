@@ -8,9 +8,8 @@ use inkwell::types::{BasicTypeEnum, IntType};
 use inkwell::values::{BasicValueEnum, IntValue};
 
 use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::module;
 use axle_codegen_kernel::widths::IntWrapFlags;
+use axle_codegen_kernel::{downcast, module};
 use axle_hir::{CastKind, NarrowingFit, ScalarSignedness};
 
 use super::narrow_guard::checked_narrow;
@@ -331,17 +330,16 @@ fn reinterpret<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use crate::error::CodegenError;
-    use axle_hir::HirTypeDef;
-    use axle_hir::ScalarSignedness;
+    use inkwell::context::Context;
 
-    use crate::hir_codegen::expr::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{
         CastKind, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
-        HirStmtKind, HirType,
+        HirStmtKind, HirType, HirTypeDef, ScalarSignedness,
     };
-    use inkwell::context::Context;
+
+    use crate::error::CodegenError;
+    use crate::hir_codegen::expr::compile_hir_to_module;
 
     /// `CastKind::Downcast` must refuse to lower. Sema's classifier
     /// today maps User→User to Reinterpret (so this path isn't

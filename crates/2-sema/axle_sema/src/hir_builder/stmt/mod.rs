@@ -22,11 +22,12 @@ pub mod release_slot;
 pub mod return_stmt;
 pub mod var_decl;
 
+use axle_ast::{Statement as AstStatement, StatementKind};
+use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirType};
+
 use super::ctx::LowerCtx;
 use super::expr;
 use super::passes::reject_reserved_fn_name;
-use axle_ast::{Statement as AstStatement, StatementKind};
-use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirType};
 
 /// Convert one AST statement into the HIR statements it becomes.
 ///
@@ -220,13 +221,12 @@ pub(super) fn error_placeholder(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::Mutability;
-
-    use super::*;
-    use axle_ast::{Expression, ExpressionKind};
+    use axle_ast::{Expression, ExpressionKind, Mutability};
     use axle_common::NodeId;
     use axle_diagnostics::Span;
     use axle_hir::HirExprKind;
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

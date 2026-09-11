@@ -102,9 +102,8 @@ pub(super) fn write_decisions(out: &mut String, indent: usize, lines: &[Decision
 
 #[cfg(test)]
 mod tests {
-    use crate::tests::analyze_code;
-
     use crate::pretty::{pretty_hir, pretty_hir_with, DumpDetail};
+    use crate::tests::analyze_code;
 
     /// The annotated dump states the decision **and** who proved it, where the
     /// field carries provenance. `parent` is bounded by the quotient rule, so

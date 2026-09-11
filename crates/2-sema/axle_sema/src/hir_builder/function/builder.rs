@@ -22,8 +22,7 @@ use std::mem;
 use axle_ast::declaration::Parameter;
 use axle_ast::statement::Block as AstBlock;
 use axle_diagnostics::Span;
-use axle_hir::Visibility;
-use axle_hir::{FunctionId, HirFunction, HirFunctionKind, HirType, TypeId};
+use axle_hir::{FunctionId, HirFunction, HirFunctionKind, HirType, TypeId, Visibility};
 
 use super::declared::Declared;
 use crate::hir_builder::ctx::LowerCtx;

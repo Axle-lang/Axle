@@ -29,10 +29,9 @@
 
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::HirLenSource;
 use axle_hir::{
-    ArrayElementCleanup, BoundsCheckPolicy, HirExprKind, HirIndexExpr, HirStmt, HirStmtKind,
-    HirType, IndexSignedness,
+    ArrayElementCleanup, BoundsCheckPolicy, HirExprKind, HirIndexExpr, HirLenSource, HirStmt,
+    HirStmtKind, HirType, IndexSignedness,
 };
 
 use crate::error::SemanticError;

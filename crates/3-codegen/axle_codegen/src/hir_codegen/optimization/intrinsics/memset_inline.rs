@@ -16,10 +16,8 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
 
-use axle_codegen_kernel::annotate;
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
-use axle_codegen_kernel::module;
-use axle_codegen_kernel::types;
+use axle_codegen_kernel::{annotate, module, types};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
@@ -97,11 +95,13 @@ pub(in crate::hir_codegen) fn emit_memset_inline<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
+    use inkwell::context::Context;
+
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::HirProgram;
-    use inkwell::context::Context;
+
+    use super::*;
+    use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
 
     /// Build a bare `ProgramCodegen` positioned in a fresh `void()`
     /// entry block, with one alloca'd pointer usable as the memset dst.

@@ -1,7 +1,6 @@
 //! Expression-level walker for the ownership lattice.
 
-use axle_hir::HirArraySegment;
-use axle_hir::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirLValue};
 
 use super::{meet_all, walk_block, walk_branch_body};
 use crate::hir_checks::ownership::flow::diagnostics::{
@@ -302,16 +301,16 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
-    use axle_hir::SlotClass;
-
-    use crate::hir_checks::ownership::flow::check_function;
-    use crate::hir_checks::test_support::fn_with_locals;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArithOp, CompoundOp, HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr, HirLValue,
         HirLocal, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, IncDecOp, LocalId,
+        SlotClass,
     };
+
+    use crate::error::ErrorCode;
+    use crate::hir_checks::ownership::flow::check_function;
+    use crate::hir_checks::test_support::fn_with_locals;
 
     fn sp() -> Span {
         Span::new(0, 1)

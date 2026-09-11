@@ -59,10 +59,11 @@ pub(in crate::hir_codegen) fn attach<'ctx>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use inkwell::context::Context;
     use inkwell::values::BasicValue;
     use inkwell::AddressSpace;
+
+    use super::*;
 
     /// Load a pointer from a pointer-to-pointer, attach
     /// `!dereferenceable(n)`, and return the module IR.

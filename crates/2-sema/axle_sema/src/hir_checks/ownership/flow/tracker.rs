@@ -16,8 +16,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use axle_hir::naming;
-use axle_hir::{HirFunction, HirParameter, HirProgram, HirStmt};
+use axle_hir::{naming, HirFunction, HirParameter, HirProgram, HirStmt};
 
 use super::state::BindingKey;
 use crate::error::SemanticError;

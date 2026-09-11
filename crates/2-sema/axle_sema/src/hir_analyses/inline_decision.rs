@@ -38,8 +38,7 @@ use std::collections::HashSet;
 
 use axle_common::limits::{INLINE_ALWAYS_STMT_THRESHOLD, INLINE_HINT_STMT_THRESHOLD};
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::Reason;
-use axle_hir::{FunctionId, HirFunction, HirProgram, InlineHint};
+use axle_hir::{FunctionId, HirFunction, HirProgram, InlineHint, Reason};
 
 use crate::hir_analyses::call_graph;
 use crate::hir_analyses::inline_expansion::{self, ExpandedSizes};
@@ -147,10 +146,10 @@ pub(super) fn folds_into_caller(f: &HirFunction, recursive: &HashSet<FunctionId>
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirStmt};
-    use axle_hir::{HirCallTarget, HirStmtKind};
+    use axle_hir::{HirBlock, HirCallTarget, HirStmt, HirStmtKind};
+
+    use super::*;
 
     /// A body past **every** budget, so neither tier can fire on size and the
     /// `is_inline` escalation and the `None` fallback are isolated. Sized off

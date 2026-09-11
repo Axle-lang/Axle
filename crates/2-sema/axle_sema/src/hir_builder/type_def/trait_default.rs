@@ -32,9 +32,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_ast::declaration::{ClassDecl, ClassMember, TraitDecl, TraitMethod};
 use axle_diagnostics::Span;
-use axle_hir::visitor;
 use axle_hir::{
-    naming, FunctionId, HirExpr, HirFunction, HirFunctionKind, HirType, HirVisitMut,
+    naming, visitor, FunctionId, HirExpr, HirFunction, HirFunctionKind, HirType, HirVisitMut,
     NodeIdAllocator, TraitDefaultImpl, TypeId,
 };
 
@@ -407,12 +406,9 @@ fn ast_class_provides_method(
 
 #[cfg(test)]
 mod tests {
-    use crate::tests::analyze_code;
-    use axle_hir::HirExprKind;
-    use axle_hir::HirFunctionKind;
-    use axle_hir::HirStmtKind;
+    use axle_hir::{HirExprKind, HirFunctionKind, HirStmtKind, HirTypeDef, TraitDefaultImpl};
 
-    use axle_hir::{HirTypeDef, TraitDefaultImpl};
+    use crate::tests::analyze_code;
 
     /// Find the `TypeId` of the class named `name` in the lowered program.
     fn class_id(hir: &axle_hir::HirProgram, name: &str) -> axle_hir::TypeId {

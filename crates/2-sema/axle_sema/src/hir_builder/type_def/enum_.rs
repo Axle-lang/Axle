@@ -262,11 +262,10 @@ fn apply_bin(op: &BinaryOp, l: i128, r: i128) -> Option<i128> {
 
 #[cfg(test)]
 mod tests {
-    use crate::error::SemanticError;
-    use crate::tests::analyze_code;
-
-    use crate::error::ErrorCode;
     use axle_hir::{HirType, HirTypeDef};
+
+    use crate::error::{ErrorCode, SemanticError};
+    use crate::tests::analyze_code;
 
     /// Find the lowered `HirTypeDef::Enum` named `name`.
     fn enum_def<'a>(hir: &'a axle_hir::HirProgram, name: &str) -> &'a HirTypeDef {

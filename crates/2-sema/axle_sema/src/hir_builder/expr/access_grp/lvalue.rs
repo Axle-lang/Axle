@@ -9,8 +9,7 @@
 
 use axle_ast::{Expression as AstExpression, ExpressionKind, Mutability};
 use axle_diagnostics::Span;
-use axle_hir::IndexSignedness;
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirType, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirLValue, HirType, IndexSignedness, TypeId};
 
 use super::access::{self, self_field_ref};
 use crate::error::SemanticError;
@@ -295,15 +294,14 @@ fn try_self_field_lvalue(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<H
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
-    use axle_hir::ArraySize;
-
-    use super::*;
-    use crate::hir_builder::scope::Symbol;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
     use axle_diagnostics::Span;
-    use axle_hir::{HirType, LocalId, ParamId};
+    use axle_hir::{ArraySize, HirType, LocalId, ParamId};
+
+    use super::*;
+    use crate::error::ErrorCode;
+    use crate::hir_builder::scope::Symbol;
 
     fn sp() -> Span {
         Span::new(0, 1)

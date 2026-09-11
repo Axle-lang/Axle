@@ -39,12 +39,11 @@
 //! single-statement form.
 
 use axle_common::abi::fn_name;
-use axle_hir::builtins;
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{
-    ArithOp, BuiltinId, CmpOp, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr,
-    HirExprKind, HirIfStmt, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl,
-    LocalId, NodeIdAllocator, OperatorRef, UnaryOp,
+    builtins, ArithOp, BuiltinId, CmpOp, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget,
+    HirExpr, HirExprKind, HirIfStmt, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType,
+    HirVariableDecl, LocalId, NodeIdAllocator, OperatorRef, UnaryOp,
 };
 
 pub(super) fn run(program: &mut HirProgram) {

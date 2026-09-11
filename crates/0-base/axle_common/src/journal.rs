@@ -139,8 +139,9 @@ impl<T: 'static> Drop for Guard<T> {
 
 #[cfg(test)]
 mod tests {
-    use crate::journal::{Journal, JournalSlot};
     use std::cell::RefCell;
+
+    use crate::journal::{Journal, JournalSlot};
 
     thread_local! {
         static SLOT: RefCell<Option<Vec<u32>>> = const { RefCell::new(None) };

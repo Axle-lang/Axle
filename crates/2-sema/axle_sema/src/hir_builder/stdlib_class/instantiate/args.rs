@@ -8,8 +8,7 @@
 //! Extracted so `mod.rs`'s `try_instantiate_inner` reads as the sequence it is.
 
 use axle_diagnostics::Span;
-use axle_hir::ty;
-use axle_hir::{HirType, TypeId};
+use axle_hir::{ty, HirType, TypeId};
 
 use super::mint::TemplateShape;
 use super::subst::contains_type_param;

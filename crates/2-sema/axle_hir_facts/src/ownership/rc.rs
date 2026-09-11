@@ -141,11 +141,10 @@ fn resolve_pure_shared_source(expr: &HirExpr) -> Option<&HirExpr> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::FunctionId;
+    use axle_diagnostics::Span;
+    use axle_hir::{FunctionId, HirCallExpr, HirCallTarget, HirFieldExpr, HirNodeId, TypeId};
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirCallExpr, HirCallTarget, HirFieldExpr, HirNodeId, TypeId};
 
     fn shared_ty() -> HirType {
         HirType::HeapShared(Box::new(HirType::User(TypeId::new(1))))

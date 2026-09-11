@@ -159,13 +159,14 @@ pub(super) fn peel_local(init: &HirExpr) -> Option<LocalId> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArraySize, HirAllocStrategy, HirAssignExpr, HirExpr, HirNodeId, HirStmt, HirType,
         HirVariableDecl,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

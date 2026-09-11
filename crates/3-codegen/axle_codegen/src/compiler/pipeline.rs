@@ -13,10 +13,9 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::targets::{TargetMachine, TargetTriple};
 
-use axle_codegen_kernel::machine;
 use axle_codegen_kernel::machine::{MachineCache, MachineKey, PassPipeline, TargetMachineError};
-use axle_codegen_kernel::module;
 use axle_codegen_kernel::module::ModuleLinkError;
+use axle_codegen_kernel::{machine, module};
 use axle_hir::stdlib_metadata::StdlibMetadata;
 
 use super::{alloc_stats, Compiler};
@@ -441,10 +440,12 @@ fn host_cpu_attrs() -> (Option<String>, Option<String>) {
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
+    use inkwell::context::Context;
+
     use super::{verify_module, Compiler};
     use crate::target::TargetSpec;
-    use inkwell::context::Context;
-    use std::rc::Rc;
 
     /// A second call with the same `(triple, opt, reloc)` key must hit
     /// the thread-local cache — the very allocation the first call

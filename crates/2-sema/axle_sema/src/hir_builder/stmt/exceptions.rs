@@ -8,12 +8,10 @@
 //! idea.
 
 use axle_ast::statement::{Block as AstBlock, CatchClause, ResourceDecl};
-use axle_ast::{AxleType, Mutability};
-use axle_ast::{Expression as AstExpression, ExpressionKind};
+use axle_ast::{AxleType, Expression as AstExpression, ExpressionKind, Mutability};
 use axle_common::lang::exception_name;
 use axle_diagnostics::Span;
-use axle_hir::HirBlock;
-use axle_hir::{HirCatchClause, HirExpr, HirResourceDecl, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirBlock, HirCatchClause, HirExpr, HirResourceDecl, HirStmt, HirStmtKind, HirType};
 
 use super::{block, convert_statement_seq};
 use crate::error::SemanticError;
@@ -246,10 +244,11 @@ fn lower_resource(ctx: &mut LowerCtx, r: &ResourceDecl) -> HirResourceDecl {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::types::AxleType;
     use axle_common::NodeId;
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

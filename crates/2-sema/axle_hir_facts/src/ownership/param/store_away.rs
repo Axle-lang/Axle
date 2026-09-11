@@ -42,8 +42,9 @@ use axle_sema_kernel::dataflow::propagate;
 
 use crate::call::edge::CallEdge;
 use crate::call::param_index::{param_flow_graph, ParamIndex};
-use crate::call::resolve::FunctionIndex;
-use crate::call::resolve::{resolve_alloc, resolve_target, CtorIndex, ALLOC_SELF_OFFSET};
+use crate::call::resolve::{
+    resolve_alloc, resolve_target, CtorIndex, FunctionIndex, ALLOC_SELF_OFFSET,
+};
 use crate::place::alias;
 
 /// `FunctionId.0` → parameter index → "this parameter is written into a

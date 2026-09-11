@@ -6,9 +6,8 @@
 //! sema; these compile source, so the two together say the fact is both correct
 //! and correctly read.
 
-use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_block, HirVisit};
-use axle_hir::{AllocEscape, HirExpr, HirExprKind, HirProgram};
+use axle_hir::{visitor, AllocEscape, HirExpr, HirExprKind, HirProgram};
 
 use super::analyze_code;
 

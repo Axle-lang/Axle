@@ -322,8 +322,9 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Parser as Cursor;
     use axle_lexer::token::{primitive_ty, Token};
+
+    use super::super::Parser as Cursor;
 
     /// Every primitive spelling the lexer knows is a type token here.
     ///

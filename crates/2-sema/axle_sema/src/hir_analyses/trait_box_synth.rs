@@ -33,8 +33,9 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_hir::{FunctionId, HirType, TraitBoxRow, TypeId};
+
+    use super::*;
 
     #[test]
     fn test_run_box_row_materialised_into_trait_dispatch_rows() {

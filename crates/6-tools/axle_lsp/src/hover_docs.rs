@@ -8,8 +8,9 @@
 
 use axle_diagnostics::{SourceId, SourceMap, Span};
 use axle_hir::ids::{BuiltinId, TypeId};
-use axle_hir::{builtins, naming};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef};
+use axle_hir::{
+    builtins, naming, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef,
+};
 
 use crate::doc_comments::{self, DocComments};
 use crate::{render, stdlib};

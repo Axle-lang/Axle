@@ -132,9 +132,8 @@ pub fn mangle_generic_method(
 
 #[cfg(test)]
 mod tests {
-    use crate::abi::stdlib_text;
-
     use super::*;
+    use crate::abi::stdlib_text;
 
     #[test]
     fn mangles_free_function() {

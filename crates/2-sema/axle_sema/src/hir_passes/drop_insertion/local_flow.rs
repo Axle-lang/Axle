@@ -246,13 +246,14 @@ fn transfer(effect: &NodeEffect, in_state: &State) -> State {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArraySize, HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
         HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl,
         LocalId, TypeId,
     };
+
+    use super::*;
 
     fn arr() -> HirType {
         HirType::Array {

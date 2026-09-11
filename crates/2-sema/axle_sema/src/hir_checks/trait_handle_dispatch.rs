@@ -148,11 +148,12 @@ impl HirVisit for DispatchCollector {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::error::ErrorCode;
     use axle_hir::{
         HirBlock, HirCallExpr, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirType, HirTypeDef,
     };
+
+    use super::*;
+    use crate::error::ErrorCode;
 
     fn sp() -> Span {
         Span::new(0, 1)

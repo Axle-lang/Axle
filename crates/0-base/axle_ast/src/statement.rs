@@ -185,9 +185,8 @@ pub struct ResourceDecl {
 
 #[cfg(test)]
 mod tests {
-    use crate::expression::ExpressionKind;
-
     use super::*;
+    use crate::expression::ExpressionKind;
 
     #[test]
     fn test_block_creation() {

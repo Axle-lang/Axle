@@ -151,9 +151,8 @@ pub extern "C" fn axle_rt_env_unset(name: *const c_char) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use crate::spawn_latch::test_override;
-
     use super::*;
+    use crate::spawn_latch::test_override;
 
     /// Round-trip through the C surface, exactly as the `.axle` side drives it.
     #[test]

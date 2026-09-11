@@ -12,8 +12,7 @@
 //! at all is a finding.
 
 use std::collections::BTreeMap;
-use std::path::Component;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 
 use regex::Regex;

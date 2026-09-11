@@ -103,16 +103,14 @@ impl HirVisit for NonNegSeeds {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ArithOp;
-    use axle_hir::HirLenSource;
-
-    use super::*;
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        BoundsCheckPolicy, HirAssignExpr, HirExpr, HirIncDecExpr, HirLValue, HirNodeId, HirType,
-        HirVariableDecl, IncDecOp, IndexSignedness,
+        ArithOp, BoundsCheckPolicy, HirAssignExpr, HirExpr, HirIncDecExpr, HirLValue, HirLenSource,
+        HirNodeId, HirType, HirVariableDecl, IncDecOp, IndexSignedness,
     };
+
+    use super::*;
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)

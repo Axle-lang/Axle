@@ -69,8 +69,7 @@ pub(super) fn builtin_generic_wrapper<'a>(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::VectorElem;
-    use axle_hir::VectorShape;
+    use axle_hir::{VectorElem, VectorShape};
 
     use super::*;
 

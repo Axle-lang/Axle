@@ -8,8 +8,7 @@
 
 use inkwell::values::{FunctionValue, InstructionValue, IntValue};
 
-use super::CallArgs;
-use super::{Block, FnBuilder, IntCmp, IrResult, OrderRel};
+use super::{Block, CallArgs, FnBuilder, IntCmp, IrResult, OrderRel};
 use crate::builder::Cond;
 
 /// Evidence that an index has been constrained to its allocation.

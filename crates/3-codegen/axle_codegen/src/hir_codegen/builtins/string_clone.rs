@@ -74,12 +74,11 @@
 
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
-use axle_codegen_kernel::annotate;
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::{IntCmp, OrderRel};
-use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::Cond;
 use axle_codegen_kernel::regions::{FastPath, FastPathLabels};
+use axle_codegen_kernel::{annotate, downcast};
 use axle_common::abi::symbol;
 use axle_common::limits::{
     STRING_ALLOC_OVERHEAD_BYTES, STRING_HEADER_SIZE, STRING_MAX_PAYLOAD_BYTES,
@@ -303,19 +302,18 @@ fn call_shim<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use crate::labels;
-    use axle_common::limits;
-    use axle_hir::builtins;
-    use axle_hir::ParamId;
+    use inkwell::context::Context;
 
-    use crate::hir_codegen::compile_hir_to_module;
     use axle_common::abi::fn_name;
+    use axle_common::limits;
     use axle_diagnostics::Span;
     use axle_hir::{
-        BuiltinId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirProgram, HirStmt, HirStmtKind, HirType, StringId,
+        builtins, BuiltinId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
+        HirProgram, HirStmt, HirStmtKind, HirType, ParamId, StringId,
     };
-    use inkwell::context::Context;
+
+    use crate::hir_codegen::compile_hir_to_module;
+    use crate::labels;
 
     fn sp() -> Span {
         Span::dummy()

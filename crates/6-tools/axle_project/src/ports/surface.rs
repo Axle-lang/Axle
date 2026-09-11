@@ -236,13 +236,11 @@ fn names_of(program: &Program) -> BTreeSet<String> {
 
 #[cfg(test)]
 mod tests {
-    use crate::manifest::Manifest;
-    use std::env;
-    use std::process;
+    use std::{env, fs, process};
 
     use super::*;
+    use crate::manifest::Manifest;
     use crate::ports::testing::{section, table};
-    use std::fs;
 
     fn scratch(tag: &str) -> PathBuf {
         let dir = env::temp_dir().join(format!("axle_surface_{}_{}", process::id(), tag));

@@ -54,9 +54,6 @@ mod writes;
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use key::{build_key, Key, KeyCache};
-use writes::{BlockWrites, WriteWindow};
-
 use axle_ast::Mutability;
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::NodeBuilder;
@@ -65,6 +62,9 @@ use axle_hir::{
     LocalId, MutationRef, NodeIdAllocator,
 };
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};
+
+use key::{build_key, Key, KeyCache};
+use writes::{BlockWrites, WriteWindow};
 
 /// Eliminate repeated pure-arithmetic subexpressions per block.
 pub(super) fn run(program: &mut HirProgram) {
@@ -385,17 +385,15 @@ fn count_keys(
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_passes;
-    use axle_hir::CmpOp;
-    use axle_hir::HirLValue;
-    use axle_hir::HirLenSource;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, ArraySize, BoundsCheckPolicy, HirArithBinary, HirCmpBinary, HirIfStmt,
-        HirIndexExpr, HirLocal, HirNodeId, IndexSignedness, ScalarSignedness,
+        ArithOp, ArraySize, BoundsCheckPolicy, CmpOp, HirArithBinary, HirCmpBinary, HirIfStmt,
+        HirIndexExpr, HirLValue, HirLenSource, HirLocal, HirNodeId, IndexSignedness,
+        ScalarSignedness,
     };
+
+    use super::*;
+    use crate::hir_passes;
 
     fn local(id: u32) -> HirExpr {
         HirExpr::new(

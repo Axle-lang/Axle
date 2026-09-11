@@ -45,21 +45,22 @@ mod memory;
 mod shape;
 mod splat;
 
+use super::return_ty;
+use crate::hir_builder::types;
 use helpers::{
     check_vec_operands, expect_arity, extra_into_1, extra_into_2, internal_dispatch_invariant,
     rec_err,
 };
 
-use super::return_ty;
-use crate::hir_builder::types;
 pub(crate) use lane::build_lane_extract;
+
+use axle_ast::Expression as AstExpression;
+use axle_diagnostics::Span;
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType, VectorElem, VectorOp, VectorShape};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
-use axle_ast::Expression as AstExpression;
-use axle_diagnostics::Span;
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType, VectorElem, VectorOp, VectorShape};
 
 /// Detect `f32x8.method(args)` where the receiver name parses as a
 /// vector type. Returns `Some` with the lowered call, or `None`

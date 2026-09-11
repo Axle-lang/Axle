@@ -202,11 +202,11 @@ fn peel_cast(e: &HirExpr) -> &HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_lexer::tokenize;
+    use axle_parser::parse;
 
     use super::*;
     use crate::{analyze_with_opts, AnalyzeOptions};
-    use axle_lexer::tokenize;
-    use axle_parser::parse;
 
     /// A `MiniVec` whose size field is `len` (returned by `size()`), plus the
     /// four canonical mutators (`add` appends 1, `set` is read/write-in-place,

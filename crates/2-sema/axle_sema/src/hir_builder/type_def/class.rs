@@ -18,8 +18,10 @@ use axle_ast::declaration::{ClassDecl, ClassMember};
 use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirField, HirTypeDef, TypeId};
 
-use super::{class_inherit, layout_decl, Diagnostics};
-use super::{diagnose_duplicate_fields, lower_field, record_field_layout_with_vis};
+use super::{
+    class_inherit, diagnose_duplicate_fields, layout_decl, lower_field,
+    record_field_layout_with_vis, Diagnostics,
+};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
 

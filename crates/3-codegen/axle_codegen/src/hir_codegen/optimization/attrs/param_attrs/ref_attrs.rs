@@ -47,11 +47,12 @@ pub(in crate::hir_codegen) fn attrs(p: &HirParameter, shape: SlotShape) -> Vec<A
 
 #[cfg(test)]
 mod tests {
+    use inkwell::context::Context;
+
     use axle_diagnostics::Span;
+    use axle_hir::ParamAbiAttrs;
 
     use super::*;
-    use axle_hir::ParamAbiAttrs;
-    use inkwell::context::Context;
 
     fn param(readonly: bool, writeonly: bool, nocapture: bool) -> HirParameter {
         HirParameter {
@@ -102,10 +103,11 @@ mod tests {
     /// proven-clean slot earns the attribute.
     #[test]
     fn stamped_param_carries_readonly_in_emitted_ir() {
-        use crate::hir_codegen::compile_hir_to_module;
         use axle_hir::{
             HirBlock, HirFunction, HirParameter, HirProgram, HirType, ParamAbiAttrs, ParamId,
         };
+
+        use crate::hir_codegen::compile_hir_to_module;
 
         let ptr_param = |id: u32, name: &str, attrs: ParamAbiAttrs| HirParameter {
             id: ParamId::new(id),

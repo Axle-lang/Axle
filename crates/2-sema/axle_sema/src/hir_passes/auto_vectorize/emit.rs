@@ -17,13 +17,12 @@ use axle_diagnostics::Span;
 use axle_hir::{
     ArithOp, CmpOp, FpMode, HirArithBinary, HirBlock, HirCmpBinary, HirExpr, HirExprKind,
     HirForLoopStmt, HirForOfStmt, HirForPattern, HirIndexExpr, HirLocal, HirRangeBinary, HirStmt,
-    HirStmtKind, HirType, HirVariableDecl, LocalId, UnaryOp, VectorOp,
+    HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder, ScalarSignedness, UnaryOp,
+    VectorOp,
 };
-use axle_hir::{NodeBuilder, ScalarSignedness};
 
-use crate::hir_passes::auto_vectorize::legality;
 use crate::hir_passes::auto_vectorize::{
-    is_local, single_index_assign, VecBuild, VecCtx, VectorPlan, Vectorizer,
+    is_local, legality, single_index_assign, VecBuild, VecCtx, VectorPlan, Vectorizer,
 };
 
 /// Source name given to a synthesised vector-loop local (induction or
@@ -431,13 +430,12 @@ impl Vectorizer<'_> {
 #[cfg(test)]
 mod tests {
     use axle_common::SimdCapabilities;
-    use axle_hir::HirLenSource;
+    use axle_hir::{
+        ArraySize, BoundsCheckPolicy, HirCallTarget, HirLenSource, HirNodeId, IndexSignedness,
+        NodeIdAllocator, VectorElem, VectorShape,
+    };
 
     use super::*;
-    use axle_hir::{
-        ArraySize, BoundsCheckPolicy, HirCallTarget, HirNodeId, IndexSignedness, NodeIdAllocator,
-        VectorElem, VectorShape,
-    };
 
     fn span() -> Span {
         Span::dummy()

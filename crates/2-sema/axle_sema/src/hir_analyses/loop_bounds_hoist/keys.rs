@@ -9,8 +9,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::CastKind;
-use axle_hir::{HirExpr, HirExprKind, HirType};
+use axle_hir::{CastKind, HirExpr, HirExprKind, HirType};
 
 use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
 

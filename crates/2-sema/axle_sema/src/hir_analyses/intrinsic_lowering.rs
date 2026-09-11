@@ -38,8 +38,9 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_hir::{HirFunction, IntrinsicLowering};
+
+    use super::*;
 
     fn native_with_link(link: &str) -> HirFunction {
         HirFunction {

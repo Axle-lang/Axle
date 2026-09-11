@@ -148,9 +148,10 @@ pub(super) fn index_bounds_proven_safe(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{ArraySize, HirNodeId, HirType, LocalId, ParamId};
+
+    use super::*;
 
     // ── select_lanes ───────────────────────────────────────────────────
 

@@ -94,8 +94,9 @@ impl TypeScope {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_hir::TypeId;
+
+    use super::*;
 
     fn user(id: u32) -> HirType {
         HirType::HeapOwned(Box::new(HirType::User(TypeId::new(id))))

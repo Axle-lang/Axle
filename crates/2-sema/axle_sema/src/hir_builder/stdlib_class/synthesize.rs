@@ -7,8 +7,7 @@
 use axle_common::abi;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirClassExport;
-use axle_hir::{naming, HirType};
-use axle_hir::{ClassOrigin, HirTypeDef, TypeId};
+use axle_hir::{naming, ClassOrigin, HirType, HirTypeDef, TypeId};
 
 use super::definition::{abandon_dispatch, lower_fields, placeholder, stamp_origin};
 use super::free_function;
@@ -437,12 +436,13 @@ fn materialise(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::error::ErrorCode;
     use axle_hir::stdlib_metadata::{
         HirFieldExport, HirFunctionExport, HirModuleExport, HirTypeRef, StdlibMetadata,
         StdlibModule, Visibility,
     };
+
+    use super::*;
+    use crate::error::ErrorCode;
 
     const MODULE: &str = "std/probe";
 

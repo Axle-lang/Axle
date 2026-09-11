@@ -384,16 +384,15 @@ fn arg_nonneg_interval(program: &HirProgram, arg: &HirExpr) -> Option<Interval> 
 
 #[cfg(test)]
 mod tests {
-    use crate::tests::analyze_code;
-    use axle_hir::ArithOp;
-
-    use super::*;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter,
+        ArithOp, HirBlock, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter,
         HirProgram, HirStmt, HirStmtKind, HirType,
     };
+
+    use super::*;
+    use crate::tests::analyze_code;
 
     fn sp() -> Span {
         Span::new(0, 1)

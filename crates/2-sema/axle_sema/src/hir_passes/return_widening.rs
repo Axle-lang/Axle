@@ -89,11 +89,10 @@ impl<'a> HirVisitMut for ReturnWidener<'a> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::LambdaId;
+    use axle_diagnostics::Span;
+    use axle_hir::{CastKind, HirExpr, HirExprKind, HirFunction, HirNodeId, LambdaId};
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{CastKind, HirExpr, HirExprKind, HirFunction, HirNodeId};
 
     fn int_lit(ty: HirType, v: i128) -> HirExpr {
         HirExpr::new(

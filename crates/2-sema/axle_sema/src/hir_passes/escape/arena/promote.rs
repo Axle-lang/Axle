@@ -5,10 +5,9 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::HirAllocStrategy;
 use axle_hir::{
-    ArenaId, Finalization, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirNodeId,
-    TypeId,
+    ArenaId, Finalization, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr,
+    HirExprKind, HirNodeId, TypeId,
 };
 
 use super::super::owned_util::{finalization_of, ClassTeardown};

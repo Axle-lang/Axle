@@ -215,9 +215,10 @@ pub(in crate::hir_codegen) fn emit_float_div_guard<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{DivFacts, DivGuard, HirExpr, HirExprKind, HirNodeId, HirType, Stamped};
+
+    use super::*;
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(

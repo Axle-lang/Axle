@@ -175,12 +175,11 @@ fn stamp<'ctx>(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ParamAbiAttrs;
-    use axle_hir::SlotClass;
+    use std::num::NonZeroU32;
+
+    use axle_hir::{ParamAbiAttrs, SlotClass};
 
     use super::*;
-
-    use std::num::NonZeroU32;
 
     fn at_most(n: u32) -> HirTripCount {
         HirTripCount::AtMost(NonZeroU32::new(n).expect("test bounds are non-zero"))
@@ -266,13 +265,14 @@ mod tests {
     /// built on `is_null` (cold-when-true) such as `??` and `?.`.
     #[test]
     fn flipped_attachment_emits_inverse_weights_in_ir() {
-        use crate::Compiler;
         use axle_common::OwnershipKind;
         use axle_diagnostics::Span;
         use axle_hir::{
             HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirProgram,
             HirStmt, HirStmtKind, HirType, ParamId,
         };
+
+        use crate::Compiler;
 
         let sp = Span::dummy();
         let f = HirFunction {

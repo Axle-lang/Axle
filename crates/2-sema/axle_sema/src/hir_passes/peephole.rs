@@ -69,9 +69,9 @@
 //! alone because neither side is itself a literal.
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::ScalarSignedness;
 use axle_hir::{
-    ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirProgram, HirType, HirUnaryExpr, UnaryOp,
+    ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirProgram, HirType, HirUnaryExpr,
+    ScalarSignedness, UnaryOp,
 };
 
 mod bool_literal;
@@ -391,14 +391,14 @@ fn is_droppable_arith(expr: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::builtins;
-    use axle_hir::CallEffect;
-    use axle_hir::FunctionId;
-
-    use super::*;
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
-    use axle_hir::{HirArithBinary, HirBitBinary, HirCallTarget, HirNodeId, LocalId, LogicOp};
+    use axle_hir::{
+        builtins, CallEffect, FunctionId, HirArithBinary, HirBitBinary, HirCallTarget, HirNodeId,
+        LocalId, LogicOp,
+    };
+
+    use super::*;
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(

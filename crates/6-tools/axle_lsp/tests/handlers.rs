@@ -12,9 +12,9 @@ use tower_lsp::lsp_types::{Position, SemanticTokenType, Url};
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
 use axle_lsp::{
-    code_actions, completion, document_symbols, goto, hover, semantic_tokens, signature_help,
+    code_actions, completion, diagnostics, document_symbols, goto, hover, semantic_tokens,
+    signature_help, stdlib,
 };
-use axle_lsp::{diagnostics, stdlib};
 
 /// The legend index a semantic-token type occupies, looked up from the
 /// server's own legend rather than hard-coded — so a legend reorder can

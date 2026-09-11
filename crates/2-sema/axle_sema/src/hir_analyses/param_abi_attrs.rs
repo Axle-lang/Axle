@@ -64,8 +64,7 @@ use std::collections::HashSet;
 
 use axle_common::OwnershipKind;
 use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
-use axle_hir::{nullable, Reason};
-use axle_hir::{HirProgram, HirType, HirTypeDef, ParamAbiAttrs, TypeId};
+use axle_hir::{nullable, HirProgram, HirType, HirTypeDef, ParamAbiAttrs, Reason, TypeId};
 
 /// Stamp `abi_attrs` on every parameter of every function in
 /// `program`. `nonnull` / `noundef` are type-derived; `noalias`
@@ -368,12 +367,9 @@ pub(super) fn derive(ty: &HirType, noalias: bool) -> ParamAbiAttrs {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::decision;
-    use axle_hir::FnAbi;
-    use axle_hir::ParamId;
+    use axle_hir::{decision, ArenaId, FnAbi, HirType, ParamId, TypeId};
 
     use super::*;
-    use axle_hir::{ArenaId, HirType, TypeId};
 
     #[test]
     fn nonnull_for_owning_pointers() {

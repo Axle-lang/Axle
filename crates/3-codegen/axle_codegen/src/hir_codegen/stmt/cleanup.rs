@@ -96,15 +96,17 @@ pub(in crate::hir_codegen) fn lower_stack_dtor<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use crate::error::CodegenError;
-    use crate::hir_codegen::compile_hir_to_module;
+    use inkwell::context::Context;
+
     use axle_common::abi::symbol;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirProgram, HirStmt,
         HirStmtKind, HirType, HirTypeDef, ParamId,
     };
-    use inkwell::context::Context;
+
+    use crate::error::CodegenError;
+    use crate::hir_codegen::compile_hir_to_module;
 
     fn sp() -> Span {
         Span::dummy()

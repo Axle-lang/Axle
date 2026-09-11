@@ -2,11 +2,9 @@
 
 use std::collections::HashMap;
 
-use axle_ast::{Expression, ExpressionKind, NodeId};
-use axle_ast::{Mutability, Visibility};
+use axle_ast::{Expression, ExpressionKind, Mutability, NodeId, Visibility};
 use axle_diagnostics::Span;
-use axle_hir::HirBlock;
-use axle_hir::{FunctionId, HirCallTarget, HirExprKind, MethodId, TypeId};
+use axle_hir::{FunctionId, HirBlock, HirCallTarget, HirExprKind, MethodId, TypeId};
 
 use super::{shared_call, task_methods, weak_call};
 use crate::error::ErrorCode;
@@ -128,11 +126,12 @@ fn builtin_class_method_call_uses_real_return_type() {
 /// `B` where an `A` was expected — a silent miscompile.
 #[test]
 fn method_call_picks_overload_by_unrelated_class_arg() {
-    use crate::hir_builder::ctx::MethodEntry;
-    use crate::hir_builder::scope::{Symbol, SymbolKind};
     use axle_hir::{
         HirFunction, HirFunctionKind, HirParameter, HirType, HirTypeDef, LocalId, ParamId,
     };
+
+    use crate::hir_builder::ctx::MethodEntry;
+    use crate::hir_builder::scope::{Symbol, SymbolKind};
 
     let recv_cls = TypeId::new(0); // C — the receiver class.
     let cls_a = TypeId::new(1);
@@ -272,11 +271,12 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
 /// leaves the return type as `TypeParam(0)`.
 #[test]
 fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
-    use crate::hir_builder::ctx::MethodEntry;
-    use crate::hir_builder::scope::{Symbol, SymbolKind};
     use axle_hir::{
         HirFunction, HirFunctionKind, HirParameter, HirType, HirTypeDef, LocalId, ParamId,
     };
+
+    use crate::hir_builder::ctx::MethodEntry;
+    use crate::hir_builder::scope::{Symbol, SymbolKind};
 
     let base_id = TypeId::new(0); // Box<T> — declares `get`, no type_args.
     let derived_id = TypeId::new(1); // IntBox extends Box, type_args = [i32].
@@ -395,11 +395,12 @@ fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
 /// ABI / signature mismatch downstream.
 #[test]
 fn method_call_static_method_injects_no_receiver() {
-    use crate::hir_builder::ctx::MethodEntry;
-    use crate::hir_builder::scope::{Symbol, SymbolKind};
     use axle_hir::{
         HirFunction, HirFunctionKind, HirParameter, HirType, HirTypeDef, LocalId, ParamId,
     };
+
+    use crate::hir_builder::ctx::MethodEntry;
+    use crate::hir_builder::scope::{Symbol, SymbolKind};
 
     let cls = TypeId::new(0);
 
@@ -482,8 +483,9 @@ fn method_call_static_method_injects_no_receiver() {
 /// `Shared<T>` (`HeapShared`). The single-arg arity is the contract.
 #[test]
 fn shared_wrap_returns_heapshared() {
-    use crate::hir_builder::scope::{Symbol, SymbolKind};
     use axle_hir::{HirType, LocalId};
+
+    use crate::hir_builder::scope::{Symbol, SymbolKind};
 
     let mut ctx = LowerCtx::new();
     // `x : own i32` (HeapOwned) — the payload `Shared::wrap` consumes.
@@ -520,8 +522,9 @@ fn shared_wrap_arity_error() {
 /// `Nullable<Shared<T>>` — the payload may have been reclaimed.
 #[test]
 fn weak_upgrade_returns_nullable_shared() {
-    use crate::hir_builder::scope::{Symbol, SymbolKind};
     use axle_hir::{HirType, LocalId};
+
+    use crate::hir_builder::scope::{Symbol, SymbolKind};
 
     let mut ctx = LowerCtx::new();
     // `w : Weak<i32>` (HeapWeak).
@@ -588,9 +591,11 @@ fn concurrency_join_on_task_returns_result_type() {
 
 #[test]
 fn method_call_resolves_class_and_method_from_tables() {
+    use axle_hir::{HirType, LocalId};
+
     use crate::hir_builder::ctx::MethodEntry;
     use crate::hir_builder::scope::{Symbol, SymbolKind};
-    use axle_hir::{HirType, LocalId};
+
     let mut ctx = LowerCtx::new();
     let counter_id = TypeId::new(5);
     let mut table = HashMap::new();

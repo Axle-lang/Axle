@@ -25,7 +25,6 @@ mod type_ref;
 
 use std::collections::HashSet;
 
-use context::CompletionContext;
 use tower_lsp::lsp_types::{
     Command, CompletionItem, CompletionItemLabelDetails, Documentation, InsertTextFormat,
     MarkupContent, MarkupKind, Position,
@@ -36,6 +35,7 @@ use crate::conversions::position_to_offset;
 use crate::document::Document;
 use crate::stdlib::stdlib;
 use crate::{doc_comments, render};
+use context::CompletionContext;
 
 /// Receiver-type resolution by name, shared with signature help's lexical
 /// method path (`receiver.method(`). Re-exported so it reads as one

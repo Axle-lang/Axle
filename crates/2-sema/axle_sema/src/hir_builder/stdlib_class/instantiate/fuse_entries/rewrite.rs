@@ -18,10 +18,9 @@ use std::collections::HashMap;
 use std::mem;
 
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::{visitor, ArraySize, HirNodeId};
 use axle_hir::{
-    FunctionId, HirExpr, HirExprKind, HirFieldExpr, HirLValue, HirStmt, HirStmtKind, HirType,
-    LocalId, NodeBuilder,
+    visitor, ArraySize, FunctionId, HirExpr, HirExprKind, HirFieldExpr, HirLValue, HirNodeId,
+    HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder,
 };
 
 use super::{Half, Plan};

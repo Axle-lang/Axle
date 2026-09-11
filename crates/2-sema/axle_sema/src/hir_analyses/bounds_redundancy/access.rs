@@ -107,9 +107,10 @@ fn as_local(e: &HirExpr) -> Option<LocalId> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirArithBinary, HirNodeId, HirType};
+
+    use super::*;
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::new(0, 1), HirType::I64, kind)

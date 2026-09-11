@@ -71,11 +71,10 @@ pub(super) fn loop_declined(bound: &HirExpr, blocker: Blocker, detail: &'static 
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::decision;
+    use axle_diagnostics::Span;
+    use axle_hir::{decision, HirExprKind, HirNodeId, HirType};
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirExprKind, HirNodeId, HirType};
 
     fn bound(id: u32) -> HirExpr {
         HirExpr::new(

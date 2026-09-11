@@ -24,10 +24,9 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::HirStmtKind;
 use axle_hir::{
     ArithOp, CmpOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirLValue,
-    IncDecOp, LocalId, ParamId,
+    HirStmtKind, IncDecOp, LocalId, ParamId,
 };
 use axle_hir_facts::place::addr_taken;
 

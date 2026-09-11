@@ -237,12 +237,13 @@ fn worker_loop(pool: Arc<Pool>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     // `sleep` only. A thread is created through `crate::os_thread`, never
     // `std::thread::spawn` — see that module for why naming it anywhere in
     // this crate is not free.
     use std::sync::Arc;
     use std::thread;
+
+    use super::*;
 
     #[test]
     fn should_keep_waiting_exits_on_shutdown_even_with_an_empty_queue() {

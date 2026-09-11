@@ -163,9 +163,10 @@ impl<'a> HirVisitMut for MethodSlotRemapper<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirExprKind, HirNodeId};
+
+    use super::*;
 
     fn string_body(sid: u32) -> HirBlock {
         let mut block = HirBlock::empty(Span::dummy());

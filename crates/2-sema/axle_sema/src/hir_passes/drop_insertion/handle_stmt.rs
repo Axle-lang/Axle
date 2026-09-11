@@ -304,11 +304,11 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_analyses::alloc_routing::ArrayBufferDrop;
+    use axle_diagnostics::Span;
 
     use super::super::test_support::{local_operand, with_walker};
     use super::*;
-    use axle_diagnostics::Span;
+    use crate::hir_analyses::alloc_routing::ArrayBufferDrop;
 
     /// A hand-written `free(a)` on a `malloc<T>(n)` binding becomes the same
     /// `DropArray` the scope-exit drop would have emitted — header offset and

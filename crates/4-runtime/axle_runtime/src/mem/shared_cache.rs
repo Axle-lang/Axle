@@ -139,12 +139,11 @@ pub(crate) fn teardown() {
 
 #[cfg(test)]
 mod tests {
-    use std::thread;
+    use std::alloc::{dealloc, Layout};
+    use std::{ptr, thread};
 
     use super::*;
     use crate::block_cache::DEPTH_CAP;
-    use std::alloc::{dealloc, Layout};
-    use std::ptr;
 
     /// The three helpers the bodies below call by name. Thin wrappers over the
     /// generic mechanism, kept so this module's assertions read as statements

@@ -16,8 +16,9 @@
 //!   released by hand; the slot is where that fact can live.
 
 use axle_diagnostics::Span;
-use axle_hir::NodeBuilder;
-use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
+use axle_hir::{
+    HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId, NodeBuilder,
+};
 
 use super::collectors::{peel_to_local, projection_field_key, PlaceRoot};
 use super::release::{Backed, ContainerSlot, Withheld};

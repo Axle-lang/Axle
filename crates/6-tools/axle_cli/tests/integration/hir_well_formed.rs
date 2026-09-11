@@ -30,11 +30,10 @@ use std::collections::HashSet;
 use std::sync::OnceLock;
 use std::{fs, mem};
 
-use axle_hir::naming;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    walk_hir_expr, walk_hir_expr_mut, walk_hir_function, walk_hir_lambda, HirExpr, HirNodeId,
-    HirProgram, HirType, HirVisit, HirVisitMut,
+    naming, walk_hir_expr, walk_hir_expr_mut, walk_hir_function, walk_hir_lambda, HirExpr,
+    HirNodeId, HirProgram, HirType, HirVisit, HirVisitMut,
 };
 use axle_parser::Parser;
 use axle_sema::AnalyzeOptions;

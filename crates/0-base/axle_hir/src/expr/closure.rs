@@ -16,8 +16,7 @@
 //! Stage 1 captures by value only scalar bindings (`is_by_value_scalar`);
 //! everything else is rejected in sema with a pointed diagnostic.
 
-use crate::ids::FunctionId;
-use crate::ids::{LocalId, ParamId, TypeId};
+use crate::ids::{FunctionId, LocalId, ParamId, TypeId};
 use crate::ty::HirType;
 use crate::verdict::AllocEscape;
 

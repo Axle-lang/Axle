@@ -152,16 +152,13 @@ fn target_is_watched(target: &HirLValue, is_watched: impl Fn(LocalId) -> bool) -
 #[cfg(test)]
 mod tests {
     use axle_common::Mutability;
-    use axle_hir::ArithOp;
-    use axle_hir::CompoundOp;
-    use axle_hir::FunctionId;
-    use axle_hir::HirCallTarget;
-    use axle_hir::StringId;
-    use axle_hir::UnaryOp;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArithOp, CompoundOp, FunctionId, HirBlock, HirCallTarget, HirNodeId, HirType, StringId,
+        TypeId, UnaryOp,
+    };
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirNodeId, HirType, TypeId};
 
     /// The two locals the pair is about. Anything naming either of them is not
     /// inert, whatever else it does.

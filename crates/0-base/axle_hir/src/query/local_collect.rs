@@ -282,14 +282,14 @@ pub fn collect_binding_writes(block: &HirBlock) -> (HashSet<LocalId>, HashSet<Pa
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
+    use super::*;
     use crate::expr::HirFieldExpr;
     use crate::ids::TypeId;
     use crate::HirStmt;
     use crate::HirStmtKind;
-
-    use super::*;
     use crate::{HirNodeId, HirType};
-    use axle_diagnostics::Span;
 
     fn expr(id: u32, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), HirType::I32, kind)

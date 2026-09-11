@@ -60,13 +60,15 @@ pub(super) fn lower_eq<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_codegen::compile_hir_to_module;
+    use inkwell::context::Context;
+
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
         HirProgram, HirStmt, HirStmtKind, HirType, VectorElem, VectorOp, VectorShape,
     };
-    use inkwell::context::Context;
+
+    use crate::hir_codegen::compile_hir_to_module;
 
     fn splat(shape: VectorShape, scalar: HirExpr) -> HirExpr {
         HirExpr::new(

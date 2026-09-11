@@ -169,15 +169,13 @@ impl HirVisit for TypeCheckScanner<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirFunctionKind;
-    use axle_hir::LocalId;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirExpr, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirType,
-        HirTypeCheck,
+        FunctionId, HirBlock, HirExpr, HirFunction, HirFunctionKind, HirNodeId, HirStmt,
+        HirStmtKind, HirType, HirTypeCheck, LocalId,
     };
+
+    use super::*;
 
     fn class(name: &str, base: Option<TypeId>, traits: Vec<TypeId>) -> HirTypeDef {
         HirTypeDef::Class {

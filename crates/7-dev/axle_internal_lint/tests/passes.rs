@@ -1202,7 +1202,7 @@ fn test_a_lowerer_that_opens_a_region_is_accepted() {
         &cg("aggregates/array/fill.rs"),
         r#"
 use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels, SynthFn, SynthFnPlan};
-use axle_codegen_kernel::support::{LlvmTypeIdentity, SsaIdentity};
+use axle_codegen_kernel::caches::{LlvmTypeIdentity, SsaIdentity};
 use axle_codegen_kernel::types;
 use axle_codegen_kernel::widths::IntWrapFlags;
 
@@ -1468,8 +1468,7 @@ fn test_a_folder_over_its_inkwell_ceiling_is_rejected() {
     let t = tree_at(&[(
         "crates/3-codegen/axle_codegen/src/hir_codegen/closures/adapter.rs",
         r#"
-use inkwell::values::IntValue;
-use inkwell::values::PointerValue;
+use inkwell::values::{IntValue, PointerValue};
 
 pub fn f(v: inkwell::values::BasicValueEnum) -> IntValue {
     let _ = PointerValue::get_type;

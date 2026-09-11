@@ -370,12 +370,12 @@ pub fn record(output: &str, key: &str) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use axle_codegen::OptLevel;
     use std::fs::File;
     use std::process;
     use std::time::Duration;
 
-    use axle_codegen::TargetSpec;
+    use axle_codegen::{OptLevel, TargetSpec};
+
     /// A one-file unit, which is what every key test compares.
     fn unit_of(src: &str) -> Vec<axle_project::UnitFile> {
         vec![axle_project::UnitFile {

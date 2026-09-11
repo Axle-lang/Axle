@@ -65,12 +65,13 @@ pub(super) fn recursive_functions(program: &HirProgram) -> HashSet<FunctionId> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
         HirProgram, HirStmt, HirStmtKind, HirType,
     };
+
+    use super::*;
 
     /// Build a free function whose body is `return <call to `callee`>;`
     /// (or a bare `return 0;` when `callee` is `None`).

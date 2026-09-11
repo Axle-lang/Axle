@@ -410,10 +410,10 @@ fn should_skip_body_emission(f: &axle_hir::HirFunction) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_codegen;
     use axle_common::abi::symbol;
 
     use super::*;
+    use crate::hir_codegen;
 
     /// Build a bare `ProgramCodegen` over an empty `HirProgram` —
     /// enough to exercise the module-level `declare_runtime`

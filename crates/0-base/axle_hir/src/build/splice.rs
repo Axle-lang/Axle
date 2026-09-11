@@ -37,8 +37,7 @@
 
 use super::id_refresh::{refresh_stmt_ids, refresh_subtree_ids};
 use crate::visitor::{walk_hir_expr_mut, HirVisitMut};
-use crate::HirExprKind;
-use crate::{HirExpr, HirStmt, NodeIdAllocator};
+use crate::{HirExpr, HirExprKind, HirStmt, NodeIdAllocator};
 
 /// What a [`SpliceMap`] did to a leaf, and therefore whether the walk
 /// continues into it.
@@ -148,13 +147,14 @@ pub fn splice_stmts(
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use super::*;
     use crate::expr::{HirArithBinary, HirExprKind, ScalarSignedness};
     use crate::ops::ArithOp;
     use crate::program::HirProgram;
     use crate::ty::HirType;
     use crate::{HirNodeId, ParamId};
-    use axle_diagnostics::Span;
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(

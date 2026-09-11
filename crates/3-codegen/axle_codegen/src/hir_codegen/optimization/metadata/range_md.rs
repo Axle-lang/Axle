@@ -185,9 +185,10 @@ fn attach_fixed_range<'ctx>(
 
 #[cfg(test)]
 mod int_range_tests {
-    use super::*;
     use inkwell::context::Context;
     use inkwell::AddressSpace;
+
+    use super::*;
 
     /// Emit an `iN` load, call [`attach_int_range`] directly with
     /// `(lo, hi_exclusive)`, and return the module IR. Exercises the

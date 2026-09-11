@@ -20,10 +20,10 @@ pub(crate) fn run(program: &mut HirProgram) {
 #[cfg(test)]
 mod tests {
     use axle_common::abi::fn_name;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{FunctionId, HirBlock, HirFunction, HirFunctionKind, HirType};
+
+    use super::*;
 
     fn sp() -> Span {
         Span::dummy()

@@ -249,8 +249,9 @@ fn emit_shared_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     st: StructType<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    use super::runtime_call::RuntimeCall;
     use axle_common::abi::fn_name;
+
+    use super::runtime_call::RuntimeCall;
 
     let size_i64 = struct_size_i64(cg, st)?;
     // Resolve through the one role→symbol table (CONV-005) so the shared

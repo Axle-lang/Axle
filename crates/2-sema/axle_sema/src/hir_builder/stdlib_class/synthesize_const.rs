@@ -25,8 +25,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::ConstDefault;
-use axle_hir::GlobalId;
-use axle_hir::{HirConstValue, HirGlobal};
+use axle_hir::{GlobalId, HirConstValue, HirGlobal};
 
 use super::type_ref::lower_type_ref;
 use crate::hir_builder::ctx::LowerCtx;

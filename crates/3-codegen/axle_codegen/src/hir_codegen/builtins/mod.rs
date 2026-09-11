@@ -38,8 +38,6 @@ pub(in crate::hir_codegen) use hash::{
     define_shared_seed as define_shared_hash_seed, emit_hash_seed_init,
 };
 
-use bits::family::{BITREVERSE, BSWAP, CTLZ, CTPOP, CTTZ, FSHL, FSHR};
-use bits::lower_bit_intrinsic as bit;
 use inkwell::values::BasicValueEnum;
 
 use axle_codegen_kernel::dispatch::{Arity, BuiltinDispatcher};
@@ -48,6 +46,8 @@ use axle_hir::{builtins, BuiltinId, HirExpr};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use bits::family::{BITREVERSE, BSWAP, CTLZ, CTPOP, CTTZ, FSHL, FSHR};
+use bits::lower_bit_intrinsic as bit;
 
 /// A lowering fn pointer selected by [`lower_fn_for`].
 type LowerFn<'ctx, 'hir> =
@@ -179,19 +179,18 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use crate::error::CodegenError;
-    use axle_hir::builtins;
-    use axle_hir::StringId;
+    use inkwell::context::Context;
 
-    use crate::hir_codegen::compile_hir_to_module;
-    use crate::hir_codegen::test_support::fn_from_stmts;
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
     use axle_hir::{
-        BuiltinId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirProgram, HirStmt, HirStmtKind, HirType, TupleShape,
+        builtins, BuiltinId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
+        HirProgram, HirStmt, HirStmtKind, HirType, StringId, TupleShape,
     };
-    use inkwell::context::Context;
+
+    use crate::error::CodegenError;
+    use crate::hir_codegen::compile_hir_to_module;
+    use crate::hir_codegen::test_support::fn_from_stmts;
 
     fn sp() -> Span {
         Span::dummy()

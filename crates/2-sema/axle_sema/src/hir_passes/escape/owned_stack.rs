@@ -248,16 +248,14 @@ impl HirVisitMut for ChildPromoter {
 #[cfg(test)]
 mod tests {
     use axle_common::Mutability;
-    use axle_hir::HirAllocStrategy;
-    use axle_hir::HirFunctionKind;
-    use axle_hir::HirLocal;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, CompoundOp, FunctionId, HirAllocation, HirAssignExpr, HirCompoundExpr, HirExpr,
-        HirField, HirFunction, HirLValue, HirType, HirVariableDecl, ParamId, Visibility,
+        ArithOp, CompoundOp, FunctionId, HirAllocStrategy, HirAllocation, HirAssignExpr,
+        HirCompoundExpr, HirExpr, HirField, HirFunction, HirFunctionKind, HirLValue, HirLocal,
+        HirType, HirVariableDecl, ParamId, Visibility,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::dummy()

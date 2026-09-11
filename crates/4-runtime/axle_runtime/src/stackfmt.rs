@@ -116,8 +116,9 @@ impl<const N: usize> fmt::Write for StackStr<N> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use core::fmt::Write as _;
+
+    use super::*;
 
     /// A line that fits is written whole, with no truncation marker.
     #[test]

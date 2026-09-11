@@ -22,8 +22,7 @@
 //! audit `grep unsafe` mean something.
 
 use axle_diagnostics::Span;
-use axle_hir::ScalarSignedness;
-use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType};
+use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, ScalarSignedness};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

@@ -35,8 +35,6 @@ mod substitute;
 
 use std::collections::HashMap;
 
-use substitute::substitute_params;
-
 use axle_common::limits;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
@@ -44,6 +42,8 @@ use axle_hir::{
     NodeIdAllocator,
 };
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
+
+use substitute::substitute_params;
 
 /// Public entry point: walk every function body and inline trivial
 /// callee-bodies in place.
@@ -260,14 +260,13 @@ fn is_pure_arg(e: &HirExpr) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_common::OwnershipKind;
-    use axle_hir::ScalarSignedness;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArithOp, FunctionId, HirArithBinary, HirBlock, HirCallExpr, HirFunctionKind, HirNodeId,
-        HirParameter, HirStmt, HirType, ParamId,
+        HirParameter, HirStmt, HirType, ParamId, ScalarSignedness,
     };
+
+    use super::*;
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(

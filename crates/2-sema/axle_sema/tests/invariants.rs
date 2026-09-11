@@ -426,8 +426,7 @@ fn nullable_shared_alias_emits_balancing_inc() {
 fn container_acquires_a_string_element_by_clone_and_moves_only_an_owned_class() {
     use axle_hir::{ContainerMove, HirType};
     let src = r#"
-        use std::collections::HashMap;
-        use std::collections::ArrayList;
+        use std::collections::{ArrayList, HashMap};
 
         class Guard {
             v : i32;
@@ -742,9 +741,10 @@ fn array_concat_copy_inc_iff_shared_element() {
 /// the exact shape and asserts uniqueness without waiting for a fuzz run.
 #[test]
 fn stack_array_fill_nodes_have_unique_ids() {
+    use std::collections::HashSet;
+
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
     use axle_hir::HirExpr;
-    use std::collections::HashSet;
 
     let hir = analyze_hir(
         r#"
@@ -797,9 +797,10 @@ fn stack_array_fill_nodes_have_unique_ids() {
 /// shape is load-bearing (mirrors `arrays/concat_plus.axle`).
 #[test]
 fn loop_bounds_hoist_prechecks_have_unique_ids() {
+    use std::collections::HashSet;
+
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
     use axle_hir::HirExpr;
-    use std::collections::HashSet;
 
     let hir = analyze_hir(
         r#"

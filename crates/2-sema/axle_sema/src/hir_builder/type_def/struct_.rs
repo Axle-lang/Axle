@@ -6,8 +6,10 @@ use axle_ast::declaration::StructDecl;
 use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirField, HirTypeDef, MethodId, TypeId};
 
-use super::layout_decl;
-use super::{diagnose_duplicate_fields, field_default, lower_field, record_field_layout_with_vis};
+use super::{
+    diagnose_duplicate_fields, field_default, layout_decl, lower_field,
+    record_field_layout_with_vis,
+};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
 use crate::hir_builder::visibility::{resolve_rung, MemberForm};

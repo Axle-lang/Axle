@@ -29,8 +29,7 @@
 use axle_ast::expression::ExpressionKind as AstExprKind;
 use axle_ast::Expression as AstExpression;
 use axle_hir::build::NodeBuilder;
-use axle_hir::ArraySize;
-use axle_hir::{HirExpr, HirType};
+use axle_hir::{ArraySize, HirExpr, HirType};
 
 use super::super::convert_expression;
 use crate::hir_builder::ctx::LowerCtx;

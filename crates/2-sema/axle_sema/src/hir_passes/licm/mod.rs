@@ -79,8 +79,6 @@ mod load_hoist;
 
 use std::mem;
 
-use invariance::{HoistFacts, LoopDeps};
-
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
 use axle_hir::{
@@ -90,6 +88,7 @@ use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 
 use crate::hir_analyses::{may_throw, purity};
 use crate::hir_passes::LocalMinter;
+use invariance::{HoistFacts, LoopDeps};
 
 /// Hoist loop-invariant scalar `let`s, pure non-throwing calls, and
 /// buried invariant sub-expressions out of every function's loops.
@@ -364,25 +363,19 @@ fn is_candidate(stmt: &HirStmt, deps: &LoopDeps, loads_hoistable: bool, facts: H
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ArraySize;
-    use axle_hir::BoundsCheckPolicy;
-    use axle_hir::HirCallTarget;
-    use axle_hir::HirLenSource;
-    use axle_hir::IndexSignedness;
-    use axle_hir::LoadAbiAttrs;
-    use axle_hir::ScalarSignedness;
-    use axle_hir::TypeId;
-
-    use super::*;
     use std::collections::{HashMap, HashSet};
 
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::analysis::{MemoryEffect, PurityInfo};
     use axle_hir::{
-        ArithOp, FunctionId, HirArithBinary, HirAssignExpr, HirExpr, HirExprKind, HirLValue,
-        HirNodeId, HirType, HirVariableDecl, HirWhileStmt, LocalId,
+        ArithOp, ArraySize, BoundsCheckPolicy, FunctionId, HirArithBinary, HirAssignExpr,
+        HirCallTarget, HirExpr, HirExprKind, HirLValue, HirLenSource, HirNodeId, HirType,
+        HirVariableDecl, HirWhileStmt, IndexSignedness, LoadAbiAttrs, LocalId, ScalarSignedness,
+        TypeId,
     };
+
+    use super::*;
 
     fn local(id: u32) -> HirExpr {
         HirExpr::new(

@@ -8,11 +8,10 @@
 
 use axle_ast::declaration::{UseDecl, UseItem, UseTree};
 use axle_ast::{
-    Annotation, AnnotationArg, Declaration, DeclarationKind, DestructureDecl, FunctionDecl,
-    GenericParam, Mutability, OwnershipKind, Parameter, TypeAliasDecl, VariableDecl,
+    Annotation, AnnotationArg, AxleType, Declaration, DeclarationKind, DestructureDecl, ExternLink,
+    FunctionDecl, GenericParam, Mutability, OwnershipKind, Parameter, TypeAliasDecl, VariableDecl,
     SELF_RECEIVER_NAME,
 };
-use axle_ast::{AxleType, ExternLink};
 
 use crate::doc::{concat, text, Doc};
 use crate::lower;

@@ -164,16 +164,15 @@ fn is_int_one(expr: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::BoundsCheckPolicy;
-    use axle_hir::HirLenSource;
-
-    use super::*;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FillByte, HirArithBinary, HirAssignExpr, HirBlock, HirCmpBinary, HirForLoopStmt,
-        HirIncDecExpr, HirIndexExpr, HirNodeId, HirType, IndexSignedness,
+        BoundsCheckPolicy, FillByte, HirArithBinary, HirAssignExpr, HirBlock, HirCmpBinary,
+        HirForLoopStmt, HirIncDecExpr, HirIndexExpr, HirLenSource, HirNodeId, HirType,
+        IndexSignedness,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

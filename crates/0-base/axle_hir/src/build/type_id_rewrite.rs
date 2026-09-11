@@ -350,6 +350,11 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
+    use axle_diagnostics::Span;
+
+    use super::*;
     use crate::expr::Capture;
     use crate::expr::CaptureMode;
     use crate::expr::CaptureSource;
@@ -366,11 +371,7 @@ mod tests {
     use crate::MallocRuntimeCheck;
     use crate::RefcountAtomicity;
     use crate::ScalarSignedness;
-
-    use super::*;
     use crate::{HirBlock, HirExprKind, HirNodeId, LocalId, MethodId};
-    use axle_diagnostics::Span;
-    use std::collections::HashMap;
 
     fn tid(n: u32) -> TypeId {
         TypeId::new(n)

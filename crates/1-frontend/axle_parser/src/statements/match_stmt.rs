@@ -1,7 +1,6 @@
 //! Parse `match` statements.
 
-use axle_ast::ExpressionKind;
-use axle_ast::{Statement, StatementKind};
+use axle_ast::{ExpressionKind, Statement, StatementKind};
 use axle_lexer::Token;
 
 use crate::error::ParseError;

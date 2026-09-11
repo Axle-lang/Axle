@@ -227,15 +227,15 @@ pub(in crate::hir_codegen) fn block_expr<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::StringId;
+    use inkwell::context::Context;
 
-    use crate::hir_codegen::expr::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
-        HirType,
+        HirType, StringId,
     };
-    use inkwell::context::Context;
+
+    use crate::hir_codegen::expr::compile_hir_to_module;
 
     fn int(v: i128) -> HirExpr {
         HirExpr::new(

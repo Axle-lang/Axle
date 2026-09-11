@@ -60,11 +60,10 @@ pub(super) fn contains_heavy_inner_loop(body: &HirBlock) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirElse;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirElse, HirExpr, HirExprKind, HirIfStmt, HirNodeId, HirType, HirWhileStmt};
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirExpr, HirExprKind, HirIfStmt, HirNodeId, HirType, HirWhileStmt};
 
     fn empty_block() -> HirBlock {
         HirBlock::new(vec![], Span::dummy())

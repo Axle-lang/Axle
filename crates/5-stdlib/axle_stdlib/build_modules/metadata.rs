@@ -533,6 +533,7 @@ fn generic_method_slots(
 fn synthesize_generic_body_spans(mut f: axle_hir::HirFunction) -> axle_hir::HirFunction {
     use axle_diagnostics::{SourceId, SourceSpan};
     use axle_hir::HirVisitMut;
+
     let function = SourceSpan::new(SourceId::ANONYMOUS, 0, 0);
     // The function declaration itself, its parameters and its locals
     // are not reached by `HirVisitMut` (which descends only the body),
@@ -747,6 +748,7 @@ fn transitive_extends(hir: &axle_hir::HirProgram, base: Option<axle_hir::TypeId>
 fn hir_type_to_ref_with_hir(hir: &axle_hir::HirProgram, ty: &axle_hir::HirType) -> HirTypeRef {
     use axle_hir::stdlib_metadata::HirTypeRef as R;
     use axle_hir::HirType as T;
+
     match ty {
         T::User(id) => match type_name_of(hir, *id) {
             Some(name) => R::User(name),
@@ -827,6 +829,7 @@ fn hir_type_to_ref_with_hir(hir: &axle_hir::HirProgram, ty: &axle_hir::HirType) 
 fn hir_type_to_ref(ty: &axle_hir::HirType) -> HirTypeRef {
     use axle_hir::stdlib_metadata::HirTypeRef as R;
     use axle_hir::HirType as T;
+
     match ty {
         T::I8 => R::I8,
         T::I16 => R::I16,

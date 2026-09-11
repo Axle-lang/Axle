@@ -9,9 +9,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::ExprWrite;
 use axle_hir::{
-    ArithOp, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
+    ArithOp, ExprWrite, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt,
+    HirStmtKind,
 };
 use axle_sema_kernel::dataflow::propagate;
 
@@ -424,10 +424,10 @@ fn lvalue_binding(lv: &HirLValue, out: &mut Vec<Term>, aliases: &HashSet<u32>) {
 #[cfg(test)]
 mod tests {
     use axle_ast::Mutability;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirArithBinary, HirNodeId, HirType, LocalId, ScalarSignedness};
+
+    use super::*;
 
     fn node(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)

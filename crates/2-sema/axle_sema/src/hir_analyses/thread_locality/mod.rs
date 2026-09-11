@@ -237,16 +237,14 @@ pub(super) fn collect_shared_weak_class_ids(ty: &HirType, out: &mut Vec<TypeId>)
 #[cfg(test)]
 mod tests {
     use axle_common::OwnershipKind;
-    use axle_hir::ArraySize;
-    use axle_hir::FnAbi;
-    use axle_hir::FunctionId;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
-        HirNodeId, HirParameter, HirStmt, HirStmtKind, ParamId, Visibility,
+        ArraySize, FnAbi, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
+        HirFunction, HirFunctionKind, HirNodeId, HirParameter, HirStmt, HirStmtKind, ParamId,
+        Visibility,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

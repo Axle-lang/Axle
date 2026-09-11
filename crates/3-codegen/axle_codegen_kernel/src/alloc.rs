@@ -20,8 +20,7 @@ use inkwell::context::Context;
 use inkwell::values::{FunctionValue, PointerValue};
 
 use crate::attributes::{apply_call_return_align, apply_call_return_dereferenceable_or_null};
-use crate::builder::CallArgs;
-use crate::builder::{FnBuilder, GuardAbort, IrError, IrResult, SplitLabels};
+use crate::builder::{CallArgs, FnBuilder, GuardAbort, IrError, IrResult, SplitLabels};
 use crate::downcast::expect_ptr;
 
 /// One allocation request.

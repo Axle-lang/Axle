@@ -36,9 +36,9 @@ use axle_ast::Mutability;
 use axle_common::VectorizeHint;
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind, HirType, LocalId,
+    HirBlock, HirExpr, HirExprKind, HirForPattern, HirLoopMeta, HirStmt, HirStmtKind, HirType,
+    LocalId, RangeSignedness,
 };
-use axle_hir::{HirLoopMeta, RangeSignedness};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::access_grp::builtin_property_lowering::array_len_of;

@@ -96,17 +96,17 @@ pub(super) fn check_function(
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
-    use axle_hir::SlotClass;
-
-    use super::*;
-    use crate::hir_checks::test_support::fn_with_locals as fn_with;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLocal,
         HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, ParamId,
+        SlotClass,
     };
+
+    use super::*;
+    use crate::error::ErrorCode;
+    use crate::hir_checks::test_support::fn_with_locals as fn_with;
 
     fn sp() -> Span {
         Span::new(0, 1)

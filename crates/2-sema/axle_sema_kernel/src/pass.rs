@@ -63,8 +63,9 @@ pub trait PassObserver<U> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::cell::RefCell;
+
+    use super::*;
 
     /// A unit whose fingerprint a coarse observer can be made to miss.
     #[derive(Debug, Default)]

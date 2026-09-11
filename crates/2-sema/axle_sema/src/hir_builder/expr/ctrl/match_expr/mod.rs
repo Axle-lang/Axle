@@ -18,21 +18,19 @@ mod pattern_variant;
 
 use std::collections::HashSet;
 
-use exhaustive::{
-    is_match_exhaustive, missing_enum_variants, pattern_covers_null, pattern_is_catch_all,
-};
-use pattern_lower::convert_pattern;
-
 use axle_ast::statement::MatchArm;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::control_flow;
-use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType};
+use axle_hir::{control_flow, HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType};
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
+use exhaustive::{
+    is_match_exhaustive, missing_enum_variants, pattern_covers_null, pattern_is_catch_all,
+};
+use pattern_lower::convert_pattern;
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,
@@ -270,16 +268,14 @@ fn literal_keys(pat: &HirPattern) -> Option<Vec<LiteralKey>> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::GlobalId;
-    use axle_hir::HirNodeId;
-    use axle_hir::TypeId;
+    use std::collections::HashMap;
+
+    use axle_ast::pattern::Pattern as AstPattern;
+    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_hir::{GlobalId, HirConstValue, HirGlobal, HirNodeId, HirTypeDef, LocalId, TypeId};
 
     use super::exhaustive::pattern_is_irrefutable;
     use super::*;
-    use axle_ast::pattern::Pattern as AstPattern;
-    use axle_ast::{Expression, ExpressionKind, NodeId};
-    use axle_hir::{HirConstValue, HirGlobal, HirTypeDef, LocalId};
-    use std::collections::HashMap;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -584,9 +580,11 @@ mod tests {
     /// not fall back to the generic "not exhaustive" wording.
     #[test]
     fn test_match_enum_missing_variant_named() {
-        use crate::hir_builder::scope::{Symbol, SymbolKind};
         use axle_ast::Mutability;
         use axle_hir::HirEnumVariant;
+
+        use crate::hir_builder::scope::{Symbol, SymbolKind};
+
         let mut ctx = LowerCtx::new();
         let variant = |name: &str, d: i64| HirEnumVariant {
             name: name.into(),
@@ -645,9 +643,11 @@ mod tests {
     /// typed `Color | null`, returning the arm-building context. The
     /// scrutinee is a local `c : Color?` referenced by name.
     fn nullable_enum_scrutinee(ctx: &mut LowerCtx) -> Expression {
-        use crate::hir_builder::scope::{Symbol, SymbolKind};
         use axle_ast::Mutability;
         use axle_hir::HirEnumVariant;
+
+        use crate::hir_builder::scope::{Symbol, SymbolKind};
+
         let variant = |name: &str, d: i64| HirEnumVariant {
             name: name.into(),
             fields: vec![],

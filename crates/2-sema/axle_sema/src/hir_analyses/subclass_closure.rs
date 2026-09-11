@@ -64,9 +64,9 @@ pub(crate) fn run(program: &mut HirProgram) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir::{HirProgram, HirTypeDef, TypeId};
 
     use super::*;
-    use axle_hir::{HirProgram, HirTypeDef, TypeId};
 
     // The closure now indexes the exception hierarchy (catch dispatch),
     // so the fixtures build `HirTypeDef::Exception` — a plain class is

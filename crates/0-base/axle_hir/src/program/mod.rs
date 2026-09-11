@@ -62,8 +62,7 @@ use axle_sema_kernel::interval::Interval;
 use axle_sema_kernel::relational::Dbc;
 
 use crate::analysis::{PurityInfo, TerminationInfo};
-use crate::ids::GlobalId;
-use crate::ids::{FunctionId, HirNodeId, LambdaId, StringId, TypeId};
+use crate::ids::{FunctionId, GlobalId, HirNodeId, LambdaId, StringId, TypeId};
 use crate::stmt::{ColdArm, HirStmt};
 use crate::ty::LayoutRepr;
 
@@ -997,10 +996,11 @@ pub struct HirReturnBound {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use super::*;
     use crate::stmt::HirBlock;
     use crate::ty::HirType;
-    use axle_diagnostics::Span;
 
     #[test]
     fn empty_program_construction() {

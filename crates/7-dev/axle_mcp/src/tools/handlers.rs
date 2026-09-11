@@ -19,9 +19,8 @@ use axle_codegen::OptLevel;
 use axle_common::Profiler;
 use axle_hir::decision;
 
-use crate::compile::Unit;
 use crate::compile::{
-    codegen_fail, compile_input, compile_input_profiled, make_compiler, parse_only,
+    codegen_fail, compile_input, compile_input_profiled, make_compiler, parse_only, Unit,
 };
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
@@ -343,9 +342,8 @@ pub fn build(args: &Value) -> Envelope {
 
 #[cfg(test)]
 mod tests {
-    use crate::compile;
-
     use super::*;
+    use crate::compile;
 
     // ── opt_level ────────────────────────────────────────────────────
 

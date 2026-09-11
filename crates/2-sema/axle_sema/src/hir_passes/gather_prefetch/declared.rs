@@ -10,8 +10,7 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
-use axle_hir::HirForPattern;
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind};
 
 /// Every local `body` declares, at any depth.
 ///

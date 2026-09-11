@@ -187,8 +187,9 @@ fn verdict(previous: Option<Slot>) -> Release {
 
 #[cfg(test)]
 mod tests {
-    use super::{outside_shim, verdict, Release, Slot};
     use std::collections::HashMap;
+
+    use super::{outside_shim, verdict, Release, Slot};
 
     /// A live block, with the fields the classification does not read.
     ///

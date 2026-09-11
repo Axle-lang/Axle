@@ -51,14 +51,15 @@ mod stamp;
 #[cfg(test)]
 mod tests;
 
+use axle_hir::HirExprKind;
+
 use arena::promote_arena_allocations;
 
-use axle_hir::HirExprKind;
 pub(in crate::hir_passes) use origin::{OriginMap, OriginVariants};
 
 use axle_hir::{HirProgram, HirVisitMut};
-
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+
 use collector::collect_escaped_block;
 use promoter::StackPromoter;
 use stamp::EscapeStamper;

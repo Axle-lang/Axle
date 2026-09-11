@@ -115,14 +115,14 @@ fn split_trailing_expr(
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
-    use axle_ast::types::AxleType;
-
-    use super::*;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::statement::{Statement, StatementKind};
+    use axle_ast::types::AxleType;
     use axle_common::NodeId;
     use axle_diagnostics::Span;
+
+    use super::*;
+    use crate::error::ErrorCode;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -182,8 +182,10 @@ mod tests {
 
     #[test]
     fn block_pops_its_scope_on_exit() {
-        use crate::hir_builder::stmt::var_decl;
         use axle_ast::declaration::{Mutability, VariableDecl};
+
+        use crate::hir_builder::stmt::var_decl;
+
         let mut ctx = LowerCtx::new();
         // Simulate a block containing a `let x: i32 = ...` statement.
         let decl = VariableDecl {

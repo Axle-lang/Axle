@@ -228,11 +228,10 @@ impl Parser {
 
 #[cfg(test)]
 mod visibility_tests {
-    use axle_ast::ClassMember;
+    use axle_ast::{ClassMember, DeclarationKind, Visibility};
+    use axle_lexer::tokenize;
 
     use crate::Parser;
-    use axle_ast::{DeclarationKind, Visibility};
-    use axle_lexer::tokenize;
 
     fn parse_one(src: &str) -> Result<axle_ast::Declaration, ()> {
         let tokens = tokenize(src).expect("lex");

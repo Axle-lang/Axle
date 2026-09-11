@@ -10,8 +10,10 @@ use axle_ast::OwnershipKind;
 use axle_common::abi::symbol_dispatch;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirFunctionExport;
-use axle_hir::{naming, HirFunctionKind, SelfAbiKind};
-use axle_hir::{FunctionId, HirBlock, HirFunction, HirParameter, HirType, TypeId};
+use axle_hir::{
+    naming, FunctionId, HirBlock, HirFunction, HirFunctionKind, HirParameter, HirType, SelfAbiKind,
+    TypeId,
+};
 
 use super::type_ref::{lower_type_ref, resolve_throws_names};
 use super::{free_function, LowerCtx};
@@ -178,8 +180,9 @@ pub(super) fn synthesise_native_fn(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_hir::SelfAbiKind;
+
+    use super::*;
 
     /// A handle class's instance method takes the registry index; a regular
     /// stdlib class's takes the instance pointer. Swapping them passes LLVM

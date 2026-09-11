@@ -11,8 +11,7 @@
 use inkwell::context::Context;
 
 use super::i64_fn_fixture;
-use crate::ir::IrError;
-use crate::ir::{Block, FnBuilder};
+use crate::ir::{Block, FnBuilder, IrError};
 
 /// The names of `bb`'s instructions, in order. Unnamed instructions (a
 /// terminator, a store) contribute their opcode instead, so the sequence

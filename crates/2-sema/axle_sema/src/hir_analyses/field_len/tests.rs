@@ -6,12 +6,11 @@
 //! and `optimize/field_len_*.axle` (the IR-text pair).
 
 use axle_diagnostics::Span;
-use axle_hir::LocalId;
 use axle_hir::{
     ArraySize, BoundsCheckPolicy, ClassFacts, FunctionId, HirAllocStrategy, HirAssignExpr,
     HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirFunctionKind,
     HirIndexExpr, HirLValue, HirLenSource, HirMallocArray, HirNodeId, HirProgram, HirStmt,
-    HirStmtKind, HirType, HirTypeDef, MallocRuntimeCheck, TypeId, Visibility,
+    HirStmtKind, HirType, HirTypeDef, LocalId, MallocRuntimeCheck, TypeId, Visibility,
 };
 
 use super::run;

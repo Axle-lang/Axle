@@ -1323,6 +1323,7 @@ fn const_export(module_path: &str, v: &VariableDecl) -> Option<HirConstExport> {
 fn const_default(expr: &Expression) -> Option<ConstDefault> {
     use axle_ast::expression::{ExpressionKind, UnaryOp};
     use axle_hir::stdlib_metadata::ConstDefault;
+
     match &expr.kind {
         ExpressionKind::IntLiteral(v) => Some(ConstDefault::Int(*v)),
         ExpressionKind::FloatLiteral(v) => Some(ConstDefault::Float(*v)),
@@ -1407,6 +1408,7 @@ fn extract_link_name(annotations: &[axle_ast::Annotation]) -> Option<String> {
 fn ast_type_to_shallow_ref(t: &axle_ast::AxleType) -> HirTypeRef {
     use axle_ast::AxleType;
     use axle_hir::stdlib_metadata::HirTypeRef;
+
     match t {
         AxleType::Void => HirTypeRef::Void,
         AxleType::Boolean => HirTypeRef::Bool,

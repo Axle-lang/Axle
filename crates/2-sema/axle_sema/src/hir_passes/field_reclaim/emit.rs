@@ -14,13 +14,12 @@
 
 use std::collections::HashSet;
 
-use axle_hir::visitor;
 use axle_hir::visitor::{
     walk_block_rewrite, walk_hir_stmt, walk_stmt_rewrite, HirStmtRewrite, HirVisit,
 };
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirLValue, HirNodeId, HirProgram, HirStmt,
-    HirStmtKind, NodeIdAllocator,
+    visitor, HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirLValue, HirNodeId, HirProgram,
+    HirStmt, HirStmtKind, NodeIdAllocator,
 };
 use axle_sema_kernel::ownership::Claim;
 

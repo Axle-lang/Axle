@@ -7,8 +7,7 @@
 //! Entry invariant: a resolved [`HirExpr`] kind from the analysed HIR.
 //! Exit invariant: a short, source-flavoured label string.
 
-use axle_hir::{builtins, naming};
-use axle_hir::{HirCallTarget, HirExprKind, HirProgram};
+use axle_hir::{builtins, naming, HirCallTarget, HirExprKind, HirProgram};
 
 use crate::render;
 

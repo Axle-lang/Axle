@@ -160,10 +160,10 @@ pub(crate) fn null_literal(ctx: &mut LowerCtx, span: Span) -> HirExpr {
 #[cfg(test)]
 #[allow(clippy::approx_constant)]
 mod tests {
-    use crate::error::ErrorCode;
+    use axle_hir::StringId;
 
     use super::*;
-    use axle_hir::StringId;
+    use crate::error::ErrorCode;
 
     fn sp() -> Span {
         Span::new(0, 1)

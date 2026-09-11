@@ -212,9 +212,10 @@ fn key_reads_written(key: &Key, writes: &BlockWrites) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirCmpBinary, HirNodeId, ScalarSignedness};
+
+    use super::*;
 
     fn local(id: u32) -> HirExpr {
         HirExpr::new(

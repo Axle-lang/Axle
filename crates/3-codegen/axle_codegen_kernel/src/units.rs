@@ -100,9 +100,8 @@ where
 
 #[cfg(test)]
 mod tests {
-    use std::panic;
-    use std::ptr;
     use std::time::Duration;
+    use std::{panic, ptr};
 
     use super::*;
 

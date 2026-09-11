@@ -111,11 +111,10 @@ impl<T> LazySlot<T> {
 #[cfg(test)]
 mod tests {
     use std::fs::File;
-    use std::mem;
-    use std::thread;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::{mem, thread};
 
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// A re-entrant `init` builds a second value; the slot must **drop** the
     /// loser rather than overwrite its pointer. What these slots hold is a

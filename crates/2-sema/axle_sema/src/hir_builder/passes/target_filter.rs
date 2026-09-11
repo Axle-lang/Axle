@@ -316,10 +316,10 @@ fn names_in(value: &Expression) -> Option<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
+    use axle_common::target::{Arch, Platform};
 
     use super::*;
-    use axle_common::target::{Arch, Platform};
+    use crate::error::ErrorCode;
 
     fn parse(source: &str) -> Program {
         let tokens = axle_lexer::tokenize(source).expect("lex");

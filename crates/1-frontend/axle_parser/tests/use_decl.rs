@@ -1,7 +1,6 @@
 //! Integration tests for the Rust-style `use` directive parsing.
 
-use axle_ast::declaration::UseDecl;
-use axle_ast::declaration::{DeclarationKind, UseItem, UseTree};
+use axle_ast::declaration::{DeclarationKind, UseDecl, UseItem, UseTree};
 use axle_ast::program::Program;
 use axle_lexer::tokenize;
 use axle_parser::parse;

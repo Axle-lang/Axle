@@ -15,8 +15,9 @@
 use inkwell::types::{FunctionType, IntType, StructType};
 use inkwell::values::{FunctionValue, IntValue};
 
-use super::CallArgs;
-use super::{call_site_basic, expect_int, expect_struct, Cond, FnBuilder, IrError, IrResult};
+use super::{
+    call_site_basic, expect_int, expect_struct, CallArgs, Cond, FnBuilder, IrError, IrResult,
+};
 
 impl<'ctx> FnBuilder<'ctx, '_> {
     /// The `{ int_ty, i1 }(int_ty, int_ty)` signature every

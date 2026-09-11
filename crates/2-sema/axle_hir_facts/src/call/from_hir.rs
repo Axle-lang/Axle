@@ -53,8 +53,7 @@ use axle_hir::{FunctionId, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKin
 use axle_sema_kernel::graph::cfg::{CfgError, CfgGraph};
 
 use super::edge::CallEdge;
-use super::resolve::FunctionIndex;
-use super::resolve::{resolve_alloc, resolve_target, CtorIndex};
+use super::resolve::{resolve_alloc, resolve_target, CtorIndex, FunctionIndex};
 
 /// How a vtable slot is treated.
 #[derive(Debug)]

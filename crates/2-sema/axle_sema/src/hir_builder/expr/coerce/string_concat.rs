@@ -6,8 +6,7 @@
 
 use axle_ast::expression::StringPart;
 use axle_diagnostics::Span;
-use axle_hir::{CastKind, ScalarSignedness};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType};
+use axle_hir::{CastKind, HirCallTarget, HirExpr, HirExprKind, HirType, ScalarSignedness};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -149,10 +148,9 @@ pub(crate) fn from_interpolation(ctx: &mut LowerCtx, parts: &[StringPart], span:
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::error::ErrorCode;
     use crate::tests::analyze_code;
-
-    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

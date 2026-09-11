@@ -171,13 +171,15 @@ fn emit_nonexhaustive_abort<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_codegen::expr::compile_hir_to_module;
+    use inkwell::context::Context;
+
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirMatch, HirMatchArm, HirNodeId, HirPattern,
         HirProgram, HirStmt, HirStmtKind, HirType,
     };
-    use inkwell::context::Context;
+
+    use crate::hir_codegen::expr::compile_hir_to_module;
 
     fn int(v: i128) -> HirExpr {
         HirExpr::new(

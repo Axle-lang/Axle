@@ -22,8 +22,7 @@
 //! `string_concat` uses.
 
 use axle_diagnostics::Span;
-use axle_hir::primitive_methods;
-use axle_hir::{HirCallTarget, HirExpr, HirType};
+use axle_hir::{primitive_methods, HirCallTarget, HirExpr, HirType};
 
 use super::signature;
 use crate::hir_builder::ctx::LowerCtx;

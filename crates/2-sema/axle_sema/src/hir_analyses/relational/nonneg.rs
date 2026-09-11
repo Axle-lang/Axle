@@ -57,8 +57,10 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{ArithOp, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
-use axle_hir::{CompoundOp, IncDecOp};
+use axle_hir::{
+    ArithOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, IncDecOp,
+    LocalId,
+};
 use axle_hir_facts::int::transfers;
 use axle_hir_facts::int::ty_range::int_type_range;
 use axle_sema_kernel::dataflow::grow_fixpoint;
@@ -247,11 +249,10 @@ fn interval_of(e: &HirExpr, set: &HashSet<u32>, slf: LocalId) -> Interval {
 #[cfg(test)]
 mod tests {
     use axle_ast::Mutability;
-    use axle_hir::HirLenSource;
+    use axle_diagnostics::Span;
+    use axle_hir::{BitOp, HirArithBinary, HirLenSource, HirNodeId, HirType, ScalarSignedness};
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{BitOp, HirArithBinary, HirNodeId, HirType, ScalarSignedness};
 
     fn node(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)

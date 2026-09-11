@@ -102,11 +102,12 @@ fn for_pattern_to_str(p: &HirForPattern) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
     };
+
+    use super::*;
 
     fn prog() -> HirProgram {
         HirProgram::new()

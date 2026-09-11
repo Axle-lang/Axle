@@ -104,9 +104,7 @@ pub fn read(path: &Path) -> Option<Vec<Option<MappedFn>>> {
 
 #[cfg(test)]
 mod tests {
-    use std::env;
-    use std::fs;
-    use std::process;
+    use std::{env, fs, process};
 
     use super::{read, MAP_EXTENSION};
 

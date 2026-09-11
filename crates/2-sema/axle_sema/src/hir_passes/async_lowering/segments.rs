@@ -24,11 +24,11 @@ use axle_common::abi::ASYNC_STATE_DONE;
 use axle_diagnostics::Span;
 use axle_hir::naming::ASYNC_STATE_FIELD_INDEX;
 use axle_hir::{
-    AwaitRuntime, CmpOp, HirAssignExpr, HirAwait, HirBlock, HirCmpBinary, HirExpr, HirExprKind,
-    HirIfStmt, HirLValue, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirUnaryExpr,
-    HirWhileStmt, NodeIdAllocator, UnaryOp,
+    AwaitRuntime, CmpOp, HirAssignExpr, HirAwait, HirBlock, HirCmpBinary, HirElse, HirExpr,
+    HirExprKind, HirIfStmt, HirLValue, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
+    HirUnaryExpr, HirWhileStmt, NodeBuilder, NodeIdAllocator, ScalarSignedness, UnaryOp,
+    UnwindEdge,
 };
-use axle_hir::{HirElse, NodeBuilder, ScalarSignedness, UnwindEdge};
 use axle_sema_kernel::graph::cfg::CfgGraph;
 
 use crate::error::SemanticError;
@@ -463,14 +463,14 @@ impl<'a> Segmenter<'a> {
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
-
-    use super::*;
-    use crate::hir_passes::async_lowering::frame;
     use axle_hir::{
         AwaitRuntime, FunctionId, HirAssignExpr, HirAwait, HirCallExpr, HirCallTarget, HirElse,
         HirFunction, HirNodeId, LocalId,
     };
+
+    use super::*;
+    use crate::error::ErrorCode;
+    use crate::hir_passes::async_lowering::frame;
 
     fn sp() -> Span {
         Span::new(0, 1)

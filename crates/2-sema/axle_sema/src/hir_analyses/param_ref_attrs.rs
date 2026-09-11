@@ -524,17 +524,15 @@ impl HirVisit for RefWalk {
 
 #[cfg(test)]
 mod tests {
-    use crate::tests::analyze_code;
-    use axle_hir::ArithOp;
-    use axle_hir::HirLenSource;
-    use axle_hir::HirType;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirFieldExpr,
-        HirIncDecExpr, HirNodeId, HirStmt, IncDecOp, LocalId, ParamId, TypeId,
+        ArithOp, FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirFieldExpr,
+        HirIncDecExpr, HirLenSource, HirNodeId, HirStmt, HirType, IncDecOp, LocalId, ParamId,
+        TypeId,
     };
+
+    use super::*;
+    use crate::tests::analyze_code;
 
     fn sp() -> Span {
         Span::new(0, 1)

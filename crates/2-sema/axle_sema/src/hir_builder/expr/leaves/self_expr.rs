@@ -57,8 +57,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, span: Span) -> HirExpr {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ParamId;
-    use axle_hir::TypeId;
+    use axle_hir::{ParamId, TypeId};
 
     use super::*;
 

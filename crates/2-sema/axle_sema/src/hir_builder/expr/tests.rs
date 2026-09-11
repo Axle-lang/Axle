@@ -3,11 +3,9 @@
 //! Each test exercises one `HirExprKind` outcome of
 //! `convert_expression` — matching, peeling, error recovery.
 
-use axle_ast::Mutability;
-use axle_ast::{Expression, NodeId};
-use axle_hir::TypeId;
+use axle_ast::{Expression, Mutability, NodeId};
 use axle_hir::{
-    HirArithBinary, HirBitBinary, HirCmpBinary, HirExprKind, HirLogicBinary, HirRangeBinary,
+    HirArithBinary, HirBitBinary, HirCmpBinary, HirExprKind, HirLogicBinary, HirRangeBinary, TypeId,
 };
 
 use super::*;
@@ -199,8 +197,10 @@ fn add_two_ints_is_not_string_concat() {
 
 #[test]
 fn identifier_hits_scope_as_local() {
-    use crate::hir_builder::scope::{Symbol, SymbolKind};
     use axle_hir::LocalId;
+
+    use crate::hir_builder::scope::{Symbol, SymbolKind};
+
     let mut ctx = LowerCtx::new();
     ctx.fn_ctx.scope.declare(
         "x".into(),

@@ -46,11 +46,11 @@
 //! clones only `Local | Param | IntLiteral` bounds and the original body.
 
 use axle_ast::Mutability;
-use axle_hir::NodeBuilder;
 use axle_hir::{
     ArithOp, CmpOp, FpMode, HirBlock, HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt,
     HirForOfStmt, HirForPattern, HirLValue, HirRangeBinary, HirStmt, HirStmtKind, HirType,
-    HirVariableDecl, LocalId, RangeSignedness, ScalarSignedness, VectorElem, VectorOp, VectorShape,
+    HirVariableDecl, LocalId, NodeBuilder, RangeSignedness, ScalarSignedness, VectorElem, VectorOp,
+    VectorShape,
 };
 
 use crate::hir_passes::auto_vectorize::emit::AUTOVEC_IV_NAME;
@@ -399,15 +399,13 @@ fn expr_reads_local(e: &HirExpr, target: LocalId) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_common::SimdCapabilities;
-    use axle_hir::BoundsCheckPolicy;
-    use axle_hir::HirLenSource;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, HirArithBinary, HirAssignExpr, HirIndexExpr, HirNodeId, IndexSignedness,
-        NodeIdAllocator,
+        ArraySize, BoundsCheckPolicy, HirArithBinary, HirAssignExpr, HirIndexExpr, HirLenSource,
+        HirNodeId, IndexSignedness, NodeIdAllocator,
     };
+
+    use super::*;
 
     fn span() -> Span {
         Span::dummy()

@@ -124,13 +124,6 @@ pub(crate) use walker_ops::collect_throwing_site_ids;
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use collectors::{
-    collect_explicit_freed, collect_locals, collect_moved_out, collect_owning_enums,
-    collect_transition_consumed, PlaceRoot, TeardownFacts,
-};
-use release::{Backed, FieldReaders, ReleasePlan, Withheld};
-use returns_fresh::ReturnedStorage;
-
 use axle_diagnostics::Span;
 use axle_hir::visitor::{self, HirVisitMut};
 use axle_hir::visitor::{HirStmtRewrite, HirVisit};
@@ -147,6 +140,12 @@ use axle_sema_kernel::ownership::ReleaseLedger;
 use crate::error::SemanticError;
 use crate::hir_analyses::alloc_routing::classify_array_buffer_init;
 use crate::hir_passes::LocalMinter;
+use collectors::{
+    collect_explicit_freed, collect_locals, collect_moved_out, collect_owning_enums,
+    collect_transition_consumed, PlaceRoot, TeardownFacts,
+};
+use release::{Backed, FieldReaders, ReleasePlan, Withheld};
+use returns_fresh::ReturnedStorage;
 
 /// The environment-teardown layout a caller's `DropClosureEnv` needs: the
 /// full env-struct field types (so codegen builds the struct type to GEP)
@@ -975,17 +974,14 @@ impl HirStmtRewrite for Walker<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::AllocEscape;
-    use axle_hir::HirCallTarget;
-    use axle_hir::ParamId;
-    use axle_hir::UnaryOp;
-
-    use super::*;
     use axle_common::Mutability;
     use axle_hir::{
-        ArraySize, HirAllocStrategy, HirAllocation, HirAssignExpr, HirExpr, HirExprKind,
-        HirFunction, HirLValue, HirLocal, HirNodeId, HirStmtKind, HirVariableDecl, TypeId,
+        AllocEscape, ArraySize, HirAllocStrategy, HirAllocation, HirAssignExpr, HirCallTarget,
+        HirExpr, HirExprKind, HirFunction, HirLValue, HirLocal, HirNodeId, HirStmtKind,
+        HirVariableDecl, ParamId, TypeId, UnaryOp,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

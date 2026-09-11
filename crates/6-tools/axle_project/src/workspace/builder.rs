@@ -331,12 +331,10 @@ enum Color {
 
 #[cfg(test)]
 mod tests {
-    use std::env;
+    use std::{env, fs, process};
 
     use super::*;
     use crate::workspace::{load_workspace, load_workspace_with_features};
-    use std::fs;
-    use std::process;
 
     /// Build a throwaway workspace tree under the OS temp dir; the caller
     /// removes its parent.

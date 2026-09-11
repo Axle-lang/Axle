@@ -29,12 +29,11 @@ use inkwell::types::StructType;
 use inkwell::values::{FunctionValue, PointerValue};
 
 use axle_codegen_kernel::bounds::SplitLabels;
-use axle_codegen_kernel::calls;
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
 use axle_codegen_kernel::compare::IntCmp;
-use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Addr, Block};
 use axle_codegen_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge, SynthFn, SynthFnPlan};
+use axle_codegen_kernel::{calls, downcast};
 use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
 use axle_hir::{ArraySize, HirAllocStrategy, HirType};
 

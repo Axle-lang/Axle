@@ -39,8 +39,7 @@ use inkwell::values::{FunctionValue, PointerValue};
 
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
 use axle_codegen_kernel::ir::{FnBuilder, IrResult};
-use axle_codegen_kernel::module;
-use axle_codegen_kernel::types;
+use axle_codegen_kernel::{module, types};
 
 use crate::labels;
 

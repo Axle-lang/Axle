@@ -72,10 +72,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
-use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, HirType, PlaceRef,
+    visitor, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, HirType, PlaceRef,
 };
 use axle_hir_facts::ownership::escape;
 
@@ -338,17 +337,14 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::FunctionId;
-    use axle_hir::HirFunctionKind;
-    use axle_hir::HirLenSource;
-    use axle_hir::HirProgram;
-    use axle_hir::HirTypeDef;
-    use axle_hir::LocalId;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        FunctionId, HirBlock, HirConditional, HirFunctionKind, HirLenSource, HirNodeId,
+        HirParameter, HirProgram, HirTypeDef, LocalId, ParamId, TypeId,
+    };
 
     use super::*;
     use crate::error::ErrorCode;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirConditional, HirNodeId, HirParameter, ParamId, TypeId};
 
     const BOX_TY: TypeId = TypeId::new(1);
 

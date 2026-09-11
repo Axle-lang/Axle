@@ -16,10 +16,9 @@
 use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::MallocRuntimeCheck;
 use axle_hir::{
     ArenaId, ArraySize, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind,
-    HirType, TypeId,
+    HirType, MallocRuntimeCheck, TypeId,
 };
 
 use crate::error::SemanticError;

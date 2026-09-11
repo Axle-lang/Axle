@@ -15,11 +15,13 @@ use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::seal::{seal, ReassignSource, SealPlan};
 use super::{OriginMap, OriginVariants};
+
 mod walk;
+
+use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId};
-use std::collections::{HashMap, HashSet};
 
 /// Run a read-only escape walk on `block` and return the set of
 /// `HirNodeId`s of `HeapAlloc` nodes that escape.

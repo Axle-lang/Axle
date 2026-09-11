@@ -24,10 +24,9 @@
 
 use std::mem;
 
-use axle_hir::HirArraySegment;
 use axle_hir::{
-    ArithOp, CastKind, CompoundOp, HirCallTarget, HirExpr, HirExprKind, HirLValue, IncDecOp,
-    UnaryOp,
+    ArithOp, CastKind, CompoundOp, HirArraySegment, HirCallTarget, HirExpr, HirExprKind, HirLValue,
+    IncDecOp, UnaryOp,
 };
 use axle_hir_facts::int::transfers;
 use axle_hir_facts::int::ty_range::{fit_or_top, int_type_range};
@@ -428,19 +427,15 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ArraySize;
-    use axle_hir::FunctionId;
-    use axle_hir::HirLenSource;
-    use axle_hir::IndexSignedness;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArraySize, BitOp, BoundsCheckPolicy, FunctionId, HirArithBinary, HirLenSource, HirNodeId,
+        HirType, IndexSignedness, LocalId, ScalarSignedness,
+    };
     use axle_sema_kernel::interval;
 
     use super::*;
     use crate::hir_analyses::range::RangeCtx;
-    use axle_diagnostics::Span;
-    use axle_hir::BitOp;
-    use axle_hir::{
-        BoundsCheckPolicy, HirArithBinary, HirNodeId, HirType, LocalId, ScalarSignedness,
-    };
 
     fn ctx() -> RangeCtx {
         RangeCtx::for_test(Default::default())

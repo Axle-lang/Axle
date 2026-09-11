@@ -265,14 +265,13 @@ fn int_type_max(ty: Option<&HirType>) -> Option<i128> {
 #[cfg(test)]
 mod tests {
     use axle_ast::Mutability;
-    use axle_hir::HirElse;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, BitOp, HirArithBinary, HirAssignExpr, HirBitBinary, HirCmpBinary, HirNodeId,
-        HirVariableDecl,
+        ArithOp, BitOp, HirArithBinary, HirAssignExpr, HirBitBinary, HirCmpBinary, HirElse,
+        HirNodeId, HirVariableDecl,
     };
+
+    use super::*;
 
     /// The induction variable under test.
     const VAR: LocalId = LocalId(0);

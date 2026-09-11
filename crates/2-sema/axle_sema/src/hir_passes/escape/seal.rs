@@ -163,12 +163,13 @@ impl EdgeIndex {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind,
         HirType, HirVariableDecl, LocalId, TypeId,
     };
+
+    use super::*;
 
     fn alloc_expr(id: u32) -> HirExpr {
         HirExpr::new(

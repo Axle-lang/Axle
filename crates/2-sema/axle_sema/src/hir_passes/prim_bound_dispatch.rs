@@ -79,12 +79,13 @@ impl<'a> HirVisitMut for Retargeter<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirCallExpr, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirType,
         TypeId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::dummy()

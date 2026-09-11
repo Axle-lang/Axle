@@ -149,12 +149,12 @@ fn is_const_literal(e: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirLenSource;
-    use axle_hir::ScalarSignedness;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        BoundsCheckPolicy, HirLenSource, HirNodeId, HirType, IndexSignedness, ScalarSignedness,
+    };
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{BoundsCheckPolicy, HirNodeId, HirType, IndexSignedness};
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)

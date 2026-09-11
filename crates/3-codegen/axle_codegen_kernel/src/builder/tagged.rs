@@ -76,9 +76,10 @@ pub fn tag_first_constant<'ctx>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use inkwell::context::Context;
     use inkwell::types::BasicType;
+
+    use super::*;
 
     /// The nominal shape: a payload-free `{ i32 }` takes the selector and
     /// nothing else, and comes back a constant.

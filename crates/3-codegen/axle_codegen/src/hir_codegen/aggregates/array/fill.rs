@@ -188,12 +188,14 @@ fn emit_loop_fill<'ctx, 'hir>(
 
 #[cfg(test)]
 mod size_inclusion_tests {
-    use crate::hir_codegen::aggregates::array::layout::align_for_size;
-    use crate::hir_codegen::types::HirTypeMapper;
-    use axle_hir::HirType;
     use inkwell::context::Context;
     use inkwell::types::BasicTypeEnum;
     use inkwell::AddressSpace;
+
+    use axle_hir::HirType;
+
+    use crate::hir_codegen::aggregates::array::layout::align_for_size;
+    use crate::hir_codegen::types::HirTypeMapper;
 
     /// The byte extent every array path emits — the alloc request, the
     /// memset length, the folded GEP offset — is `HirType::storage_size_bytes`,

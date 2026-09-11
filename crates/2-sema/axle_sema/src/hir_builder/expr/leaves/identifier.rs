@@ -14,8 +14,10 @@
 
 use axle_diagnostics::Span;
 use axle_hir::naming::INTERNAL_PREFIX;
-use axle_hir::{CastKind, FunctionSig, HirCastExpr, HirExpr, HirExprKind, HirFieldExpr, HirType};
-use axle_hir::{FnAbi, HirTypeDef, ScalarSignedness};
+use axle_hir::{
+    CastKind, FnAbi, FunctionSig, HirCastExpr, HirExpr, HirExprKind, HirFieldExpr, HirType,
+    HirTypeDef, ScalarSignedness,
+};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -220,10 +222,10 @@ fn try_resolve_as_self_field(ctx: &mut LowerCtx, name: &str, span: Span) -> Opti
 #[cfg(test)]
 mod tests {
     use axle_ast::Mutability;
+    use axle_hir::{LocalId, ParamId};
 
     use super::*;
     use crate::hir_builder::scope::Symbol;
-    use axle_hir::{LocalId, ParamId};
 
     fn sp() -> Span {
         Span::new(0, 1)

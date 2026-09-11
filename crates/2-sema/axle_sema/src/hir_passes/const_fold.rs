@@ -16,9 +16,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::Mutability;
-use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_function_mut, HirVisitMut};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{visitor, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
 use axle_hir_facts::place::writes::written_locals;
 use axle_sema_kernel::pass::Changed;
 
@@ -316,17 +315,13 @@ fn try_fold_in_place(expr: &mut HirExpr) {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::CompoundOp;
-    use axle_hir::FunctionId;
-    use axle_hir::HirFunctionKind;
-    use axle_hir::HirLValue;
-    use axle_hir::IncDecOp;
-    use axle_hir::ScalarSignedness;
-    use axle_hir::SlotClass;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArithOp, CompoundOp, FunctionId, HirArithBinary, HirFunctionKind, HirLValue, HirNodeId,
+        HirType, IncDecOp, ScalarSignedness, SlotClass,
+    };
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{ArithOp, HirArithBinary, HirNodeId, HirType};
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(

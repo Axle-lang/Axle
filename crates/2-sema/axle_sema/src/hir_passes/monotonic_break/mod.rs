@@ -76,12 +76,13 @@
 mod pattern;
 mod rewrite;
 
+use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
+use axle_hir::{
+    HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind, NodeIdAllocator,
+};
+
 use pattern::{detect_monotonic_flag_pattern, ForbiddenLocals};
 use rewrite::rewrite_body_with_break;
-
-use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::{HirExprKind, HirLValue};
-use axle_hir::{HirFunction, HirProgram, HirStmt, HirStmtKind, NodeIdAllocator};
 
 /// Public entry: walk every function in `program` and apply the
 /// monotonic-flag → break transform in place.
@@ -198,19 +199,16 @@ fn update_writes_only(update: &axle_hir::HirExpr, induction: axle_hir::LocalId) 
 #[cfg(test)]
 mod tests {
     use axle_ast::Mutability;
+    use axle_diagnostics::Span;
     use axle_hir::visitor::HirVisitMut;
-    use axle_hir::HirCallTarget;
-    use axle_hir::HirElse;
-    use axle_hir::LambdaId;
+    use axle_hir::{
+        HirAssignExpr, HirBlock, HirCallTarget, HirElse, HirExpr, HirExprKind, HirForLoopStmt,
+        HirIfStmt, HirLValue, HirNodeId, HirStmt, HirStmtKind, HirType, HirUnaryExpr,
+        HirVariableDecl, LambdaId, LocalId, NodeIdAllocator, UnaryOp,
+    };
 
     use super::pattern::{detect_monotonic_flag_pattern, ForbiddenLocals};
     use super::{header_owns_its_induction, Rewriter};
-    use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirIfStmt, HirLValue,
-        HirNodeId, HirStmt, HirStmtKind, HirType, HirUnaryExpr, HirVariableDecl, LocalId,
-        NodeIdAllocator, UnaryOp,
-    };
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -599,9 +597,10 @@ mod tests {
     /// Guards LOOP_MISC F6.
     #[test]
     fn rewrite_monotonic_produces_break_then_hoisted_stmts() {
+        use axle_hir::NodeIdAllocator;
+
         use super::rewrite::rewrite_body_with_break;
         use super::Rewriter;
-        use axle_hir::NodeIdAllocator;
 
         let inner_assign = assign(0, bool_lit(true));
         let then_block = HirBlock::new(vec![inner_assign], sp());

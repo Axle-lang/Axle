@@ -290,16 +290,14 @@ impl PurityWalker {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirLenSource;
-    use axle_hir::LocalId;
-    use axle_hir::ScalarSignedness;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArithOp, GlobalId, HirArithBinary, HirExprKind, HirFieldExpr, HirFunction, HirIndexExpr,
-        HirNodeId, HirStmt, HirStmtKind, HirType, ParamId, TypeId,
+        HirLenSource, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId, ParamId, ScalarSignedness,
+        TypeId,
     };
+
+    use super::*;
 
     fn make_block(stmts: Vec<HirStmt>) -> HirBlock {
         HirBlock::new(stmts, Span::dummy())

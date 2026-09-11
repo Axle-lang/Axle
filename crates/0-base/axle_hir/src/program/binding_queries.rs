@@ -11,8 +11,7 @@ use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 
 use super::binding::{HirLocal, HirParameter};
-use crate::ids::TypeId;
-use crate::ids::{LocalId, ParamId};
+use crate::ids::{LocalId, ParamId, TypeId};
 use crate::naming;
 use crate::ty::HirType;
 

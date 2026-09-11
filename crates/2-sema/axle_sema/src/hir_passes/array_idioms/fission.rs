@@ -169,17 +169,14 @@ fn is_fission_safe_expr(expr: &HirExpr, touched: &HashSet<LocalId>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::BoundsCheckPolicy;
-    use axle_hir::HirAllocStrategy;
-    use axle_hir::HirLenSource;
-
-    use super::*;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, HirArithBinary, HirAssignExpr, HirIndexExpr, HirNodeId, HirType, HirVariableDecl,
-        IndexSignedness, ScalarSignedness,
+        ArithOp, BoundsCheckPolicy, HirAllocStrategy, HirArithBinary, HirAssignExpr, HirIndexExpr,
+        HirLenSource, HirNodeId, HirType, HirVariableDecl, IndexSignedness, ScalarSignedness,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

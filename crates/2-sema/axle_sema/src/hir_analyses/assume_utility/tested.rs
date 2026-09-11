@@ -14,9 +14,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::UnaryOp;
 use axle_hir::{
     ArithOp, FunctionId, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram,
+    UnaryOp,
 };
 use axle_hir_facts::call::param_index::{param_flow_graph, ParamIndex};
 use axle_hir_facts::call::resolve::FunctionIndex;

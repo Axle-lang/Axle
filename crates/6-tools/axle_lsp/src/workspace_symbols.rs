@@ -10,8 +10,7 @@ use dashmap::DashMap;
 use tower_lsp::lsp_types::{Location, SymbolInformation, SymbolKind, Url};
 
 use axle_diagnostics::SourceMap;
-use axle_hir::naming;
-use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir::{naming, HirProgram, HirTypeDef};
 
 use crate::conversions;
 use crate::document::Document;

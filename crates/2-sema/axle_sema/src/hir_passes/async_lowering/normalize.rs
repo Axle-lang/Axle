@@ -18,10 +18,9 @@ use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::naming::async_await_temp_name;
 use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
-use axle_hir::{visitor, HirArraySegment, NodeBuilder};
 use axle_hir::{
-    HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirVariableDecl, LocalId,
-    NodeIdAllocator,
+    visitor, HirArraySegment, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind,
+    HirVariableDecl, LocalId, NodeBuilder, NodeIdAllocator,
 };
 
 use crate::hir_passes::async_lowering::synth;
@@ -290,9 +289,10 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{ArithOp, HirArithBinary, HirConditional, HirNodeId, HirType, ScalarSignedness};
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

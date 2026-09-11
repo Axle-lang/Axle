@@ -230,10 +230,11 @@ pub(crate) fn pin_reloc_flags(module: &inkwell::module::Module, reloc: Reloc) {
 /// up a generic target machine (~ms); subsequent calls are HashMap
 /// lookup + clone. `None` when LLVM can't resolve the triple.
 fn cached_layout_string(triple: &str) -> Option<String> {
-    use inkwell::targets::TargetTriple;
-    use inkwell::OptimizationLevel;
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
+
+    use inkwell::targets::TargetTriple;
+    use inkwell::OptimizationLevel;
 
     static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));

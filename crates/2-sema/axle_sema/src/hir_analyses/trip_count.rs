@@ -32,10 +32,9 @@ use std::num::NonZeroU32;
 
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::Reason;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTripCount,
-    HirType, LocalId,
+    HirType, LocalId, Reason,
 };
 
 use super::mul_induction;
@@ -143,12 +142,13 @@ fn literal_range_trip_count(iterable: &HirExpr) -> HirTripCount {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirForOfStmt, HirForPattern, HirNodeId, HirRangeBinary, HirType, HirWhileStmt,
         LocalId,
     };
+
+    use super::*;
 
     fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

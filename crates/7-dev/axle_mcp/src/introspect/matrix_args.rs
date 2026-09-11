@@ -112,8 +112,9 @@ pub(super) fn sources(args: &Value) -> Result<Vec<(String, String)>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use serde_json::json;
+
+    use super::*;
 
     /// A mandatory transform is refused at the input boundary, so the caller reads
     /// a sentence instead of an internal diagnostic on a cell.

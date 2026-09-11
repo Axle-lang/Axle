@@ -122,10 +122,11 @@ mod tests {
     //! the asserts here pin down the *type-level* invariants that
     //! make those tests possible.
 
+    use inkwell::context::Context;
+
     use super::*;
     use crate::error::CodegenError;
     use crate::labels;
-    use inkwell::context::Context;
 
     /// Writing through a `LocalSlot::Direct` must fail loudly with
     /// `CodegenError::Internal`. Pre-fix, the cascade

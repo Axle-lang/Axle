@@ -12,8 +12,7 @@
 //! nothing here chooses a node number.
 
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::Reason;
-use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue};
+use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, Reason};
 
 use crate::hir_analyses::bounds_redundancy::access::{affine_of, base_of};
 use crate::hir_analyses::bounds_redundancy::scan::{Mode, Pending, Scan};

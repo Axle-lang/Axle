@@ -97,8 +97,6 @@ mod disqualify;
 
 use std::collections::HashSet;
 
-use disqualify::disqualified_arrays;
-
 use axle_hir::visitor::{
     walk_hir_block_mut, walk_hir_function, walk_hir_stmt, HirVisit, HirVisitMut,
 };
@@ -108,6 +106,7 @@ use axle_hir::{
 };
 
 use super::facts::OwnedStringFacts;
+use disqualify::disqualified_arrays;
 
 /// Upgrade the element cleanup of every local `string[]` proven to own its
 /// payloads, in every user function.

@@ -10,8 +10,7 @@
 
 use std::cmp::Ordering;
 
-use axle_hir::HirTypeDef;
-use axle_hir::{CastKind, HirType};
+use axle_hir::{CastKind, HirType, HirTypeDef};
 
 use crate::hir_builder::ctx::LowerCtx;
 

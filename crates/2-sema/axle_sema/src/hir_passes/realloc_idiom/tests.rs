@@ -9,11 +9,10 @@ use axle_diagnostics::Span;
 use axle_hir::{
     ArithOp, ArrayBulkMode, ArrayElementCleanup, ArraySize, BoundsCheckPolicy, CmpOp, FunctionId,
     HirAllocStrategy, HirArithBinary, HirArrayCopyStmt, HirAssignExpr, HirCallExpr, HirCallTarget,
-    HirCmpBinary, HirExpr, HirFieldExpr, HirFunctionKind, HirIndexExpr, HirLValue, HirLoopMeta,
-    HirMallocArray, HirRangeBinary, HirType, HirTypeDef, HirVariableDecl, HirWhileStmt,
-    IndexSignedness, LocalId, MallocRuntimeCheck, ParamId, TypeId,
+    HirCmpBinary, HirExpr, HirFieldExpr, HirFunctionKind, HirIndexExpr, HirLValue, HirLenSource,
+    HirLoopMeta, HirMallocArray, HirNodeId, HirRangeBinary, HirType, HirTypeDef, HirVariableDecl,
+    HirWhileStmt, IndexSignedness, LocalId, MallocRuntimeCheck, ParamId, RefcountAtomicity, TypeId,
 };
-use axle_hir::{HirLenSource, HirNodeId, RefcountAtomicity};
 
 use super::*;
 

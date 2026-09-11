@@ -17,8 +17,7 @@
 //! decs are emitted by `emit_loop_exit_decs`), so they count as a last
 //! statement that exits even though they do not leave the function.
 
-use axle_hir::control_flow;
-use axle_hir::{HirStmt, HirStmtKind};
+use axle_hir::{control_flow, HirStmt, HirStmtKind};
 
 /// `true` when control cannot fall through past `stmt` to the point where
 /// `rewrite_block` would append scope-exit decs.
@@ -29,9 +28,10 @@ pub(super) fn stmt_exits(stmt: &HirStmt) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirType};
+
+    use super::*;
 
     fn sp() -> Span {
         Span::dummy()

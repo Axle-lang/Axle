@@ -48,8 +48,7 @@ use std::hash::Hasher;
 
 use axle_common::{timed, Profiler};
 use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
-use axle_hir::program;
-use axle_hir::{HirProgram, Reason};
+use axle_hir::{program, HirProgram, Reason};
 use axle_sema_kernel::pass::PassObserver;
 
 /// Files one journal record per scheduled pass.
@@ -145,12 +144,11 @@ impl PassObserver<HirProgram> for Watch {
 
 #[cfg(test)]
 mod tests {
-    use crate::tests::analyze_code;
-    use axle_hir::HirNodeId;
+    use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
+    use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirNodeId, HirProgram};
 
     use super::fingerprint_program;
-    use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-    use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirProgram};
+    use crate::tests::analyze_code;
 
     /// A class hierarchy with an owned heap field — the front-end shape that
     /// fills the program-level tables the assertions below reach for.

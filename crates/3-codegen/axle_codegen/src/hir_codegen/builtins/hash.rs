@@ -88,9 +88,8 @@
 use inkwell::values::{BasicValueEnum, IntValue};
 
 use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::Addr;
-use axle_codegen_kernel::module;
+use axle_codegen_kernel::{downcast, module};
 use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
 use axle_common::hashing::{
     SPLITMIX64_MUL1, SPLITMIX64_MUL2, SPLITMIX64_SHIFT1, SPLITMIX64_SHIFT2, SPLITMIX64_SHIFT3,

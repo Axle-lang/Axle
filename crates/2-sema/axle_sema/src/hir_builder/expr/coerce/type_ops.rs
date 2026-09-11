@@ -17,8 +17,9 @@
 use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::ScalarSignedness;
-use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, HirTypeCheck};
+use axle_hir::{
+    CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, HirTypeCheck, ScalarSignedness,
+};
 use axle_sema_kernel::interval::Interval;
 
 use super::cast_classify::{
@@ -308,12 +309,10 @@ pub(crate) fn type_check(
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::Mutability;
-    use axle_hir::HirTypeDef;
-    use axle_hir::TypeId;
+    use axle_ast::{Expression, ExpressionKind, Mutability, NodeId};
+    use axle_hir::{HirTypeDef, TypeId};
 
     use super::*;
-    use axle_ast::{Expression, ExpressionKind, NodeId};
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -555,8 +554,9 @@ mod tests {
     /// `EnumToInt` arm (not the structural classifier) is exercised.
     #[test]
     fn cast_enum_to_int_is_enum_to_int() {
-        use crate::hir_builder::scope::{Symbol, SymbolKind};
         use axle_hir::LocalId;
+
+        use crate::hir_builder::scope::{Symbol, SymbolKind};
 
         let mut ctx = LowerCtx::new();
         let enum_id = ctx.program.push_type(HirTypeDef::Enum {
@@ -639,8 +639,10 @@ mod tests {
     /// Bind `p : i64` so a `p as ptr<i32>` source classifies as the
     /// `i64 → ptr` reinterpret (only `i64` is the accepted int side).
     fn declare_i64(ctx: &mut LowerCtx, name: &str) -> Expression {
-        use crate::hir_builder::scope::{Symbol, SymbolKind};
         use axle_hir::LocalId;
+
+        use crate::hir_builder::scope::{Symbol, SymbolKind};
+
         ctx.fn_ctx.scope.declare(
             name.into(),
             Symbol {

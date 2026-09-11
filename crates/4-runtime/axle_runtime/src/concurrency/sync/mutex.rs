@@ -107,12 +107,11 @@ impl<T: ?Sized> Drop for MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests {
-    use std::hint;
-
-    use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
-    use std::thread;
+    use std::{hint, thread};
+
+    use super::*;
 
     /// The property the whole type exists for: increments under the lock are
     /// not lost. A broken lock loses some, and the count says so.

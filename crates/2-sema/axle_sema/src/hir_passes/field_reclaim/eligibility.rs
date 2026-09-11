@@ -335,7 +335,6 @@ impl HirVisit for FieldDisqualifier<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -343,6 +342,8 @@ mod tests {
         HirCallTarget, HirField, HirFieldExpr, HirFunction, HirNodeId, HirParameter, HirTypeDef,
         HirVariableDecl, LocalId, MethodId, ParamId, Visibility,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

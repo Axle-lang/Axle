@@ -23,10 +23,9 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    ArrayElementCleanup, HirAllocStrategy, HirExpr, HirExprKind, HirFunctionKind, HirProgram,
-    TypeId,
+    ArrayElementCleanup, ElementOwnership, HirAllocStrategy, HirExpr, HirExprKind, HirFunctionKind,
+    HirProgram, HirType, TypeId,
 };
-use axle_hir::{ElementOwnership, HirType};
 
 /// Top-level entry point: visit every function body, stamping each
 /// allocation site with its finalised strategy.

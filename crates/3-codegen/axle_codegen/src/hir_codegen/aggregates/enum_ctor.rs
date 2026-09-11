@@ -110,13 +110,15 @@ pub(in crate::hir_codegen) fn build_enum_value<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_codegen::compile_hir_to_module;
+    use inkwell::context::Context;
+
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirFunction, HirMatch, HirMatchArm,
         HirNodeId, HirPattern, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId,
     };
-    use inkwell::context::Context;
+
+    use crate::hir_codegen::compile_hir_to_module;
 
     fn i32_expr(n: i128) -> HirExpr {
         HirExpr::new(

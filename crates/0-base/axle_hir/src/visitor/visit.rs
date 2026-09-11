@@ -8,9 +8,9 @@ use crate::expr::{
 };
 use crate::pattern::HirPattern;
 use crate::program::{HirFunction, HirLambda, HirProgram};
-use crate::stmt::HirElse;
 use crate::stmt::{
-    HirBlock, HirCatchClause, HirForPattern, HirResourceDecl, HirStmt, HirStmtKind, NestedItemRef,
+    HirBlock, HirCatchClause, HirElse, HirForPattern, HirResourceDecl, HirStmt, HirStmtKind,
+    NestedItemRef,
 };
 
 /// Traverses a HIR tree without modifying it.

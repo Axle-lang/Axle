@@ -217,17 +217,15 @@ fn taints(edge: &CallEdge) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::tests::analyze_code;
-    use axle_hir::ImportId;
-    use axle_hir::LocalId;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::naming::ctor_of;
     use axle_hir::{
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
+        HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, ImportId, LocalId,
     };
+
+    use super::*;
+    use crate::tests::analyze_code;
 
     fn dummy_fn(name: &str, body: HirBlock, throws: Vec<HirType>) -> HirFunction {
         HirFunction {

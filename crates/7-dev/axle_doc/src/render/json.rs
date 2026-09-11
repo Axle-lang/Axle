@@ -16,8 +16,7 @@ use serde::Serialize;
 use super::doc_block::DocBlock;
 use super::group::{classify_free_functions, FactoryCtor};
 use super::util::{inline_md_html, SignatureParts};
-use crate::extract::Field;
-use crate::extract::{Class, Function, Module, Trait, Visibility};
+use crate::extract::{Class, Field, Function, Module, Trait, Visibility};
 use crate::IndexEntry;
 
 /// Schema marker so the consumer can gate on shape changes.

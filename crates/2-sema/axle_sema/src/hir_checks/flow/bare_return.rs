@@ -32,12 +32,13 @@ impl<'a> HirVisit for BareReturnChecker<'a> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirFunctionKind;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        FunctionId, HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirNodeId, HirStmt, HirType,
+    };
 
     use super::*;
     use crate::error::ErrorCode;
-    use axle_diagnostics::Span;
-    use axle_hir::{FunctionId, HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirType};
 
     fn sp() -> Span {
         Span::dummy()

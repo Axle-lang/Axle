@@ -41,11 +41,11 @@
 mod detect;
 mod local_uses;
 
-use detect::{decl_array_zero_count, for_loop_writes_all};
-use local_uses::{stmt_can_divert, stmt_references_local};
-
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{HirBlock, HirExprKind, HirProgram, HirStmt, HirStmtKind, LocalId};
+
+use detect::{decl_array_zero_count, for_loop_writes_all};
+use local_uses::{stmt_can_divert, stmt_references_local};
 
 /// Public entry: scan every function body and flip `uninit_ok` on
 /// every `ArrayRepeat` that matches the fill-loop pattern.
@@ -130,24 +130,17 @@ fn flip_uninit_ok(stmt: &mut HirStmt) {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::BoundsCheckPolicy;
-    use axle_hir::CallEffect;
-    use axle_hir::FunctionId;
-    use axle_hir::HirAllocStrategy;
-    use axle_hir::HirCallTarget;
-    use axle_hir::HirLenSource;
-    use axle_hir::IndexSignedness;
-    use axle_hir::RangeSignedness;
-    use axle_hir::ScalarSignedness;
-
-    use super::*;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, HirArithBinary, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirForOfStmt,
-        HirForPattern, HirIfStmt, HirIncDecExpr, HirIndexExpr, HirLValue, HirNodeId,
-        HirRangeBinary, HirStmt, HirStmtKind, HirType, HirVariableDecl, IncDecOp, LocalId,
+        ArithOp, BoundsCheckPolicy, CallEffect, FunctionId, HirAllocStrategy, HirArithBinary,
+        HirAssignExpr, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirForOfStmt, HirForPattern,
+        HirIfStmt, HirIncDecExpr, HirIndexExpr, HirLValue, HirLenSource, HirNodeId, HirRangeBinary,
+        HirStmt, HirStmtKind, HirType, HirVariableDecl, IncDecOp, IndexSignedness, LocalId,
+        RangeSignedness, ScalarSignedness,
     };
+
+    use super::*;
 
     /// Element count whose `i32` payload (`HEAP_N * 4` bytes) sits above
     /// `STACK_ALLOC_BYTES_MAX` (32 KiB), so the buffer routes to a heap

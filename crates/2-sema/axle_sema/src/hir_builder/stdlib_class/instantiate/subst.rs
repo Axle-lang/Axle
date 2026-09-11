@@ -204,11 +204,11 @@ pub(crate) fn rebind_kind_class(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ParamId;
     use std::panic;
 
+    use axle_hir::{ArraySize, ParamId};
+
     use super::*;
-    use axle_hir::ArraySize;
 
     fn tid(n: u32) -> TypeId {
         TypeId::new(n)

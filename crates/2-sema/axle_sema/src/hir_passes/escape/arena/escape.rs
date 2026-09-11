@@ -32,8 +32,10 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirArraySegment, HirType};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind};
+use axle_hir::{
+    HirArraySegment, HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind,
+    HirType,
+};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::dataflow;
 

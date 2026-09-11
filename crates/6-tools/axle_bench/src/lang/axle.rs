@@ -29,8 +29,9 @@ pub fn build_axle_build_command(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::path::PathBuf;
+
+    use super::*;
 
     #[test]
     fn axle_build_command_shape() {

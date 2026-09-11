@@ -50,10 +50,12 @@ pub(in crate::hir_codegen) fn attach_from_stamp<'ctx>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use axle_hir::HirType;
     use inkwell::context::Context;
     use inkwell::AddressSpace;
+
+    use axle_hir::HirType;
+
+    use super::*;
 
     /// The non-null predicate sema stamps with: owning / borrowing
     /// wrappers are non-null; `Nullable<_>` and primitives are not.

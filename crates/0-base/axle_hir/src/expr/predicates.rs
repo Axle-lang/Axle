@@ -389,12 +389,13 @@ impl HirExpr {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use super::*;
     use crate::ty::HirType;
     use crate::{
         CastKind, HirAssignExpr, HirCastExpr, HirNodeId, LocalId, ParamId, ScalarSignedness,
     };
-    use axle_diagnostics::Span;
 
     fn assign_to_local(id: u32) -> HirExpr {
         let value = Box::new(HirExpr::new(

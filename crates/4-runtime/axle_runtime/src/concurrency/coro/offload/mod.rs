@@ -105,17 +105,17 @@ pub(crate) fn wait_for_completion(timeout: Duration) {
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
     use std::time::Instant;
 
-    use super::*;
     // `sleep` / `yield_now` only. A thread is created through
     // `crate::os_thread`, never `std::thread::spawn` — see that module
     // for why naming it anywhere in this crate is not free.
     use axle_common::lang::exception_name as exception_class_name;
 
     use super::pool::OFFLOAD_POOL_SIZE;
+    use super::*;
     use crate::thread::with_tasks;
-    use std::thread;
 
     fn await_slot(handle: i64) -> OffloadOutcome {
         let start = Instant::now();

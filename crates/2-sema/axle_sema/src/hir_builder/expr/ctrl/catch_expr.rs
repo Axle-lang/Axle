@@ -30,10 +30,9 @@ use axle_ast::{AxleType, Expression as AstExpression, Mutability};
 use axle_common::abi::runtime_fn::never_returns_axle;
 use axle_common::lang::exception_name;
 use axle_diagnostics::Span;
-use axle_hir::HirCallTarget;
 use axle_hir::{
-    HirAssignExpr, HirBlock, HirCatchClause, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
-    HirTryCatchStmt, HirType, HirVariableDecl, LocalId,
+    HirAssignExpr, HirBlock, HirCallTarget, HirCatchClause, HirExpr, HirExprKind, HirLValue,
+    HirStmt, HirStmtKind, HirTryCatchStmt, HirType, HirVariableDecl, LocalId,
 };
 
 use crate::assignability::AssignContext;
@@ -249,10 +248,11 @@ fn block_terminates(hb: &HirBlock) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::statement::{Statement, StatementKind};
     use axle_ast::{Expression, ExpressionKind, NodeId};
     use axle_hir::TypeId;
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

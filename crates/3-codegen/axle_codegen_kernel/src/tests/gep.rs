@@ -27,8 +27,7 @@ use inkwell::builder::BuilderError;
 use inkwell::context::Context;
 
 use super::i64_fn_fixture;
-use crate::ir::ElemGep;
-use crate::ir::{FnBuilder, IrError};
+use crate::ir::{ElemGep, FnBuilder, IrError};
 
 #[test]
 fn test_gep_in_bounds_on_an_array_emits_an_inbounds_gep() {

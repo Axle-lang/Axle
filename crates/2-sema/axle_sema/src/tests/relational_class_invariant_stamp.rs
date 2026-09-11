@@ -11,8 +11,7 @@
 //! asserts an invariant is *absent* is therefore an anti-OOB tripwire, not a
 //! missed-optimisation check.
 
-use axle_hir::HirTypeDef;
-use axle_hir::{HirClassInvariant, HirFieldTerm};
+use axle_hir::{HirClassInvariant, HirFieldTerm, HirTypeDef};
 
 use super::analyze_code;
 

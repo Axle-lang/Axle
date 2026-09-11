@@ -133,8 +133,9 @@ impl NativeIrRegistry {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use inkwell::module::Linkage;
+
+    use super::*;
 
     /// A tiny self-contained `i32 @leaf_fn(i32)` module, textual IR,
     /// NUL-terminated (the parser's invariant) — same shape as a real

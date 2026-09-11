@@ -204,9 +204,8 @@ pub fn install(level: CpuLevel) {
 
 #[cfg(test)]
 mod tests {
-    use crate::simd_dispatch;
-
     use super::*;
+    use crate::simd_dispatch;
 
     #[test]
     fn fma_f32x4_baseline_matches_scalar() {

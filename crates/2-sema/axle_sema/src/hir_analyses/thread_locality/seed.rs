@@ -263,11 +263,12 @@ pub(super) fn close_over_field_graph(
 
 #[cfg(test)]
 mod tests {
-    use super::close_over_field_graph;
     use std::collections::HashSet;
 
     use axle_diagnostics::Span;
     use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId, Visibility};
+
+    use super::close_over_field_graph;
 
     fn sp() -> Span {
         Span::new(0, 1)

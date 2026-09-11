@@ -5,8 +5,10 @@ use std::mem;
 
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
-use axle_hir::{builtins, ScalarSignedness};
-use axle_hir::{CastKind, FunctionId, HirCastExpr, HirExpr, HirExprKind, HirType, NodeIdAllocator};
+use axle_hir::{
+    builtins, CastKind, FunctionId, HirCastExpr, HirExpr, HirExprKind, HirType, NodeIdAllocator,
+    ScalarSignedness,
+};
 
 use super::trait_box;
 use crate::assignability::AssignContext;
@@ -282,11 +284,10 @@ pub(crate) fn wrap_implicit_widening(ids: &mut NodeIdAllocator, arg: &mut HirExp
 #[cfg(test)]
 mod tests {
     use axle_common::abi::fn_name;
-    use axle_hir::BuiltinId;
-    use axle_hir::HirNodeId;
+    use axle_hir::builtins::{id_for, Arity};
+    use axle_hir::{BuiltinId, HirNodeId};
 
     use super::*;
-    use axle_hir::builtins::{id_for, Arity};
 
     /// Every builtin's arity is checked, not two named ones.
     ///

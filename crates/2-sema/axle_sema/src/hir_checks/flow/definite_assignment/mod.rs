@@ -43,8 +43,9 @@ use std::mem;
 
 use axle_hir::control_flow::{arm_leaves_join, body_can_break_or_continue, stmt_leaves_join};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{visitor, LocalId};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
+use axle_hir::{
+    visitor, HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, LocalId,
+};
 
 use crate::error::SemanticError;
 
@@ -433,18 +434,16 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
 
 #[cfg(test)]
 mod tests {
-    use crate::tests::analyze_code;
-    use axle_hir::HirElse;
-    use axle_hir::HirFunctionKind;
-
-    use super::*;
-    use crate::error::ErrorCode;
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAssignExpr, HirBlock, HirExpr, HirFunction, HirIfStmt, HirLValue, HirLocal,
-        HirNodeId, HirType, HirVariableDecl,
+        FunctionId, HirAssignExpr, HirBlock, HirElse, HirExpr, HirFunction, HirFunctionKind,
+        HirIfStmt, HirLValue, HirLocal, HirNodeId, HirType, HirVariableDecl,
     };
+
+    use super::*;
+    use crate::error::ErrorCode;
+    use crate::tests::analyze_code;
 
     fn sp() -> Span {
         Span::dummy()

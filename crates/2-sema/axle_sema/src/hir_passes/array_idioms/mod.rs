@@ -96,8 +96,6 @@ mod recognise;
 
 use std::collections::HashMap;
 
-use alias::AliasMap;
-
 use axle_hir::visitor::{
     walk_block_rewrite, walk_hir_expr, walk_stmt_rewrite, HirStmtRewrite, HirVisit,
 };
@@ -105,6 +103,8 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirForPattern, HirLocal, HirProgram, HirStmt, HirStmtKind,
     LocalId,
 };
+
+use alias::AliasMap;
 
 pub(super) fn run(program: &mut HirProgram) {
     // Per-body alias map: aliasing is a body-local property, so a
@@ -257,18 +257,15 @@ pub(super) fn references_local(expr: &HirExpr, target: LocalId) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ArithOp;
-    use axle_hir::BoundsCheckPolicy;
-    use axle_hir::HirLenSource;
-    use axle_hir::ScalarSignedness;
-
-    use super::*;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FillByte, HirAllocStrategy, HirArrayFillStmt, HirAssignExpr, HirForOfStmt, HirLValue,
-        HirNodeId, HirRangeBinary, HirType, HirVariableDecl, IndexSignedness, RangeSignedness,
+        ArithOp, BoundsCheckPolicy, FillByte, HirAllocStrategy, HirArrayFillStmt, HirAssignExpr,
+        HirForOfStmt, HirLValue, HirLenSource, HirNodeId, HirRangeBinary, HirType, HirVariableDecl,
+        IndexSignedness, RangeSignedness, ScalarSignedness,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

@@ -127,15 +127,13 @@ fn loaded(addr: IndexClass) -> IndexClass {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::CastKind;
-    use axle_hir::HirLenSource;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, BitOp, BoundsCheckPolicy, HirArithBinary, HirBitBinary, HirIndexExpr, HirNodeId,
-        HirType, IndexSignedness, ScalarSignedness,
+        ArithOp, BitOp, BoundsCheckPolicy, CastKind, HirArithBinary, HirBitBinary, HirIndexExpr,
+        HirLenSource, HirNodeId, HirType, IndexSignedness, ScalarSignedness,
     };
+
+    use super::*;
 
     const IND: LocalId = LocalId(7);
 

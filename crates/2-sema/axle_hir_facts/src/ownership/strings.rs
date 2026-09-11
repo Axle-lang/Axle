@@ -110,9 +110,10 @@ pub fn call_returns_owned_string(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{FunctionId, HirBlock, HirFunction};
+
+    use super::*;
 
     /// A synthesised stdlib method: bodiless (`is_native`) and declared to
     /// return `String`, exactly like a real `#[axle_native]` shim.

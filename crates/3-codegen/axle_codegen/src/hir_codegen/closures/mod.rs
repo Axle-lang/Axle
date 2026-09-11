@@ -23,8 +23,7 @@
 use inkwell::types::{BasicType, StructType};
 use inkwell::values::BasicValueEnum;
 
-use axle_codegen_kernel::calls;
-use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::{calls, downcast};
 use axle_hir::{CaptureSource, EnvTier, HirClosure, HirType, LocalId};
 
 use super::expr::leaves::locals;

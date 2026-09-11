@@ -410,11 +410,13 @@ fn induction_seed(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirNodeId, HirRangeBinary, HirType, RangeSignedness};
     use std::cell::RefCell;
     use std::collections::HashMap;
+
+    use axle_diagnostics::Span;
+    use axle_hir::{HirNodeId, HirRangeBinary, HirType, RangeSignedness};
+
+    use super::*;
 
     fn ctx() -> RangeCtx {
         RangeCtx::for_test(Default::default())

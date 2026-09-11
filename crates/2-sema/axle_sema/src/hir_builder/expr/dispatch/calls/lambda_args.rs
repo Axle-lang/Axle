@@ -9,8 +9,7 @@
 //! argument is actually present.
 
 use axle_ast::{Expression as AstExpression, ExpressionKind};
-use axle_hir::HirTypeDef;
-use axle_hir::{HirCallTarget, HirExpr, HirType, TypeId};
+use axle_hir::{HirCallTarget, HirExpr, HirType, HirTypeDef, TypeId};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
@@ -132,10 +131,10 @@ fn method_param_types(
 
 #[cfg(test)]
 mod tests {
-    use crate::tests::analyze_code;
     use axle_hir::HirType;
 
     use crate::error::ErrorCode;
+    use crate::tests::analyze_code;
 
     /// A hoisted (non-capturing) lambda's `HirFunction` — every lowered
     /// lambda argument lands on `HirProgram.functions` with a name

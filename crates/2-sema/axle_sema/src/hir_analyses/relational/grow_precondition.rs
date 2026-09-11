@@ -28,11 +28,10 @@
 
 use std::collections::HashSet;
 
-use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    CmpOp, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirElse, HirExpr, HirExprKind,
-    HirFunction, HirLValue, HirStmt, HirStmtKind, TypeId,
+    visitor, CmpOp, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirElse, HirExpr,
+    HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, TypeId,
 };
 
 use crate::hir_analyses::relational::decompose::is_self;

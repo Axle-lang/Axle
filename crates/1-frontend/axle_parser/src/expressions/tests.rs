@@ -3,11 +3,11 @@
 #[cfg(test)]
 #[allow(clippy::module_inception)]
 mod tests {
-    use crate::messages;
-
-    use crate::parser::Parser;
     use axle_ast::{Expression, ExpressionKind};
     use axle_lexer::tokenize;
+
+    use crate::messages;
+    use crate::parser::Parser;
 
     fn parse_expr_ok(source: &str) -> Expression {
         let tokens = tokenize(source).expect("Lexer failed");

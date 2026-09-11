@@ -208,6 +208,7 @@ fn assign_to_field_of_heap_pointer_compiles() {
     // }
     use axle_common::OwnershipKind;
     use axle_hir::{HirField, HirParameter, HirTypeDef, ParamId, TypeId};
+
     let point_id = TypeId::new(0);
     let p_param = ParamId::new(0);
     let body = vec![HirStmt::new(

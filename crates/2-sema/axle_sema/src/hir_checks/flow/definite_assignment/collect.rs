@@ -10,8 +10,10 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{visitor, HirType, LocalId};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind};
+use axle_hir::{
+    visitor, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, HirType,
+    LocalId,
+};
 
 /// The locals eligible for the rule: declared without an initialiser
 /// AND never address-taken in the body. An address-taken local is
@@ -143,14 +145,13 @@ impl HirVisit for AssignedAnywhereScan {
 #[cfg(test)]
 mod tests {
     use axle_ast::Mutability;
-    use axle_hir::FunctionId;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, HirAssignExpr, HirBlock, HirFunction, HirNodeId, HirType, HirVariableDecl,
-        LocalId,
+        ArraySize, FunctionId, HirAssignExpr, HirBlock, HirFunction, HirNodeId, HirType,
+        HirVariableDecl, LocalId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::dummy()

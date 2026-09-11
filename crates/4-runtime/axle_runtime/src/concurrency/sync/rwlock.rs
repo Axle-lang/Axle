@@ -119,13 +119,13 @@ impl<T: ?Sized> Drop for RwLockWriteGuard<'_, T> {
 
 #[cfg(test)]
 mod tests {
-    use std::thread::JoinHandle;
-
-    use super::*;
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
     use std::thread;
+    use std::thread::JoinHandle;
+
+    use super::*;
 
     /// Writers under contention must not lose an insertion, and readers
     /// running alongside must never observe a half-written table.

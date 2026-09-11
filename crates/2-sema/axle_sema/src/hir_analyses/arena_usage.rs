@@ -43,15 +43,13 @@ fn body_uses_arena(body: &HirBlock) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ArenaId;
-    use axle_hir::HirAllocStrategy;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirType,
-        TypeId,
+        ArenaId, HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirStmt,
+        HirStmtKind, HirType, TypeId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

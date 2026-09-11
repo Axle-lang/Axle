@@ -18,8 +18,7 @@
 use std::mem;
 
 use axle_diagnostics::Span;
-use axle_hir::TypeId;
-use axle_hir::{FunctionId, HirExpr, HirFunction, HirType};
+use axle_hir::{FunctionId, HirExpr, HirFunction, HirType, TypeId};
 
 use super::body_subst::BodySubstituter;
 use super::subst::{contains_type_param, substitute};

@@ -80,9 +80,10 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use crate::Parser;
     use axle_ast::{AxleType, ClassMember, DeclarationKind};
     use axle_lexer::tokenize;
+
+    use crate::Parser;
 
     fn parse_decl(src: &str) -> DeclarationKind {
         let tokens = tokenize(src).expect("lex");

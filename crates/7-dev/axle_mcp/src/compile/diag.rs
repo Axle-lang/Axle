@@ -183,14 +183,14 @@ pub fn from_codegen(errors: &[axle_codegen::CodegenError], source: &str) -> Vec<
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use axle_codegen::CodegenError;
     use axle_lexer::LexError;
     use axle_parser::ParseError;
-    use axle_sema::ErrorCode;
-    use axle_sema::SemanticError;
+    use axle_sema::{ErrorCode, SemanticError};
 
     use super::*;
-    use serde_json::json;
 
     // ── line_col ─────────────────────────────────────────────────────
     //

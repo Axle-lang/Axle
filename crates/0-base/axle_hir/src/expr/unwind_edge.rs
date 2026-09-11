@@ -116,9 +116,10 @@ impl UnwindEdge {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use super::*;
     use crate::stmt::HirStmtKind;
-    use axle_diagnostics::Span;
 
     fn a_cleanup() -> HirStmt {
         HirStmt::new(HirStmtKind::Break, Span::dummy())

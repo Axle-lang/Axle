@@ -235,9 +235,10 @@ impl<'ctx> FnBuilder<'ctx, '_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use inkwell::context::Context;
     use inkwell::values::AnyValue;
+
+    use super::*;
 
     /// The round trip that makes the flag more than a hope: build a flagged
     /// `trunc`, print the function, and read the flag back off the text.

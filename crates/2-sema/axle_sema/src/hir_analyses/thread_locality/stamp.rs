@@ -231,15 +231,13 @@ impl HirVisitMut for AtomicityStamper<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ArraySize;
-    use axle_hir::FunctionId;
-    use axle_hir::HirAllocStrategy;
-    use axle_hir::HirArraySegment;
-    use axle_hir::HirTypeDef;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArraySize, FunctionId, HirAllocStrategy, HirArraySegment, HirBlock, HirNodeId, HirType,
+        HirTypeDef, Visibility,
+    };
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirNodeId, HirType, Visibility};
 
     fn sp() -> Span {
         Span::new(0, 1)

@@ -83,11 +83,12 @@ impl HirVisitMut for SafeFieldNarrow {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirExpr, HirExprKind, HirFieldExpr, HirFunction, HirNodeId, HirProgram, HirType, TypeId,
     };
+
+    use super::*;
 
     /// Build a `SafeField` access whose receiver carries `receiver_ty`.
     /// The access itself is typed `Nullable(inner)`, matching what sema

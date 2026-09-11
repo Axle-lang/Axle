@@ -8,8 +8,7 @@
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 
-use crate::ids::MethodId;
-use crate::ids::{LocalId, ParamId};
+use crate::ids::{LocalId, MethodId, ParamId};
 use crate::ty::HirType;
 
 /// Storage class for a parameter — picked by sema's

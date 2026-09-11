@@ -1255,8 +1255,10 @@ fn compile_field_access_ir(field_count: usize, index: u32) -> String {
 /// null receiver is unreachable.
 #[test]
 fn safe_field_reads_the_field_only_under_the_null_guard() {
-    use crate::labels;
     use axle_hir::{HirParameter, LoadAbiAttrs, ParamId};
+
+    use crate::labels;
+
     let mut hir = HirProgram::new();
     let ptr_i32 = HirType::Ptr(Some(Box::new(HirType::I32)));
     let node_id = hir.add_type(HirTypeDef::Struct {

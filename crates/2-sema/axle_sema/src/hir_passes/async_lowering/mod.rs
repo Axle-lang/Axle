@@ -237,21 +237,16 @@ fn synth(from: Span) -> Span {
 
 #[cfg(test)]
 mod tests {
-    use crate::pretty;
-    use crate::tests::analyze_code;
     use axle_ast::Mutability;
-    use axle_hir::visitor;
-    use axle_hir::ArithOp;
-    use axle_hir::HirElse;
-    use axle_hir::HirNodeId;
-    use axle_hir::ScalarSignedness;
-
-    use super::*;
     use axle_hir::visitor::{walk_hir_block, HirVisit};
     use axle_hir::{
-        HirAwait, HirBlock, HirCallExpr, HirFunction, HirStmt, HirStmtKind, HirVariableDecl,
-        LocalId,
+        visitor, ArithOp, HirAwait, HirBlock, HirCallExpr, HirElse, HirFunction, HirNodeId,
+        HirStmt, HirStmtKind, HirVariableDecl, LocalId, ScalarSignedness,
     };
+
+    use super::*;
+    use crate::pretty;
+    use crate::tests::analyze_code;
 
     fn sp() -> Span {
         Span::new(0, 1)

@@ -201,9 +201,10 @@ fn slots_for(program: &HirProgram, host: TypeId, fields: &[HirField]) -> Option<
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirType, LayoutRepr, Visibility};
+
+    use super::*;
 
     fn field(name: &str, ty: HirType) -> HirField {
         HirField {

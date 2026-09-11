@@ -65,11 +65,11 @@ pub fn block_registers_arena_finalizer(block: &HirBlock) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::HirAllocStrategy;
+    use axle_diagnostics::Span;
 
     use super::*;
+    use crate::HirAllocStrategy;
     use crate::{ArenaId, HirArenaAllocation, HirNodeId, HirStmt, HirStmtKind, HirType, TypeId};
-    use axle_diagnostics::Span;
 
     fn arena_expr() -> HirExpr {
         HirExpr::new(

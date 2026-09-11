@@ -13,8 +13,7 @@
 //! [`super::shape`] instead, which refuses to answer rather than
 //! approximate.
 
-use axle_hir::ArraySize;
-use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
+use axle_hir::{ArraySize, HirProgram, HirType, HirTypeDef, TypeId};
 
 use crate::hir_analyses::field_inline;
 
@@ -114,9 +113,10 @@ const MAX_RANK_DEPTH: u8 = 8;
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirField, Visibility};
+
+    use super::*;
 
     fn field(name: &str, ty: HirType) -> HirField {
         HirField {

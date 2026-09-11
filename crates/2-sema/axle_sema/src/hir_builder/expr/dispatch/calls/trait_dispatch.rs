@@ -188,11 +188,9 @@ fn check_contract_args(
 
 #[cfg(test)]
 mod tests {
-    use crate::tests::analyze_code;
-    use axle_hir::HirCallTarget;
-    use axle_hir::HirStmtKind;
+    use axle_hir::{HirCallTarget, HirExprKind, HirProgram, HirStmtKind, HirTypeDef, TypeId};
 
-    use axle_hir::{HirExprKind, HirProgram, HirTypeDef, TypeId};
+    use crate::tests::analyze_code;
 
     /// The `TypeId` of the trait named `name`.
     fn trait_id(hir: &HirProgram, name: &str) -> TypeId {

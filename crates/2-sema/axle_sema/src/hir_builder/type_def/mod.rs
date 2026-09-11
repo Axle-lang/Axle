@@ -136,14 +136,14 @@ pub(super) fn diagnose_duplicate_fields<'a>(
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
-
-    use super::*;
     use axle_ast::declaration::{
         EnumDecl, EnumVariant, Mutability, StructDecl, StructField, TypeAliasDecl, Visibility,
     };
     use axle_ast::AxleType;
     use axle_hir::{HirType, HirTypeDef};
+
+    use super::*;
+    use crate::error::ErrorCode;
 
     fn sp() -> Span {
         Span::new(0, 1)

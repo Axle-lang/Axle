@@ -146,16 +146,16 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::builtins;
+    use inkwell::context::Context;
 
-    use crate::hir_codegen::compile_hir_to_module;
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
     use axle_hir::{
-        BuiltinId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
+        builtins, BuiltinId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
         HirProgram, HirStmt, HirStmtKind, HirType, StringId,
     };
-    use inkwell::context::Context;
+
+    use crate::hir_codegen::compile_hir_to_module;
 
     fn sp() -> Span {
         Span::dummy()

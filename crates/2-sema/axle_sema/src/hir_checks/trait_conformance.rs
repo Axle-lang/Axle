@@ -416,15 +416,16 @@ fn subst_self(ty: &HirType, iface_id: TypeId, self_ty: &HirType) -> HirType {
 
 #[cfg(test)]
 mod tests {
-    use axle_common::limits;
-    use axle_hir::naming;
-    use axle_hir::ParamId;
     use std::iter;
+
+    use axle_common::limits;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        naming, FunctionId, HirBlock, HirParameter, HirTraitMethod, HirType, ParamId, TypeId,
+    };
 
     use super::*;
     use crate::error::ErrorCode;
-    use axle_diagnostics::Span;
-    use axle_hir::{FunctionId, HirBlock, HirParameter, HirTraitMethod, HirType, TypeId};
 
     fn sp() -> Span {
         Span::new(0, 1)

@@ -8,8 +8,7 @@
 //! seed edges the CFG walk ([`crate::hir_analyses::relational::cfg`]) attaches to nodes. Every shape it
 //! cannot turn into a sound `≤` bound contributes nothing — never a wrong edge.
 
-use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind};
-use axle_hir::{LogicOp, UnaryOp};
+use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, LogicOp, UnaryOp};
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
 use crate::hir_analyses::relational::terms::{KeyMap, Place, Rel, Term};
@@ -443,11 +442,10 @@ pub(super) fn to_edge(keys: &mut KeyMap, r: Rel) -> Option<(DiffKey, MaxBound)> 
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ScalarSignedness;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirCmpBinary, HirNodeId, HirType, LocalId, ScalarSignedness};
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirCmpBinary, HirNodeId, HirType, LocalId};
 
     fn node(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)

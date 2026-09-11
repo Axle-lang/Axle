@@ -6,8 +6,10 @@
 //! to check: the rewritten HIR is the only witness there is.
 
 use axle_diagnostics::Span;
-use axle_hir::{visitor, CastKind, FunctionId, HirCallTarget, ScalarSignedness};
-use axle_hir::{ArraySize, HirForOfStmt, HirForPattern, HirFunction, HirNodeId, HirRangeBinary};
+use axle_hir::{
+    visitor, ArraySize, CastKind, FunctionId, HirCallTarget, HirForOfStmt, HirForPattern,
+    HirFunction, HirNodeId, HirRangeBinary, ScalarSignedness,
+};
 
 use super::*;
 use crate::hir_analyses::scalar_signedness;

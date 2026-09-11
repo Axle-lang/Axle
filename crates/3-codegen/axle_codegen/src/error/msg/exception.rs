@@ -111,8 +111,9 @@ pub fn diamond_type_mismatch(then_ty: impl Debug, else_ty: impl Debug) -> String
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_hir::TypeId;
+
+    use super::*;
 
     /// [`throw_operand_not_pointer`] and [`free_operand_not_pointer`]
     /// are near-identical factories (same body shape, one word

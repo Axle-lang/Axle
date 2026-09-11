@@ -105,13 +105,13 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirAllocStrategy;
-    use axle_hir::StringId;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, StringId,
+    };
 
     use super::*;
     use crate::error::ErrorCode;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt};
 
     fn sp() -> Span {
         Span::dummy()

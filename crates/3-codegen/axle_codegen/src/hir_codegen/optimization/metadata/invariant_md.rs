@@ -62,10 +62,11 @@ pub(in crate::hir_codegen) fn attach_to_load_value<'ctx>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use inkwell::context::Context;
     use inkwell::values::BasicValue;
     use inkwell::AddressSpace;
+
+    use super::*;
 
     /// `!invariant.load` on a real load must keep the module valid;
     /// a non-load value (here a GEP) is a no-op.

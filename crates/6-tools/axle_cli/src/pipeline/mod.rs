@@ -35,8 +35,7 @@ use std::mem;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use axle_codegen::{Compiler, Reloc};
-use axle_codegen::{OptLevel, TargetSpec};
+use axle_codegen::{Compiler, OptLevel, Reloc, TargetSpec};
 use axle_common::target::TargetFacts;
 use axle_common::Profiler;
 use axle_diagnostics::SourceMap;

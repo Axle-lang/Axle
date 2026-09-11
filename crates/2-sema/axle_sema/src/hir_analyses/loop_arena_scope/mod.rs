@@ -45,10 +45,9 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
-use axle_hir::HirElse;
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirForPattern, HirProgram, HirStmt, HirStmtKind, HirType,
-    LocalId,
+    HirBlock, HirElse, HirExpr, HirExprKind, HirForPattern, HirProgram, HirStmt, HirStmtKind,
+    HirType, LocalId,
 };
 
 mod checker;
@@ -447,16 +446,15 @@ pub(super) fn block_has_arena_alloc(block: &HirBlock) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::FunctionId;
-    use axle_hir::HirAllocStrategy;
-
-    use super::*;
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArenaId, HirArenaAllocation, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirStmt, HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, LocalId, TypeId,
+        ArenaId, FunctionId, HirAllocStrategy, HirArenaAllocation, HirBlock, HirExpr, HirExprKind,
+        HirFunction, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl, HirWhileStmt,
+        LocalId, TypeId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

@@ -15,8 +15,9 @@
 //! answer is a shape the emitters can lower, and a `None` means *no* cleanup is
 //! owed here — never "one is owed but unclassified".
 
-use axle_hir::ArrayElementCleanup;
-use axle_hir::{ElementOwnership, HirExprKind, HirType, LocalId, SlotOwnership, TypeId};
+use axle_hir::{
+    ArrayElementCleanup, ElementOwnership, HirExprKind, HirType, LocalId, SlotOwnership, TypeId,
+};
 
 use super::Walker;
 

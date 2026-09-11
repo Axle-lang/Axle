@@ -2,11 +2,10 @@
 
 use std::fmt::Write;
 
-use axle_hir::HirArraySegment;
 use axle_hir::{
-    CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirBitBinary,
-    HirCallExpr, HirCallTarget, HirCmpBinary, HirCompoundExpr, HirConditional, HirExpr,
-    HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirLValue,
+    CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirArraySegment, HirAssignExpr,
+    HirBitBinary, HirCallExpr, HirCallTarget, HirCmpBinary, HirCompoundExpr, HirConditional,
+    HirExpr, HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirLValue,
     HirLogicBinary, HirMallocArray, HirProgram, HirRangeBinary, HirStructInit, HirUnaryExpr,
     IncDecOp, UnaryOp,
 };
@@ -567,15 +566,13 @@ fn write_conditional(out: &mut String, program: &HirProgram, c: &HirConditional)
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::BoundsCheckPolicy;
-    use axle_hir::HirBlock;
-    use axle_hir::HirLenSource;
-    use axle_hir::IndexSignedness;
-    use axle_hir::ScalarSignedness;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArithOp, BoundsCheckPolicy, HirBlock, HirLenSource, HirNodeId, HirType, IndexSignedness,
+        LambdaId, LocalId, ScalarSignedness,
+    };
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{ArithOp, HirNodeId, HirType, LambdaId, LocalId};
 
     fn prog() -> HirProgram {
         HirProgram::new()

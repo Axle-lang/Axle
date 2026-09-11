@@ -10,14 +10,13 @@ mod referenced_types;
 
 use std::collections::HashSet;
 
-use referenced_types::collect_referenced_types;
-
 use axle_ast::{declaration::DeclarationKind, Program};
 use axle_diagnostics::{SourceId, SourceSpan, Span};
 use axle_hir::stdlib_metadata::StdlibKind;
 
 use super::ctx::LowerCtx;
 use super::{declaration_visitor, passes, stdlib_class};
+use referenced_types::collect_referenced_types;
 
 /// Walk every `use` directive in `ast` and synthesise the stdlib
 /// type / free-function signatures the user referenced.
@@ -241,10 +240,11 @@ pub(super) fn synthesize_prelude(ctx: &mut LowerCtx) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_hir::stdlib_metadata::{
         HirClassExport, HirModuleExport, StdlibMetadata, StdlibModule,
     };
+
+    use super::*;
 
     const MODULE: &str = "std/probe";
 

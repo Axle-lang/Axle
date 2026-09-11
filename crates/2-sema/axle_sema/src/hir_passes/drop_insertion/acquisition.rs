@@ -33,8 +33,7 @@
 //! Entry: the initialiser as the author wrote it, transparent wrappers
 //! included. Exit: an [`Acquisition`], or `None`.
 
-use axle_hir::HirStmtKind;
-use axle_hir::{HirExpr, HirExprKind, HirType, LocalId};
+use axle_hir::{HirExpr, HirExprKind, HirStmtKind, HirType, LocalId};
 use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc, is_fresh_owned_alloc_with};
 use axle_hir_facts::place::alias::peel_transparent;
 use axle_sema_kernel::ownership::Origin;

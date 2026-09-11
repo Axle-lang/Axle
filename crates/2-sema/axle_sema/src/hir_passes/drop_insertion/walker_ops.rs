@@ -12,15 +12,13 @@ use std::collections::HashSet;
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, HirStmtRewrite, HirVisit};
-use axle_hir::{build, naming};
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl,
-    LocalId,
+    build, naming, HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType,
+    HirVariableDecl, LocalId,
 };
 use axle_hir_facts::cfg::unwind;
 
-use super::terminates;
-use super::{collectors::collect_locals, CleanupEntry, Walker};
+use super::{collectors::collect_locals, terminates, CleanupEntry, Walker};
 
 /// The id-derived name a hoisted return-value temp carries. Single-sourced
 /// so [`Walker::hoist_into_temp`] reconstructs it from the id alone instead
@@ -345,22 +343,22 @@ pub(crate) fn collect_throwing_site_ids(block: &HirBlock) -> HashSet<HirNodeId> 
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_passes::drop_insertion::CleanupScope;
-    use crate::hir_passes::drop_insertion::ClosureEnvDrop;
+    use std::collections::HashMap;
+
+    use axle_hir::{
+        AwaitRuntime, CallEffect, FunctionId, HirAllocStrategy, HirAllocation, HirAwait,
+        HirCallExpr, HirCallTarget, NodeIdAllocator, TypeId,
+    };
+    use axle_hir_facts::ownership::retention::OwnershipFacts;
     use axle_sema_kernel::ownership::ReleaseLedger;
 
     use super::super::returns_fresh::ReturnedStorage;
     use super::super::ScopeSerial;
     use super::*;
     use crate::error::SemanticError;
+    use crate::hir_passes::drop_insertion::CleanupScope;
+    use crate::hir_passes::drop_insertion::ClosureEnvDrop;
     use crate::hir_passes::LocalMinter;
-    use axle_hir::TypeId;
-    use axle_hir::{
-        AwaitRuntime, CallEffect, FunctionId, HirAllocStrategy, HirAllocation, HirAwait,
-        HirCallExpr, HirCallTarget, NodeIdAllocator,
-    };
-    use axle_hir_facts::ownership::retention::OwnershipFacts;
-    use std::collections::HashMap;
 
     fn sp() -> Span {
         Span::new(0, 1)

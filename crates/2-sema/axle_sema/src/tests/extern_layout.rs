@@ -6,8 +6,7 @@
 //! because the assertion is a difference — "this type was not permuted" says
 //! nothing unless the same type without the marker was.
 
-use axle_hir::HirTypeDef;
-use axle_hir::{HirProgram, TypeId};
+use axle_hir::{HirProgram, HirTypeDef, TypeId};
 
 use super::analyze_code;
 use crate::error::ErrorCode;

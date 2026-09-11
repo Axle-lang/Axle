@@ -54,10 +54,11 @@ pub(super) fn check_movemask_shape(ctx: &mut LowerCtx, shape: VectorShape, span:
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
-    use crate::{analyze_with_opts, AnalyzeOptions};
     use axle_lexer::tokenize;
     use axle_parser::parse;
+
+    use crate::error::ErrorCode;
+    use crate::{analyze_with_opts, AnalyzeOptions};
 
     /// `v.movemask()` on a float-lane vector must be rejected: codegen
     /// has no float-lane MSB pack, so sema stops it with the

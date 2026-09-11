@@ -55,13 +55,15 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_codegen::expr::compile_hir_to_module;
+    use inkwell::context::Context;
+
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
         HirType, LogicOp,
     };
-    use inkwell::context::Context;
+
+    use crate::hir_codegen::expr::compile_hir_to_module;
 
     fn bool_lit(b: bool) -> HirExpr {
         HirExpr::new(

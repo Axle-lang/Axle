@@ -7,8 +7,7 @@
 //! false`). Here `tail_is_exit = true`: a block's tail expression is the
 //! function's implicit return value, so it counts as termination.
 
-use axle_hir::control_flow;
-use axle_hir::{HirFunction, HirTypeDef, TypeId};
+use axle_hir::{control_flow, HirFunction, HirTypeDef, TypeId};
 
 use crate::error::SemanticError;
 use crate::pretty::pretty_type;
@@ -35,15 +34,13 @@ pub(super) fn check_function(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirFunctionKind;
-    use axle_hir::LocalId;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirNodeId, HirStmt,
-        HirStmtKind, HirType,
+        FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirIfStmt,
+        HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::dummy()

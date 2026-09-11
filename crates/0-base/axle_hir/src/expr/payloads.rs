@@ -23,8 +23,7 @@ pub struct HirLayoutQuery {
 use axle_diagnostics::Span;
 
 use super::call_target::HirLValue;
-use super::HirExpr;
-use super::{call_target, signedness};
+use super::{call_target, signedness, HirExpr};
 use crate::expr::HirReallocSource;
 use crate::ids::{ArenaId, FunctionId, TypeId};
 use crate::ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
@@ -738,9 +737,8 @@ pub struct HirTryUnwrap {
 
 #[cfg(test)]
 mod unwind_carrier_tests {
-    use crate::expr::HirExprKind;
-
     use super::*;
+    use crate::expr::HirExprKind;
     use crate::ids::{ArenaId, HirNodeId};
     use crate::stmt::{HirStmt, HirStmtKind};
 

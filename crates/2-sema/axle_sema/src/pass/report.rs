@@ -34,9 +34,8 @@ pub(crate) fn report_mandatory_transform(
 
 #[cfg(test)]
 mod tests {
-    use crate::Transform;
-
     use super::*;
+    use crate::Transform;
 
     #[test]
     fn test_report_schedule_error_pushes_internal_diagnostic_with_detail() {

@@ -31,8 +31,7 @@
 
 use axle_ast::{AxleType, Expression as AstExpression};
 use axle_diagnostics::Span;
-use axle_hir::ScalarSignedness;
-use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType};
+use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, ScalarSignedness};
 use axle_sema_kernel::interval::Interval;
 
 use crate::error::msg::types;
@@ -139,11 +138,10 @@ pub(crate) fn try_checked_narrow(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::visitor;
+    use axle_hir::{visitor, CastKind, HirExprKind};
 
     use crate::error::ErrorCode;
     use crate::tests::analyze_code;
-    use axle_hir::{CastKind, HirExprKind};
 
     /// Collects the kind of every cast a body carries.
     struct CastKinds(Vec<CastKind>);

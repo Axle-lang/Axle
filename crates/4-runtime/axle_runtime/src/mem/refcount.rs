@@ -227,10 +227,8 @@ pub extern "C" fn axle_weak_decrement(user_ptr: *mut u8) {
 
 #[cfg(test)]
 mod tests {
-    use std::env;
     use std::process::Command;
-    use std::ptr;
-    use std::thread;
+    use std::{env, ptr, thread};
 
     use super::*;
 

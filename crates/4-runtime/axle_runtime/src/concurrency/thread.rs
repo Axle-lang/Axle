@@ -41,8 +41,7 @@ use axle_common::lang::exception_name;
 use crate::lazy_slot::LazySlot;
 use crate::os_thread::JoinHandle;
 use crate::task_table::{TaskTable, ThreadOutcome};
-use crate::{coro_scheduler, exception, marshal, thread_teardown};
-use crate::{halt, os_thread};
+use crate::{coro_scheduler, exception, halt, marshal, os_thread, thread_teardown};
 
 /// The single-threaded latch lives in [`crate::spawn_latch`]; the stdlib
 /// reads it through this module, so the names resolve here unchanged.

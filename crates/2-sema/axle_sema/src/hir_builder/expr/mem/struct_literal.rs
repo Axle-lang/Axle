@@ -22,11 +22,12 @@
 use std::mem;
 
 use axle_ast::expression::FieldInit;
-use axle_ast::Expression as AstExpression;
-use axle_ast::Mutability;
+use axle_ast::{Expression as AstExpression, Mutability};
 use axle_diagnostics::Span;
-use axle_hir::{HirBlock, HirStmtKind, HirTypeDef};
-use axle_hir::{HirExpr, HirExprKind, HirFieldInit, HirStmt, HirStructInit, HirType, TypeId};
+use axle_hir::{
+    HirBlock, HirExpr, HirExprKind, HirFieldInit, HirStmt, HirStmtKind, HirStructInit, HirType,
+    HirTypeDef, TypeId,
+};
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
@@ -397,12 +398,11 @@ fn check_field_assignable(
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::Visibility;
+    use axle_ast::{ExpressionKind, NodeId, Visibility};
+    use axle_hir::TypeId;
 
     use super::*;
     use crate::hir_builder::ctx::FieldLayoutEntry;
-    use axle_ast::{ExpressionKind, NodeId};
-    use axle_hir::TypeId;
 
     fn sp() -> Span {
         Span::new(0, 1)

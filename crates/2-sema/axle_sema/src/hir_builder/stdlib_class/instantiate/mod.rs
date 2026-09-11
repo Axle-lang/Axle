@@ -54,19 +54,20 @@ pub(in crate::hir_builder) use free_fn::monomorphise_call as monomorphise_free_f
 use std::collections::{HashMap, HashSet};
 
 use mint::TemplateShape;
+
 pub(crate) use queries::method_substitution;
 pub(crate) use queries::type_name;
 use queries::wrap_class_or_handle;
 pub(crate) use subst::{contains_type_param, map_user_ids, rebind_kind_class, substitute};
 
-use super::synthesize;
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_ast::AxleType;
 use axle_common::limits::MAX_INSTANTIATE_DEPTH;
 use axle_diagnostics::Span;
 use axle_hir::{HirField, HirType, HirTypeDef, TypeId};
 
+use super::synthesize;
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 use method_clone::clone_method_for_instance;
 
 /// Identity key for a concrete type-argument list — keys the
@@ -443,8 +444,7 @@ fn try_instantiate_inner(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ArenaId;
-    use axle_hir::ArraySize;
+    use axle_hir::{ArenaId, ArraySize};
 
     use super::*;
 

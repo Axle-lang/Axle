@@ -34,8 +34,7 @@
 
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::ArraySize;
-use axle_hir::{HirExpr, HirExprKind, HirLayoutQuery, HirType, TypeId};
+use axle_hir::{ArraySize, HirExpr, HirExprKind, HirLayoutQuery, HirType, TypeId};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

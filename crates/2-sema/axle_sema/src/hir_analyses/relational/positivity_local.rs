@@ -129,16 +129,14 @@ impl<F: FnMut(&HirExpr) -> bool> HirVisit for Walk<F> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ArithOp;
-    use axle_hir::EnvTier;
-    use axle_hir::FunctionId;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        Capture, CaptureMode, CompoundOp, HirAssignExpr, HirCompoundExpr, HirExpr, HirIncDecExpr,
-        HirNodeId, HirType, HirVariableDecl, IncDecOp, LocalId,
+        ArithOp, Capture, CaptureMode, CompoundOp, EnvTier, FunctionId, HirAssignExpr,
+        HirCompoundExpr, HirExpr, HirIncDecExpr, HirNodeId, HirType, HirVariableDecl, IncDecOp,
+        LocalId,
     };
+
+    use super::*;
 
     const ID: u32 = 7;
 

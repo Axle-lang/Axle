@@ -9,10 +9,9 @@ use tower_lsp::lsp_types::{Location, Position, Url};
 
 use axle_diagnostics::Span;
 use axle_hir::ids::TypeId;
-use axle_hir::HirType;
 use axle_hir::{
     walk_hir_expr, walk_hir_program, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-    HirProgram, HirTypeDef, HirVisit, LocalId, ParamId,
+    HirProgram, HirType, HirTypeDef, HirVisit, LocalId, ParamId,
 };
 
 use crate::conversions::{self, position_to_offset};

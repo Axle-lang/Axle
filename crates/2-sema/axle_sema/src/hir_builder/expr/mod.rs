@@ -38,8 +38,9 @@ pub use mem::{allocation, collections};
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::HirArraySegment;
-use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirType, IncDecOp, LogicOp};
+use axle_hir::{
+    ArithOp, BitOp, CmpOp, HirArraySegment, HirExpr, HirExprKind, HirType, IncDecOp, LogicOp,
+};
 
 use super::ctx::LowerCtx;
 use crate::error::SemanticError;

@@ -11,13 +11,11 @@
 
 use std::collections::HashSet;
 
-use axle_hir::NodeBuilder;
-use axle_hir::{HirBlock, HirExprKind, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirBlock, HirExprKind, HirStmt, HirStmtKind, HirType, NodeBuilder};
 
-use super::terminates;
 use super::{
     collectors::{collect_exit_escaping_locals, collect_locals},
-    CleanupEntry, ScopeSerial, Walker,
+    terminates, CleanupEntry, ScopeSerial, Walker,
 };
 use crate::error::SemanticError;
 use crate::hir_passes::drop_insertion::CleanupScope;

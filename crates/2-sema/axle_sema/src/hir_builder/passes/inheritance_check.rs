@@ -184,12 +184,12 @@ fn chain_ending(
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
-
-    use super::*;
     use axle_ast::declaration::{ClassDecl, ClassMember, Declaration, DeclarationKind};
     use axle_ast::{AxleType, Program};
     use axle_common::NodeId;
+
+    use super::*;
+    use crate::error::ErrorCode;
 
     fn sp() -> Span {
         Span::new(0, 1)

@@ -188,9 +188,11 @@ fn reaches(edges: &HashMap<u32, Vec<u32>>, from: TypeId, target: TypeId) -> bool
 
 #[cfg(test)]
 mod tests {
-    use super::{drop_cycles, FieldRef};
-    use axle_hir::TypeId;
     use std::collections::HashMap;
+
+    use axle_hir::TypeId;
+
+    use super::{drop_cycles, FieldRef};
 
     /// `(class, field) -> child` for a hand-built edge list.
     fn graph(edges: &[(u32, u32, u32)]) -> (Vec<FieldRef>, HashMap<FieldRef, TypeId>) {

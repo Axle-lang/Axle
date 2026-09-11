@@ -279,9 +279,10 @@ fn check_intrinsic_width<'ctx>(
 
 #[cfg(test)]
 mod tests {
+    use inkwell::context::Context;
+
     use super::family::{BITREVERSE, BSWAP, CTLZ, CTPOP, CTTZ, FSHL, FSHR};
     use super::{BitIntrinsicRow, OperandShape};
-    use inkwell::context::Context;
 
     /// The `(family, width)` pairs the registration rows in [`super::super`]
     /// name.

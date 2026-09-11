@@ -168,19 +168,19 @@ pub fn walk_pattern(visitor: &mut dyn AstVisitor, pattern: &Pattern) {
 
 #[cfg(test)]
 mod tests {
-    use crate::declaration::StructDecl;
-    use crate::pattern::ForPattern;
-    use crate::program::Program;
+    use axle_common::NodeId;
+    use axle_diagnostics::Span;
 
     use super::*;
+    use crate::declaration::StructDecl;
     use crate::declaration::{
         ClassDecl, Declaration, DeclarationKind, FunctionDecl, Mutability, VariableDecl,
     };
     use crate::expression::{Expression, ExpressionKind};
+    use crate::pattern::ForPattern;
+    use crate::program::Program;
     use crate::statement::{CatchClause, ResourceDecl};
     use crate::types::AxleType;
-    use axle_common::NodeId;
-    use axle_diagnostics::Span;
 
     /// Records one tag per `visit_*` call, in call order. `visit_statement`
     /// / `visit_pattern` push a bare marker (their content is opaque to the

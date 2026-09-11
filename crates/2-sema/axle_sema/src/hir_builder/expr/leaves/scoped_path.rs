@@ -300,8 +300,9 @@ fn payload_enum_variant(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::{Expression, ExpressionKind, NodeId};
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

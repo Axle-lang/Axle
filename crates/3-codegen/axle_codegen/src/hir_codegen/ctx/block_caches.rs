@@ -68,17 +68,19 @@ impl<'a, 'ctx> BlockCacheRegistry<'a, 'ctx> {
 
 #[cfg(test)]
 mod tests {
+    use inkwell::context::Context;
+    use inkwell::module::Module;
+    use inkwell::values::{BasicValueEnum, InstructionValue, PointerValue};
+
+    use axle_codegen_kernel::caches::{LlvmTypeId, LlvmTypeIdentity, SsaIdentity};
+    use axle_hir::{ArithOp, HirNodeId};
+
     use super::*;
     use crate::hir_codegen::ctx::cache_keys::{
         ArithCacheKey, CastCacheKey, CastOp, GepCacheKey, GepIndex,
     };
     use crate::hir_codegen::ctx::emit_state::HeapPtrSlot;
     use crate::labels;
-    use axle_codegen_kernel::caches::{LlvmTypeId, LlvmTypeIdentity, SsaIdentity};
-    use axle_hir::{ArithOp, HirNodeId};
-    use inkwell::context::Context;
-    use inkwell::module::Module;
-    use inkwell::values::{BasicValueEnum, InstructionValue, PointerValue};
 
     /// How many caches [`seed_every_cache`] fills — every one `BlockCaches`
     /// holds. Compared against `ScopedCacheSet::registered`, so the seeding

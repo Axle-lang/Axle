@@ -163,12 +163,10 @@ fn apply_bit(op: BitOp, lhs: i128, rhs: i128, ty: &HirType) -> Option<i128> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::LocalId;
-    use axle_hir::ScalarSignedness;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirArithBinary, HirNodeId, HirUnaryExpr, LocalId, ScalarSignedness};
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirArithBinary, HirNodeId, HirUnaryExpr};
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(

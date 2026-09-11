@@ -11,9 +11,9 @@ use std::iter;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{
-    primitive_methods, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId,
+    primitive_methods, HirArraySegment, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirType,
+    HirTypeDef, TypeId,
 };
-use axle_hir::{HirArraySegment, HirTypeDef};
 
 use super::{named_args, trait_dispatch, trait_fallback};
 use crate::error::SemanticError;

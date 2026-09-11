@@ -235,14 +235,16 @@ fn lower_llvm_call<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_codegen::expr::compile_hir_to_module;
-    use crate::hir_codegen::test_support::fn_from_stmts as mk;
+    use inkwell::context::Context;
+
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt,
         HirStmtKind, HirType,
     };
-    use inkwell::context::Context;
+
+    use crate::hir_codegen::expr::compile_hir_to_module;
+    use crate::hir_codegen::test_support::fn_from_stmts as mk;
 
     fn int_lit(v: i128) -> HirExpr {
         HirExpr::new(

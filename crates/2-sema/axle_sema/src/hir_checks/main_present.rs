@@ -39,11 +39,10 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
-    use axle_hir::HirBlock;
+    use axle_hir::{FunctionId, HirBlock, HirFunction, HirParameter, HirType};
 
     use super::*;
-    use axle_hir::{FunctionId, HirFunction, HirParameter, HirType};
+    use crate::error::ErrorCode;
 
     fn main_fn(return_type: HirType, params: Vec<HirParameter>) -> HirFunction {
         HirFunction {

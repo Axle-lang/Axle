@@ -32,10 +32,10 @@ use std::mem;
 use axle_ast::expression::{LambdaBody, LambdaParam};
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{naming, FnAbi, HirFunctionKind};
 use axle_hir::{
-    Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, FunctionId, FunctionSig,
-    HirBlock, HirClosure, HirExpr, HirExprKind, HirLambda, HirParameter, HirType, LambdaId,
+    naming, Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, FnAbi, FunctionId,
+    FunctionSig, HirBlock, HirClosure, HirExpr, HirExprKind, HirFunctionKind, HirLambda,
+    HirParameter, HirType, LambdaId,
 };
 
 use super::lambda_capture::{reject_capture, rewrite_body_captures, scan_captures};
@@ -355,11 +355,12 @@ fn lower_body(ctx: &mut LowerCtx, body: &LambdaBody) -> (HirBlock, HirType) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::statement::Block as AstBlock;
     use axle_ast::types::AxleType;
     use axle_common::NodeId;
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

@@ -127,16 +127,14 @@ fn seal_merge(cg: &mut ProgramCodegen<'_, '_>) -> Result<(), CodegenError> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ParamAbiAttrs;
-    use axle_hir::SlotClass;
-
-    use crate::Compiler;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
         ColdArm, HirBlock, HirElse, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirNodeId,
-        HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, ParamId,
+        HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, ParamAbiAttrs, ParamId, SlotClass,
     };
+
+    use crate::Compiler;
 
     const COND_ID: u32 = 5;
 

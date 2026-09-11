@@ -11,8 +11,7 @@
 //! valid pointers (e.g., string literals for format strings). Callers are responsible
 //! for ensuring pointer validity.
 
-use crate::alloc_stats;
-use crate::{halt, os_time};
+use crate::{alloc_stats, halt, os_time};
 
 // ============ System Functions (available to lli) ============
 

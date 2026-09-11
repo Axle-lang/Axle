@@ -347,19 +347,13 @@ fn reaches_root_through_an_index(expr: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ArithOp;
-    use axle_hir::BuiltinId;
-    use axle_hir::CastKind;
-    use axle_hir::CompoundOp;
-    use axle_hir::IncDecOp;
-    use axle_hir::LocalId;
-    use axle_hir::StringId;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirAssignExpr, HirBlock, HirCallExpr, HirFunction, HirNodeId, HirType, ParamId, TypeId,
+        ArithOp, BuiltinId, CastKind, CompoundOp, HirAssignExpr, HirBlock, HirCallExpr,
+        HirFunction, HirNodeId, HirType, IncDecOp, LocalId, ParamId, StringId, TypeId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::dummy()

@@ -195,15 +195,13 @@ fn ops_of(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::decision;
-    use axle_hir::HirExpr;
-    use axle_hir::HirNodeId;
-    use axle_hir::HirStmt;
-    use axle_hir::HirStmtKind;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        decision, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirStmt,
+        HirStmtKind, HirType, ParamId,
+    };
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirExprKind, HirFunction, HirParameter, HirType, ParamId};
 
     fn sp() -> Span {
         Span::dummy()

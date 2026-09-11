@@ -382,9 +382,11 @@ impl<'a> ExceptionVisitor<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_covered_chain;
-    use axle_hir::TypeId;
     use std::collections::HashSet;
+
+    use axle_hir::TypeId;
+
+    use super::is_covered_chain;
 
     /// Build an id-chain from raw `TypeId` numbers (most-derived first),
     /// the shape `thrown_chains` produces for its id projection.

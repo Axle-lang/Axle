@@ -92,8 +92,9 @@ fn type_name_of(program: &HirProgram, id: TypeId) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
+
+    use super::*;
 
     fn class(name: &str, base: Option<TypeId>) -> HirTypeDef {
         HirTypeDef::Class {

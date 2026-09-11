@@ -28,8 +28,9 @@ pub fn build_rust_command(source: &Path, output: &Path, opt_level: u8) -> Vec<St
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::path::PathBuf;
+
+    use super::*;
 
     #[test]
     fn rust_command_shape() {

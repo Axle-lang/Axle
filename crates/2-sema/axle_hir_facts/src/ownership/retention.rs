@@ -24,8 +24,7 @@
 //! shared call-target resolution).
 
 use axle_common::OwnershipKind;
-use axle_hir::{ContainerMove, HirCallTarget, HirProgram};
-use axle_hir::{HirFunctionKind, HirTypeDef};
+use axle_hir::{ContainerMove, HirCallTarget, HirFunctionKind, HirProgram, HirTypeDef};
 
 use crate::ownership::param::store_away;
 
@@ -258,9 +257,10 @@ impl OwnershipFacts {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::HirTypeDef;
+
     use super::OwnershipFacts;
     use crate::test_support::analyze_code;
-    use axle_hir::HirTypeDef;
 
     /// A constructor that parks a *borrowed* value parameter in a field
     /// retains it, whatever the convention says. Reading only

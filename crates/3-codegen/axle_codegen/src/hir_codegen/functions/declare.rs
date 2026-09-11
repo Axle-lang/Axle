@@ -6,9 +6,8 @@
 use inkwell::module::Linkage;
 use inkwell::values::FunctionValue;
 
-use axle_codegen_kernel::annotate;
 use axle_codegen_kernel::annotate::{AttrKind, FnAttrPlan};
-use axle_codegen_kernel::module;
+use axle_codegen_kernel::{annotate, module};
 use axle_hir::{HirFunction, HirParameter, HirType};
 
 use super::return_policy::effective_return_type;

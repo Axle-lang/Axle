@@ -7,12 +7,12 @@
 //! ordered run is [`super::transforms_schedule`].
 
 use axle_common::SimdCapabilities;
-
-use super::transforms_schedule::XformInputs;
-use crate::hir_passes::transform::{MandatoryTransform, Transform};
 #[cfg(test)]
 use axle_hir::HirProgram;
 use axle_sema_kernel::pass::PassTier;
+
+use super::transforms_schedule::XformInputs;
+use crate::hir_passes::transform::{MandatoryTransform, Transform};
 
 /// Per-pass on/off table. Defaults to "everything off"; the canonical presets
 /// are [`TransformsToggle::all`] and [`TransformsToggle::floor`]. Each field

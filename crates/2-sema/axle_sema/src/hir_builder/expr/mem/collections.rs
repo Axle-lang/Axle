@@ -11,14 +11,12 @@
 //! requires an integer index (shared with the write path), and stamps
 //! the `BoundsCheckPolicy` codegen reads.
 
-use axle_ast::Expression as AstExpression;
-use axle_ast::ExpressionKind;
+use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{
-    refresh_subtree_ids, ArraySize, HirArraySegment, HirExpr, HirExprKind, HirIndexExpr, HirType,
-    HirTypeDef, NodeBuilder, TupleShape,
+    refresh_subtree_ids, ArraySize, HirAllocStrategy, HirArraySegment, HirExpr, HirExprKind,
+    HirIndexExpr, HirType, HirTypeDef, IndexSignedness, NodeBuilder, TupleShape,
 };
-use axle_hir::{HirAllocStrategy, IndexSignedness};
 
 use super::{array_concat, owning_array};
 use crate::assignability::AssignContext;
@@ -475,9 +473,7 @@ pub(crate) fn index_of_lowered(
 #[cfg(test)]
 mod tests {
     use axle_ast::Mutability;
-    use axle_hir::BoundsCheckPolicy;
-    use axle_hir::HirLenSource;
-    use axle_hir::LocalId;
+    use axle_hir::{BoundsCheckPolicy, HirLenSource, LocalId};
 
     use super::*;
 

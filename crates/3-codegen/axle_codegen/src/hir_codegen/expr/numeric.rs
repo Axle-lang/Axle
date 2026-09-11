@@ -149,8 +149,9 @@ pub(in crate::hir_codegen) fn float_bits(ty: FloatType<'_>) -> Result<u32, Codeg
 
 #[cfg(test)]
 mod tests {
-    use super::float_bits;
     use inkwell::context::Context;
+
+    use super::float_bits;
 
     #[test]
     fn test_float_bits_f32_f64_return_widths() {

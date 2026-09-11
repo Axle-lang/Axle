@@ -652,8 +652,9 @@ pub fn ir_shape_violation_detailed(what: &str, detail: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_hir::TypeId;
+
+    use super::*;
 
     /// [`index_lvalue_non_indexable`] (the write/lvalue path) and
     /// [`index_receiver_not_indexable`] (the shared read+write receiver

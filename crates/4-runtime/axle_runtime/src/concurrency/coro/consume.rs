@@ -324,8 +324,7 @@ pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
 #[cfg(test)]
 mod tests {
     use std::ptr;
-    use std::time::Duration;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use super::*;
     use crate::coro::{register_offload, OffloadOutcome};
@@ -422,8 +421,9 @@ mod tests {
     /// once. A leak still fails: the count never moves.
     #[test]
     fn test_cancelling_an_offload_releases_its_owned_result() {
-        use crate::coro::types::ResultDrop;
         use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use crate::coro::types::ResultDrop;
 
         static RELEASED: AtomicUsize = AtomicUsize::new(0);
         extern "C" fn count_release(_ptr: *mut u8) {

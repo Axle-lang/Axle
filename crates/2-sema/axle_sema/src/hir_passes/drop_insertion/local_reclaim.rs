@@ -434,19 +434,17 @@ fn value_reads_local(value: &HirExpr, id: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_passes::drop_insertion::returns_fresh;
     use axle_common::OwnershipKind;
-    use axle_hir::FunctionId;
-    use axle_hir::HirCallTarget;
-    use axle_hir::ParamId;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirFunction, HirLocal,
-        HirMallocArray, HirNodeId, HirProgram, HirVariableDecl, MallocRuntimeCheck, TypeId,
+        ArraySize, FunctionId, HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock,
+        HirCallTarget, HirFunction, HirLocal, HirMallocArray, HirNodeId, HirProgram,
+        HirVariableDecl, MallocRuntimeCheck, ParamId, TypeId,
     };
     use axle_hir_facts::ownership::retention::OwnershipFacts;
+
+    use super::*;
+    use crate::hir_passes::drop_insertion::returns_fresh;
 
     fn sp() -> Span {
         Span::dummy()

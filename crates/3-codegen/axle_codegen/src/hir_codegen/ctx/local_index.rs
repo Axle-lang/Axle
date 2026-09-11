@@ -127,8 +127,9 @@ fn fill_positions(
 
 #[cfg(test)]
 mod tests {
-    use super::{fill_positions, LOCAL_INDEX_NONE};
     use axle_hir::{HirLocal, LocalId};
+
+    use super::{fill_positions, LOCAL_INDEX_NONE};
 
     fn local(id: u32) -> HirLocal {
         HirLocal {

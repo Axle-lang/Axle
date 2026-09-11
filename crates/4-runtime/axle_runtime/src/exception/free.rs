@@ -66,9 +66,8 @@ pub unsafe extern "C" fn axle_exception_free(ptr: *mut u8) {
 
 #[cfg(test)]
 mod tests {
-    use crate::exception;
-
     use super::*;
+    use crate::exception;
     use crate::exception::slot;
 
     /// A heap exception object (a real `libc::malloc` allocation, distinct

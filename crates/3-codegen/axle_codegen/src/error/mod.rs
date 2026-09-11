@@ -152,8 +152,9 @@ impl From<IrError> for CodegenError {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_hir::{MethodId, TypeId};
+
+    use super::*;
 
     /// Each constructor maps to its enum variant and the `thiserror`
     /// `Display` carries the documented stable prefix — the wording

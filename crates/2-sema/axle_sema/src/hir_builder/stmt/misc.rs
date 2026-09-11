@@ -7,8 +7,7 @@ use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
-use axle_hir::{naming, HirTypeDef};
-use axle_hir::{HirStmt, HirStmtKind, HirType};
+use axle_hir::{naming, HirStmt, HirStmtKind, HirType, HirTypeDef};
 
 use super::{block, convert_statement};
 use crate::assignability::AssignContext;
@@ -180,9 +179,10 @@ fn resolve_super_target(ctx: &LowerCtx) -> Option<axle_hir::FunctionId> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

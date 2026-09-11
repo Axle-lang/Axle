@@ -91,17 +91,13 @@ impl HirVisit for WeakScanner {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirFunctionKind;
-    use axle_hir::LocalId;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        FunctionId, HirBlock, HirExpr, HirField, HirFunction, HirFunctionKind, HirNodeId, HirStmt,
+        HirStmtKind, HirType, LocalId, TypeId, Visibility,
+    };
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::HirType;
-    use axle_hir::Visibility;
-    use axle_hir::{
-        FunctionId, HirBlock, HirExpr, HirField, HirFunction, HirNodeId, HirStmt, HirStmtKind,
-        TypeId,
-    };
 
     fn empty_fn(body: HirBlock) -> HirFunction {
         HirFunction {

@@ -120,15 +120,15 @@ impl HirVisit for PositiveDivisorCollector<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::DivGuard;
     use std::iter;
 
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirArithBinary, HirBlock, HirExpr, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirType,
-        LocalId, ScalarSignedness,
+        DivGuard, HirArithBinary, HirBlock, HirExpr, HirFunction, HirNodeId, HirStmt, HirStmtKind,
+        HirType, LocalId, ScalarSignedness,
     };
+
+    use super::*;
 
     fn node(id: u32, ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), ty, kind)

@@ -340,12 +340,13 @@ fn emit_guard_with<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_codegen::CodegenOptions;
+    use inkwell::context::Context;
 
-    use super::*;
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::HirProgram;
-    use inkwell::context::Context;
+
+    use super::*;
+    use crate::hir_codegen::CodegenOptions;
 
     /// Build a bare `ProgramCodegen` over an empty `HirProgram` and
     /// position its builder inside a fresh host function so runtime

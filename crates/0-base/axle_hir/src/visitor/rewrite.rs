@@ -40,8 +40,7 @@ use std::mem;
 
 use super::visit_mut::{walk_hir_expr_mut, HirVisitMut};
 use crate::expr::{HirExpr, HirExprKind};
-use crate::stmt::HirElse;
-use crate::stmt::{HirBlock, HirStmt, HirStmtKind};
+use crate::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind};
 
 /// In-place statement-list rewriter. A pass implements only the
 /// `rewrite_stmt` arms it cares about and delegates the rest to
@@ -279,12 +278,13 @@ pub fn rewrite_value_blocks_in_stmt<V: HirStmtRewrite + ?Sized>(v: &mut V, stmt:
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use super::*;
     use crate::expr::{HirExpr, HirExprKind};
     use crate::ids::HirNodeId;
     use crate::stmt::{HirForLoopStmt, HirIfStmt, HirWhileStmt};
     use crate::ty::HirType;
-    use axle_diagnostics::Span;
 
     fn expr_stmt(id: u32) -> HirStmt {
         let e = HirExpr::new(

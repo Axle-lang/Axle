@@ -1,7 +1,6 @@
 //! Return-type lookup helpers for resolved call targets.
 
-use axle_hir::{builtins, HirTypeDef};
-use axle_hir::{FunctionId, HirCallTarget, HirType, VectorOp};
+use axle_hir::{builtins, FunctionId, HirCallTarget, HirType, HirTypeDef, VectorOp};
 
 use crate::hir_builder::ctx::LowerCtx;
 

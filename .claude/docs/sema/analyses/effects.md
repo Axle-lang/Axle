@@ -327,6 +327,9 @@ unresolvable target — stays retaining and leaks instead.
 
 ### What counts as escaping
 
+`disqualify.rs` holds the withdrawal half: `mod.rs` proposes a candidate per
+owning initialiser, and every rule that takes one back lives there.
+
 A candidate is also dropped when its pointer reaches a longer-lived location: a
 non-local lvalue, an aggregate initialiser, **or an allocation's constructor
 arguments**. That last one is not an aggregate in the HIR — `StackAlloc` /

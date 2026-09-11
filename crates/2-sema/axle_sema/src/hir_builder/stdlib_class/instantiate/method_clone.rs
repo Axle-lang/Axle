@@ -22,8 +22,7 @@ use std::collections::HashSet;
 use std::mem;
 
 use axle_common::abi::stdlib_symbol;
-use axle_hir::HirTypeDef;
-use axle_hir::{HirFunction, HirType, TypeId};
+use axle_hir::{HirFunction, HirType, HirTypeDef, TypeId};
 
 use super::body_subst::BodySubstituter;
 use super::subst::{rebind_kind_class, remap_user_id, substitute};

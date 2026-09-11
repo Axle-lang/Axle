@@ -20,6 +20,7 @@ mod signatures;
 use axle_hir::{FunctionId, GlobalId, HirType, MethodId, TypeId};
 
 use crate::hir_builder::module_key::ModuleKey;
+
 pub(crate) use signatures::resolve_user_type_in;
 pub(crate) use signatures::{NamingCache, SignatureTable};
 use std::collections::HashMap;

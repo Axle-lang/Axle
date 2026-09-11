@@ -9,10 +9,9 @@ use std::mem;
 
 use axle_common::target::TargetFacts;
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::HirNodeId;
 use axle_hir::{
-    CrateId, HirCallTarget, HirExpr, HirExprKind, HirLocal, HirProgram, HirType, LocalId,
-    NodeBuilder, NodeIdAllocator, StringId, TypeId,
+    CrateId, HirCallTarget, HirExpr, HirExprKind, HirLocal, HirNodeId, HirProgram, HirType,
+    LocalId, NodeBuilder, NodeIdAllocator, StringId, TypeId,
 };
 
 use super::function_ctx::FunctionCtx;
@@ -677,11 +676,11 @@ impl Default for LowerCtx {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
     use axle_diagnostics::Span;
     use axle_hir::stdlib_metadata::StdlibModule;
-    use axle_hir::CmpOp;
-    use axle_hir::ScalarSignedness;
-    use std::slice;
+    use axle_hir::{CmpOp, ScalarSignedness};
 
     use super::*;
     use crate::hir_builder::bounds::PlaceKey;

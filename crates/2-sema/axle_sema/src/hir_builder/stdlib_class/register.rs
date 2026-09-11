@@ -351,9 +351,10 @@ pub(super) fn register_empty_ctor(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirFunctionKind, ParamId, SelfAbiKind};
+
+    use super::*;
 
     /// A handle class keeps the by-value `User(class)` self — the shape
     /// `declare::abi_param_slice` strips before the native `_new` LLVM

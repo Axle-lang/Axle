@@ -79,14 +79,13 @@ impl HirVisit for ClosureConcurrencyWalk<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::FnAbi;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        Capture, CaptureMode, CaptureSource, EnvTier, FunctionId, HirBlock, HirClosure, HirExpr,
-        HirExprKind, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
+        Capture, CaptureMode, CaptureSource, EnvTier, FnAbi, FunctionId, HirBlock, HirClosure,
+        HirExpr, HirExprKind, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

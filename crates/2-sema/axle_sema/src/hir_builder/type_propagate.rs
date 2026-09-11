@@ -88,9 +88,10 @@ fn binding_key(expr: &HirExpr) -> Option<TypeKey> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirLogicBinary, HirNodeId, HirType, HirUnaryExpr, LocalId, TypeId};
+
+    use super::*;
 
     fn class_local(id: u32, class: u32) -> HirExpr {
         HirExpr::new(

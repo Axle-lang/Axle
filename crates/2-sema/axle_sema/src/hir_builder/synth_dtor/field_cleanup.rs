@@ -8,10 +8,9 @@
 
 use std::collections::HashSet;
 
-use axle_hir::PointerNullability;
 use axle_hir::{
     ArrayElementCleanup, ArraySize, ElementOwnership, HirExpr, HirExprKind, HirFieldExpr, HirStmt,
-    HirStmtKind, HirType, NodeIdAllocator, ParamId, SlotOwnership, TypeId,
+    HirStmtKind, HirType, NodeIdAllocator, ParamId, PointerNullability, SlotOwnership, TypeId,
 };
 
 /// `true` for a field whose value owns a heap allocation this pass
@@ -301,11 +300,9 @@ pub(crate) fn field_cleanup_stmt_with_receiver(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ArenaId;
-    use axle_hir::FnAbi;
+    use axle_hir::{ArenaId, ArraySize, FnAbi, FunctionSig, HirType, TypeId};
 
     use super::*;
-    use axle_hir::{ArraySize, FunctionSig, HirType, TypeId};
 
     // Which field shapes a teardown releases, asked one variant at a time.
     //

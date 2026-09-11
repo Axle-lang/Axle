@@ -362,16 +362,13 @@ impl HirVisit for CleanCollect<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ArraySize;
-    use axle_hir::CallEffect;
-    use axle_hir::FunctionId;
-    use axle_hir::TypeId;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirAllocStrategy, HirCallExpr, HirMallocArray, HirNodeId, HirType, MallocRuntimeCheck,
+        ArraySize, CallEffect, FunctionId, HirAllocStrategy, HirCallExpr, HirMallocArray,
+        HirNodeId, HirType, MallocRuntimeCheck, TypeId,
     };
+
+    use super::*;
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I8, kind)

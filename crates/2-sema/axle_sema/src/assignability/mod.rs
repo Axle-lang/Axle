@@ -299,8 +299,9 @@ pub fn promote_numeric(a: &HirType, b: &HirType) -> Option<HirType> {
 
 #[cfg(test)]
 mod promote_tests {
-    use super::*;
     use HirType::*;
+
+    use super::*;
 
     #[test]
     fn wider_wins_for_ints() {
@@ -337,12 +338,12 @@ mod promote_tests {
 
 #[cfg(test)]
 mod tests {
+    use HirType::*;
+
     use axle_diagnostics::Span;
-    use axle_hir::HirAllocStrategy;
-    use axle_hir::HirNodeId;
+    use axle_hir::{HirAllocStrategy, HirNodeId};
 
     use super::*;
-    use HirType::*;
 
     // ── Identity ─────────────────────────────────────────────────────
 

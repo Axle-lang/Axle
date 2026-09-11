@@ -15,15 +15,13 @@ mod for_of_array;
 
 use axle_ast::pattern::ForPattern;
 use axle_ast::statement::Block as AstBlock;
-use axle_ast::Mutability;
-use axle_ast::{Expression as AstExpression, Statement as AstStatement};
+use axle_ast::{Expression as AstExpression, Mutability, Statement as AstStatement};
 use axle_common::{SimdCapabilities, VectorizeHint};
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirBlock, HirDoWhileStmt, HirExpr, HirForLoopStmt, HirForPattern, HirStmt, HirStmtKind,
-    HirType, HirWhileStmt,
+    HirBlock, HirDoWhileStmt, HirExpr, HirExprKind, HirForLoopStmt, HirForPattern, HirLoopMeta,
+    HirStmt, HirStmtKind, HirType, HirWhileStmt,
 };
-use axle_hir::{HirExprKind, HirLoopMeta};
 
 use super::{block, convert_statement, convert_statement_seq};
 use crate::error::SemanticError;
@@ -345,9 +343,10 @@ fn declare_iter_binding(ctx: &mut LowerCtx, name: &str, elem_ty: &HirType) -> ax
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

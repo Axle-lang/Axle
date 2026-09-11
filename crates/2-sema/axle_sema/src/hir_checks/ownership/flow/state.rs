@@ -254,8 +254,9 @@ pub(super) fn dedupe_errors_from(errors: &mut Vec<SemanticError>, from: usize) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::SourceSpan;
+
+    use super::*;
 
     fn at(start: u32) -> Span {
         Span::new(start, start + 1)

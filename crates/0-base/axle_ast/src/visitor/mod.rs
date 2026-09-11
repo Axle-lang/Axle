@@ -1,5 +1,6 @@
-use crate::declaration::{Annotation, EnumDecl, FunctionDecl, TraitDecl, UseDecl};
-use crate::declaration::{ClassDecl, Declaration, StructDecl};
+use crate::declaration::{
+    Annotation, ClassDecl, Declaration, EnumDecl, FunctionDecl, StructDecl, TraitDecl, UseDecl,
+};
 use crate::expression::Expression;
 use crate::pattern::Pattern;
 use crate::program::Program;

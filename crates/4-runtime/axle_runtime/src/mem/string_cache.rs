@@ -128,8 +128,7 @@ pub(crate) fn retained_blocks() -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use std::ptr;
-    use std::thread;
+    use std::{ptr, thread};
 
     use super::*;
 

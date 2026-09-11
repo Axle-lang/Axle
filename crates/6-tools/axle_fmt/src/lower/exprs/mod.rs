@@ -14,6 +14,8 @@ mod matching;
 use calls::{lower_args, method_call, struct_init};
 mod patterns;
 
+use axle_ast::{BinaryOp, Expression, ExpressionKind, LambdaBody, LambdaParam, StringPart};
+
 use crate::doc::{concat, indent, join, text, Doc};
 use crate::lower::types::type_str;
 use crate::lower::{lower_block, punctuated, punctuated_with_trailing, LowerCtx};
@@ -21,7 +23,6 @@ use atoms::{
     bin_prec, bin_sym, escape_char, escape_in_interp, escape_string, expr_prec, float_lit,
     unary_sym,
 };
-use axle_ast::{BinaryOp, Expression, ExpressionKind, LambdaBody, LambdaParam, StringPart};
 use patterns::lower_pattern;
 
 /// Lower an expression to a document, preserving the author's parentheses

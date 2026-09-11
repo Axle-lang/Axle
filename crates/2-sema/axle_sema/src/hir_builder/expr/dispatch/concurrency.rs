@@ -3,8 +3,7 @@
 
 use axle_ast::{Expression as AstExpression, ExpressionKind as AstKind};
 use axle_diagnostics::Span;
-use axle_hir::naming;
-use axle_hir::{AwaitRuntime, HirAwait, HirExpr, HirExprKind, HirType};
+use axle_hir::{naming, AwaitRuntime, HirAwait, HirExpr, HirExprKind, HirType};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -149,11 +148,11 @@ fn flag_borrowed_caller_locals(ctx: &mut LowerCtx, arg: &HirExpr) {
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
+    use axle_ast::{Expression, ExpressionKind, NodeId};
     use axle_hir::FunctionId;
 
     use super::*;
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use crate::error::ErrorCode;
 
     fn sp() -> Span {
         Span::new(0, 1)

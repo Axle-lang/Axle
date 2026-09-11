@@ -9,9 +9,8 @@ use inkwell::values::{
 };
 
 use axle_codegen_kernel::annotate::MdBuilder;
-use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Addr, Cond, FnBuilder};
-use axle_codegen_kernel::types;
+use axle_codegen_kernel::{downcast, types};
 use axle_common::abi;
 
 use super::ProgramCodegen;

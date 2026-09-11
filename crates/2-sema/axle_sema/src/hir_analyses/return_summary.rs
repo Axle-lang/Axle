@@ -179,9 +179,10 @@ fn is_summarisable(f: &HirFunction) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType};
+
+    use super::*;
 
     fn lit(id: u32, n: i128) -> HirExpr {
         HirExpr::new(

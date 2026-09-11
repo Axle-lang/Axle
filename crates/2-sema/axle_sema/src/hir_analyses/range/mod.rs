@@ -437,19 +437,17 @@ impl HirVisit for ThresholdCollector<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirLValue;
-    use axle_hir::HirLenSource;
-    use axle_hir::ProvenRange;
-
-    use super::*;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArithOp, ArraySize, BoundsCheckPolicy, HirArithBinary, HirAssignExpr, HirBlock, HirExpr,
-        HirExprKind, HirForOfStmt, HirForPattern, HirFunction, HirIndexExpr, HirLoopMeta,
-        HirNodeId, HirRangeBinary, HirStmt, HirStmtKind, HirType, HirVariableDecl, HirWhileStmt,
-        IndexSignedness, RangeSignedness, ScalarSignedness,
+        HirExprKind, HirForOfStmt, HirForPattern, HirFunction, HirIndexExpr, HirLValue,
+        HirLenSource, HirLoopMeta, HirNodeId, HirRangeBinary, HirStmt, HirStmtKind, HirType,
+        HirVariableDecl, HirWhileStmt, IndexSignedness, ProvenRange, RangeSignedness,
+        ScalarSignedness,
     };
+
+    use super::*;
 
     fn node(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

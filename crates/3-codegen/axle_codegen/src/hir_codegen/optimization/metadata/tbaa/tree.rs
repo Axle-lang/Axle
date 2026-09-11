@@ -322,10 +322,12 @@ mod tests {
         assert!(tree.struct_node("Clash", &one).is_some());
     }
 
-    use super::*;
-    use axle_hir::HirType;
     use inkwell::context::Context;
     use inkwell::AddressSpace;
+
+    use axle_hir::HirType;
+
+    use super::*;
 
     /// A load + store both carrying `!tbaa` for the same primitive
     /// must keep the module valid. The two distinct-primitive tags

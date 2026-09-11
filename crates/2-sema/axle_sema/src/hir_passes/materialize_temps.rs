@@ -48,9 +48,9 @@ use std::mem;
 
 use axle_common::Mutability;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::{naming, NodeBuilder};
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType, NodeIdAllocator,
+    naming, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType, NodeBuilder,
+    NodeIdAllocator,
 };
 
 use crate::hir_passes::LocalMinter;
@@ -357,12 +357,13 @@ impl HirVisitMut for Rewriter<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         CallEffect, FunctionId, HirCallExpr, HirCallTarget, HirFunction, HirNodeId,
         HirVariableDecl, LocalId,
     };
+
+    use super::*;
 
     fn call(id: u32, ty: HirType, args: Vec<HirExpr>) -> HirExpr {
         HirExpr::new(

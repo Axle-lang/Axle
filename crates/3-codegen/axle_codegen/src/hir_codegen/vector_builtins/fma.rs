@@ -13,8 +13,7 @@ use inkwell::types::VectorType;
 use inkwell::values::{BasicValueEnum, VectorValue};
 
 use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::module;
+use axle_codegen_kernel::{downcast, module};
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorShape};
 
@@ -139,14 +138,16 @@ fn emit_runtime_fma<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use crate::error::CodegenError;
-    use crate::hir_codegen::compile_hir_to_module;
+    use inkwell::context::Context;
+
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
         HirProgram, HirStmt, HirStmtKind, VectorElem, VectorOp, VectorShape,
     };
-    use inkwell::context::Context;
+
+    use crate::error::CodegenError;
+    use crate::hir_codegen::compile_hir_to_module;
 
     fn sp() -> Span {
         Span::dummy()

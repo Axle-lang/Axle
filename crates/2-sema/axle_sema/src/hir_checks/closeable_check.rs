@@ -46,10 +46,9 @@ use std::collections::{HashMap, HashSet};
 use axle_common::abi;
 use axle_hir::naming::{CLOSEABLE_RELEASE_METHOD, CLOSEABLE_TRAIT_NAME};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{naming, visitor, HirTypeDef};
 use axle_hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, LocalId,
-    TypeId,
+    naming, visitor, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
+    HirStmtKind, HirTypeDef, LocalId, TypeId,
 };
 
 use super::harness;
@@ -306,16 +305,15 @@ impl<'a> HirVisit for CloseableVisitor<'a> {
 #[cfg(test)]
 mod tests {
     use axle_common::abi::stdlib_symbol;
-    use axle_hir::SlotClass;
-
-    use super::*;
-    use crate::error::ErrorCode;
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirCallExpr, HirField, HirFunction, HirFunctionKind, HirLocal,
         HirNodeId, HirParameter, HirStmt, HirStmtKind, HirTraitMethod, HirType, HirTypeDef,
-        MethodId, ParamId, TypeId, Visibility,
+        MethodId, ParamId, SlotClass, TypeId, Visibility,
     };
+
+    use super::*;
+    use crate::error::ErrorCode;
 
     fn sp() -> Span {
         Span::new(0, 1)

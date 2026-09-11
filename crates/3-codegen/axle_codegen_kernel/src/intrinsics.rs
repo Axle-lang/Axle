@@ -126,9 +126,10 @@ pub fn get_or_create_global<'ctx>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use inkwell::context::Context;
     use inkwell::module::Linkage;
+
+    use super::*;
 
     /// Declaring the same `(name, type)` twice must return the identical
     /// [`FunctionValue`] and leave exactly one declaration on the module —

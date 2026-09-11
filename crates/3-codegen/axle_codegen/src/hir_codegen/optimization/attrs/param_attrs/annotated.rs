@@ -30,8 +30,9 @@ pub(in crate::hir_codegen) fn attrs(p: &HirParameter, shape: SlotShape) -> Vec<A
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_hir::ParamAbiAttrs;
+
+    use super::*;
 
     fn param(noalias: bool) -> HirParameter {
         HirParameter {

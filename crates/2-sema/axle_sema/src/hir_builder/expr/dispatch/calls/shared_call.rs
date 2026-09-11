@@ -5,8 +5,7 @@
 
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::PointerNullability;
-use axle_hir::{HirExpr, HirExprKind, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirType, PointerNullability};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

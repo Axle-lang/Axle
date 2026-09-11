@@ -115,16 +115,16 @@ fn pack_lane_bits<'ctx>(
 
 #[cfg(test)]
 mod tests {
-    use crate::error::CodegenError;
-    use axle_hir::ParamId;
+    use inkwell::context::Context;
 
-    use crate::hir_codegen::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirProgram, HirStmt, HirStmtKind, HirType, VectorElem, VectorOp, VectorShape,
+        HirProgram, HirStmt, HirStmtKind, HirType, ParamId, VectorElem, VectorOp, VectorShape,
     };
-    use inkwell::context::Context;
+
+    use crate::error::CodegenError;
+    use crate::hir_codegen::compile_hir_to_module;
 
     fn sp() -> Span {
         Span::dummy()

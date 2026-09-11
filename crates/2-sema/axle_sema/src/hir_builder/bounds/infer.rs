@@ -100,12 +100,11 @@ fn infer_interval(expr: &HirExpr, scope: &BoundsScope) -> Interval {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ScalarSignedness;
+    use axle_diagnostics::Span;
+    use axle_hir::{ArithOp, HirArithBinary, HirNodeId, HirType, LocalId, ScalarSignedness};
 
     use super::*;
     use crate::hir_builder::bounds::PlaceKey;
-    use axle_diagnostics::Span;
-    use axle_hir::{ArithOp, HirArithBinary, HirNodeId, HirType, LocalId};
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(

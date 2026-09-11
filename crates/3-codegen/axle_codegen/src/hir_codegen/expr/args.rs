@@ -244,15 +244,15 @@ fn array_arg_pointer<'ctx>(
 
 #[cfg(test)]
 mod tests {
+    use inkwell::context::Context;
+
     use axle_codegen_kernel::ir::Addr;
-    use axle_hir::Stamped;
+    use axle_diagnostics::Span;
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir::{ArraySize, HirNodeId, HirProgram, HirType, LocalId, ParamId, Stamped};
 
     use super::*;
     use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
-    use axle_diagnostics::Span;
-    use axle_hir::stdlib_metadata::StdlibMetadata;
-    use axle_hir::{ArraySize, HirNodeId, HirProgram, HirType, LocalId, ParamId};
-    use inkwell::context::Context;
 
     /// Build a bare `ProgramCodegen` with the builder positioned in a fresh
     /// `void()` function entry block, ready to emit an assume — mirrors

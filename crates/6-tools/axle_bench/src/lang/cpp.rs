@@ -26,8 +26,9 @@ pub fn build_cpp_command(source: &Path, output: &Path, opt_level: u8) -> Vec<Str
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::path::PathBuf;
+
+    use super::*;
 
     #[test]
     fn cpp_command_shape() {

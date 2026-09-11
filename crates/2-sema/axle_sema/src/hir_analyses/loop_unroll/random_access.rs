@@ -287,16 +287,13 @@ fn walk_expr_children<'a>(e: &'a HirExpr, f: &mut dyn FnMut(&'a HirExpr)) {
 #[cfg(test)]
 mod tests {
     use axle_ast::Mutability;
-    use axle_hir::ArithOp;
-    use axle_hir::CompoundOp;
-    use axle_hir::HirLenSource;
-    use axle_hir::IncDecOp;
-    use axle_hir::ScalarSignedness;
-    use axle_hir::TypeId;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArithOp, BoundsCheckPolicy, CompoundOp, HirIndexExpr, HirLenSource, HirNodeId, HirStmt,
+        HirType, IncDecOp, IndexSignedness, ScalarSignedness, TypeId,
+    };
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{BoundsCheckPolicy, HirIndexExpr, HirNodeId, HirStmt, HirType, IndexSignedness};
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)

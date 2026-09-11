@@ -48,14 +48,14 @@ mod substitute;
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use substitute::substitute_ctor_body;
-
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{
     CtorDisposition, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
     HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, NodeIdAllocator, ParamId,
     TypeId,
 };
+
+use substitute::substitute_ctor_body;
 
 /// One inlinable constructor, snapshotted under a shared borrow of the
 /// program before the mutable splicing walk begins.
@@ -396,15 +396,14 @@ impl Splicer<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_common::Mutability;
-    use axle_common::OwnershipKind;
-
-    use super::*;
+    use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirField, HirLValue,
         HirNodeId, HirParameter, HirStmt, HirVariableDecl, LocalId, ParamId, Visibility,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::dummy()

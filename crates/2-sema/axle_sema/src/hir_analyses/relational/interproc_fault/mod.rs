@@ -35,12 +35,10 @@
 mod call_site;
 use std::collections::{HashMap, HashSet};
 
-use call_site::{collect_call_sites, site_facts, CallArgs};
-
-use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, TypeId,
+    visitor, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram,
+    TypeId,
 };
 use axle_sema_kernel::relational::{forget_keys, intersect, Dbc};
 
@@ -52,6 +50,7 @@ use crate::hir_analyses::relational::size_effect::{
 use crate::hir_analyses::relational::terms::{Place, Term};
 use crate::hir_analyses::relational::trace::{self, rel_trace};
 use crate::hir_analyses::relational::ty_facts::{class_of, int_bits};
+use call_site::{collect_call_sites, site_facts, CallArgs};
 
 /// What a synthesised length-guard needs to *emit* a read of a container
 /// parameter's length: its class, the field holding the length, and the width

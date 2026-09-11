@@ -212,12 +212,10 @@ fn lone(interval: Interval, source: SourceTag) -> NonNegFacts {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::HirExpr;
-    use axle_hir::HirNodeId;
-    use axle_hir::HirType;
+    use axle_hir::{HirExpr, HirNodeId, HirType};
+    use axle_sema_kernel::interval::{NEG_INF, POS_INF};
 
     use super::*;
-    use axle_sema_kernel::interval::{NEG_INF, POS_INF};
 
     /// The divergence this module exists for: the lattice reading calls ⊥
     /// non-negative, the reader refuses it. A test that only checked the

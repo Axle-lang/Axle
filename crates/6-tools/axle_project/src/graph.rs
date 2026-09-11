@@ -24,8 +24,7 @@
 //! buffer for the active file); failures surface as [`ResolveError`] data,
 //! never printed here.
 
-use std::collections::BTreeSet;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
@@ -334,11 +333,9 @@ pub fn disk_read(path: &Path) -> io::Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::env;
+    use std::{env, fs, process};
 
     use super::*;
-    use std::fs;
-    use std::process;
 
     /// Throwaway `src/` tree under the OS temp dir; the caller removes it.
     /// The name carries the pid + tag so parallel tests don't collide.

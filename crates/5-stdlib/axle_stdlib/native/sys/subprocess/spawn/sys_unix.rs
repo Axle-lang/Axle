@@ -21,9 +21,8 @@ use std::ffi::CString;
 use std::os::raw::{c_char, c_int};
 use std::ptr;
 
-use actions::{pipe, Fd, FileActions};
-
 use super::{Captured, SpawnPlan, SpawnRefusal, Stdio, NO_STATUS, READ_CHUNK_BYTES};
+use actions::{pipe, Fd, FileActions};
 
 /// This thread's `errno`.
 ///

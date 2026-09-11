@@ -24,8 +24,7 @@ use inkwell::types::{BasicType, BasicTypeEnum, FunctionType};
 use inkwell::values::{CallSiteValue, PointerValue};
 use inkwell::AddressSpace;
 
-use super::{CallArgs, FnParams};
-use super::{FnBuilder, IrResult};
+use super::{CallArgs, FnBuilder, FnParams, IrResult};
 
 /// How a function value carries — and therefore how it is called.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,8 +110,9 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use inkwell::context::Context;
+
+    use super::*;
 
     #[test]
     fn test_code_fn_type_thin_takes_exactly_the_declared_parameters() {

@@ -7,8 +7,7 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::HirArraySegment;
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
+use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
 
 use super::{block_has_arena_alloc, expr_is_arena};
 

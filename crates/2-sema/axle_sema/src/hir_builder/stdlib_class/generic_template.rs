@@ -26,8 +26,7 @@ use std::collections::HashMap;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::{GenericBodyRefs, HirFunctionExport};
 use axle_hir::visitor::HirVisitMut;
-use axle_hir::{naming, HirTypeDef};
-use axle_hir::{FunctionId, HirType, MethodId, StringId, TypeId};
+use axle_hir::{naming, FunctionId, HirType, HirTypeDef, MethodId, StringId, TypeId};
 
 use super::body_remap::{remap_stdlib_body, IdDrift, MethodSlotRemapper};
 use super::instantiate::{map_user_ids, rebind_kind_class};

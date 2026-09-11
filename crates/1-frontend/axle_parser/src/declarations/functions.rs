@@ -1,9 +1,9 @@
 //! Function, parameter, and exception parsing.
 
 use axle_ast::{
-    AxleType, DeclarationKind, ExternAbi, FunctionDecl, OwnershipKind, Parameter, Visibility,
+    AxleType, Block, DeclarationKind, ExternAbi, ExternLink, FunctionDecl, OwnershipKind,
+    Parameter, Visibility,
 };
-use axle_ast::{Block, ExternLink};
 use axle_lexer::Token;
 
 use crate::error::ParseError;

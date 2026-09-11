@@ -129,10 +129,11 @@ fn classify_leaf(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::declaration::{PathSegment, UseTree};
     use axle_diagnostics::Span;
     use axle_hir::stdlib_metadata::{HirModuleExport, StdlibMetadata, StdlibModule};
+
+    use super::*;
 
     /// One path segment with a dummy span.
     fn seg(name: &str) -> PathSegment {

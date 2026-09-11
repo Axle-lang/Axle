@@ -28,8 +28,7 @@ use std::process::Command;
 
 use tempfile::TempDir;
 
-use super::supervise;
-use super::{flamegraph, hot, ProfileReport, ProfileSpec, Sampler};
+use super::{flamegraph, hot, supervise, ProfileReport, ProfileSpec, Sampler};
 use crate::consts::{
     AXLE_SUBCMD_BUILD, BIN_PERF, ENV_AXLE_DEBUG_INFO, ENV_PROFILE_OUT, ENV_TRUTHY, FLAG_OPT_SHORT,
     FLAG_OUTPUT_SHORT, FLAG_PROFILE_HOOKS, FLAG_VERSION, LANG_AXLE, PERF_ARGV_SEP,

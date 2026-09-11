@@ -276,14 +276,14 @@ pub fn walk_stmt_tree(visitor: &mut dyn StatementVisitor, stmt: &Statement) {
 
 #[cfg(test)]
 mod tests {
-    use crate::declaration::Mutability;
+    use axle_common::NodeId;
+    use axle_diagnostics::Span;
 
     use super::*;
+    use crate::declaration::Mutability;
     use crate::expression::{Expression, ExpressionKind};
     use crate::pattern::ForPattern;
     use crate::types::AxleType;
-    use axle_common::NodeId;
-    use axle_diagnostics::Span;
 
     /// Records one tag per `visit_*` call, in call order. Each tag embeds
     /// enough of the visited node's own data (an int literal value, a

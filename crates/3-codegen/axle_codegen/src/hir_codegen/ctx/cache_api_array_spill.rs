@@ -38,10 +38,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
+    use inkwell::context::Context;
+
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{HirNodeId, HirProgram};
-    use inkwell::context::Context;
+
+    use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
 
     /// Build a bare `ProgramCodegen` with the builder positioned in a
     /// fresh `void()` function entry block — mirrors

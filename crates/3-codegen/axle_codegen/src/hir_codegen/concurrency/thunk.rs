@@ -32,11 +32,10 @@ use std::any;
 use inkwell::types::{BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
 
-use axle_codegen_kernel::calls;
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
-use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::Cond;
 use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels, SynthFn, SynthFnPlan};
+use axle_codegen_kernel::{calls, downcast};
 use axle_common::abi::symbol;
 use axle_hir::HirType;
 

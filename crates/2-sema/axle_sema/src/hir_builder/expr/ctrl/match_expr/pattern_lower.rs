@@ -7,8 +7,7 @@
 
 use axle_ast::expression::ExpressionKind as AstKind;
 use axle_ast::pattern::Pattern as AstPattern;
-use axle_ast::Expression as AstExpression;
-use axle_ast::Mutability;
+use axle_ast::{Expression as AstExpression, Mutability};
 use axle_diagnostics::Span;
 use axle_hir::{GlobalId, HirExpr, HirExprKind, HirPattern, HirType, LocalId};
 
@@ -392,9 +391,10 @@ fn is_int_comparable(ty: &HirType) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::{Expression, ExpressionKind, NodeId};
     use axle_hir::{HirEnumVariant, HirTypeDef, TypeId};
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

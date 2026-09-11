@@ -72,13 +72,13 @@ fn hoistable_shape(fo: &HirForOfStmt) -> Option<LocalId> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::CastKind;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirBoundsPrecheck, HirExpr, HirLoopMeta, HirNodeId, HirRangeBinary, HirType,
+        CastKind, HirBlock, HirBoundsPrecheck, HirExpr, HirLoopMeta, HirNodeId, HirRangeBinary,
+        HirType,
     };
+
+    use super::*;
 
     fn int(v: i128) -> HirExpr {
         HirExpr::new(

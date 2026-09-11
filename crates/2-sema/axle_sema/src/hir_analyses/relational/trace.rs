@@ -53,9 +53,9 @@ pub(super) use rel_trace;
 
 use axle_hir::HirNodeId;
 use axle_sema_kernel::bounds::{Obligation, Verdict};
+use axle_sema_kernel::relational::ScaleOutcome;
 
 use crate::hir_analyses::relational::invariant::{InvEdge, Refusal};
-use axle_sema_kernel::relational::ScaleOutcome;
 
 /// Trace one edge harvested into a call site's interface facts — the caller
 /// proved `hi − lo ≤ c` over the callee's canonical interface keys. This is the

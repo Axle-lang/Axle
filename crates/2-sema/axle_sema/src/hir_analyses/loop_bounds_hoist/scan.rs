@@ -442,12 +442,13 @@ impl HirVisitMut for GuardFlipper<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArraySize, BuiltinId, FunctionId, HirAssignExpr, HirIndexExpr, HirNodeId, HirType,
         IndexSignedness,
     };
+
+    use super::*;
 
     fn local(id: u32) -> HirExpr {
         HirExpr::new(

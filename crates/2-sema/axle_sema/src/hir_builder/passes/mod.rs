@@ -47,13 +47,14 @@ pub(super) use register_refusals::reject_reserved_fn_name;
 pub(super) use use_tree::{classify_use_bindings, SymbolImport};
 pub(super) use xcrate::collect_use_leaves;
 
-use super::ctx::{IdTable, LowerCtx};
-use super::declaration_visitor;
-use crate::error::SemanticError;
 use axle_ast::Program;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{FunctionId, TypeId};
+
+use super::ctx::{IdTable, LowerCtx};
+use super::declaration_visitor;
+use crate::error::SemanticError;
 
 // ── Pass entry points (pub(super) — called from `build_with_ctx`) ─────────
 

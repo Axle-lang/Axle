@@ -6,8 +6,7 @@
 //! variant.
 
 use axle_diagnostics::Span;
-use axle_hir::ScalarSignedness;
-use axle_hir::{CmpOp, HirCmpBinary, HirExpr, HirExprKind, HirType};
+use axle_hir::{CmpOp, HirCmpBinary, HirExpr, HirExprKind, HirType, ScalarSignedness};
 
 use crate::assignability::{self, AssignContext, NumericJoin};
 use crate::error::SemanticError;

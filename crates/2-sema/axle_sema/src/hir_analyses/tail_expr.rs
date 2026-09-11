@@ -38,8 +38,7 @@
 //! not a return value). Exit invariant: every function carries its
 //! final `tail_expr_returns`.
 
-use axle_hir::control_flow;
-use axle_hir::{HirExpr, HirProgram, HirType};
+use axle_hir::{control_flow, HirExpr, HirProgram, HirType};
 
 /// `true` when this tail hands nothing back — its type is `Unit` **and** every
 /// path through it exits the function.
@@ -70,12 +69,12 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::pattern::HirPattern;
-    use axle_hir::HirStmt;
-    use axle_hir::HirStmtKind;
-
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirType};
+    use axle_hir::pattern::HirPattern;
+    use axle_hir::{
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
+        HirType,
+    };
 
     fn tail_expr(ty: HirType) -> HirExpr {
         HirExpr::new(

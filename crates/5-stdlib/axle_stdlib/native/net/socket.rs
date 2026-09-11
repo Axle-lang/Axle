@@ -367,11 +367,11 @@ fn __axle_stdlib_net_Socket___release(handle: i64) {
 
 #[cfg(test)]
 mod tests {
+    use std::ptr;
     use std::time::Instant;
 
     use super::*;
     use crate::native::net::server_socket::ServerSocket;
-    use std::ptr;
 
     /// A bound listener and a client connected to it — the pair every test
     /// below drives, built through this group's own socket seam rather than

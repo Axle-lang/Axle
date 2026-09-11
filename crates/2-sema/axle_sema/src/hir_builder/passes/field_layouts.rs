@@ -141,12 +141,11 @@ fn ensure_layout(
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
-    use axle_ast::Visibility;
+    use axle_ast::declaration::StructField;
+    use axle_ast::{AxleType, Visibility};
 
     use super::*;
-    use axle_ast::declaration::StructField;
-    use axle_ast::AxleType;
+    use crate::error::ErrorCode;
 
     fn sp() -> Span {
         Span::new(0, 1)

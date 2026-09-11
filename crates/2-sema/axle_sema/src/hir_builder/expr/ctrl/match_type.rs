@@ -142,12 +142,9 @@ fn lower_body(ctx: &mut LowerCtx, body: &MatchTypeBody, span: Span) -> HirExpr {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::Expression;
-    use axle_ast::ExpressionKind;
-    use axle_ast::NodeId;
+    use axle_ast::{AxleType, Expression, ExpressionKind, NodeId};
 
     use super::*;
-    use axle_ast::AxleType;
 
     fn sp() -> Span {
         Span::new(0, 1)

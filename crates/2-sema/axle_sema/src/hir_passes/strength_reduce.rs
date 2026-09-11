@@ -44,9 +44,8 @@ use axle_hir::visitor::{
 };
 use axle_hir::{
     ArithOp, BitOp, CastKind, HirBitBinary, HirExpr, HirExprKind, HirFunction, HirLambda,
-    HirProgram, HirUnaryExpr, LocalId, NodeIdAllocator, UnaryOp,
+    HirProgram, HirUnaryExpr, LocalId, NodeBuilder, NodeIdAllocator, ScalarSignedness, UnaryOp,
 };
-use axle_hir::{NodeBuilder, ScalarSignedness};
 
 use crate::hir_analyses::index_signedness::compute_nonneg_locals;
 
@@ -386,8 +385,9 @@ fn match_self_times_lit<'a>(left: &'a HirExpr, right: &'a HirExpr) -> Option<(&'
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_hir::{HirArithBinary, HirNodeId, HirType, LocalId, NodeIdAllocator};
+
+    use super::*;
 
     /// Run the in-place rewrite with a throwaway allocator and no
     /// proven-non-negative local (the tests only assert node *shape*, not

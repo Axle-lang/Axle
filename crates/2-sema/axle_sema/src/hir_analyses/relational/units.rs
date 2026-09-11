@@ -12,8 +12,9 @@ use std::collections::HashMap;
 use axle_hir::{visitor, HirExprKind, HirProgram};
 
 use crate::hir_analyses::relational::cfg::Cfg;
-use crate::hir_analyses::relational::{decompose, nonneg, place_inv, terms, ty_facts};
-use crate::hir_analyses::relational::{invariant, size_ctx, whole_program};
+use crate::hir_analyses::relational::{
+    decompose, invariant, nonneg, place_inv, size_ctx, terms, ty_facts, whole_program,
+};
 
 /// Which tier of the analysis a function belongs to. Split on **cost**, never on
 /// soundness: proposing whole-program candidates for the ~40 methods a container

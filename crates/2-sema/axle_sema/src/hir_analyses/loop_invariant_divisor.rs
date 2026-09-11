@@ -248,14 +248,13 @@ impl Ctx<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::visitor;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        DivGuard, HirArithBinary, HirFunction, HirLoopMeta, HirNodeId, HirWhileStmt, PassId,
-        Reason, ScalarSignedness, Stamped,
+        visitor, DivGuard, HirArithBinary, HirFunction, HirLoopMeta, HirNodeId, HirWhileStmt,
+        PassId, Reason, ScalarSignedness, Stamped,
     };
+
+    use super::*;
 
     fn node(id: u32, ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), ty, kind)

@@ -13,9 +13,8 @@ use inkwell::values::{IntValue, PointerValue};
 
 use axle_codegen_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_kernel::caches::{LlvmTypeIdentity, SsaIdentity};
-use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Addr, ElemGep};
-use axle_codegen_kernel::types;
+use axle_codegen_kernel::{downcast, types};
 use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirLenSource, IndexSignedness};
 
 use super::length::{emit_bounds_trap, load_dynamic_array_len};

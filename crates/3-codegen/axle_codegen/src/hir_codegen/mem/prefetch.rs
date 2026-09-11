@@ -53,11 +53,10 @@ use inkwell::values::{BasicValueEnum, IntValue};
 
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
 use axle_codegen_kernel::compare::{IntCmp, OrderRel};
-use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::Cond;
-use axle_codegen_kernel::module;
 use axle_codegen_kernel::prefetch::{PrefetchLocality, PrefetchSpec};
 use axle_codegen_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge};
+use axle_codegen_kernel::{downcast, module};
 use axle_common::abi::host_symbol;
 use axle_hir::{HirExpr, HirExprKind, HirIndexExpr, HirLenSource};
 

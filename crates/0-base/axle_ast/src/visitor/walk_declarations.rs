@@ -1,8 +1,7 @@
 use super::{walk_block, walk_expression, walk_type, AstVisitor};
-use crate::declaration::AnnotationArg;
 use crate::declaration::{
-    Annotation, ClassDecl, ClassMember, Declaration, DeclarationKind, EnumDecl, FunctionDecl,
-    ImplSelfBody, StructDecl, TraitDecl, TypePattern,
+    Annotation, AnnotationArg, ClassDecl, ClassMember, Declaration, DeclarationKind, EnumDecl,
+    FunctionDecl, ImplSelfBody, StructDecl, TraitDecl, TypePattern,
 };
 use crate::program::Program;
 
@@ -197,12 +196,14 @@ pub fn walk_annotation(visitor: &mut dyn AstVisitor, annotation: &Annotation) {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::{NodeId, OwnershipKind};
+    use axle_diagnostics::Span;
+
+    use super::*;
     use crate::declaration::TypeAliasDecl;
     use crate::declaration::UseDecl;
     use crate::declaration::UseTree;
     use crate::declaration::VariableDecl;
-
-    use super::*;
     use crate::declaration::{
         AnnotationArg, ClassMember, ConstructorDecl, EnumVariant, GenericParam, ImplSelfBody,
         ImplSelfBranch, Mutability, Parameter, StructField, TraitMethod, Visibility, WhenBlock,
@@ -211,8 +212,6 @@ mod tests {
     use crate::pattern::Pattern;
     use crate::statement::{Block, Statement, StatementKind};
     use crate::types::AxleType;
-    use axle_common::{NodeId, OwnershipKind};
-    use axle_diagnostics::Span;
 
     /// Records one tag per `visit_*` call, in call order. `visit_type`
     /// embeds the type's own `Display` rendering; the composite-node

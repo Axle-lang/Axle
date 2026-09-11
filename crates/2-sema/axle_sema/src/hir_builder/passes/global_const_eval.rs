@@ -217,12 +217,11 @@ fn mismatch(
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::Mutability;
+    use axle_ast::{Expression, ExpressionKind, Mutability, NodeId, UnaryOp};
+    use axle_hir::{HirConstValue as CV, HirType as T};
 
     use super::*;
     use crate::error::ErrorCode;
-    use axle_ast::{Expression, ExpressionKind, NodeId, UnaryOp};
-    use axle_hir::{HirConstValue as CV, HirType as T};
 
     fn sp() -> Span {
         Span::new(0, 1)

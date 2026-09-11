@@ -54,13 +54,11 @@ mod verify;
 
 pub(super) use rewrite::rewrite;
 
-use verify::uses_are_rewritable;
-
-use axle_hir::ArraySize;
-use axle_hir::{FunctionId, HirField, HirType, HirTypeDef, TypeId, Visibility};
+use axle_hir::{ArraySize, FunctionId, HirField, HirType, HirTypeDef, TypeId, Visibility};
 
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
 use crate::hir_builder::module_key::ModuleKey;
+use verify::uses_are_rewritable;
 
 /// The element type of a template field declared `T[]` over a type parameter,
 /// or `None` for any other field shape.
@@ -265,9 +263,10 @@ pub(super) fn install_field_layout(ctx: &mut LowerCtx, instance_id: TypeId, plan
 }
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::Visibility;
+
+    use super::*;
 
     fn field(name: &str, ty: HirType) -> HirField {
         HirField {

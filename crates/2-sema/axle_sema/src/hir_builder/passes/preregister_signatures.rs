@@ -10,8 +10,7 @@
 use axle_ast::declaration::{ClassDecl, ClassMember, FunctionDecl, Parameter};
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::{naming, HirFunctionKind, ParamId};
-use axle_hir::{HirParameter, HirType};
+use axle_hir::{naming, HirFunctionKind, HirParameter, HirType, ParamId};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

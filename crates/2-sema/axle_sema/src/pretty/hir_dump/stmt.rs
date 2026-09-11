@@ -3,10 +3,9 @@
 use std::fmt::Write;
 
 use axle_common::Mutability;
-use axle_hir::ArrayElementCleanup;
 use axle_hir::{
-    HirBlock, HirIfStmt, HirProgram, HirStmt, HirStmtKind, HirSuperCall, HirTryCatchStmt,
-    HirVariableDecl,
+    ArrayElementCleanup, HirBlock, HirIfStmt, HirProgram, HirStmt, HirStmtKind, HirSuperCall,
+    HirTryCatchStmt, HirVariableDecl,
 };
 
 use super::expr::expr_to_str;
@@ -376,13 +375,13 @@ pub(super) fn write_indent(out: &mut String, indent: usize) {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirElse;
-
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirExpr, HirExprKind, HirNodeId, HirResourceDecl, HirTryResourcesStmt, HirType, LocalId,
+        HirElse, HirExpr, HirExprKind, HirNodeId, HirResourceDecl, HirTryResourcesStmt, HirType,
+        LocalId,
     };
+
+    use super::*;
 
     fn prog() -> HirProgram {
         HirProgram::new()

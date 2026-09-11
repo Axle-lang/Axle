@@ -210,9 +210,10 @@ impl HirProgram {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use super::*;
     use crate::program::DeclaredKind;
-    use axle_diagnostics::Span;
 
     /// A reservation carries its **kind** — that is what a lowering-time rule
     /// asks it, and answering "struct" for every declaration made a cast off a

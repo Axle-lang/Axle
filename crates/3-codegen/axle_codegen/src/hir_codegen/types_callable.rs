@@ -12,9 +12,8 @@
 
 use inkwell::types::{FunctionType, StructType};
 
-use axle_codegen_kernel::calls;
 use axle_codegen_kernel::calls::{CallShape, FnParams};
-use axle_codegen_kernel::types;
+use axle_codegen_kernel::{calls, types};
 use axle_hir::HirType;
 
 use super::types::HirTypeMapper;

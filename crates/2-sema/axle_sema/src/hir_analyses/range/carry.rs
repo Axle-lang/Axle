@@ -169,9 +169,10 @@ pub(super) fn narrowing_fit(c: &mut HirCastExpr, operand: Interval, target: Opti
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{ArithOp, HirExpr, HirExprKind, HirNodeId, HirType, ScalarSignedness};
+
+    use super::*;
 
     fn division() -> HirArithBinary {
         let lit = |id: u32| {

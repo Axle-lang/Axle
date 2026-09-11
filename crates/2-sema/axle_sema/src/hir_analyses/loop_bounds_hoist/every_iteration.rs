@@ -270,12 +270,13 @@ impl HirVisit for OwnExprs {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArraySize, HirAssignExpr, HirForLoopStmt, HirIfStmt, HirIndexExpr, HirLogicBinary,
         HirNodeId, HirType, IndexSignedness, LogicOp,
     };
+
+    use super::*;
 
     const INDUCTION: u32 = 1;
 

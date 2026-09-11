@@ -22,8 +22,7 @@ mod recovery;
 #[cfg(test)]
 mod tests;
 
-use axle_ast::Statement;
-use axle_ast::{Expression, ExpressionKind, NodeId, Program, Span};
+use axle_ast::{Expression, ExpressionKind, NodeId, Program, Span, Statement};
 use axle_common::limits;
 use axle_lexer::{SpannedToken, Token};
 

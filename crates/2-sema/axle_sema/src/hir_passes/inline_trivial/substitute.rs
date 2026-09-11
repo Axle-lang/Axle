@@ -28,11 +28,13 @@ pub(super) fn substitute_params(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ScalarSignedness;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArithOp, HirArithBinary, HirExprKind, HirNodeId, HirProgram, HirType, ParamId,
+        ScalarSignedness,
+    };
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{ArithOp, HirArithBinary, HirExprKind, HirNodeId, HirProgram, HirType, ParamId};
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(

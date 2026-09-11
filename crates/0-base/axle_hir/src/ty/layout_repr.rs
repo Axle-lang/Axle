@@ -52,8 +52,9 @@ impl LayoutRepr {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_common::layout::LayoutPolicy;
+
+    use super::*;
 
     #[test]
     fn test_policy_c_keeps_source_order() {

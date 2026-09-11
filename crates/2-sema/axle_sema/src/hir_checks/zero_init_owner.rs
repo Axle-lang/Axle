@@ -93,8 +93,9 @@ pub(super) fn zero_init_is_a_dangling_owner(ty: &HirType) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_hir::TypeId;
+
+    use super::*;
 
     fn owned() -> HirType {
         HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))))

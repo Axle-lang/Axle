@@ -336,13 +336,13 @@ impl<T: Send> CrossesThreads for Receiver<T> {}
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
-
-    use super::*;
     use alloc::sync::Arc;
     use core::sync::atomic::{AtomicBool, Ordering};
     use core::time::Duration;
     use std::thread;
+    use std::time::Instant;
+
+    use super::*;
 
     /// The ordinary path: what goes in comes out, oldest first.
     #[test]

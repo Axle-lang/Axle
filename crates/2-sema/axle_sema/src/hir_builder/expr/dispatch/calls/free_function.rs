@@ -2,8 +2,7 @@
 
 use axle_ast::{AxleType, Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::naming;
-use axle_hir::{HirCallTarget, HirExpr, HirType};
+use axle_hir::{naming, HirCallTarget, HirExpr, HirType};
 
 use super::scoped_call;
 use crate::error::SemanticError;
@@ -316,10 +315,8 @@ fn callee_name(callee: &AstExpression) -> String {
 
 #[cfg(test)]
 mod tests {
-    use crate::error::SemanticError;
+    use crate::error::{ErrorCode, SemanticError};
     use crate::tests::analyze_code;
-
-    use crate::error::ErrorCode;
 
     fn codes(errs: &[SemanticError]) -> Vec<ErrorCode> {
         errs.iter().map(|e| e.code).collect()

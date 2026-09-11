@@ -6,8 +6,10 @@
 //! `Shared<T>` bindings.
 
 use axle_diagnostics::Span;
-use axle_hir::{ArrayElementCleanup, EnvTier, NodeBuilder, PointerNullability};
-use axle_hir::{ArraySize, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId};
+use axle_hir::{
+    ArrayElementCleanup, ArraySize, EnvTier, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId,
+    NodeBuilder, PointerNullability,
+};
 
 use super::Walker;
 use crate::error::SemanticError;
@@ -218,21 +220,22 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_passes::drop_insertion;
-    use crate::hir_passes::drop_insertion::returns_fresh::ReturnedStorage;
-    use crate::hir_passes::drop_insertion::ClosureEnvDrop;
-    use axle_sema_kernel::ownership::ReleaseLedger;
+    use std::collections::{HashMap, HashSet};
 
-    use super::super::ScopeSerial;
-    use super::*;
-    use crate::hir_passes::LocalMinter;
     use axle_common::Mutability;
     use axle_hir::{
         HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirFunction, HirLocal, HirNodeId,
         HirProgram, HirVariableDecl, NodeIdAllocator, TypeId,
     };
     use axle_hir_facts::ownership::retention::OwnershipFacts;
-    use std::collections::{HashMap, HashSet};
+    use axle_sema_kernel::ownership::ReleaseLedger;
+
+    use super::super::ScopeSerial;
+    use super::*;
+    use crate::hir_passes::drop_insertion;
+    use crate::hir_passes::drop_insertion::returns_fresh::ReturnedStorage;
+    use crate::hir_passes::drop_insertion::ClosureEnvDrop;
+    use crate::hir_passes::LocalMinter;
 
     fn sp() -> Span {
         Span::new(0, 1)

@@ -6,9 +6,9 @@
 //! their bodies to [`lower_block`] and place the opening brace per the
 //! `brace_on_same_line` config.
 
-use axle_ast::VectorizeHint;
 use axle_ast::{
     Block, CatchClause, ExpressionKind, ForPattern, ResourceDecl, Statement, StatementKind,
+    VectorizeHint,
 };
 
 use crate::doc::{concat, text, Doc};

@@ -113,12 +113,13 @@ impl HirVisitMut for WidthStamper<'_> {
 mod tests {
     use std::iter;
 
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirCastExpr, HirFunction, HirStmt,
         HirStmtKind, HirType,
     };
+
+    use super::*;
 
     fn i64_expr(id: u32) -> HirExpr {
         HirExpr::new(

@@ -214,13 +214,14 @@ fn is_owning_producer(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirNodeId, HirProgram,
         HirVariableDecl, StringId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

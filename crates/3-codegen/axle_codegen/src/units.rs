@@ -282,10 +282,10 @@ pub fn total_weight(hir: &HirProgram, emitted: &EmittedSet) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::limits::{CODEGEN_UNITS_MAX, CODEGEN_UNIT_MIN_WEIGHT};
     use axle_diagnostics::Span;
 
     use super::*;
-    use axle_common::limits::{CODEGEN_UNITS_MAX, CODEGEN_UNIT_MIN_WEIGHT};
 
     fn program_with_weights(weights: &[u32]) -> HirProgram {
         let mut p = HirProgram::default();

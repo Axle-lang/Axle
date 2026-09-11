@@ -74,11 +74,10 @@ pub fn lvalue_field_key(lv: &HirLValue) -> Option<(PlaceRoot, u32)> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::LocalId;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirFieldExpr, HirNodeId, HirType, LocalId, TypeId};
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirFieldExpr, HirNodeId, HirType, TypeId};
 
     fn node(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(1), Span::dummy(), HirType::I64, kind)

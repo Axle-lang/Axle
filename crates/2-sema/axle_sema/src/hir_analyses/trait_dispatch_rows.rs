@@ -99,11 +99,10 @@ fn build_row(program: &HirProgram, class_id: TypeId, iface: TypeId) -> Option<Ve
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::naming;
+    use axle_diagnostics::Span;
+    use axle_hir::{naming, HirBlock, HirFunction, HirTraitMethod, HirType};
 
     use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirFunction, HirTraitMethod, HirType};
 
     fn sp() -> Span {
         Span::dummy()

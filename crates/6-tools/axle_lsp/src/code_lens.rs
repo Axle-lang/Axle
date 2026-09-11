@@ -10,8 +10,7 @@
 
 use tower_lsp::lsp_types::{CodeLens, Command, Location, Url};
 
-use axle_hir::FunctionId;
-use axle_hir::{naming, HirFunctionKind, HirProgram, HirTypeDef, MethodId, TypeId};
+use axle_hir::{naming, FunctionId, HirFunctionKind, HirProgram, HirTypeDef, MethodId, TypeId};
 
 use crate::conversions::{to_tower_range, uri_for_source};
 use crate::document::Document;

@@ -197,8 +197,9 @@ pub(crate) fn link_visible_symbols(hir: &axle_hir::HirProgram, unit: &UnitPlan) 
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_section_partitioning, prune_dead_externals};
     use inkwell::context::Context;
+
+    use super::{apply_section_partitioning, prune_dead_externals};
 
     /// `prune_dead_externals` deletes exactly the bodyless declares with
     /// no remaining uses: a *used* declare is kept (an operand dangle
@@ -299,10 +300,12 @@ mod tests {
     /// untouched. Locks the global-side skip logic the module doc states.
     #[test]
     fn test_internalize_post_link_globals_demotes_defined_skips_extern_and_internal() {
-        use super::internalize_post_link;
+        use std::collections::HashSet;
+
         use inkwell::module::Linkage;
         use inkwell::values::BasicValue;
-        use std::collections::HashSet;
+
+        use super::internalize_post_link;
 
         let ctx = Context::create();
         let module = ctx.create_module("globals_probe");
@@ -347,9 +350,11 @@ mod tests {
     /// internalizing anything at all.
     #[test]
     fn test_internalize_post_link_keeps_an_exported_function_external() {
-        use super::internalize_post_link;
-        use inkwell::module::Linkage;
         use std::collections::HashSet;
+
+        use inkwell::module::Linkage;
+
+        use super::internalize_post_link;
 
         let ctx = Context::create();
         let module = ctx.create_module("exports");

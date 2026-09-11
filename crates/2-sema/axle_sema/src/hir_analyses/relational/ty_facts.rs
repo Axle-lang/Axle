@@ -72,8 +72,7 @@ pub(super) fn class_of(ty: &HirType) -> Option<TypeId> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ArenaId;
-    use axle_hir::ArraySize;
+    use axle_hir::{ArenaId, ArraySize};
 
     use super::*;
 

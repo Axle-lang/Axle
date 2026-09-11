@@ -133,10 +133,11 @@ impl<'hir> TypeIndices<'hir> {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use super::*;
     use crate::program::{HirFunction, HirProgram, HirTypeDef};
     use crate::{HirBlock, HirType};
-    use axle_diagnostics::Span;
 
     fn empty_fn(name: &str) -> HirFunction {
         HirFunction {

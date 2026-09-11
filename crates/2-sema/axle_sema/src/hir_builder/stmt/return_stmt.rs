@@ -73,10 +73,11 @@ fn convert_return_expr(ctx: &mut LowerCtx, e: &AstExpression, ret_ty: Option<&Hi
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
     use axle_hir::HirExprKind;
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

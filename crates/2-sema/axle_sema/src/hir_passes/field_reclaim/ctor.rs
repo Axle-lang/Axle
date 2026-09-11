@@ -24,8 +24,10 @@
 use std::collections::HashSet;
 use std::mem;
 
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind};
-use axle_hir::{NodeIdAllocator, TypeId};
+use axle_hir::{
+    HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind, NodeIdAllocator,
+    TypeId,
+};
 use axle_sema_kernel::ownership::Claim;
 
 use super::eligibility::FieldPlan;

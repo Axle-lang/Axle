@@ -73,18 +73,17 @@ mod rewrite;
 use std::collections::HashMap;
 use std::mem;
 
-use rewrite::{is_tail_self, Tre};
-
 use axle_ast::Mutability;
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
-use axle_hir::{control_flow, HirCallTarget, Reason};
 use axle_hir::{
-    FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirProgram, HirStmt,
-    HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, LocalId, NodeIdAllocator, ParamId,
+    control_flow, FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction,
+    HirFunctionKind, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl, HirWhileStmt,
+    LocalId, NodeIdAllocator, ParamId, Reason,
 };
 
 use crate::hir_passes::{self, LocalMinter};
+use rewrite::{is_tail_self, Tre};
 
 /// Rewrite every eligible self-tail-recursive function into a loop.
 pub(super) fn run(program: &mut HirProgram) {
@@ -446,18 +445,15 @@ fn count_in_stmt(stmt: &HirStmt, self_id: FunctionId, arity: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::decision;
-    use axle_hir::ArenaId;
-    use axle_hir::ScalarSignedness;
-    use axle_hir::TypeId;
-
-    use super::*;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, CmpOp, FunctionId, HirArithBinary, HirBlock, HirCallExpr, HirCallTarget,
-        HirCmpBinary, HirFunction, HirIfStmt, HirNodeId, HirParameter, HirProgram, ParamId,
+        decision, ArenaId, ArithOp, CmpOp, FunctionId, HirArithBinary, HirBlock, HirCallExpr,
+        HirCallTarget, HirCmpBinary, HirFunction, HirIfStmt, HirNodeId, HirParameter, HirProgram,
+        ParamId, ScalarSignedness, TypeId,
     };
+
+    use super::*;
 
     fn param(id: u32, name: &str) -> HirParameter {
         HirParameter {

@@ -203,21 +203,20 @@ pub unsafe extern "C" fn axle_future_is_done(handle: i64) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::ptr;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Mutex, MutexGuard};
+    use std::time::Instant;
+
+    use axle_common::abi::{ASYNC_STATE_DONE, ASYNC_STATE_START};
+    use axle_common::lang::exception_name;
+
+    use super::*;
     use crate::exception;
     use crate::marshal::AxleString;
     use crate::refcount;
     use crate::spawn_args;
-    use axle_common::lang::exception_name;
-    use std::ptr;
-    use std::sync::atomic::AtomicBool;
-    use std::sync::atomic::Ordering;
-    use std::sync::MutexGuard;
-    use std::time::Instant;
-
-    use super::*;
     use crate::spawn_args::axle_spawn_args_alloc;
-    use axle_common::abi::{ASYNC_STATE_DONE, ASYNC_STATE_START};
-    use std::sync::Mutex;
 
     /// Serialises every test that drives the process-global task table.
     /// `cargo test` runs a crate's tests in parallel by default, but the

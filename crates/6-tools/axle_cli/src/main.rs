@@ -11,22 +11,22 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 
 use clap::Parser;
-use cli_args::{Cli, Commands};
 use colored::*;
 
 use axle_cli::pipeline::{EmitKind, PipelineOptions};
 use axle_codegen::{OptLevel, TargetSpec};
+
+use cli_args::{Cli, Commands};
+use commands::{
+    bench_command, build_command, build_project_command, check_command, fmt_command, new_command,
+    new_workspace_command, ports_command, profile_command, run_command,
+};
 
 /// The level a build with no `-O` compiles at: every HIR transform, no LLVM IR
 /// pipeline — where a default build has always sat. Named rather than spelled
 /// `1` at three sites, because it is also what decides whether the level tag is
 /// printed, and the two must agree.
 const DEFAULT_OPT_LEVEL: u8 = 1;
-
-use commands::{
-    bench_command, build_command, build_project_command, check_command, fmt_command, new_command,
-    new_workspace_command, ports_command, profile_command, run_command,
-};
 
 fn default_output_for(input: &Path, emit: EmitKind) -> String {
     let stem = input.file_stem().and_then(|s| s.to_str()).unwrap_or("a");

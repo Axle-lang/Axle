@@ -87,8 +87,9 @@ fn while_with_break_compiles() {
 /// `CodegenError::Unsupported`. Iterator protocol lowering is pending.
 #[test]
 fn for_of_non_range_is_rejected_with_unsupported() {
-    use crate::error::CodegenError;
     use axle_hir::{HirForOfStmt, HirForPattern, LocalId};
+
+    use crate::error::CodegenError;
 
     let iterable = HirExpr::new(
         HirNodeId::new(0),
@@ -227,8 +228,9 @@ fn test_dispatch_defer_returns_internal_err() {
 /// dispatcher must surface a typed `internal_err`.
 #[test]
 fn test_dispatch_try_resources_returns_internal_err() {
-    use crate::error::CodegenError;
     use axle_hir::HirTryResourcesStmt;
+
+    use crate::error::CodegenError;
 
     let stmts = vec![HirStmt::new(
         HirStmtKind::TryResources(HirTryResourcesStmt {
@@ -255,8 +257,9 @@ fn test_dispatch_try_resources_returns_internal_err() {
 /// surface a typed `internal_err`.
 #[test]
 fn test_dispatch_nested_type_returns_internal_err() {
-    use crate::error::CodegenError;
     use axle_hir::{NestedItemRef, TypeId};
+
+    use crate::error::CodegenError;
 
     let stmts = vec![HirStmt::new(
         HirStmtKind::NestedItem(NestedItemRef::Type(TypeId::new(1))),

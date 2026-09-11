@@ -137,8 +137,9 @@ impl Default for ReentrantMutex {
 
 #[cfg(test)]
 mod tests {
-    use super::ReentrantMutex;
     use std::thread;
+
+    use super::ReentrantMutex;
 
     /// The ordinary path, and the property the type exists for: the owner may
     /// take it again without deadlocking on itself.

@@ -57,12 +57,12 @@ mod inert;
 mod narrow;
 mod tested;
 
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram};
+
 use inert::inert_arguments;
 use narrow::narrow_inert_arg_ranges;
 use tested::tested_params;
-
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram};
 
 /// Fill [`HirProgram::assume_suppressed`].
 pub(crate) fn run(program: &mut HirProgram) {
@@ -120,18 +120,15 @@ pub(super) fn peel_casts(e: &HirExpr) -> &HirExpr {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::LocalId;
-    use axle_hir::Stamped;
-
-    use super::*;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        CmpOp, HirBlock, HirCmpBinary, HirParameter, HirStmt, HirStmtKind, HirType, ParamId,
+        CmpOp, FunctionId, HirBlock, HirCallExpr, HirCmpBinary, HirNodeId, HirParameter, HirStmt,
+        HirStmtKind, HirType, LocalId, ParamId, PassId, ProvenRange, Reason, Stamped,
     };
-    use axle_hir::{FunctionId, HirCallExpr, HirNodeId};
-    use axle_hir::{PassId, ProvenRange, Reason};
     use axle_sema_kernel::interval::Interval;
+
+    use super::*;
 
     const ARG: u32 = 900;
 

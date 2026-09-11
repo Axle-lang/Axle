@@ -30,12 +30,12 @@ use std::process::{self, Command};
 use std::time::{self, SystemTime};
 use std::{env, fs};
 
-use scratch::ScratchExe;
-
 use axle_cli::pipeline::{
     compile_emit_with_opts, compile_to_binary_with_opts, EmitKind, PipelineOptions,
 };
 use axle_codegen::OptLevel;
+
+use scratch::ScratchExe;
 
 #[path = "integration/scratch.rs"]
 mod scratch;

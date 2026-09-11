@@ -264,9 +264,10 @@ impl Parser {
 
 #[cfg(test)]
 mod destructor_tests {
-    use crate::Parser;
     use axle_ast::{ClassMember, DeclarationKind};
     use axle_lexer::tokenize;
+
+    use crate::Parser;
 
     fn parse_class(src: &str) -> Result<DeclarationKind, ()> {
         let tokens = tokenize(src).expect("lex");
@@ -351,9 +352,10 @@ mod destructor_tests {
 
 #[cfg(test)]
 mod visibility_tests {
-    use crate::Parser;
     use axle_ast::{ClassDecl, ClassMember, DeclarationKind, Visibility};
     use axle_lexer::tokenize;
+
+    use crate::Parser;
 
     fn parse_class(src: &str) -> Result<ClassDecl, ()> {
         let tokens = tokenize(src).expect("lex");

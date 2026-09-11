@@ -161,9 +161,10 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use crate::decision::fields::for_each;
     use crate::{HirExpr, HirExprKind, HirNodeId, HirType};
-    use axle_diagnostics::Span;
 
     /// A node with nothing stamped on it yields nothing — the enumeration is
     /// the decisions, not the shapes.

@@ -22,10 +22,9 @@
 
 use inkwell::values::{BasicValueEnum, FunctionValue, PointerValue};
 
-use axle_codegen_kernel::calls;
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
-use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::regions::{SynthFn, SynthFnPlan};
+use axle_codegen_kernel::{calls, downcast};
 use axle_common::abi::symbol;
 use axle_hir::{FunctionId, HirType};
 

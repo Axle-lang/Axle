@@ -36,9 +36,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::naming;
 use axle_hir::{
-    CrateId, HirFunction, HirFunctionKind, HirParameter, HirProgram, HirStmtKind, HirType,
+    naming, CrateId, HirFunction, HirFunctionKind, HirParameter, HirProgram, HirStmtKind, HirType,
     HirTypeDef, ParamId, TypeId,
 };
 
@@ -317,12 +316,13 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArrayElementCleanup, ArraySize, DtorOrigin, Finalization, HirBlock, HirExprKind, HirField,
         HirFunctionKind, Visibility,
     };
+
+    use super::*;
 
     fn class_with_fields(name: &str, fields: Vec<(&str, HirType)>) -> HirTypeDef {
         HirTypeDef::Class {

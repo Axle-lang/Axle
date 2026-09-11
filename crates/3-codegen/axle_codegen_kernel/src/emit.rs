@@ -98,15 +98,14 @@ pub fn verify_and_write(
 
 #[cfg(test)]
 mod tests {
-    use std::env;
-    use std::fs;
     use std::path::PathBuf;
-    use std::process;
+    use std::{env, fs, process};
+
+    use inkwell::context::Context;
+    use inkwell::OptimizationLevel;
 
     use super::*;
     use crate::target::{build_machine, DEFAULT_CODE_MODEL, DEFAULT_RELOC};
-    use inkwell::context::Context;
-    use inkwell::OptimizationLevel;
 
     /// A machine for the host, so the test exercises the real backend.
     fn host_machine() -> TargetMachine {

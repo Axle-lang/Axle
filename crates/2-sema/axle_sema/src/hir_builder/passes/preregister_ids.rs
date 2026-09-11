@@ -8,18 +8,19 @@
 
 use std::collections::HashMap;
 
-use axle_ast::declaration::{ClassDecl, ClassMember, ImplSelfBody, TraitDecl, TypePattern};
 use axle_ast::declaration::{
-    EnumDecl, FunctionDecl, StructDecl, TypeAliasDecl, UseDecl, VariableDecl,
+    ClassDecl, ClassMember, EnumDecl, FunctionDecl, ImplSelfBody, StructDecl, TraitDecl,
+    TypeAliasDecl, TypePattern, UseDecl, VariableDecl,
 };
 use axle_diagnostics::Span;
-use axle_hir::{naming, DeclaredKind, FunctionId, TypeId};
-use axle_hir::{GlobalId, HirFunction};
+use axle_hir::{naming, DeclaredKind, FunctionId, GlobalId, HirFunction, TypeId};
 
 use super::global_const_eval::eval_global_const;
 use super::register_refusals::{reject_reserved_fn_name, stdlib_path_holds};
-use super::{class_statics, xcrate};
-use super::{classify_use_bindings, reg_fn, reg_type, register_import_binding, SymbolImport};
+use super::{
+    class_statics, classify_use_bindings, reg_fn, reg_type, register_import_binding, xcrate,
+    SymbolImport,
+};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::{declaration_visitor, function, type_def};

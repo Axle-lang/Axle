@@ -256,12 +256,14 @@ fn __axle_stdlib_net_SocketOutputStream___release(handle: i64) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use axle_runtime::sync::Mutex;
+
     use super::*;
     use crate::native::net::addr::{IpAddr, SocketAddr};
     use crate::native::net::sys::Sock;
-    use axle_runtime::sync::Mutex;
-    use std::sync::Arc;
-    use std::time::Duration;
 
     /// A connected loopback pair, built through this group's own socket
     /// seam rather than through a second networking stack.

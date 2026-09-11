@@ -50,8 +50,9 @@ pub(in crate::hir_codegen) fn apply_to_value(value: BasicValueEnum<'_>, mode: Fp
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use inkwell::context::Context;
+
+    use super::*;
 
     /// Build `fadd double %a, %b`, stamp `mode`, and return the printed IR.
     ///

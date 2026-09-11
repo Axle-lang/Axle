@@ -48,9 +48,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
-use axle_hir::HirTypeDef;
 use axle_hir::{
-    HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, TypeId,
+    HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId,
 };
 
 use crate::hir_analyses::ffi_string_ownership::{produces_owned_string, OwnedStringFacts};

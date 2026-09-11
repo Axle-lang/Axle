@@ -56,10 +56,10 @@ The ten largest single files (production + inline tests):
 | Lines | File |
 |---:|---|
 | 1 997 | `hir_passes/drop_insertion/mod.rs` |
-| 1 328 | `hir_analyses/ffi_string_ownership/mod.rs` |
 | 1 222 | `hir_passes/licm/mod.rs` |
 | 1 192 | `hir_passes/escape/tests.rs` |
 | 1 133 | `hir_analyses/loop_arena_scope/mod.rs` |
+| 1 121 | `hir_analyses/ffi_string_ownership/mod.rs` |
 | 1 099 | `hir_passes/upsert_idiom/slot_preserving.rs` |
 | 1 084 | `hir_passes/async_lowering/mod.rs` |
 | 1 060 | `hir_passes/auto_vectorize/emit.rs` |
@@ -412,12 +412,13 @@ src/
         tests.rs                             170  [test]
     buf_count/                               170  (1 fichiers)
       tests.rs                               170  [test]
-    ffi_string_ownership/                   2187  (4 fichiers)
-      facts.rs                               255
-      mod.rs                                1328
-      array_elems/                           604  (2 fichiers)
-        disqualify.rs                        350
-        mod.rs                               254
+    ffi_string_ownership/                   2274  (5 fichiers)
+      disqualify.rs                          289
+      facts.rs                               256
+      mod.rs                                1121
+      array_elems/                           608  (2 fichiers)
+        disqualify.rs                        352
+        mod.rs                               256
     field_inline/                            752  (3 fichiers)
       gate.rs                                262
       mod.rs                                 159

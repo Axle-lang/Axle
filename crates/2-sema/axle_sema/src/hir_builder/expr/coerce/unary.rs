@@ -12,8 +12,7 @@
 //! subtrees don't produce duplicate diagnostics.
 
 use axle_ast::expression::UnaryOp as AstUnaryOp;
-use axle_ast::Expression as AstExpression;
-use axle_ast::ExpressionKind as AstExprKind;
+use axle_ast::{Expression as AstExpression, ExpressionKind as AstExprKind};
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType, HirUnaryExpr, UnaryOp};
 
@@ -140,9 +139,10 @@ fn translate_op(op: &AstUnaryOp) -> UnaryOp {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::{Expression, ExpressionKind, NodeId};
     use axle_hir::HirType;
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

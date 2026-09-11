@@ -711,6 +711,7 @@ fn type_name_of(hir: &axle_hir::HirProgram, id: axle_hir::TypeId) -> Option<Stri
 fn hir_type_to_ref_with_hir(hir: &axle_hir::HirProgram, ty: &axle_hir::HirType) -> HirTypeRef {
     use axle_hir::stdlib_metadata::HirTypeRef as R;
     use axle_hir::HirType as T;
+
     match ty {
         T::User(id) => match type_name_of(hir, *id) {
             Some(name) => R::User(name),

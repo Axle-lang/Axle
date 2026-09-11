@@ -89,12 +89,13 @@ pub(crate) fn report_if_invalid(errors: &mut Vec<crate::SemanticError>) {
 
 #[cfg(test)]
 mod tests {
-    use crate::SemanticError;
-    use axle_ast::Span;
     use std::collections::HashSet;
 
-    use super::*;
+    use axle_ast::Span;
     use axle_sema_kernel::pass::PassTier;
+
+    use super::*;
+    use crate::SemanticError;
 
     /// The whole pipeline is well-ordered, tier rules included.
     #[test]

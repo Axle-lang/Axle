@@ -20,8 +20,7 @@
 //! ORs a bare-`break`/`continue` check on top of [`stmt_terminates`].
 
 use crate::expr::{ControlFlowRef, HirExpr, HirExprKind};
-use crate::stmt::HirElseRef;
-use crate::stmt::{HirBlock, HirStmt, HirStmtKind};
+use crate::stmt::{HirBlock, HirElseRef, HirStmt, HirStmtKind};
 
 /// `true` when every path through `block` leaves the function via
 /// `return` / `throw` (or a divergent infinite loop). When `tail_is_exit`
@@ -432,20 +431,20 @@ fn expr_can_break(expr: &HirExpr, also_continue: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::ids::LocalId;
-    use crate::ids::TypeId;
-    use crate::stmt::HirCatchClause;
-    use crate::stmt::HirTryCatchStmt;
-    use crate::stmt::HirWhileStmt;
+    use axle_diagnostics::Span;
 
     use super::*;
     use crate::expr::{
         HirConditional, HirExpr, HirExprKind, HirMatch, HirMatchArm, HirNullCoalesce,
     };
     use crate::ids::HirNodeId;
+    use crate::ids::LocalId;
+    use crate::ids::TypeId;
     use crate::pattern::HirPattern;
+    use crate::stmt::HirCatchClause;
+    use crate::stmt::HirTryCatchStmt;
+    use crate::stmt::HirWhileStmt;
     use crate::ty::HirType;
-    use axle_diagnostics::Span;
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(

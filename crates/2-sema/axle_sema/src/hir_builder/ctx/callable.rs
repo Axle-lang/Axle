@@ -2,8 +2,7 @@
 //! [`CallableResolution`] by cascading through builtins, top-level
 //! user functions, and `use`-aliased imports.
 
-use axle_hir::builtins;
-use axle_hir::{BuiltinId, FunctionId};
+use axle_hir::{builtins, BuiltinId, FunctionId};
 
 use super::lower_ctx::LowerCtx;
 

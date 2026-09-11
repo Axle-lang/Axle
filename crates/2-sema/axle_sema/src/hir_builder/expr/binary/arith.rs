@@ -21,8 +21,7 @@
 //! `±Inf`, never traps).
 
 use axle_diagnostics::Span;
-use axle_hir::ScalarSignedness;
-use axle_hir::{ArithOp, HirArithBinary, HirExpr, HirExprKind, HirType};
+use axle_hir::{ArithOp, HirArithBinary, HirExpr, HirExprKind, HirType, ScalarSignedness};
 
 use crate::assignability::{join_numeric, promote_numeric, NumericJoin};
 use crate::error::SemanticError;
@@ -223,12 +222,11 @@ fn is_literal_zero(e: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
-    use axle_hir::HirNodeId;
+    use axle_hir::{HirNodeId, HirType};
 
     use super::*;
+    use crate::error::ErrorCode;
     use crate::hir_builder::expr::leaves::literals;
-    use axle_hir::HirType;
 
     fn sp() -> Span {
         Span::new(0, 1)

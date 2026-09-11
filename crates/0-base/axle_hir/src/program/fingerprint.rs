@@ -56,9 +56,8 @@ use std::{fmt, mem};
 use super::function::{HirFunction, HirLambda};
 use super::HirProgram;
 use crate::decision::fields::for_each;
-use crate::visitor;
 use crate::visitor::{walk_hir_expr, walk_hir_function, walk_hir_lambda, HirVisit};
-use crate::{HirExpr, HirStmt};
+use crate::{visitor, HirExpr, HirStmt};
 
 /// Hash everything a later stage reads off `program`.
 ///
@@ -444,6 +443,12 @@ impl<H: Hasher> HirVisit for Fingerprint<'_, H> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::hash_map::DefaultHasher;
+
+    use axle_diagnostics::Span;
+    use axle_sema_kernel::interval::Interval;
+
+    use super::*;
     use crate::BoundsCheckPolicy;
     use crate::FunctionId;
     use crate::HirTypeDef;
@@ -451,15 +456,10 @@ mod tests {
     use crate::InlineHint;
     use crate::LayoutRepr;
     use crate::TypeId;
-    use axle_sema_kernel::interval::Interval;
-
-    use super::*;
     use crate::{
         ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirIndexExpr, HirLocal, HirNodeId,
         HirStmt, HirStmtKind, HirType, LocalId,
     };
-    use axle_diagnostics::Span;
-    use std::collections::hash_map::DefaultHasher;
 
     fn sp() -> Span {
         Span::dummy()

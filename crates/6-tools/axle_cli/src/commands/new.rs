@@ -139,8 +139,7 @@ pub(crate) fn new_workspace_command(name: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use std::env;
-    use std::process;
+    use std::{env, process};
 
     use super::*;
 

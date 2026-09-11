@@ -195,9 +195,10 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use crate::Parser;
     use axle_ast::{DeclarationKind, TraitDecl};
     use axle_lexer::tokenize;
+
+    use crate::Parser;
 
     fn parse_trait(src: &str) -> TraitDecl {
         let tokens = tokenize(src).expect("lex");

@@ -25,8 +25,7 @@ pub mod scope;
 pub(crate) use scope::{place_key_of, BoundsScope, IntRange, PlaceKey};
 
 use axle_diagnostics::Span;
-use axle_hir::{ArraySize, HirLenSource};
-use axle_hir::{HirExpr, HirType};
+use axle_hir::{ArraySize, HirExpr, HirLenSource, HirType};
 
 use crate::error::SemanticError;
 
@@ -237,11 +236,10 @@ fn proves_len_bound(receiver: &HirExpr, idx: &HirExpr, scope: &BoundsScope) -> b
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::ParamId;
+    use axle_hir::{ArraySize, BoundsCheckPolicy, HirExprKind, HirNodeId, LocalId, ParamId};
 
     use super::scope::PlaceKey;
     use super::*;
-    use axle_hir::{ArraySize, BoundsCheckPolicy, HirExprKind, HirNodeId, LocalId};
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(

@@ -380,16 +380,15 @@ impl<'a> HirVisit for DoubleAwait<'a> {
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
-    use axle_hir::AwaitRuntime;
-    use axle_hir::HirElse;
-
-    use super::*;
-    use crate::hir_checks::test_support::fn_with_locals as fn_with;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirAwait, HirExpr, HirExprKind, HirLocal, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
+        AwaitRuntime, HirAwait, HirElse, HirExpr, HirExprKind, HirLocal, HirNodeId, HirStmt,
+        HirStmtKind, HirType, LocalId,
     };
+
+    use super::*;
+    use crate::error::ErrorCode;
+    use crate::hir_checks::test_support::fn_with_locals as fn_with;
 
     fn sp() -> Span {
         Span::new(0, 1)

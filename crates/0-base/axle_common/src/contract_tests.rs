@@ -507,8 +507,9 @@ mod arena_mark {
 // abi::RUNTIME_FUNCTIONS table
 // ─────────────────────────────────────────────────────────────────────────
 mod runtime_fn_table {
-    use super::*;
     use std::collections::HashSet;
+
+    use super::*;
 
     /// Standard C library symbols the table legitimately spells with their
     /// C name (no Axle prefix).
@@ -643,8 +644,9 @@ mod runtime_fn_table {
 // abi::symbol builders + SIMD trampoline names
 // ─────────────────────────────────────────────────────────────────────────
 mod symbol_builders {
-    use super::*;
     use std::collections::HashSet;
+
+    use super::*;
 
     #[test]
     fn test_indexed_symbol_builders_are_prefixed_and_distinct() {

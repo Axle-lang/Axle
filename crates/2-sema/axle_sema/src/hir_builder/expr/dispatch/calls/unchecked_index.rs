@@ -42,10 +42,9 @@
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
-use axle_hir::HirLenSource;
 use axle_hir::{
-    BoundsCheckPolicy, HirAssignExpr, HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirType,
-    IndexSignedness,
+    BoundsCheckPolicy, HirAssignExpr, HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirLenSource,
+    HirType, IndexSignedness,
 };
 
 use crate::assignability::AssignContext;
@@ -207,9 +206,8 @@ fn lower_unchecked_set(
 
 #[cfg(test)]
 mod tests {
-    use crate::tests::analyze_code;
-
     use crate::error::{ErrorCode, SemanticError};
+    use crate::tests::analyze_code;
 
     fn codes(errs: &[SemanticError]) -> Vec<ErrorCode> {
         errs.iter().map(|e| e.code).collect()

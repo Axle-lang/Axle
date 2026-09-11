@@ -325,12 +325,10 @@ pub(crate) fn build_unit(
 
 #[cfg(test)]
 mod tests {
-    use crate::graph;
-    use std::env;
+    use std::{env, fs, process};
 
     use super::*;
-    use std::fs;
-    use std::process;
+    use crate::graph;
 
     fn scratch_src(tag: &str) -> PathBuf {
         let dir = env::temp_dir()
