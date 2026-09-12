@@ -235,7 +235,7 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
     // extractions below would refuse a lane bundle, so this branch must come
     // first.
     if let HirType::Vec { elem, .. } = result_ty {
-        return ops::arith_vector(cg, op, lhs, rhs, elem.scalar_signedness().is_signed());
+        return ops::arith_vector(cg, op, lhs, rhs, elem.scalar_signedness());
     }
     let lhs = coerce_numeric(cg, lhs, result_ty)?;
     let rhs = coerce_numeric(cg, rhs, result_ty)?;

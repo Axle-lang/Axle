@@ -54,7 +54,7 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
     // scalar's is — one producer for both, rather than a flag on the vector
     // that a lane type could contradict.
     if let HirType::Vec { elem, .. } = result_ty {
-        return arith_vector(cg, op, l, r, elem.scalar_signedness().is_signed());
+        return arith_vector(cg, op, l, r, elem.scalar_signedness());
     }
     let l = coerce_numeric(cg, l, result_ty)?;
     let r = coerce_numeric(cg, r, result_ty)?;
@@ -143,8 +143,13 @@ pub(in crate::hir_codegen) fn arith_vector<'ctx, 'hir>(
     op: ArithOp,
     l: Value<'ctx>,
     r: Value<'ctx>,
-    signed: bool,
+    signedness: ScalarSignedness,
 ) -> Result<Value<'ctx>, CodegenError> {
+    // Read the same way [`arith_int`] reads it: the lane's signedness arrives
+    // as the fact sema stamped, and becomes a `bool` once, here, for the
+    // opcode tables below. A caller that had to flatten it first would be a
+    // caller that could flatten the wrong operand's.
+    let signed = signedness.is_signed();
     let lv = downcast::expect_vector(l, "Vec result type lowers the LHS to a SIMD vector")?;
     let rv = downcast::expect_vector(r, "Vec result type lowers the RHS to a SIMD vector")?;
     // Same UB shapes as the scalar guards, lifted lane-wise: a zero
