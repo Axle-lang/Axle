@@ -78,6 +78,11 @@ pub(super) fn struct_init(
     let mut docs: Vec<Doc> = fields
         .iter()
         .map(|f| {
+            // Both spellings reach here as the same `FieldInit`; only the
+            // parser's flag says which was written.
+            if f.shorthand {
+                return text(f.name.clone());
+            }
             let v = lower_expr(cx, &f.value);
             concat(vec![text(format!("{}: ", f.name)), v])
         })

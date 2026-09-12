@@ -152,15 +152,32 @@ So the lowering must name every modifier the AST carries, and two tests hold it
 - **over the corpus** — every `.axle` file under `tests/samples/compile_pass`,
   `tests/programs` and `crates/5-stdlib` is formatted, and the count of
   `static` / `dyn` / `extern` / `fn` must not drop. Those four can only be
-  *lost*; the surface canonicalisations the formatter is entitled to make — an
-  omitted `: void` written out, a paren-less `if` parenthesised, a field
-  shorthand expanded, `,` and `;` normalised between members — only ever add
+  *lost*; what the formatter is entitled to change — where a line breaks, how
+  a list is spaced, `,` and `;` normalised between members — only ever adds
   tokens, so comparing these four reports a deletion without reporting a
   reformat.
 
 The same corpus pass asserts the output re-parses and that formatting it again
 changes nothing. Idempotency is what `--check` rests on: a formatter whose
 output is not a fixed point reports every file as unformatted, forever.
+
+### Two spellings the AST cannot tell apart, and the flags that can
+
+Some surface forms reach the lowering already collapsed into the form they are
+sugar for, and the type alone then says the wrong thing. Two are recorded
+beside the value by the parser, the way `Expression::parenthesized` is, and
+read by nothing but this crate:
+
+| written | reaches the AST as | the flag |
+|---|---|---|
+| `Vec3 { x, y }` | `FieldInit { name: "x", value: Identifier("x") }` | `FieldInit::shorthand` |
+| `fn f() { … }` | `return_type: Void` | `FunctionDecl::return_clause_written` |
+
+Neither is a loss the formatter could route around by judging the value. A
+`FieldInit` whose value is the identifier of its own name was written either
+way, and a `Void` return type was written either way; picking one spelling for
+both rewrites the author's, and picking the *other* one rewrites it just as
+much in the other direction — which is why both directions are tested.
 
 **A `MethodCall` carries a `generic_args` field the grammar has no spelling
 for**, so the lowering must not print one — inventing a syntax is what made a

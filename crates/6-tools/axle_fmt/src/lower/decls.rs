@@ -84,6 +84,16 @@ fn lower_decl_kind(cx: &mut LowerCtx, kind: &DeclarationKind, span: axle_ast::Sp
     }
 }
 
+/// The ` : Ret` clause, or nothing when the source left it out — `Void` is
+/// the return type either way, so only the parser's flag tells them apart.
+fn return_clause(f: &FunctionDecl) -> Doc {
+    if f.return_clause_written {
+        text(format!(" : {}", type_str(&f.return_type)))
+    } else {
+        Doc::Nil
+    }
+}
+
 /// A `[modifiers] fn name<gens>(params) : Ret [! throws]` signature
 /// followed by its body (or a `;` for a no-body `extern "C"` / `abstract`
 /// form).
@@ -93,7 +103,7 @@ pub fn function_decl_doc(cx: &mut LowerCtx, f: &FunctionDecl) -> Doc {
         text(format!("fn {}", f.name)),
         text(generic_params(&f.generic_params)),
         params_doc(cx, &f.params),
-        text(format!(" : {}", type_str(&f.return_type))),
+        return_clause(f),
         throws_doc(&f.throws),
     ]);
     // Only an import has no body to render — an export has one, and it is

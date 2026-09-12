@@ -44,6 +44,9 @@ pub struct FunctionDecl {
     pub name: String,
     pub params: Vec<Parameter>,
     pub return_type: AxleType,
+    /// The source wrote the `: T` clause. `return_type` is `Void` for both
+    /// `fn f()` and `fn f() : void`, so only this tells them apart.
+    pub return_clause_written: bool,
     pub body: Block,
     /// Exception types that can be thrown (must be classes extending Exception).
     pub throws: Vec<AxleType>,

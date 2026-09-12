@@ -777,6 +777,7 @@ mod tests {
             name: "helper".to_string(),
             params: vec![],
             return_type: AxleType::Void,
+            return_clause_written: true,
             body: Block::new(vec![stmt_expr(99)], Span::new(0, 1)),
             throws: vec![],
             is_synchronized: false,
@@ -1026,6 +1027,7 @@ mod tests {
             name: "risky".to_string(),
             params: vec![],
             return_type: AxleType::Void,
+            return_clause_written: true,
             body: Block::empty(Span::new(0, 1)),
             throws: vec![AxleType::Named {
                 name: "RiskyException".to_string(),

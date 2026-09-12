@@ -312,6 +312,7 @@ mod tests {
                 name: "z".to_string(),
                 value: int(1),
                 span: Span::dummy(),
+                shorthand: false,
             }],
             spread: None,
         });
@@ -327,6 +328,7 @@ mod tests {
                 name: "z".to_string(),
                 value: name("g"),
                 span: Span::dummy(),
+                shorthand: false,
             }],
             spread: None,
         });

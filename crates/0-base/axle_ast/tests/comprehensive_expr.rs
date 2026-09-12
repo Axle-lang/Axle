@@ -295,6 +295,7 @@ fn test_expr_struct_init() {
             NodeId::new(0),
         ),
         span: Span::new(8, 14),
+        shorthand: false,
     };
     let expr = Expression::new(
         ExpressionKind::StructInit {

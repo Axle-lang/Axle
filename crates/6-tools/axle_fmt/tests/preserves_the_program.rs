@@ -74,6 +74,41 @@ fn test_call_keeps_its_explicit_type_arguments() {
 }
 
 #[test]
+fn test_field_shorthand_stays_shorthand() {
+    let out = fmt("fn f(x : i32, y : i32) : void {\n    let v = Vec3 { x, y };\n}\n");
+    assert!(
+        out.contains("Vec3 { x, y }"),
+        "the shorthand was expanded\n{out}"
+    );
+}
+
+/// The other direction: contracting `x: x` rewrites the author's spelling
+/// just as much as expanding `x` does.
+#[test]
+fn test_written_field_names_stay_written() {
+    let out = fmt("fn f(x : i32) : void {\n    let v = Vec3 { x: x, y: 0 };\n}\n");
+    assert!(out.contains("x: x"), "the long form was contracted\n{out}");
+}
+
+#[test]
+fn test_omitted_return_clause_stays_omitted() {
+    let out = fmt("fn f() {\n    return;\n}\n");
+    assert!(
+        !out.contains(" : void"),
+        "a return clause was invented\n{out}"
+    );
+}
+
+#[test]
+fn test_written_void_return_clause_stays_written() {
+    let out = fmt("fn f() : void {\n    return;\n}\n");
+    assert!(
+        out.contains("fn f() : void"),
+        "the clause was dropped\n{out}"
+    );
+}
+
+#[test]
 fn test_the_grammar_has_no_method_call_turbofish() {
     // `MethodCall` carries a `generic_args` field the surface has no spelling
     // for, so the lowering must not print one — inventing a syntax is what made
@@ -199,10 +234,10 @@ fn repo_root() -> PathBuf {
 
 /// How many times each load-bearing token appears in `src`.
 ///
-/// Not the whole token stream: the formatter is entitled to canonicalise the
-/// surface — it writes an omitted `: void`, parenthesises a paren-less `if`,
-/// expands a field shorthand — and a comparison of everything would report
-/// those as loudly as a deletion. These four are the ones that can only be
+/// Not the whole token stream: the formatter is entitled to change the surface
+/// — where a line breaks, how a list is spaced, a paren-less `if`
+/// parenthesised — and a comparison of everything would report those as loudly
+/// as a deletion. These four are the ones that can only be
 /// *lost*, and losing any of them changes what the program means: a `static`
 /// field becomes a per-instance slot, a `dyn` parameter a class of that name,
 /// an `extern` class a layout the compiler may reorder, and a missing `fn` is

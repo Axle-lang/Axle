@@ -633,11 +633,13 @@ mod tests {
                         name: "x".to_string(),
                         value: int(1),
                         span: Span::new(0, 1),
+                        shorthand: false,
                     },
                     FieldInit {
                         name: "y".to_string(),
                         value: int(2),
                         span: Span::new(0, 1),
+                        shorthand: false,
                     },
                 ],
             },

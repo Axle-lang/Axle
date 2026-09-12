@@ -73,7 +73,8 @@ impl Parser {
         self.expect(Token::LParen)?;
         let params = self.parse_parameter_list()?;
         self.expect(Token::RParen)?;
-        let return_type = if self.match_token(&Token::Colon) {
+        let return_clause_written = self.match_token(&Token::Colon);
+        let return_type = if return_clause_written {
             self.parse_type()?
         } else {
             AxleType::Void
@@ -84,6 +85,7 @@ impl Parser {
             name,
             params,
             return_type,
+            return_clause_written,
             body: Block::empty(self.previous_span()),
             throws: Vec::new(),
             is_synchronized: false,

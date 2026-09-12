@@ -431,6 +431,7 @@ mod tests {
             name: name.into(),
             params,
             return_type,
+            return_clause_written: true,
             body,
             throws: vec![],
             is_synchronized: false,

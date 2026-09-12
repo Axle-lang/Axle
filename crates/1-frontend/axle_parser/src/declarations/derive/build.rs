@@ -170,6 +170,7 @@ impl Parser {
             name: name.to_string(),
             params,
             return_type,
+            return_clause_written: true,
             body: Block::new(vec![ret], span),
             throws: vec![],
             is_synchronized: false,

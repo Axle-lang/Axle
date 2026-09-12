@@ -461,11 +461,13 @@ mod tests {
                 name: "x".into(),
                 value: int(1),
                 span: sp(),
+                shorthand: false,
             },
             FieldInit {
                 name: "y".into(),
                 value: int(2),
                 span: sp(),
+                shorthand: false,
             },
         ];
         let e = struct_init(&mut ctx, literal("Point", &fields));
@@ -488,11 +490,13 @@ mod tests {
                 name: "y".into(),
                 value: int(2),
                 span: sp(),
+                shorthand: false,
             },
             FieldInit {
                 name: "x".into(),
                 value: int(1),
                 span: sp(),
+                shorthand: false,
             },
         ];
         let e = struct_init(&mut ctx, literal("Point", &fields));
@@ -513,6 +517,7 @@ mod tests {
             name: "z".into(),
             value: int(99),
             span: sp(),
+            shorthand: false,
         }];
         let _ = struct_init(&mut ctx, literal("Point", &fields));
         // Two independent facts, each worth its own message: `z` is not a field
@@ -536,6 +541,7 @@ mod tests {
             name: "x".into(),
             value: int(1),
             span: sp(),
+            shorthand: false,
         }];
         let e = struct_init(&mut ctx, literal("Ghost", &fields));
         assert!(matches!(e.kind, HirExprKind::Error));

@@ -32,6 +32,8 @@ pub(crate) struct FunctionHeader {
     pub name: String,
     pub params: Vec<Parameter>,
     pub return_type: AxleType,
+    /// The source wrote the `: T` clause.
+    pub return_clause_written: bool,
     pub generic_params: Vec<axle_ast::GenericParam>,
     pub is_async: bool,
     pub extern_abi: Option<ExternAbi>,
@@ -94,6 +96,7 @@ impl Parser {
             name: header.name,
             params: header.params,
             return_type: header.return_type,
+            return_clause_written: header.return_clause_written,
             body,
             throws,
             is_synchronized: false,
@@ -140,7 +143,8 @@ impl Parser {
         self.expect(Token::RParen)?;
 
         // Return type is optional; defaults to void when no `:` clause follows.
-        let return_type = if self.match_token(&Token::Colon) {
+        let return_clause_written = self.match_token(&Token::Colon);
+        let return_type = if return_clause_written {
             self.parse_type()?
         } else {
             AxleType::Void
@@ -151,6 +155,7 @@ impl Parser {
                 name,
                 params,
                 return_type,
+                return_clause_written,
                 generic_params,
                 is_async: mods.is_async,
                 extern_abi,

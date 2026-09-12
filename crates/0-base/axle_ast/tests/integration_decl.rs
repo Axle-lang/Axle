@@ -10,6 +10,7 @@ fn test_declaration_function() {
         name: "test".to_string(),
         params: vec![],
         return_type: AxleType::Void,
+        return_clause_written: true,
         body: Block::empty(Span::new(0, 2)),
         throws: vec![],
         is_synchronized: false,
