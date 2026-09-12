@@ -151,6 +151,27 @@ quatre endroits où la même décision est prise plusieurs fois.
   tests that compare two sibling factories, which is a pair of dead
   factories checking each other. Deleting one means deleting its test; the
   guard against re-introduction is that same grep, run as a gate.
+- **`byte_gep` is still the raw `unsafe` door while every element GEP carries
+  a proof.** `element_addr` takes an `IndexProof`, so no spelling reaches
+  `inbounds` on an element without evidence. A byte-granular step has no such
+  door: six sites open `unsafe { cg.ir().byte_gep(...) }` —
+  `alloc/arena_alloc.rs`, `builtins/strings.rs` (×2),
+  `builtins/string_clone.rs` (×2), `loops/idiom.rs`. Each carries a concrete
+  `// SAFETY:`, so no rule is broken; what is missing is the mechanism that
+  makes the claim checkable instead of written. Repro:
+  `grep -rn "unsafe {" crates/3-codegen/axle_codegen/src` — every hit is a
+  `byte_gep` (plus the env-var sets in `binary/lib_lookup.rs`'s tests).
+  Closing it means extending the kernel's `bounds` to a byte offset, which is
+  a design change and not a cleanup. The guard once it exists: the same lint
+  shape as `raw-cond-br-outside-region`, over `byte_gep`.
+- **`LocalSlot::read` is dead behind an `#[allow(dead_code)]`.**
+  `hir_codegen/slot.rs`, with a doc that says so: "Today's only call site is
+  `expr::load_local`, which prefers to inline the match". It does not call it
+  either. Repro: `grep -rn "\.read(" crates/3-codegen/axle_codegen/src` —
+  the five hits are all `ParamSlot::read`, one of them a test. Kept "for
+  symmetry with `ParamSlot::read`", which is the shape CLAUDE.md §6 names: no
+  dead code kept in case. Either delete it, or give `expr::load_local` a
+  reason to route through it.
 - 32-bit hosts unsupported. The `u64` cache keys mitigate the
   immediate issue; full 32-bit support needs a target sweep.
 - Spawn ctor thunk (`concurrency/thunk.rs::emit_ctor_alloc_call`)
