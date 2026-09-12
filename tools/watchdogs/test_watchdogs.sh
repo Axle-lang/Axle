@@ -426,6 +426,13 @@ expect_gate pass check_program_tables_pushed_through_one_door.sh \
     "${FIXTURES}/program_tables_pushed_through_one_door/good" \
     "the door in axle_hir, a caller through push_*, a test module's direct push, and a program reached through an unnamed binding (the stated limit) are accepted"
 
+expect_gate fail check_no_dead_ssot_entry.sh \
+    "${FIXTURES}/no_dead_ssot_entry/bad" \
+    "a label entry only its own self-test names is rejected — a pub item in a pub module that dead_code never sees"
+expect_gate pass check_no_dead_ssot_entry.sh \
+    "${FIXTURES}/no_dead_ssot_entry/good" \
+    "a const and a factory both named by a lowering are accepted"
+
 # Coverage is reported, not asserted: a gate with no fixture is not a failure,
 # it is an unpaid debt, and printing the number is what keeps it from being
 # forgotten. Silence here would read as "every gate is tested".

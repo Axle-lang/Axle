@@ -31,6 +31,7 @@ this list exists so nothing is reachable only by `ls`.
 | `check_alloca_in_entry.sh` | every stack allocation is emitted in the entry block |
 | `check_memory_writer_invalidates.sh` | a bulk write drops the value caches it invalidates, because that duty belongs to the write |
 | `check_no_local_id_in_metadata_label.sh` | a TBAA label is built from a name, never from an id that is minted per module |
+| `check_no_dead_ssot_entry.sh` | every `pub` entry of `axle_codegen`'s two SSOT tables — `labels.rs` and `error/msg/` — is named by a call site. They are `pub` items in `pub` modules, so `dead_code` never looks at them: when the last reader goes, the entry stays and the next reader of the table believes it describes a live emission path. A self-test beside the entry does not count as a reader |
 | `check_hash_seed_before_use.sh` | the hash seed is stored in `main`’s prologue, before anything reads it |
 | `check_pass_is_scheduled.sh` | a sema pass is a row of a pass table, not a statement in the driver |
 | `check_visibility_decided_once.sh` | one resolver turns a rung into a verdict, so a field and a method cannot answer differently |
