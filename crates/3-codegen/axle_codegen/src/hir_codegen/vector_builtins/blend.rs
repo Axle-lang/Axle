@@ -4,11 +4,11 @@
 //! runtime trampoline — neither benefits from CPU-specific kernels at
 //! the granularity we dispatch.
 
-use inkwell::values::BasicValueEnum;
+use axle_hir::{HirExpr, VectorShape};
 
 use axle_codegen_kernel::compare::IntCmp;
 use axle_codegen_kernel::downcast;
-use axle_hir::{HirExpr, VectorShape};
+use axle_codegen_kernel::ir::Value;
 
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
@@ -26,7 +26,7 @@ pub(super) fn lower_select<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if args.len() != 3 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
@@ -36,14 +36,14 @@ pub(super) fn lower_select<'ctx, 'hir>(
         downcast::expect_vector(cg.lower_expr(&args[1])?, "select 'a' operand is a vector")?;
     let b_vec =
         downcast::expect_vector(cg.lower_expr(&args[2])?, "select 'b' operand is a vector")?;
-    let mask_ll_ty = mask_vec.get_type();
+    let mask_ll_ty = mask_vec.repr();
     let zero = mask_ll_ty.const_zero();
     let cmp = cg
         .ir()
         .vector_int_compare(IntCmp::Ne, mask_vec, zero, labels::LL_VEC_SELECT)?;
     let blended = cg.ir().blend(cmp, a_vec, b_vec, labels::LL_VEC_SELECT)?;
     let want = vec_llvm_ty(cg, shape)?;
-    if blended.get_type() != want {
+    if blended.repr() != want {
         return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
     }
     Ok(blended.into())
@@ -61,7 +61,7 @@ pub(super) fn lower_shuffle<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if args.len() != 2 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
@@ -69,19 +69,19 @@ pub(super) fn lower_shuffle<'ctx, 'hir>(
         cg.lower_expr(&args[0])?,
         "shuffle source operand is a vector",
     )?;
-    let mask = match cg.lower_expr(&args[1])? {
-        BasicValueEnum::VectorValue(m) => m,
-        _ => return Err(internal_err(msg::VECTOR_SHUFFLE_MASK_NOT_VECTOR)),
-    };
+    let mask = cg
+        .lower_expr(&args[1])?
+        .as_vector()
+        .ok_or_else(|| internal_err(msg::VECTOR_SHUFFLE_MASK_NOT_VECTOR))?;
     let want = vec_llvm_ty(cg, shape)?;
-    let undef = want.get_undef();
+    let undef = want.undef();
     let out = cg
         .ir()
         .shuffle_vector(v_in, undef, mask, labels::LL_VEC_SHUFFLE)?;
     // Symmetric with `lower_select`: LLVM derives the shuffle result
     // width from the index mask, so a mask whose lane count drifts from
     // `shape` would silently yield the wrong vector width.
-    if out.get_type() != want {
+    if out.repr() != want {
         return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
     }
     Ok(out.into())
@@ -89,13 +89,13 @@ pub(super) fn lower_shuffle<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
         HirProgram, HirStmt, HirStmtKind, HirType, ParamId, VectorElem, VectorOp, VectorShape,
     };
+
+    use axle_codegen_kernel::ir::Context;
 
     use crate::hir_codegen::compile_hir_to_module;
 
@@ -177,10 +177,10 @@ mod tests {
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t").expect("select must compile");
         module.verify().expect("select IR must verify");
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         // A constant all-ones mask folds the `icmp ne` + `select` to the
         // chosen operand, so the surviving guarantee is that the lowering
         // verifies and yields the `<4 x float>` result type.
@@ -252,10 +252,10 @@ mod tests {
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t").expect("shuffle must compile");
         module.verify().expect("shuffle IR must verify");
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(
             ir.contains("shufflevector"),
             "shuffle must lower to LLVM's shufflevector instruction — IR:\n{ir}"
@@ -303,7 +303,7 @@ mod tests {
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         let errs = compile_hir_to_module(&hir, &ctx, "t")
             .expect_err("a non-vector shuffle mask must be rejected");
         assert!(

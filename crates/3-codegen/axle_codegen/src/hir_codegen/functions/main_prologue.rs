@@ -22,6 +22,7 @@
 //! so the cost is paid exactly once per program invocation.
 
 use axle_common::abi::symbol;
+use axle_common::IntBits;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
@@ -49,7 +50,7 @@ pub(in crate::hir_codegen) fn emit_class_registry(
     // before any of the per-class emission re-borrows it mutably.
     let pairs = read::class::exception_registrations(cg);
 
-    let i32_ty = cg.context.i32_type();
+    let i32_ty = cg.types().int(IntBits::B32);
     for (class_id, name) in pairs {
         let name_ptr = intern_cstring(cg, &name, labels::LL_CSTR)?;
         let id_const = cg.ir().const_exact(i32_ty, i128::from(class_id))?;

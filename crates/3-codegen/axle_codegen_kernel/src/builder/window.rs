@@ -13,10 +13,9 @@
 //! is what the kernel has no view on: which symbol aborts, what it is told,
 //! and how cold the abort path is.
 
-use inkwell::values::{InstructionValue, IntValue};
-
 use super::{
-    FnBuilder, GuardAbort, GuardLabels, IntCmp, IrResult, OrderRel, Signedness, SplitLabels,
+    FnBuilder, GuardAbort, GuardLabels, Instruction, Int, IntCmp, IrResult, OrderRel, Signedness,
+    SplitLabels,
 };
 
 /// The inclusive range of values an integer type holds, at a width wide
@@ -115,7 +114,7 @@ pub struct WindowGuardLabels<'a> {
 /// of what was emitted.
 pub struct WindowGuard<'ctx> {
     /// One per bound the source can miss, in emission order.
-    pub branches: Vec<InstructionValue<'ctx>>,
+    pub branches: Vec<Instruction<'ctx>>,
 }
 
 impl<'ctx> FnBuilder<'ctx, '_> {
@@ -141,14 +140,14 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// builder is not inside a function.
     pub fn guard_int_window(
         &self,
-        value: IntValue<'ctx>,
+        value: Int<'ctx>,
         source: IntWindow,
         target: IntWindow,
         of: Signedness,
         labels: WindowGuardLabels<'_>,
         abort: GuardAbort<'ctx, '_>,
     ) -> IrResult<WindowGuard<'ctx>> {
-        let width = value.get_type();
+        let width = value.repr();
         let misses = [
             // A source that starts at or above the window's floor cannot fall
             // below it: the compare would be a branch on a constant false.
@@ -174,7 +173,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             // `const_int` takes the bound's bits; the sign flag only says how
             // a value narrower than the requested width is filled out, and the
             // cast from `i128` has already produced those bits.
-            let bound = width.const_int(bound as u64, bound < 0);
+            let bound = self.const_bits(width, bound as u64, bound < 0);
             let bad = self.int_compare(pred, value, bound, compare)?;
             let emitted = self.guard_condition(
                 // The guard is about `value`; the evidence it mints is

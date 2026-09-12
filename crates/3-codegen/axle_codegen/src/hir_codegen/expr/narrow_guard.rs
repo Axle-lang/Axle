@@ -7,16 +7,17 @@
 //! resumes. The guard skeleton is the kernel's; what stays here is which
 //! bounds are missed and what the trap is told.
 
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::{BasicValueEnum, FunctionValue, IntValue};
+use axle_common::abi::{narrow_trap, symbol};
+use axle_common::IntBits;
+use axle_hir::ScalarSignedness;
 
 use axle_codegen_kernel::bounds::{GuardAbort, SplitLabels, WindowGuardLabels};
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::Signedness;
 use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Function, Int, Value};
+use axle_codegen_kernel::types::Repr;
 use axle_codegen_kernel::widths::IntWindow;
-use axle_common::abi::{narrow_trap, symbol};
-use axle_hir::ScalarSignedness;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -30,7 +31,7 @@ use crate::labels;
 /// (CONV-014).
 struct NarrowTrap<'ctx> {
     /// `axle_panic_narrow`, declared in this module.
-    panic_fn: FunctionValue<'ctx>,
+    panic_fn: Function<'ctx>,
     /// The refused value, the window it missed, and how to read them.
     words: CallArgs<'ctx>,
 }
@@ -57,12 +58,12 @@ struct NarrowTrap<'ctx> {
 /// exists for.
 pub(super) fn checked_narrow<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: BasicValueEnum<'ctx>,
+    v: Value<'ctx>,
     from: &axle_hir::HirType,
     to: &axle_hir::HirType,
-    target_ty: BasicTypeEnum<'ctx>,
+    target_ty: Repr<'ctx>,
     signedness: ScalarSignedness,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let iv = downcast::expect_int(v, "CheckedIntNarrowing operand lowers to an integer")?;
     let target =
         downcast::expect_int_type(target_ty, "CheckedIntNarrowing target is an integer type")?;
@@ -119,11 +120,11 @@ pub(super) fn checked_narrow<'ctx, 'hir>(
 /// call arguments.
 fn narrow_trap_args<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    iv: IntValue<'ctx>,
+    iv: Int<'ctx>,
     signedness: ScalarSignedness,
     dst: axle_common::IntKind,
 ) -> Result<NarrowTrap<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
+    let i64_ty = cg.types().int(IntBits::B64);
     // The trap names the value it refused, so the operand is widened to the
     // trap's `i64` once and shared by both guards. Emitted here, before the
     // guard, because both abort blocks must be dominated by it — not to save

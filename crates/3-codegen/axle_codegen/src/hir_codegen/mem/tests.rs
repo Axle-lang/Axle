@@ -3,17 +3,18 @@
 //! tiny `HirProgram` with `compile_hir_to_module` and inspects
 //! the produced LLVM IR.
 
-use inkwell::context::Context;
-
 use axle_common::abi::symbol;
 use axle_common::{Mutability, OwnershipKind};
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, ArrayElementCleanup, BoundsCheckPolicy, HirAllocStrategy, HirBlock, HirExpr,
-    HirExprKind, HirField, HirFieldInit, HirFunction, HirLenSource, HirNodeId, HirProgram, HirStmt,
-    HirStmtKind, HirType, HirTypeDef, IndexSignedness, MallocRuntimeCheck, ParamAbiAttrs, ParamId,
-    ScalarSignedness, SlotClass, Visibility,
+    ArithOp, ArrayElementCleanup, ArraySize, BoundsCheckPolicy, HirAllocStrategy, HirBlock,
+    HirExpr, HirExprKind, HirField, HirFieldInit, HirFunction, HirIndexExpr, HirLenSource,
+    HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
+    IndexSignedness, LoadAbiAttrs, MallocRuntimeCheck, ParamAbiAttrs, ParamId, ScalarSignedness,
+    SlotClass, Visibility,
 };
+
+use axle_codegen_kernel::ir::Context;
 
 use crate::hir_codegen::compile_hir_to_module;
 
@@ -101,7 +102,7 @@ fn struct_init_and_field_access_compile() {
         ..Default::default()
     };
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     compile_hir_to_module(&hir, &ctx, "t")
         .unwrap()
         .verify()
@@ -197,10 +198,10 @@ fn heap_alloc_invokes_registered_constructor() {
     };
     hir.push_function(make);
 
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains("call") && ir.contains("Box::__ctor"),
         "heap_alloc must emit a call to Box::__ctor — IR was:\n{}",
@@ -244,10 +245,10 @@ fn malloc_array_lowers_to_heap_not_stack() {
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains("@malloc"),
         "malloc<T>(count) must call @malloc — IR was:\n{}",
@@ -299,10 +300,10 @@ fn malloc_array_writes_capacity_length_header() {
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     // User pointer at `base + 16`, capacity + length slots addressed
     // off it (`-16` / `-8`), each storing the count `16`. The malloc
     // byte size is `16*4 + 16 = 80`; its exact IR form — a folded
@@ -377,10 +378,10 @@ fn malloc_array_dynamic_count_emits_overflow_guard() {
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains("llvm.umul.with.overflow.i64") && ir.contains("llvm.uadd.with.overflow.i64"),
         "dynamic malloc<T>(n) must size via the checked-overflow intrinsics — IR was:\n{}",
@@ -432,10 +433,10 @@ fn malloc_array_huge_strategy_uses_huge_allocator() {
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains(symbol::HUGE_ALLOC),
         "HugeAlloc malloc<T>(N) must call __axle_runtime_huge_alloc — IR was:\n{}",
@@ -481,10 +482,10 @@ fn malloc_array_libc_strategy_uses_libc_malloc() {
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains("@malloc"),
         "LibcMalloc malloc<T>(N) must call libc @malloc — IR was:\n{}",
@@ -541,10 +542,10 @@ fn index_array_uses_two_index_gep() {
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     // The two-index GEP must appear against a `[N x T]` source.
     assert!(
         ir.contains("getelementptr inbounds [4 x i32]"),
@@ -608,10 +609,10 @@ fn static_index_ir(check: axle_hir::BoundsCheckPolicy) -> String {
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
-    module.print_to_string().to_string()
+    module.ir_text()
 }
 
 /// A `Checked` index on a statically-sized array emits the `icmp uge`
@@ -734,10 +735,10 @@ fn heap_ptr_load_is_cached_within_block() {
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     // Count actual load *instructions*, not SSA-name references —
     // `%heap.ptr.load = load …` (definition) vs `…, ptr %heap.ptr.load`
     // (use site). The cache wins when there's at most one definition.
@@ -759,7 +760,6 @@ fn heap_ptr_load_is_cached_within_block() {
 /// flat GEP on a loaded pointer) and was previously untested.
 #[test]
 fn checked_dynamic_index_reads_header_length() {
-    use axle_hir::{ArraySize, HirIndexExpr, HirParameter, ParamId};
     // fn g(arr : i32[], i : i32) : i32 { return arr[i]; }
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::I32),
@@ -818,10 +818,10 @@ fn checked_dynamic_index_reads_header_length() {
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     // The header length load feeds the guard compare; the GEP through the
     // element type is flat (`getelementptr inbounds i32`), never `[N x …]`.
     assert!(
@@ -946,10 +946,10 @@ fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
-    module.print_to_string().to_string()
+    module.ir_text()
 }
 
 /// `IndexSignedness::KnownNonNeg` (sema-stamped on a provably
@@ -959,7 +959,6 @@ fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
 /// coverage of the stamped `KnownNonNeg` field on the codegen side.
 #[test]
 fn known_nonneg_index_widens_with_zext() {
-    use axle_hir::{ArraySize, HirIndexExpr, HirParameter, ParamId};
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::I32),
         size: ArraySize::Static(4),
@@ -1007,10 +1006,10 @@ fn known_nonneg_index_widens_with_zext() {
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains("zext i32"),
         "KnownNonNeg index must widen with zext — IR:\n{}",
@@ -1085,10 +1084,10 @@ fn reclaim_slot_ir(cleanup: axle_hir::ArrayElementCleanup) -> String {
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
-    module.print_to_string().to_string()
+    module.ir_text()
 }
 
 /// A `FreeString` disposition emits the null-guarded single-slot reclaim:
@@ -1238,10 +1237,10 @@ fn compile_field_access_ir(field_count: usize, index: u32) -> String {
         ..Default::default()
     };
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").expect("field access must compile");
     module.verify().expect("emitted IR must verify");
-    module.print_to_string().to_string()
+    module.ir_text()
 }
 
 /// `obj?.field` (`safe_field`) over a nullable pointer-shaped field reads the
@@ -1313,10 +1312,10 @@ fn safe_field_reads_the_field_only_under_the_null_guard() {
         ..Default::default()
     };
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").expect("safe_field must compile");
     module.verify().expect("emitted IR must verify");
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     for label in [
         labels::LL_SAFE_ISNULL,
         labels::LL_SAFE_LOAD,
@@ -1358,7 +1357,6 @@ fn safe_field_reads_the_field_only_under_the_null_guard() {
 /// and would answer a present `0` for every value.
 #[test]
 fn safe_field_on_a_value_field_builds_the_tagged_pair() {
-    use axle_hir::{HirParameter, LoadAbiAttrs, ParamId};
     let mut hir = HirProgram::new();
     let node_id = hir.add_type(HirTypeDef::Struct {
         name: "Scalar".into(),
@@ -1412,10 +1410,10 @@ fn safe_field_on_a_value_field_builds_the_tagged_pair() {
         ..Default::default()
     };
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module =
         compile_hir_to_module(&hir, &ctx, "t").expect("safe_field on a value field lowers");
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains("insertvalue"),
         "the loaded value must be wrapped as a present `{{ i1, T }}` — IR:\n{ir}"
@@ -1459,7 +1457,7 @@ fn index_non_indexable_receiver_is_internal_error() {
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     assert!(
         compile_hir_to_module(&hir, &ctx, "t").is_err(),
         "indexing a non-indexable receiver must surface an internal error, not panic",
@@ -1556,13 +1554,13 @@ mod struct_init_field_slot {
             span: Span::dummy(),
             ..Default::default()
         });
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(hir, &ctx, "t")
             .expect("a struct literal whose field crossing is reconciled assembles");
         module
             .verify()
             .expect("the reconciled store agrees with the slot LLVM was given");
-        module.print_to_string().to_string()
+        module.ir_text()
     }
 
     /// Assignability widens, so an `i32` expression is accepted for an `i64`

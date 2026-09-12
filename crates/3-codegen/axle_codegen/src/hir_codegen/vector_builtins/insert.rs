@@ -4,10 +4,10 @@
 //! `x`. Sema (E0716) guarantees `k` const in `[0, lanes)` and `x` of
 //! the lane scalar type. The original `v` is unchanged (SSA value).
 
-use inkwell::values::BasicValueEnum;
+use axle_hir::{HirExpr, VectorShape};
 
 use axle_codegen_kernel::downcast;
-use axle_hir::{HirExpr, VectorShape};
+use axle_codegen_kernel::ir::Value;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -18,7 +18,7 @@ pub(super) fn lower_insert<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     _shape: VectorShape,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if args.len() != 3 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }

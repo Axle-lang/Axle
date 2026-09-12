@@ -14,9 +14,10 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use axle_codegen_kernel::module::GlobalScope;
 use axle_common::limits;
 use axle_hir::{HirFunction, HirProgram, InlineHint};
+
+use axle_codegen_kernel::module::GlobalScope;
 
 /// Which of a program's functions a build emits a body for at all.
 #[derive(Debug, Clone)]

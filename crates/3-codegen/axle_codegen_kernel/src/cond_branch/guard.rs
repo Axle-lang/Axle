@@ -1,10 +1,10 @@
 //! [`CondGuard`] — the one-armed region, and [`NullGuard`], that region with
 //! its condition and its edge already chosen.
 
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::{BasicValueEnum, InstructionValue, PointerValue};
-
-use crate::builder::{expect_int, Cond, FnBuilder, IrError, IrResult};
+use crate::builder::sealed::Wraps;
+use crate::builder::{
+    expect_int, Cond, FnBuilder, Instruction, IrError, IrResult, Pointer, Repr, Value,
+};
 use crate::diamond::{BranchOutcome, Diamond};
 use crate::ir::Block;
 
@@ -50,7 +50,7 @@ pub struct CondGuard<'ctx> {
     /// skip edge. Captured at open: that edge has no block of its own.
     entry: Block<'ctx>,
     join: Block<'ctx>,
-    branch: InstructionValue<'ctx>,
+    branch: Instruction<'ctx>,
 }
 
 impl<'ctx> CondGuard<'ctx> {
@@ -85,7 +85,7 @@ impl<'ctx> CondGuard<'ctx> {
 
     /// The emitted `cond_br`, for a caller with a branch-weight profile to
     /// attach. See [`super::CondBranch::branch`].
-    pub fn branch(&self) -> InstructionValue<'ctx> {
+    pub fn branch(&self) -> Instruction<'ctx> {
         self.branch
     }
 
@@ -107,11 +107,11 @@ impl<'ctx> CondGuard<'ctx> {
     pub fn seal(
         self,
         fb: &FnBuilder<'ctx, '_>,
-        ty: BasicTypeEnum<'ctx>,
-        work_value: BasicValueEnum<'ctx>,
-        skip_value: BasicValueEnum<'ctx>,
+        ty: Repr<'ctx>,
+        work_value: Value<'ctx>,
+        skip_value: Value<'ctx>,
         phi_label: &str,
-    ) -> IrResult<BasicValueEnum<'ctx>> {
+    ) -> IrResult<Value<'ctx>> {
         let work = fb.branch_to_with(self.join, Some(work_value))?;
         fb.position(self.join);
         let skip = BranchOutcome::Reached {
@@ -146,7 +146,9 @@ impl<'ctx> CondGuard<'ctx> {
             skip_value.as_int().into(),
             phi_label,
         )?;
-        Ok(Cond::wrap(expect_int(joined, JOINED_PREDICATE_IS_I1)?))
+        Ok(Cond::wrap(
+            expect_int(joined, JOINED_PREDICATE_IS_I1)?.llvm(),
+        ))
     }
 }
 
@@ -178,7 +180,7 @@ impl<'ctx> NullGuard<'ctx> {
     /// Propagates [`CondGuard::open`]'s.
     pub fn open(
         fb: &FnBuilder<'ctx, '_>,
-        ptr: PointerValue<'ctx>,
+        ptr: Pointer<'ctx>,
         labels: NullGuardLabels<'_>,
     ) -> IrResult<Self> {
         let is_null = fb.is_null(ptr, labels.compare)?;
@@ -194,7 +196,7 @@ impl<'ctx> NullGuard<'ctx> {
     }
 
     /// The emitted branch, for a caller with a profile to attach.
-    pub fn branch(&self) -> InstructionValue<'ctx> {
+    pub fn branch(&self) -> Instruction<'ctx> {
         self.0.branch()
     }
 
@@ -214,11 +216,11 @@ impl<'ctx> NullGuard<'ctx> {
     pub fn seal(
         self,
         fb: &FnBuilder<'ctx, '_>,
-        ty: BasicTypeEnum<'ctx>,
-        work_value: BasicValueEnum<'ctx>,
-        null_value: BasicValueEnum<'ctx>,
+        ty: Repr<'ctx>,
+        work_value: Value<'ctx>,
+        null_value: Value<'ctx>,
         phi_label: &str,
-    ) -> IrResult<BasicValueEnum<'ctx>> {
+    ) -> IrResult<Value<'ctx>> {
         self.0.seal(fb, ty, work_value, null_value, phi_label)
     }
 

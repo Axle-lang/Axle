@@ -3,39 +3,31 @@
 //! holding a carrier reaches for, so an emit path names what it wants rather
 //! than how LLVM builds it.
 
-use inkwell::types::{BasicTypeEnum, PointerType};
-use inkwell::values::{
-    BasicValue, BasicValueEnum, CallSiteValue, InstructionValue, IntValue, PointerValue,
-};
+use axle_common::abi;
 
 use axle_codegen_kernel::annotate::MdBuilder;
-use axle_codegen_kernel::ir::{Addr, Cond, FnBuilder};
-use axle_codegen_kernel::{downcast, types};
-use axle_common::abi;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Addr, CallSite, Cond, FnBuilder, Instruction, Int, Pointer, Value};
+use axle_codegen_kernel::types::{PointerRepr, Repr};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::{align_md, noundef_md, range_md};
 
-/// Pointer-shape downcast for `BasicValueEnum`. Replaces the
-/// open-coded `match v { PointerValue(p) => p, _ => Err(...) }`
+/// Pointer-shape downcast for `Value`. Replaces the
+/// open-coded `match v { Pointer(p) => p, _ => Err(...) }`
 /// pattern that recurred at refcount / free / FFI-string sites.
 /// The `site` argument is folded into the diagnostic so the
 /// invariant-violation surfaces the exact origin of the
 /// non-pointer load.
 pub(in crate::hir_codegen) trait BasicValueExt<'ctx> {
-    fn expect_pointer(self, site: &'static str) -> Result<PointerValue<'ctx>, CodegenError>;
+    fn expect_pointer(self, site: &'static str) -> Result<Pointer<'ctx>, CodegenError>;
 }
 
-impl<'ctx> BasicValueExt<'ctx> for BasicValueEnum<'ctx> {
-    fn expect_pointer(self, site: &'static str) -> Result<PointerValue<'ctx>, CodegenError> {
-        match self {
-            BasicValueEnum::PointerValue(p) => Ok(p),
-            _ => Err(internal_err(msg::expected_pointer_at(
-                site,
-                self.get_type(),
-            ))),
-        }
+impl<'ctx> BasicValueExt<'ctx> for Value<'ctx> {
+    fn expect_pointer(self, site: &'static str) -> Result<Pointer<'ctx>, CodegenError> {
+        self.as_pointer()
+            .ok_or_else(|| internal_err(msg::expected_pointer_at(site, self.repr())))
     }
 }
 
@@ -47,7 +39,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// sub-expression). The kernel never reads the HIR — deciding *what*
     /// to emit stays here.
     pub(in crate::hir_codegen) fn ir(&self) -> FnBuilder<'ctx, '_> {
-        FnBuilder::new(self.context, &self.mcg.builder)
+        self.mcg.builder.ir()
     }
 
     /// An [`MdBuilder`] over this codegen's context — the
@@ -76,7 +68,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         Ok(Cond::assume(self.lower_int(expr)?))
     }
 
-    /// Lower `expr` and read it as an `IntValue`. Names the intent of the many
+    /// Lower `expr` and read it as an `Int`. Names the intent of the many
     /// arithmetic / comparison / index sites whose operand is statically an
     /// integer, sema having type-checked it.
     ///
@@ -86,63 +78,55 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn lower_int(
         &mut self,
         expr: &axle_hir::HirExpr,
-    ) -> Result<IntValue<'ctx>, CodegenError> {
+    ) -> Result<Int<'ctx>, CodegenError> {
         Ok(downcast::expect_int(
             self.lower_expr(expr)?,
             "lower_int: operand is statically an integer",
         )?)
     }
 
-    /// Lower `expr` and read it as a `PointerValue`. Companion to
+    /// Lower `expr` and read it as a `Pointer`. Companion to
     /// [`Self::lower_int`] for the sites whose operand is statically a
     /// pointer.
     pub(in crate::hir_codegen) fn lower_ptr(
         &mut self,
         expr: &axle_hir::HirExpr,
-    ) -> Result<PointerValue<'ctx>, CodegenError> {
+    ) -> Result<Pointer<'ctx>, CodegenError> {
         Ok(downcast::expect_ptr(
             self.lower_expr(expr)?,
             "lower_ptr: operand is statically a pointer",
         )?)
     }
 
-    /// The default opaque LLVM pointer type (`ptr` in textual IR), for a site
-    /// holding the carrier. The address space is the kernel's to choose.
-    pub(in crate::hir_codegen) fn opaque_ptr_type(&self) -> PointerType<'ctx> {
-        types::opaque_ptr_type(self.context)
+    /// The address representation (`ptr` in textual IR), for a site holding
+    /// the carrier. The address space is the kernel's to choose.
+    pub(in crate::hir_codegen) fn pointer_type(&self) -> PointerRepr<'ctx> {
+        self.types().pointer()
     }
 
-    /// `undef` of an LLVM return type, for the unwind path's
-    /// `return undef` propagation. The match is exhaustive so a new
-    /// `BasicTypeEnum` variant breaks the build here rather than being
-    /// silently handled. A scalable-vector return (ARM SVE) errors: no
-    /// Axle function produces one, and emitting `undef` of it would make
-    /// the unwind path depend on an unsupported target — a loud
-    /// `internal_err` beats a silent `undef`.
+    /// `undef` of an LLVM return type, for the unwind path's `return undef`
+    /// propagation.
+    ///
+    /// A scalable-vector return (ARM SVE) is refused rather than answered: its
+    /// element count is not known until the program runs, so there is no
+    /// statically sized undefined value to return. No Axle function produces
+    /// one, and emitting an `undef` of it would make the unwind path depend on
+    /// a target this back end does not support — a loud refusal beats a silent
+    /// value.
     pub(in crate::hir_codegen) fn undef_of(
         &self,
-        ty: BasicTypeEnum<'ctx>,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        use inkwell::types::BasicTypeEnum as T;
-
-        Ok(match ty {
-            T::IntType(t) => t.get_undef().into(),
-            T::FloatType(t) => t.get_undef().into(),
-            T::PointerType(t) => t.get_undef().into(),
-            T::ArrayType(t) => t.get_undef().into(),
-            T::StructType(t) => t.get_undef().into(),
-            T::VectorType(t) => t.get_undef().into(),
-            T::ScalableVectorType(_) => {
-                return Err(internal_err(msg::UNWIND_SCALABLE_VECTOR_RETURN))
-            }
-        })
+        ty: Repr<'ctx>,
+    ) -> Result<Value<'ctx>, CodegenError> {
+        self.ir()
+            .undef_of(ty)
+            .map_err(|_| internal_err(msg::UNWIND_SCALABLE_VECTOR_RETURN))
     }
 
     /// The canonical placeholder value for `HirType::Unit`. Unit is
     /// size-1 at the HIR level (to keep expression slots populated),
     /// so any site that needs "a zero of Unit" uses an `i8 0`.
-    pub(in crate::hir_codegen) fn unit_placeholder(&self) -> BasicValueEnum<'ctx> {
-        self.context.i8_type().const_zero().into()
+    pub(in crate::hir_codegen) fn unit_placeholder(&self) -> Value<'ctx> {
+        self.ir().const_byte(0).into()
     }
 
     /// LLVM `i1` constant for a bool literal. Delegates to the kernel.
@@ -155,9 +139,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// actually returned `void`.
     pub(in crate::hir_codegen) fn call_basic_value(
         &self,
-        site: CallSiteValue<'ctx>,
+        site: CallSite<'ctx>,
         msg: impl Into<String>,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    ) -> Result<Value<'ctx>, CodegenError> {
         downcast::call_site_basic(site).ok_or_else(|| internal_err(msg))
     }
 
@@ -178,10 +162,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Propagates the kernel's builder error.
     pub(in crate::hir_codegen) fn memset_buffer(
         &mut self,
-        ptr: PointerValue<'ctx>,
+        ptr: Pointer<'ctx>,
         align: u32,
-        byte: IntValue<'ctx>,
-        len: IntValue<'ctx>,
+        byte: Int<'ctx>,
+        len: Int<'ctx>,
     ) -> Result<(), CodegenError> {
         self.ir().memset(ptr, align, byte, len)?;
         self.invalidate_loads_through_buffer();
@@ -195,11 +179,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Propagates the kernel's builder error.
     pub(in crate::hir_codegen) fn memmove_buffer(
         &mut self,
-        dst: PointerValue<'ctx>,
+        dst: Pointer<'ctx>,
         dst_align: u32,
-        src: PointerValue<'ctx>,
+        src: Pointer<'ctx>,
         src_align: u32,
-        len: IntValue<'ctx>,
+        len: Int<'ctx>,
     ) -> Result<(), CodegenError> {
         self.ir().memmove(dst, dst_align, src, src_align, len)?;
         self.invalidate_loads_through_buffer();
@@ -213,11 +197,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Propagates the kernel's builder error.
     pub(in crate::hir_codegen) fn memcpy_buffer(
         &mut self,
-        dst: PointerValue<'ctx>,
+        dst: Pointer<'ctx>,
         dst_align: u32,
-        src: PointerValue<'ctx>,
+        src: Pointer<'ctx>,
         src_align: u32,
-        len: IntValue<'ctx>,
+        len: Int<'ctx>,
     ) -> Result<(), CodegenError> {
         self.ir().memcpy(dst, dst_align, src, src_align, len)?;
         self.invalidate_loads_through_buffer();
@@ -255,10 +239,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         addr: Addr<'ctx>,
         hir_ty: &axle_hir::HirType,
         label: &str,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    ) -> Result<Value<'ctx>, CodegenError> {
         let loaded = self.ir().load_at(addr, label)?;
         self.mcg.tbaa.attach_load(loaded, hir_ty)?;
-        if let Some(inst) = loaded.as_instruction_value() {
+        if let Some(inst) = loaded.instruction() {
             // `!noundef` asserts no bit of the loaded value is `undef`.
             // Sound for scalars (int / float / pointer): Axle enforces
             // init-at-decl, so the whole scalar was stored before this
@@ -281,14 +265,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 
     /// `build_store(ptr, value) + tbaa.attach_store(hir_ty)` in
-    /// one call. Returns the freshly-built `InstructionValue` so
+    /// one call. Returns the freshly-built `Instruction` so
     /// callers can track it for DSE / post-store metadata as needed.
     pub(in crate::hir_codegen) fn typed_store(
         &mut self,
         addr: Addr<'ctx>,
-        value: BasicValueEnum<'ctx>,
+        value: Value<'ctx>,
         hir_ty: &axle_hir::HirType,
-    ) -> Result<InstructionValue<'ctx>, CodegenError> {
+    ) -> Result<Instruction<'ctx>, CodegenError> {
         let inst = self.ir().store_at(addr, value)?;
         self.mcg.tbaa.attach_store(inst, hir_ty)?;
         Ok(inst)
@@ -300,13 +284,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 /// (`StructValue` / `ArrayValue` / `VectorValue`) loaded by value
 /// carries `undef` padding bytes, so asserting the whole value is
 /// defined would be UB.
-fn is_scalar_load(loaded: BasicValueEnum<'_>) -> bool {
-    matches!(
-        loaded,
-        BasicValueEnum::IntValue(_)
-            | BasicValueEnum::FloatValue(_)
-            | BasicValueEnum::PointerValue(_)
-    )
+fn is_scalar_load(loaded: Value<'_>) -> bool {
+    loaded.as_int().is_some() || loaded.as_float().is_some() || loaded.as_pointer().is_some()
 }
 
 /// Alignment guarantee on the **loaded value** when `hir_ty` is

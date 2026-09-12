@@ -19,12 +19,12 @@
 //!
 //! Variants with no owning field fall through the `switch` default.
 
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::PointerValue;
-
-use axle_codegen_kernel::regions::{TagSwitch, TagSwitchLabels};
 use axle_common::abi::symbol;
 use axle_hir::{ArrayElementCleanup, ElementOwnership, EnumPayloadDrop, HirType, LocalId, TypeId};
+
+use axle_codegen_kernel::ir::Pointer;
+use axle_codegen_kernel::regions::{TagSwitch, TagSwitchLabels};
+use axle_codegen_kernel::types::{Packing, Repr};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -57,7 +57,7 @@ struct OwningVariant<'ctx, 'hir> {
     /// The tag value the active variant stored.
     discriminant: i64,
     /// The LLVM types of every payload field, for the variant-struct GEP.
-    field_tys: Vec<BasicTypeEnum<'ctx>>,
+    field_tys: Vec<Repr<'ctx>>,
     /// The fields with something to release. Never empty — a variant with none
     /// is not collected.
     owning: Vec<OwningField<'hir>>,
@@ -82,12 +82,10 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
         .type_mapper
         .user_type(enum_ty.0)
         .ok_or_else(|| internal_err(msg::scoped_path_not_enum(enum_ty)))?;
-    let BasicTypeEnum::IntType(tag_ty) = enum_st
-        .get_field_type_at_index(0)
-        .ok_or_else(|| internal_err(msg::enum_backing_not_int(enum_ty)))?
-    else {
-        return Err(internal_err(msg::enum_backing_not_int(enum_ty)));
-    };
+    let tag_ty = enum_st
+        .field(0)
+        .and_then(Repr::as_int)
+        .ok_or_else(|| internal_err(msg::enum_backing_not_int(enum_ty)))?;
 
     // Tag + storage pointer, materialised in the current block (which the
     // switch will terminate). The storage pointer dominates every case.
@@ -124,7 +122,7 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
             .const_exact(tag_ty, i128::from(variant.discriminant))?;
         switch.arm(&cg.ir(), case_tag)?;
 
-        let variant_st = cg.context.struct_type(&variant.field_tys, false);
+        let variant_st = cg.types().struct_of(&variant.field_tys, Packing::Padded);
         for field in &variant.owning {
             // Each owning field is a single pointer-shaped value in the union
             // slot (a `string`'s buffer pointer, an object / `Shared` / `Weak`
@@ -156,7 +154,7 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
 fn emit_field_teardown<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     field: &OwningField<'_>,
-    sv: PointerValue<'ctx>,
+    sv: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
     match field.drop {
         // Unreachable: `collect_owning_variants` keeps only the fields whose
@@ -191,7 +189,7 @@ fn emit_field_teardown<'ctx>(
 fn emit_shared_dec<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     field_ty: &HirType,
-    sv: PointerValue<'ctx>,
+    sv: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
     let class = field_ty.peel_class_id();
     let atomicity = cg.refcount_atomicity(class);
@@ -209,7 +207,7 @@ fn emit_shared_dec<'ctx>(
 fn emit_dyn_array_free<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     field_ty: &HirType,
-    sv: PointerValue<'ctx>,
+    sv: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
     let element_cleanup = match field_ty {
         HirType::Array { elem, .. } => ArrayElementCleanup::classify(

@@ -96,14 +96,14 @@ pub(in crate::hir_codegen) fn lower_stack_dtor<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
     use axle_common::abi::symbol;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirProgram, HirStmt,
         HirStmtKind, HirType, HirTypeDef, ParamId,
     };
+
+    use axle_codegen_kernel::ir::Context;
 
     use crate::error::CodegenError;
     use crate::hir_codegen::compile_hir_to_module;
@@ -138,10 +138,10 @@ mod tests {
     }
 
     fn compile(hir: &HirProgram, name: &str) -> String {
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(hir, &ctx, name).expect("must compile");
         module.verify().expect("IR must verify");
-        module.print_to_string().to_string()
+        module.ir_text()
     }
 
     /// `StringFree` must lower to a direct call to the runtime's
@@ -252,7 +252,7 @@ mod tests {
             sp(),
         );
         hir.push_function(fn_with_ptr_param("f", stmt));
-        let ctx = Context::create();
+        let ctx = Context::new();
         let errs = compile_hir_to_module(&hir, &ctx, "stack_dtor_missing")
             .expect_err("a class with no registered destructor must fail");
         assert!(

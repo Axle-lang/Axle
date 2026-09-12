@@ -8,10 +8,10 @@
 //! the second half is a silent miscompile, so only an order assertion
 //! catches both.
 
-use inkwell::context::Context;
+use axle_common::IntBits;
 
-use super::i64_fn_fixture;
-use crate::ir::{Block, FnBuilder, IrError};
+use super::{i64_fn_fixture, opcode_of};
+use crate::ir::{Block, Context, IrError};
 
 /// The names of `bb`'s instructions, in order. Unnamed instructions (a
 /// terminator, a store) contribute their opcode instead, so the sequence
@@ -21,12 +21,11 @@ fn instruction_order(bb: Block<'_>) -> Vec<String> {
     let mut cur = bb.first_instruction();
     while let Some(inst) = cur {
         let name = inst
-            .get_name()
-            .map(|n| n.to_string_lossy().into_owned())
+            .value_name()
             .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| format!("<{:?}>", inst.get_opcode()));
+            .unwrap_or_else(|| format!("<{}>", opcode_of(inst)));
         out.push(name);
-        cur = inst.get_next_instruction();
+        cur = inst.next();
     }
     out
 }
@@ -45,21 +44,22 @@ fn instruction_order(bb: Block<'_>) -> Vec<String> {
 /// distinguishes the two.
 #[test]
 fn test_alloca_in_entry_from_a_mid_block_position_keeps_the_emission_order() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
     let p = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture declares one parameter")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let a = fb.int_add(p, p, "a").expect("add");
     let last = fb.int_add(a, a, "last").expect("add");
 
     // Park mid-block: the builder now inserts *before* `last`.
-    let last_inst = last.as_instruction().expect("an add is an instruction");
-    fb.position_before(&last_inst);
+    let last_inst = last.instruction().expect("an add is an instruction");
+    fb.position_before(last_inst);
 
     let slot = fb.alloca_in_entry(i64t, "slot").expect("entry alloca");
     // Emitted after the excursion — this is what must not move.
@@ -77,7 +77,7 @@ fn test_alloca_in_entry_from_a_mid_block_position_keeps_the_emission_order() {
 
     fb.position(entry);
     fb.store(slot, mid).expect("store");
-    fb.ret(Some(&last)).expect("ret");
+    fb.ret(Some(last.into())).expect("ret");
     assert_valid!(module);
 }
 
@@ -85,22 +85,23 @@ fn test_alloca_in_entry_from_a_mid_block_position_keeps_the_emission_order() {
 /// excursion before some instruction leaves the caller exactly where it was.
 #[test]
 fn test_with_position_before_leaves_the_callers_insertion_point_untouched() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
     let p = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture declares one parameter")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let a = fb.int_add(p, p, "a").expect("add");
     let last = fb.int_add(a, a, "last").expect("add");
-    let last_inst = last.as_instruction().expect("an add is an instruction");
-    fb.position_before(&last_inst);
+    let last_inst = last.instruction().expect("an add is an instruction");
+    fb.position_before(last_inst);
 
-    let a_inst = a.as_instruction().expect("an add is an instruction");
-    fb.with_position_before(&a_inst, |scoped| scoped.alloca(i64t, "hoisted"))
+    let a_inst = a.instruction().expect("an add is an instruction");
+    fb.with_position_before(a_inst, |scoped| scoped.alloca(i64t, "hoisted"))
         .expect("the scope runs");
 
     let mid = fb.int_add(a, a, "mid").expect("add");
@@ -115,7 +116,7 @@ fn test_with_position_before_leaves_the_callers_insertion_point_untouched() {
     );
 
     fb.position(entry);
-    fb.ret(Some(&mid)).expect("ret");
+    fb.ret(Some(mid.into())).expect("ret");
     assert_valid!(module);
 }
 
@@ -124,19 +125,20 @@ fn test_with_position_before_leaves_the_callers_insertion_point_untouched() {
 /// use. When a successor exists, that means inserting before the successor.
 #[test]
 fn test_with_position_after_inserts_between_the_instruction_and_its_successor() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
+    let fb = builder.ir();
     let p = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture declares one parameter")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let a = fb.int_add(p, p, "a").expect("add");
     let b = fb.int_add(a, a, "b").expect("add");
-    let a_inst = a.as_instruction().expect("an add is an instruction");
+    let a_inst = a.instruction().expect("an add is an instruction");
 
-    fb.with_position_after(&a_inst, |scoped| scoped.int_add(a, a, "after.a"))
+    fb.with_position_after(a_inst, |scoped| scoped.int_add(a, a, "after.a"))
         .expect("the scope runs");
 
     let entry = fb
@@ -148,7 +150,7 @@ fn test_with_position_after_inserts_between_the_instruction_and_its_successor() 
         "the emission must sit between the instruction and its successor"
     );
 
-    fb.ret(Some(&b)).expect("ret");
+    fb.ret(Some(b.into())).expect("ret");
     assert_valid!(module);
 }
 
@@ -156,19 +158,20 @@ fn test_with_position_after_inserts_between_the_instruction_and_its_successor() 
 /// only position after it is the end of its block.
 #[test]
 fn test_with_position_after_on_a_last_instruction_appends_to_the_block() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
+    let fb = builder.ir();
     let p = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture declares one parameter")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let a = fb.int_add(p, p, "a").expect("add");
-    let a_inst = a.as_instruction().expect("an add is an instruction");
+    let a_inst = a.instruction().expect("an add is an instruction");
 
     let appended = fb
-        .with_position_after(&a_inst, |scoped| scoped.int_add(a, a, "tail"))
+        .with_position_after(a_inst, |scoped| scoped.int_add(a, a, "tail"))
         .expect("the scope runs");
 
     let entry = fb
@@ -180,7 +183,7 @@ fn test_with_position_after_on_a_last_instruction_appends_to_the_block() {
         "with no successor, `after` is the end of the block"
     );
 
-    fb.ret(Some(&appended)).expect("ret");
+    fb.ret(Some(appended.into())).expect("ret");
     assert_valid!(module);
 }
 
@@ -189,21 +192,22 @@ fn test_with_position_after_on_a_last_instruction_appends_to_the_block() {
 /// void.
 #[test]
 fn test_with_position_after_an_orphan_instruction_is_a_shape_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
+    let fb = builder.ir();
     let p = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture declares one parameter")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let a = fb.int_add(p, p, "a").expect("add");
-    let a_inst = a.as_instruction().expect("an add is an instruction");
-    a_inst.remove_from_basic_block();
+    let a_inst = a.instruction().expect("an add is an instruction");
+    a_inst.detach_from_block();
 
     assert!(
         matches!(
-            fb.with_position_after(&a_inst, |scoped| scoped.int_add(a, a, "never")),
+            fb.with_position_after(a_inst, |scoped| scoped.int_add(a, a, "never")),
             Err(IrError::Shape { .. })
         ),
         "an instruction outside a block has no insertion point after it"

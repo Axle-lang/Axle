@@ -30,9 +30,10 @@
 //! apply, and whether to apply any, is the back end's, and the table lives
 //! with the flag that installs it.
 
-use inkwell::module::Module;
+use inkwell::module::Module as LlvmModule;
 
 use crate::builder::{IrError, IrResult};
+use crate::ir_module::Module;
 
 /// The refusal when a redirect is asked for with an empty symbol name. An empty
 /// name matches nothing and would read as [`RedirectOutcome::Absent`] — a
@@ -89,6 +90,7 @@ pub(crate) enum RedirectOutcome {
 /// [`IrError::IllegalArgument`] for a malformed pair (see [`redirect_symbol`]),
 /// [`IrError::Shape`](crate::ir::IrError::Shape) for a pair refused by the state of the module.
 pub fn redirect_symbols(module: &Module<'_>, pairs: &[(&str, &str)]) -> IrResult<usize> {
+    let module = module.llvm();
     let mut applied = 0usize;
     for (from, to) in pairs {
         match redirect_symbol(module, from, to)? {
@@ -117,7 +119,7 @@ pub fn redirect_symbols(module: &Module<'_>, pairs: &[(&str, &str)]) -> IrResult
 /// module, so neither is a [`RedirectOutcome`]: they are mistakes one line up,
 /// and returning `Absent` for them would answer a question nobody asked.
 pub(crate) fn redirect_symbol(
-    module: &Module<'_>,
+    module: &LlvmModule<'_>,
     from: &str,
     to: &str,
 ) -> IrResult<RedirectOutcome> {
@@ -148,25 +150,26 @@ pub(crate) fn redirect_symbol(
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-    use inkwell::module::Module;
+    use axle_common::IntBits;
 
     use super::*;
+    use crate::calls::{CallArgs, FnParams};
+    use crate::ir::Context;
 
     /// A module declaring `alloc` and calling it once from `caller`.
     fn module_calling_a_declaration<'ctx>(ctx: &'ctx Context) -> Module<'ctx> {
-        let module = ctx.create_module("redirect");
-        let i64t = ctx.i64_type();
-        let ptr = ctx.ptr_type(inkwell::AddressSpace::default());
-        let decl = module.add_function("alloc", ptr.fn_type(&[i64t.into()], false), None);
-        let caller = module.add_function("caller", ctx.void_type().fn_type(&[], false), None);
-        let entry = ctx.append_basic_block(caller, "entry");
-        let builder = ctx.create_builder();
-        builder.position_at_end(entry);
-        builder
-            .build_call(decl, &[i64t.const_int(8, false).into()], "p")
+        let module = ctx.open_module("redirect");
+        let i64t = ctx.types().int(IntBits::B64);
+        let ptr = ctx.types().pointer();
+        let decl = module.declare_function("alloc", FnParams::new().and(i64t).fn_type(ptr), None);
+        let caller =
+            module.declare_function("caller", FnParams::new().fn_type_void(ctx.types()), None);
+        let builder = ctx.open_builder();
+        let ir = builder.ir();
+        ir.position(ir.append_in(caller, "entry"));
+        ir.call(decl, &CallArgs::new().and(i64t.const_bits(8, false)), "p")
             .expect("call builds");
-        builder.build_return(None).expect("ret builds");
+        ir.ret(None).expect("ret builds");
         module
     }
 
@@ -175,13 +178,13 @@ mod tests {
     /// the mechanism is a weaker one.
     #[test]
     fn test_redirect_symbol_moves_the_existing_call_site() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = module_calling_a_declaration(&ctx);
         assert_eq!(
-            redirect_symbol(&module, "alloc", "counted_alloc").expect("a well-formed pair"),
+            redirect_symbol(module.llvm(), "alloc", "counted_alloc").expect("a well-formed pair"),
             RedirectOutcome::Redirected
         );
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(ir.contains("call ptr @counted_alloc("), "{ir}");
         assert!(!ir.contains("@alloc("), "the old name must be gone: {ir}");
         assert!(module.verify().is_ok(), "{ir}");
@@ -191,10 +194,10 @@ mod tests {
     /// a caller redirects a set and cannot know which members are present.
     #[test]
     fn test_redirect_symbol_absent_source_is_not_an_error() {
-        let ctx = Context::create();
-        let module = ctx.create_module("empty");
+        let ctx = Context::new();
+        let module = ctx.open_module("empty");
         assert_eq!(
-            redirect_symbol(&module, "alloc", "counted_alloc").expect("a well-formed pair"),
+            redirect_symbol(module.llvm(), "alloc", "counted_alloc").expect("a well-formed pair"),
             RedirectOutcome::Absent
         );
     }
@@ -203,35 +206,35 @@ mod tests {
     /// leave every caller bound to a symbol this module no longer defines.
     #[test]
     fn test_redirect_symbol_refuses_a_definition() {
-        let ctx = Context::create();
-        let module = ctx.create_module("defined");
-        let f = module.add_function("alloc", ctx.void_type().fn_type(&[], false), None);
-        let entry = ctx.append_basic_block(f, "entry");
-        let builder = ctx.create_builder();
-        builder.position_at_end(entry);
-        builder.build_return(None).expect("ret builds");
+        let ctx = Context::new();
+        let module = ctx.open_module("defined");
+        let f = module.declare_function("alloc", FnParams::new().fn_type_void(ctx.types()), None);
+        let builder = ctx.open_builder();
+        let ir = builder.ir();
+        ir.position(ir.append_in(f, "entry"));
+        ir.ret(None).expect("ret builds");
         assert_eq!(
-            redirect_symbol(&module, "alloc", "counted_alloc").expect("a well-formed pair"),
+            redirect_symbol(module.llvm(), "alloc", "counted_alloc").expect("a well-formed pair"),
             RedirectOutcome::IsDefinition
         );
-        assert!(module.get_function("alloc").is_some(), "left in place");
+        assert!(module.function("alloc").is_some(), "left in place");
     }
 
     /// A malformed pair is a mistake one line up, not a state of the module, so
     /// it is an error rather than an `Absent` that reads as "nothing to do".
     #[test]
     fn test_redirect_symbol_refuses_a_malformed_pair() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = module_calling_a_declaration(&ctx);
         assert!(matches!(
-            redirect_symbol(&module, "", "counted_alloc"),
+            redirect_symbol(module.llvm(), "", "counted_alloc"),
             Err(IrError::IllegalArgument {
                 what: ERR_EMPTY_SYMBOL,
                 ..
             })
         ));
         assert!(matches!(
-            redirect_symbol(&module, "alloc", "alloc"),
+            redirect_symbol(module.llvm(), "alloc", "alloc"),
             Err(IrError::IllegalArgument {
                 what: ERR_REDIRECT_TO_SELF,
                 ..
@@ -244,13 +247,13 @@ mod tests {
     /// under-reports — a wrong answer shaped like a right one.
     #[test]
     fn test_redirect_symbols_refuses_to_half_apply_a_table() {
-        let ctx = Context::create();
-        let module = ctx.create_module("defined");
-        let f = module.add_function("alloc", ctx.void_type().fn_type(&[], false), None);
-        let entry = ctx.append_basic_block(f, "entry");
-        let builder = ctx.create_builder();
-        builder.position_at_end(entry);
-        builder.build_return(None).expect("ret builds");
+        let ctx = Context::new();
+        let module = ctx.open_module("defined");
+        let f = module.declare_function("alloc", FnParams::new().fn_type_void(ctx.types()), None);
+        let builder = ctx.open_builder();
+        let ir = builder.ir();
+        ir.position(ir.append_in(f, "entry"));
+        ir.ret(None).expect("ret builds");
         assert!(matches!(
             redirect_symbols(&module, &[("alloc", "counted_alloc")]),
             Err(IrError::Shape {
@@ -264,11 +267,15 @@ mod tests {
     /// signatures to agree; unverified here, so it is refused.
     #[test]
     fn test_redirect_symbol_refuses_an_occupied_target() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = module_calling_a_declaration(&ctx);
-        module.add_function("counted_alloc", ctx.void_type().fn_type(&[], false), None);
+        module.declare_function(
+            "counted_alloc",
+            FnParams::new().fn_type_void(ctx.types()),
+            None,
+        );
         assert_eq!(
-            redirect_symbol(&module, "alloc", "counted_alloc").expect("a well-formed pair"),
+            redirect_symbol(module.llvm(), "alloc", "counted_alloc").expect("a well-formed pair"),
             RedirectOutcome::TargetExists
         );
     }

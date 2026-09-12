@@ -8,9 +8,7 @@
 //! take, and asking for it as a slot would hand a deallocator a width it has no
 //! use for.
 
-use inkwell::values::PointerValue;
-
-use axle_codegen_kernel::ir::Addr;
+use axle_codegen_kernel::ir::{Addr, Pointer};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::mem::ObjectHeaders;
@@ -28,8 +26,8 @@ use crate::labels;
 /// Propagates the kernel door's, which the layout constants make unreachable.
 pub(in crate::hir_codegen) fn dynamic_array_alloc_base<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    user_ptr: PointerValue<'ctx>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+    user_ptr: Pointer<'ctx>,
+) -> Result<Pointer<'ctx>, CodegenError> {
     let base: Addr<'ctx> = cg
         .ir()
         .array_cap_field(user_ptr, labels::LL_ARR_HDR_BASE_GEP)?;

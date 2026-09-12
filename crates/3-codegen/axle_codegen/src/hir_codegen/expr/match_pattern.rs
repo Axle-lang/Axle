@@ -8,13 +8,12 @@
 //! produces is a value, plus the bindings the pattern brought into scope, which
 //! the arm's exit unwinds.
 
-use inkwell::types::IntType;
-use inkwell::values::{BasicValueEnum, IntValue};
-
-use axle_codegen_kernel::compare::{IntCmp, OrderRel};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Cond;
 use axle_hir::{HirPattern, HirType};
+
+use axle_codegen_kernel::compare::{IntCmp, OrderRel, Signedness};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Cond, Int, Value};
+use axle_codegen_kernel::types::IntRepr;
 
 use super::leaves::string_literal;
 use super::match_enum::match_enum_variant;
@@ -36,7 +35,7 @@ use crate::labels;
 pub(super) fn pattern_matches<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     pat: &HirPattern,
-    scrutinee: BasicValueEnum<'ctx>,
+    scrutinee: Value<'ctx>,
     bindings: &mut Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
 ) -> Result<Cond<'ctx>, CodegenError> {
     match pat {
@@ -48,7 +47,7 @@ pub(super) fn pattern_matches<'ctx, 'hir>(
             // previously bound name are vanishingly rare; the
             // `prev` capture preserves them anyway.
             let alloca =
-                cg.entry_alloca_init(scrutinee.get_type(), scrutinee, labels::LL_MATCH_BIND)?;
+                cg.entry_alloca_init(scrutinee.repr(), scrutinee, labels::LL_MATCH_BIND)?;
             let prev = cg
                 .state
                 .bindings
@@ -101,7 +100,7 @@ pub(super) fn pattern_matches<'ctx, 'hir>(
 /// field list (`Foo {}`) trivially matches.
 fn match_struct<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    scrutinee: BasicValueEnum<'ctx>,
+    scrutinee: Value<'ctx>,
     class_id: axle_hir::TypeId,
     fields: &[(u32, HirPattern)],
     bindings: &mut Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
@@ -109,12 +108,9 @@ fn match_struct<'ctx, 'hir>(
     if fields.is_empty() {
         return Ok(cg.const_bool(true));
     }
-    let recv_ptr = match scrutinee {
-        BasicValueEnum::PointerValue(p) => p,
-        _ => {
-            return Err(internal_err(msg::STRUCT_PATTERN_SCRUTINEE_NOT_PTR));
-        }
-    };
+    let recv_ptr = scrutinee
+        .as_pointer()
+        .ok_or_else(|| internal_err(msg::STRUCT_PATTERN_SCRUTINEE_NOT_PTR))?;
     let struct_ty = cg.resolve_struct_type(class_id)?;
 
     let mut acc: Option<Cond<'ctx>> = None;
@@ -153,7 +149,7 @@ fn match_struct<'ctx, 'hir>(
 fn match_or<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     branches: &[HirPattern],
-    scrutinee: BasicValueEnum<'ctx>,
+    scrutinee: Value<'ctx>,
     bindings: &mut Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
 ) -> Result<Cond<'ctx>, CodegenError> {
     let mut iter = branches.iter();
@@ -173,14 +169,11 @@ fn match_or<'ctx, 'hir>(
 /// so a non-pointer value is a sema bug surfaced as `Internal`.
 fn match_null_literal<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    scrutinee: BasicValueEnum<'ctx>,
+    scrutinee: Value<'ctx>,
 ) -> Result<Cond<'ctx>, CodegenError> {
-    let p = match scrutinee {
-        BasicValueEnum::PointerValue(p) => p,
-        _ => {
-            return Err(internal_err(msg::NULL_PATTERN_SCRUTINEE_NOT_PTR));
-        }
-    };
+    let p = scrutinee
+        .as_pointer()
+        .ok_or_else(|| internal_err(msg::NULL_PATTERN_SCRUTINEE_NOT_PTR))?;
     cg.ir()
         .is_null(p, labels::LL_MATCH_IS_NULL)
         .map_err(Into::into)
@@ -191,7 +184,7 @@ fn match_null_literal<'ctx, 'hir>(
 /// scrutinee's width, so a negative i32 / i64 pattern compares correctly.
 fn match_int_eq<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    scrutinee: BasicValueEnum<'ctx>,
+    scrutinee: Value<'ctx>,
     value: u64,
     signed: bool,
 ) -> Result<Cond<'ctx>, CodegenError> {
@@ -199,7 +192,7 @@ fn match_int_eq<'ctx, 'hir>(
         scrutinee,
         "match literal-arm scrutinee lowers to an integer",
     )?;
-    let lit = cg.ir().const_int_of(sv.get_type(), value, signed);
+    let lit = cg.ir().const_bits(sv.repr(), value, signed);
     cg.ir()
         .int_compare(IntCmp::Eq, sv, lit, labels::LL_MATCH_EQ)
         .map_err(Into::into)
@@ -218,7 +211,7 @@ fn match_int_eq<'ctx, 'hir>(
 /// it unguarded is a crash, not a wrong answer.
 fn match_string_literal<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    scrutinee: BasicValueEnum<'ctx>,
+    scrutinee: Value<'ctx>,
     value: axle_hir::StringId,
     scrutinee_nullable: bool,
 ) -> Result<Cond<'ctx>, CodegenError> {
@@ -239,13 +232,13 @@ fn match_string_literal<'ctx, 'hir>(
 /// without an LLVM type mismatch.
 fn match_int_range<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    scrutinee: BasicValueEnum<'ctx>,
+    scrutinee: Value<'ctx>,
     lo: &axle_hir::HirExpr,
     hi: &axle_hir::HirExpr,
     inclusive: bool,
 ) -> Result<Cond<'ctx>, CodegenError> {
     let sv = downcast::expect_int(scrutinee, "match range scrutinee lowers to an integer")?;
-    let int_ty = sv.get_type();
+    let int_ty = sv.repr();
     let lo_val = coerce_to_int_type(cg, lo, int_ty)?;
     let hi_val = coerce_to_int_type(cg, hi, int_ty)?;
     let upper_pred = if inclusive {
@@ -290,7 +283,7 @@ fn match_int_range<'ctx, 'hir>(
 /// dereferences.
 fn match_const_eq<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    scrutinee: BasicValueEnum<'ctx>,
+    scrutinee: Value<'ctx>,
     value: &axle_hir::HirExpr,
     scrutinee_nullable: bool,
 ) -> Result<Cond<'ctx>, CodegenError> {
@@ -303,7 +296,7 @@ fn match_const_eq<'ctx, 'hir>(
         scrutinee,
         "match const-pattern scrutinee lowers to an integer",
     )?;
-    let val = coerce_to_int_type(cg, value, sv.get_type())?;
+    let val = coerce_to_int_type(cg, value, sv.repr())?;
     cg.ir()
         .int_compare(IntCmp::Eq, sv, val, labels::LL_MATCH_EQ)
         .map_err(Into::into)
@@ -317,13 +310,13 @@ fn match_const_eq<'ctx, 'hir>(
 fn coerce_to_int_type<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &axle_hir::HirExpr,
-    target_ty: IntType<'ctx>,
-) -> Result<IntValue<'ctx>, CodegenError> {
+    target_ty: IntRepr<'ctx>,
+) -> Result<Int<'ctx>, CodegenError> {
     let v = cg.lower_int(expr)?;
-    if v.get_type() == target_ty {
+    if v.repr() == target_ty {
         return Ok(v);
     }
     cg.ir()
-        .int_cast_sign_flag(v, target_ty, true, labels::LL_MATCH_COERCE)
+        .int_resize(v, target_ty, Signedness::Signed, labels::LL_MATCH_COERCE)
         .map_err(Into::into)
 }

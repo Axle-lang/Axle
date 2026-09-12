@@ -1,0 +1,97 @@
+//! [`Context`] — the arena one compilation's LLVM types, values and modules
+//! live in, and [`Builder`], the insertion point that writes into them.
+//!
+//! Everything else in this crate is borrowed from a `Context`: a
+//! [`Repr`](crate::types::Repr) is interned in one, a
+//! [`Value`](crate::ir::Value) is produced inside one, and two of them can
+//! never meet. Holding LLVM's own context handed the holder every door LLVM
+//! has, which is the reach this vocabulary exists to close — so what a back
+//! end gets is the three things it actually opens: the type family, a module,
+//! and a builder.
+
+use inkwell::builder::Builder as LlvmBuilder;
+use inkwell::context::Context as LlvmContext;
+use inkwell::memory_buffer::MemoryBuffer;
+
+use crate::builder::{FnBuilder, Types};
+use crate::ir_module::Module;
+
+/// The arena a compilation's LLVM state lives in.
+pub struct Context(LlvmContext);
+
+impl Context {
+    /// A fresh, empty context.
+    #[must_use]
+    pub fn new() -> Self {
+        Self(LlvmContext::create())
+    }
+
+    /// The LLVM types living in it.
+    #[must_use]
+    pub fn types(&self) -> Types<'_> {
+        Types::of(&self.0)
+    }
+
+    /// A fresh, empty module named `name`.
+    #[must_use]
+    pub fn open_module(&self, name: &str) -> Module<'_> {
+        Module::open(&self.0, name)
+    }
+
+    /// Parse textual LLVM IR into a fresh module, `label` naming the buffer in
+    /// LLVM's own diagnostics.
+    ///
+    /// The one way in for IR this compilation did not build — a replay, a
+    /// hand-written test input. `Err` carries LLVM's parse message verbatim,
+    /// because what it says about a line of IR is more than a caller could
+    /// reconstruct.
+    ///
+    /// # Errors
+    /// LLVM's message when `text` is not well-formed IR.
+    pub fn parse_ir(&self, text: &[u8], label: &str) -> Result<Module<'_>, String> {
+        let buffer = MemoryBuffer::create_from_memory_range(text, label);
+        self.0
+            .create_module_from_ir(buffer)
+            .map(Module::adopt)
+            .map_err(|e| e.to_string())
+    }
+
+    /// A builder over this context, with no insertion point yet.
+    #[must_use]
+    pub fn open_builder(&self) -> Builder<'_> {
+        Builder {
+            ctx: &self.0,
+            builder: self.0.create_builder(),
+        }
+    }
+
+    /// The context itself, for the kernel's own use.
+    pub(crate) fn llvm(&self) -> &LlvmContext {
+        &self.0
+    }
+}
+
+impl Default for Context {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Where instructions are written.
+///
+/// Held for as long as a module is being emitted, and handed to a lowerer one
+/// burst at a time as a [`FnBuilder`]. The split is the borrow: a `FnBuilder`
+/// borrows this immutably, so a lowerer acquires one for a run of plumbing and
+/// re-acquires it after any step that needs the back end mutably.
+pub struct Builder<'ctx> {
+    ctx: &'ctx LlvmContext,
+    builder: LlvmBuilder<'ctx>,
+}
+
+impl<'ctx> Builder<'ctx> {
+    /// The IR-assembly carrier over this insertion point.
+    #[must_use]
+    pub fn ir(&self) -> FnBuilder<'ctx, '_> {
+        FnBuilder::new(self.ctx, &self.builder)
+    }
+}

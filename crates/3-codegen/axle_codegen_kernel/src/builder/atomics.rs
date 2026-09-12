@@ -5,10 +5,58 @@
 //! parameter whose only legal value is `""` is a trap the door removes rather
 //! than documents.
 
-use inkwell::values::{InstructionValue, IntValue, PointerValue};
 use inkwell::{AtomicOrdering, AtomicRMWBinOp};
 
-use super::{FnBuilder, IrResult};
+use super::sealed::Wraps;
+use super::{FnBuilder, Instruction, Int, IrResult, Pointer};
+
+/// How strongly an atomic operation orders the memory around it.
+///
+/// The three this back end emits, out of LLVM's six. The two it omits are the
+/// reason the type exists: `Unordered` and `NotAtomic` are what an
+/// `atomicrmw` refuses, and naming them would be spelling a call LLVM rejects
+/// several frames from the site that wrote it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ordering {
+    /// No ordering, only atomicity — a counter whose value nothing else is
+    /// published through.
+    Relaxed,
+    /// Everything written before this is visible to whoever observes it.
+    Release,
+    /// Everything the matching release wrote is visible after this.
+    Acquire,
+}
+
+impl Ordering {
+    fn llvm(self) -> AtomicOrdering {
+        match self {
+            Ordering::Relaxed => AtomicOrdering::Monotonic,
+            Ordering::Release => AtomicOrdering::Release,
+            Ordering::Acquire => AtomicOrdering::Acquire,
+        }
+    }
+}
+
+/// The read-modify-write an `atomicrmw` performs.
+///
+/// The two a refcount needs. LLVM has a dozen; a back end that emits two has
+/// no use for a type that can name ten it never does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RmwOp {
+    /// Add the operand to what is there.
+    Add,
+    /// Subtract it.
+    Sub,
+}
+
+impl RmwOp {
+    fn llvm(self) -> AtomicRMWBinOp {
+        match self {
+            RmwOp::Add => AtomicRMWBinOp::Add,
+            RmwOp::Sub => AtomicRMWBinOp::Sub,
+        }
+    }
+}
 
 /// How far a fence synchronises.
 ///
@@ -36,8 +84,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// Emit an `atomicrmw <op> ptr, value <ordering>`, returning the value
     /// held at `ptr` **before** the operation (LLVM `atomicrmw` yields the
     /// old value). The kernel-guarded read-modify-write: the caller supplies
-    /// the target pointer, the integer operand, and the `AtomicRMWBinOp` +
-    /// `AtomicOrdering`. The ordering must match the memory contract the
+    /// the target pointer, the integer operand, the operation and the
+    /// ordering. The ordering must match the memory contract the
     /// pointed-to location obeys — the kernel takes it verbatim and does not
     /// decide it (an inlined refcount bump, for one, must reuse the exact
     /// ordering its runtime counterpart uses, or a data race results).
@@ -52,15 +100,17 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// as `NotAtomic` / `Unordered`).
     pub fn atomicrmw(
         &self,
-        op: AtomicRMWBinOp,
-        ptr: PointerValue<'ctx>,
-        value: IntValue<'ctx>,
-        ordering: AtomicOrdering,
+        op: RmwOp,
+        ptr: Pointer<'ctx>,
+        value: Int<'ctx>,
+        ordering: Ordering,
         name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
-        let old = self.builder.build_atomicrmw(op, ptr, value, ordering)?;
+    ) -> IrResult<Int<'ctx>> {
+        let old =
+            self.builder
+                .build_atomicrmw(op.llvm(), ptr.llvm(), value.llvm(), ordering.llvm())?;
         old.set_name(name);
-        Ok(old)
+        Ok(Int::wrap(old))
     }
 
     /// Emit a `fence` with the given ordering and synchronisation scope.
@@ -72,13 +122,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn fence(
-        &self,
-        ordering: AtomicOrdering,
-        scope: SyncScope,
-    ) -> IrResult<InstructionValue<'ctx>> {
-        Ok(self
-            .builder
-            .build_fence(ordering, scope.is_single_thread(), "")?)
+    pub fn fence(&self, ordering: Ordering, scope: SyncScope) -> IrResult<Instruction<'ctx>> {
+        self.emit(|b| b.build_fence(ordering.llvm(), scope.is_single_thread(), ""))
     }
 }

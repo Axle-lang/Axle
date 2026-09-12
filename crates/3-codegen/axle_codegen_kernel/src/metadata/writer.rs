@@ -17,13 +17,15 @@
 
 use std::num::NonZeroU32;
 
-use inkwell::context::Context;
-use inkwell::values::{BasicMetadataValueEnum, InstructionValue};
+use inkwell::context::Context as LlvmContext;
+use inkwell::values::BasicMetadataValueEnum;
 
 use axle_common::IntKind;
 
 use crate::builder::int_type_of;
-use crate::ir::IrResult;
+use crate::builder::sealed::Wraps;
+use crate::context::Context;
+use crate::ir::{Instruction, IrResult};
 use crate::metadata::{branch_weights_node, kind_id, md_node, md_string, set_metadata, MdNode};
 
 /// One operand of a metadata node.
@@ -45,7 +47,7 @@ impl<'ctx> MdOperand<'ctx> {
 
     /// The operand as inkwell spells it, for the two builders in this module
     /// family that hand a list to LLVM.
-    pub(crate) fn raw(&self) -> BasicMetadataValueEnum<'ctx> {
+    pub(crate) fn llvm(&self) -> BasicMetadataValueEnum<'ctx> {
         self.0
     }
 }
@@ -56,13 +58,13 @@ impl<'ctx> MdOperand<'ctx> {
 /// value it is annotating and hands it down without ceremony.
 #[derive(Debug, Clone, Copy)]
 pub struct MdBuilder<'ctx> {
-    ctx: &'ctx Context,
+    ctx: &'ctx LlvmContext,
 }
 
 impl<'ctx> MdBuilder<'ctx> {
     /// Metadata built in `ctx`.
     pub fn new(ctx: &'ctx Context) -> Self {
-        Self { ctx }
+        Self { ctx: ctx.llvm() }
     }
 
     /// A uniqued node `!{ operands… }`. An empty slice is the presence
@@ -86,7 +88,12 @@ impl<'ctx> MdBuilder<'ctx> {
     /// whatever the instruction underneath holds. Naming the kind at the site
     /// is the caller saying which of those it is writing.
     pub fn int_operand(self, kind: IntKind, value: u64) -> MdOperand<'ctx> {
-        MdOperand(int_type_of(self.ctx, kind).const_int(value, false).into())
+        MdOperand(
+            int_type_of(self.ctx, kind)
+                .llvm()
+                .const_int(value, false)
+                .into(),
+        )
     }
 
     /// The `i1` operand a loop hint's boolean property carries.
@@ -129,7 +136,7 @@ impl<'ctx> MdBuilder<'ctx> {
     /// this instruction and kind.
     pub fn stamp(
         self,
-        inst: InstructionValue<'ctx>,
+        inst: Instruction<'ctx>,
         kind: &str,
         operands: &[MdOperand<'ctx>],
     ) -> IrResult<()> {
@@ -144,10 +151,10 @@ impl<'ctx> MdBuilder<'ctx> {
     /// As [`Self::stamp`].
     pub fn stamp_node(
         self,
-        inst: InstructionValue<'ctx>,
+        inst: Instruction<'ctx>,
         kind: &str,
         node: MdNode<'ctx>,
     ) -> IrResult<()> {
-        set_metadata(inst, kind_id(self.ctx, kind), node)
+        set_metadata(inst.llvm(), kind_id(self.ctx, kind), node)
     }
 }

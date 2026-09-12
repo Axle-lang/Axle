@@ -16,15 +16,12 @@
 //!
 //! [`Self::arg`] adds one argument, whatever its shape.
 
-use inkwell::values::{
-    BasicMetadataValueEnum, BasicValueEnum, FunctionValue, IntValue, PointerValue,
-};
+use axle_common::abi::symbol;
 
 use axle_codegen_kernel::bounds::SplitLabels;
 use axle_codegen_kernel::calls::{ArgMismatch, CallArgs, ShapedReturn};
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Cond;
-use axle_common::abi::symbol;
+use axle_codegen_kernel::ir::{Cond, Function, Int, Pointer, Value};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -79,10 +76,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
     /// operand kind — a pointer, an integer and a struct returned by value all
     /// answer the same question, and three spellings of `push` only made a
     /// caller pick.
-    pub(in crate::hir_codegen) fn arg(
-        mut self,
-        value: impl Into<BasicMetadataValueEnum<'ctx>>,
-    ) -> Self {
+    pub(in crate::hir_codegen) fn arg(mut self, value: impl Into<Value<'ctx>>) -> Self {
         self.args.push(value);
         self
     }
@@ -102,16 +96,16 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
     pub(in crate::hir_codegen) fn build(
         self,
         label: &str,
-    ) -> Result<Option<BasicValueEnum<'ctx>>, CodegenError> {
+    ) -> Result<Option<Value<'ctx>>, CodegenError> {
         let Self {
             cg,
             symbol,
             ret,
             args,
         } = self;
-        let fn_val: FunctionValue<'ctx> = match ret {
+        let fn_val: Function<'ctx> = match ret {
             Some(shape) => {
-                let fn_ty = args.shaped_fn_type(cg.context, shape)?;
+                let fn_ty = args.shaped_fn_type(cg.types(), shape)?;
                 cg.declare_shaped_fn(symbol, fn_ty)?
             }
             None => {
@@ -149,7 +143,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
     pub(in crate::hir_codegen) fn build_basic(
         self,
         label: &str,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    ) -> Result<Value<'ctx>, CodegenError> {
         let symbol = self.symbol.to_string();
         self.build(label)?
             .ok_or_else(|| internal_err(msg::runtime_basic_call_returned_void(&symbol)))
@@ -165,7 +159,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
 /// width it does not read.
 fn check_args_against<'ctx>(
     symbol: &str,
-    f: FunctionValue<'ctx>,
+    f: Function<'ctx>,
     args: &CallArgs<'ctx>,
 ) -> Result<(), CodegenError> {
     match args.mismatch_against(f)? {
@@ -206,14 +200,14 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
     pub(in crate::hir_codegen) fn panic_message_ptr(
         &mut self,
         msg: &str,
-    ) -> Result<PointerValue<'ctx>, CodegenError> {
+    ) -> Result<Pointer<'ctx>, CodegenError> {
         if let Some(cached) = self.mcg.cstring_cache.get(msg).copied() {
             return Ok(cached);
         }
         let global = self
             .ir()
             .global_string_ptr(msg, labels::LL_PANIC_MSG_CSTR)?;
-        let p = global.as_pointer_value();
+        let p = global.address();
         self.mcg.cstring_cache.insert(msg.to_string(), p);
         Ok(p)
     }
@@ -270,8 +264,8 @@ pub(in crate::hir_codegen) fn emit_runtime_guard<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn emit_oob_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     bad: Cond<'ctx>,
-    index: IntValue<'ctx>,
-    len: IntValue<'ctx>,
+    index: Int<'ctx>,
+    len: Int<'ctx>,
     panic_bb_label: &str,
     ok_bb_label: &str,
     call_label: &str,
@@ -340,10 +334,11 @@ fn emit_guard_with<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::HirProgram;
+
+    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::ir::Context;
 
     use super::*;
     use crate::hir_codegen::CodegenOptions;
@@ -363,11 +358,11 @@ mod tests {
             CodegenOptions::default(),
         )
         .expect("ProgramCodegen::new_with_opts must succeed for an empty HIR program");
-        let host_ty = cg.context.void_type().fn_type(&[], false);
+        let host_ty = FnParams::new().fn_type_void(context.types());
         let host = cg
             .mcg
             .module
-            .add_function("call_builder_host", host_ty, None);
+            .declare_function("call_builder_host", host_ty, None);
         let entry = cg.ir().append_in(host, "entry");
         cg.ir().position(entry);
         cg
@@ -378,10 +373,10 @@ mod tests {
     /// sema↔codegen drift, not a `None` to swallow.
     #[test]
     fn test_build_basic_on_void_callee_is_err() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = fresh_in_function(&context, &hir);
-        let ptr = cg.opaque_ptr_type().const_null();
+        let ptr = cg.pointer_type().const_null();
 
         let result = RuntimeCall::new(&mut cg, symbol::FREE)
             .arg(ptr)
@@ -399,7 +394,7 @@ mod tests {
     /// constant for that text rather than two.
     #[test]
     fn test_emit_panic_msg_dedups_identical_text() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = fresh_in_function(&context, &hir);
 

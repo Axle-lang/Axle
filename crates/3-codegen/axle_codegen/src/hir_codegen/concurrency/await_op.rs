@@ -8,16 +8,15 @@
 //! reserved keyword in Rust 2018+ and can't be used as an
 //! unescaped module path.
 
-use inkwell::types::BasicType;
-use inkwell::values::{BasicValueEnum, IntValue};
+use axle_common::abi::symbol;
+use axle_common::IntBits;
+use axle_hir::{AwaitRuntime, HirExpr, HirType};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Cond;
+use axle_codegen_kernel::ir::{Cond, Int, Value};
 use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels};
 use axle_codegen_kernel::widths::Abi64Encoding;
-use axle_common::abi::symbol;
-use axle_hir::{AwaitRuntime, HirExpr, HirType};
 
 use super::abi64_map::abi64_encoding_of;
 use crate::error::{internal_err, msg, CodegenError};
@@ -25,15 +24,13 @@ use crate::hir_codegen::exceptions::emit_post_call_unwind_check;
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
 
-/// Extract an `IntValue` from a `BasicValueEnum`, returning
+/// Extract an `Int` from a `Value`, returning
 /// `internal_err` if the value is not integer-typed. Concurrency
 /// handles are i64 by ABI contract; a non-integer here means sema
 /// and codegen drifted.
-fn require_int_handle(v: BasicValueEnum<'_>) -> Result<IntValue<'_>, CodegenError> {
-    match v {
-        BasicValueEnum::IntValue(iv) => Ok(iv),
-        _ => Err(internal_err(msg::AWAIT_HANDLE_NOT_INT)),
-    }
+fn require_int_handle(v: Value<'_>) -> Result<Int<'_>, CodegenError> {
+    v.as_int()
+        .ok_or_else(|| internal_err(msg::AWAIT_HANDLE_NOT_INT))
 }
 
 pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
@@ -42,7 +39,7 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     runtime: AwaitRuntime,
     result_ty: &HirType,
     node_id: axle_hir::HirNodeId,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let handle = cg.lower_expr(fut)?;
     let handle_i64 = require_int_handle(handle)?;
 
@@ -81,7 +78,7 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn task_is_alive<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     task: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let handle = require_int_handle(cg.lower_expr(task)?)?;
     let alive_fn = cg.declare_runtime(symbol::TASK_IS_ALIVE)?;
     let site = cg.ir().call(
@@ -101,7 +98,7 @@ pub(in crate::hir_codegen) fn task_is_alive<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn future_is_done<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fut: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let handle = require_int_handle(cg.lower_expr(fut)?)?;
     let is_done_fn = cg.declare_runtime(symbol::FUTURE_IS_DONE)?;
     let site = cg.ir().call(
@@ -130,11 +127,11 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     millis: &HirExpr,
     result_ty: &HirType,
     node_id: axle_hir::HirNodeId,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let handle = require_int_handle(cg.lower_expr(fut)?)?;
     let ms_raw = require_int_handle(cg.lower_expr(millis)?)?;
-    let i64_ty = cg.context.i64_type();
-    let ms = if ms_raw.get_type().get_bit_width() == 64 {
+    let i64_ty = cg.types().int(IntBits::B64);
+    let ms = if ms_raw.bits() == 64 {
         ms_raw
     } else {
         cg.ir()
@@ -197,11 +194,11 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     let raise_fn = cg.declare_runtime(symbol::RAISE_TIMEOUT)?;
     cg.ir()
         .call(raise_fn, &CallArgs::new(), labels::LL_RAISE_TIMEOUT)?;
-    let expired = cg.undef_of(resolved.get_type())?;
+    let expired = cg.undef_of(resolved.repr())?;
 
     let joined = region.seal(
         &cg.ir(),
-        resolved.get_type(),
+        resolved.repr(),
         Some(expired),
         labels::LL_AWAIT_TIMEOUT_PHI,
     )?;
@@ -225,9 +222,9 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
 /// can drive the pair directly.
 pub(super) fn narrow_i64_to_hir_type<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    raw: IntValue<'ctx>,
+    raw: Int<'ctx>,
     target_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let Some(encoding) = abi64_encoding_of(cg, target_ty) else {
         return Err(internal_err(msg::await_cannot_produce(target_ty)));
     };
@@ -252,14 +249,15 @@ pub(super) fn narrow_i64_to_hir_type<'ctx, 'hir>(
 /// the SSA value.
 fn unbox_composite_result<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    raw: IntValue<'ctx>,
+    raw: Int<'ctx>,
     target_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let ptr_ty = cg.opaque_ptr_type();
+) -> Result<Value<'ctx>, CodegenError> {
+    let ptr_ty = cg.pointer_type();
     let llvm_ty = cg.mcg.type_mapper.map(target_ty)?;
-    let size_const = llvm_ty
-        .size_of()
-        .ok_or_else(|| internal_err(msg::AWAIT_COMPOSITE_NO_SIZEOF))?;
+    let size_const = cg
+        .ir()
+        .type_size_i64(llvm_ty, labels::LL_AWAIT_BOX_SIZE)
+        .map_err(|_| internal_err(msg::AWAIT_COMPOSITE_NO_SIZEOF))?;
     let box_ptr = cg.ir().int_to_ptr(raw, ptr_ty, labels::LL_AWAIT_TO_PTR)?;
     let value = cg.ir().load(llvm_ty, box_ptr, labels::LL_AWAIT_BOX_LOAD)?;
     let free_fn = cg.declare_runtime(symbol::SPAWN_ARGS_FREE)?;

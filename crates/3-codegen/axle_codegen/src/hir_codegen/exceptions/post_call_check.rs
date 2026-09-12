@@ -1,13 +1,12 @@
 //! Post-call exception polling — `axle_has_exception()` check
 //! inserted after every user-function call by `lower_llvm_call`.
 
-use inkwell::values::{IntValue, PointerValue};
+use axle_common::abi::symbol;
+use axle_hir::HirStmt;
 
 use axle_codegen_kernel::bounds::{GuardSplit, SplitLabels};
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Cond;
-use axle_common::abi::symbol;
-use axle_hir::HirStmt;
+use axle_codegen_kernel::ir::{Cond, Int, Pointer};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::cleanup::unwind_chain;
@@ -123,8 +122,8 @@ fn weight_unwind_edge(
 fn route_into_try_scope<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     scope: TryScope<'ctx>,
-    ptr_val: PointerValue<'ctx>,
-    class_val: IntValue<'ctx>,
+    ptr_val: Pointer<'ctx>,
+    class_val: Int<'ctx>,
 ) -> Result<(), CodegenError> {
     // The `finally` of any construct abandoned between this call and the
     // target scope — a call in a catch body whose own try-scope was already
@@ -148,8 +147,8 @@ fn route_into_try_scope<'ctx>(
 fn propagate_out_of_frame<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     unwind_cleanups: &[HirStmt],
-    ptr_val: PointerValue<'ctx>,
-    class_val: IntValue<'ctx>,
+    ptr_val: Pointer<'ctx>,
+    class_val: Int<'ctx>,
 ) -> Result<(), CodegenError> {
     cg.emit_finallies_above_depth(0)?;
 
@@ -207,7 +206,7 @@ fn is_bare_unwind_edge(cg: &ProgramCodegen, unwind_cleanups: &[HirStmt]) -> bool
 /// chain or a re-stash before frame-by-frame propagation.
 fn take_exception_into_ssa<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-) -> Result<(PointerValue<'ctx>, IntValue<'ctx>), CodegenError> {
+) -> Result<(Pointer<'ctx>, Int<'ctx>), CodegenError> {
     let class_val = downcast::expect_int(
         RuntimeCall::new(cg, symbol::CURRENT_EXCEPTION_CLASS_ID)
             .build_basic(labels::LL_CLASS_ID_LOAD_CALL)?,

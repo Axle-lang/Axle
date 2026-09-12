@@ -1,11 +1,13 @@
 //! [`Cond`] coverage — that the combinators emit one-bit operations and
 //! that a predicate keeps its `i1` shape across them.
 
-use inkwell::context::Context;
+use axle_common::IntBits;
 
 use super::i64_fn_fixture;
 use crate::builder::{IntCmp, OrderRel};
-use crate::ir::{Cond, FnBuilder};
+use crate::calls::FnParams;
+use crate::ir::{Cond, Context};
+use crate::types::Packing;
 
 /// The combinations stay inside the type and emit the one-bit instructions.
 ///
@@ -16,14 +18,15 @@ use crate::ir::{Cond, FnBuilder};
 /// branch.
 #[test]
 fn test_cond_combinations_emit_one_bit_operations() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let positive = fb
         .int_compare(
@@ -37,7 +40,7 @@ fn test_cond_combinations_emit_one_bit_operations() {
         .int_compare(
             IntCmp::signed(OrderRel::Lt),
             x,
-            i64t.const_int(64, false),
+            i64t.const_bits(64, false),
             "small",
         )
         .expect("another");
@@ -52,10 +55,10 @@ fn test_cond_combinations_emit_one_bit_operations() {
     let wide = fb
         .int_z_extend(answer.as_int(), i64t, "wide")
         .expect("a predicate widens explicitly");
-    fb.ret(Some(&wide)).expect("the answer returns");
+    fb.ret(Some(wide.into())).expect("the answer returns");
 
     assert_valid!(module);
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     for expected in [
         "and i1 %positive, %small",
         "or i1 %positive, %small",
@@ -69,14 +72,15 @@ fn test_cond_combinations_emit_one_bit_operations() {
 /// one call that says what it is doing.
 #[test]
 fn test_a_cond_branches_directly_and_stores_through_as_int() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let positive = fb
         .int_compare(
@@ -87,7 +91,7 @@ fn test_a_cond_branches_directly_and_stores_through_as_int() {
         )
         .expect("a comparison");
     let slot = fb
-        .alloca_in_entry(ctx.bool_type(), "flag")
+        .alloca_in_entry(ctx.types().bool(), "flag")
         .expect("a bool slot");
     fb.store(slot, positive.as_int())
         .expect("the flag is stored");
@@ -96,12 +100,13 @@ fn test_a_cond_branches_directly_and_stores_through_as_int() {
     let els = fb.append_in(f, "else");
     fb.cond_br(positive, then, els).expect("the branch");
     fb.position(then);
-    fb.ret(Some(&i64t.const_int(1, false))).expect("then");
+    fb.ret(Some(i64t.const_bits(1, false).into()))
+        .expect("then");
     fb.position(els);
-    fb.ret(Some(&i64t.const_zero())).expect("else");
+    fb.ret(Some(i64t.const_zero().into())).expect("else");
 
     assert_valid!(module);
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains("store i1 %positive"),
         "the flag is stored at one bit, not widened behind the caller's back:\n{ir}"
@@ -116,9 +121,9 @@ fn test_a_cond_branches_directly_and_stores_through_as_int() {
 /// nothing and is worth dropping.
 #[test]
 fn test_the_constant_questions_answer_for_their_own_situation() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
+    let fb = builder.ir();
 
     let never = fb.const_bool(false);
     let always = fb.const_bool(true);
@@ -127,14 +132,15 @@ fn test_the_constant_questions_answer_for_their_own_situation() {
     assert!(always.is_const_true() && !always.is_const_false());
 
     let x = _f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
     let runtime = fb
         .int_compare(
             IntCmp::signed(OrderRel::Gt),
             x,
-            ctx.i64_type().const_zero(),
+            ctx.types().int(IntBits::B64).const_zero(),
             "p",
         )
         .expect("a runtime comparison");
@@ -148,19 +154,22 @@ fn test_the_constant_questions_answer_for_their_own_situation() {
 /// the guard that reads it branches without a cast, which is every caller.
 #[test]
 fn test_the_overflow_bit_comes_back_as_a_predicate() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
-    let pair_ty = ctx.struct_type(&[i64t.into(), ctx.bool_type().into()], false);
-    let intrinsic = module.add_function(
+    let pair_ty = ctx
+        .types()
+        .struct_of(&[i64t.into(), ctx.types().bool().into()], Packing::Padded);
+    let intrinsic = module.declare_function(
         "llvm.umul.with.overflow.i64",
-        pair_ty.fn_type(&[i64t.into(), i64t.into()], false),
+        FnParams::new().and(i64t).and(i64t).fn_type(pair_ty),
         None,
     );
     let (value, overflowed) = fb
@@ -172,9 +181,9 @@ fn test_the_overflow_bit_comes_back_as_a_predicate() {
     fb.cond_br(overflowed, bad, ok)
         .expect("the overflow bit branches with no cast");
     fb.position(bad);
-    fb.ret(Some(&i64t.const_zero())).expect("bad");
+    fb.ret(Some(i64t.const_zero().into())).expect("bad");
     fb.position(ok);
-    fb.ret(Some(&value)).expect("ok");
+    fb.ret(Some(value.into())).expect("ok");
 
     assert_valid!(module);
 }
@@ -183,21 +192,21 @@ fn test_the_overflow_bit_comes_back_as_a_predicate() {
 /// caller's word, which is why nothing else converts an integer.
 #[test]
 fn test_assume_is_the_only_way_in_from_an_integer() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
 
-    let raw = ctx.bool_type().const_int(1, false);
+    let raw = ctx.types().bool().const_bits(1, false);
     let taken = Cond::assume(raw);
 
     let then = fb.append_in(f, "then");
     let els = fb.append_in(f, "else");
     fb.cond_br(taken, then, els).expect("the branch");
     fb.position(then);
-    fb.ret(Some(&i64t.const_zero())).expect("then");
+    fb.ret(Some(i64t.const_zero().into())).expect("then");
     fb.position(els);
-    fb.ret(Some(&i64t.const_zero())).expect("else");
+    fb.ret(Some(i64t.const_zero().into())).expect("else");
 
     assert_valid!(module);
 }

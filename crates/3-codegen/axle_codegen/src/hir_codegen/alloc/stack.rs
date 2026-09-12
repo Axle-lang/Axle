@@ -18,10 +18,8 @@
 //! These methods live on `ProgramCodegen` so all other modules can
 //! call `cg.entry_slot(…)` uniformly.
 
-use inkwell::types::{BasicTypeEnum, StructType};
-use inkwell::values::{BasicValueEnum, PointerValue};
-
-use axle_codegen_kernel::ir::Addr;
+use axle_codegen_kernel::ir::{Addr, Pointer, Value};
+use axle_codegen_kernel::types::{Repr, StructRepr};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -49,7 +47,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// an entry block in; otherwise propagates the builder's.
     pub(in crate::hir_codegen) fn entry_slot(
         &mut self,
-        ty: BasicTypeEnum<'ctx>,
+        ty: Repr<'ctx>,
         name: &str,
     ) -> Result<Addr<'ctx>, CodegenError> {
         // The kernel owns the entry-block positioning — a wrong-block alloca
@@ -57,19 +55,19 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // builder, so this builder never moves.
         let alloca = self.ir().alloca_in_entry(ty, name)?;
         let alloca_inst = alloca
-            .as_instruction()
+            .instruction()
             .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
         // The exact padded allocation size feeds the lifetime marker's
         // `immarg i64` size operand (see `LifetimeSlot::size`). `ty` is the
         // very type handed to `alloca_in_entry`, so `abi_size` is the exact
         // reservation — never under-reported, so stack colouring stays sound.
-        let size = self.abi_layout().abi_size(&ty);
+        let size = self.abi_layout().abi_size(ty);
         let slot = LifetimeSlot { ptr: alloca, size };
         // `llvm.lifetime.start` goes right next to its alloca, in the entry
         // block — a scope of its own, so the caller's position is not part of
         // the bargain. The matching `.end` fires on every clean function-exit
         // off the remembered slot.
-        self.ir().with_position_after(&alloca_inst, |fb| {
+        self.ir().with_position_after(alloca_inst, |fb| {
             lifetime::emit_start(self.context, &self.mcg.module, fb, slot);
             Ok(())
         })?;
@@ -88,14 +86,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ) -> Result<(), CodegenError> {
         let alloca_inst = alloca
             .ptr()
-            .as_instruction()
+            .instruction()
             .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-        let null = self.opaque_ptr_type().const_null();
+        let null = self.pointer_type().const_null();
         // The store goes right *after* the alloca — placing it before would
         // make `verify()` fire "Instruction does not dominate all uses!" on
         // the alloca's own pointer. The scope owns both spellings of "after"
         // and leaves this builder's insertion point untouched.
-        self.ir().with_position_after(&alloca_inst, |fb| {
+        self.ir().with_position_after(alloca_inst, |fb| {
             fb.store_at(alloca, null)?;
             Ok(())
         })?;
@@ -108,13 +106,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// before invoking the constructor.
     pub(in crate::hir_codegen) fn emit_memset_zero(
         &mut self,
-        ptr: PointerValue<'ctx>,
-        st: StructType<'ctx>,
+        ptr: Pointer<'ctx>,
+        st: StructRepr<'ctx>,
     ) -> Result<(), CodegenError> {
         // Skip the store for zero-field structs: LLVM still accepts
         // `store {} zeroinitializer`, but the instruction is dead by
         // construction and only adds IR noise pre-`-O1`.
-        if st.count_fields() == 0 {
+        if st.field_count() == 0 {
             return Ok(());
         }
         self.ir().store(ptr, st.const_zero())?;
@@ -122,10 +120,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 
     /// Return the zero / null constant for `ty`. Covers every
-    /// `BasicTypeEnum` arm; useful for default-initialisation paths
+    /// `Repr` arm; useful for default-initialisation paths
     /// that need a type-correct sentinel. Delegates to the kernel's
     /// single exhaustive implementation.
-    pub(in crate::hir_codegen) fn zero_of(&self, ty: BasicTypeEnum<'ctx>) -> BasicValueEnum<'ctx> {
+    pub(in crate::hir_codegen) fn zero_of(&self, ty: Repr<'ctx>) -> Value<'ctx> {
         self.ir().zero_of(ty)
     }
 
@@ -135,8 +133,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// with this value" sites.
     pub(in crate::hir_codegen) fn entry_alloca_init(
         &mut self,
-        ty: BasicTypeEnum<'ctx>,
-        value: BasicValueEnum<'ctx>,
+        ty: Repr<'ctx>,
+        value: Value<'ctx>,
         name: &str,
     ) -> Result<Addr<'ctx>, CodegenError> {
         let slot = self.entry_slot(ty, name)?;

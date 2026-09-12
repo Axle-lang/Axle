@@ -4,10 +4,9 @@
 
 use std::collections::HashSet;
 
-use inkwell::module::{Linkage, Module};
-use inkwell::values::BasicValue;
-
 use axle_common::abi::fn_name;
+
+use axle_codegen_kernel::module::{Linkage, Module};
 
 use crate::hir_codegen::shared_state;
 use crate::labels;
@@ -45,11 +44,11 @@ use crate::units::{BodyRole, UnitPlan};
 /// state. What is left is referenced by this module alone, and a
 /// single-module build exports nothing but `main` and the C exports.
 pub(crate) fn internalize_post_link(module: &Module<'_>, exported: &HashSet<String>) {
-    for f in module.get_functions() {
-        if f.count_basic_blocks() == 0 {
+    for f in module.functions() {
+        if f.block_count() == 0 {
             continue;
         }
-        if f.get_name().to_str() == Ok(fn_name::MAIN) {
+        if f.name() == fn_name::MAIN {
             continue;
         }
         // An `extern "C"` export is defined here *for* something outside the
@@ -57,28 +56,28 @@ pub(crate) fn internalize_post_link(module: &Module<'_>, exported: &HashSet<Stri
         // whose only caller is, by construction, not in this module — and
         // the failure surfaces as a missing symbol at the consumer's link,
         // one build step away from the decision that caused it.
-        if f.get_name().to_str().is_ok_and(|n| exported.contains(n)) {
+        if exported.contains(f.name().as_str()) {
             continue;
         }
-        if !matches!(f.get_linkage(), Linkage::External) {
+        if !matches!(f.linkage(), Linkage::External) {
             continue;
         }
         f.set_linkage(Linkage::Internal);
     }
-    for g in module.get_globals() {
+    for g in module.globals() {
         // No initializer means an extern declaration: keep its
         // `External` linkage so lld resolves it against the defining
         // TU — an internal global must carry a definition.
-        if g.get_initializer().is_none() {
+        if g.initializer().is_none() {
             continue;
         }
         // A global the rest of the binary references: this module holds the
         // one definition, so demoting it lets `globaldce` delete what the
         // other modules resolve against.
-        if g.get_name().to_str().is_ok_and(|n| exported.contains(n)) {
+        if exported.contains(g.name().as_str()) {
             continue;
         }
-        if !matches!(g.get_linkage(), Linkage::External) {
+        if !matches!(g.linkage(), Linkage::External) {
             continue;
         }
         g.set_linkage(Linkage::Internal);
@@ -96,26 +95,18 @@ pub(crate) fn internalize_post_link(module: &Module<'_>, exported: &HashSet<Stri
 /// and shrinks the input the `-O0` emit has to walk.
 ///
 /// Safe at every optimisation level: external defines / used
-/// declares are kept (`get_first_use().is_some()`), and the
+/// declares are kept — the erase refuses one anything still names — and the
 /// linker still resolves any genuine reference through
 /// `libaxle_stdlib.a` / `libaxle_runtime.a` at object link time.
 pub(crate) fn prune_dead_externals(module: &Module<'_>) {
-    let dead: Vec<inkwell::values::FunctionValue<'_>> = module
-        .get_functions()
-        .filter(|f| f.count_basic_blocks() == 0)
-        .filter(|f| {
-            f.as_global_value()
-                .as_pointer_value()
-                .get_first_use()
-                .is_none()
-        })
+    // The deletion list is materialised before the first erasure: a walk over a
+    // module's functions is invalidated by removing one of them.
+    let declarations: Vec<_> = module
+        .functions()
+        .filter(|f| f.block_count() == 0)
         .collect();
-    for f in dead {
-        // SAFETY: each `f` has no uses (`get_first_use().is_none()`),
-        // so removing it cannot dangle any operand. The collect()
-        // above materialises the deletion list before any erasure,
-        // so we never invalidate the iterator we are walking.
-        unsafe { f.delete() };
+    for f in declarations {
+        f.erase_if_unused();
     }
 }
 
@@ -145,13 +136,11 @@ pub(crate) fn prune_dead_externals(module: &Module<'_>) {
 /// deliberately). The section suffix is the function's own mangled name,
 /// already deterministic, so the emitted object stays reproducible.
 pub(crate) fn apply_section_partitioning(module: &Module<'_>) {
-    for f in module.get_functions() {
-        if f.count_basic_blocks() == 0 || f.get_section().is_some() {
+    for f in module.functions() {
+        if f.block_count() == 0 || f.section().is_some() {
             continue;
         }
-        if let Ok(name) = f.get_name().to_str() {
-            f.set_section(Some(&labels::ll_text_section(name)));
-        }
+        f.set_section(&labels::ll_text_section(&f.name()));
     }
 }
 
@@ -197,48 +186,52 @@ pub(crate) fn link_visible_symbols(hir: &axle_hir::HirProgram, unit: &UnitPlan) 
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
+    use std::collections::HashSet;
 
-    use super::{apply_section_partitioning, prune_dead_externals};
+    use axle_common::IntBits;
+
+    use axle_codegen_kernel::calls::{CallArgs, FnParams};
+    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_kernel::module::Linkage;
+
+    use super::{apply_section_partitioning, internalize_post_link, prune_dead_externals};
 
     /// `prune_dead_externals` deletes exactly the bodyless declares with
     /// no remaining uses: a *used* declare is kept (an operand dangle
     /// would be UB), a defined function is kept, and an *unused* declare
-    /// is dropped. Locks the invariant the `unsafe f.delete()` SAFETY
-    /// note assumes — prune never touches a live symbol.
+    /// is dropped. Locks the invariant the erase door's guard assumes —
+    /// prune never touches a live symbol.
     #[test]
     fn test_prune_dead_externals_drops_only_unused_declares() {
-        let ctx = Context::create();
-        let module = ctx.create_module("prune_probe");
-        let void_ty = ctx.void_type();
-        let fn_ty = void_ty.fn_type(&[], false);
+        let ctx = Context::new();
+        let module = ctx.open_module("prune_probe");
+        let fn_ty = FnParams::new().fn_type_void(ctx.types());
 
         // (a) a declare that IS used by a defined caller.
-        let used_decl = module.add_function("used_decl", fn_ty, None);
+        let used_decl = module.declare_function("used_decl", fn_ty, None);
         // (b) a declare with no uses anywhere.
-        let _unused_decl = module.add_function("unused_decl", fn_ty, None);
+        let _unused_decl = module.declare_function("unused_decl", fn_ty, None);
         // (c) a defined function that calls (a).
-        let caller = module.add_function("caller", fn_ty, None);
-        let builder = ctx.create_builder();
-        let entry = ctx.append_basic_block(caller, "entry");
-        builder.position_at_end(entry);
-        builder
-            .build_call(used_decl, &[], "c")
+        let caller = module.declare_function("caller", fn_ty, None);
+        let builder = ctx.open_builder();
+        let ir = builder.ir();
+        ir.position(ir.append_in(caller, "entry"));
+        ir.call(used_decl, &CallArgs::new(), "")
             .expect("call must build");
-        builder.build_return(None).expect("ret must build");
+        ir.ret(None).expect("ret must build");
 
         prune_dead_externals(&module);
 
         assert!(
-            module.get_function("used_decl").is_some(),
+            module.function("used_decl").is_some(),
             "a used declare must survive prune"
         );
         assert!(
-            module.get_function("caller").is_some(),
+            module.function("caller").is_some(),
             "a defined function must survive prune"
         );
         assert!(
-            module.get_function("unused_decl").is_none(),
+            module.function("unused_decl").is_none(),
             "an unused declare must be deleted by prune"
         );
         module.verify().expect("module must verify after prune");
@@ -252,40 +245,39 @@ mod tests {
     /// the mechanism on any platform (the pipeline gates the call on ELF).
     #[test]
     fn test_apply_section_partitioning_sections_functions_not_globals() {
-        use inkwell::values::BasicValue;
-        let ctx = Context::create();
-        let module = ctx.create_module("sections_probe");
-        let void_ty = ctx.void_type();
-        let i32_ty = ctx.i32_type();
+        let ctx = Context::new();
+        let module = ctx.open_module("sections_probe");
+        let fn_ty = FnParams::new().fn_type_void(ctx.types());
+        let i32_ty = ctx.types().int(IntBits::B32);
 
         // (a) a defined function → `.text.<name>`.
-        let defined = module.add_function("myfn", void_ty.fn_type(&[], false), None);
-        let bb = ctx.append_basic_block(defined, "entry");
-        let builder = ctx.create_builder();
-        builder.position_at_end(bb);
-        builder.build_return(None).expect("ret must build");
+        let defined = module.declare_function("myfn", fn_ty, None);
+        let builder = ctx.open_builder();
+        let ir = builder.ir();
+        ir.position(ir.append_in(defined, "entry"));
+        ir.ret(None).expect("ret must build");
 
         // (b) a bodyless declare → no section.
-        let declare = module.add_function("extern_fn", void_ty.fn_type(&[], false), None);
+        let declare = module.declare_function("extern_fn", fn_ty, None);
 
         // (c) a defined global — must be LEFT ALONE (data-sections is unsafe:
         // a thread-local would land in `.data.*` with a TLS flag conflict).
-        let g = module.add_global(i32_ty, None, "myvar");
-        g.set_initializer(&i32_ty.const_int(0, false).as_basic_value_enum());
+        let g = module.declare_global("myvar", i32_ty);
+        g.set_initializer(i32_ty.const_bits(0, false));
 
         apply_section_partitioning(&module);
 
         assert_eq!(
-            defined.get_section().and_then(|s| s.to_str().ok()),
+            defined.section().as_deref(),
             Some(".text.myfn"),
             "a defined function must land in its own .text section"
         );
         assert!(
-            declare.get_section().is_none(),
+            declare.section().is_none(),
             "a bodyless declare must not get a section"
         );
         assert!(
-            g.get_section().is_none(),
+            g.section().is_none(),
             "a global must never be sectioned (TLS flag-conflict hazard)"
         );
         module
@@ -300,43 +292,36 @@ mod tests {
     /// untouched. Locks the global-side skip logic the module doc states.
     #[test]
     fn test_internalize_post_link_globals_demotes_defined_skips_extern_and_internal() {
-        use std::collections::HashSet;
-
-        use inkwell::module::Linkage;
-        use inkwell::values::BasicValue;
-
-        use super::internalize_post_link;
-
-        let ctx = Context::create();
-        let module = ctx.create_module("globals_probe");
-        let i32_ty = ctx.i32_type();
-        let zero = i32_ty.const_int(0, false).as_basic_value_enum();
+        let ctx = Context::new();
+        let module = ctx.open_module("globals_probe");
+        let i32_ty = ctx.types().int(IntBits::B32);
+        let zero = i32_ty.const_bits(0, false);
 
         // (a) External + initializer → a defined, exported global
         // (a stdlib vtable / RTTI / string-pool shape) → demote to Internal.
-        let defined_ext = module.add_global(i32_ty, None, "defined_ext");
-        defined_ext.set_initializer(&zero);
+        let defined_ext = module.declare_global("defined_ext", i32_ty);
+        defined_ext.set_initializer(zero);
 
         // (b) External + no initializer → an extern declaration → kept.
-        let extern_decl = module.add_global(i32_ty, None, "extern_decl");
+        let extern_decl = module.declare_global("extern_decl", i32_ty);
 
         // (c) Private + initializer → codegen chose the linkage → kept.
-        let private_def = module.add_global(i32_ty, None, "private_def");
-        private_def.set_initializer(&zero);
+        let private_def = module.declare_global("private_def", i32_ty);
+        private_def.set_initializer(zero);
         private_def.set_linkage(Linkage::Private);
 
         internalize_post_link(&module, &HashSet::new());
 
         assert!(
-            matches!(defined_ext.get_linkage(), Linkage::Internal),
+            matches!(defined_ext.linkage(), Linkage::Internal),
             "a defined External global must be demoted to Internal"
         );
         assert!(
-            matches!(extern_decl.get_linkage(), Linkage::External),
+            matches!(extern_decl.linkage(), Linkage::External),
             "an External declaration (no initializer) must stay External"
         );
         assert!(
-            matches!(private_def.get_linkage(), Linkage::Private),
+            matches!(private_def.linkage(), Linkage::Private),
             "a non-External global must be left as codegen chose it"
         );
         module
@@ -350,23 +335,19 @@ mod tests {
     /// internalizing anything at all.
     #[test]
     fn test_internalize_post_link_keeps_an_exported_function_external() {
-        use std::collections::HashSet;
+        let ctx = Context::new();
+        let module = ctx.open_module("exports");
+        let i32_ty = ctx.types().int(IntBits::B32);
+        let fn_ty = FnParams::new().fn_type(i32_ty);
 
-        use inkwell::module::Linkage;
-
-        use super::internalize_post_link;
-
-        let ctx = Context::create();
-        let module = ctx.create_module("exports");
-        let fn_ty = ctx.i32_type().fn_type(&[], false);
-
-        let exported = module.add_function("axle_add", fn_ty, None);
-        let ordinary = module.add_function("helper", fn_ty, None);
+        let exported = module.declare_function("axle_add", fn_ty, None);
+        let ordinary = module.declare_function("helper", fn_ty, None);
         for f in [exported, ordinary] {
-            let bb = ctx.append_basic_block(f, "entry");
-            let b = ctx.create_builder();
-            b.position_at_end(bb);
-            let _ = b.build_return(Some(&ctx.i32_type().const_zero()));
+            let builder = ctx.open_builder();
+            let ir = builder.ir();
+            ir.position(ir.append_in(f, "entry"));
+            ir.ret(Some(i32_ty.const_zero().into()))
+                .expect("ret must build");
         }
 
         let mut names = HashSet::new();
@@ -374,11 +355,11 @@ mod tests {
         internalize_post_link(&module, &names);
 
         assert!(
-            matches!(exported.get_linkage(), Linkage::External),
+            matches!(exported.linkage(), Linkage::External),
             "an exported function must stay visible to the linker"
         );
         assert!(
-            matches!(ordinary.get_linkage(), Linkage::Internal),
+            matches!(ordinary.linkage(), Linkage::Internal),
             "and one nobody exported must not"
         );
     }

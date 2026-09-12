@@ -11,39 +11,37 @@
 //! an arm quietly dropped from an exhaustive `match` — a scalable vector
 //! folded in with fixed-width vectors, say, would only show up here.
 
-use inkwell::context::Context;
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::{AggregateValueEnum, BasicValueEnum};
-use inkwell::AddressSpace;
+use axle_common::IntBits;
 
 use super::i64_fn_fixture;
 use crate::builder::call_site_basic;
-use crate::calls::CallArgs;
-use crate::downcast::{
-    expect_aggregate_struct, expect_float, expect_int, expect_ptr, expect_struct, expect_vector,
-};
-use crate::ir::{FnBuilder, IrError};
+use crate::calls::{CallArgs, FnParams};
+use crate::downcast::{expect_float, expect_int, expect_ptr, expect_struct, expect_vector};
+use crate::ir::{Context, IrError, Value};
+use crate::types::{array_type_of, FloatBits, Packing, Repr};
 
-/// One value of every [`BasicValueEnum`] kind, tagged with its kind name so
-/// a failure says which arm regressed.
-fn every_basic_value_kind(ctx: &Context) -> Vec<(&'static str, BasicValueEnum<'_>)> {
-    let i64t = ctx.i64_type();
+/// One value of every kind a caller can name, tagged with its kind name so a
+/// failure says which arm regressed.
+fn every_value_kind(ctx: &Context) -> Vec<(&'static str, Value<'_>)> {
+    let i64t = ctx.types().int(IntBits::B64);
     vec![
         ("int", i64t.const_zero().into()),
-        ("float", ctx.f64_type().const_zero().into()),
         (
-            "ptr",
-            ctx.ptr_type(AddressSpace::default()).const_null().into(),
+            "float",
+            ctx.types().float(FloatBits::B64).const_zero().into(),
         ),
+        ("ptr", ctx.types().pointer().const_null().into()),
         (
             "struct",
-            ctx.struct_type(&[i64t.into()], false).const_zero().into(),
+            ctx.types()
+                .struct_of(&[i64t.into()], Packing::Padded)
+                .const_zero()
+                .into(),
         ),
-        ("array", i64t.array_type(2).const_zero().into()),
-        ("vector", i64t.vec_type(4).const_zero().into()),
+        ("array", array_type_of(i64t, 2).unwrap().const_zero().into()),
         (
-            "scalable_vector",
-            i64t.scalable_vec_type(4).const_zero().into(),
+            "vector",
+            ctx.types().vector(i64t, 4).unwrap().const_zero().into(),
         ),
     ]
 }
@@ -54,8 +52,8 @@ fn every_basic_value_kind(ctx: &Context) -> Vec<(&'static str, BasicValueEnum<'_
 /// different inkwell value type whose lifetime is tied to the input's.
 macro_rules! assert_only_kind_accepted {
     ($expect:path, $accepted:literal, $invariant:literal) => {{
-        let ctx = Context::create();
-        for (kind, value) in every_basic_value_kind(&ctx) {
+        let ctx = Context::new();
+        for (kind, value) in every_value_kind(&ctx) {
             let got = $expect(value, $invariant);
             if kind == $accepted {
                 assert!(
@@ -98,52 +96,24 @@ fn test_expect_struct_accepts_only_the_struct_kind() {
 }
 
 #[test]
-fn test_expect_vector_accepts_only_the_fixed_width_vector_kind() {
-    // A scalable vector is a distinct LLVM kind and must be refused: folding
-    // it in with fixed-width vectors would hand a lowerer a lane count it
-    // cannot know at build time.
+fn test_expect_vector_accepts_only_the_vector_kind() {
     assert_only_kind_accepted!(expect_vector, "vector", "simd operand must be a vector");
 }
 
 #[test]
-fn test_expect_aggregate_struct_accepts_the_struct_arm() {
-    let ctx = Context::create();
-    let st = ctx.struct_type(&[ctx.i64_type().into()], false);
-    let agg: AggregateValueEnum = st.const_zero().into();
-
-    assert!(expect_aggregate_struct(agg, "must be a struct").is_ok());
-}
-
-#[test]
-fn test_expect_aggregate_struct_refuses_the_array_arm() {
-    let ctx = Context::create();
-    let agg: AggregateValueEnum = ctx.i64_type().array_type(2).const_zero().into();
-
-    // The insert/extract-value surface hands back an AggregateValueEnum, whose
-    // other arm is an array — the one mismatch this downcast can meet.
-    assert!(matches!(
-        expect_aggregate_struct(agg, "fat pointer is a struct"),
-        Err(IrError::Shape {
-            invariant: "fat pointer is a struct",
-            ..
-        })
-    ));
-}
-
-#[test]
 fn test_call_site_basic_on_a_value_returning_call_is_some() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let callee = module.add_function("g", i64t.fn_type(&[], false), None);
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let callee = module.declare_function("g", FnParams::new().fn_type(i64t), None);
+    let fb = builder.ir();
 
     let site = fb.call(callee, &CallArgs::new(), "c").unwrap();
     let returned = call_site_basic(site).expect("an i64-returning call yields a basic value");
 
-    let want: BasicTypeEnum = i64t.into();
+    let want: Repr = i64t.into();
     assert_eq!(
-        returned.get_type(),
+        returned.repr(),
         want,
         "the callee's return type must survive the reduction"
     );
@@ -151,10 +121,10 @@ fn test_call_site_basic_on_a_value_returning_call_is_some() {
 
 #[test]
 fn test_call_site_basic_on_a_void_call_is_none() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, _f) = i64_fn_fixture(&ctx);
-    let callee = module.add_function("g", ctx.void_type().fn_type(&[], false), None);
-    let fb = FnBuilder::new(&ctx, &builder);
+    let callee = module.declare_function("g", FnParams::new().fn_type_void(ctx.types()), None);
+    let fb = builder.ir();
 
     // A void call names no SSA value, so the call site must reduce to `None`
     // rather than to a placeholder a downcast would then mis-read.
@@ -164,12 +134,14 @@ fn test_call_site_basic_on_a_void_call_is_none() {
 
 #[test]
 fn test_call_site_basic_on_a_struct_returning_call_is_some() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let st = ctx.struct_type(&[i64t.into(), ctx.bool_type().into()], false);
-    let callee = module.add_function("g", st.fn_type(&[], false), None);
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let st = ctx
+        .types()
+        .struct_of(&[i64t.into(), ctx.types().bool().into()], Packing::Padded);
+    let callee = module.declare_function("g", FnParams::new().fn_type(st), None);
+    let fb = builder.ir();
 
     // The `{ iN, i1 }` shape the overflow intrinsics ride: an aggregate return
     // is still a basic value, so the reduction must not treat it as void.

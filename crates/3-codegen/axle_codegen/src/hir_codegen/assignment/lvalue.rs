@@ -13,9 +13,10 @@
 //! element's *value* into a temporary — would hand out a pointer the
 //! write path never agrees with.
 
+use axle_hir::{HirExpr, HirLValue, TypeId};
+
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::Addr;
-use axle_hir::{HirExpr, HirLValue, TypeId};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
@@ -138,7 +139,7 @@ fn deref_place_addr<'ctx, 'hir>(
     expr: &HirExpr,
 ) -> Result<Addr<'ctx>, CodegenError> {
     let v = cg.lower_expr(expr)?;
-    if !v.is_pointer_value() {
+    if v.as_pointer().is_none() {
         return Err(internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER));
     }
     let ptr = downcast::expect_ptr(v, "deref lvalue operand is a pointer")?;

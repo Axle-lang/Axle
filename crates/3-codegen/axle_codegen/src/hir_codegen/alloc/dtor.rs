@@ -21,11 +21,11 @@
 //! Entry: a class `TypeId` and a live instance pointer. Exit: at most one
 //! call, emitted at the builder's current position, never a terminator.
 
-use inkwell::types::PointerType;
-use inkwell::values::PointerValue;
+use axle_hir::{FunctionId, TypeId};
 
 use axle_codegen_kernel::calls::CallArgs;
-use axle_hir::{FunctionId, TypeId};
+use axle_codegen_kernel::ir::Pointer;
+use axle_codegen_kernel::types::PointerRepr;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::{read, ProgramCodegen};
@@ -38,7 +38,7 @@ use crate::labels;
 pub(in crate::hir_codegen) fn emit_if_any<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     class: TypeId,
-    ptr: PointerValue<'ctx>,
+    ptr: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
     match read::class::destructor(cg, class) {
         Some(fid) => emit(cg, fid, ptr),
@@ -56,7 +56,7 @@ pub(in crate::hir_codegen) fn emit_if_any<'ctx>(
 pub(in crate::hir_codegen) fn emit_required<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     class: TypeId,
-    ptr: PointerValue<'ctx>,
+    ptr: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
     let fid = read::class::destructor(cg, class)
         .ok_or_else(|| internal_err(msg::stack_dtor_no_destructor(class)))?;
@@ -68,7 +68,7 @@ pub(in crate::hir_codegen) fn emit_required<'ctx>(
 fn emit<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     dtor: FunctionId,
-    ptr: PointerValue<'ctx>,
+    ptr: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
     let dtor_fn = cg.resolve_function(dtor)?;
     cg.ir().call(
@@ -88,13 +88,10 @@ fn emit<'ctx>(
 pub(in crate::hir_codegen) fn fn_ptr_or_null<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     class: Option<TypeId>,
-    ptr_ty: PointerType<'ctx>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+    ptr_ty: PointerRepr<'ctx>,
+) -> Result<Pointer<'ctx>, CodegenError> {
     match class.and_then(|c| read::class::destructor(cg, c)) {
-        Some(fid) => Ok(cg
-            .resolve_function(fid)?
-            .as_global_value()
-            .as_pointer_value()),
+        Some(fid) => Ok(cg.resolve_function(fid)?.address()),
         None => Ok(ptr_ty.const_null()),
     }
 }

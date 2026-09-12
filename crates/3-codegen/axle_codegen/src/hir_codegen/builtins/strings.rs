@@ -12,11 +12,12 @@
 //! from the byte-iterating FNV-1a hash loop in
 //! `axle/text/hashing.axle`.
 
-use inkwell::values::BasicValueEnum;
+use axle_common::limits::STRING_STATIC_LEN_TAG;
+use axle_common::IntBits;
+use axle_hir::HirExpr;
 
 use axle_codegen_kernel::downcast;
-use axle_common::limits::STRING_STATIC_LEN_TAG;
-use axle_hir::HirExpr;
+use axle_codegen_kernel::ir::Value;
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;
@@ -31,7 +32,7 @@ use crate::labels;
 pub(super) fn lower_string_byte_at<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Arity (string + index) is guaranteed by the builtin dispatcher's
     // `Arity::Exact(2)` check before this lowering runs.
     let s_val = cg.lower_expr(&args[0])?;
@@ -40,8 +41,8 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
         s_val,
         "__string_byte_at source AxleString lowers to a pointer",
     )?;
-    let i8_ty = cg.context.i8_type();
-    let i32_ty = cg.context.i32_type();
+    let i8_ty = cg.types().int(IntBits::B8);
+    let i32_ty = cg.types().int(IntBits::B32);
     // SAFETY: `AxleString` is a single ptr to a heap buffer the
     // runtime guarantees stays NUL-terminated. The caller is
     // responsible for `i < length(s)` — `__string_byte_at` is the
@@ -79,7 +80,7 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
 pub(super) fn lower_string_word_at<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Arity (string + offset) is guaranteed by the builtin dispatcher's
     // `Arity::Exact(2)` check before this lowering runs.
     let s_val = cg.lower_expr(&args[0])?;
@@ -88,7 +89,7 @@ pub(super) fn lower_string_word_at<'ctx, 'hir>(
         s_val,
         "__string_word_at source AxleString lowers to a pointer",
     )?;
-    let i64_ty = cg.context.i64_type();
+    let i64_ty = cg.types().int(IntBits::B64);
     // SAFETY: the caller guarantees `off + 8 <= __string_byte_len(s)`, which is
     // the builtin's documented obligation (a wider one than
     // `__string_byte_at`'s `off < len`). Within it the eight bytes at
@@ -118,7 +119,7 @@ pub(super) fn lower_string_word_at<'ctx, 'hir>(
 pub(super) fn lower_string_byte_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Arity (exactly one string) is guaranteed by the builtin
     // dispatcher's `Arity::Exact(1)` check before this lowering runs.
     let s_val = cg.lower_expr(&args[0])?;
@@ -139,21 +140,21 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
     // took it from the slot — the door named it, so this site does not.
     let mask = cg
         .ir()
-        .const_int_of(raw.get_type(), !STRING_STATIC_LEN_TAG, false);
+        .const_bits(raw.repr(), !STRING_STATIC_LEN_TAG, false);
     let len = cg.ir().and(raw, mask, labels::LL_STRLEN_LEN)?;
     Ok(len.into())
 }
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
     use axle_hir::{
         builtins, BuiltinId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
         HirProgram, HirStmt, HirStmtKind, HirType, StringId,
     };
+
+    use axle_codegen_kernel::ir::Context;
 
     use crate::hir_codegen::compile_hir_to_module;
 
@@ -200,11 +201,11 @@ mod tests {
             body: HirBlock::new(stmts, sp()),
             ..Default::default()
         });
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module =
             compile_hir_to_module(&hir, &ctx, "t").expect("string builtin call must compile");
         module.verify().expect("emitted IR must verify");
-        module.print_to_string().to_string()
+        module.ir_text()
     }
 
     fn int_lit(ty: HirType, v: i128) -> HirExpr {
@@ -289,7 +290,7 @@ mod tests {
             body: HirBlock::new(stmts, sp()),
             ..Default::default()
         });
-        let ctx = Context::create();
+        let ctx = Context::new();
         assert!(
             compile_hir_to_module(&hir, &ctx, "t").is_err(),
             "string_byte_at with a non-pointer receiver must error, not panic",

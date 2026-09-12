@@ -42,8 +42,9 @@
 //! any of those invariants (first-class references, a weaker E0513) would
 //! oblige this stamp to carry its own "did not escape before return" check.
 
-use axle_codegen_kernel::annotate::{AttrKind, ReturnAttrPlan};
 use axle_hir::HirType;
+
+use axle_codegen_kernel::annotate::{AttrKind, ReturnAttrPlan};
 
 use crate::hir_codegen::optimization::attrs::pointee;
 use crate::hir_codegen::ProgramCodegen;
@@ -81,10 +82,12 @@ pub(in crate::hir_codegen) fn plan(
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
+    use axle_common::IntBits;
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{HirProgram, TypeId};
+
+    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_kernel::types::Packing;
 
     use super::*;
     use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
@@ -107,9 +110,9 @@ mod tests {
             CodegenOptions::default(),
         )
         .expect("ProgramCodegen::new_with_opts must succeed");
-        let i64_ty = context.i64_type();
-        let st = context.opaque_struct_type("T.Klass");
-        st.set_body(&[i64_ty.into(), i64_ty.into()], false);
+        let i64_ty = context.types().int(IntBits::B64);
+        let st = context.types().named_struct("T.Klass");
+        st.set_body(&[i64_ty.into(), i64_ty.into()], Packing::Padded);
         cg.mcg.type_mapper.register_user_type(CLASS_ID.0, st);
         cg
     }
@@ -124,7 +127,7 @@ mod tests {
     /// false`) may alias the caller's own storage, so it must not.
     #[test]
     fn test_plan_of_a_nonnull_pointer_return_states_nullness_and_size() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let cg = cg_with_class(&context, &hir);
         assert_eq!(
@@ -150,7 +153,7 @@ mod tests {
     /// return aliases nothing.
     #[test]
     fn test_plan_of_a_throwing_return_keeps_only_noalias() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let cg = cg_with_class(&context, &hir);
         assert_eq!(
@@ -167,7 +170,7 @@ mod tests {
     /// has no size to promise.
     #[test]
     fn test_plan_states_nothing_without_a_live_sized_nonnull_pointee() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let cg = cg_with_class(&context, &hir);
         assert_eq!(

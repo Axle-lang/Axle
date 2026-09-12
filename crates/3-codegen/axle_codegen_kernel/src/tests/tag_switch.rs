@@ -11,11 +11,11 @@
 //! continuation `close` left it at; the trailing `position(cont)` is what
 //! brings it back so the fixture's function is complete.
 
-use inkwell::context::Context;
+use axle_common::IntBits;
 
 use super::i64_fn_fixture;
 use crate::builder::IntCmp;
-use crate::ir::FnBuilder;
+use crate::ir::Context;
 use crate::regions::{TagSwitch, TagSwitchLabels};
 
 fn labels() -> TagSwitchLabels<'static> {
@@ -29,20 +29,21 @@ fn labels() -> TagSwitchLabels<'static> {
 /// continuation every path reaches.
 #[test]
 fn test_tag_switch_emits_a_verifiable_switch_over_its_arms() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let tag = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let default_bb = fb.append_in(f, "default");
     let mut sw = TagSwitch::open(&fb, tag, labels()).expect("open in the entry block");
     for k in 0..2u64 {
-        sw.arm(&fb, i64t.const_int(k, false)).expect("arm");
-        fb.int_add(tag, i64t.const_int(k, false), "work")
+        sw.arm(&fb, i64t.const_bits(k, false)).expect("arm");
+        fb.int_add(tag, i64t.const_bits(k, false), "work")
             .expect("emit the case's work");
     }
     let cont = sw.cont();
@@ -50,13 +51,14 @@ fn test_tag_switch_emits_a_verifiable_switch_over_its_arms() {
 
     // The default is the caller's: it decides what an unmatched tag means.
     fb.position(default_bb);
-    fb.ret(Some(&i64t.const_zero())).expect("default returns");
+    fb.ret(Some(i64t.const_zero().into()))
+        .expect("default returns");
     fb.position(cont);
-    fb.ret(Some(&i64t.const_zero()))
+    fb.ret(Some(i64t.const_zero().into()))
         .expect("the continuation returns");
 
     module.verify().expect("the emitted switch must verify");
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(ir.contains("switch i64"), "a switch must be emitted:\n{ir}");
     assert!(
         ir.contains("case.0") && ir.contains("case.1"),
@@ -71,14 +73,15 @@ fn test_tag_switch_emits_a_verifiable_switch_over_its_arms() {
 /// rather than as a wrong branch.
 #[test]
 fn test_tag_switch_emits_the_switch_in_the_block_it_opened_from() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let tag = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let default_bb = fb.append_in(f, "default");
     let mut sw = TagSwitch::open(&fb, tag, labels()).expect("open");
@@ -86,12 +89,13 @@ fn test_tag_switch_emits_the_switch_in_the_block_it_opened_from() {
     let cont = sw.cont();
     sw.close(&fb, default_bb).expect("close");
     fb.position(default_bb);
-    fb.ret(Some(&i64t.const_zero())).expect("default returns");
+    fb.ret(Some(i64t.const_zero().into()))
+        .expect("default returns");
     fb.position(cont);
-    fb.ret(Some(&i64t.const_zero()))
+    fb.ret(Some(i64t.const_zero().into()))
         .expect("the continuation returns");
 
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     let entry = ir
         .split("entry:")
         .nth(1)
@@ -108,28 +112,30 @@ fn test_tag_switch_emits_the_switch_in_the_block_it_opened_from() {
 /// between a module that verifies and one that does not.
 #[test]
 fn test_tag_switch_leaves_a_self_terminated_case_alone() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let tag = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let default_bb = fb.append_in(f, "default");
     let mut sw = TagSwitch::open(&fb, tag, labels()).expect("open");
     sw.arm(&fb, i64t.const_zero()).expect("arm");
-    fb.ret(Some(&i64t.const_int(7, false)))
+    fb.ret(Some(i64t.const_bits(7, false).into()))
         .expect("the case returns on its own");
-    sw.arm(&fb, i64t.const_int(1, false))
+    sw.arm(&fb, i64t.const_bits(1, false))
         .expect("the next arm opens after a terminated one");
     let cont = sw.cont();
     sw.close(&fb, default_bb).expect("close");
     fb.position(default_bb);
-    fb.ret(Some(&i64t.const_zero())).expect("default returns");
+    fb.ret(Some(i64t.const_zero().into()))
+        .expect("default returns");
     fb.position(cont);
-    fb.ret(Some(&i64t.const_zero()))
+    fb.ret(Some(i64t.const_zero().into()))
         .expect("the continuation returns");
 
     module
@@ -141,23 +147,25 @@ fn test_tag_switch_leaves_a_self_terminated_case_alone() {
 /// the default, and the continuation is still reachable for the code after it.
 #[test]
 fn test_tag_switch_with_no_arm_sends_every_tag_to_the_default() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let tag = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let default_bb = fb.append_in(f, "default");
     let sw = TagSwitch::open(&fb, tag, labels()).expect("open");
     let cont = sw.cont();
     sw.close(&fb, default_bb).expect("close with no arm");
     fb.position(default_bb);
-    fb.ret(Some(&i64t.const_zero())).expect("default returns");
+    fb.ret(Some(i64t.const_zero().into()))
+        .expect("default returns");
     fb.position(cont);
-    fb.ret(Some(&i64t.const_zero()))
+    fb.ret(Some(i64t.const_zero().into()))
         .expect("the continuation returns");
 
     module.verify().expect("an armless switch must verify");
@@ -173,14 +181,15 @@ fn test_tag_switch_with_no_arm_sends_every_tag_to_the_default() {
 /// names neither the arm nor the engine.
 #[test]
 fn test_tag_switch_seals_a_case_from_the_block_its_body_ends_in() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let tag = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let default_bb = fb.append_in(f, "default");
     let mut sw = TagSwitch::open(&fb, tag, labels()).expect("open in the entry block");
@@ -201,15 +210,16 @@ fn test_tag_switch_seals_a_case_from_the_block_its_body_ends_in() {
     sw.close(&fb, default_bb).expect("close");
 
     fb.position(default_bb);
-    fb.ret(Some(&i64t.const_zero())).expect("default returns");
+    fb.ret(Some(i64t.const_zero().into()))
+        .expect("default returns");
     fb.position(cont);
-    fb.ret(Some(&i64t.const_zero()))
+    fb.ret(Some(i64t.const_zero().into()))
         .expect("the continuation returns");
 
     module
         .verify()
         .expect("a case with nested control flow must still verify");
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains("case.merge:") && ir.contains("br label %cont"),
         "the block the body ends in is the one branched to the continuation:\n{ir}"
@@ -224,14 +234,15 @@ fn test_tag_switch_seals_a_case_from_the_block_its_body_ends_in() {
 /// typed and happens at `close`.
 #[test]
 fn test_tag_switch_refuses_to_close_over_a_terminated_entry_block() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let tag = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let default_bb = fb.append_in(f, "default");
     let entry = fb.insert_block().expect("the fixture positions an entry");
@@ -240,7 +251,7 @@ fn test_tag_switch_refuses_to_close_over_a_terminated_entry_block() {
 
     // The caller goes back and ends the entry block itself — the mistake.
     fb.position(entry);
-    fb.ret(Some(&i64t.const_zero()))
+    fb.ret(Some(i64t.const_zero().into()))
         .expect("the entry terminates itself");
     fb.position(sw.cont());
 

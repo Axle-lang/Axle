@@ -14,11 +14,11 @@ halves are enforced by `tools/watchdogs/check_l0_purity.sh` (rule R-09), with
 
 ## What belongs here
 
-**Any LLVM mechanism that names no Axle type.** If a helper in `axle_codegen`
-takes inkwell values and returns inkwell values, it is plumbing and it belongs
-in this crate — the back-end should be reading stamped HIR fields and choosing
-shapes, not re-deriving how to call an intrinsic. The test is mechanical: if
-the code would still make sense to a back-end for a different language, move it.
+**Any LLVM mechanism that names no Axle type.** `axle_codegen` does not depend
+on `inkwell` at all, so a mechanism it needs is a door this crate is missing —
+the back end reads stamped HIR fields and chooses shapes, and never re-derives
+how to call an intrinsic. The test is mechanical: if the code would still make
+sense to a back-end for a different language, it belongs here.
 
 `axle_internal_lint`'s `raw-builder-in-codegen` protects that boundary: every
 codegen IR op goes through this crate's guarded `FnBuilder` (via `cg.ir()`), and
@@ -32,10 +32,10 @@ Its fixtures are in
 
 ## `unsafe`
 
-`#![deny(unsafe_code)]`, with four audited `#[allow]`s in production —
-`builder/gep.rs`, `builder/flags.rs`, `metadata/distinct.rs`, `lld.rs` — and no
-others. (`src/tests/gep.rs` carries one too, to exercise the `unsafe fn` GEP
-family the first of them owns.)
+`#![deny(unsafe_code)]`, with five audited `#[allow]`s in production —
+`builder/gep.rs`, `builder/flags.rs`, `metadata/distinct.rs`, `ir_module.rs`,
+`lld.rs` — and no others. (`src/tests/gep.rs` carries one too, to exercise the
+`unsafe fn` GEP family the first of them owns.)
 
 Each covers an operation LLVM offers no safe path to, and each is here rather
 than in the back-end for the same reason: the alternative is every call site
@@ -52,12 +52,16 @@ re-deriving the same raw plumbing behind its own `// SAFETY:` note.
   instruction is built, guarded by an opcode check.
 - **`metadata/distinct.rs`** — a `distinct !{<self>, …}` node needs operand 0
   rewritten in place, which inkwell 0.9 exposes no constructor for.
+- **`ir_module.rs`** — deleting a function is `unsafe` because a remaining
+  operand would dangle. `Function::erase_if_unused` is the safe door over it:
+  LLVM's precondition *is* the use check, so proving it once here is what keeps
+  every caller from re-proving it.
 - **`lld.rs`** — LLD's entry point is C++, so the call crosses a shim and
   reaching it is `unsafe`. Driving the linker in-process is what keeps it from
   being a version other than the one the compiler was built against.
 
 Centralising `unsafe` is what `unsafe` encapsulation is for; `deny` rather than
-`forbid` exists only to make those four `allow`s expressible.
+`forbid` exists only to make those five `allow`s expressible.
 
 ## The surface
 
@@ -109,9 +113,16 @@ table above lists.
 
 ### The builder — `ir`, `types`, `compare`, `widths`, `atomics`, `fp`, `prefetch`
 
-`builder/` is the crate's floor: `FnBuilder<'ctx, 'a>` holds the `Context` and
-the `Builder`, and every op goes through it. The current function is derived
+`builder/` is the crate's floor: `FnBuilder<'ctx, 'a>` holds the context and
+the builder, and every op goes through it. The current function is derived
 from the insert block, so acquiring one is cheap and infallible.
+
+A back end holds none of LLVM's own types. `ir::Context` is the root it gets:
+`types()` for the representation family, `open_module` for a translation unit,
+`open_builder` for a builder whose `ir()` is the only way to a `FnBuilder`. The
+crossing itself — `Wraps`, carrying `wrap` in and `llvm` out — is crate-private
+and sealed, so a consumer can neither unwrap a value to reach the dependency's
+surface nor wrap one to get back in.
 
 What it buys is refusal. The invalid-IR shapes `module.verify()` would catch
 downstream are rejected up front, in **every** build profile, as
@@ -125,12 +136,12 @@ are opaque handles rather than raw inkwell values, so a branch takes a `Cond`
 and not whatever integer is to hand, and an address carries the type it is read
 at instead of leaving each load to restate one. What the handle buys is that the
 assumption has a name and a place to be stated: `Cond::assume` and
-`Addr::assume` are the doors a back end passes an inkwell value through, and
+`Addr::assume` are the doors a back end passes a bare value through, and
 each call site says in one string why the value has the shape claimed. It is not
 a proof — it is the difference between an invariant written down once and one
 nobody wrote. The `expect_int` / `expect_float` / `expect_ptr` / `expect_struct` /
-`expect_vector` downcasts are the `IrResult` alternative to inkwell's panicking
-`into_*_value()`: the caller states its operand-kind invariant, and a mismatch
+`expect_vector` downcasts are the `IrResult` alternative to LLVM's panicking
+narrowing: the caller states its operand-kind invariant, and a mismatch
 surfaces as the named `Shape` error instead of an abort.
 
 Four of its families are worth naming. `SyncScope` says how far a fence

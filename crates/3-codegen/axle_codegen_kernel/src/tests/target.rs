@@ -1,39 +1,25 @@
-//! Tests for [`crate::target::build_machine`] — the single
-//! `TargetMachine` constructor — and [`crate::target::MachineCache`], its
-//! per-owner memo. Cover the happy host-triple path, the `Static`
-//! relocation variant (a static-release build must still construct a
-//! machine), the unknown-triple error case, and the cache-hit reuse
-//! (CONV-033).
+//! Tests for [`crate::machine::build_machine`] — the single machine
+//! constructor — and [`crate::machine::MachineCache`], its per-owner memo.
+//! Cover the happy host-triple path, the `Static` relocation variant (a
+//! static-release build must still construct a machine), the unknown-triple
+//! error case, and the cache-hit reuse (CONV-033).
 
 use std::rc::Rc;
 
-use inkwell::targets::{InitializationConfig, Target, TargetMachine, TargetTriple};
-use inkwell::OptimizationLevel;
-
-use crate::target::{
-    build_machine, build_machine_for_key, MachineCache, MachineKey, Reloc, TargetMachineError,
-    DEFAULT_CODE_MODEL, DEFAULT_RELOC,
+use crate::ir::Context;
+use crate::machine::{
+    build_machine, build_machine_for_key, host_triple, pin_reloc_flags, pin_to_triple, records_pic,
+    MachineCache, MachineKey, OptLevel, Reloc, TargetMachineError, DEFAULT_RELOC,
 };
-
-/// Initialise the native target once so `Target::from_triple` on the
-/// host triple resolves. Idempotent across tests in this process.
-fn init_native() {
-    Target::initialize_native(&InitializationConfig::default())
-        .expect("native target must initialise for the machine tests");
-}
 
 /// The host-triple key at the default configuration, tuned for `cpu`.
 fn host_key(cpu: &str) -> MachineKey {
     MachineKey {
-        triple: TargetMachine::get_default_triple()
-            .as_str()
-            .to_string_lossy()
-            .into_owned(),
+        triple: host_triple().to_string(),
         cpu: cpu.to_string(),
         features: String::new(),
-        opt: OptimizationLevel::None,
+        opt: OptLevel::None,
         reloc: DEFAULT_RELOC,
-        code_model: DEFAULT_CODE_MODEL,
     }
 }
 
@@ -41,17 +27,7 @@ fn host_key(cpu: &str) -> MachineKey {
 /// path every emit / pass site rides.
 #[test]
 fn test_build_machine_host_triple_default_reloc_produces_machine() {
-    init_native();
-    let triple = TargetMachine::get_default_triple();
-
-    let machine = build_machine(
-        &triple,
-        "",
-        "",
-        OptimizationLevel::None,
-        DEFAULT_RELOC,
-        DEFAULT_CODE_MODEL,
-    );
+    let machine = build_machine(host_triple(), "", "", OptLevel::None, DEFAULT_RELOC);
 
     assert!(
         machine.is_ok(),
@@ -64,17 +40,7 @@ fn test_build_machine_host_triple_default_reloc_produces_machine() {
 /// policy layer may pick.
 #[test]
 fn test_build_machine_static_reloc_is_constructible() {
-    init_native();
-    let triple = TargetMachine::get_default_triple();
-
-    let machine = build_machine(
-        &triple,
-        "",
-        "",
-        OptimizationLevel::None,
-        Reloc::Static,
-        DEFAULT_CODE_MODEL,
-    );
+    let machine = build_machine(host_triple(), "", "", OptLevel::None, Reloc::Static);
 
     assert!(
         machine.is_ok(),
@@ -86,20 +52,18 @@ fn test_build_machine_static_reloc_is_constructible() {
 /// the error case the caller maps onto a typed diagnostic.
 #[test]
 fn test_build_machine_unknown_triple_returns_unknown_triple_error() {
-    let triple = TargetTriple::create("not-a-real-triple-zzz");
-
-    let result = build_machine(
-        &triple,
+    let failure = build_machine(
+        "not-a-real-triple-zzz",
         "",
         "",
-        OptimizationLevel::None,
+        OptLevel::None,
         DEFAULT_RELOC,
-        DEFAULT_CODE_MODEL,
-    );
+    )
+    .err();
 
     assert!(
-        matches!(result, Err(TargetMachineError::UnknownTriple(_))),
-        "an unresolvable triple must yield UnknownTriple, got {result:?}"
+        matches!(failure, Some(TargetMachineError::UnknownTriple(_))),
+        "an unresolvable triple must yield UnknownTriple, got {failure:?}"
     );
 }
 
@@ -109,7 +73,6 @@ fn test_build_machine_unknown_triple_returns_unknown_triple_error() {
 /// scrape rather than merely holding a value.
 #[test]
 fn test_machine_cache_second_lookup_reuses_the_cached_allocation() {
-    init_native();
     let key = host_key("");
     let mut cache = MachineCache::new();
     let mut builds = 0_u32;
@@ -143,7 +106,6 @@ fn test_machine_cache_second_lookup_reuses_the_cached_allocation() {
 /// the emitted instructions come from a CPU the caller never asked for.
 #[test]
 fn test_machine_cache_distinct_cpu_builds_a_distinct_machine() {
-    init_native();
     let mut cache = MachineCache::new();
     let mut builds = 0_u32;
 
@@ -174,7 +136,6 @@ fn test_machine_cache_distinct_cpu_builds_a_distinct_machine() {
 /// machines even at an identical triple, cpu, and optimisation level.
 #[test]
 fn test_machine_cache_distinct_features_build_a_distinct_machine() {
-    init_native();
     let mut cache = MachineCache::new();
     let mut builds = 0_u32;
     let mut featured = host_key("");
@@ -207,11 +168,11 @@ fn test_build_machine_for_key_unknown_triple_returns_unknown_triple_error() {
     let mut key = host_key("");
     key.triple = "not-a-real-triple-zzz".to_string();
 
-    let result = build_machine_for_key(&key);
+    let failure = build_machine_for_key(&key).err();
 
     assert!(
-        matches!(result, Err(TargetMachineError::UnknownTriple(_))),
-        "an unresolvable triple in the key must yield UnknownTriple, got {result:?}"
+        matches!(failure, Some(TargetMachineError::UnknownTriple(_))),
+        "an unresolvable triple in the key must yield UnknownTriple, got {failure:?}"
     );
 }
 
@@ -224,7 +185,94 @@ fn test_build_machine_for_key_unknown_triple_returns_unknown_triple_error() {
 fn test_reloc_maps_each_variant_to_its_llvm_model() {
     use inkwell::targets::RelocMode;
 
-    assert_eq!(Reloc::Pic.to_llvm(), RelocMode::PIC);
-    assert_eq!(Reloc::Static.to_llvm(), RelocMode::Static);
+    assert_eq!(Reloc::Pic.llvm(), RelocMode::PIC);
+    assert_eq!(Reloc::Static.llvm(), RelocMode::Static);
     assert_eq!(DEFAULT_RELOC, Reloc::Pic);
+}
+
+// ── what a module records about the target it was built for ──────────────
+
+/// Pinning the host triple installs a data layout. Without one LLVM falls back
+/// to a 32-bit default where `i64` is `align 4`, which pessimises every
+/// vectorised load the back end emits and shows up nowhere else.
+#[test]
+fn test_pin_to_triple_installs_a_data_layout_for_the_host() {
+    let ctx = Context::new();
+    let module = ctx.open_module("layout_probe");
+
+    pin_to_triple(&module, host_triple());
+
+    assert!(
+        !module.data_layout().is_empty(),
+        "the host triple must resolve to a data layout"
+    );
+}
+
+/// A triple LLVM cannot resolve leaves the module on LLVM's own default rather
+/// than failing: every triple reaching here was validated upstream, so a miss
+/// means the linked LLVM lacks that backend and the emit still gates the
+/// output.
+#[test]
+fn test_pin_to_triple_tolerates_a_triple_llvm_cannot_resolve() {
+    let ctx = Context::new();
+    let module = ctx.open_module("layout_junk");
+
+    pin_to_triple(&module, "definitely-not-a-real-triple");
+
+    assert_eq!(
+        module.triple(),
+        "definitely-not-a-real-triple",
+        "the triple is recorded whether or not a layout could be scraped"
+    );
+}
+
+/// A PIC build records both levels, and re-pinning is a no-op: a module flag is
+/// write-once, and a second write is what `verify()` rejects.
+#[test]
+fn test_pin_reloc_flags_records_a_pic_build_idempotently() {
+    let ctx = Context::new();
+    let module = ctx.open_module("reloc_flags");
+    pin_to_triple(&module, host_triple());
+
+    assert!(
+        !records_pic(&module),
+        "pinning the triple alone states nothing about the relocation model"
+    );
+
+    pin_reloc_flags(&module, Reloc::Pic, ctx.types());
+    pin_reloc_flags(&module, Reloc::Pic, ctx.types());
+
+    assert!(records_pic(&module), "a PIC build must record its level");
+    assert!(
+        module.ir_text().contains("PIE Level"),
+        "and the PIE level the linker reads beside it:
+{}",
+        module.ir_text()
+    );
+    assert!(
+        module.verify().is_ok(),
+        "re-pinning must not duplicate a module flag:
+{}",
+        module.ir_text()
+    );
+}
+
+/// A static build is position-*dependent*, so the flags stay off: they would
+/// contradict the absolute relocations codegen emits, and a linker reading them
+/// would choose PIE for an object that is not.
+#[test]
+fn test_pin_reloc_flags_records_nothing_for_a_static_build() {
+    let ctx = Context::new();
+    let module = ctx.open_module("reloc_flags_static");
+    pin_to_triple(&module, host_triple());
+
+    pin_reloc_flags(&module, Reloc::Static, ctx.types());
+
+    assert!(!records_pic(&module), "a static build records no PIC level");
+    assert!(
+        !module.ir_text().contains("PIE Level"),
+        "and no PIE level either:
+{}",
+        module.ir_text()
+    );
 }

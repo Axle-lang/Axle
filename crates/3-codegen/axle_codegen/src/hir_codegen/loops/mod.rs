@@ -9,10 +9,12 @@
 
 use axle_hir::{HirBlock, HirExpr, HirStmt, HirTripCount, LoopUnrollDirective};
 
+use self::emit::{
+    emit_body_and_latch, emit_condition, emit_update_block, IterationScope, LoopBlocks,
+};
 use super::{dispatch_stmt, ProgramCodegen};
 use crate::error::{msg, CodegenError};
 use crate::{error, labels};
-use emit::{emit_body_and_latch, emit_condition, emit_update_block, IterationScope, LoopBlocks};
 
 /// Which kind of loop is being lowered. Determines where the
 /// condition lives and where `continue` branches.

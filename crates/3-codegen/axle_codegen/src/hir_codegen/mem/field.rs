@@ -11,10 +11,10 @@
 //! `index::receiver::place_base_ptr` so the store lands in the
 //! owning storage, not a copy.
 
-use inkwell::values::BasicValueEnum;
-
-use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
 use axle_hir::{HirExpr, HirType, LoadAbiAttrs, TypeId};
+
+use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
 
 use super::cached_struct_field_gep;
 use crate::error::{internal_err, msg, CodegenError};
@@ -32,7 +32,7 @@ use crate::labels;
 /// optimisation hint is never worth aborting emission.
 fn attach_dereferenceable<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    loaded: BasicValueEnum<'ctx>,
+    loaded: Value<'ctx>,
     load_attrs: LoadAbiAttrs,
 ) -> Result<(), CodegenError> {
     let Some(pointee) = load_attrs.dereferenceable else {
@@ -41,7 +41,7 @@ fn attach_dereferenceable<'ctx, 'hir>(
     let Ok(st) = cg.resolve_struct_type(pointee) else {
         return Ok(());
     };
-    let n = cg.abi_layout().abi_size(&st);
+    let n = cg.abi_layout().abi_size(st);
     dereferenceable_md::attach(cg.md(), loaded, n)?;
     Ok(())
 }
@@ -58,7 +58,7 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     origin: TypeId,
     result_ty: &HirType,
     load_attrs: LoadAbiAttrs,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let st = cg.resolve_struct_type(origin)?;
     let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
@@ -139,7 +139,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     origin: TypeId,
     result_ty: &HirType,
     load_attrs: LoadAbiAttrs,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // What the load reads is the field's **declared** type, asked of the
     // declaration rather than guessed by peeling `result_ty`. The two are not
     // the same question and the peel cannot tell them apart: `x?.f` is
@@ -155,14 +155,9 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
 
     let st = cg.resolve_struct_type(origin)?;
     let recv_val = cg.lower_expr(receiver)?;
-    let recv_ptr = match recv_val {
-        BasicValueEnum::PointerValue(p) => p,
-        _ => {
-            return Err(internal_err(msg::safe_field_receiver_not_pointer(
-                recv_val.get_type(),
-            )));
-        }
-    };
+    let recv_ptr = recv_val
+        .as_pointer()
+        .ok_or_else(|| internal_err(msg::safe_field_receiver_not_pointer(recv_val.repr())))?;
 
     let result_llvm = cg.mcg.type_mapper.map(result_ty)?;
     let slot = cg.entry_slot(result_llvm, labels::LL_SAFE_SLOT)?;

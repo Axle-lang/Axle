@@ -3,7 +3,7 @@
 //! Kept separate from `compiler/` so the module stays focused
 //! on the `Compiler` builder + its `compile_*` entry points.
 
-use axle_codegen_kernel::machine::{MergeFunctions, PassPipeline};
+use axle_codegen_kernel::machine::{self, MergeFunctions, PassPipeline};
 
 /// Optimisation level requested by the caller.
 ///
@@ -115,16 +115,15 @@ impl OptLevel {
     /// while staying cheap to run, so `-O0` keeps its *IR*-level contract
     /// (the pipeline is still only `always-inline,mem2reg,sroa,simplifycfg`
     /// — no IR optimisation) yet emits register-based machine code.
-    pub(crate) fn to_inkwell(self) -> inkwell::OptimizationLevel {
+    pub(crate) fn to_machine(self) -> machine::OptLevel {
         match self {
-            Self::O0 => inkwell::OptimizationLevel::Less,
-            Self::O1 => inkwell::OptimizationLevel::Less,
-            // Os/Oz reuse the Default codegen tier (clang's
-            // approach): the IR pipeline string carries the
-            // size-vs-speed signal, the codegen scheduler is left
-            // at -O2-ish behaviour to keep generated code sane.
-            Self::O2 | Self::Os | Self::Oz => inkwell::OptimizationLevel::Default,
-            Self::O3 => inkwell::OptimizationLevel::Aggressive,
+            Self::O0 | Self::O1 => machine::OptLevel::Less,
+            // Os/Oz reuse the Default codegen tier (clang's approach): the IR
+            // pipeline string carries the size-vs-speed signal, the codegen
+            // scheduler is left at -O2-ish behaviour to keep generated code
+            // sane.
+            Self::O2 | Self::Os | Self::Oz => machine::OptLevel::Default,
+            Self::O3 => machine::OptLevel::Aggressive,
         }
     }
 

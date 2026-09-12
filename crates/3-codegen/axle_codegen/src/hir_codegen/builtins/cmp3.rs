@@ -41,14 +41,14 @@
 //! genuinely non-orderable operand (tuple, array, …) — which no `ArrayList<T>`
 //! element instantiation produces — is rejected with a typed internal error.
 
-use inkwell::values::BasicValueEnum;
+use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
+use axle_common::IntBits;
+use axle_hir::{HirExpr, HirType, ScalarSignedness};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::{FloatCmp, IntCmp, OrderRel, Signedness};
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Cond;
-use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
-use axle_hir::{HirExpr, HirType, ScalarSignedness};
+use axle_codegen_kernel::ir::{Cond, Value};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -62,7 +62,7 @@ use crate::labels;
 pub(super) fn lower_compare<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Arity (two operands) is guaranteed by the builtin dispatcher's
     // `Arity::Exact(2)` check before this lowering runs.
     // Peel the ownership wrappers sema attaches to user bindings so the
@@ -109,12 +109,12 @@ pub(super) fn lower_compare<'ctx, 'hir>(
 /// run; a class that wants a meaningful order sorts by a projected key.
 fn three_way_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    a: BasicValueEnum<'ctx>,
-    b: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    a: Value<'ctx>,
+    b: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
     let a = downcast::expect_ptr(a, "compare user-class operand lowers to a pointer")?;
     let b = downcast::expect_ptr(b, "compare user-class operand lowers to a pointer")?;
-    let i64_ty = cg.context.i64_type();
+    let i64_ty = cg.types().int(IntBits::B64);
     let ai = cg.ir().ptr_to_int(a, i64_ty, labels::LL_NOOP)?;
     let bi = cg.ir().ptr_to_int(b, i64_ty, labels::LL_NOOP)?;
     let a_gt_b = cg
@@ -129,10 +129,10 @@ fn three_way_ptr<'ctx, 'hir>(
 /// Two integer comparisons collapsed to `zext(a>b) - zext(a<b)`.
 fn three_way_int<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    a: BasicValueEnum<'ctx>,
-    b: BasicValueEnum<'ctx>,
+    a: Value<'ctx>,
+    b: Value<'ctx>,
     signedness: ScalarSignedness,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let a = downcast::expect_int(a, "compare integer operand lowers to an int")?;
     let b = downcast::expect_int(b, "compare integer operand lowers to an int")?;
     let of = Signedness::from_signed(signedness.is_signed());
@@ -147,9 +147,9 @@ fn three_way_int<'ctx, 'hir>(
 /// doc for the truth table).
 fn three_way_float<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    a: BasicValueEnum<'ctx>,
-    b: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    a: Value<'ctx>,
+    b: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
     let a = downcast::expect_float(a, "compare float operand lowers to a float")?;
     let b = downcast::expect_float(b, "compare float operand lowers to a float")?;
     let ordered_gt = cg.ir().float_compare(FloatCmp::Gt, a, b, labels::LL_NOOP)?;
@@ -177,8 +177,8 @@ fn three_way_from_flags<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     a_gt_b: Cond<'ctx>,
     a_lt_b: Cond<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let i32_ty = cg.context.i32_type();
+) -> Result<Value<'ctx>, CodegenError> {
+    let i32_ty = cg.types().int(IntBits::B32);
     // The two truths become numbers here and nowhere else: `(a > b) - (a < b)`
     // is the three-way result, and widening is what turns a predicate into the
     // `0` / `1` it contributes.
@@ -199,13 +199,13 @@ fn three_way_from_flags<'ctx, 'hir>(
 /// `cmp_strings`).
 fn call_string_compare<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    a: BasicValueEnum<'ctx>,
-    b: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    a: Value<'ctx>,
+    b: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
     let symbol = stdlib_symbol::mangle(mod_path::TEXT, stdlib_text::STRING_COMPARE);
-    let i32_ty = cg.context.i32_type();
+    let i32_ty = cg.types().int(IntBits::B32);
     let args = CallArgs::new().and(a).and(b);
-    let signature = args.fn_type(i32_ty.into())?;
+    let signature = args.fn_type(i32_ty)?;
     let func = cg.declare_shaped_fn(&symbol, signature)?;
     let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
     cg.call_basic_value(site, msg::COMPARE_STRING_NATIVE_NO_VALUE.to_string())

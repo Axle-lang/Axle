@@ -18,11 +18,11 @@
 //! Codegen bounds no loop of its own (CONV-001) — it reads the bound and
 //! turns it into a ratio.
 
-use inkwell::values::InstructionValue;
-
-use axle_codegen_kernel::annotate::MdBuilder;
 use axle_common::abi::llvm_md;
 use axle_hir::HirTripCount;
+
+use axle_codegen_kernel::annotate::MdBuilder;
+use axle_codegen_kernel::ir::Instruction;
 
 use crate::error::CodegenError;
 
@@ -137,7 +137,7 @@ const fn loop_backedge_weight(trip: HirTripCount) -> u32 {
 /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach<'ctx>(
     md: MdBuilder<'ctx>,
-    branch_inst: InstructionValue<'ctx>,
+    branch_inst: Instruction<'ctx>,
     profile: BranchProfile,
 ) -> Result<(), CodegenError> {
     let (taken, not_taken) = profile.weights();
@@ -152,7 +152,7 @@ pub(in crate::hir_codegen) fn attach<'ctx>(
 /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach_flipped<'ctx>(
     md: MdBuilder<'ctx>,
-    branch_inst: InstructionValue<'ctx>,
+    branch_inst: Instruction<'ctx>,
     profile: BranchProfile,
 ) -> Result<(), CodegenError> {
     let (taken, not_taken) = profile.weights();
@@ -161,7 +161,7 @@ pub(in crate::hir_codegen) fn attach_flipped<'ctx>(
 
 fn stamp<'ctx>(
     md: MdBuilder<'ctx>,
-    branch_inst: InstructionValue<'ctx>,
+    branch_inst: Instruction<'ctx>,
     taken: u32,
     not_taken: u32,
 ) -> Result<(), CodegenError> {

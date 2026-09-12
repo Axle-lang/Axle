@@ -6,12 +6,14 @@
 //! needs, and what invariants their contents obey, is the back-end's
 //! decision — this module names no Axle concept.
 
-use inkwell::module::{Linkage, Module};
-use inkwell::types::{AnyType, BasicTypeEnum};
-use inkwell::values::{BasicValueEnum, GlobalValue, UnnamedAddress};
+use inkwell::module::Linkage;
+use inkwell::types::AnyType;
+use inkwell::values::{GlobalValue, UnnamedAddress};
 use inkwell::{AddressSpace, ThreadLocalMode};
 
-use crate::builder::{IrError, IrResult};
+use crate::builder::sealed::Wraps;
+use crate::builder::{Global, IrError, IrResult, Repr, Value};
+use crate::ir_module::Module;
 
 /// How a module-scope global relates to the rest of the binary it is linked
 /// into. The distinction only exists once a back-end emits several modules into
@@ -104,11 +106,13 @@ impl GlobalScope {
 pub fn get_or_define_tls_global<'ctx>(
     module: &Module<'ctx>,
     name: &str,
-    ty: BasicTypeEnum<'ctx>,
+    ty: impl Into<Repr<'ctx>>,
     scope: GlobalScope,
-) -> IrResult<GlobalValue<'ctx>> {
-    if let Some(existing) = module.get_global(name) {
-        if existing.get_value_type() != ty.as_any_type_enum() {
+) -> IrResult<Global<'ctx>> {
+    let ty = ty.into();
+    if let Some(existing) = module.global(name) {
+        let existing = existing.llvm();
+        if existing.get_value_type() != ty.llvm().as_any_type_enum() {
             return Err(IrError::shape(
                 "get_or_define_tls_global: global already created with a different type (drift)",
             ));
@@ -118,15 +122,17 @@ pub fn get_or_define_tls_global<'ctx>(
                 "get_or_define_tls_global: global already created without thread_local storage (drift)",
             ));
         }
-        return Ok(existing);
+        return Ok(Global::wrap(existing));
     }
-    let g = module.add_global(ty, Some(AddressSpace::default()), name);
+    let g = module
+        .llvm()
+        .add_global(ty.llvm(), Some(AddressSpace::default()), name);
     g.set_linkage(scope.linkage());
     g.set_thread_local(true);
     if let Some(model) = scope.tls_model() {
         g.set_thread_local_mode(Some(model));
     }
-    Ok(g)
+    Ok(Global::wrap(g))
 }
 
 /// Define a global whose identity is its **contents**, so the linker may fold
@@ -151,11 +157,11 @@ pub fn get_or_define_tls_global<'ctx>(
 pub fn define_content_addressed<'ctx>(
     module: &Module<'ctx>,
     name: &str,
-    init: BasicValueEnum<'ctx>,
-) -> GlobalValue<'ctx> {
-    let global = module.add_global(init.get_type(), None, name);
-    global.set_initializer(&init);
-    mark_content_addressed(global);
+    init: Value<'ctx>,
+) -> Global<'ctx> {
+    let global = module.declare_global(name, init.repr());
+    global.set_initializer(init);
+    mark_content_addressed(global.llvm());
     global
 }
 

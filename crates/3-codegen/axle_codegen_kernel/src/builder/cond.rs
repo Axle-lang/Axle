@@ -15,17 +15,28 @@
 
 use inkwell::values::IntValue;
 
+use super::{sealed::Wraps, Int};
+
 /// An `i1` that came from an operation producing a truth.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Cond<'ctx>(IntValue<'ctx>);
 
-impl<'ctx> Cond<'ctx> {
-    /// Adopt a predicate the kernel just emitted. Crate-private: every public
-    /// way to obtain a `Cond` is an operation that produced one.
-    pub(crate) fn wrap(value: IntValue<'ctx>) -> Self {
+impl<'ctx> Wraps<'ctx> for Cond<'ctx> {
+    type Llvm = IntValue<'ctx>;
+
+    /// Adopt a predicate the kernel just emitted. Crate-private, like every
+    /// crossing: the public ways to obtain a `Cond` are the operations that
+    /// produce one, and [`Cond::assume`].
+    fn wrap(value: IntValue<'ctx>) -> Self {
         Self(value)
     }
 
+    fn llvm(self) -> IntValue<'ctx> {
+        self.0
+    }
+}
+
+impl<'ctx> Cond<'ctx> {
     /// Take `value` as a predicate on the caller's word.
     ///
     /// An assumption rather than a proof, as [`Addr::assume`] is, so a site
@@ -40,8 +51,8 @@ impl<'ctx> Cond<'ctx> {
     ///   the struct type says `i1`.
     ///
     /// [`Addr::assume`]: crate::ir::Addr::assume
-    pub fn assume(value: IntValue<'ctx>) -> Self {
-        Self(value)
+    pub fn assume(value: Int<'ctx>) -> Self {
+        Self(value.llvm())
     }
 
     /// `true` when this predicate is the constant `false`, so the path it
@@ -69,7 +80,7 @@ impl<'ctx> Cond<'ctx> {
     ///
     /// Not a way back to arithmetic: what comes out is the same `i1`, and an
     /// operation wanting a wider integer has to widen it explicitly.
-    pub fn as_int(self) -> IntValue<'ctx> {
-        self.0
+    pub fn as_int(self) -> Int<'ctx> {
+        Int::wrap(self.0)
     }
 }

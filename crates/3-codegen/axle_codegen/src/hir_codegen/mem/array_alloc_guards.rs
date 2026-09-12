@@ -26,14 +26,14 @@
 //! abort path is laid out off the hot path and every guard site here reads the
 //! same way.
 
-use inkwell::values::{FunctionValue, IntValue, PointerValue};
+use axle_common::abi;
 
 use axle_codegen_kernel::bounds::{GuardAbort, SplitLabels};
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::{IntCmp, OrderRel};
 use axle_codegen_kernel::heap;
 use axle_codegen_kernel::heap::{AllocLabels, AllocRequest};
-use axle_common::abi;
+use axle_codegen_kernel::ir::{Function, Int, Pointer};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::runtime_call::emit_runtime_guard;
@@ -47,9 +47,9 @@ use crate::labels;
 /// it underflows the unsigned byte-size product to a huge value.
 pub(super) fn emit_count_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    count_v: IntValue<'ctx>,
+    count_v: Int<'ctx>,
 ) -> Result<(), CodegenError> {
-    let zero = count_v.get_type().const_zero();
+    let zero = count_v.repr().const_zero();
     let bad = cg.ir().int_compare(
         IntCmp::signed(OrderRel::Lt),
         count_v,
@@ -81,16 +81,15 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
     /// request the machine could not honour.
     pub(in crate::hir_codegen) fn emit_checked_alloc(
         &mut self,
-        allocator: FunctionValue<'ctx>,
+        allocator: Function<'ctx>,
         args: &CallArgs<'ctx>,
         align: u32,
         dereferenceable: Option<u64>,
-    ) -> Result<PointerValue<'ctx>, CodegenError> {
+    ) -> Result<Pointer<'ctx>, CodegenError> {
         let msg_ptr = self.panic_message_ptr(abi::ARRAY_ALLOC_OUT_OF_MEMORY_MSG)?;
         let panic_fn = self.declare_runtime(abi::symbol::PANIC_MSG)?;
         Ok(heap::emit_checked_alloc(
             &self.ir(),
-            self.context,
             AllocRequest {
                 allocator,
                 args,

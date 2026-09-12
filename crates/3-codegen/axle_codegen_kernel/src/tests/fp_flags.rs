@@ -8,9 +8,12 @@
 //! costs an optimisation, and a flag the program has not earned lets LLVM fold
 //! on an assumption it does not hold.
 
-use inkwell::context::Context;
+use axle_common::IntBits;
 
+use crate::calls::FnParams;
 use crate::fp::{stamp_fast_math, stamp_fast_math_on_value, FastMath};
+use crate::ir::Context;
+use crate::types::FloatBits;
 
 #[test]
 fn test_the_bundle_composes_from_its_named_flags() {
@@ -31,21 +34,22 @@ fn test_the_bundle_composes_from_its_named_flags() {
 /// inkwell's refusal provably uninteresting, and no assertion can see it.
 #[test]
 fn test_stamping_an_opcode_that_refuses_flags_changes_nothing() {
-    let ctx = Context::create();
-    let module = ctx.create_module("fmf_guard");
-    let builder = ctx.create_builder();
-    let i64t = ctx.i64_type();
-    let f = module.add_function("f", i64t.fn_type(&[i64t.into()], false), None);
-    builder.position_at_end(ctx.append_basic_block(f, "entry"));
-    let x = f.get_nth_param(0).expect("one param").into_int_value();
-    let sum = builder.build_int_add(x, x, "sum").expect("an add");
-    let inst = sum.as_instruction().expect("the add is an instruction");
-    builder.build_return(Some(&sum)).expect("a return");
+    let ctx = Context::new();
+    let module = ctx.open_module("fmf_guard");
+    let builder = ctx.open_builder();
+    let i64t = ctx.types().int(IntBits::B64);
+    let f = module.declare_function("f", FnParams::new().and(i64t).fn_type(i64t), None);
+    let ir = builder.ir();
+    ir.position(ir.append_in(f, "entry"));
+    let x = f.param(0).expect("one param").as_int().unwrap();
+    let sum = ir.int_add(x, x, "sum").expect("an add");
+    let inst = sum.instruction().expect("the add is an instruction");
+    ir.ret(Some(sum.into())).expect("a return");
 
     stamp_fast_math(inst, FastMath::ALL);
 
     assert!(module.verify().is_ok(), "the module survives the no-op");
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         !ir.contains("add fast") && !ir.contains("add nnan"),
         "an integer add carries no fast-math flag:\n{ir}"
@@ -57,8 +61,8 @@ fn test_stamping_an_opcode_that_refuses_flags_changes_nothing() {
 /// that would panic on it.
 #[test]
 fn test_stamping_a_constant_is_silent() {
-    let ctx = Context::create();
-    let konst = ctx.f64_type().const_float(1.5);
+    let ctx = Context::new();
+    let konst = ctx.types().float(FloatBits::B64).const_value(1.5);
     stamp_fast_math_on_value(konst.into(), FastMath::ALL);
 }
 
@@ -66,19 +70,20 @@ fn test_stamping_a_constant_is_silent() {
 /// are the guard working rather than the stamp never firing.
 #[test]
 fn test_the_bundle_reaches_a_float_operation() {
-    let ctx = Context::create();
-    let module = ctx.create_module("fmf_reach");
-    let builder = ctx.create_builder();
-    let f64t = ctx.f64_type();
-    let f = module.add_function("f", f64t.fn_type(&[f64t.into()], false), None);
-    builder.position_at_end(ctx.append_basic_block(f, "entry"));
-    let x = f.get_nth_param(0).expect("one param").into_float_value();
-    let sum = builder.build_float_add(x, x, "sum").expect("an fadd");
-    builder.build_return(Some(&sum)).expect("a return");
+    let ctx = Context::new();
+    let module = ctx.open_module("fmf_reach");
+    let builder = ctx.open_builder();
+    let f64t = ctx.types().float(FloatBits::B64);
+    let f = module.declare_function("f", FnParams::new().and(f64t).fn_type(f64t), None);
+    let ir = builder.ir();
+    ir.position(ir.append_in(f, "entry"));
+    let x = f.param(0).expect("one param").as_float().unwrap();
+    let sum = ir.float_add(x, x, "sum").expect("an fadd");
+    ir.ret(Some(sum.into())).expect("a return");
 
     stamp_fast_math_on_value(sum.into(), FastMath::ALL);
 
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains("fadd fast"),
         "the bundle reached the fadd:\n{ir}"

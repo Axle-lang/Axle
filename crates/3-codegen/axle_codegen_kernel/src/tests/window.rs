@@ -16,15 +16,13 @@
 //! half (every `narrowChecked` sample narrows from an `i32`), which is why
 //! the unsigned half is pinned here rather than left to a program to notice.
 
-use inkwell::context::Context;
-
 use axle_common::IntKind;
 
 use super::i64_fn_fixture;
 use crate::bounds::{GuardAbort, SplitLabels, WindowGuardLabels};
-use crate::calls::CallArgs;
+use crate::calls::{CallArgs, FnParams};
 use crate::compare::Signedness;
-use crate::ir::FnBuilder;
+use crate::ir::Context;
 use crate::widths::IntWindow;
 
 /// The names every guard below emits under.
@@ -47,14 +45,15 @@ fn window(kind: IntKind) -> IntWindow {
 /// the module's IR text. The operand is the function's own parameter, so
 /// nothing folds and every compare the guard wanted is in the output.
 fn guarded_ir(src: IntKind, dst: IntKind) -> String {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, b, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &b);
+    let fb = b.ir();
     let value = f
-        .get_first_param()
+        .param(0)
         .expect("the fixture declares one parameter")
-        .into_int_value();
-    let abort = module.add_function("trap", ctx.void_type().fn_type(&[], false), None);
+        .as_int()
+        .unwrap();
+    let abort = module.declare_function("trap", FnParams::new().fn_type_void(ctx.types()), None);
     fb.guard_int_window(
         value,
         window(src),
@@ -70,8 +69,8 @@ fn guarded_ir(src: IntKind, dst: IntKind) -> String {
     // The ok path is where the builder is left, and an open block is not
     // valid IR — terminate it so `print_to_string` is read off a module that
     // would also verify.
-    fb.ret(Some(&value)).expect("the ok block is open");
-    module.print_to_string().to_string()
+    fb.ret(Some(value.into())).expect("the ok block is open");
+    module.ir_text()
 }
 
 /// The compare instruction naming `label`, if the guard emitted one.

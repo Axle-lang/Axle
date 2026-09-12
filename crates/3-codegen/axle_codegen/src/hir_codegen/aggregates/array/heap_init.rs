@@ -8,11 +8,11 @@
 //! the buffer is fully written by the stores below and the scope-exit
 //! `DropArray` releases it with `libc::free` reading the length header.
 
-use inkwell::values::BasicValueEnum;
+use axle_common::IntBits;
+use axle_hir::{HirAllocStrategy, HirExpr, HirType};
 
 use axle_codegen_kernel::bounds::{InBounds, IndexProof};
-use axle_codegen_kernel::ir::ElemGep;
-use axle_hir::{HirAllocStrategy, HirExpr, HirType};
+use axle_codegen_kernel::ir::{ElemGep, Value};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
@@ -30,12 +30,12 @@ pub(in crate::hir_codegen) fn heap_array_init<'ctx, 'hir>(
     elements: &[HirExpr],
     strategy: HirAllocStrategy,
     array_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let elem_hir = array_ty
         .array_element()
         .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(array_ty)))?
         .clone();
-    let i64_ty = cg.context.i64_type();
+    let i64_ty = cg.types().int(IntBits::B64);
     let slots = elements.len() as u64;
     let count = cg.ir().const_exact(i64_ty, i128::from(slots))?;
     let buffer = mem::malloc_array_core(cg, &elem_hir, count, strategy, false)?;

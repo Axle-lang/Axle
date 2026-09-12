@@ -7,11 +7,11 @@
 //!
 //! [`FpMode`]: axle_hir::FpMode
 
-use inkwell::values::{BasicValueEnum, FloatValue, InstructionValue};
+use axle_hir::FpMode;
 
 use axle_codegen_kernel::fp;
 use axle_codegen_kernel::fp::FastMath;
-use axle_hir::FpMode;
+use axle_codegen_kernel::ir::{Float, Instruction, Value};
 
 /// The bundle `mode` earns.
 ///
@@ -29,28 +29,30 @@ pub(in crate::hir_codegen) fn flags_for(mode: FpMode) -> FastMath {
 }
 
 /// Stamp `mode`'s bundle on the instruction backing a float value.
-pub(in crate::hir_codegen) fn apply_to_float(value: FloatValue<'_>, mode: FpMode) {
-    if let Some(inst) = value.as_instruction() {
+pub(in crate::hir_codegen) fn apply_to_float(value: Float<'_>, mode: FpMode) {
+    if let Some(inst) = value.instruction() {
         fp::stamp_fast_math(inst, flags_for(mode));
     }
 }
 
 /// Stamp directly, when the caller already holds the instruction — a float
 /// compare returns an `IntValue` whose owning instruction is the `fcmp`.
-pub(in crate::hir_codegen) fn apply_to_instruction(inst: InstructionValue<'_>, mode: FpMode) {
+pub(in crate::hir_codegen) fn apply_to_instruction(inst: Instruction<'_>, mode: FpMode) {
     fp::stamp_fast_math(inst, flags_for(mode));
 }
 
 /// Stamp on an FP-producing **result** whose type varies — a float scalar, a
 /// SIMD vector, or the `i1` a float compare yields. The uniform entry point
 /// for the vector-builtin sites.
-pub(in crate::hir_codegen) fn apply_to_value(value: BasicValueEnum<'_>, mode: FpMode) {
+pub(in crate::hir_codegen) fn apply_to_value(value: Value<'_>, mode: FpMode) {
     fp::stamp_fast_math_on_value(value, flags_for(mode));
 }
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
+    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_kernel::types::FloatBits;
 
     use super::*;
 
@@ -61,20 +63,20 @@ mod tests {
     /// cast, and a bit reordered by a dependency bump would leave `flags_for`
     /// correct and the emitted flags wrong.
     fn fadd_ir_with_mode(mode: FpMode) -> String {
-        let context = Context::create();
-        let module = context.create_module("fmf_ir_test");
-        let builder = context.create_builder();
-        let f64_ty = context.f64_type();
-        let fn_ty = f64_ty.fn_type(&[f64_ty.into(), f64_ty.into()], false);
-        let f = module.add_function("fadd_probe", fn_ty, None);
-        let entry = context.append_basic_block(f, "entry");
-        builder.position_at_end(entry);
-        let a = f.get_nth_param(0).expect("param 0").into_float_value();
-        let b = f.get_nth_param(1).expect("param 1").into_float_value();
-        let sum = builder.build_float_add(a, b, "sum").expect("fadd");
+        let context = Context::new();
+        let module = context.open_module("fmf_ir_test");
+        let builder = context.open_builder();
+        let f64_ty = context.types().float(FloatBits::B64);
+        let fn_ty = FnParams::new().and(f64_ty).and(f64_ty).fn_type(f64_ty);
+        let f = module.declare_function("fadd_probe", fn_ty, None);
+        let entry = builder.ir().append_in(f, "entry");
+        builder.ir().position(entry);
+        let a = f.param(0).and_then(Value::as_float).expect("param 0");
+        let b = f.param(1).and_then(Value::as_float).expect("param 1");
+        let sum = builder.ir().float_add(a, b, "sum").expect("fadd");
         apply_to_float(sum, mode);
-        builder.build_return(Some(&sum)).expect("ret");
-        module.print_to_string().to_string()
+        builder.ir().ret(Some(sum.into())).expect("ret");
+        module.ir_text()
     }
 
     #[test]

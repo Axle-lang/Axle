@@ -8,14 +8,14 @@
 //! [`SpawnKind`] and [`SpawnArgsPlan`] — `resolve_target` builds them
 //! here and `build_thunk` consumes them across the boundary.
 
-use inkwell::types::{BasicTypeEnum, StructType};
-use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
-use inkwell::AtomicOrdering;
-
-use axle_codegen_kernel::atomics::SyncScope;
-use axle_codegen_kernel::calls::CallArgs;
 use axle_common::abi::symbol;
+use axle_common::IntBits;
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirType};
+
+use axle_codegen_kernel::atomics::{Ordering, SyncScope};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::ir::{Function, Int, Pointer, Value};
+use axle_codegen_kernel::types::{Repr, StructRepr};
 
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
@@ -35,15 +35,15 @@ pub(super) enum SpawnKind<'ctx> {
     /// Direct call to a top-level user function or class method.
     /// Methods carry the receiver as `args[0]` so the thunk's
     /// pack/unpack walk handles them with no extra plumbing.
-    Function(FunctionValue<'ctx>),
+    Function(Function<'ctx>),
     /// `spawn new Class(args)` — allocate the class struct inside
     /// the thunk via `@malloc`, zero it, call `Class::__ctor(self, args…)`,
     /// stamp the RTTI `__type_id` tag, then widen `self` (a pointer)
     /// to `i64` for the handle. `class_id` carries the `TypeId` so the
     /// thunk can stamp it without re-resolving from the ctor function.
     Constructor {
-        ctor: FunctionValue<'ctx>,
-        struct_ty: StructType<'ctx>,
+        ctor: Function<'ctx>,
+        struct_ty: StructRepr<'ctx>,
         class_id: axle_hir::TypeId,
     },
     /// `spawn asyncFn(args)` — the spawned worker thread drives the coroutine
@@ -65,14 +65,14 @@ pub(super) enum SpawnKind<'ctx> {
 /// unpacking inside the thunk.
 pub(super) struct SpawnArgsPlan<'a, 'ctx> {
     pub(super) arg_exprs: &'a [HirExpr],
-    pub(super) arg_llvm_tys: Vec<BasicTypeEnum<'ctx>>,
+    pub(super) arg_llvm_tys: Vec<Repr<'ctx>>,
 }
 
 pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inner: &HirExpr,
     node_id: HirNodeId,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let SpawnTarget {
         kind,
         future_ty,
@@ -111,8 +111,8 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     // has a name, but provides a void value!"). inkwell's
     // `build_fence` doesn't gate on this, so the empty label is
     // load-bearing.
-    cg.ir().fence(AtomicOrdering::Release, SyncScope::System)?;
-    let thunk_ptr = thunk.as_global_value().as_pointer_value();
+    cg.ir().fence(Ordering::Release, SyncScope::System)?;
+    let thunk_ptr = thunk.address();
     let site = cg.ir().call(
         spawn_fn,
         &CallArgs::new().and(thunk_ptr).and(args_ptr),
@@ -221,7 +221,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
 fn resolve_callee<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     call: &axle_hir::HirCallExpr,
-) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
+) -> Result<Function<'ctx>, CodegenError> {
     match call.target {
         HirCallTarget::Function(fid) => {
             // E0710 refuses spawning an `extern "C" fn`. The table read is
@@ -264,7 +264,7 @@ fn resolve_callee<'ctx, 'hir>(
 fn lower_arg_types<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
-) -> Result<Vec<BasicTypeEnum<'ctx>>, CodegenError> {
+) -> Result<Vec<Repr<'ctx>>, CodegenError> {
     let mut out = Vec::with_capacity(args.len());
     for a in args {
         out.push(cg.mcg.type_mapper.map(&a.ty)?);
@@ -278,7 +278,7 @@ fn lower_arg_types<'ctx, 'hir>(
 fn lower_spawn_args<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
-) -> Result<Vec<BasicValueEnum<'ctx>>, CodegenError> {
+) -> Result<Vec<Value<'ctx>>, CodegenError> {
     let mut out = Vec::with_capacity(args.len());
     for a in args {
         out.push(cg.lower_expr(a)?);
@@ -291,23 +291,24 @@ fn lower_spawn_args<'ctx, 'hir>(
 /// args → `(null, 0)`.
 fn pack_args<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    arg_llvm_tys: &[BasicTypeEnum<'ctx>],
-    evaluated: &[BasicValueEnum<'ctx>],
-) -> Result<(PointerValue<'ctx>, IntValue<'ctx>), CodegenError> {
-    let ptr_ty = cg.opaque_ptr_type();
-    let i64_ty = cg.context.i64_type();
-    let layout = SpawnArgsLayout::from_arg_types(cg.context, arg_llvm_tys);
+    arg_llvm_tys: &[Repr<'ctx>],
+    evaluated: &[Value<'ctx>],
+) -> Result<(Pointer<'ctx>, Int<'ctx>), CodegenError> {
+    let ptr_ty = cg.pointer_type();
+    let i64_ty = cg.types().int(IntBits::B64);
+    let layout = SpawnArgsLayout::from_arg_types(cg.types(), arg_llvm_tys);
     if layout.is_empty() {
         return Ok((ptr_ty.const_null(), i64_ty.const_zero()));
     }
 
     let struct_ty = layout.struct_ty;
-    let size_const = struct_ty
-        .size_of()
-        .ok_or_else(|| internal_err(msg::SPAWN_ARGS_NO_SIZE))?;
+    let size_const = cg
+        .ir()
+        .type_size_i64(struct_ty, labels::LL_SPAWN_ARGS_SIZE)
+        .map_err(|_| internal_err(msg::SPAWN_ARGS_NO_SIZE))?;
 
     // Thread the LLVM size_of expression through to the thunk's
-    // `axle_spawn_args_free` by passing the IntValue directly. This preserves
+    // `axle_spawn_args_free` by passing the Int directly. This preserves
     // the `ptrtoint (gep null, 1)` constant expression all the way
     // through codegen so LLVM resolves it during finalisation.
     // Extracting the constant eagerly (e.g. via

@@ -15,12 +15,13 @@
 //! it registers (a suspending state machine, not a blocking drive) is
 //! synthesised by [`super::join_resume::build_join_resume`].
 
-use inkwell::types::StructType;
-use inkwell::values::BasicValueEnum;
+use axle_common::abi::{symbol, ASYNC_STATE_START};
+use axle_common::IntBits;
+use axle_hir::HirJoinCreate;
 
 use axle_codegen_kernel::calls::CallArgs;
-use axle_common::abi::{symbol, ASYNC_STATE_START};
-use axle_hir::HirJoinCreate;
+use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::types::{Packing, StructRepr};
 
 use super::join_resume::build_join_resume;
 use crate::error::{internal_err, msg, CodegenError};
@@ -37,11 +38,11 @@ use crate::labels;
 pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     jc: &HirJoinCreate,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let futures_val = cg.lower_expr(&jc.futures)?;
     let futures_ptr = futures_val.expect_pointer("JoinCreate.futures")?;
-    let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.opaque_ptr_type();
+    let i64_ty = cg.types().int(IntBits::B64);
+    let ptr_ty = cg.pointer_type();
 
     // Runtime element count off the futures buffer's `[cap|length]` header —
     // mirrors `array_concat`'s spread-length read (`ARRAY_LEN_OFFSET`).
@@ -61,9 +62,10 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
     // cross-resume progress lives in the runtime collector `join_state_ptr`
     // points at (null until the first step allocates it).
     let frame_ty = join_frame_type(cg);
-    let frame_size = frame_ty
-        .size_of()
-        .ok_or_else(|| internal_err(msg::JOIN_FRAME_NO_SIZE))?;
+    let frame_size = cg
+        .ir()
+        .type_size_i64(frame_ty, labels::LL_JOIN_FRAME_SIZE)
+        .map_err(|_| internal_err(msg::JOIN_FRAME_NO_SIZE))?;
     let frame_ptr = alloc_raw_struct(cg, frame_size, labels::LL_JOIN_FRAME_ALLOC)?;
     let state_gep = cg
         .ir()
@@ -86,7 +88,7 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
     cg.ir().store_at(js_gep, ptr_ty.const_null())?;
 
     let create_fn = cg.declare_runtime(symbol::CORO_CREATE)?;
-    let resume_ptr = resume_fn.as_global_value().as_pointer_value();
+    let resume_ptr = resume_fn.address();
     let call = cg.ir().call(
         create_fn,
         &CallArgs::new()
@@ -113,11 +115,11 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
 /// real `async fn`'s synthesised `__AsyncFrame$f`), mirroring how
 /// `SpawnArgsLayout` builds its packed struct type on the fly. Shared with
 /// [`super::join_resume`], which reads the same four fields.
-pub(super) fn join_frame_type<'ctx>(cg: &ProgramCodegen<'ctx, '_>) -> StructType<'ctx> {
-    let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.opaque_ptr_type();
-    cg.context.struct_type(
+pub(super) fn join_frame_type<'ctx>(cg: &ProgramCodegen<'ctx, '_>) -> StructRepr<'ctx> {
+    let i64_ty = cg.types().int(IntBits::B64);
+    let ptr_ty = cg.pointer_type();
+    cg.types().struct_of(
         &[i64_ty.into(), ptr_ty.into(), i64_ty.into(), ptr_ty.into()],
-        false,
+        Packing::Padded,
     )
 }

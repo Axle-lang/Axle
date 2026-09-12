@@ -1,10 +1,10 @@
 //! `(a, b, c)` tuple literal lowering — alloca, populate, load —
 //! plus `tuple.N` element reads via `extractvalue`.
 
-use inkwell::values::BasicValueEnum;
+use axle_hir::{HirExpr, HirType};
 
 use axle_codegen_kernel::downcast;
-use axle_hir::{HirExpr, HirType};
+use axle_codegen_kernel::ir::Value;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
@@ -14,7 +14,7 @@ pub(in crate::hir_codegen) fn tuple_init<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elements: &[HirExpr],
     tuple_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let llvm_ty = cg.mcg.type_mapper.map(tuple_ty)?;
     let alloca = cg.entry_slot(llvm_ty, labels::LL_TUPLE_ALLOCA)?;
     let struct_ty = downcast::expect_struct_type(llvm_ty, "a tuple type lowers to a struct")?;
@@ -42,12 +42,12 @@ pub(in crate::hir_codegen) fn tuple_access<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     base: &HirExpr,
     index: u32,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let agg = downcast::expect_struct(
         cg.lower_expr(base)?,
         "tuple element access base lowers to a struct value",
     )?;
     cg.ir()
-        .extract_value(agg, index, labels::LL_TUPLE_EXTRACT)
+        .extract_field(agg, index, labels::LL_TUPLE_EXTRACT)
         .map_err(Into::into)
 }

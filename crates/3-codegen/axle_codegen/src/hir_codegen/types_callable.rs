@@ -2,7 +2,7 @@
 //!
 //! Pipeline role: the two LLVM signatures a function *value* can carry,
 //! and the aggregate the fat one lives in. Entry: HIR parameter and return
-//! types. Exit: an inkwell `FunctionType` / `StructType`.
+//! types. Exit: an [`FnRepr`] / a [`StructRepr`].
 //!
 //! Where the environment sits — and whether there is one at all — belongs
 //! to [`axle_codegen_kernel::calls::code_fn_type`], which knows nothing about
@@ -10,11 +10,11 @@
 //! the env itself would be a second definition of the convention, and the
 //! two would agree until one of them was edited.
 
-use inkwell::types::{FunctionType, StructType};
+use axle_hir::HirType;
 
 use axle_codegen_kernel::calls::{CallShape, FnParams};
+use axle_codegen_kernel::types::{FnRepr, StructRepr};
 use axle_codegen_kernel::{calls, types};
-use axle_hir::HirType;
 
 use super::types::HirTypeMapper;
 use crate::error::CodegenError;
@@ -28,11 +28,11 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// this is the `HirType::Function` projection onto it, so every
     /// function slot, the `FnValue` builder, and the indirect-call
     /// tear-down agree on the shape.
-    pub(in crate::hir_codegen) fn closure_fat_type(&self) -> StructType<'ctx> {
-        types::fat_pointer_type(self.context)
+    pub(in crate::hir_codegen) fn closure_fat_type(&self) -> StructRepr<'ctx> {
+        types::fat_pointer_type(self.types)
     }
 
-    /// The LLVM `FunctionType` of a function value's `code` pointer: the
+    /// The signature of a function value's `code` pointer: the
     /// calling convention `ret (params…, ptr env)`. Every code pointer —
     /// a hoisted lambda's real body or a named function's adapter — takes
     /// the opaque environment as its **trailing** parameter (ignored when
@@ -46,7 +46,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
         &self,
         return_type: &HirType,
         params: &[&HirType],
-    ) -> Result<FunctionType<'ctx>, CodegenError> {
+    ) -> Result<FnRepr<'ctx>, CodegenError> {
         self.callable_fn_type(return_type, params, CallShape::Fat)
     }
 
@@ -63,7 +63,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
         return_type: &HirType,
         params: &[&HirType],
         shape: CallShape,
-    ) -> Result<FunctionType<'ctx>, CodegenError> {
+    ) -> Result<FnRepr<'ctx>, CodegenError> {
         let mut param_tys = FnParams::with_capacity(params.len() + 1);
         for p in params {
             param_tys.push(self.param_abi_type(p)?);
@@ -72,6 +72,6 @@ impl<'ctx> HirTypeMapper<'ctx> {
             HirType::Unit => None,
             other => Some(self.map(other)?),
         };
-        Ok(calls::code_fn_type(self.context, ret, &param_tys, shape))
+        Ok(calls::code_fn_type(self.types, ret, &param_tys, shape))
     }
 }

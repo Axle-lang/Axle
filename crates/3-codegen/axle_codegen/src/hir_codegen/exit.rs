@@ -40,11 +40,11 @@
 
 use std::mem;
 
-use inkwell::values::BasicValueEnum;
-
-use axle_codegen_kernel::calls::CallArgs;
 use axle_common::abi::symbol;
 use axle_hir::HirType;
+
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::ir::Value;
 
 use super::functions::prof_hooks;
 use super::nullable;
@@ -57,12 +57,12 @@ use crate::hir_codegen::ProgramCodegen;
 /// [`ProgramCodegen::emit_function_exit`] knows how to terminate.
 pub(in crate::hir_codegen) enum ExitReason<'ctx> {
     /// Explicit `return` / `return expr`.
-    Return { value: Option<BasicValueEnum<'ctx>> },
+    Return { value: Option<Value<'ctx>> },
     /// Implicit tail expression in a non-Unit function — same
     /// terminator as `Return { Some(value) }` semantically; kept
     /// distinct so reading the call site says exactly which source
     /// shape produced the exit.
-    TailExpr { value: BasicValueEnum<'ctx> },
+    TailExpr { value: Value<'ctx> },
 }
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
@@ -157,21 +157,21 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// OS thread teardown and can block for good. `__axle_exit` leaves through
     /// libc's `exit` directly, bypassing it; every Axle stream has already
     /// flushed at the write, so nothing is lost by not unwinding.
-    fn emit_valued_terminator(&mut self, v: BasicValueEnum<'ctx>) -> Result<(), CodegenError> {
+    fn emit_valued_terminator(&mut self, v: Value<'ctx>) -> Result<(), CodegenError> {
         if self.current_fn_is_main() {
             // `__axle_exit(i32)`: sema types main's effective return as i32,
             // so the value must already be an i32. Guard rather than trust
             // the caller — a width mismatch would otherwise surface only at
             // module-verify, not at this call site.
-            let code = match v {
-                BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() == 32 => iv,
-                _ => return Err(internal_err(msg::EXIT_CODE_NOT_I32)),
-            };
+            let code = v
+                .as_int()
+                .filter(|iv| iv.bits() == 32)
+                .ok_or_else(|| internal_err(msg::EXIT_CODE_NOT_I32))?;
             let exit_fn = self.declare_runtime(symbol::EXIT)?;
             self.ir().call(exit_fn, &CallArgs::new().and(code), "")?;
             self.ir().unreachable()?;
         } else {
-            self.ir().ret(Some(&v))?;
+            self.ir().ret(Some(v))?;
         }
         Ok(())
     }
@@ -195,10 +195,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// it in the enum's own layout, so the return slot receives the shape it
     /// declares without asking. That is a property of the producers, not of
     /// this site — see `aggregates::scoped_path`.
-    fn coerce_return_value(
-        &self,
-        v: BasicValueEnum<'ctx>,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    fn coerce_return_value(&self, v: Value<'ctx>) -> Result<Value<'ctx>, CodegenError> {
         let Some(f) = self.current_fn() else {
             return Ok(v);
         };
@@ -221,7 +218,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// for true Unit-returning functions (which terminate as
     /// `ret void`) and for missing / out-of-range `current_fn_id`
     /// (fuzz / test fixture edge cases).
-    fn zero_for_promoted_return(&mut self) -> Result<Option<BasicValueEnum<'ctx>>, CodegenError> {
+    fn zero_for_promoted_return(&mut self) -> Result<Option<Value<'ctx>>, CodegenError> {
         let Some(f) = self.current_fn() else {
             return Ok(None);
         };

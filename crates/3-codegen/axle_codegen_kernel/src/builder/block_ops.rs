@@ -11,15 +11,15 @@
 //! for. These stay public for the shapes no engine covers.
 
 use inkwell::basic_block::BasicBlock;
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::{BasicValue, BasicValueEnum, FunctionValue, InstructionValue};
+use inkwell::values::{BasicValue, BasicValueEnum};
 
 use super::block::Block;
 use super::error::{
     IrError, IrResult, NO_ENTRY_BLOCK, PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH,
     TERMINATED_BR, TERMINATED_COND_BR, TERMINATED_UNREACHABLE,
 };
-use super::{Cond, FnBuilder};
+use super::sealed::Wraps;
+use super::{Cond, FnBuilder, Function, Instruction, Repr, Value};
 
 impl<'ctx> FnBuilder<'ctx, '_> {
     /// Append a fresh basic block named `label` to the current function
@@ -30,14 +30,14 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when no function is positioned.
     pub fn append(&self, label: &str) -> IrResult<Block<'ctx>> {
         let f = self.current_function()?;
-        Ok(Block::wrap(self.ctx.append_basic_block(f, label)))
+        Ok(Block::wrap(self.ctx.append_basic_block(f.llvm(), label)))
     }
 
     /// Append a fresh basic block named `label` to `function`. Infallible
     /// — the function is explicit, so it needs no positioned insert block
     /// (the direct analogue of inkwell's `context.append_basic_block`).
-    pub fn append_in(&self, function: FunctionValue<'ctx>, label: &str) -> Block<'ctx> {
-        Block::wrap(self.ctx.append_basic_block(function, label))
+    pub fn append_in(&self, function: Function<'ctx>, label: &str) -> Block<'ctx> {
+        Block::wrap(self.ctx.append_basic_block(function.llvm(), label))
     }
 
     /// `function`'s entry block — where every alloca belongs, and the anchor a
@@ -50,8 +50,9 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when the function has no body to have an entry to.
-    pub fn entry_block(&self, function: FunctionValue<'ctx>) -> IrResult<Block<'ctx>> {
+    pub fn entry_block(&self, function: Function<'ctx>) -> IrResult<Block<'ctx>> {
         function
+            .llvm()
             .get_first_basic_block()
             .map(Block::wrap)
             .ok_or_else(|| IrError::shape(NO_ENTRY_BLOCK))
@@ -61,13 +62,13 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// The one source that starts from a value rather than from a function or
     /// the builder's own position.
-    pub fn block_of(&self, inst: InstructionValue<'ctx>) -> Option<Block<'ctx>> {
-        inst.get_parent().map(Block::wrap)
+    pub fn block_of(&self, inst: Instruction<'ctx>) -> Option<Block<'ctx>> {
+        inst.llvm().get_parent().map(Block::wrap)
     }
 
     /// Position the builder at the end of `bb`.
     pub fn position(&self, bb: Block<'ctx>) {
-        self.builder.position_at_end(bb.raw());
+        self.builder.position_at_end(bb.llvm());
     }
 
     /// Emit an unconditional branch to `dst`. Returns the branch
@@ -78,9 +79,9 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when the current block is already terminated
     /// (a second terminator is invalid IR); otherwise propagates an
     /// inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn br(&self, dst: Block<'ctx>) -> IrResult<InstructionValue<'ctx>> {
+    pub fn br(&self, dst: Block<'ctx>) -> IrResult<Instruction<'ctx>> {
         self.require_open_block(TERMINATED_BR)?;
-        Ok(self.builder.build_unconditional_branch(dst.raw())?)
+        self.emit(|b| b.build_unconditional_branch(dst.llvm()))
     }
 
     /// Emit a conditional branch on `cond` to `then_bb` / `else_bb`.
@@ -94,11 +95,11 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         cond: Cond<'ctx>,
         then_bb: Block<'ctx>,
         else_bb: Block<'ctx>,
-    ) -> IrResult<InstructionValue<'ctx>> {
+    ) -> IrResult<Instruction<'ctx>> {
         self.require_open_block(TERMINATED_COND_BR)?;
-        Ok(self
-            .builder
-            .build_conditional_branch(cond.as_int(), then_bb.raw(), else_bb.raw())?)
+        self.emit(|b| {
+            b.build_conditional_branch(cond.as_int().llvm(), then_bb.llvm(), else_bb.llvm())
+        })
     }
 
     /// Cap the current (unreachable) block with `unreachable`.
@@ -130,21 +131,26 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// values; otherwise propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn phi(
         &self,
-        ty: BasicTypeEnum<'ctx>,
-        incomings: &[(BasicValueEnum<'ctx>, Block<'ctx>)],
+        ty: impl Into<Repr<'ctx>>,
+        incomings: &[(Value<'ctx>, Block<'ctx>)],
         label: &str,
-    ) -> IrResult<BasicValueEnum<'ctx>> {
+    ) -> IrResult<Value<'ctx>> {
+        let ty = ty.into();
         if incomings.is_empty() {
             return Err(IrError::shape(PHI_EMPTY));
         }
         if let Some((i, (v, _))) = incomings
             .iter()
             .enumerate()
-            .find(|(_, (v, _))| v.get_type() != ty)
+            .find(|(_, (v, _))| v.repr() != ty)
         {
             return Err(IrError::shape_detail(
                 PHI_TYPE_MISMATCH,
-                format!("edge {i} carries {}, the φ is {ty}", v.get_type()),
+                format!(
+                    "edge {i} carries {}, the φ is {}",
+                    v.repr().llvm(),
+                    ty.llvm()
+                ),
             ));
         }
         // Quadratic on purpose: a φ carries a handful of edges (two for a
@@ -163,12 +169,16 @@ impl<'ctx> FnBuilder<'ctx, '_> {
                 format!("predecessor `{}`", bb.name()),
             ));
         }
-        let phi = self.builder.build_phi(ty, label)?;
-        let refs: Vec<(&dyn BasicValue<'ctx>, BasicBlock<'ctx>)> = incomings
+        let phi = self.builder.build_phi(ty.llvm(), label)?;
+        let edges: Vec<(BasicValueEnum<'ctx>, BasicBlock<'ctx>)> = incomings
             .iter()
-            .map(|(v, bb)| (v as &dyn BasicValue<'ctx>, bb.raw()))
+            .map(|(v, bb)| (v.llvm(), bb.llvm()))
+            .collect();
+        let refs: Vec<(&dyn BasicValue<'ctx>, BasicBlock<'ctx>)> = edges
+            .iter()
+            .map(|(v, bb)| (v as &dyn BasicValue<'ctx>, *bb))
             .collect();
         phi.add_incoming(&refs);
-        Ok(phi.as_basic_value())
+        Ok(Value::wrap(phi.as_basic_value()))
     }
 }

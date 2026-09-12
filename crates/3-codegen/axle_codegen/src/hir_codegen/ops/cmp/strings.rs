@@ -6,14 +6,13 @@
 //! module picks this path when an operand is a `String` (or a
 //! `Nullable<String>`).
 
-use inkwell::values::BasicValueEnum;
+use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
+use axle_hir::{CmpOp, HirExpr, HirType};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Cond;
+use axle_codegen_kernel::ir::{Cond, Value};
 use axle_codegen_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge};
-use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
-use axle_hir::{CmpOp, HirExpr, HirType};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
@@ -37,9 +36,9 @@ use crate::labels;
 pub(super) fn cmp_strings<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: CmpOp,
-    l_raw: BasicValueEnum<'ctx>,
-    r_raw: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    l_raw: Value<'ctx>,
+    r_raw: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
     let eq = string_equals(cg, l_raw, r_raw)?;
     match op {
         CmpOp::Eq => Ok(eq.as_int().into()),
@@ -59,13 +58,13 @@ pub(super) fn cmp_strings<'ctx, 'hir>(
 /// the call behind a present check before reaching here.
 pub(in crate::hir_codegen) fn string_equals<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    a: BasicValueEnum<'ctx>,
-    b: BasicValueEnum<'ctx>,
+    a: Value<'ctx>,
+    b: Value<'ctx>,
 ) -> Result<Cond<'ctx>, CodegenError> {
     let symbol = stdlib_symbol::mangle(mod_path::TEXT, stdlib_text::STRING_EQUALS);
     let bool_ty = cg.ir().bool_type();
     let args = CallArgs::new().and(a).and(b);
-    let signature = args.fn_type(bool_ty.into())?;
+    let signature = args.fn_type(bool_ty)?;
     let func = cg.declare_shaped_fn(&symbol, signature)?;
     let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
     Ok(Cond::assume(downcast::expect_int(
@@ -113,8 +112,8 @@ impl StringNullability {
 /// guarded shape lives once, beside the unguarded call it protects.
 pub(in crate::hir_codegen) fn string_equals_maybe_null<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    value: BasicValueEnum<'ctx>,
-    other: BasicValueEnum<'ctx>,
+    value: Value<'ctx>,
+    other: Value<'ctx>,
     nullability: StringNullability,
 ) -> Result<Cond<'ctx>, CodegenError> {
     if nullability == StringNullability::NonNull {
@@ -158,9 +157,9 @@ pub(super) fn cmp_string_nullable<'ctx, 'hir>(
     op: CmpOp,
     lhs: &HirExpr,
     rhs: &HirExpr,
-    l_raw: BasicValueEnum<'ctx>,
-    r_raw: BasicValueEnum<'ctx>,
-) -> Result<Option<BasicValueEnum<'ctx>>, CodegenError> {
+    l_raw: Value<'ctx>,
+    r_raw: Value<'ctx>,
+) -> Result<Option<Value<'ctx>>, CodegenError> {
     let is_nullable_string =
         |t: &HirType| matches!(t, HirType::Nullable(inner) if matches!(**inner, HirType::String));
     let (nptr, other) = if is_nullable_string(&lhs.ty) && matches!(rhs.ty, HirType::String) {

@@ -5,10 +5,8 @@
 //! back to the header — forms a unit of its own, separate from the body
 //! lowering that precedes it.
 
-use inkwell::values::{BasicValueEnum, IntValue};
-
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Block;
+use axle_codegen_kernel::ir::{Block, Int, Value};
 use axle_codegen_kernel::widths::IntWrapFlags;
 
 use super::metadata;
@@ -54,10 +52,10 @@ pub(super) enum InductionNuw {
 /// IndVarSimplify matches to widen the induction to `i64`.
 fn build_induction_inc<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    i_int: IntValue<'ctx>,
-    one: IntValue<'ctx>,
+    i_int: Int<'ctx>,
+    one: Int<'ctx>,
     nuw: InductionNuw,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Int<'ctx>, CodegenError> {
     let flags = match nuw {
         InductionNuw::Allowed => IntWrapFlags::NSW_NUW,
         InductionNuw::Forbidden => IntWrapFlags::NSW,
@@ -87,11 +85,11 @@ fn build_induction_inc<'ctx, 'hir>(
 pub(super) fn emit_range_update<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     update_bb: Block<'ctx>,
-    i_value: BasicValueEnum<'ctx>,
+    i_value: Value<'ctx>,
     header_bb: Block<'ctx>,
     vectorize_hint: Option<axle_common::VectorizeHint>,
     nuw: InductionNuw,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Close the body's fall-through if it's still open — the body
     // lowering does not emit its own trailing branch.
     cg.ir().branch_to(update_bb)?;
@@ -105,13 +103,13 @@ pub(super) fn emit_range_update<'ctx, 'hir>(
 /// SSA value that feeds the header phi.
 fn emit_latch<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    i_value: BasicValueEnum<'ctx>,
+    i_value: Value<'ctx>,
     header_bb: Block<'ctx>,
     vectorize_hint: Option<axle_common::VectorizeHint>,
     nuw: InductionNuw,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let i_int = downcast::expect_int(i_value, "range induction value is an integer")?;
-    let one = cg.ir().const_exact(i_int.get_type(), 1)?;
+    let one = cg.ir().const_exact(i_int.repr(), 1)?;
     let next = build_induction_inc(cg, i_int, one, nuw)?;
     let latch_br = cg.ir().br(header_bb)?;
     if let Some(hint) = vectorize_hint {
@@ -148,11 +146,11 @@ fn emit_latch<'ctx, 'hir>(
 pub(super) fn emit_range_increment_in_body_tail<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     body_bb: Block<'ctx>,
-    i_value: BasicValueEnum<'ctx>,
+    i_value: Value<'ctx>,
     header_bb: Block<'ctx>,
     vectorize_hint: Option<axle_common::VectorizeHint>,
     nuw: InductionNuw,
-) -> Result<(BasicValueEnum<'ctx>, Block<'ctx>), CodegenError> {
+) -> Result<(Value<'ctx>, Block<'ctx>), CodegenError> {
     // Body lowering may have moved the builder to a downstream BB
     // (e.g. through an `if` merge). The increment must land on the
     // CURRENT insert block — that's the one whose terminator

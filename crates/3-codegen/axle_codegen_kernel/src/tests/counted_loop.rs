@@ -1,12 +1,11 @@
 //! [`CountedLoop`] coverage — the blocks it appends, the predicate the count
 //! order picks, and what it does with a body that terminated itself.
 
-use inkwell::context::Context;
-use inkwell::types::BasicType;
+use axle_common::IntBits;
 
 use super::i64_fn_fixture;
 use crate::compare::Signedness;
-use crate::ir::{Addr, FnBuilder};
+use crate::ir::{Addr, Context};
 use crate::regions::{CountedLoop, CountedLoopLabels};
 
 fn labels() -> CountedLoopLabels<'static> {
@@ -26,17 +25,18 @@ fn labels() -> CountedLoopLabels<'static> {
 /// the builder is left at.
 #[test]
 fn test_counted_loop_emits_a_verifiable_counted_walk() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let bound = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
     let slot = Addr::assume(
         fb.alloca_in_entry(i64t, "i.slot").expect("a counter slot"),
-        i64t.as_basic_type_enum(),
+        i64t,
     );
 
     let walk = CountedLoop::open(&fb, slot, bound, Signedness::Unsigned, labels()).expect("open");
@@ -45,10 +45,11 @@ fn test_counted_loop_emits_a_verifiable_counted_walk() {
     // engine one.
     fb.int_add(walk.iv(), walk.iv(), "body").expect("body work");
     walk.close(&fb).expect("close");
-    fb.ret(Some(&i64t.const_zero())).expect("the exit returns");
+    fb.ret(Some(i64t.const_zero().into()))
+        .expect("the exit returns");
 
     assert_valid!(module);
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains("loop.head:") && ir.contains("loop.cont:") && ir.contains("loop.exit:"),
         "each block keeps the label the caller named:\n{ir}"
@@ -69,25 +70,27 @@ fn test_count_order_decides_the_header_predicate() {
         (Signedness::Signed, "icmp slt"),
         (Signedness::Unsigned, "icmp ult"),
     ] {
-        let ctx = Context::create();
+        let ctx = Context::new();
         let (module, builder, f) = i64_fn_fixture(&ctx);
-        let fb = FnBuilder::new(&ctx, &builder);
-        let i64t = ctx.i64_type();
+        let fb = builder.ir();
+        let i64t = ctx.types().int(IntBits::B64);
         let bound = f
-            .get_nth_param(0)
+            .param(0)
             .expect("the fixture takes one i64")
-            .into_int_value();
+            .as_int()
+            .unwrap();
         let slot = Addr::assume(
             fb.alloca_in_entry(i64t, "i.slot").expect("a counter slot"),
-            i64t.as_basic_type_enum(),
+            i64t,
         );
 
         let walk = CountedLoop::open(&fb, slot, bound, order, labels()).expect("open");
         walk.close(&fb).expect("close");
-        fb.ret(Some(&i64t.const_zero())).expect("the exit returns");
+        fb.ret(Some(i64t.const_zero().into()))
+            .expect("the exit returns");
 
         assert_valid!(module);
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(
             ir.contains(expected),
             "{order:?} must emit `{expected}`:\n{ir}"
@@ -103,17 +106,18 @@ fn test_count_order_decides_the_header_predicate() {
 /// slot when it is not. Nothing downstream reports either.
 #[test]
 fn test_counted_loop_refuses_a_slot_that_holds_another_type() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i32t = ctx.i32_type();
+    let fb = builder.ir();
+    let i32t = ctx.types().int(IntBits::B32);
     let bound = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
     let narrow = Addr::assume(
         fb.alloca_in_entry(i32t, "i.slot").expect("a counter slot"),
-        i32t.as_basic_type_enum(),
+        i32t,
     );
 
     assert!(
@@ -127,24 +131,26 @@ fn test_counted_loop_refuses_a_slot_that_holds_another_type() {
 /// reached by the paths that did not terminate.
 #[test]
 fn test_counted_loop_leaves_a_self_terminated_body_alone() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let bound = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
     let slot = Addr::assume(
         fb.alloca_in_entry(i64t, "i.slot").expect("a counter slot"),
-        i64t.as_basic_type_enum(),
+        i64t,
     );
 
     let walk = CountedLoop::open(&fb, slot, bound, Signedness::Unsigned, labels()).expect("open");
-    fb.ret(Some(&i64t.const_zero()))
+    fb.ret(Some(i64t.const_zero().into()))
         .expect("the body returns out of the loop");
     walk.close(&fb).expect("close over a terminated body");
-    fb.ret(Some(&i64t.const_zero())).expect("the exit returns");
+    fb.ret(Some(i64t.const_zero().into()))
+        .expect("the exit returns");
 
     assert_valid!(module);
 }
@@ -154,23 +160,25 @@ fn test_counted_loop_leaves_a_self_terminated_body_alone() {
 /// leaving it.
 #[test]
 fn test_counted_loop_hands_back_a_latch_the_body_can_rejoin() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let bound = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
     let slot = Addr::assume(
         fb.alloca_in_entry(i64t, "i.slot").expect("a counter slot"),
-        i64t.as_basic_type_enum(),
+        i64t,
     );
 
     let walk = CountedLoop::open(&fb, slot, bound, Signedness::Unsigned, labels()).expect("open");
     fb.br(walk.latch()).expect("the body skips to the latch");
     walk.close(&fb).expect("close");
-    fb.ret(Some(&i64t.const_zero())).expect("the exit returns");
+    fb.ret(Some(i64t.const_zero().into()))
+        .expect("the exit returns");
 
     assert_valid!(module);
 }

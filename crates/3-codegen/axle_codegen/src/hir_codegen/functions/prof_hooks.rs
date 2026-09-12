@@ -27,10 +27,12 @@
 //! Both functions return immediately when `opts.profile` is off, so an
 //! ordinary build carries no call, no declaration, and no cost.
 
+use axle_common::abi::symbol;
+use axle_common::IntBits;
+use axle_hir::HirFunction;
+
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::Addr;
-use axle_common::abi::symbol;
-use axle_hir::HirFunction;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::runtime::call_builder::RuntimeCall;
@@ -49,7 +51,7 @@ pub(in crate::hir_codegen) fn emit_enter<'ctx>(
     if !cg.opts.profile {
         return Ok(None);
     }
-    let i64_ty = cg.context.i64_type();
+    let i64_ty = cg.types().int(IntBits::B64);
     let id = cg.ir().const_exact(i64_ty, i128::from(f.id.0))?;
     let depth = RuntimeCall::new(cg, symbol::PROF_ENTER)
         .arg(id)

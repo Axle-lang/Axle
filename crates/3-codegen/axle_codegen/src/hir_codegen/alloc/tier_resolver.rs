@@ -16,11 +16,12 @@
 //! n)`), `None` the libc tier (`libc::free(base)`) — the free-side
 //! mirror of `resolve_tier`'s deallocator column.
 
-use inkwell::values::PointerValue;
-
 use axle_common::abi::{fn_name, symbol};
 use axle_common::limits::ARRAY_HEADER_SIZE;
+use axle_common::IntBits;
 use axle_hir::HirAllocStrategy;
+
+use axle_codegen_kernel::ir::Pointer;
 
 use super::runtime_call::RuntimeCall;
 use super::ProgramCodegen;
@@ -112,13 +113,15 @@ pub(in crate::hir_codegen) fn resolve_tier(
 /// the paired site emitted (CONV-001).
 pub(in crate::hir_codegen) fn emit_buffer_free<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    base: PointerValue<'ctx>,
+    base: Pointer<'ctx>,
     free_size: Option<u64>,
 ) -> Result<(), CodegenError> {
     match free_size {
         Some(n) => {
             let sym = runtime_symbol(fn_name::HUGE_FREE)?;
-            let size = cg.ir().const_exact(cg.context.i64_type(), i128::from(n))?;
+            let size = cg
+                .ir()
+                .const_exact(cg.types().int(IntBits::B64), i128::from(n))?;
             RuntimeCall::new(cg, sym)
                 .arg(base)
                 .arg(size)

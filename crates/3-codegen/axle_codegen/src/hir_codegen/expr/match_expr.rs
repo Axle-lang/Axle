@@ -8,10 +8,9 @@
 //! Deciding *whether* an arm is taken is [`super::match_pattern`]'s; this
 //! module owns only the blocks that decision routes between.
 
-use inkwell::values::BasicValueEnum;
-
-use axle_codegen_kernel::ir::{Addr, Block};
 use axle_hir::{HirExpr, HirType};
+
+use axle_codegen_kernel::ir::{Addr, Block, Value};
 
 use super::match_pattern::pattern_matches;
 use super::{numeric, slot, ProgramCodegen};
@@ -43,7 +42,7 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
     scrutinee: &HirExpr,
     arms: &[axle_hir::HirMatchArm],
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let scrutinee_val = cg.lower_expr(scrutinee)?;
     let llvm_result_ty = cg.mcg.type_mapper.map(result_ty)?;
 
@@ -70,7 +69,7 @@ fn lower_arm<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     arm: &axle_hir::HirMatchArm,
     index: usize,
-    scrutinee_val: BasicValueEnum<'ctx>,
+    scrutinee_val: Value<'ctx>,
     layout: &MatchLayout<'ctx, '_>,
 ) -> Result<(), CodegenError> {
     let arm_body_bb = cg.ir().append(&labels::ll_match_arm(index))?;
@@ -122,7 +121,7 @@ fn lower_arm<'ctx, 'hir>(
 /// unifies them to `result_ty`; the store needs the value at that exact width.
 fn store_arm_result<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    body_val: BasicValueEnum<'ctx>,
+    body_val: Value<'ctx>,
     layout: &MatchLayout<'ctx, '_>,
 ) -> Result<(), CodegenError> {
     if cg.current_block_is_terminated() {
@@ -171,13 +170,13 @@ fn emit_nonexhaustive_abort<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirMatch, HirMatchArm, HirNodeId, HirPattern,
         HirProgram, HirStmt, HirStmtKind, HirType,
     };
+
+    use axle_codegen_kernel::ir::Context;
 
     use crate::hir_codegen::expr::compile_hir_to_module;
 
@@ -241,7 +240,7 @@ mod tests {
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         compile_hir_to_module(&hir, &ctx, "t")
             .unwrap()
             .verify()

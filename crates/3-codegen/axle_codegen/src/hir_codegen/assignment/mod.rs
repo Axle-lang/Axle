@@ -27,10 +27,10 @@ mod store_shape;
 pub(super) use assign::{assign, compound};
 pub(super) use inc_dec::inc_dec;
 
-use inkwell::values::BasicValueEnum;
+use axle_hir::{HirExpr, HirExprKind, HirType};
 
 use axle_codegen_kernel::downcast;
-use axle_hir::{HirExpr, HirExprKind, HirType};
+use axle_codegen_kernel::ir::Value;
 
 use super::mem::IndexAccess;
 use super::{allocation, ProgramCodegen};
@@ -64,7 +64,7 @@ pub(super) fn assign_into_inlined_field<'ctx, 'hir>(
     index: u32,
     origin: axle_hir::TypeId,
     value: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let dest_addr = lvalue::field_place_ptr(cg, receiver, index, origin.0)?;
     let site = match &value.kind {
         HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) => {
@@ -83,7 +83,7 @@ pub(super) fn assign_into_inlined_field<'ctx, 'hir>(
 pub(super) fn addr_of<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     operand: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Anyone holding the resulting pointer can subsequently write
     // through it, invalidating any value the load cache had recorded
     // for the same local. Drop the whole cache rather than guess
@@ -128,7 +128,7 @@ pub(super) fn addr_of<'ctx, 'hir>(
         // re-loading through it would hand back the pointee.
         HirExprKind::Deref(inner) => {
             let v = cg.lower_expr(inner)?;
-            if !v.is_pointer_value() {
+            if v.as_pointer().is_none() {
                 return Err(internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER));
             }
             Ok(v)
@@ -152,12 +152,12 @@ pub(super) fn deref<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     operand: &HirExpr,
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let v = cg.lower_expr(operand)?;
     // sema's `pointer_ops::dereference` gate guarantees a `*p` operand is
     // a pointer; a non-pointer value here is sema↔codegen drift, surfaced
-    // as a typed error rather than inkwell's `into_pointer_value()` panic.
-    if !v.is_pointer_value() {
+    // as a typed error rather than a panic inside a narrowing to a pointer.
+    if v.as_pointer().is_none() {
         return Err(internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER));
     }
     let ptr = downcast::expect_ptr(v, "deref operand is a pointer")?;

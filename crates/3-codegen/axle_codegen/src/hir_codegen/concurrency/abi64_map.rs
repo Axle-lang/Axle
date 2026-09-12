@@ -35,8 +35,9 @@
 //! classified by hand rather than fall into a wildcard that answers "cannot
 //! cross" for something that can, or — worse — the reverse.
 
-use axle_codegen_kernel::widths::Abi64Encoding;
 use axle_hir::HirType;
+
+use axle_codegen_kernel::widths::Abi64Encoding;
 
 use crate::hir_codegen::ProgramCodegen;
 

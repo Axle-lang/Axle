@@ -19,7 +19,7 @@
 //!
 //! The namespaces exist so a call site can answer *where does this come from*.
 //! A free function keeps its namespace the way `mem::take` does —
-//! `downcast::expect_int(v)`, `types::int_type_of(ctx, kind)`,
+//! `downcast::expect_int(v)`, `types::array_type_of(elem, n)`,
 //! `module::get_or_declare_fn(m, name, ty)` — while a type carries its own
 //! domain and is written bare (G-7). One per job a name does:
 //!
@@ -55,6 +55,7 @@ mod attributes;
 mod builder;
 mod builtins;
 mod cond_branch;
+mod context;
 mod counted_loop;
 mod dense_map;
 mod diamond;
@@ -63,6 +64,7 @@ mod fast_path;
 mod globals;
 mod identity;
 mod intrinsics;
+mod ir_module;
 mod layout;
 mod link;
 mod lld;
@@ -79,15 +81,31 @@ mod units;
 #[cfg(test)]
 mod tests;
 
-/// The carrier, and what it answers with.
+/// The root, the carrier, and what they answer with.
 ///
-/// The one type a lowerer holds: [`FnBuilder`](ir::FnBuilder) over the LLVM
-/// context and builder. Everything it hands back is a value carrying what a
-/// caller would otherwise have to remember — a [`Block`](ir::Block) it can only
-/// emit into, an [`Addr`](ir::Addr) that knows its pointee, a [`Cond`](ir::Cond)
-/// that is an `i1`, a [`PhiSeal`](ir::PhiSeal) that must be closed.
+/// [`Context`](ir::Context) is what a back end holds instead of LLVM's: it
+/// opens a module, opens a [`Builder`](ir::Builder), and answers the type
+/// family. A builder's `ir()` is the only way to a
+/// [`FnBuilder`](ir::FnBuilder), which is the one type a lowerer then holds.
+///
+/// Everything the carrier hands back is a value carrying what a caller would
+/// otherwise have to remember — a [`Block`](ir::Block) it can only emit into,
+/// an [`Addr`](ir::Addr) that knows its pointee, a [`Cond`](ir::Cond) that is
+/// an `i1`, a [`PhiSeal`](ir::PhiSeal) that must be closed.
+///
+/// The values themselves are here too, each naming what it is rather than the
+/// enum LLVM sorts it into: a [`Value`](ir::Value) of a kind not yet narrowed,
+/// the six kinds it narrows to, the [`Function`](ir::Function) and
+/// [`Global`](ir::Global) a module defines, and — for what an attribute or a
+/// metadata node attaches to — an [`Instruction`](ir::Instruction) or a
+/// [`CallSite`](ir::CallSite).
 pub mod ir {
-    pub use crate::builder::{Addr, Block, Cond, ElemGep, FnBuilder, IrError, IrResult, PhiSeal};
+    pub use crate::builder::{
+        Addr, Array, Block, CallSite, Cond, ElemGep, Float, FloatOperand, FnBuilder, FromValue,
+        Function, Global, Instruction, Int, IntOperand, IrError, IrResult, PhiSeal, Pointer,
+        Struct, Value, Vector,
+    };
+    pub use crate::context::{Builder, Context};
 }
 
 /// Control flow, as regions rather than blocks.
@@ -101,7 +119,6 @@ pub mod regions {
         NullGuard, NullGuardLabels,
     };
     pub use crate::counted_loop::{CountedLoop, CountedLoopLabels};
-
     pub use crate::fast_path::{FastPath, FastPathLabels};
     pub use crate::synth_fn::{SynthFn, SynthFnPlan};
     pub use crate::tag_switch::{TagSwitch, TagSwitchLabels};
@@ -140,22 +157,25 @@ pub mod calls {
 /// a mismatch surfaces as a named refusal instead of a panic.
 pub mod downcast {
     pub use crate::builder::{
-        call_site_basic, expect_aggregate_struct, expect_array_type, expect_float,
-        expect_float_type, expect_int, expect_int_type, expect_ptr, expect_ptr_type, expect_struct,
-        expect_struct_type, expect_vector, expect_vector_type, instruction_of, operand_value,
+        call_site_basic, expect_array_type, expect_float, expect_float_type, expect_int,
+        expect_int_type, expect_ptr, expect_ptr_type, expect_struct, expect_struct_type,
+        expect_vector, expect_vector_type, instruction_of,
     };
 }
 
 /// The LLVM types a back end names.
 ///
-/// A width comes from an [`IntKind`](axle_common::IntKind), never from a
-/// spelling — that is the difference between the two that can be checked. The
-/// others settle a decision the site would otherwise re-make: the address space,
-/// a fat pointer's field order, the refusal on a count past LLVM's `u32`, and
-/// the constant an enum's tag-only case is.
+/// [`Types`](types::Types) is the family, reached from a
+/// [`Context`](ir::Context) or from the carrier, and a width comes out of it as
+/// an [`IntBits`](axle_common::IntBits) rather than a spelling — that is the
+/// difference between the two that can be checked. The free doors beside it
+/// settle a decision the site would otherwise re-make: a fat pointer's field
+/// order, the refusal on a count past LLVM's `u32`, and the constant an enum's
+/// tag-only case is.
 pub mod types {
     pub use crate::builder::{
-        array_type_of, fat_pointer_type, int_type_of, opaque_ptr_type, tag_first_constant, TypedAs,
+        array_type_of, fat_pointer_type, tag_first_constant, ArrayRepr, FloatBits, FloatRepr,
+        FnRepr, IntRepr, Packing, PointerRepr, Repr, StructRepr, TypedAs, Types, VectorRepr,
     };
 }
 
@@ -181,7 +201,7 @@ pub mod widths {
 ///
 /// A narrowing of LLVM's vocabulary to the scopes a back end has a use for.
 pub mod atomics {
-    pub use crate::builder::SyncScope;
+    pub use crate::builder::{Ordering, RmwOp, SyncScope};
 }
 
 /// The fast-math bundle, and its stamping.
@@ -227,15 +247,19 @@ pub mod annotate {
     pub use crate::metadata::{MdBuilder, MdNode, MdOperand};
 }
 
-/// Defining and folding at module level.
+/// The translation unit, and defining or folding at its level.
 ///
-/// Globals, intrinsic declarations, a bitcode blob merged as
+/// [`Module`](module::Module) is the unit itself — the functions and globals it
+/// declares, the linkage each carries, and the IR or bitcode it renders to.
+/// Beside it: intrinsic declarations, a bitcode blob merged as
 /// `available_externally`, a named Rust leaf folded into the IR, an allocator
 /// call redirected to its instrumented twin. Each is keyed by symbol name, which
 /// is what makes a second request idempotent instead of a second definition.
 pub mod module {
+    pub use crate::builder::global_byte_offset;
     pub use crate::globals::{define_content_addressed, get_or_define_tls_global, GlobalScope};
     pub use crate::intrinsics::{get_or_create_global, get_or_declare_fn};
+    pub use crate::ir_module::{Linkage, Module, TlsModel};
     pub use crate::link::{
         import_bitcode_as_available_externally, link_bitcode_module, ModuleLinkError,
         LL_ATTR_TARGET_CPU, LL_ATTR_TARGET_FEATURES,
@@ -257,8 +281,9 @@ pub mod machine {
     pub use crate::lld::{link as lld_link, Flavor as LldFlavor, LldError};
     pub use crate::passes::{run_pipeline, MergeFunctions, PassPipeline};
     pub use crate::target::{
-        build_machine, build_machine_for_key, MachineCache, MachineKey, Reloc, TargetMachineError,
-        DEFAULT_CODE_MODEL, DEFAULT_RELOC,
+        build_machine, build_machine_for_key, ensure_backends_for, host_cpu, host_triple,
+        pin_reloc_flags, pin_to_triple, records_pic, Machine, MachineCache, MachineKey, OptLevel,
+        Reloc, TargetMachineError, DEFAULT_RELOC,
     };
     pub use crate::units::{emit_units, UnitEmitError};
 }

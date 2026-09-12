@@ -13,10 +13,9 @@
 //! `x++` on `i32::MAX` wraps to `i32::MIN`, never traps. Float
 //! `x++` follows IEEE 754 (saturates at ±Inf).
 
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::BasicValueEnum;
-
 use axle_hir::{ArithOp, HirLValue, HirType, IncDecOp};
+
+use axle_codegen_kernel::ir::Value;
 
 use super::after_store::{after_store, attach_field_tbaa_load, Written};
 use super::assign::apply_arith_op;
@@ -30,7 +29,7 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
     target: &HirLValue,
     op: IncDecOp,
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let addr = lvalue_ptr(cg, target)?;
     let is_array_elem = array_storage::is_array_element_target(target);
     // Load through the array's storage shape and narrow to the HIR shape,
@@ -54,9 +53,9 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
     if let Some(id) = target.as_local() {
         cg.drop_pending_local_store(id.0);
     }
-    let one: BasicValueEnum<'ctx> = match llvm_ty {
-        BasicTypeEnum::IntType(it) => it.const_int(1, true).into(),
-        BasicTypeEnum::FloatType(ft) => ft.const_float(1.0).into(),
+    let one: Value<'ctx> = match (llvm_ty.as_int(), llvm_ty.as_float()) {
+        (Some(it), _) => it.const_bits(1, true).into(),
+        (_, Some(ft)) => ft.const_value(1.0).into(),
         _ => return Err(internal_err(msg::INC_DEC_NON_NUMERIC)),
     };
     let arith_op = match op {

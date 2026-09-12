@@ -133,19 +133,18 @@ cross target with no flag guards bitcode reproducibility.
 ## Optimization level
 
 The user's `-O` level **is** forwarded to the codegen scheduler:
-`OptLevel::to_inkwell()` maps `O0 → None`, `O1 → Less`,
+`OptLevel::to_machine()` maps `O0`/`O1 → Less`,
 `O2`/`Os`/`Oz → Default`, `O3 → Aggressive` (the IR pipeline string
 carries the size-vs-speed signal for `Os`/`Oz`; see
 [`../optimization/overview.md`](../optimization/overview.md)).
 
 ## Reloc / code model
 
-Every `TargetMachine` — here, the pass machine
-([`../pipeline`](../optimization/overview.md)), and the layout scrape
-(`lib::cached_layout_string`) — is built through the single kernel
+Every machine — here, the pass machine
+([`../pipeline`](../optimization/overview.md)), and the layout scrape the
+kernel's own triple pin performs — is built through the single kernel
 constructor `axle_codegen_kernel::machine::build_machine(triple, cpu, features,
-opt, reloc, code_model)` (SSOT, CONV-005/007). The relocation and
-code-model choices live in one place:
+opt, reloc)` (SSOT, CONV-005/007). The relocation choice lives in one place:
 
 - relocation model — `Compiler::reloc_mode()`, whose precedence is: an
   explicit `Compiler::with_reloc_mode` override always wins; otherwise a
@@ -154,19 +153,20 @@ code-model choices live in one place:
   `RelocMode::Static` (non-PIE), and every other case — macOS, Windows,
   the relocatable-artefact paths (`--emit=object|asm`), and the
   reproducible bitcode blobs — keeps `axle_codegen_kernel::machine::DEFAULT_RELOC`
-  (`RelocMode::PIC`). See [`linker.md`](linker.md) §"Relocation / PIE
+  (`Reloc::Pic`). See [`linker.md`](linker.md) §"Relocation / PIE
   policy" for the linker-side `-no-pie` that pairs with the static exe.
-- code model — `axle_codegen_kernel::machine::DEFAULT_CODE_MODEL`
-  (`CodeModel::Small`, the default for user-size binaries).
+- code model — not a parameter at all. Every machine is built `Small`, and a
+  knob no caller varies is one whose other settings nothing checks.
 
-For reloc↔flag coherence, `lib::pin_module_layout` stamps the
-`PIC Level` / `PIE Level` module flags (value `2`) matching the default
-PIC machine; the stamp is idempotent across the 2-3 pins one compile
-performs.
+For reloc↔flag coherence, `axle_codegen_kernel::machine::pin_reloc_flags`
+stamps the `PIC Level` / `PIE Level` module flags (value `2`) for a PIC build
+and nothing for a static one; the stamp is idempotent across the 2-3 pins one
+compile performs, because a module flag is write-once and a second write is
+what `verify()` rejects.
 
-Target registration is triple-aware (`ensure_targets_for_triple`):
-native-only init for the host (cheap), full all-targets init only when
-cross-compiling.
+Target registration is triple-aware (`ensure_targets_for_triple`, the kernel's
+`machine::ensure_backends_for`): native-only init for the host (cheap), full
+all-targets init only when cross-compiling.
 
 ### The layout is pinned before the first instruction, from the target
 
@@ -187,14 +187,14 @@ target datalayout = "…-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "aarch64-unknown-linux-gnu"
 ```
 
-`prepare_user_module`'s later `pin_module_layout` call is still there for
-the reloc flags and remains harmless, but it is not what makes the layout
-right. The guard is
+`prepare_user_module`'s later `pin_reloc_flags` call is what stamps the
+relocation flags, which are only known once the driver has read the options.
+The guard is
 `tests::with_target_sets_matching_data_layout_not_the_host_one`; the
 sibling test that checks only the triple stayed green through the whole
 defect, which is why the layout half had to be asserted separately.
 
-> inkwell 0.9 exposes no `TargetMachine` setter for `function-sections`,
+> LLVM's machine exposes no `function-sections` setter through inkwell,
 > so the ELF path emulates it manually: on a Linux target
 > `post_link::apply_section_partitioning` puts every defined **function**
 > in its own `.text.<name>` section (invoked from `prepare_user_module`

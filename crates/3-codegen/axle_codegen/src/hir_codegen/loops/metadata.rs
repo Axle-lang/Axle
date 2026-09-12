@@ -27,11 +27,11 @@
 //! `MdNode::distinct_self_referential` owns that shape, identity slot
 //! included, so this module hands it properties and nothing else.
 
-use inkwell::values::InstructionValue;
-
-use axle_codegen_kernel::annotate::{MdBuilder, MdNode, MdOperand};
 use axle_common::abi::loop_hints;
 use axle_common::{IntKind, VectorizeHint};
+
+use axle_codegen_kernel::annotate::{MdBuilder, MdNode, MdOperand};
+use axle_codegen_kernel::ir::Instruction;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
@@ -42,7 +42,7 @@ use crate::hir_codegen::ProgramCodegen;
 /// LLVM but produces no useful effect.
 pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    latch_br: InstructionValue<'ctx>,
+    latch_br: Instruction<'ctx>,
     hint: VectorizeHint,
 ) -> Result<(), CodegenError> {
     let md = cg.md();

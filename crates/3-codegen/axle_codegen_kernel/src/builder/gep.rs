@@ -22,12 +22,13 @@
 // make this `allow` expressible — no other module may repeat it.
 #![allow(unsafe_code)]
 
-use inkwell::types::{BasicType, BasicTypeEnum};
-use inkwell::values::{IntValue, PointerValue};
+use axle_common::IntBits;
 
 use super::addr::{Addr, ElemGep};
 use super::bounds::IndexProof;
-use super::{FnBuilder, IrError, IrResult, TERMINATED_GEP};
+use super::sealed::Wraps;
+use super::{FnBuilder, Global, Int, IrError, IrResult, Pointer, Repr, Types, TERMINATED_GEP};
+use crate::layout::AbiLayout;
 
 /// The in-bounds evidence handed to `element_addr` was minted for a different
 /// index. A proof is about one value; carrying one across is how a guard on an
@@ -56,21 +57,21 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when the block is already terminated; otherwise
     /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub(crate) unsafe fn gep_in_bounds<T: BasicType<'ctx>>(
+    pub(crate) unsafe fn gep_in_bounds(
         &self,
-        pointee_ty: T,
-        ptr: PointerValue<'ctx>,
-        indices: &[IntValue<'ctx>],
+        pointee_ty: impl Into<Repr<'ctx>>,
+        ptr: Pointer<'ctx>,
+        indices: &[Int<'ctx>],
         name: &str,
-    ) -> IrResult<PointerValue<'ctx>> {
+    ) -> IrResult<Pointer<'ctx>> {
         self.require_open_block(TERMINATED_GEP)?;
+        let indices = llvm_indices(indices);
         // SAFETY: the in-bounds obligation is the caller's, propagated by this
         // fn being `unsafe`. Nothing is dereferenced here — a GEP is an address
         // computation, so the emission itself cannot fault.
-        Ok(unsafe {
-            self.builder
-                .build_in_bounds_gep(pointee_ty, ptr, indices, name)
-        }?)
+        self.emit(|b| unsafe {
+            b.build_in_bounds_gep(pointee_ty.into().llvm(), ptr.llvm(), &indices, name)
+        })
     }
 
     /// `getelementptr` **without** `inbounds` — for an address the caller
@@ -87,17 +88,18 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when the block is already terminated; otherwise
     /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub(crate) unsafe fn gep<T: BasicType<'ctx>>(
+    pub(crate) unsafe fn gep(
         &self,
-        pointee_ty: T,
-        ptr: PointerValue<'ctx>,
-        indices: &[IntValue<'ctx>],
+        pointee_ty: impl Into<Repr<'ctx>>,
+        ptr: Pointer<'ctx>,
+        indices: &[Int<'ctx>],
         name: &str,
-    ) -> IrResult<PointerValue<'ctx>> {
+    ) -> IrResult<Pointer<'ctx>> {
         self.require_open_block(TERMINATED_GEP)?;
+        let indices = llvm_indices(indices);
         // SAFETY: as `gep_in_bounds` — the obligation is the caller's and the
         // emitted instruction only computes an address.
-        Ok(unsafe { self.builder.build_gep(pointee_ty, ptr, indices, name) }?)
+        self.emit(|b| unsafe { b.build_gep(pointee_ty.into().llvm(), ptr.llvm(), &indices, name) })
     }
 
     /// `getelementptr inbounds i8, ptr, offset` — a byte-granular step from
@@ -118,14 +120,14 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub unsafe fn byte_gep(
         &self,
-        ptr: PointerValue<'ctx>,
-        offset: IntValue<'ctx>,
+        ptr: Pointer<'ctx>,
+        offset: Int<'ctx>,
         name: &str,
-    ) -> IrResult<PointerValue<'ctx>> {
-        let i8_ty = self.ctx.i8_type();
+    ) -> IrResult<Pointer<'ctx>> {
+        let byte = self.int_type(IntBits::B8);
         // SAFETY: the caller's in-allocation obligation, propagated by this fn
         // being `unsafe`; `gep_in_bounds` performs the position guard.
-        unsafe { self.gep_in_bounds(i8_ty, ptr, &[offset], name) }
+        unsafe { self.gep_in_bounds(byte, ptr, &[offset], name) }
     }
 
     /// `getelementptr inbounds` to the `idx`-th element of an indexable
@@ -156,15 +158,15 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     pub(crate) unsafe fn element_gep(
         &self,
         shape: ElemGep<'ctx>,
-        ptr: PointerValue<'ctx>,
-        idx: IntValue<'ctx>,
+        ptr: Pointer<'ctx>,
+        idx: Int<'ctx>,
         name: &str,
     ) -> IrResult<Addr<'ctx>> {
         // SAFETY: the caller's in-bounds obligation, propagated by this fn
         // being `unsafe`; `gep_in_bounds` performs the position guard.
         let ptr = match shape {
             ElemGep::Inline(arr) => {
-                let zero = self.ctx.i32_type().const_zero();
+                let zero = self.int_type(IntBits::B32).const_zero();
                 unsafe { self.gep_in_bounds(arr, ptr, &[zero, idx], name) }
             }
             ElemGep::Flat(elem) => unsafe { self.gep_in_bounds(elem, ptr, &[idx], name) },
@@ -191,8 +193,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     pub fn element_addr(
         &self,
         shape: ElemGep<'ctx>,
-        ptr: PointerValue<'ctx>,
-        idx: IntValue<'ctx>,
+        ptr: Pointer<'ctx>,
+        idx: Int<'ctx>,
         proof: IndexProof<'ctx>,
         name: &str,
     ) -> IrResult<Addr<'ctx>> {
@@ -258,21 +260,21 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// propagates the GEP's error.
     pub fn header_slot(
         &self,
-        payload: PointerValue<'ctx>,
+        payload: Pointer<'ctx>,
         header_bytes: u64,
         offset: i64,
-        holds: BasicTypeEnum<'ctx>,
+        holds: Repr<'ctx>,
         name: &str,
     ) -> IrResult<Addr<'ctx>> {
-        let BasicTypeEnum::IntType(int_ty) = holds else {
+        let Some(int_ty) = holds.as_int() else {
             return Err(IrError::illegal_argument(
                 HEADER_SLOT_HOLDS,
-                format!("a header slot cannot hold {holds}"),
+                format!("a header slot cannot hold {}", holds.llvm()),
             ));
         };
         // Round the bit width up to whole bytes: an `i1` occupies a byte, and
         // rounding down would let a sub-byte slot claim to end where it does not.
-        let width_bytes = u64::from(int_ty.get_bit_width()).div_ceil(8);
+        let width_bytes = u64::from(int_ty.bits()).div_ceil(8);
         let starts_inside = offset < 0 && offset.unsigned_abs() <= header_bytes;
         let ends_inside = starts_inside && width_bytes <= offset.unsigned_abs();
         if !ends_inside {
@@ -299,10 +301,10 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// Propagates the GEP's error.
     pub fn payload_past_header(
         &self,
-        base: PointerValue<'ctx>,
+        base: Pointer<'ctx>,
         header_bytes: u64,
         name: &str,
-    ) -> IrResult<PointerValue<'ctx>> {
+    ) -> IrResult<Pointer<'ctx>> {
         let off = self.const_i64(header_bytes as i64);
         // SAFETY: the allocation is `header_bytes + payload` long, so stepping
         // over the header lands on its first payload byte — inside the same
@@ -324,9 +326,9 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// Propagates [`Self::byte_gep`]'s error.
     pub(crate) unsafe fn byte_addr(
         &self,
-        base: PointerValue<'ctx>,
-        offset: IntValue<'ctx>,
-        holds: BasicTypeEnum<'ctx>,
+        base: Pointer<'ctx>,
+        offset: Int<'ctx>,
+        holds: Repr<'ctx>,
         name: &str,
     ) -> IrResult<Addr<'ctx>> {
         // SAFETY: the caller's in-bounds obligation, propagated by this fn
@@ -353,8 +355,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     pub fn element_gep_unchecked(
         &self,
         shape: ElemGep<'ctx>,
-        ptr: PointerValue<'ctx>,
-        idx: IntValue<'ctx>,
+        ptr: Pointer<'ctx>,
+        idx: Int<'ctx>,
         name: &str,
     ) -> IrResult<Addr<'ctx>> {
         // SAFETY: forming the address is exactly what the caller is entitled
@@ -363,7 +365,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         // consumer of this address hands it to a prefetch, which reads nothing.
         let ptr = match shape {
             ElemGep::Inline(arr) => {
-                let zero = self.ctx.i32_type().const_zero();
+                let zero = self.int_type(IntBits::B32).const_zero();
                 unsafe { self.gep(arr, ptr, &[zero, idx], name) }
             }
             ElemGep::Flat(elem) => unsafe { self.gep(elem, ptr, &[idx], name) },
@@ -373,6 +375,52 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         // is unproven.
         Ok(Addr::assume(ptr, shape.element_type()))
     }
+}
+
+/// The address `bytes` into `global`'s storage, as a constant expression.
+///
+/// A constant rather than an emitted `getelementptr`, because the value is a
+/// module-level one: a string literal's payload pointer sits past its length
+/// header and every use of it is a constant too, so an emitted address would
+/// put an instruction in whichever function happened to mention the literal
+/// first.
+///
+/// `None` when the offset is not inside the storage `layout` measures for this
+/// global — the whole of the in-bounds obligation, discharged here rather than
+/// carried to the site as a paragraph, which is why this is not an `unsafe fn`
+/// like the rest of the module.
+#[must_use]
+pub fn global_byte_offset<'ctx>(
+    global: Global<'ctx>,
+    bytes: u64,
+    types: Types<'ctx>,
+    layout: &AbiLayout,
+) -> Option<Pointer<'ctx>> {
+    let holds = global.value_type()?;
+    if bytes >= layout.abi_size(holds) {
+        return None;
+    }
+    let byte = types.int(IntBits::B8);
+    let offset = byte.const_bits(bytes, false);
+    // SAFETY: the offset was just checked against the size of the storage this
+    // global declares, so the computed address is inside its allocation — the
+    // one precondition `getelementptr inbounds` has. Striding `i8` makes the
+    // index a byte count, needing no scaling the caller could get wrong.
+    let address = unsafe {
+        global
+            .llvm()
+            .as_pointer_value()
+            .const_in_bounds_gep(byte.llvm(), &[offset.llvm()])
+    };
+    Some(Pointer::wrap(address))
+}
+
+/// The indices as LLVM takes them.
+///
+/// A GEP is the one emission whose operands arrive as a slice, so the crossing
+/// cannot be the single `llvm()` every other door writes inline.
+fn llvm_indices<'ctx>(indices: &[Int<'ctx>]) -> Vec<inkwell::values::IntValue<'ctx>> {
+    indices.iter().map(|i| i.llvm()).collect()
 }
 
 #[cfg(test)]
@@ -399,7 +447,7 @@ mod tests {
                 // dereferenced.
                 unsafe { fb.byte_gep(base, o, "hdr").expect("byte_gep emits") };
             }
-            let ir = module.print_to_string().to_string();
+            let ir = module.ir_text();
             assert!(
                 ir.contains("getelementptr inbounds i8"),
                 "byte GEP strides i8; got:\n{ir}"
@@ -410,9 +458,10 @@ mod tests {
         });
     }
 
-    use inkwell::context::Context;
-    use inkwell::types::BasicType;
-    use inkwell::AddressSpace;
+    use axle_common::IntBits;
+
+    use crate::ir::Context;
+    use crate::types::{array_type_of, Packing};
 
     /// The header check covers **both** ends. A slot that starts inside the
     /// header but whose width runs past the payload boundary is refused: it
@@ -421,7 +470,7 @@ mod tests {
     #[test]
     fn test_header_slot_slot_running_past_the_header_is_refused() {
         with_fn_builder!(ctx, module, builder, fb, base, {
-            let r = fb.header_slot(base, 8, -4, ctx.i64_type().into(), "wide");
+            let r = fb.header_slot(base, 8, -4, ctx.types().int(IntBits::B64).into(), "wide");
             assert!(
                 matches!(r, Err(IrError::IllegalArgument { .. })),
                 "an 8-byte slot at -4 of an 8-byte header must be refused, got {r:?}"
@@ -435,9 +484,9 @@ mod tests {
     fn test_header_slot_slot_filling_the_header_is_accepted() {
         with_fn_builder!(ctx, module, builder, fb, base, {
             let a = fb
-                .header_slot(base, 8, -8, ctx.i64_type().into(), "len")
+                .header_slot(base, 8, -8, ctx.types().int(IntBits::B64).into(), "len")
                 .expect("an 8-byte slot at -8 of an 8-byte header fits");
-            assert_eq!(a.holds(), ctx.i64_type().as_basic_type_enum());
+            assert_eq!(a.holds(), ctx.types().int(IntBits::B64).into());
         });
     }
 
@@ -447,7 +496,13 @@ mod tests {
     fn test_header_slot_offset_outside_the_header_is_refused() {
         with_fn_builder!(ctx, module, builder, fb, base, {
             for (header, offset) in [(8u64, -16i64), (8, 0), (8, 4)] {
-                let r = fb.header_slot(base, header, offset, ctx.i64_type().into(), "out");
+                let r = fb.header_slot(
+                    base,
+                    header,
+                    offset,
+                    ctx.types().int(IntBits::B64).into(),
+                    "out",
+                );
                 assert!(
                     matches!(r, Err(IrError::IllegalArgument { .. })),
                     "offset {offset} outside a {header}-byte header must be refused, got {r:?}"
@@ -463,7 +518,7 @@ mod tests {
     #[test]
     fn test_header_slot_non_integer_holds_is_refused() {
         with_fn_builder!(ctx, module, builder, fb, base, {
-            let ptr_ty = ctx.ptr_type(AddressSpace::default());
+            let ptr_ty = ctx.types().pointer();
             let r = fb.header_slot(base, 16, -8, ptr_ty.into(), "ptr");
             assert!(
                 matches!(r, Err(IrError::IllegalArgument { .. })),
@@ -481,7 +536,7 @@ mod tests {
             let o = fb.const_i64(0);
             // SAFETY: test-only address computation, nothing dereferenced.
             unsafe { fb.byte_gep(base, o, "z").expect("byte_gep emits") };
-            let ir = module.print_to_string().to_string();
+            let ir = module.ir_text();
             assert!(ir.contains("i64 0"), "zero offset prints i64 0; got:\n{ir}");
         });
     }
@@ -491,7 +546,7 @@ mod tests {
     #[test]
     fn test_element_gep_inline_emits_two_index_array_gep() {
         with_fn_builder!(ctx, module, builder, fb, base, {
-            let arr = ctx.i32_type().array_type(4);
+            let arr = array_type_of(ctx.types().int(IntBits::B32), 4).expect("the count fits LLVM");
             let idx = fb.const_i64(2);
             // SAFETY: test-only; the caller-bounds obligation is vacuous on a
             // constant in-range index, nothing is dereferenced.
@@ -499,7 +554,7 @@ mod tests {
                 fb.element_gep(ElemGep::Inline(arr), base, idx, "el")
                     .expect("emits")
             };
-            let ir = module.print_to_string().to_string();
+            let ir = module.ir_text();
             assert!(
                 ir.contains("[4 x i32]"),
                 "inline GEP walks the array type; got:\n{ir}"
@@ -519,10 +574,15 @@ mod tests {
             let idx = fb.const_i64(3);
             // SAFETY: test-only in-range constant index, nothing dereferenced.
             unsafe {
-                fb.element_gep(ElemGep::Flat(ctx.i32_type().into()), base, idx, "el")
-                    .expect("emits")
+                fb.element_gep(
+                    ElemGep::Flat(ctx.types().int(IntBits::B32).into()),
+                    base,
+                    idx,
+                    "el",
+                )
+                .expect("emits")
             };
-            let ir = module.print_to_string().to_string();
+            let ir = module.ir_text();
             assert!(
                 ir.contains("getelementptr inbounds i32"),
                 "flat GEP strides i32; got:\n{ir}"
@@ -539,11 +599,13 @@ mod tests {
     #[test]
     fn test_struct_gep_valid_index_emits_field_gep() {
         with_fn_builder!(ctx, module, builder, fb, base, {
-            let ptr = ctx.ptr_type(AddressSpace::default());
-            let i32_ty = ctx.i32_type();
-            let s = ctx.struct_type(&[i32_ty.into(), i32_ty.into(), ptr.into()], false);
+            let ptr = ctx.types().pointer();
+            let i32_ty = ctx.types().int(IntBits::B32);
+            let s = ctx
+                .types()
+                .struct_of(&[i32_ty.into(), i32_ty.into(), ptr.into()], Packing::Padded);
             fb.struct_gep(s, base, 1, "fld").expect("valid field index");
-            let ir = module.print_to_string().to_string();
+            let ir = module.ir_text();
             assert!(
                 ir.contains("i32 0, i32 1"),
                 "field GEP is [0, 1]; got:\n{ir}"
@@ -558,8 +620,10 @@ mod tests {
     #[test]
     fn test_struct_gep_out_of_range_index_is_refused() {
         with_fn_builder!(ctx, module, builder, fb, base, {
-            let i32_ty = ctx.i32_type();
-            let s = ctx.struct_type(&[i32_ty.into(), i32_ty.into()], false);
+            let i32_ty = ctx.types().int(IntBits::B32);
+            let s = ctx
+                .types()
+                .struct_of(&[i32_ty.into(), i32_ty.into()], Packing::Padded);
             let r = fb.struct_gep(s, base, 9, "oob");
             assert!(
                 matches!(r, Err(IrError::IllegalArgument { what: m, .. })
@@ -575,7 +639,7 @@ mod tests {
     #[test]
     fn test_struct_gep_non_struct_pointee_is_refused() {
         with_fn_builder!(ctx, module, builder, fb, base, {
-            let r = fb.struct_gep(ctx.i32_type(), base, 0, "bad");
+            let r = fb.struct_gep(ctx.types().int(IntBits::B32), base, 0, "bad");
             assert!(
                 matches!(r, Err(IrError::IllegalArgument { what: m, .. })
                     if m.contains("pointee is not a struct")),
@@ -590,9 +654,7 @@ mod tests {
     #[test]
     fn test_byte_gep_on_terminated_block_is_shape_error() {
         with_fn_builder!(ctx, module, builder, fb, base, {
-            builder
-                .build_return(None)
-                .expect("terminate the entry block");
+            builder.ir().ret(None).expect("terminate the entry block");
             let o = fb.const_i64(-16);
             // SAFETY: test-only; the call is expected to fail the position
             // guard before emitting anything.
@@ -612,8 +674,11 @@ mod tests {
         with_fn_builder!(ctx, module, builder, fb, base, {
             let idx = fb.const_i64(1);
             // SAFETY: test-only address computation, nothing dereferenced.
-            unsafe { fb.gep(ctx.i32_type(), base, &[idx], "g").expect("emits") };
-            let ir = module.print_to_string().to_string();
+            unsafe {
+                fb.gep(ctx.types().int(IntBits::B32), base, &[idx], "g")
+                    .expect("emits")
+            };
+            let ir = module.ir_text();
             assert!(ir.contains("getelementptr"), "a GEP is emitted; got:\n{ir}");
             assert!(
                 !ir.contains("inbounds"),
@@ -627,20 +692,20 @@ mod tests {
     /// GEP CSE cache key.
     #[test]
     fn test_elem_gep_pointee_and_is_inline_report_the_shape() {
-        let ctx = Context::create();
-        let arr = ctx.i32_type().array_type(4);
+        let ctx = Context::new();
+        let arr = array_type_of(ctx.types().int(IntBits::B32), 4).expect("the count fits LLVM");
         let inline = ElemGep::Inline(arr);
         assert!(inline.is_inline(), "inline shape reports is_inline");
         assert_eq!(
             inline.pointee(),
-            arr.as_basic_type_enum(),
+            arr.into(),
             "inline pointee is the array type"
         );
-        let flat = ElemGep::Flat(ctx.i32_type().into());
+        let flat = ElemGep::Flat(ctx.types().int(IntBits::B32).into());
         assert!(!flat.is_inline(), "flat shape is not inline");
         assert_eq!(
             flat.pointee(),
-            ctx.i32_type().as_basic_type_enum(),
+            ctx.types().int(IntBits::B32).into(),
             "flat pointee is the element type"
         );
     }

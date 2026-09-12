@@ -22,7 +22,7 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 
-use inkwell::values::{BasicValueEnum, InstructionValue};
+use axle_codegen_kernel::ir::{Instruction, Value};
 
 use super::block_cache_state::BlockCaches;
 use super::{block_caches, cache_keys, ProgramCodegen};
@@ -98,21 +98,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// basic block. Returns `None` if no cache entry exists or the
     /// builder has moved to a different block since the cache was
     /// populated.
-    pub(in crate::hir_codegen) fn cached_local_load(
-        &mut self,
-        id: u32,
-    ) -> Option<BasicValueEnum<'ctx>> {
+    pub(in crate::hir_codegen) fn cached_local_load(&mut self, id: u32) -> Option<Value<'ctx>> {
         self.cached_in(&id, |c| &c.local_load_cache)
     }
 
     /// Record a freshly-emitted `Local(id)` load so the next read
     /// in the same block can short-circuit. Mirrors
     /// [`Self::cached_local_load`]'s block-change reset.
-    pub(in crate::hir_codegen) fn record_local_load(
-        &mut self,
-        id: u32,
-        value: BasicValueEnum<'ctx>,
-    ) {
+    pub(in crate::hir_codegen) fn record_local_load(&mut self, id: u32, value: Value<'ctx>) {
         self.record_in(id, value, |c| &mut c.local_load_cache);
     }
 
@@ -165,7 +158,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn cached_arith(
         &mut self,
         key: cache_keys::ArithCacheKey,
-    ) -> Option<BasicValueEnum<'ctx>> {
+    ) -> Option<Value<'ctx>> {
         self.cached_in(&key, |c| &c.arith_cache)
     }
 
@@ -175,7 +168,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn record_arith(
         &mut self,
         key: cache_keys::ArithCacheKey,
-        value: BasicValueEnum<'ctx>,
+        value: Value<'ctx>,
     ) {
         self.record_in(key, value, |c| &mut c.arith_cache);
     }
@@ -187,7 +180,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn cached_cast(
         &mut self,
         key: cache_keys::CastCacheKey,
-    ) -> Option<BasicValueEnum<'ctx>> {
+    ) -> Option<Value<'ctx>> {
         self.cached_in(&key, |c| &c.cast_cache)
     }
 
@@ -196,7 +189,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn record_cast(
         &mut self,
         key: cache_keys::CastCacheKey,
-        value: BasicValueEnum<'ctx>,
+        value: Value<'ctx>,
     ) {
         self.record_in(key, value, |c| &mut c.cast_cache);
     }
@@ -212,7 +205,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn record_pending_local_store(
         &mut self,
         id: u32,
-        new: InstructionValue<'ctx>,
+        new: Instruction<'ctx>,
     ) {
         self.rotate_caches_for_current_block();
         if let Some(prior) = self.state.caches.pending_local_stores.insert(id, new) {
@@ -221,11 +214,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             // elsewhere means a missed rotation — erasing it would drop a
             // still-live store. Debug-caught, no release behaviour.
             debug_assert_eq!(
-                self.ir().block_of(prior),
+                prior.block(),
                 self.ir().insert_block(),
                 "pending store to slot {id} erased from a stale block — missed rotation"
             );
-            prior.erase_from_basic_block();
+            prior.erase_if_unused();
         }
     }
 

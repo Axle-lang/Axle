@@ -6,11 +6,13 @@
 mod nullable;
 pub(in crate::hir_codegen) mod strings;
 
-use inkwell::values::BasicValueEnum;
+use axle_common::IntBits;
+use axle_hir::{CmpOp, HirExpr, HirType, ScalarSignedness};
 
 use axle_codegen_kernel::compare::{FloatCmp, IntCmp, OrderRel};
 use axle_codegen_kernel::downcast;
-use axle_hir::{CmpOp, HirExpr, HirType, ScalarSignedness};
+use axle_codegen_kernel::ir::{FnBuilder, Int, Value};
+use axle_codegen_kernel::types::IntRepr;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::numeric::coerce_numeric;
@@ -31,7 +33,7 @@ use crate::labels;
 #[derive(Clone, Copy)]
 pub(super) struct CmpOperand<'ctx, 'a> {
     pub(super) ty: &'a HirType,
-    pub(super) value: BasicValueEnum<'ctx>,
+    pub(super) value: Value<'ctx>,
 }
 
 /// Lower a comparison. Always yields an `i1` (bool).
@@ -47,7 +49,7 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
     rhs: &HirExpr,
     unified_ty: &HirType,
     signedness: ScalarSignedness,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let l_raw = cg.lower_expr(lhs)?;
     let r_raw = cg.lower_expr(rhs)?;
     // A tagged `Nullable<value-primitive>` operand (a `{ i1, T }` struct)
@@ -88,9 +90,7 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
     // float) and emit `icmp eq/ne` directly on the pointer pair via
     // `ptrtoint`. Triggered by `q == null` and `q1 == q2` once the
     // strict null discipline let the comparison through sema.
-    if matches!(l_raw, BasicValueEnum::PointerValue(_))
-        || matches!(r_raw, BasicValueEnum::PointerValue(_))
-    {
+    if l_raw.as_pointer().is_some() || r_raw.as_pointer().is_some() {
         return cmp_pointers(cg, op, l_raw, r_raw);
     }
     value_cmp(cg, op, l_raw, r_raw, unified_ty, signedness)
@@ -112,11 +112,11 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
 pub(super) fn value_cmp<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: CmpOp,
-    l_raw: BasicValueEnum<'ctx>,
-    r_raw: BasicValueEnum<'ctx>,
+    l_raw: Value<'ctx>,
+    r_raw: Value<'ctx>,
     common_ty: &HirType,
     signedness: ScalarSignedness,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let (l_raw, r_raw) = if aggregates::is_user_enum(cg, common_ty) {
         (
             aggregates::unwrap_enum_tag(cg, l_raw)?,
@@ -137,11 +137,11 @@ pub(super) fn value_cmp<'ctx, 'hir>(
 fn scalar_cmp<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: CmpOp,
-    l_raw: BasicValueEnum<'ctx>,
-    r_raw: BasicValueEnum<'ctx>,
+    l_raw: Value<'ctx>,
+    r_raw: Value<'ctx>,
     common_ty: &HirType,
     signedness: ScalarSignedness,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let l = coerce_numeric(cg, l_raw, common_ty)?;
     let r = coerce_numeric(cg, r_raw, common_ty)?;
     if common_ty.is_float() {
@@ -163,7 +163,7 @@ fn scalar_cmp<'ctx, 'hir>(
         )?;
         // Float compares accept fast-math flags too; stamp via the
         // underlying instruction.
-        if let Some(inst) = cmp_result.as_int().as_instruction() {
+        if let Some(inst) = cmp_result.as_int().instruction() {
             fast_math::apply_to_instruction(inst, cg.state.bindings.current_fp_mode);
         }
         Ok(cmp_result.as_int().into())
@@ -205,9 +205,9 @@ fn scalar_cmp<'ctx, 'hir>(
 fn cmp_pointers<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: CmpOp,
-    l_raw: BasicValueEnum<'ctx>,
-    r_raw: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    l_raw: Value<'ctx>,
+    r_raw: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
     let pred = match op {
         CmpOp::Eq => IntCmp::Eq,
         CmpOp::NotEq => IntCmp::Ne,
@@ -225,25 +225,35 @@ fn cmp_pointers<'ctx, 'hir>(
     // Fast path: when both operands are pointers, LLVM accepts `icmp eq ptr`
     // directly — no need to detour through ptrtoint + int icmp. Saves two
     // instructions per pointer comparison.
-    if let (BasicValueEnum::PointerValue(lp), BasicValueEnum::PointerValue(rp)) = (l_raw, r_raw) {
+    if let (Some(lp), Some(rp)) = (l_raw.as_pointer(), r_raw.as_pointer()) {
         return Ok(fb
             .ptr_compare(pred, lp, rp, labels::LL_ICMP)?
             .as_int()
             .into());
     }
-    let i64_ty = cg.context.i64_type();
-    let li = match l_raw {
-        BasicValueEnum::PointerValue(p) => fb.ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?,
-        BasicValueEnum::IntValue(i) => i,
-        other => downcast::expect_int(other, "cmp_pointers lhs must be int-like")?,
-    };
-    let ri = match r_raw {
-        BasicValueEnum::PointerValue(p) => fb.ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?,
-        BasicValueEnum::IntValue(i) => i,
-        other => downcast::expect_int(other, "cmp_pointers rhs must be int-like")?,
-    };
+    let i64_ty = cg.types().int(IntBits::B64);
+    let li = as_word(&fb, l_raw, i64_ty, "cmp_pointers lhs must be int-like")?;
+    let ri = as_word(&fb, r_raw, i64_ty, "cmp_pointers rhs must be int-like")?;
     Ok(fb
         .int_compare(pred, li, ri, labels::LL_ICMP)?
         .as_int()
         .into())
+}
+
+/// One side of a pointer comparison as a machine word: a pointer reinterpreted,
+/// an integer as it stands.
+///
+/// The mixed shape is what reaches here — a `q == 0` whose right side sema
+/// typed as an integer — and `invariant` names the side, so a third kind is a
+/// refusal that says which operand was wrong.
+fn as_word<'ctx>(
+    fb: &FnBuilder<'ctx, '_>,
+    v: Value<'ctx>,
+    word: IntRepr<'ctx>,
+    invariant: &'static str,
+) -> Result<Int<'ctx>, CodegenError> {
+    match v.as_pointer() {
+        Some(p) => Ok(fb.ptr_to_int(p, word, labels::LL_PTR_TO_INT)?),
+        None => Ok(downcast::expect_int(v, invariant)?),
+    }
 }

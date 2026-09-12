@@ -8,36 +8,37 @@
 
 use std::num::NonZeroU32;
 
-use inkwell::context::Context;
-
-use axle_common::IntKind;
+use axle_common::{IntBits, IntKind};
 
 use crate::annotate::{MdBuilder, MdOperand};
+use crate::calls::FnParams;
+use crate::ir::Context;
 
 /// Build a function with one `add`, stamp `kind` with `operands` on it, and
 /// return the printed module.
 fn stamp_on_an_add(ctx: &Context, kind: &str) -> String {
-    let module = ctx.create_module("md_builder");
-    let builder = ctx.create_builder();
-    let i32_ty = ctx.i32_type();
-    let f = module.add_function("add1", i32_ty.fn_type(&[i32_ty.into()], false), None);
-    builder.position_at_end(ctx.append_basic_block(f, "entry"));
-    let a = f.get_nth_param(0).expect("p0").into_int_value();
-    let sum = builder
-        .build_int_add(a, i32_ty.const_int(1, false), "sum")
+    let module = ctx.open_module("md_builder");
+    let builder = ctx.open_builder();
+    let i32_ty = ctx.types().int(IntBits::B32);
+    let f = module.declare_function("add1", FnParams::new().and(i32_ty).fn_type(i32_ty), None);
+    let ir = builder.ir();
+    ir.position(ir.append_in(f, "entry"));
+    let a = f.param(0).expect("p0").as_int().unwrap();
+    let sum = ir
+        .int_add(a, i32_ty.const_bits(1, false), "sum")
         .expect("add");
-    let inst = sum.as_instruction().expect("an add is an instruction");
+    let inst = sum.instruction().expect("an add is an instruction");
 
     let md = MdBuilder::new(ctx);
     let operands = build_operands(md, kind);
     md.stamp(inst, kind, &operands).expect("attach");
-    builder.build_return(Some(&sum)).expect("ret");
+    ir.ret(Some(sum.into())).expect("ret");
     assert!(
         module.verify().is_ok(),
         "a stamped module must verify:\n{}",
-        module.print_to_string().to_string()
+        module.ir_text()
     );
-    module.print_to_string().to_string()
+    module.ir_text()
 }
 
 /// The operand list each probed kind carries, chosen so every operand builder
@@ -60,7 +61,7 @@ fn build_operands<'ctx>(md: MdBuilder<'ctx>, kind: &str) -> Vec<MdOperand<'ctx>>
 /// different field.
 #[test]
 fn test_int_operand_i64_prints_at_the_named_width_not_the_instruction_s() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let ir = stamp_on_an_add(&ctx, "axle.probe.bytes");
     assert!(
         ir.contains("!{i64 8}"),
@@ -72,7 +73,7 @@ fn test_int_operand_i64_prints_at_the_named_width_not_the_instruction_s() {
 /// answers both widths, from the argument alone.
 #[test]
 fn test_int_operand_i32_prints_at_the_named_width() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let ir = stamp_on_an_add(&ctx, "axle.probe.count");
     assert!(
         ir.contains("!{i32 4}"),
@@ -85,7 +86,7 @@ fn test_int_operand_i32_prints_at_the_named_width() {
 /// of the assertion.
 #[test]
 fn test_flag_prints_as_i1_beside_its_name() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let ir = stamp_on_an_add(&ctx, "axle.probe.flag");
     assert!(
         ir.contains("i1 true"),
@@ -101,7 +102,7 @@ fn test_flag_prints_as_i1_beside_its_name() {
 /// endpoints are read at the loaded type's width, which can be any of them.
 #[test]
 fn test_int_operand_of_width_prints_at_the_width_asked_for() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let ir = stamp_on_an_add(&ctx, "axle.probe.width");
     assert!(
         ir.contains("!{i8 3}"),
@@ -113,7 +114,7 @@ fn test_int_operand_of_width_prints_at_the_width_asked_for() {
 /// narrowed — the caller keeps the choice of dropping the hint.
 #[test]
 fn test_int_operand_of_width_past_llvms_ceiling_is_refused() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let md = MdBuilder::new(&ctx);
     // Past LLVM's `1 << 23` ceiling on integer widths.
     let too_wide = NonZeroU32::new(1 << 24).expect("not zero");
@@ -129,7 +130,7 @@ fn test_int_operand_of_width_past_llvms_ceiling_is_refused() {
 /// operand is the one that was handed over.
 #[test]
 fn test_stamp_attaches_the_node_under_the_kind_it_was_given() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let ir = stamp_on_an_add(&ctx, "axle.probe.bytes");
     assert!(
         ir.contains("!axle.probe.bytes"),

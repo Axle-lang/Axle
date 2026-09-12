@@ -1,12 +1,11 @@
 //! [`FastPath`] coverage — the preconditions it chains onto one fallback and
 //! the φ its seal joins the two outcomes with.
 
-use inkwell::context::Context;
-use inkwell::types::BasicType;
+use axle_common::IntBits;
 
-use super::i64_fn_fixture;
+use super::{i64_fn_fixture, is_conditional_branch};
 use crate::builder::{IntCmp, OrderRel};
-use crate::ir::FnBuilder;
+use crate::ir::Context;
 use crate::regions::{FastPath, FastPathLabels};
 
 fn labels() -> FastPathLabels<'static> {
@@ -21,14 +20,15 @@ fn labels() -> FastPathLabels<'static> {
 /// two incomings the join has predecessors.
 #[test]
 fn test_fast_path_seals_a_verifiable_two_precondition_phi() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let path = FastPath::open(&fb, labels()).expect("open in the entry block");
     let positive = fb
@@ -44,7 +44,7 @@ fn test_fast_path_seals_a_verifiable_two_precondition_phi() {
         .int_compare(
             IntCmp::signed(OrderRel::Lt),
             x,
-            i64t.const_int(64, false),
+            i64t.const_bits(64, false),
             "small",
         )
         .expect("the second condition, safe only past the first");
@@ -55,17 +55,12 @@ fn test_fast_path_seals_a_verifiable_two_precondition_phi() {
         .otherwise(&fb, Some(doubled.into()))
         .expect("otherwise");
     let joined = path
-        .seal(
-            &fb,
-            i64t.as_basic_type_enum(),
-            Some(i64t.const_zero().into()),
-            "answer",
-        )
+        .seal(&fb, i64t.into(), Some(i64t.const_zero().into()), "answer")
         .expect("seal");
-    fb.ret(Some(&joined)).expect("the join returns the phi");
+    fb.ret(Some(joined)).expect("the join returns the phi");
 
     assert_valid!(module);
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains("br i1 %positive, label %hdr, label %slow")
             && ir.contains("br i1 %small, label %fast, label %slow"),
@@ -86,14 +81,15 @@ fn test_fast_path_seals_a_verifiable_two_precondition_phi() {
 /// predecessor — malformed, with nothing at the guard to point at.
 #[test]
 fn test_fast_path_keys_the_phi_on_the_block_the_hot_path_ends_in() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let path = FastPath::open(&fb, labels()).expect("open");
     let positive = fb
@@ -114,17 +110,12 @@ fn test_fast_path_keys_the_phi_on_the_block_the_hot_path_ends_in() {
     let joined = path
         .otherwise(&fb, Some(doubled.into()))
         .expect("otherwise")
-        .seal(
-            &fb,
-            i64t.as_basic_type_enum(),
-            Some(i64t.const_zero().into()),
-            "answer",
-        )
+        .seal(&fb, i64t.into(), Some(i64t.const_zero().into()), "answer")
         .expect("seal");
-    fb.ret(Some(&joined)).expect("the join returns");
+    fb.ret(Some(joined)).expect("the join returns");
 
     assert_valid!(module);
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains("%fast.after ]"),
         "the phi's hot incoming is the block the path ends in:\n{ir}"
@@ -140,14 +131,15 @@ fn test_fast_path_keys_the_phi_on_the_block_the_hot_path_ends_in() {
 /// block with two terminators.
 #[test]
 fn test_fast_path_gives_a_self_terminated_hot_path_no_phi_incoming() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let path = FastPath::open(&fb, labels()).expect("open");
     let positive = fb
@@ -159,18 +151,18 @@ fn test_fast_path_gives_a_self_terminated_hot_path_no_phi_incoming() {
         )
         .expect("the condition");
     path.require(&fb, positive, "fast").expect("guard");
-    fb.ret(Some(&i64t.const_zero()))
+    fb.ret(Some(i64t.const_zero().into()))
         .expect("the hot path returns");
 
     let joined = path
         .otherwise(&fb, Some(x.into()))
         .expect("otherwise, over a terminated path")
-        .seal(&fb, i64t.as_basic_type_enum(), Some(x.into()), "answer")
+        .seal(&fb, i64t.into(), Some(x.into()), "answer")
         .expect("seal");
-    fb.ret(Some(&joined)).expect("the join returns");
+    fb.ret(Some(joined)).expect("the join returns");
 
     assert_valid!(module);
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         !ir.contains("%fast ]"),
         "a hot path that returned is not a predecessor of the join:\n{ir}"
@@ -186,14 +178,15 @@ fn test_fast_path_gives_a_self_terminated_hot_path_no_phi_incoming() {
 /// the CFG, which is why it is asserted on the block order itself.
 #[test]
 fn test_fast_path_lays_the_fallback_and_join_behind_the_hot_blocks() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let path = FastPath::open(&fb, labels()).expect("open");
     let positive = fb
@@ -209,7 +202,7 @@ fn test_fast_path_lays_the_fallback_and_join_behind_the_hot_blocks() {
         .int_compare(
             IntCmp::signed(OrderRel::Lt),
             x,
-            i64t.const_int(64, false),
+            i64t.const_bits(64, false),
             "small",
         )
         .expect("the second condition");
@@ -217,21 +210,13 @@ fn test_fast_path_lays_the_fallback_and_join_behind_the_hot_blocks() {
 
     path.otherwise(&fb, Some(x.into()))
         .expect("otherwise")
-        .seal(
-            &fb,
-            i64t.as_basic_type_enum(),
-            Some(i64t.const_zero().into()),
-            "answer",
-        )
+        .seal(&fb, i64t.into(), Some(i64t.const_zero().into()), "answer")
         .expect("seal");
-    fb.ret(Some(&i64t.const_zero())).expect("the join returns");
+    fb.ret(Some(i64t.const_zero().into()))
+        .expect("the join returns");
 
     assert_valid!(module);
-    let order: Vec<String> = f
-        .get_basic_blocks()
-        .iter()
-        .map(|bb| bb.get_name().to_string_lossy().into_owned())
-        .collect();
+    let order: Vec<String> = f.blocks().map(|bb| bb.name()).collect();
     assert_eq!(
         order,
         vec!["entry", "hdr", "fast", "slow", "done"],
@@ -243,18 +228,17 @@ fn test_fast_path_lays_the_fallback_and_join_behind_the_hot_blocks() {
 /// the work after the region emits there.
 #[test]
 fn test_fast_path_close_emits_no_phi_and_lands_at_the_join() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
-    let slot = fb
-        .alloca(i64t.as_basic_type_enum(), "slot")
-        .expect("a slot");
+    let slot = fb.alloca(i64t, "slot").expect("a slot");
     fb.store(slot, i64t.const_zero()).expect("init");
     let path = FastPath::open(&fb, labels()).expect("open");
     let positive = fb
@@ -273,12 +257,12 @@ fn test_fast_path_close_emits_no_phi_and_lands_at_the_join() {
         .expect("close");
 
     let read = fb
-        .load(i64t.as_basic_type_enum(), slot, "read")
+        .load(i64t, slot, "read")
         .expect("the join reads the slot");
-    fb.ret(Some(&read)).expect("the join returns");
+    fb.ret(Some(read.into())).expect("the join returns");
 
     assert_valid!(module);
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         !ir.contains(" phi "),
         "a valueless region owes no phi:\n{ir}"
@@ -290,14 +274,15 @@ fn test_fast_path_close_emits_no_phi_and_lands_at_the_join() {
 /// which — nor that either is.
 #[test]
 fn test_fast_path_hands_back_each_branch_it_emitted() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let path = FastPath::open(&fb, labels()).expect("open");
     let positive = fb
@@ -310,14 +295,14 @@ fn test_fast_path_hands_back_each_branch_it_emitted() {
         .expect("the condition");
     let branch = path.require(&fb, positive, "fast").expect("guard");
     assert!(
-        branch.is_conditional().expect("the guard emits a branch"),
+        is_conditional_branch(branch),
         "the handed-back instruction is the conditional one a profile attaches to"
     );
     path.otherwise(&fb, None)
         .expect("otherwise")
         .close(&fb)
         .expect("close");
-    fb.ret(Some(&x)).expect("the join returns");
+    fb.ret(Some(x.into())).expect("the join returns");
     assert_valid!(module);
 }
 
@@ -328,14 +313,15 @@ fn test_fast_path_hands_back_each_branch_it_emitted() {
 /// rejected by `verify()` far from the path that skipped its value.
 #[test]
 fn test_fast_path_seal_refuses_paths_that_disagree_about_a_value() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let path = FastPath::open(&fb, labels()).expect("open");
     let positive = fb
@@ -349,7 +335,7 @@ fn test_fast_path_seal_refuses_paths_that_disagree_about_a_value() {
     path.require(&fb, positive, "fast").expect("guard");
     path.otherwise(&fb, None)
         .expect("otherwise, with no value")
-        .seal(&fb, i64t.as_basic_type_enum(), Some(x.into()), "answer")
+        .seal(&fb, i64t.into(), Some(x.into()), "answer")
         .expect_err("a fallback value with no hot value is not a phi");
 }
 
@@ -358,26 +344,23 @@ fn test_fast_path_seal_refuses_paths_that_disagree_about_a_value() {
 /// having to special-case it.
 #[test]
 fn test_fast_path_with_no_precondition_leaves_an_unreachable_fallback() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let path = FastPath::open(&fb, labels()).expect("open");
     path.otherwise(&fb, Some(x.into()))
         .expect("otherwise")
-        .seal(
-            &fb,
-            i64t.as_basic_type_enum(),
-            Some(i64t.const_zero().into()),
-            "answer",
-        )
+        .seal(&fb, i64t.into(), Some(i64t.const_zero().into()), "answer")
         .expect("seal");
-    fb.ret(Some(&i64t.const_zero())).expect("the join returns");
+    fb.ret(Some(i64t.const_zero().into()))
+        .expect("the join returns");
 
     assert_valid!(module);
 }

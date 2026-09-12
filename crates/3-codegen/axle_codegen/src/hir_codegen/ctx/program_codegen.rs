@@ -14,22 +14,18 @@
 
 use std::collections::HashMap;
 
-use inkwell::builder::Builder;
-use inkwell::context::Context;
-use inkwell::module::Module;
-use inkwell::targets::{InitializationConfig, Target};
-use inkwell::values::{BasicValueEnum, FunctionValue, GlobalValue, PointerValue};
-
-use axle_codegen_kernel::annotate::MdBuilder;
-use axle_codegen_kernel::ir::Addr;
-use axle_codegen_kernel::module::GlobalScope;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{HirProgram, TypeIndices};
+
+use axle_codegen_kernel::annotate::MdBuilder;
+use axle_codegen_kernel::ir::{Addr, Builder, Context, Function, Global, Pointer, Value};
+use axle_codegen_kernel::module::{GlobalScope, Module};
+use axle_codegen_kernel::types::Types;
 
 use super::emit_state::EmitState;
 use super::module_target;
 use crate::abi_resolver::AbiResolver;
-use crate::error::{internal_err, msg, CodegenError};
+use crate::error::CodegenError;
 use crate::hir_codegen::builtins::{self, BuiltinRouter};
 use crate::hir_codegen::optimization::tbaa::TbaaTree;
 use crate::hir_codegen::{
@@ -93,12 +89,12 @@ pub(crate) struct ModuleCg<'ctx> {
     /// * Spawn thunks created by
     ///   [`crate::hir_codegen::concurrency::thunk::build_thunk`] —
     ///   internal trampolines named `__axle_spawn_thunk_<n>` and
-    ///   captured directly as `FunctionValue`, never stored in
+    ///   captured directly as `Function`, never stored in
     ///   this index.
     ///
     /// The freeze flag therefore protects the *index stability* of
     /// `FunctionId`, not the absence of `add_function` calls in pass 3.
-    pub(crate) functions: Vec<FunctionValue<'ctx>>,
+    pub(crate) functions: Vec<Function<'ctx>>,
     /// Set to `true` between pass 2 and pass 3 by
     /// [`Self::freeze`]. Mirrors the `IdTable::frozen`
     /// invariant in sema: a pass-3 push to
@@ -116,7 +112,7 @@ pub(crate) struct ModuleCg<'ctx> {
     /// O(1) index lookup beats the hash + probe path. `None` until
     /// the literal is first materialised in
     /// [`crate::hir_codegen::expr::leaves::string_literal::lower`].
-    pub(crate) string_globals: Vec<Option<GlobalValue<'ctx>>>,
+    pub(crate) string_globals: Vec<Option<Global<'ctx>>>,
     /// Lazily-allocated arena fast-path thread-local globals
     /// (cursor / chunk_base / chunk_end). Created on first arena
     /// allocation via
@@ -137,7 +133,7 @@ pub(crate) struct ModuleCg<'ctx> {
     /// single `@cstr.N` rather than one per call site. Interning at codegen
     /// time collapses private globals LLVM's own global-merging would only
     /// reach later, if at all.
-    pub(crate) cstring_cache: HashMap<String, PointerValue<'ctx>>,
+    pub(crate) cstring_cache: HashMap<String, Pointer<'ctx>>,
     /// TBAA metadata cache. Lazily memoises root /
     /// leaf / access-tag nodes so identical HIR types share the
     /// same metadata identity across the module — LLVM's TBAA
@@ -148,7 +144,7 @@ pub(crate) struct ModuleCg<'ctx> {
 impl<'ctx> ModuleCg<'ctx> {
     /// Append a freshly-declared LLVM function. Asserts the function
     /// table has not been frozen yet — pass 3 must not call this.
-    pub(in crate::hir_codegen) fn declare_function(&mut self, f: FunctionValue<'ctx>) {
+    pub(in crate::hir_codegen) fn declare_function(&mut self, f: Function<'ctx>) {
         assert!(
             !self.frozen,
             "ModuleCg::declare_function called after freeze \
@@ -207,20 +203,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         hir: &'hir HirProgram,
         opts: CodegenOptions,
     ) -> Result<Self, CodegenError> {
-        // Initialize the native target so the module carries a valid
-        // triple for `binary::compile_module_to_object`. Propagate
-        // failures as internal codegen errors rather than panicking —
-        // LLVM built without the host backend (CI, minimal Docker
-        // images) would otherwise crash the whole process.
-        Target::initialize_native(&InitializationConfig::default())
-            .map_err(|e| internal_err(msg::llvm_native_target_init(e)))?;
-        let module = context.create_module(module_name);
+        let module = context.open_module(module_name);
         // The triple AND data layout are pinned BEFORE any IR exists, from
         // the *requested* target rather than the host — see
         // `super::module_target` for why that ordering is the whole point.
         module_target::pin(&module, &opts.target);
-        let builder = context.create_builder();
-        let mut type_mapper = types::HirTypeMapper::new(context);
+        let builder = context.open_builder();
+        let mut type_mapper = types::HirTypeMapper::new(context.types());
         type_mapper.set_stdlib_handle_classes(&hir.stdlib_handle_classes);
         type_mapper.set_tagged_nullable_user_ids(hir.tagged_nullable_user_ids());
         // Class TypeIds drive the pointer ABI for bare `User(class)`
@@ -292,11 +281,20 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Single source of truth so callers stop hand-typing
     /// `AbiResolver::new(&cg.stdlib_meta)` at every runtime/internal
     /// symbol resolution site.
+    /// The LLVM type family of the context this program is emitted into.
+    ///
+    /// The door for a site with no builder in reach — a signature being
+    /// declared, a layout being measured — so it names a width the same way a
+    /// lowerer does and the two cannot answer differently.
+    pub(in crate::hir_codegen) fn types(&self) -> Types<'ctx> {
+        self.context.types()
+    }
+
     pub(in crate::hir_codegen) fn abi(&self) -> AbiResolver<'_> {
         AbiResolver::new(&self.stdlib_meta)
     }
 
-    /// Lower a [`HirExpr`] to its LLVM [`BasicValueEnum`].
+    /// Lower a [`HirExpr`] to its LLVM [`Value`].
     ///
     /// Thin method wrapper over [`crate::hir_codegen::expr::lower`]
     /// so call sites read `cg.lower_expr(e)` instead of
@@ -304,7 +302,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn lower_expr(
         &mut self,
         expr: &axle_hir::HirExpr,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    ) -> Result<Value<'ctx>, CodegenError> {
         dispatch_expr::lower(self, expr)
     }
 
@@ -411,6 +409,11 @@ fn should_skip_body_emission(f: &axle_hir::HirFunction) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_common::abi::symbol;
+    use axle_common::IntBits;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirBlock, HirFunction, HirStmt, HirStmtKind, HirType};
+
+    use axle_codegen_kernel::calls::FnParams;
 
     use super::*;
     use crate::hir_codegen;
@@ -439,7 +442,7 @@ mod tests {
     /// which is the state the guard is meant to reach.
     #[test]
     fn test_declare_runtime_takes_its_shape_from_the_catalogue() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = fresh(&context, &hir);
 
@@ -447,9 +450,10 @@ mod tests {
             .declare_runtime(symbol::MALLOC)
             .expect("a catalogued symbol declares");
         assert_eq!(
-            f.get_type(),
-            cg.opaque_ptr_type()
-                .fn_type(&[context.i64_type().into()], false)
+            f.repr(),
+            FnParams::new()
+                .and(context.types().int(IntBits::B64))
+                .fn_type(cg.pointer_type())
         );
     }
 
@@ -458,7 +462,7 @@ mod tests {
     /// says so through `declare_shaped_fn`.
     #[test]
     fn test_declare_runtime_refuses_an_uncatalogued_symbol() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = fresh(&context, &hir);
 
@@ -473,30 +477,30 @@ mod tests {
     /// a site declaring `ptr(i32)` allocates from half a register.
     #[test]
     fn test_declare_shaped_fn_refuses_a_catalogued_symbol() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = fresh(&context, &hir);
 
-        let narrow = context
-            .ptr_type(inkwell::AddressSpace::default())
-            .fn_type(&[context.i32_type().into()], false);
+        let narrow = FnParams::new()
+            .and(context.types().int(IntBits::B32))
+            .fn_type(context.types().pointer());
         assert!(cg.declare_shaped_fn(symbol::MALLOC, narrow).is_err());
         assert!(cg.declare_runtime(symbol::MALLOC).is_ok());
     }
 
     /// The shaped door still refuses a second, different declaration of one
     /// symbol — dedup is by name, so without it the second site would receive
-    /// the first's `FunctionValue` and call it through the wrong frame.
+    /// the first's `Function` and call it through the wrong frame.
     #[test]
     fn test_declare_shaped_fn_refuses_a_second_shape_for_one_symbol() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = fresh(&context, &hir);
 
-        let void = context.void_type().fn_type(&[], false);
-        let other = context
-            .void_type()
-            .fn_type(&[context.i32_type().into()], false);
+        let void = FnParams::new().fn_type_void(context.types());
+        let other = FnParams::new()
+            .and(context.types().int(IntBits::B32))
+            .fn_type_void(context.types());
         assert!(cg.declare_shaped_fn("llvm.some.intrinsic", void).is_ok());
         assert!(cg.declare_shaped_fn("llvm.some.intrinsic", other).is_err());
     }
@@ -510,12 +514,12 @@ mod tests {
     #[test]
     #[should_panic(expected = "write-once")]
     fn test_freeze_then_declare_function_panics() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = fresh(&context, &hir);
 
-        let fn_ty = context.void_type().fn_type(&[], false);
-        let f = cg.mcg.module.add_function("post_freeze", fn_ty, None);
+        let fn_ty = FnParams::new().fn_type_void(context.types());
+        let f = cg.mcg.module.declare_function("post_freeze", fn_ty, None);
         cg.mcg.freeze();
         // Must panic: declaring into the frozen table is forbidden.
         cg.mcg.declare_function(f);
@@ -523,13 +527,13 @@ mod tests {
 
     #[test]
     fn test_declare_runtime_fn_first_declaration_succeeds() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = fresh(&context, &hir);
 
-        let fn_ty = context
-            .void_type()
-            .fn_type(&[context.i64_type().into()], false);
+        let fn_ty = FnParams::new()
+            .and(context.types().int(IntBits::B64))
+            .fn_type_void(context.types());
         let declared = cg.declare_shaped_fn("axle_drift_probe", fn_ty);
 
         assert!(declared.is_ok(), "first declaration must succeed");
@@ -537,25 +541,25 @@ mod tests {
 
     #[test]
     fn test_declare_runtime_fn_same_signature_reuses_value() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = fresh(&context, &hir);
 
-        let fn_ty = context
-            .void_type()
-            .fn_type(&[context.i64_type().into()], false);
+        let fn_ty = FnParams::new()
+            .and(context.types().int(IntBits::B64))
+            .fn_type_void(context.types());
         let first = cg
             .declare_shaped_fn("axle_drift_probe", fn_ty)
             .expect("first declaration must succeed");
         // Re-declaring with an identical signature is the nominal
-        // idempotent path: same `FunctionValue`, no error.
+        // idempotent path: same `Function`, no error.
         let second = cg
             .declare_shaped_fn("axle_drift_probe", fn_ty)
             .expect("re-declaration with the same signature must succeed");
 
         assert_eq!(
             first, second,
-            "idempotent re-declaration must return the cached FunctionValue"
+            "idempotent re-declaration must return the cached Function"
         );
     }
 
@@ -591,24 +595,24 @@ mod tests {
         hir.push_function(native);
         hir.push_function(regular);
 
-        let context = Context::create();
+        let context = Context::new();
         let module = hir_codegen::compile_hir_to_module(&hir, &context, "t")
             .expect("native + regular program must compile");
         module.verify().expect("emitted module must verify");
 
         let ext = module
-            .get_function("ext")
+            .function("ext")
             .expect("an extern \"C\" fn must be declared");
         assert_eq!(
-            ext.count_basic_blocks(),
+            ext.block_count(),
             0,
             "an extern \"C\" fn must stay a bodyless extern declaration"
         );
         let user = module
-            .get_function("user")
+            .function("user")
             .expect("regular fn must be declared");
         assert!(
-            user.count_basic_blocks() > 0,
+            user.block_count() > 0,
             "the regular fn following an extern \"C\" fn must have its body emitted"
         );
     }
@@ -619,9 +623,6 @@ mod tests {
     /// unsubstituted `TypeParam` is never lowered.
     #[test]
     fn test_compile_skips_template_body() {
-        use axle_diagnostics::Span;
-        use axle_hir::{HirBlock, HirFunction, HirStmt, HirStmtKind, HirType};
-
         let template = HirFunction {
             name: "template_method".into(),
             return_type: HirType::Unit,
@@ -636,16 +637,16 @@ mod tests {
         let mut hir = HirProgram::new();
         hir.push_function(template);
 
-        let context = Context::create();
+        let context = Context::new();
         let module = hir_codegen::compile_hir_to_module(&hir, &context, "t")
             .expect("template-only program must compile");
         module.verify().expect("emitted module must verify");
 
         let f = module
-            .get_function("template_method")
+            .function("template_method")
             .expect("template method is still declared (signature only)");
         assert_eq!(
-            f.count_basic_blocks(),
+            f.block_count(),
             0,
             "a template body must be skipped at pass 3 — declaration only, no body"
         );
@@ -653,23 +654,23 @@ mod tests {
 
     #[test]
     fn test_declare_runtime_fn_divergent_signature_is_rejected() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = fresh(&context, &hir);
 
         // First site: `void (i64)`.
-        let first_ty = context
-            .void_type()
-            .fn_type(&[context.i64_type().into()], false);
+        let first_ty = FnParams::new()
+            .and(context.types().int(IntBits::B64))
+            .fn_type_void(context.types());
         cg.declare_shaped_fn("axle_drift_probe", first_ty)
             .expect("first declaration must succeed");
 
         // Second site: same symbol, divergent return type + arg width.
         // Without the drift guard this would silently hand back the
         // first declaration's `void (i64)` value, corrupting the IR.
-        let second_ty = context
-            .i32_type()
-            .fn_type(&[context.i32_type().into()], false);
+        let second_ty = FnParams::new()
+            .and(context.types().int(IntBits::B32))
+            .fn_type(context.types().int(IntBits::B32));
         let conflict = cg.declare_shaped_fn("axle_drift_probe", second_ty);
 
         assert!(
@@ -684,10 +685,7 @@ mod tests {
     /// the unwind routing relies on is locked without a full LLVM body.
     #[test]
     fn test_current_depths_sum_pending_frames() {
-        use axle_diagnostics::Span;
-        use axle_hir::HirBlock;
-
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = fresh(&context, &hir);
 
@@ -717,10 +715,7 @@ mod tests {
     /// pins it.
     #[test]
     fn test_reset_clears_function_scoped_stacks() {
-        use axle_diagnostics::Span;
-        use axle_hir::HirBlock;
-
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = fresh(&context, &hir);
 

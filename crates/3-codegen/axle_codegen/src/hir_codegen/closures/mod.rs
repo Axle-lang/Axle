@@ -20,11 +20,11 @@
 //! from the ordered capture field types — so LLVM interns one anonymous
 //! struct and the store side and the load side agree by identity.
 
-use inkwell::types::{BasicType, StructType};
-use inkwell::values::BasicValueEnum;
-
-use axle_codegen_kernel::{calls, downcast};
 use axle_hir::{CaptureSource, EnvTier, HirClosure, HirType, LocalId};
+
+use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::types::{Packing, StructRepr};
+use axle_codegen_kernel::{calls, downcast};
 
 use super::expr::leaves::locals;
 use super::ProgramCodegen;
@@ -38,13 +38,10 @@ use crate::labels;
 pub(in crate::hir_codegen) fn lower_closure<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     closure: &HirClosure,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // The hoisted body already carries the closure ABI (`closure_env` is
     // `Some`), so its `FunctionValue` is the code pointer directly.
-    let code = cg
-        .resolve_function(closure.fid)?
-        .as_global_value()
-        .as_pointer_value();
+    let code = cg.resolve_function(closure.fid)?.address();
 
     let field_tys: Vec<HirType> = closure.captures.iter().map(|c| c.ty.clone()).collect();
     let env_st = env_struct_type(cg, &field_tys)?;
@@ -52,9 +49,7 @@ pub(in crate::hir_codegen) fn lower_closure<'ctx, 'hir>(
     // Allocate the environment in the tier sema stamped.
     let env_ptr = match closure.env_tier {
         EnvTier::Heap => cg.emit_struct_malloc(env_st)?,
-        EnvTier::Stack => cg
-            .entry_slot(env_st.as_basic_type_enum(), labels::LL_CLOSURE_ENV)?
-            .ptr(),
+        EnvTier::Stack => cg.entry_slot(env_st.into(), labels::LL_CLOSURE_ENV)?.ptr(),
         // Stage 1 never stamps `Shared` — a refcounted environment is a
         // later stage. Fail loudly rather than emit a wrong-tier alloc.
         EnvTier::Shared => return Err(internal_err(msg::UNSUPPORTED_CLOSURE_SHARED_ENV)),
@@ -108,7 +103,7 @@ pub(in crate::hir_codegen) fn lower_closure<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn lower_env_capture<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     index: u32,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // The environment struct type is derived from the current function's
     // stamped `closure_env` layout — identical to the one the creating
     // frame built the environment with.
@@ -219,12 +214,12 @@ pub(in crate::hir_codegen) fn lower_drop_closure_env<'ctx, 'hir>(
 fn env_struct_type<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     field_tys: &[HirType],
-) -> Result<StructType<'ctx>, CodegenError> {
+) -> Result<StructRepr<'ctx>, CodegenError> {
     let mut fields = Vec::with_capacity(field_tys.len());
     for t in field_tys {
         fields.push(cg.mcg.type_mapper.map(t)?);
     }
-    Ok(cg.context.struct_type(&fields, false))
+    Ok(cg.types().struct_of(&fields, Packing::Padded))
 }
 
 /// Read a captured binding in the creating frame — a `Local` or a `Param`
@@ -233,7 +228,7 @@ fn env_struct_type<'ctx, 'hir>(
 fn read_capture_source<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     source: &CaptureSource,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     match source {
         CaptureSource::Local(id) => locals::load_local(cg, id.0),
         CaptureSource::Param(id) => locals::load_param(cg, id.0),

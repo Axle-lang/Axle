@@ -5,14 +5,14 @@
 //! `tests/samples/control_flow/try_*` can only check by observable
 //! behaviour.
 
-use inkwell::context::Context;
-
 use axle_common::abi::symbol;
 use axle_diagnostics::Span;
 use axle_hir::{
     FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirCatchClause, HirExpr, HirExprKind,
     HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTryCatchStmt, HirType, LocalId, TypeId,
 };
+
+use axle_codegen_kernel::ir::Context;
 
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::compile_hir_to_module;
@@ -113,10 +113,10 @@ fn compile_try(try_stmt: HirTryCatchStmt) -> String {
     ];
     let mut hir = HirProgram::new();
     hir.push_function(fn_from_stmts("f", HirType::I32, stmts));
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").expect("try/finally must compile");
     module.verify().expect("emitted IR must verify");
-    module.print_to_string().to_string()
+    module.ir_text()
 }
 
 /// A `try { return 1; } finally { }` carries no catch clauses: the
@@ -157,7 +157,7 @@ fn test_dispatch_chain_non_class_catch_type_is_internal_err() {
     ];
     let mut hir = HirProgram::new();
     hir.push_function(fn_from_stmts("f", HirType::I32, stmts));
-    let ctx = Context::create();
+    let ctx = Context::new();
     let errs = compile_hir_to_module(&hir, &ctx, "t")
         .expect_err("a non-class catch type must fail codegen");
     assert!(
@@ -278,10 +278,10 @@ fn test_post_call_unwind_no_try_scope_clears_exception_before_finally() {
     ];
     hir.push_function(fn_from_stmts("f", HirType::I32, stmts));
 
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").expect("catch-body call must compile");
     module.verify().expect("emitted IR must verify");
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
 
     // Scope the ordering assertions to the unwind path. The label
     // *definition* (`post_call.unwind:`, with the colon) starts the
@@ -331,11 +331,11 @@ fn test_match_any_id_unions_subclass_ids() {
     ];
     hir.push_function(fn_from_stmts("f", HirType::I32, stmts));
 
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module =
         compile_hir_to_module(&hir, &ctx, "t").expect("catch on a base class must compile");
     module.verify().expect("emitted IR must verify");
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
 
     let base_cmp = ir_line_with(&ir, &labels::ll_try_dispatch_cmp_sub(0, 0));
     assert!(

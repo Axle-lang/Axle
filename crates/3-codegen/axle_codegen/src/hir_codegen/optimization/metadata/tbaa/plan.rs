@@ -6,9 +6,9 @@
 //! (field types + `TargetData` offsets), never an HIR expression shape,
 //! so the offsets it stamps are the same ones the field GEPs use.
 
-use inkwell::types::StructType;
-
 use axle_hir::{AliasClass, HirTypeDef, TypeId};
+
+use axle_codegen_kernel::types::StructRepr;
 
 use super::class::FieldDesc;
 use super::tree::FieldTbaaPlan;
@@ -27,7 +27,7 @@ use crate::hir_codegen::{read, ProgramCodegen};
 fn physical_field_descs(
     cg: &ProgramCodegen<'_, '_>,
     origin: TypeId,
-    st: &StructType<'_>,
+    st: StructRepr<'_>,
 ) -> Option<Vec<FieldDesc>> {
     let def = cg.type_def(origin)?;
     let user_fields = match def {
@@ -63,7 +63,7 @@ fn physical_field_descs(
     // a throwable: its `__type_id` tag trails the user fields.
     let is_class_def = matches!(def, HirTypeDef::Class { .. } | HirTypeDef::Exception { .. });
     let trailing_tag = is_class_def && header_slots == 0;
-    let n = st.count_fields();
+    let n = st.field_count();
     // Guard: the LLVM slot count must match the layout we reconstruct.
     // A divergence (inheritance flattening, a hidden slot) would make
     // the physical→logical mapping below wrong, so skip rather than
@@ -120,7 +120,7 @@ pub(in crate::hir_codegen) fn field_tbaa_plan(
     // (`TbaaTree` refuses it rather than declaring them equal).
     let type_name = read::class::qualified_name(cg, origin)?;
     let st = cg.resolve_struct_type(origin).ok()?;
-    let fields = physical_field_descs(cg, origin, &st)?;
+    let fields = physical_field_descs(cg, origin, st)?;
     let phys = cg.phys_field_index(origin, logical_index) as usize;
     let &FieldDesc {
         leaf: access,

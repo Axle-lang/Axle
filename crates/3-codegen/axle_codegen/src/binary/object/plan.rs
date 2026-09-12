@@ -5,11 +5,9 @@
 
 use std::path::Path;
 
-use inkwell::targets::TargetMachine;
-use inkwell::OptimizationLevel;
-
-use axle_codegen_kernel::machine::{EmitFormat, Reloc};
 use axle_common::Profiler;
+
+use axle_codegen_kernel::machine::{EmitFormat, Machine, OptLevel, Reloc};
 
 use crate::binary::linker::LinkConfig;
 use crate::target::TargetSpec;
@@ -28,7 +26,7 @@ pub enum TargetCpu {
     Native,
 }
 
-/// Where the `TargetMachine` an emit site codegens through comes from.
+/// Where the `Machine` an emit site codegens through comes from.
 ///
 /// An enum rather than an optional machine beside a CPU / opt / reloc trio,
 /// because in each shape the other fields mean nothing: a shared machine was
@@ -38,11 +36,11 @@ pub(crate) enum MachineSource<'a> {
     /// A machine the caller already built and wants reused — the pass
     /// pipeline's, so the object is emitted for exactly the target the module
     /// was optimised for, and the machine is built once per compile.
-    Shared(&'a TargetMachine),
+    Shared(&'a Machine),
     /// Build one for the module's own embedded triple.
     Build {
         cpu: TargetCpu,
-        opt: OptimizationLevel,
+        opt: OptLevel,
         reloc: Reloc,
     },
 }
@@ -76,7 +74,7 @@ impl<'a> ObjectEmit<'a> {
 ///
 /// The five travel together through every entry point down into
 /// [`objects_to_binary`](super::objects_to_binary), and `reloc` is the reason
-/// they are grouped rather than threaded: a built `TargetMachine` exposes no
+/// they are grouped rather than threaded: a built `Machine` exposes no
 /// getter for its relocation model, yet the linker stage needs it to decide
 /// `-no-pie`, so the value must arrive at both ends unchanged. Carrying them as
 /// one named plan is what keeps the two ends reading the same field instead of
@@ -119,7 +117,7 @@ mod tests {
         let object = ObjectEmit::object(
             MachineSource::Build {
                 cpu: TargetCpu::Generic,
-                opt: OptimizationLevel::None,
+                opt: OptLevel::None,
                 reloc: machine::DEFAULT_RELOC,
             },
             None,

@@ -9,14 +9,14 @@
 //! `HirProgram` and assert the OOM poll is absent, locking the abort-on-OOM
 //! contract structurally.
 
-use inkwell::context::Context;
-
 use axle_common::abi::symbol;
 use axle_diagnostics::Span;
 use axle_hir::{
     HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirExprKind, HirField, HirFunction,
     HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId, Visibility,
 };
+
+use axle_codegen_kernel::ir::Context;
 
 use crate::hir_codegen::compile_hir_to_module;
 
@@ -79,10 +79,10 @@ fn compile_refcount_roundtrip_ir() -> String {
     };
     hir.push_function(f);
 
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").expect("module compiles");
     module.verify().expect("module verifies");
-    module.print_to_string().to_string()
+    module.ir_text()
 }
 
 /// The inlined strong-count bump emits an `atomicrmw add … monotonic` on the
@@ -179,10 +179,10 @@ fn test_shared_alloc_emits_no_oom_poll() {
     };
     hir.push_function(make);
 
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").expect("module compiles");
     module.verify().expect("module verifies");
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
 
     assert!(
         ir.contains(symbol::SHARED_ALLOC),
@@ -230,10 +230,10 @@ fn test_heap_alloc_emits_no_oom_exception_poll() {
     };
     hir.push_function(make);
 
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").expect("module compiles");
     module.verify().expect("module verifies");
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
 
     assert!(
         !ir.contains(symbol::HAS_EXCEPTION),

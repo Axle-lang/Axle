@@ -33,13 +33,12 @@
 //! `}`, so the colourer cannot reuse the slot for a sibling scope.
 //! Tightening this requires a HIR-side scope tracker.
 
-use inkwell::context::Context;
-use inkwell::module::Module;
-use inkwell::values::{FunctionValue, PointerValue};
+use axle_common::IntBits;
 
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
-use axle_codegen_kernel::ir::{FnBuilder, IrResult};
-use axle_codegen_kernel::{module, types};
+use axle_codegen_kernel::ir::{Context, FnBuilder, Function, IrResult, Pointer};
+use axle_codegen_kernel::module;
+use axle_codegen_kernel::module::Module;
 
 use crate::labels;
 
@@ -54,7 +53,7 @@ const INTR_LIFETIME_END: &str = labels::LL_INTR_LIFETIME_END;
 /// datalayout), computed at the alloca site where the type is known.
 #[derive(Clone, Copy)]
 pub(crate) struct LifetimeSlot<'ctx> {
-    pub(crate) ptr: PointerValue<'ctx>,
+    pub(crate) ptr: Pointer<'ctx>,
     pub(crate) size: u64,
 }
 
@@ -70,28 +69,25 @@ fn declare_lifetime_intrinsic<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
     name: &str,
-) -> IrResult<FunctionValue<'ctx>> {
-    let ptr_ty = types::opaque_ptr_type(context);
-    let i64_ty = context.i64_type();
+) -> IrResult<Function<'ctx>> {
+    let ptr_ty = context.types().pointer();
+    let i64_ty = context.types().int(IntBits::B64);
     let signature = FnParams::new()
         .and(i64_ty)
         .and(ptr_ty)
-        .fn_type_void(context);
+        .fn_type_void(context.types());
     module::get_or_declare_fn(module, name, signature)
 }
 
 /// Idempotently fetch / declare the `llvm.lifetime.start.p0`
 /// intrinsic on the module.
-fn intr_start<'ctx>(
-    context: &'ctx Context,
-    module: &Module<'ctx>,
-) -> IrResult<FunctionValue<'ctx>> {
+fn intr_start<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> IrResult<Function<'ctx>> {
     declare_lifetime_intrinsic(context, module, INTR_LIFETIME_START)
 }
 
 /// Idempotently fetch / declare the `llvm.lifetime.end.p0`
 /// intrinsic on the module.
-fn intr_end<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> IrResult<FunctionValue<'ctx>> {
+fn intr_end<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> IrResult<Function<'ctx>> {
     declare_lifetime_intrinsic(context, module, INTR_LIFETIME_END)
 }
 
@@ -116,7 +112,10 @@ pub(in crate::hir_codegen) fn emit_start<'ctx>(
     let Ok(f) = intr_start(context, module) else {
         return;
     };
-    let size = context.i64_type().const_int(slot.size, false);
+    let size = context
+        .types()
+        .int(IntBits::B64)
+        .const_bits(slot.size, false);
     // Builder error is swallowed by design: lifetime markers are a
     // pure stack-colouring hint to LLVM. A failure to emit one
     // pessimises layout but cannot produce incorrect code, so we
@@ -136,38 +135,35 @@ pub(in crate::hir_codegen) fn emit_end<'ctx>(
     let Ok(f) = intr_end(context, module) else {
         return;
     };
-    let size = context.i64_type().const_int(slot.size, false);
+    let size = context
+        .types()
+        .int(IntBits::B64)
+        .const_bits(slot.size, false);
     // See `emit_start` for why the builder error is swallowed.
     let _ = fb.call(f, &CallArgs::new().and(size).and(slot.ptr), labels::LL_NOOP);
 }
 
 #[cfg(test)]
 mod tests {
+    use axle_codegen_kernel::calls::FnParams;
+
     use super::*;
 
     /// Count the declarations of `name` in the module.
     fn count_decls(module: &Module<'_>, name: &str) -> usize {
-        let mut count = 0;
-        let mut it = module.get_first_function();
-        while let Some(f) = it {
-            if f.get_name().to_string_lossy() == name {
-                count += 1;
-            }
-            it = f.get_next_function();
-        }
-        count
+        module.functions().filter(|f| f.name() == name).count()
     }
 
     #[test]
     fn lifetime_decls_are_idempotent() {
-        let context = Context::create();
-        let module = context.create_module("lifetime_decl_test");
+        let context = Context::new();
+        let module = context.open_module("lifetime_decl_test");
         let s1 = intr_start(&context, &module).expect("declare lifetime.start");
         let s2 = intr_start(&context, &module).expect("declare lifetime.start");
         let e1 = intr_end(&context, &module).expect("declare lifetime.end");
         let e2 = intr_end(&context, &module).expect("declare lifetime.end");
-        assert_eq!(s1.get_name(), s2.get_name());
-        assert_eq!(e1.get_name(), e2.get_name());
+        assert_eq!(s1.name(), s2.name());
+        assert_eq!(e1.name(), e2.name());
         assert_eq!(count_decls(&module, INTR_LIFETIME_START), 1);
         assert_eq!(count_decls(&module, INTR_LIFETIME_END), 1);
     }
@@ -178,24 +174,24 @@ mod tests {
     /// the module verifies.
     #[test]
     fn emit_start_end_uses_exact_abi_size() {
-        let context = Context::create();
-        let module = context.create_module("lifetime_emit_test");
-        let builder = context.create_builder();
-        let void_ty = context.void_type();
-        let f = module.add_function("with_alloca", void_ty.fn_type(&[], false), None);
-        let entry = context.append_basic_block(f, "entry");
-        builder.position_at_end(entry);
-        let i32_ty = context.i32_type();
-        let slot_ptr = builder.build_alloca(i32_ty, "tmp").expect("alloca");
+        let context = Context::new();
+        let module = context.open_module("lifetime_emit_test");
+        let builder = context.open_builder();
+        let signature = FnParams::new().fn_type_void(context.types());
+        let f = module.declare_function("with_alloca", signature, None);
+        let ir = builder.ir();
+        ir.position(ir.append_in(f, "entry"));
+        let i32_ty = context.types().int(IntBits::B32);
+        let slot_ptr = ir.alloca_in_entry(i32_ty, "tmp").expect("alloca");
         let slot = LifetimeSlot {
             ptr: slot_ptr,
             size: 4,
         };
-        emit_start(&context, &module, FnBuilder::new(&context, &builder), slot);
-        emit_end(&context, &module, FnBuilder::new(&context, &builder), slot);
-        builder.build_return(None).expect("build_return");
+        emit_start(&context, &module, builder.ir(), slot);
+        emit_end(&context, &module, builder.ir(), slot);
+        ir.ret(None).expect("the function returns");
 
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(
             ir.contains("llvm.lifetime.start") && ir.contains("llvm.lifetime.end"),
             "both lifetime markers must be emitted; got:\n{ir}"

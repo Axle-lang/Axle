@@ -11,8 +11,11 @@
 //! the arithmetic is *about*, and a reader looking for either question should
 //! not have to read the other's answer to find it.
 
-use inkwell::types::{ArrayType, BasicType, BasicTypeEnum};
+use inkwell::types::BasicTypeEnum;
 use inkwell::values::PointerValue;
+
+use super::sealed::Wraps;
+use super::{ArrayRepr, Pointer, Repr};
 
 /// How an indexable buffer lays its elements out, and — inseparably — the
 /// LLVM type the element GEP addresses through.
@@ -30,20 +33,20 @@ pub enum ElemGep<'ctx> {
     /// The element sits inline in a fixed `[N x T]` array (a `T[N]` stored
     /// in its parent object). Addressed with `[0, i]` on the array type:
     /// index 0 steps over the single array, `i` selects the element.
-    Inline(ArrayType<'ctx>),
+    Inline(ArrayRepr<'ctx>),
     /// The element sits in a flat `T`-typed buffer reached through a
     /// pointer (a heap allocation). Addressed with `[i]` striding by the
     /// element type.
-    Flat(BasicTypeEnum<'ctx>),
+    Flat(Repr<'ctx>),
 }
 
 impl<'ctx> ElemGep<'ctx> {
     /// The pointee type the GEP walks through — the array type for
     /// [`Self::Inline`], the element type for [`Self::Flat`]. A caller keys
     /// a GEP CSE cache on this so the two shapes never collide.
-    pub fn pointee(self) -> BasicTypeEnum<'ctx> {
+    pub fn pointee(self) -> Repr<'ctx> {
         match self {
-            ElemGep::Inline(arr) => arr.as_basic_type_enum(),
+            ElemGep::Inline(arr) => arr.into(),
             ElemGep::Flat(elem) => elem,
         }
     }
@@ -61,9 +64,9 @@ impl<'ctx> ElemGep<'ctx> {
     /// The two are asked in different places and confusing them is a
     /// wrong-width access, so each has its own name: `pointee` is what the GEP
     /// walks, this is what the resulting address holds.
-    pub fn element_type(self) -> BasicTypeEnum<'ctx> {
+    pub fn element_type(self) -> Repr<'ctx> {
         match self {
-            ElemGep::Inline(arr) => arr.get_element_type(),
+            ElemGep::Inline(arr) => arr.element(),
             ElemGep::Flat(elem) => elem,
         }
     }
@@ -97,18 +100,21 @@ impl<'ctx> Addr<'ctx> {
     /// *does* compute comes back as an [`Addr`] already, so reaching for this
     /// is a claim about a pointer whose provenance is elsewhere, and the claim
     /// is the caller's.
-    pub fn assume(ptr: PointerValue<'ctx>, holds: BasicTypeEnum<'ctx>) -> Self {
-        Self { ptr, holds }
+    pub fn assume(ptr: Pointer<'ctx>, holds: impl Into<Repr<'ctx>>) -> Self {
+        Self {
+            ptr: ptr.llvm(),
+            holds: holds.into().llvm(),
+        }
     }
 
     /// The raw pointer — for handing to a call, storing as a value, or
     /// comparing. Reading *through* it goes through [`FnBuilder::load_at`](super::FnBuilder::load_at).
-    pub fn ptr(self) -> PointerValue<'ctx> {
-        self.ptr
+    pub fn ptr(self) -> Pointer<'ctx> {
+        Pointer::wrap(self.ptr)
     }
 
     /// The type this address holds.
-    pub fn holds(self) -> BasicTypeEnum<'ctx> {
-        self.holds
+    pub fn holds(self) -> Repr<'ctx> {
+        Repr::wrap(self.holds)
     }
 }

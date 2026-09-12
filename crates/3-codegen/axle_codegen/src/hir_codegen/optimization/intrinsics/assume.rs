@@ -16,13 +16,10 @@
 //! The helper declares the intrinsic lazily (one decl per
 //! module) and emits the call at the builder's current position.
 
-use inkwell::context::Context;
-use inkwell::module::Module;
-use inkwell::values::FunctionValue;
-
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
-use axle_codegen_kernel::ir::Cond;
+use axle_codegen_kernel::ir::{Cond, Context, Function};
 use axle_codegen_kernel::module;
+use axle_codegen_kernel::module::Module;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
@@ -45,9 +42,9 @@ const INTR_ASSUME: &str = labels::LL_INTR_ASSUME;
 pub(in crate::hir_codegen) fn intr_assume<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
-) -> Result<FunctionValue<'ctx>, CodegenError> {
-    let i1_ty = context.bool_type();
-    let signature = FnParams::new().and(i1_ty).fn_type_void(context);
+) -> Result<Function<'ctx>, CodegenError> {
+    let i1_ty = context.types().bool();
+    let signature = FnParams::new().and(i1_ty).fn_type_void(context.types());
     Ok(module::get_or_declare_fn(module, INTR_ASSUME, signature)?)
 }
 
@@ -77,11 +74,12 @@ pub(in crate::hir_codegen) fn emit_assume<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
-    use axle_codegen_kernel::compare::IntCmp;
+    use axle_common::IntBits;
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::HirProgram;
+
+    use axle_codegen_kernel::compare::IntCmp;
+    use axle_codegen_kernel::ir::Context;
 
     use super::*;
     use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
@@ -100,11 +98,11 @@ mod tests {
             CodegenOptions::default(),
         )
         .expect("ProgramCodegen::new_with_opts must succeed");
-        let void_ty = context.void_type();
-        let f = cg
-            .mcg
-            .module
-            .add_function("probe", void_ty.fn_type(&[], false), None);
+        let f = cg.mcg.module.declare_function(
+            "probe",
+            FnParams::new().fn_type_void(context.types()),
+            None,
+        );
         let entry = cg.ir().append_in(f, "entry");
         cg.ir().position(entry);
         cg
@@ -114,12 +112,12 @@ mod tests {
     /// `emit_assume` must skip it so the IR carries no `@llvm.assume`.
     #[test]
     fn assume_true_constant_is_noop() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = cg_with_entry(&context, &hir);
-        let one = Cond::assume(context.bool_type().const_int(1, false));
+        let one = Cond::assume(context.types().bool().const_bits(1, false));
         emit_assume(&mut cg, one).expect("emit_assume must succeed");
-        let ir = cg.mcg.module.print_to_string().to_string();
+        let ir = cg.mcg.module.ir_text();
         assert!(
             !ir.contains("@llvm.assume"),
             "assume(true) must be skipped; got:\n{ir}"
@@ -129,12 +127,12 @@ mod tests {
     /// A non-constant condition must emit a real `@llvm.assume` call.
     #[test]
     fn assume_dynamic_condition_emits_call() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = cg_with_entry(&context, &hir);
         // A runtime fact: `icmp ne i64 %x, 0` built from an alloca load
         // so it isn't constant-folded.
-        let i64_ty = context.i64_type();
+        let i64_ty = context.types().int(IntBits::B64);
         let slot = cg.ir().alloca_in_entry(i64_ty, "x").expect("alloca");
         let loaded = cg.ir().load(i64_ty, slot, "v").expect("load");
         let cond = cg
@@ -142,7 +140,7 @@ mod tests {
             .int_compare(IntCmp::Ne, loaded, i64_ty.const_zero(), "ne")
             .expect("icmp");
         emit_assume(&mut cg, cond).expect("emit_assume must succeed");
-        let ir = cg.mcg.module.print_to_string().to_string();
+        let ir = cg.mcg.module.ir_text();
         assert!(
             ir.contains("@llvm.assume"),
             "a dynamic condition must emit @llvm.assume; got:\n{ir}"

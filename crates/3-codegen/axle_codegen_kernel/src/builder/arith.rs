@@ -1,18 +1,39 @@
 //! Integer and float arithmetic, and the choices made on a predicate.
 //!
-//! Generic over inkwell's `IntMathValue` / `FloatMathValue`, so one wrapper
-//! serves both the scalar and the SIMD path — the caller's element type flows
-//! through `T`, and a lane-wise `add` needs no separate door. `select` and
-//! `blend` answer at their operands' own kind for the same reason.
+//! Generic over [`IntOperand`] / [`FloatOperand`], so one door serves both the
+//! scalar and the SIMD path — the caller's kind flows through `T`, and a
+//! lane-wise `add` needs no door of its own. `select` and `blend` answer at
+//! their operands' own kind for the same reason.
 //!
-//! The bitwise operators are [`super::bitwise`] and the width casts
-//! [`super::casts`]: both are generic the same way, and both are their own
-//! family rather than this one's tail.
+//! Each door is one line over [`FnBuilder::int_binary`] and its four
+//! siblings, which are where the descent to LLVM and the climb back are
+//! written — once, rather than at each of the fifteen. The bitwise operators
+//! ([`super::bitwise`]) and the width casts ([`super::casts`]) are their own
+//! families and not this one's tail, but they are generic the same way and
+//! ride the same helpers, which is why those are visible to the whole
+//! `builder` module rather than private here.
 
-use inkwell::values::{FloatMathValue, IntMathValue, IntValue, VectorValue};
+use inkwell::builder::{Builder, BuilderError};
+use inkwell::values::IntValue;
 
-use super::typed::{self, SameKind};
-use super::{Cond, FnBuilder, IrError, IrResult};
+use super::sealed::Wraps;
+use super::typed;
+use super::{
+    Cond, FloatOperand, FnBuilder, FromValue, Int, IntOperand, IrError, IrResult, Value, Vector,
+};
+
+/// The LLVM constructor a two-operand door names, at the operand's own type.
+///
+/// Written out because the doors take it by value: each names its instruction
+/// and the shared helper does the rest, so the type appears once here instead
+/// of at fifteen signatures.
+type Binary<'ctx, T> = fn(&Builder<'ctx>, T, T, &str) -> Result<T, BuilderError>;
+
+/// [`Binary`] for the one-operand instructions.
+type Unary<'ctx, T> = fn(&Builder<'ctx>, T, &str) -> Result<T, BuilderError>;
+
+/// [`Binary`] for the width casts: one operand and the type it lands at.
+type Cast<'ctx, T, R> = fn(&Builder<'ctx>, T, R, &str) -> Result<T, BuilderError>;
 
 /// Names for the intermediate values of the high-multiply sequence. The
 /// caller names the *result*; these name the steps, so the printed IR reads
@@ -23,28 +44,114 @@ const MULHI_PROD: &str = "mulhi.prod";
 const MULHI_HI: &str = "mulhi.hi";
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
+    /// Emit `instruction` on two integer operands, answering at their kind.
+    ///
+    /// The one place the descent to LLVM and the climb back are written for
+    /// the integer family. Each door above names its instruction and stops.
+    pub(in crate::builder) fn int_binary<T: IntOperand<'ctx>>(
+        &self,
+        lhs: T,
+        rhs: T,
+        name: &str,
+        instruction: Binary<'ctx, T::Llvm>,
+    ) -> IrResult<T> {
+        Ok(T::wrap(instruction(
+            self.builder,
+            lhs.llvm(),
+            rhs.llvm(),
+            name,
+        )?))
+    }
+
+    /// [`Self::int_binary`] for the one-operand instructions.
+    pub(in crate::builder) fn int_unary<T: IntOperand<'ctx>>(
+        &self,
+        value: T,
+        name: &str,
+        instruction: Unary<'ctx, T::Llvm>,
+    ) -> IrResult<T> {
+        Ok(T::wrap(instruction(self.builder, value.llvm(), name)?))
+    }
+
+    /// [`Self::int_binary`] for the width casts, which answer at the operand's
+    /// own kind and take the destination at that kind's representation.
+    pub(in crate::builder) fn int_cast<T: IntOperand<'ctx>>(
+        &self,
+        value: T,
+        ty: T::Repr,
+        name: &str,
+        instruction: Cast<'ctx, T::Llvm, <T::Repr as Wraps<'ctx>>::Llvm>,
+    ) -> IrResult<T> {
+        Ok(T::wrap(instruction(
+            self.builder,
+            value.llvm(),
+            ty.llvm(),
+            name,
+        )?))
+    }
+
+    /// [`Self::int_binary`] for the floating-point family.
+    fn float_binary<T: FloatOperand<'ctx>>(
+        &self,
+        lhs: T,
+        rhs: T,
+        name: &str,
+        instruction: Binary<'ctx, T::Llvm>,
+    ) -> IrResult<T> {
+        Ok(T::wrap(instruction(
+            self.builder,
+            lhs.llvm(),
+            rhs.llvm(),
+            name,
+        )?))
+    }
+
+    /// [`Self::int_binary`] for two predicates, answering a predicate.
+    ///
+    /// The combination of two truths is a truth, so the answer is re-claimed
+    /// rather than handed back as the integer LLVM sees.
+    fn cond_binary(
+        &self,
+        lhs: Cond<'ctx>,
+        rhs: Cond<'ctx>,
+        name: &str,
+        instruction: Binary<'ctx, IntValue<'ctx>>,
+    ) -> IrResult<Cond<'ctx>> {
+        self.emit(|b| instruction(b, lhs.as_int().llvm(), rhs.as_int().llvm(), name))
+    }
+
+    /// [`Self::float_binary`] for the one-operand instructions.
+    fn float_unary<T: FloatOperand<'ctx>>(
+        &self,
+        value: T,
+        name: &str,
+        instruction: Unary<'ctx, T::Llvm>,
+    ) -> IrResult<T> {
+        Ok(T::wrap(instruction(self.builder, value.llvm(), name)?))
+    }
+
     /// Integer `lhs + rhs` (two's-complement wrapping), scalar or vector.
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn int_add<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
-        Ok(self.builder.build_int_add(lhs, rhs, name)?)
+    pub fn int_add<T: IntOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
+        self.int_binary(lhs, rhs, name, Builder::build_int_add)
     }
 
     /// Integer `lhs - rhs` (two's-complement wrapping), scalar or vector.
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn int_sub<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
-        Ok(self.builder.build_int_sub(lhs, rhs, name)?)
+    pub fn int_sub<T: IntOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
+        self.int_binary(lhs, rhs, name, Builder::build_int_sub)
     }
 
     /// Integer `lhs * rhs` (two's-complement wrapping), scalar or vector.
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn int_mul<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
-        Ok(self.builder.build_int_mul(lhs, rhs, name)?)
+    pub fn int_mul<T: IntOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
+        self.int_binary(lhs, rhs, name, Builder::build_int_mul)
     }
 
     /// Signed integer `lhs / rhs` (`sdiv`) — the caller guards the UB shapes
@@ -52,98 +159,88 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn int_signed_div<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
-        Ok(self.builder.build_int_signed_div(lhs, rhs, name)?)
+    pub fn int_signed_div<T: IntOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
+        self.int_binary(lhs, rhs, name, Builder::build_int_signed_div)
     }
 
     /// Unsigned integer `lhs / rhs` (`udiv`). Scalar or vector.
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn int_unsigned_div<T: IntMathValue<'ctx>>(
-        &self,
-        lhs: T,
-        rhs: T,
-        name: &str,
-    ) -> IrResult<T> {
-        Ok(self.builder.build_int_unsigned_div(lhs, rhs, name)?)
+    pub fn int_unsigned_div<T: IntOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
+        self.int_binary(lhs, rhs, name, Builder::build_int_unsigned_div)
     }
 
     /// Signed integer `lhs % rhs` (`srem`). Scalar or vector.
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn int_signed_rem<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
-        Ok(self.builder.build_int_signed_rem(lhs, rhs, name)?)
+    pub fn int_signed_rem<T: IntOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
+        self.int_binary(lhs, rhs, name, Builder::build_int_signed_rem)
     }
 
     /// Unsigned integer `lhs % rhs` (`urem`). Scalar or vector.
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn int_unsigned_rem<T: IntMathValue<'ctx>>(
-        &self,
-        lhs: T,
-        rhs: T,
-        name: &str,
-    ) -> IrResult<T> {
-        Ok(self.builder.build_int_unsigned_rem(lhs, rhs, name)?)
+    pub fn int_unsigned_rem<T: IntOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
+        self.int_binary(lhs, rhs, name, Builder::build_int_unsigned_rem)
     }
 
     /// Integer `-value` (`0 - value`). Scalar or vector.
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn int_neg<T: IntMathValue<'ctx>>(&self, value: T, name: &str) -> IrResult<T> {
-        Ok(self.builder.build_int_neg(value, name)?)
+    pub fn int_neg<T: IntOperand<'ctx>>(&self, value: T, name: &str) -> IrResult<T> {
+        self.int_unary(value, name, Builder::build_int_neg)
     }
 
     /// Float `lhs + rhs`. Scalar or vector.
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn float_add<T: FloatMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
-        Ok(self.builder.build_float_add(lhs, rhs, name)?)
+    pub fn float_add<T: FloatOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
+        self.float_binary(lhs, rhs, name, Builder::build_float_add)
     }
 
     /// Float `lhs - rhs`. Scalar or vector.
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn float_sub<T: FloatMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
-        Ok(self.builder.build_float_sub(lhs, rhs, name)?)
+    pub fn float_sub<T: FloatOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
+        self.float_binary(lhs, rhs, name, Builder::build_float_sub)
     }
 
     /// Float `lhs * rhs`. Scalar or vector.
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn float_mul<T: FloatMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
-        Ok(self.builder.build_float_mul(lhs, rhs, name)?)
+    pub fn float_mul<T: FloatOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
+        self.float_binary(lhs, rhs, name, Builder::build_float_mul)
     }
 
     /// Float `lhs / rhs`. Scalar or vector.
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn float_div<T: FloatMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
-        Ok(self.builder.build_float_div(lhs, rhs, name)?)
+    pub fn float_div<T: FloatOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
+        self.float_binary(lhs, rhs, name, Builder::build_float_div)
     }
 
     /// Float `lhs % rhs` (`frem`). Scalar or vector.
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn float_rem<T: FloatMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
-        Ok(self.builder.build_float_rem(lhs, rhs, name)?)
+    pub fn float_rem<T: FloatOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
+        self.float_binary(lhs, rhs, name, Builder::build_float_rem)
     }
 
     /// Float `-value`. Scalar or vector.
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn float_neg<T: FloatMathValue<'ctx>>(&self, value: T, name: &str) -> IrResult<T> {
-        Ok(self.builder.build_float_neg(value, name)?)
+    pub fn float_neg<T: FloatOperand<'ctx>>(&self, value: T, name: &str) -> IrResult<T> {
+        self.float_unary(value, name, Builder::build_float_neg)
     }
 
     /// Signed high-multiply: the high 64 bits of the 128-bit signed product
@@ -157,24 +254,21 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) if either operand is not `i64`; otherwise
     /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn mulhi_signed(
-        &self,
-        l: IntValue<'ctx>,
-        m: IntValue<'ctx>,
-        name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
-        if l.get_type().get_bit_width() != 64 || m.get_type().get_bit_width() != 64 {
+    pub fn mulhi_signed(&self, l: Int<'ctx>, m: Int<'ctx>, name: &str) -> IrResult<Int<'ctx>> {
+        if l.bits() != 64 || m.bits() != 64 {
             return Err(IrError::shape("mulhi_signed requires i64 operands"));
         }
         let wide = self.ctx.i128_type();
-        let l128 = self.builder.build_int_s_extend(l, wide, MULHI_L128)?;
-        let m128 = self.builder.build_int_s_extend(m, wide, MULHI_M128)?;
+        let l128 = self
+            .builder
+            .build_int_s_extend(l.llvm(), wide, MULHI_L128)?;
+        let m128 = self
+            .builder
+            .build_int_s_extend(m.llvm(), wide, MULHI_M128)?;
         let prod = self.builder.build_int_mul(l128, m128, MULHI_PROD)?;
         let sh = wide.const_int(64, false);
         let hi = self.builder.build_right_shift(prod, sh, true, MULHI_HI)?;
-        Ok(self
-            .builder
-            .build_int_truncate(hi, self.ctx.i64_type(), name)?)
+        self.emit(|b| b.build_int_truncate(hi, self.ctx.i64_type(), name))
     }
 
     /// `cond ? then : els` as an SSA `select` (no branch, both arms already
@@ -182,14 +276,19 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn select<V: SameKind<'ctx>>(
+    pub fn select<V: FromValue<'ctx> + Into<Value<'ctx>>>(
         &self,
         cond: Cond<'ctx>,
         then: V,
         els: V,
         name: &str,
     ) -> IrResult<V> {
-        typed::same(self.builder.build_select(cond.as_int(), then, els, name)?)
+        typed::same(Value::wrap(self.builder.build_select(
+            cond.as_int().llvm(),
+            then.into().llvm(),
+            els.into().llvm(),
+            name,
+        )?))
     }
 
     /// `a || b`, as a predicate.
@@ -203,23 +302,19 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn cond_or(&self, a: Cond<'ctx>, b: Cond<'ctx>, name: &str) -> IrResult<Cond<'ctx>> {
-        Ok(Cond::wrap(self.builder.build_or(
-            a.as_int(),
-            b.as_int(),
-            name,
-        )?))
+        self.cond_binary(a, b, name, Builder::build_or)
     }
 
     /// `!a`, as a predicate.
     ///
-    /// Emitted as `xor a, true` — LLVM's spelling for a one-bit negation, and
+    /// Instruction as `xor a, true` — LLVM's spelling for a one-bit negation, and
     /// the reason this is not the integer `not`, which would flip every bit of
     /// a wider value and hand back something no longer a truth.
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn cond_not(&self, a: Cond<'ctx>, name: &str) -> IrResult<Cond<'ctx>> {
-        Ok(Cond::wrap(self.builder.build_not(a.as_int(), name)?))
+        self.emit(|b| b.build_not(a.as_int().llvm(), name))
     }
 
     /// `a && b`, as a predicate. See [`Self::cond_or`] — same reading, and the
@@ -228,11 +323,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn cond_and(&self, a: Cond<'ctx>, b: Cond<'ctx>, name: &str) -> IrResult<Cond<'ctx>> {
-        Ok(Cond::wrap(self.builder.build_and(
-            a.as_int(),
-            b.as_int(),
-            name,
-        )?))
+        self.cond_binary(a, b, name, Builder::build_and)
     }
 
     /// Lane-wise blend: each lane of `mask` picks that lane from `then` or
@@ -245,13 +336,18 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn blend<V: SameKind<'ctx>>(
+    pub fn blend<V: FromValue<'ctx> + Into<Value<'ctx>>>(
         &self,
-        mask: VectorValue<'ctx>,
+        mask: Vector<'ctx>,
         then: V,
         els: V,
         name: &str,
     ) -> IrResult<V> {
-        typed::same(self.builder.build_select(mask, then, els, name)?)
+        typed::same(Value::wrap(self.builder.build_select(
+            mask.llvm(),
+            then.into().llvm(),
+            els.into().llvm(),
+            name,
+        )?))
     }
 }

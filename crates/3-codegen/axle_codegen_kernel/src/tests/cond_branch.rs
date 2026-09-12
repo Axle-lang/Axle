@@ -8,13 +8,11 @@
 //! reported by `verify()` far from the site that caused them and the third is
 //! not reported at all, which is the argument for the engine.
 
-use inkwell::context::Context;
-use inkwell::types::BasicType;
-use inkwell::AddressSpace;
+use axle_common::IntBits;
 
-use super::i64_fn_fixture;
+use super::{i64_fn_fixture, is_conditional_branch, opcode_of};
 use crate::builder::{IntCmp, OrderRel};
-use crate::ir::{Addr, FnBuilder};
+use crate::ir::{Addr, Context};
 use crate::regions::{
     CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge, NullGuard,
     NullGuardLabels,
@@ -31,14 +29,15 @@ fn labels() -> CondBranchLabels<'static> {
 /// The whole shape, verified by LLVM: two arms, a φ, a reachable join.
 #[test]
 fn test_cond_branch_seals_a_verifiable_two_way_phi() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let cond = fb
         .int_compare(
@@ -53,18 +52,13 @@ fn test_cond_branch_seals_a_verifiable_two_way_phi() {
     let br = br.otherwise(&fb, Some(doubled.into())).expect("otherwise");
     let negated = fb.int_sub(i64t.const_zero(), x, "neg").expect("else work");
     let joined = br
-        .seal(
-            &fb,
-            i64t.as_basic_type_enum(),
-            Some(negated.into()),
-            "answer",
-        )
+        .seal(&fb, i64t.into(), Some(negated.into()), "answer")
         .expect("seal");
 
-    fb.ret(Some(&joined)).expect("the join returns the phi");
+    fb.ret(Some(joined)).expect("the join returns the phi");
 
     assert_valid!(module);
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(ir.contains("phi i64"), "a phi must be emitted:\n{ir}");
     assert!(
         ir.contains("yes:") && ir.contains("no:") && ir.contains("join:"),
@@ -81,14 +75,15 @@ fn test_cond_branch_seals_a_verifiable_two_way_phi() {
 /// the arm to point at.
 #[test]
 fn test_cond_branch_keys_the_phi_on_the_block_an_arm_ends_in() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let cond = fb
         .int_compare(
@@ -112,12 +107,12 @@ fn test_cond_branch_keys_the_phi_on_the_block_an_arm_ends_in() {
 
     let br = br.otherwise(&fb, Some(inner.into())).expect("otherwise");
     let joined = br
-        .seal(&fb, i64t.as_basic_type_enum(), Some(x.into()), "answer")
+        .seal(&fb, i64t.into(), Some(x.into()), "answer")
         .expect("seal");
-    fb.ret(Some(&joined)).expect("the join returns");
+    fb.ret(Some(joined)).expect("the join returns");
 
     assert_valid!(module);
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains("%inner.merge ]"),
         "the phi's incoming block is the one the arm ends in:\n{ir}"
@@ -132,14 +127,15 @@ fn test_cond_branch_keys_the_phi_on_the_block_an_arm_ends_in() {
 /// incoming. A copy that branched it anyway would emit a second terminator.
 #[test]
 fn test_cond_branch_gives_a_self_terminated_arm_no_phi_incoming() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let cond = fb
         .int_compare(
@@ -150,18 +146,18 @@ fn test_cond_branch_gives_a_self_terminated_arm_no_phi_incoming() {
         )
         .expect("the condition");
     let br = CondBranch::open(&fb, cond, labels()).expect("open");
-    fb.ret(Some(&i64t.const_zero()))
+    fb.ret(Some(i64t.const_zero().into()))
         .expect("the then arm returns");
     let br = br
         .otherwise(&fb, Some(x.into()))
         .expect("otherwise, over a terminated arm");
     let joined = br
-        .seal(&fb, i64t.as_basic_type_enum(), Some(x.into()), "answer")
+        .seal(&fb, i64t.into(), Some(x.into()), "answer")
         .expect("seal");
-    fb.ret(Some(&joined)).expect("the join returns");
+    fb.ret(Some(joined)).expect("the join returns");
 
     assert_valid!(module);
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         !ir.contains("%yes ]"),
         "an arm that returned is not a predecessor of the join:\n{ir}"
@@ -172,14 +168,15 @@ fn test_cond_branch_gives_a_self_terminated_arm_no_phi_incoming() {
 /// than leaving a block with no terminator.
 #[test]
 fn test_cond_branch_with_both_arms_terminated_caps_the_join() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let cond = fb
         .int_compare(
@@ -190,11 +187,11 @@ fn test_cond_branch_with_both_arms_terminated_caps_the_join() {
         )
         .expect("the condition");
     let br = CondBranch::open(&fb, cond, labels()).expect("open");
-    fb.ret(Some(&i64t.const_zero()))
+    fb.ret(Some(i64t.const_zero().into()))
         .expect("the then arm returns");
     let br = br.otherwise(&fb, None).expect("otherwise");
-    fb.ret(Some(&x)).expect("the else arm returns");
-    br.seal(&fb, i64t.as_basic_type_enum(), Some(x.into()), "answer")
+    fb.ret(Some(x.into())).expect("the else arm returns");
+    br.seal(&fb, i64t.into(), Some(x.into()), "answer")
         .expect("seal caps the unreachable join");
 
     assert_valid!(module);
@@ -204,14 +201,15 @@ fn test_cond_branch_with_both_arms_terminated_caps_the_join() {
 /// annotate it — the kernel has no view on which side is hot.
 #[test]
 fn test_cond_branch_hands_back_the_branch_it_emitted() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let cond = fb
         .int_compare(
@@ -224,15 +222,15 @@ fn test_cond_branch_hands_back_the_branch_it_emitted() {
     let br = CondBranch::open(&fb, cond, labels()).expect("open");
     let emitted = br.branch();
     assert_eq!(
-        emitted.get_opcode(),
-        inkwell::values::InstructionOpcode::Br,
+        opcode_of(emitted),
+        "br",
         "the handed-back instruction is the region's own branch"
     );
     br.otherwise(&fb, None)
         .expect("otherwise")
         .close(&fb)
         .expect("close");
-    fb.ret(Some(&x)).expect("the join returns");
+    fb.ret(Some(x.into())).expect("the join returns");
     assert_valid!(module);
 }
 
@@ -240,18 +238,17 @@ fn test_cond_branch_hands_back_the_branch_it_emitted() {
 /// dump for a reader to account for.
 #[test]
 fn test_cond_guard_emits_no_else_block() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
-    let slot = fb
-        .alloca(i64t.as_basic_type_enum(), "slot")
-        .expect("a slot");
+    let slot = fb.alloca(i64t, "slot").expect("a slot");
     fb.store(slot, i64t.const_zero()).expect("init");
     let cond = fb
         .int_compare(
@@ -275,14 +272,14 @@ fn test_cond_guard_emits_no_else_block() {
     guard.close(&fb).expect("close");
 
     let read = fb
-        .load(i64t.as_basic_type_enum(), slot, "read")
+        .load(i64t, slot, "read")
         .expect("the join reads the slot");
-    fb.ret(Some(&read)).expect("the join returns");
+    fb.ret(Some(read.into())).expect("the join returns");
 
     assert_valid!(module);
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert_eq!(
-        f.count_basic_blocks(),
+        f.block_count(),
         3,
         "entry, work and the join — and nothing else:\n{ir}"
     );
@@ -296,14 +293,15 @@ fn test_cond_guard_emits_no_else_block() {
 /// block it ends in — the same property `CondBranch` holds for its arms.
 #[test]
 fn test_cond_guard_closes_from_the_block_the_body_ends_in() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let cond = fb
         .int_compare(
@@ -328,10 +326,10 @@ fn test_cond_guard_closes_from_the_block_the_body_ends_in() {
     fb.br(inner).expect("the body branches on");
     fb.position(inner);
     guard.close(&fb).expect("close");
-    fb.ret(Some(&x)).expect("the join returns");
+    fb.ret(Some(x.into())).expect("the join returns");
 
     assert_valid!(module);
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains("inner:") && ir.contains("br label %after"),
         "the block the body ends in reaches the join:\n{ir}"
@@ -342,14 +340,15 @@ fn test_cond_guard_closes_from_the_block_the_body_ends_in() {
 /// invalid IR, and the join stays reachable through the false edge alone.
 #[test]
 fn test_cond_guard_leaves_a_self_terminated_body_alone() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let cond = fb
         .int_compare(
@@ -369,10 +368,10 @@ fn test_cond_guard_leaves_a_self_terminated_body_alone() {
         },
     )
     .expect("open");
-    fb.ret(Some(&i64t.const_zero()))
+    fb.ret(Some(i64t.const_zero().into()))
         .expect("the guarded body returns");
     guard.close(&fb).expect("close over a terminated body");
-    fb.ret(Some(&x)).expect("the join returns");
+    fb.ret(Some(x.into())).expect("the join returns");
 
     assert_valid!(module);
 }
@@ -382,16 +381,17 @@ fn test_cond_guard_leaves_a_self_terminated_body_alone() {
 /// holding it.
 #[test]
 fn null_guard_hands_back_the_branch_it_emitted() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, _f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
+    let fb = builder.ir();
 
-    let ptr_ty = ctx.ptr_type(AddressSpace::default());
+    let ptr_ty = ctx.types().pointer();
     let holder = fb.alloca_in_entry(ptr_ty, "holder").unwrap();
     let ptr = fb
-        .load_at(Addr::assume(holder, ptr_ty.into()), "p")
+        .load_at(Addr::assume(holder, ptr_ty), "p")
         .unwrap()
-        .into_pointer_value();
+        .as_pointer()
+        .unwrap();
 
     let guard = NullGuard::open(
         &fb,
@@ -404,11 +404,12 @@ fn null_guard_hands_back_the_branch_it_emitted() {
     )
     .unwrap();
     assert!(
-        guard.branch().is_conditional().unwrap(),
+        is_conditional_branch(guard.branch()),
         "the guard's branch is the conditional one a profile attaches to"
     );
     guard.close(&fb).unwrap();
-    fb.ret(Some(&ctx.i64_type().const_zero())).unwrap();
+    fb.ret(Some(ctx.types().int(IntBits::B64).const_zero().into()))
+        .unwrap();
 
     assert_valid!(module);
 }
@@ -419,19 +420,20 @@ fn null_guard_hands_back_the_branch_it_emitted() {
 /// entry, work and join and nothing else.
 #[test]
 fn null_guard_join_reads_the_slot_both_paths_left_written() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
 
-    let ptr_ty = ctx.ptr_type(AddressSpace::default());
+    let ptr_ty = ctx.types().pointer();
     let holder = fb.alloca_in_entry(ptr_ty, "holder").unwrap();
     let ptr = fb
-        .load_at(Addr::assume(holder, ptr_ty.into()), "p")
+        .load_at(Addr::assume(holder, ptr_ty), "p")
         .unwrap()
-        .into_pointer_value();
+        .as_pointer()
+        .unwrap();
 
-    let slot = Addr::assume(fb.alloca_in_entry(i64t, "slot").unwrap(), i64t.into());
+    let slot = Addr::assume(fb.alloca_in_entry(i64t, "slot").unwrap(), i64t);
     fb.store_at(slot, i64t.const_zero()).unwrap();
 
     let guard = NullGuard::open(
@@ -444,14 +446,14 @@ fn null_guard_join_reads_the_slot_both_paths_left_written() {
         },
     )
     .unwrap();
-    fb.store_at(slot, i64t.const_int(42, false)).unwrap();
+    fb.store_at(slot, i64t.const_bits(42, false)).unwrap();
     guard.close(&fb).unwrap();
 
     let merged = fb.load_at(slot, "val").unwrap();
-    fb.ret(Some(&merged)).unwrap();
+    fb.ret(Some(merged)).unwrap();
 
     assert_eq!(
-        f.count_basic_blocks(),
+        f.block_count(),
         3,
         "entry, work and join — the null path branches to the join directly"
     );
@@ -467,17 +469,18 @@ fn null_guard_join_reads_the_slot_both_paths_left_written() {
 /// block the region opened from, which has no name at any call site.
 #[test]
 fn null_guard_seal_joins_the_work_answer_with_the_skip_value() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
 
-    let ptr_ty = ctx.ptr_type(AddressSpace::default());
+    let ptr_ty = ctx.types().pointer();
     let holder = fb.alloca_in_entry(ptr_ty, "holder").unwrap();
     let ptr = fb
-        .load_at(Addr::assume(holder, ptr_ty.into()), "p")
+        .load_at(Addr::assume(holder, ptr_ty), "p")
         .unwrap()
-        .into_pointer_value();
+        .as_pointer()
+        .unwrap();
 
     let guard = NullGuard::open(
         &fb,
@@ -489,7 +492,7 @@ fn null_guard_seal_joins_the_work_answer_with_the_skip_value() {
         },
     )
     .unwrap();
-    let answer = fb.int_add(i64t.const_int(1, false), i64t.const_int(2, false), "sum");
+    let answer = fb.int_add(i64t.const_bits(1, false), i64t.const_bits(2, false), "sum");
     let answer = answer.unwrap();
     let merged = guard
         .seal(
@@ -500,10 +503,10 @@ fn null_guard_seal_joins_the_work_answer_with_the_skip_value() {
             "answer",
         )
         .unwrap();
-    fb.ret(Some(&merged)).unwrap();
+    fb.ret(Some(merged)).unwrap();
 
     assert_valid!(module);
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(ir.contains("phi i64"), "the seal owes a phi:\n{ir}");
     assert!(
         ir.contains("%work ]") && ir.contains("%entry ]"),
@@ -517,17 +520,18 @@ fn null_guard_seal_joins_the_work_answer_with_the_skip_value() {
 /// a predecessor — the failure the region exists to make unwritable.
 #[test]
 fn null_guard_seal_keys_the_phi_on_the_block_the_body_ends_in() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
 
-    let ptr_ty = ctx.ptr_type(AddressSpace::default());
+    let ptr_ty = ctx.types().pointer();
     let holder = fb.alloca_in_entry(ptr_ty, "holder").unwrap();
     let ptr = fb
-        .load_at(Addr::assume(holder, ptr_ty.into()), "p")
+        .load_at(Addr::assume(holder, ptr_ty), "p")
         .unwrap()
-        .into_pointer_value();
+        .as_pointer()
+        .unwrap();
 
     let guard = NullGuard::open(
         &fb,
@@ -544,7 +548,7 @@ fn null_guard_seal_keys_the_phi_on_the_block_the_body_ends_in() {
     let after = fb.append_in(f, "work.after");
     fb.br(after).unwrap();
     fb.position(after);
-    let answer = fb.int_add(i64t.const_int(1, false), i64t.const_int(2, false), "sum");
+    let answer = fb.int_add(i64t.const_bits(1, false), i64t.const_bits(2, false), "sum");
     let merged = guard
         .seal(
             &fb,
@@ -554,10 +558,10 @@ fn null_guard_seal_keys_the_phi_on_the_block_the_body_ends_in() {
             "answer",
         )
         .unwrap();
-    fb.ret(Some(&merged)).unwrap();
+    fb.ret(Some(merged)).unwrap();
 
     assert_valid!(module);
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains("%work.after ]"),
         "the phi's work incoming is the block the body ends in:\n{ir}"
@@ -573,17 +577,18 @@ fn null_guard_seal_keys_the_phi_on_the_block_the_body_ends_in() {
 /// edge for.
 #[test]
 fn null_guard_seal_over_a_self_terminated_body_keeps_only_the_skip_value() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
 
-    let ptr_ty = ctx.ptr_type(AddressSpace::default());
+    let ptr_ty = ctx.types().pointer();
     let holder = fb.alloca_in_entry(ptr_ty, "holder").unwrap();
     let ptr = fb
-        .load_at(Addr::assume(holder, ptr_ty.into()), "p")
+        .load_at(Addr::assume(holder, ptr_ty), "p")
         .unwrap()
-        .into_pointer_value();
+        .as_pointer()
+        .unwrap();
 
     let guard = NullGuard::open(
         &fb,
@@ -595,20 +600,20 @@ fn null_guard_seal_over_a_self_terminated_body_keeps_only_the_skip_value() {
         },
     )
     .unwrap();
-    fb.ret(Some(&i64t.const_int(7, false))).unwrap();
+    fb.ret(Some(i64t.const_bits(7, false).into())).unwrap();
     let merged = guard
         .seal(
             &fb,
             i64t.into(),
-            i64t.const_int(9, false).into(),
+            i64t.const_bits(9, false).into(),
             i64t.const_zero().into(),
             "answer",
         )
         .unwrap();
-    fb.ret(Some(&merged)).unwrap();
+    fb.ret(Some(merged)).unwrap();
 
     assert_valid!(module);
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         !ir.contains("%work ]"),
         "a body that returned is not a predecessor of the join:\n{ir}"
@@ -633,14 +638,15 @@ fn test_guarded_edge_decides_which_side_of_the_branch_holds_the_work() {
             "br i1 %positive, label %after, label %work",
         ),
     ] {
-        let ctx = Context::create();
+        let ctx = Context::new();
         let (module, builder, f) = i64_fn_fixture(&ctx);
-        let fb = FnBuilder::new(&ctx, &builder);
-        let i64t = ctx.i64_type();
+        let fb = builder.ir();
+        let i64t = ctx.types().int(IntBits::B64);
         let x = f
-            .get_nth_param(0)
+            .param(0)
             .expect("the fixture takes one i64")
-            .into_int_value();
+            .as_int()
+            .unwrap();
 
         let cond = fb
             .int_compare(
@@ -661,10 +667,10 @@ fn test_guarded_edge_decides_which_side_of_the_branch_holds_the_work() {
         )
         .expect("open");
         guard.close(&fb).expect("close");
-        fb.ret(Some(&x)).expect("the join returns");
+        fb.ret(Some(x.into())).expect("the join returns");
 
         assert_valid!(module);
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(
             ir.contains(expected),
             "{edge:?} must emit `{expected}`:\n{ir}"
@@ -678,14 +684,15 @@ fn test_guarded_edge_decides_which_side_of_the_branch_holds_the_work() {
 /// construct, rejected by `verify()` far from the arm that skipped its value.
 #[test]
 fn test_cond_branch_seal_refuses_arms_that_disagree_about_a_value() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let cond = fb
         .int_compare(
@@ -699,6 +706,6 @@ fn test_cond_branch_seal_refuses_arms_that_disagree_about_a_value() {
         .expect("open")
         .otherwise(&fb, None)
         .expect("otherwise, with no value")
-        .seal(&fb, i64t.as_basic_type_enum(), Some(x.into()), "answer")
+        .seal(&fb, i64t.into(), Some(x.into()), "answer")
         .expect_err("an else value with no then value is not a phi");
 }

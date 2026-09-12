@@ -6,15 +6,16 @@
 //! ptrtoint to i64) keep the variadic boundary well-defined and
 //! sidestep the direct `printf` / ucrt.lib dependency.
 
-use inkwell::values::BasicValueEnum;
+use axle_common::abi::fn_name;
+use axle_common::abi::printf_spec::PrintfSpec;
+use axle_common::IntBits;
+use axle_hir::{HirExpr, HirType};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::IntCmp;
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Cond;
-use axle_common::abi::fn_name;
-use axle_common::abi::printf_spec::PrintfSpec;
-use axle_hir::{HirExpr, HirType};
+use axle_codegen_kernel::ir::{Cond, Value};
+use axle_codegen_kernel::types::FloatBits;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
@@ -44,7 +45,7 @@ pub(super) fn lower_print<'ctx, 'hir>(
     args: &[HirExpr],
     append_newline: bool,
     stream: PrintStream,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Fold the trailing newline into the LAST arg's format string
     // when there is one. `println(x)` then lowers to a single
     // `axle_printf_d("%d\n", x)` instead of
@@ -122,11 +123,7 @@ fn stream_spec(
 /// What `print` needs to emit one argument: the format/wrapper pair, the value
 /// coerced to the wrapper's ABI shape, and — for a nullable — the `i1` that is
 /// true when the value is absent.
-type PrintArg<'ctx> = (
-    &'static PrintfSpec,
-    BasicValueEnum<'ctx>,
-    Option<Cond<'ctx>>,
-);
+type PrintArg<'ctx> = (&'static PrintfSpec, Value<'ctx>, Option<Cond<'ctx>>);
 
 /// What a null prints as. A format string with no directive renders its
 /// literal and ignores the argument, so this doubles as the "no value here"
@@ -198,7 +195,7 @@ fn emit_print_arg<'ctx, 'hir>(
 /// the printf family ABI.
 fn coerce_print_arg<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    value: BasicValueEnum<'ctx>,
+    value: Value<'ctx>,
     ty: &HirType,
 ) -> Result<PrintArg<'ctx>, CodegenError> {
     use axle_common::abi::printf_spec::{
@@ -275,7 +272,7 @@ fn coerce_print_arg<'ctx, 'hir>(
 /// which shape a nullable has.
 fn coerce_nullable<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    value: BasicValueEnum<'ctx>,
+    value: Value<'ctx>,
     inner: &HirType,
 ) -> Result<PrintArg<'ctx>, CodegenError> {
     let (absent, payload) = if nullable::is_tagged_nullable_inner(cg, inner) {
@@ -292,7 +289,7 @@ fn coerce_nullable<'ctx, 'hir>(
         // whole of the question either way.
         let as_int = ptr_to_i64(cg, value)?;
         let int_v = downcast::expect_int(as_int, "a pointer-shaped nullable ptrtoints to an i64")?;
-        let zero = int_v.get_type().const_zero();
+        let zero = int_v.repr().const_zero();
         let is_null = cg
             .ir()
             .int_compare(IntCmp::Eq, int_v, zero, labels::LL_PRINT_IS_NULL)?;
@@ -304,7 +301,7 @@ fn coerce_nullable<'ctx, 'hir>(
     // An absent value's payload was never written, so it is passed as a zero
     // rather than as whatever the slot held. The `null` format ignores it
     // either way; what this avoids is undef crossing a call boundary.
-    let zero = cg.ir().zero_of(coerced.get_type());
+    let zero = cg.ir().zero_of(coerced.repr());
     let arg = cg
         .ir()
         .select(absent, zero, coerced, labels::LL_PRINT_NULL_VALUE)?;
@@ -316,15 +313,15 @@ fn coerce_nullable<'ctx, 'hir>(
 /// for a value already `i64`-wide and for non-int operands.
 fn zext_to_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    value: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
-    Ok(match value {
-        BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() < 64 => cg
+    value: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
+    Ok(match value.as_int().filter(|iv| iv.bits() < 64) {
+        Some(iv) => cg
             .ir()
             .int_z_extend(iv, i64_ty, labels::LL_PRINT_ZEXT)?
             .into(),
-        other => other,
+        None => value,
     })
 }
 
@@ -333,15 +330,15 @@ fn zext_to_i64<'ctx, 'hir>(
 /// upstream — kept defensive).
 fn sext_to_i32<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    value: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let i32_ty = cg.context.i32_type();
-    Ok(match value {
-        BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() < 32 => cg
+    value: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
+    let i32_ty = cg.types().int(IntBits::B32);
+    Ok(match value.as_int().filter(|iv| iv.bits() < 32) {
+        Some(iv) => cg
             .ir()
             .int_s_extend(iv, i32_ty, labels::LL_PRINT_SEXT)?
             .into(),
-        other => other,
+        None => value,
     })
 }
 
@@ -349,15 +346,15 @@ fn sext_to_i32<'ctx, 'hir>(
 /// `true` prints as `1`, not `-1` (which `sext i1` would produce).
 fn zext_to_i32<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    value: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let i32_ty = cg.context.i32_type();
-    Ok(match value {
-        BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() < 32 => cg
+    value: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
+    let i32_ty = cg.types().int(IntBits::B32);
+    Ok(match value.as_int().filter(|iv| iv.bits() < 32) {
+        Some(iv) => cg
             .ir()
             .int_z_extend(iv, i32_ty, labels::LL_PRINT_ZEXT)?
             .into(),
-        other => other,
+        None => value,
     })
 }
 
@@ -368,16 +365,16 @@ fn zext_to_i32<'ctx, 'hir>(
 /// unreachable regardless of the caller.
 fn fpext_to_f64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    value: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let f64_ty = cg.context.f64_type();
-    let f32_ty = cg.context.f32_type();
-    Ok(match value {
-        BasicValueEnum::FloatValue(fv) if fv.get_type() == f32_ty => cg
+    value: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
+    let f64_ty = cg.types().float(FloatBits::B64);
+    let f32_ty = cg.types().float(FloatBits::B32);
+    Ok(match value.as_float().filter(|fv| fv.repr() == f32_ty) {
+        Some(fv) => cg
             .ir()
             .float_ext(fv, f64_ty, labels::LL_PRINT_FPEXT)?
             .into(),
-        other => other,
+        None => value,
     })
 }
 
@@ -386,9 +383,9 @@ fn fpext_to_f64<'ctx, 'hir>(
 /// width on the target.
 fn ptr_to_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    value: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
+    value: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
     let as_int = cg.ir().ptr_to_int(
         downcast::expect_ptr(value, "print: ptr_to_i64 operand is a pointer")?,
         i64_ty,

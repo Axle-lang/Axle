@@ -4,13 +4,14 @@
 //! instruction to emit — sema already classified the (source,
 //! target) pair.
 
-use inkwell::types::{BasicTypeEnum, IntType};
-use inkwell::values::{BasicValueEnum, IntValue};
+use axle_hir::{CastKind, NarrowingFit, ScalarSignedness};
 
 use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::compare::Signedness;
+use axle_codegen_kernel::ir::{Int, Value};
+use axle_codegen_kernel::types::{IntRepr, Repr};
 use axle_codegen_kernel::widths::IntWrapFlags;
 use axle_codegen_kernel::{downcast, module};
-use axle_hir::{CastKind, NarrowingFit, ScalarSignedness};
 
 use super::narrow_guard::checked_narrow;
 use super::ProgramCodegen;
@@ -21,7 +22,7 @@ use crate::labels;
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     c: &axle_hir::HirCastExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let (expr, to, kind, signedness) = (&c.expr, &c.to, c.kind, c.signedness);
     let v = cg.lower_expr(expr)?;
     let target_ty = cg.mcg.type_mapper.map(to)?;
@@ -78,9 +79,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // `T | null → T` after a proven-non-null narrowing — extract the
         // payload from the tagged struct; a pointer-shaped nullable is
         // already its payload, so it passes through.
-        CastKind::NullableUnwrap => match v {
-            BasicValueEnum::StructValue(_) => nullable::extract_value(cg, v),
-            other => Ok(other),
+        CastKind::NullableUnwrap => match v.as_struct() {
+            Some(_) => nullable::extract_value(cg, v),
+            None => Ok(v),
         },
     }
 }
@@ -91,10 +92,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 /// re-derived from the value's width.
 fn int_widen<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: BasicValueEnum<'ctx>,
-    target_ty: BasicTypeEnum<'ctx>,
+    v: Value<'ctx>,
+    target_ty: Repr<'ctx>,
     signedness: ScalarSignedness,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     width_match(cg, v, target_ty, signedness)
 }
 
@@ -112,18 +113,18 @@ fn int_widen<'ctx, 'hir>(
 /// flag, and claiming otherwise on a `sext` would be a flag on the wrong opcode.
 fn narrow<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: BasicValueEnum<'ctx>,
-    target_ty: BasicTypeEnum<'ctx>,
+    v: Value<'ctx>,
+    target_ty: Repr<'ctx>,
     fit: axle_hir::NarrowingFit,
     signedness: ScalarSignedness,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if fit != NarrowingFit::SignedValue {
         return width_match(cg, v, target_ty, signedness);
     }
     let iv = downcast::expect_int(v, "IntTruncation cast source lowers to an integer")?;
     let target =
         downcast::expect_int_type(target_ty, "IntTruncation cast target is an integer type")?;
-    if iv.get_type().get_bit_width() <= target.get_bit_width() {
+    if iv.bits() <= target.bits() {
         return width_match(cg, v, target_ty, signedness);
     }
     Ok(cg
@@ -141,10 +142,10 @@ fn narrow<'ctx, 'hir>(
 /// `build_int_truncate` LLVM-verifier crash.
 fn width_match<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: BasicValueEnum<'ctx>,
-    target_ty: BasicTypeEnum<'ctx>,
+    v: Value<'ctx>,
+    target_ty: Repr<'ctx>,
     signedness: ScalarSignedness,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     cg.match_int_width(
         downcast::expect_int(
             v,
@@ -173,12 +174,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// as signed, and a `sext` would land `true` as `-1`.
     pub(in crate::hir_codegen) fn match_int_width(
         &self,
-        iv: IntValue<'ctx>,
-        target: IntType<'ctx>,
+        iv: Int<'ctx>,
+        target: IntRepr<'ctx>,
         signedness: ScalarSignedness,
-    ) -> Result<IntValue<'ctx>, CodegenError> {
-        let got = iv.get_type().get_bit_width();
-        let want = target.get_bit_width();
+    ) -> Result<Int<'ctx>, CodegenError> {
+        let got = iv.bits();
+        let want = target.bits();
         if got == want {
             return Ok(iv);
         }
@@ -199,21 +200,20 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 /// unsigned and `-9.22e18` read signed.
 fn int_to_float<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: BasicValueEnum<'ctx>,
-    target_ty: BasicTypeEnum<'ctx>,
+    v: Value<'ctx>,
+    target_ty: Repr<'ctx>,
     signedness: ScalarSignedness,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let iv = downcast::expect_int(v, "IntToFloat cast source lowers to an integer")?;
     let float_ty =
         downcast::expect_float_type(target_ty, "IntToFloat cast target is a float type")?;
-    let out = if signedness.is_signed() {
-        cg.ir()
-            .signed_int_to_float(iv, float_ty, labels::LL_SITOFP)?
-    } else {
-        cg.ir()
-            .unsigned_int_to_float(iv, float_ty, labels::LL_UITOFP)?
+    // One door, one fact: the signedness and the label it prints under travel
+    // together, so a branch cannot pick one and forget the other.
+    let (of, name) = match signedness {
+        ScalarSignedness::Signed => (Signedness::Signed, labels::LL_SITOFP),
+        ScalarSignedness::Unsigned => (Signedness::Unsigned, labels::LL_UITOFP),
     };
-    Ok(out.into())
+    Ok(cg.ir().int_to_float(iv, float_ty, of, name)?.into())
 }
 
 /// Float → signed int via the **saturating** intrinsic
@@ -225,32 +225,24 @@ fn int_to_float<'ctx, 'hir>(
 /// `Math::truncToInt` / `floorToInt` / `ceilToInt`).
 fn float_to_int<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: BasicValueEnum<'ctx>,
-    target_ty: BasicTypeEnum<'ctx>,
+    v: Value<'ctx>,
+    target_ty: Repr<'ctx>,
     signedness: ScalarSignedness,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let fv = downcast::expect_float(v, "FloatToInt cast source lowers to a float")?;
     let int_ty = downcast::expect_int_type(target_ty, "FloatToInt cast target is an integer type")?;
-    let float_bits = if fv.get_type() == cg.context.f32_type() {
-        32
-    } else if fv.get_type() == cg.context.f64_type() {
-        64
-    } else {
-        // Axle has only `f32` / `f64`; any other float reaching here is
-        // a sema/type-mapper bug, not a user error — fail loud.
-        return Err(internal_err(msg::FPTOSI_SAT_UNKNOWN_FLOAT_WIDTH));
-    };
+    let source = fv.repr().bits();
     // The saturating intrinsic the *target* signedness names: `fptoui.sat`
     // clamps a negative input to `0`, where `fptosi.sat` would clamp it to
     // `INT_MIN` and hand an unsigned slot the largest value there is.
     let name = if signedness.is_signed() {
-        labels::ll_fptosi_sat_intrinsic(int_ty.get_bit_width(), float_bits)
+        labels::ll_fptosi_sat_intrinsic(int_ty.bits(), source.bits())
     } else {
-        labels::ll_fptoui_sat_intrinsic(int_ty.get_bit_width(), float_bits)
+        labels::ll_fptoui_sat_intrinsic(int_ty.bits(), source.bits())
     };
 
     let args = CallArgs::new().and(fv);
-    let signature = args.fn_type(int_ty.into())?;
+    let signature = args.fn_type(int_ty)?;
     let func = module::get_or_declare_fn(&cg.mcg.module, &name, signature)?;
     let call = cg.ir().call(func, &args, labels::LL_FPTOSI_SAT)?;
     cg.call_basic_value(call, msg::FPTOSI_SAT_NO_VALUE)
@@ -259,9 +251,9 @@ fn float_to_int<'ctx, 'hir>(
 /// `f32 → f64` — float widening.
 fn fpext<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: BasicValueEnum<'ctx>,
-    target_ty: BasicTypeEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    v: Value<'ctx>,
+    target_ty: Repr<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
     Ok(cg
         .ir()
         .float_ext(
@@ -275,9 +267,9 @@ fn fpext<'ctx, 'hir>(
 /// `f64 → f32` — float truncation.
 fn fptrunc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: BasicValueEnum<'ctx>,
-    target_ty: BasicTypeEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    v: Value<'ctx>,
+    target_ty: Repr<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
     Ok(cg
         .ir()
         .float_trunc(
@@ -294,49 +286,54 @@ fn fptrunc<'ctx, 'hir>(
 /// via [`msg::reinterpret_type_mismatch`].
 fn reinterpret<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: BasicValueEnum<'ctx>,
-    target_ty: BasicTypeEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    match (v, target_ty) {
-        (BasicValueEnum::IntValue(iv), BasicTypeEnum::IntType(it)) => {
-            // LLVM `bitcast` requires equal bit widths — sema's
-            // CastKind classifier guarantees that for `Reinterpret`,
-            // but a regression there would surface here as a
-            // cryptic LLVM verifier failure. Catch it loudly.
-            debug_assert_eq!(
-                iv.get_type().get_bit_width(),
-                it.get_bit_width(),
-                "Reinterpret int cast requires equal bit widths"
-            );
-            Ok(cg.ir().bit_cast(v, target_ty, labels::LL_BITCAST)?)
-        }
-        (BasicValueEnum::FloatValue(_), BasicTypeEnum::FloatType(_)) => {
-            Ok(cg.ir().bit_cast(v, target_ty, labels::LL_BITCAST)?)
-        }
-        (BasicValueEnum::PointerValue(_), BasicTypeEnum::PointerType(_)) => Ok(v),
-        // `ptr → i64` — LLVM `ptrtoint`. Used by user-side `unsafe`
-        // code doing explicit pointer arith (`(p as i64 + i*4) as ptr<T>`).
-        (BasicValueEnum::PointerValue(p), BasicTypeEnum::IntType(it)) => {
-            Ok(cg.ir().ptr_to_int(p, it, labels::LL_PTR_TO_INT)?.into())
-        }
-        // `i64 → ptr` — LLVM `inttoptr`. Other half of the same
-        // pointer-arith roundtrip.
-        (BasicValueEnum::IntValue(iv), BasicTypeEnum::PointerType(pt)) => {
-            Ok(cg.ir().int_to_ptr(iv, pt, labels::LL_INT_TO_PTR)?.into())
-        }
-        (got, expected) => Err(internal_err(msg::reinterpret_type_mismatch(got, expected))),
+    v: Value<'ctx>,
+    target_ty: Repr<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
+    if let (Some(iv), Some(it)) = (v.as_int(), target_ty.as_int()) {
+        // LLVM `bitcast` requires equal bit widths — sema's CastKind
+        // classifier guarantees that for `Reinterpret`, but a regression there
+        // would surface here as a cryptic LLVM verifier failure. Catch it
+        // loudly.
+        debug_assert_eq!(
+            iv.bits(),
+            it.bits(),
+            "Reinterpret int cast requires equal bit widths"
+        );
+        return Ok(cg.ir().bit_cast(v, target_ty, labels::LL_BITCAST)?);
     }
+    if v.as_float().is_some() && target_ty.as_float().is_some() {
+        return Ok(cg.ir().bit_cast(v, target_ty, labels::LL_BITCAST)?);
+    }
+    if let Some(p) = v.as_pointer() {
+        if target_ty.as_pointer().is_some() {
+            return Ok(v);
+        }
+        // `ptr -> i64` — LLVM `ptrtoint`. Used by user-side `unsafe` code
+        // doing explicit pointer arith (`(p as i64 + i*4) as ptr<T>`).
+        if let Some(it) = target_ty.as_int() {
+            return Ok(cg.ir().ptr_to_int(p, it, labels::LL_PTR_TO_INT)?.into());
+        }
+    }
+    // `i64 -> ptr` — LLVM `inttoptr`. Other half of the same pointer-arith
+    // roundtrip.
+    if let (Some(iv), Some(pt)) = (v.as_int(), target_ty.as_pointer()) {
+        return Ok(cg.ir().int_to_ptr(iv, pt, labels::LL_INT_TO_PTR)?.into());
+    }
+    Err(internal_err(msg::reinterpret_type_mismatch(
+        v.repr(),
+        target_ty,
+    )))
 }
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
     use axle_diagnostics::Span;
     use axle_hir::{
-        CastKind, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
-        HirStmtKind, HirType, HirTypeDef, ScalarSignedness,
+        CastKind, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirProgram,
+        HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId, ScalarSignedness,
     };
+
+    use axle_codegen_kernel::ir::Context;
 
     use crate::error::CodegenError;
     use crate::hir_codegen::expr::compile_hir_to_module;
@@ -380,7 +377,7 @@ mod tests {
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         let result = compile_hir_to_module(&hir, &ctx, "t");
         let errs = result.expect_err("downcast should bail out of codegen");
         // Assert against the structured `Unsupported` variant +
@@ -403,8 +400,6 @@ mod tests {
     /// survives IR-build-time constant folding, and return the emitted
     /// IR text.
     fn compile_cast_of_param(from: HirType, to: HirType, kind: CastKind) -> String {
-        use axle_hir::{HirParameter, ParamId};
-
         let src = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -440,10 +435,10 @@ mod tests {
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t").expect("cast must compile");
         module.verify().expect("emitted IR must verify");
-        module.print_to_string().to_string()
+        module.ir_text()
     }
 
     /// `i32 → i64` widening must emit `sext` — every scalar Axle integer
@@ -473,8 +468,6 @@ mod tests {
     /// sema's to stamp, codegen's only to read).
     #[test]
     fn unsigned_int_widening_emits_zext_not_sext() {
-        use axle_hir::{HirParameter, ParamId};
-
         let src = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -510,10 +503,10 @@ mod tests {
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t").expect("cast must compile");
         module.verify().expect("emitted IR must verify");
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(
             ir.contains("zext i32 %load.param.0 to i64"),
             "Unsigned-stamped IntWidening must emit zext — IR:\n{ir}"
@@ -521,6 +514,72 @@ mod tests {
         assert!(
             !ir.contains("sext i32"),
             "Unsigned-stamped IntWidening must NOT emit sext — IR:\n{ir}"
+        );
+    }
+
+    /// `IntToFloat` emits the opcode its stamp names, both ways.
+    ///
+    /// The pair is the assertion, and the reason the door takes the fact rather
+    /// than being two doors: `sitofp` and `uitofp` agree on every input whose
+    /// top bit is clear, so a branch that picked the label and left the opcode
+    /// behind produces valid IR and a wrong number only above `i64::MAX / 2`.
+    /// `tests/samples/compile_pass/types/unsigned_decl_and_print.axle` is the
+    /// end-to-end half; this is the one that names the instruction.
+    #[test]
+    fn int_to_float_emits_the_opcode_its_stamp_names() {
+        fn ir_for(signedness: ScalarSignedness) -> String {
+            let src = HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I64,
+                HirExprKind::Param(ParamId::new(0)),
+            );
+            let cast = HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::F64,
+                HirExprKind::Cast(axle_hir::HirCastExpr {
+                    signedness,
+                    expr: Box::new(src),
+                    to: HirType::F64,
+                    kind: CastKind::IntToFloat,
+                    narrowing_fit: Default::default(),
+                }),
+            );
+            let f = HirFunction {
+                name: "f".into(),
+                params: vec![HirParameter {
+                    id: ParamId::new(0),
+                    name: "n".into(),
+                    ty: HirType::I64,
+                    ..Default::default()
+                }],
+                return_type: HirType::F64,
+                body: HirBlock::new(
+                    vec![HirStmt::new(HirStmtKind::Return(Some(cast)), Span::dummy())],
+                    Span::dummy(),
+                ),
+                ..Default::default()
+            };
+            let mut hir = HirProgram::new();
+            hir.push_function(f);
+            let ctx = Context::new();
+            let module = compile_hir_to_module(&hir, &ctx, "t").expect("cast must compile");
+            module.verify().expect("emitted IR must verify");
+            module.ir_text()
+        }
+
+        let signed = ir_for(ScalarSignedness::Signed);
+        assert!(
+            signed.contains("sitofp") && !signed.contains("uitofp"),
+            "a Signed stamp must emit sitofp alone — IR:
+{signed}"
+        );
+        let unsigned = ir_for(ScalarSignedness::Unsigned);
+        assert!(
+            unsigned.contains("uitofp") && !unsigned.contains("sitofp"),
+            "an Unsigned stamp must emit uitofp alone — IR:
+{unsigned}"
         );
     }
 
@@ -560,7 +619,7 @@ mod tests {
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         compile_hir_to_module(&hir, &ctx, "t")
             .unwrap()
             .verify()
@@ -659,13 +718,11 @@ mod tests {
 
     /// `Reinterpret` on a cross-category pair (here `ptr → f64`, which
     /// hits none of `reinterpret`'s matched arms) must surface a typed
-    /// internal error, not a mis-cast or a panic inside inkwell. Sema's
+    /// internal error, not a mis-cast or an abort inside a narrowing. Sema's
     /// classifier is only supposed to stamp `Reinterpret` on a
     /// same-category pair; this exercises the defensive catch-all.
     #[test]
     fn reinterpret_cross_category_is_internal_error() {
-        use axle_hir::{HirParameter, ParamId};
-
         let src = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -701,7 +758,7 @@ mod tests {
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         let errs = compile_hir_to_module(&hir, &ctx, "t")
             .expect_err("ptr→f64 Reinterpret must be rejected");
         assert!(
@@ -766,10 +823,10 @@ mod tests {
             ..Default::default()
         };
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t").expect("EnumToInt must compile");
         module.verify().expect("emitted IR must verify");
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(
             ir.contains("extractvalue %T.E %enum.val, 0"),
             "EnumToInt must unwrap the wrapper struct via extractvalue — IR:\n{ir}"

@@ -14,11 +14,11 @@
 //! shape (`f32xN` → `i32xN`, `f64xN` → `i64xN`); for integer lanes the
 //! mask shape equals the operand shape.
 
-use inkwell::values::BasicValueEnum;
+use axle_hir::{HirExpr, VectorShape};
 
 use axle_codegen_kernel::compare::{FloatCmp, IntCmp};
 use axle_codegen_kernel::downcast;
-use axle_hir::{HirExpr, VectorShape};
+use axle_codegen_kernel::ir::Value;
 
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
@@ -35,7 +35,7 @@ pub(super) fn lower_eq<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if args.len() != 2 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
@@ -60,13 +60,13 @@ pub(super) fn lower_eq<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
         HirProgram, HirStmt, HirStmtKind, HirType, VectorElem, VectorOp, VectorShape,
     };
+
+    use axle_codegen_kernel::ir::Context;
 
     use crate::hir_codegen::compile_hir_to_module;
 
@@ -119,7 +119,7 @@ mod tests {
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         compile_hir_to_module(&hir, &ctx, "t")
             .unwrap()
             .verify()

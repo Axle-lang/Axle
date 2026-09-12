@@ -50,12 +50,12 @@ pub(in crate::hir_codegen) fn layout_of(
     }?;
     let st = cg.resolve_struct_type(class_id).ok()?;
     let abi = cg.abi_layout();
-    let size = abi.abi_size(&st);
+    let size = abi.abi_size(st);
     if size == 0 {
         return None;
     }
     Some(PointeeLayout {
         size,
-        align: u64::from(abi.abi_alignment(&st)),
+        align: u64::from(abi.abi_alignment(st)),
     })
 }

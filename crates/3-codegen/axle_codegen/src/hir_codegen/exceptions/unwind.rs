@@ -13,9 +13,9 @@
 //! chain. Routes to an outer try-scope if available, else runs the
 //! standard cleanup chain and emits the runtime abort.
 
-use inkwell::values::{IntValue, PointerValue};
-
 use axle_common::abi::symbol;
+
+use axle_codegen_kernel::ir::{Int, Pointer};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::cleanup::unwind_chain;
@@ -46,13 +46,13 @@ pub(in crate::hir_codegen) fn emit_unwind_terminator(
         cg.ir().unreachable()?;
         return Ok(());
     }
-    match function.get_type().get_return_type() {
+    match function.repr().returns() {
         None => {
             cg.ir().ret(None)?;
         }
         Some(ret_ty) => {
             let undef = cg.undef_of(ret_ty)?;
-            cg.ir().ret(Some(&undef))?;
+            cg.ir().ret(Some(undef))?;
         }
     }
     Ok(())
@@ -71,8 +71,8 @@ pub(in crate::hir_codegen) fn emit_unwind_terminator(
 /// frame-by-frame poll.
 pub(super) fn emit_unwind_propagation<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-    value: PointerValue<'ctx>,
-    class_id: IntValue<'ctx>,
+    value: Pointer<'ctx>,
+    class_id: Int<'ctx>,
 ) -> Result<(), CodegenError> {
     unwind_chain::run(cg)?;
     RuntimeCall::new(cg, symbol::THROW)
@@ -98,8 +98,8 @@ pub(super) fn emit_unwind_propagation<'ctx>(
 /// unwound.
 pub(super) fn rethrow_exception<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    value: PointerValue<'ctx>,
-    class_id: IntValue<'ctx>,
+    value: Pointer<'ctx>,
+    class_id: Int<'ctx>,
 ) -> Result<(), CodegenError> {
     if let Some(outer) = cg.state.scopes.try_catch_stack.last().copied() {
         // Cleanups registered between the outer try and the

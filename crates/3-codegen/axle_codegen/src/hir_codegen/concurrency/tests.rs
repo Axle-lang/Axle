@@ -7,12 +7,14 @@
 //! bare `ProgramCodegen` probe function and proves the emitted IR
 //! with `module.verify()`.
 
-use inkwell::context::Context;
-
-use axle_codegen_kernel::widths::Abi64Encoding;
+use axle_common::IntBits;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{ArenaId, ArraySize, HirProgram, HirType, HirTypeDef};
+
+use axle_codegen_kernel::calls::FnParams;
+use axle_codegen_kernel::ir::Context;
+use axle_codegen_kernel::widths::Abi64Encoding;
 
 use super::abi64_map::abi64_encoding_of;
 use super::await_op::narrow_i64_to_hir_type;
@@ -34,10 +36,11 @@ fn cg_in_probe<'ctx, 'hir>(
         CodegenOptions::default(),
     )
     .expect("ProgramCodegen::new_with_opts must succeed");
-    let f = cg
-        .mcg
-        .module
-        .add_function("probe", context.void_type().fn_type(&[], false), None);
+    let f = cg.mcg.module.declare_function(
+        "probe",
+        FnParams::new().fn_type_void(context.types()),
+        None,
+    );
     let entry = cg.ir().append_in(f, "entry");
     cg.ir().position(entry);
     cg
@@ -58,14 +61,14 @@ fn assert_round_trip<'ctx, 'hir>(cg: &mut ProgramCodegen<'ctx, 'hir>, ty: &HirTy
     let widened = widen_value_to_i64(cg, Some(input), ty)
         .unwrap_or_else(|e| panic!("widen_value_to_i64 must carry {ty:?}: {e:?}"));
     assert_eq!(
-        widened.get_type().get_bit_width(),
+        widened.bits(),
         64,
         "the handle ABI is one 64-bit slot — widen({ty:?}) must produce an i64"
     );
     let narrowed = narrow_i64_to_hir_type(cg, widened, ty)
         .unwrap_or_else(|e| panic!("narrow must carry {ty:?} (widen does): {e:?}"));
     assert_eq!(
-        narrowed.get_type(),
+        narrowed.repr(),
         mapped,
         "narrow(widen(v : {ty:?})) must land back on the widen side's input LLVM type"
     );
@@ -76,7 +79,7 @@ fn assert_round_trip<'ctx, 'hir>(cg: &mut ProgramCodegen<'ctx, 'hir>, ty: &HirTy
 /// side — the symmetry contract documented on `widen_value_to_i64`.
 #[test]
 fn test_widen_narrow_portable_types_round_trip_to_input_llvm_type() {
-    let context = Context::create();
+    let context = Context::new();
     let hir = HirProgram::default();
     let mut cg = cg_in_probe(&context, &hir);
 
@@ -120,14 +123,14 @@ fn test_widen_narrow_portable_types_round_trip_to_input_llvm_type() {
 /// placeholder.
 #[test]
 fn test_widen_narrow_void_result_widens_to_zero_and_narrows_to_unit() {
-    let context = Context::create();
+    let context = Context::new();
     let hir = HirProgram::default();
     let mut cg = cg_in_probe(&context, &hir);
 
     let widened = widen_value_to_i64(&mut cg, None, &HirType::Unit)
         .expect("a void-returning target must widen");
     assert_eq!(
-        widened.get_zero_extended_constant(),
+        widened.zero_extended(),
         Some(0),
         "a void result must occupy the handle slot as the constant 0"
     );
@@ -165,7 +168,7 @@ fn test_widen_narrow_stdlib_handle_class_passes_raw_i64_through() {
     });
     hir.add_stdlib_handle_class(id);
 
-    let context = Context::create();
+    let context = Context::new();
     let mut cg = cg_in_probe(&context, &hir);
     assert_round_trip(&mut cg, &HirType::User(id));
 
@@ -182,7 +185,7 @@ fn test_widen_narrow_stdlib_handle_class_passes_raw_i64_through() {
 /// these upstream; the pair's catch-all arms are the codegen backstop.
 #[test]
 fn test_widen_narrow_unportable_types_are_rejected_by_both_sides() {
-    let context = Context::create();
+    let context = Context::new();
     let hir = HirProgram::default();
     let mut cg = cg_in_probe(&context, &hir);
 
@@ -200,7 +203,7 @@ fn test_widen_narrow_unportable_types_are_rejected_by_both_sides() {
             widen_value_to_i64(&mut cg, Some(input), ty).is_err(),
             "widen must reject the non-portable {ty:?}"
         );
-        let raw = context.i64_type().get_undef();
+        let raw = context.types().int(IntBits::B64).const_zero();
         assert!(
             narrow_i64_to_hir_type(&mut cg, raw, ty).is_err(),
             "narrow must reject the non-portable {ty:?} (widen does)"
@@ -223,7 +226,7 @@ fn test_widen_narrow_unportable_types_are_rejected_by_both_sides() {
 /// extended, and which extension.
 #[test]
 fn test_abi64_encoding_of_classifies_each_portable_type() {
-    let context = Context::create();
+    let context = Context::new();
     let hir = HirProgram::default();
     let cg = cg_in_probe(&context, &hir);
 
@@ -271,7 +274,7 @@ fn test_abi64_encoding_of_classifies_each_portable_type() {
 /// know the type.
 #[test]
 fn test_abi64_encoding_of_refuses_what_the_slot_cannot_carry() {
-    let context = Context::create();
+    let context = Context::new();
     let hir = HirProgram::default();
     let cg = cg_in_probe(&context, &hir);
 

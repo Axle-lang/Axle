@@ -12,9 +12,10 @@
 
 use std::ops::BitOr;
 
-use inkwell::values::{BasicValueEnum, FastMathFlags, InstructionValue};
+use inkwell::values::FastMathFlags;
 
-use super::instruction_of;
+use super::sealed::Wraps;
+use super::{instruction_of, Instruction, Value};
 
 /// A fast-math bundle, composed from the named flags below.
 ///
@@ -76,13 +77,15 @@ impl BitOr for FastMath {
 /// duplicates one inkwell makes, knowingly — it is what licenses discarding
 /// the `Result`, and it is the half that does not depend on a dependency
 /// continuing to check.
-pub fn stamp_fast_math(inst: InstructionValue<'_>, flags: FastMath) {
-    if flags.is_empty() || !inst.can_use_fast_math_flags() {
+pub fn stamp_fast_math(inst: Instruction<'_>, flags: FastMath) {
+    if flags.is_empty() || !inst.llvm().can_use_fast_math_flags() {
         return;
     }
     // `FastMathFlags` is a `#[repr(transparent)]` newtype over the same
     // bitset, so this is a cast rather than a re-encoding.
-    let _ = inst.set_fast_math_flags(FastMathFlags::from_bits_truncate(flags.0));
+    let _ = inst
+        .llvm()
+        .set_fast_math_flags(FastMathFlags::from_bits_truncate(flags.0));
 }
 
 /// The same, reaching the instruction behind a value.
@@ -90,7 +93,7 @@ pub fn stamp_fast_math(inst: InstructionValue<'_>, flags: FastMath) {
 /// A value with no backing instruction — a constant — accepts no flags and is
 /// left alone, which is why this takes the value kind rather than a downcast
 /// that would panic on one.
-pub fn stamp_fast_math_on_value(value: BasicValueEnum<'_>, flags: FastMath) {
+pub fn stamp_fast_math_on_value(value: Value<'_>, flags: FastMath) {
     if let Some(inst) = instruction_of(value) {
         stamp_fast_math(inst, flags);
     }

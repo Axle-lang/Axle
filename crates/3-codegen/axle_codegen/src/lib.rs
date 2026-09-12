@@ -47,13 +47,8 @@ mod timings;
 pub mod units;
 
 /// Re-exported so drivers can name the relocation model for
-/// [`Compiler::with_reloc_mode`] without a direct `inkwell` dependency
-/// (e.g. the CLI's `--pie` escape hatch forcing `Reloc::Pic`).
-use std::sync::{Once, OnceLock};
-
-use axle_codegen_kernel::machine;
-use axle_common::SimdCapabilities;
-
+/// [`Compiler::with_reloc_mode`] without depending on the kernel themselves
+/// (the CLI's `--pie` escape hatch forcing `Reloc::Pic`).
 pub use axle_codegen_kernel::machine::Reloc;
 pub use binary::{ir_to_binary, module_to_binary, runtime_lib_paths, ENV_AXLE_DEBUG_INFO};
 pub use bitcode_link::bitcode_bytes_for_file;
@@ -63,218 +58,37 @@ pub use error::CodegenError;
 pub use target::{Arch, Platform, TargetSpec};
 pub use units::{BodyRole, BodySelection, UnitPlan};
 
-/// Snapshot the host CPU's SIMD capability flags so `axle_sema`
-/// can validate `@vectorize(width: N)` against the actual target.
-/// Pure pass-through to `inkwell::TargetMachine::get_host_cpu_features()`
-/// then `axle_common::SimdCapabilities::from_feature_string`. The
-/// helper lives in this crate (not in `axle_common`) so the inkwell
-/// dependency stays pinned to L3.
+use std::sync::OnceLock;
+
+use axle_common::SimdCapabilities;
+
+use axle_codegen_kernel::machine;
+
+/// Snapshot the host CPU's SIMD capability flags so `axle_sema` can validate
+/// `@vectorize(width: N)` against the actual target.
 ///
-/// `axle_cli::pipeline` calls this once per analysis and pipes the
-/// result into `AnalyzeOptions::simd_capabilities`. LSP /
-/// non-codegen consumers can default to
-/// `SimdCapabilities::baseline()` instead of pulling in an LLVM
-/// initialisation just to populate the option.
-pub fn host_simd_capabilities() -> axle_common::SimdCapabilities {
-    // Cache: the host CPU's feature set is fixed for the lifetime of
-    // the process, so the LLVM CPU-feature scrape runs once instead of
-    // per call (repeated test/CLI invocations run many programs
-    // back-to-back).
-    static CACHE: OnceLock<axle_common::SimdCapabilities> = OnceLock::new();
+/// The scrape lives in this crate rather than in `axle_common` because the
+/// answer comes from the back end's target machinery, and a consumer that does
+/// not emit code (the LSP) defaults to
+/// [`SimdCapabilities::baseline`](axle_common::SimdCapabilities::baseline)
+/// instead of paying for an LLVM initialisation to populate the option.
+///
+/// Cached: the host CPU's feature set is fixed for the lifetime of the
+/// process, and the CLI test harness runs many programs back to back.
+pub fn host_simd_capabilities() -> SimdCapabilities {
+    static CACHE: OnceLock<SimdCapabilities> = OnceLock::new();
     *CACHE.get_or_init(|| {
-        let raw = inkwell::targets::TargetMachine::get_host_cpu_features();
-        SimdCapabilities::from_feature_string(&raw.to_string())
+        let (_cpu, features) = machine::host_cpu();
+        SimdCapabilities::from_feature_string(&features)
     })
 }
 
-/// Initialise the host LLVM backend (idempotent). `initialize_native`
-/// rather than `initialize_all`: a host-only build pays for one backend
-/// setup instead of every target LLVM was configured with, which is startup
-/// time a short-lived `axle build` cannot amortise.
-pub fn ensure_llvm_targets_initialized() {
-    static INIT: Once = Once::new();
-    INIT.call_once(|| {
-        // The `Result` is deliberately dropped: this is a `pub fn -> ()`
-        // the CLI calls without error handling. A host-init failure is
-        // not silently lost — the very next step that resolves a triple
-        // (`Target::from_triple` in `pipeline::pass_target_machine` /
-        // `strip_dead_globals`, or `create_target_machine` there) returns
-        // a typed `pass_manager_target_resolution_failed` /
-        // `pass_manager_target_machine_failed`. So the diagnostic surfaces
-        // at the first real use, with a precise message, instead of here.
-        let _ = inkwell::targets::Target::initialize_native(
-            &inkwell::targets::InitializationConfig::default(),
-        );
-    });
-}
-
-/// Initialise whichever set of LLVM backends `triple` needs:
-/// `initialize_native` when it matches the host (cheap), otherwise the
-/// two backends Axle can emit for a cross triple. Every codegen entry
-/// that resolves a triple at runtime routes through this so a
-/// `with_target(cross)` call doesn't need to remember to pre-init.
+/// Register the LLVM backends `triple` needs.
+///
+/// Re-exported from the kernel because the CLI calls it before any codegen
+/// entry point does, to fail early on a triple this build has no backend for.
 pub fn ensure_targets_for_triple(triple: &str) {
-    if triple == host_triple_str() {
-        ensure_llvm_targets_initialized();
-    } else {
-        ensure_cross_targets_initialized();
-    }
-}
-
-/// Axle's `target::Arch` is exactly `{ X86_64, Aarch64 }`, so a cross
-/// triple only ever needs one of those two backends. We initialise both
-/// (paid once per process) rather than `initialize_all`: the linked
-/// inkwell carries only the `target-x86` / `target-aarch64` backends, so
-/// the wider all-targets init isn't available and isn't needed.
-fn ensure_cross_targets_initialized() {
-    static INIT: Once = Once::new();
-    INIT.call_once(|| {
-        let config = inkwell::targets::InitializationConfig::default();
-        inkwell::targets::Target::initialize_x86(&config);
-        inkwell::targets::Target::initialize_aarch64(&config);
-    });
-}
-
-/// Host triple as a `&'static str`, cached once per process — used to
-/// branch host vs cross-compile init paths without re-allocating.
-fn host_triple_str() -> &'static str {
-    static HOST: OnceLock<String> = OnceLock::new();
-    HOST.get_or_init(|| {
-        inkwell::targets::TargetMachine::get_default_triple()
-            .as_str()
-            .to_string_lossy()
-            .into_owned()
-    })
-}
-
-/// Pin a module's target triple AND data layout in one shot.
-///
-/// Without a data layout LLVM falls back to a 32-bit-default where
-/// `i64` has ABI alignment 4 — every emitted `load i64` / `store i64`
-/// comes out `align 4` and pessimises the SLP vectoriser,
-/// load-combine, and the bitcode writer. The layout for a triple is
-/// canonical (CPU/features/opt-level don't influence it) and cached
-/// per triple — repeated pins (the same compile pipeline hits this
-/// 2-3× across `ProgramCodegen::new`, `Compiler`, and object emit)
-/// are HashMap-cheap after the first call.
-pub fn pin_module_layout(module: &inkwell::module::Module, triple: &str) {
-    use inkwell::targets::{TargetData, TargetTriple};
-
-    module.set_triple(&TargetTriple::create(triple));
-    // Reloc-policy module flags are NOT stamped here: this runs first from
-    // `ProgramCodegen::new` (during IR emission), which has no relocation
-    // context, and the flag is write-once. The emission driver stamps them
-    // via `pin_reloc_flags` once it knows its `Reloc` (see that fn).
-    // Skip the layout cache lookup when the module already carries
-    // one — repeated pins on the same module per compile are a no-op.
-    if !module.get_data_layout().as_str().to_bytes().is_empty() {
-        return;
-    }
-    // A `None` layout is not surfaced here: every triple that reaches
-    // this point was validated by `TargetSpec` before codegen ran, so
-    // a miss means the linked LLVM build lacks that target — the
-    // module keeps LLVM's default layout and `module.verify()` /
-    // the backend still gate the output.
-    if let Some(layout) = cached_layout_string(triple) {
-        let td = TargetData::create(&layout);
-        module.set_data_layout(&td.get_data_layout());
-    }
-}
-
-/// PIC / PIE level LLVM records for a position-independent build (`2` —
-/// the level clang emits under `-fPIC -fPIE`). Paired with the module
-/// flags so the backend's relocation handling matches the PIC
-/// `TargetMachine` the emit sites build by default.
-const PIC_PIE_LEVEL: u64 = 2;
-
-/// Stamp the `PIC Level` / `PIE Level` module flags so a module's
-/// recorded relocation policy is coherent with the `TargetMachine` the
-/// emit site builds. Stamped **only for `Reloc::Pic`** (the default):
-/// a static build (`Reloc::Static`) is position-*dependent*, so the
-/// PIC/PIE-level flags must be absent — stamping them would contradict
-/// the absolute relocations codegen emits and can mislead the linker into
-/// a PIE-vs-static mismatch.
-///
-/// Called by the emission driver (`prepare_user_module`), which is the
-/// single point that both finalises the module and knows the compiler's
-/// `Reloc`; the earlier `pin_module_layout` pins only the (reloc-
-/// independent) data layout. Idempotent: re-stamping a module that
-/// already carries the flag is a no-op, so the verifier's "module flags
-/// must be unique" rule is never tripped.
-pub(crate) fn pin_reloc_flags(module: &inkwell::module::Module, reloc: Reloc) {
-    use inkwell::module::FlagBehavior;
-    // A static (position-dependent) build carries no PIC/PIE level.
-    if !matches!(reloc, Reloc::Pic) {
-        return;
-    }
-    if module.get_flag(labels::LL_MODULE_FLAG_PIC_LEVEL).is_some() {
-        return;
-    }
-    let level = module
-        .get_context()
-        .i32_type()
-        .const_int(PIC_PIE_LEVEL, false);
-    module.add_basic_value_flag(
-        labels::LL_MODULE_FLAG_PIC_LEVEL,
-        FlagBehavior::Warning,
-        level,
-    );
-    module.add_basic_value_flag(
-        labels::LL_MODULE_FLAG_PIE_LEVEL,
-        FlagBehavior::Warning,
-        level,
-    );
-}
-
-/// Layout string for `triple`, cached process-wide. First miss spins
-/// up a generic target machine (~ms); subsequent calls are HashMap
-/// lookup + clone. `None` when LLVM can't resolve the triple.
-fn cached_layout_string(triple: &str) -> Option<String> {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
-
-    use inkwell::targets::TargetTriple;
-    use inkwell::OptimizationLevel;
-
-    static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    // Tolerate a poisoned lock: the cached `HashMap` carries no
-    // cross-key invariant, so a panic in another thread leaves it
-    // coherent. Recovering the inner guard keeps the cache live rather
-    // than degrading it to a permanent no-op (every `pin_module_layout`
-    // rebuilding a generic `TargetMachine`) for the process lifetime.
-    {
-        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(cached) = guard.get(triple) {
-            return cached.clone();
-        }
-    }
-    ensure_targets_for_triple(triple);
-    let t = TargetTriple::create(triple);
-    // The data layout is canonical per triple — CPU / features / opt
-    // level / relocation model do not influence it — so this scrape
-    // uses the generic CPU and the kernel's default relocation model.
-    let layout = machine::build_machine(
-        &t,
-        "generic",
-        "",
-        OptimizationLevel::None,
-        machine::DEFAULT_RELOC,
-        machine::DEFAULT_CODE_MODEL,
-    )
-    .ok()
-    .map(|tm| {
-        tm.get_target_data()
-            .get_data_layout()
-            .as_str()
-            .to_string_lossy()
-            .into_owned()
-    });
-    {
-        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-        guard.insert(triple.to_string(), layout.clone());
-    }
-    layout
+    machine::ensure_backends_for(triple);
 }
 
 #[cfg(test)]

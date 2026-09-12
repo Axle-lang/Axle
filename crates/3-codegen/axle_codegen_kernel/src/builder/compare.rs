@@ -76,7 +76,7 @@ impl IntCmp {
         IntCmp::Ordered { rel, of }
     }
 
-    pub(crate) fn to_llvm(self) -> IntPredicate {
+    pub(crate) fn llvm(self) -> IntPredicate {
         use IntPredicate as P;
         use OrderRel::{Ge, Gt, Le, Lt};
         use Signedness::Signed;
@@ -128,7 +128,7 @@ pub enum FloatCmp {
 }
 
 impl FloatCmp {
-    pub(crate) fn to_llvm(self) -> FloatPredicate {
+    pub(crate) fn llvm(self) -> FloatPredicate {
         use FloatPredicate as P;
 
         match self {
@@ -150,9 +150,9 @@ mod tests {
     /// The reading picks the token, and only for an ordering.
     #[test]
     fn test_the_reading_picks_the_signed_or_unsigned_token() {
-        assert_eq!(IntCmp::signed(OrderRel::Lt).to_llvm(), IntPredicate::SLT);
-        assert_eq!(IntCmp::unsigned(OrderRel::Lt).to_llvm(), IntPredicate::ULT);
-        assert_eq!(IntCmp::Eq.to_llvm(), IntPredicate::EQ);
+        assert_eq!(IntCmp::signed(OrderRel::Lt).llvm(), IntPredicate::SLT);
+        assert_eq!(IntCmp::unsigned(OrderRel::Lt).llvm(), IntPredicate::ULT);
+        assert_eq!(IntCmp::Eq.llvm(), IntPredicate::EQ);
     }
 
     /// No two comparisons reach one token: a reading that changed nothing, or
@@ -160,9 +160,9 @@ mod tests {
     #[test]
     fn test_no_two_comparisons_reach_one_token() {
         let rels = [OrderRel::Lt, OrderRel::Le, OrderRel::Gt, OrderRel::Ge];
-        let mut seen = vec![IntCmp::Eq.to_llvm(), IntCmp::Ne.to_llvm()];
-        seen.extend(rels.iter().map(|r| IntCmp::signed(*r).to_llvm()));
-        seen.extend(rels.iter().map(|r| IntCmp::unsigned(*r).to_llvm()));
+        let mut seen = vec![IntCmp::Eq.llvm(), IntCmp::Ne.llvm()];
+        seen.extend(rels.iter().map(|r| IntCmp::signed(*r).llvm()));
+        seen.extend(rels.iter().map(|r| IntCmp::unsigned(*r).llvm()));
         for (i, a) in seen.iter().enumerate() {
             for b in seen.iter().skip(i + 1) {
                 assert_ne!(a, b, "two comparisons reached one predicate");
@@ -175,8 +175,8 @@ mod tests {
     /// branch on every NaN.
     #[test]
     fn test_float_equality_and_inequality_disagree_about_a_nan() {
-        assert_eq!(FloatCmp::Eq.to_llvm(), FloatPredicate::OEQ);
-        assert_eq!(FloatCmp::Ne.to_llvm(), FloatPredicate::UNE);
-        assert_eq!(FloatCmp::IsNan.to_llvm(), FloatPredicate::UNO);
+        assert_eq!(FloatCmp::Eq.llvm(), FloatPredicate::OEQ);
+        assert_eq!(FloatCmp::Ne.llvm(), FloatPredicate::UNE);
+        assert_eq!(FloatCmp::IsNan.llvm(), FloatPredicate::UNO);
     }
 }

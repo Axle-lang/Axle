@@ -6,9 +6,8 @@
 //! claim. Keeping it here also keeps the `unsafe` exemption where it was — in
 //! one audited module — rather than spreading it to a second.
 
-use inkwell::values::{FunctionValue, InstructionValue, IntValue};
-
-use super::{Block, CallArgs, FnBuilder, IntCmp, IrResult, OrderRel};
+use super::sealed::Wraps;
+use super::{Block, CallArgs, FnBuilder, Function, Instruction, Int, IntCmp, IrResult, OrderRel};
 use crate::builder::Cond;
 
 /// Evidence that an index has been constrained to its allocation.
@@ -41,7 +40,7 @@ pub struct InBounds<'ctx> {
     /// unrelated element address and claim a bound nothing established.
     /// [`FnBuilder::element_addr`] compares this against the index it is given
     /// and refuses a mismatch.
-    index: IntValue<'ctx>,
+    index: Int<'ctx>,
 }
 
 /// Whether an index carries the evidence `inbounds` demands.
@@ -83,7 +82,7 @@ impl<'ctx> InBounds<'ctx> {
     /// constructor is separate so every asserted claim is one grep. What it may
     /// **not** be used for is an index nothing bounds: that is
     /// [`IndexProof::Unbounded`], which routes elsewhere.
-    pub fn assume_static(index: IntValue<'ctx>, reason: &'static str) -> Self {
+    pub fn assume_static(index: Int<'ctx>, reason: &'static str) -> Self {
         Self { reason, index }
     }
 
@@ -93,8 +92,8 @@ impl<'ctx> InBounds<'ctx> {
     /// `None` when the index is not in range, or when either operand is not a
     /// constant — a refusal, not a claim, so a caller that cannot satisfy it
     /// has to reach for [`IndexProof::Unbounded`] and take the honest GEP.
-    pub fn from_const_bound(index: IntValue<'ctx>, len: u64) -> Option<Self> {
-        let k = index.get_zero_extended_constant()?;
+    pub fn from_const_bound(index: Int<'ctx>, len: u64) -> Option<Self> {
+        let k = index.llvm().get_zero_extended_constant()?;
         (k < len).then_some(Self {
             reason: "a constant index the kernel checked against a constant length",
             index,
@@ -107,7 +106,7 @@ impl<'ctx> InBounds<'ctx> {
     }
 
     /// The index this evidence is about.
-    pub fn index(self) -> IntValue<'ctx> {
+    pub fn index(self) -> Int<'ctx> {
         self.index
     }
 }
@@ -120,7 +119,7 @@ impl<'ctx> InBounds<'ctx> {
 /// error type.
 pub struct GuardAbort<'ctx, 'a> {
     /// The function the abort block calls.
-    pub panic_fn: FunctionValue<'ctx>,
+    pub panic_fn: Function<'ctx>,
     /// Its arguments — typically the offending index and the length.
     pub args: &'a CallArgs<'ctx>,
 }
@@ -153,7 +152,7 @@ pub struct GuardEmission<'ctx> {
     pub proof: InBounds<'ctx>,
     /// The `cond_br`, for a caller with a branch-weight profile to attach.
     /// `None` when the compare folded and no branch exists.
-    pub branch: Option<InstructionValue<'ctx>>,
+    pub branch: Option<Instruction<'ctx>>,
 }
 
 /// The names the emitted guard carries — [`SplitLabels`] plus the compare and
@@ -192,8 +191,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// is not inside a function.
     pub fn guard_index(
         &self,
-        idx: IntValue<'ctx>,
-        len: IntValue<'ctx>,
+        idx: Int<'ctx>,
+        len: Int<'ctx>,
         labels: GuardLabels<'_>,
         on_out_of_range: GuardAbort<'ctx, '_>,
     ) -> IrResult<GuardEmission<'ctx>> {
@@ -218,7 +217,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// is not inside a function.
     pub fn guard_condition(
         &self,
-        about: IntValue<'ctx>,
+        about: Int<'ctx>,
         bad: Cond<'ctx>,
         labels: GuardLabels<'_>,
         on_out_of_range: GuardAbort<'ctx, '_>,
@@ -297,7 +296,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// The branch is the caller's to annotate: how cold an abort path is, is a
     /// judgement about the program, which this module has no view on.
-    pub fn resume_after_guard(&self, split: GuardSplit<'ctx>) -> InstructionValue<'ctx> {
+    pub fn resume_after_guard(&self, split: GuardSplit<'ctx>) -> Instruction<'ctx> {
         self.position(split.ok);
         split.branch
     }
@@ -311,6 +310,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
 /// function that knows which block it is.
 #[must_use = "the guard leaves the builder in the abort block until it is resumed"]
 pub struct GuardSplit<'ctx> {
-    branch: InstructionValue<'ctx>,
+    branch: Instruction<'ctx>,
     ok: Block<'ctx>,
 }

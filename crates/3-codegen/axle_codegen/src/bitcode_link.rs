@@ -27,8 +27,7 @@
 //! `compile_hir_to_bitcode` before folding, so the output starts from valid
 //! IR.
 
-use inkwell::context::Context;
-
+use axle_codegen_kernel::ir::Context;
 use axle_codegen_kernel::module;
 
 use crate::compiler::{module_link_error, Compiler};
@@ -51,7 +50,7 @@ impl Compiler {
         user_hir: &axle_hir::HirProgram,
         stdlib_bitcode: &[u8],
     ) -> Result<Vec<u8>, Vec<CodegenError>> {
-        let context = Context::create();
+        let context = Context::new();
         let user_module = self.compile_module(user_hir, &context, &UnitPlan::whole_program())?;
 
         module::link_bitcode_module(&user_module, &context, stdlib_bitcode, STDLIB_BLOB_LABEL)
@@ -64,7 +63,7 @@ impl Compiler {
         // generic machine; at -O ≥ 1 it runs the full `default<O…>`
         // pipeline on the host-tuned machine.
         self.run_passes(&user_module, self.pass_target_machine()?.as_ref())?;
-        Ok(user_module.write_bitcode_to_memory().as_slice().to_vec())
+        Ok(user_module.bitcode())
     }
 
     /// Merge N precompiled bitcode blobs into one.
@@ -76,8 +75,8 @@ impl Compiler {
     /// accumulator makes the merge output consistent with the
     /// single-module path.
     pub fn merge_bitcodes(&self, bitcodes: &[&[u8]]) -> Result<Vec<u8>, Vec<CodegenError>> {
-        let context = Context::create();
-        let accumulator = context.create_module(&self.module_name);
+        let context = Context::new();
+        let accumulator = context.open_module(&self.module_name);
 
         for (idx, bc) in bitcodes.iter().enumerate() {
             let name = format!("{MERGE_INPUT_PREFIX}-{idx}");
@@ -87,7 +86,7 @@ impl Compiler {
 
         self.run_passes(&accumulator, self.pass_target_machine()?.as_ref())?;
 
-        Ok(accumulator.write_bitcode_to_memory().as_slice().to_vec())
+        Ok(accumulator.bitcode())
     }
 }
 

@@ -7,16 +7,13 @@
 //! vector `/` `%` can never produce the poison / `±Inf` lane its scalar
 //! counterpart would have trapped on.
 
-use std::iter;
-
-use inkwell::types::VectorType;
-use inkwell::values::{IntValue, VectorValue};
+use axle_hir::HirType;
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::{FloatCmp, IntCmp};
-use axle_codegen_kernel::ir::Cond;
+use axle_codegen_kernel::ir::{Cond, Int, Vector};
+use axle_codegen_kernel::types::VectorRepr;
 use axle_codegen_kernel::{downcast, module};
-use axle_hir::HirType;
 
 use super::guard_msg;
 use crate::error::{msg, CodegenError};
@@ -31,15 +28,15 @@ use crate::{error, labels};
 /// operands like `255 / 255`.
 pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    lv: VectorValue<'ctx>,
-    rv: VectorValue<'ctx>,
+    lv: Vector<'ctx>,
+    rv: Vector<'ctx>,
     signed: bool,
 ) -> Result<(), CodegenError> {
     use crate::hir_codegen::runtime_call::emit_runtime_guard;
 
-    let vec_ty = rv.get_type();
-    let lanes = vec_ty.get_size();
-    let (bad_vec, panic_msg) = if vec_ty.get_element_type().is_float_type() {
+    let vec_ty = rv.repr();
+    let lanes = vec_ty.lanes();
+    let (bad_vec, panic_msg) = if vec_ty.element().as_float().is_some() {
         let zero = vec_ty.const_zero();
         let bad =
             cg.ir()
@@ -59,16 +56,14 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
             (r_is_zero, guard_msg::VEC_UNSIGNED_DIV)
         } else {
             let elem = downcast::expect_int_type(
-                vec_ty.get_element_type(),
+                vec_ty.element(),
                 "signed vector div guard lane type is an integer",
             )?;
-            let neg_one_lane = cg.ir().const_all_ones(elem);
-            let width = elem.get_bit_width();
-            let int_min_lane = cg
-                .ir()
-                .const_int_of(elem, HirType::int_min_u64(width), false);
-            let neg_one = splat_int(neg_one_lane, lanes);
-            let int_min = splat_int(int_min_lane, lanes);
+            let neg_one_lane = elem.const_all_ones();
+            let width = elem.bits();
+            let int_min_lane = cg.ir().const_bits(elem, HirType::int_min_u64(width), false);
+            let neg_one = splat_int(neg_one_lane, vec_ty);
+            let int_min = splat_int(int_min_lane, vec_ty);
 
             let r_is_neg_one =
                 cg.ir()
@@ -88,7 +83,7 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
     let intrinsic_name = labels::ll_reduce_or_i1_intrinsic(lanes);
     let bool_ty = cg.ir().bool_type();
     let args = CallArgs::new().and(bad_vec);
-    let signature = args.fn_type(bool_ty.into())?;
+    let signature = args.fn_type(bool_ty)?;
     let func = module::get_or_declare_fn(&cg.mcg.module, &intrinsic_name, signature)?;
     let site = cg.ir().call(func, &args, labels::LL_VDIV_GUARD_ANY)?;
     let any_bad = Cond::assume(downcast::expect_int(
@@ -109,7 +104,6 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
 
 /// Build a `<lanes x iN>` constant vector with every lane set to
 /// `lane` — the splat shape the guard's compare operands need.
-fn splat_int(lane: IntValue<'_>, lanes: u32) -> VectorValue<'_> {
-    let lanes_vec: Vec<IntValue<'_>> = iter::repeat_n(lane, lanes as usize).collect();
-    VectorType::const_vector(&lanes_vec)
+fn splat_int<'ctx>(lane: Int<'ctx>, shape: VectorRepr<'ctx>) -> Vector<'ctx> {
+    shape.splat(lane)
 }

@@ -4,11 +4,11 @@ Binary arithmetic between two `Vec<elem, lanes>` operands lowers as
 elementwise `<lanes x elem>` arithmetic. Implemented as one branch in
 the scalar arith path — no separate HIR opcode, no separate codegen
 file. Both lane families route through the shared op→builder tables in
-`ops/arith.rs` — `build_float_op` / `build_int_op`, generic over
-inkwell's `FloatMathValue` / `IntMathValue` (implemented for both the
-scalar values and `VectorValue`) and emitting through the kernel
-`FnBuilder` (`cg.ir()`), so the same table emits `fadd <NxT>` /
-`add <NxT>` IR when handed vector operands. The lane signedness picks
+`ops/arith.rs` — `build_float_op` / `build_int_op`, generic over the
+kernel's `FloatOperand` / `IntOperand` (implemented for both the scalar
+value types and `Vector`) and emitting through the kernel `FnBuilder`
+(`cg.ir()`), so the same table emits `fadd <NxT>` / `add <NxT>` IR when
+handed vector operands. The lane signedness picks
 `sdiv`/`srem` vs `udiv`/`urem` on integer div / rem.
 
 ## Shape rule

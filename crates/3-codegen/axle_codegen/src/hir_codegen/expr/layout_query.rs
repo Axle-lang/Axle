@@ -19,9 +19,10 @@
 //! program?) is sema's, and the transcription of a target fact is
 //! codegen's.
 
-use inkwell::values::{BasicValue, BasicValueEnum};
-
+use axle_common::IntBits;
 use axle_hir::{HirLayoutQuery, HirType};
+
+use axle_codegen_kernel::ir::Value;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -30,22 +31,18 @@ use crate::error::{internal_err, msg, CodegenError};
 pub(in crate::hir_codegen) fn lower<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     q: &HirLayoutQuery,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let bytes = match q.field {
         None => size_of(cg, &q.ty)?,
         Some(index) => offset_of(cg, &q.ty, index)?,
     };
-    Ok(cg
-        .context
-        .i64_type()
-        .const_int(bytes, false)
-        .as_basic_value_enum())
+    Ok(cg.types().int(IntBits::B64).const_bits(bytes, false).into())
 }
 
 /// Byte size of `ty` on this target.
 fn size_of(cg: &ProgramCodegen<'_, '_>, ty: &HirType) -> Result<u64, CodegenError> {
     let llvm_ty = cg.mcg.type_mapper.map(ty)?;
-    Ok(cg.abi_layout().abi_size(&llvm_ty))
+    Ok(cg.abi_layout().abi_size(llvm_ty))
 }
 
 /// Byte offset of the field `ty` declares at `index`.
@@ -67,6 +64,6 @@ fn offset_of(cg: &ProgramCodegen<'_, '_>, ty: &HirType, index: u32) -> Result<u6
         .user_type(id.0)
         .ok_or_else(|| internal_err(msg::unresolved_user_type(*id)))?;
     cg.abi_layout()
-        .offset_of_element(&st, slot)
+        .offset_of_element(st, slot)
         .ok_or_else(|| internal_err(msg::layout_query_slot_out_of_range(*id, slot)))
 }

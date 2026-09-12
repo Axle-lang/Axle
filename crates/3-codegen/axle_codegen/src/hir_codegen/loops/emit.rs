@@ -11,10 +11,9 @@
 
 use alloc::{arena_finalizer, arena_inline};
 
-use inkwell::values::InstructionValue;
-
-use axle_codegen_kernel::ir::Block;
 use axle_hir::{HirBlock, HirExpr, HirTripCount};
+
+use axle_codegen_kernel::ir::{Block, Instruction};
 
 use super::{labels_for, LoopShape};
 use crate::error::{internal_err, msg, CodegenError};
@@ -104,7 +103,7 @@ pub(super) fn emit_body_and_latch<'ctx, 'hir>(
     blocks: &LoopBlocks<'ctx>,
     body: &HirBlock,
     scope: IterationScope,
-) -> Result<Option<InstructionValue<'ctx>>, CodegenError> {
+) -> Result<Option<Instruction<'ctx>>, CodegenError> {
     cg.ir().position(blocks.body);
     let continue_target = blocks.continue_target(shape);
 
@@ -161,7 +160,7 @@ pub(super) fn emit_update_block<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     blocks: &LoopBlocks<'ctx>,
     update: Option<&HirExpr>,
-) -> Result<Option<InstructionValue<'ctx>>, CodegenError> {
+) -> Result<Option<Instruction<'ctx>>, CodegenError> {
     let Some(update_bb) = blocks.update else {
         return Ok(None);
     };

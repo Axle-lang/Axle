@@ -5,10 +5,10 @@
 //! `rhs` only on the branch that needs it, then phi the two
 //! incoming bools in `merge`.
 
-use inkwell::values::BasicValueEnum;
-
-use axle_codegen_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge};
 use axle_hir::{HirExpr, LogicOp};
+
+use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge};
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;
@@ -19,7 +19,7 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
     op: LogicOp,
     lhs: &HirExpr,
     rhs: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let l = cg.lower_cond(lhs)?;
 
     // Short-circuit rules:
@@ -48,20 +48,20 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
         &cg.ir(),
         bool_ty,
         r.into(),
-        BasicValueEnum::from(shortcircuit.as_int()),
+        Value::from(shortcircuit.as_int()),
         labels::LL_LOGIC_PHI,
     )?)
 }
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
         HirType, LogicOp,
     };
+
+    use axle_codegen_kernel::ir::Context;
 
     use crate::hir_codegen::expr::compile_hir_to_module;
 
@@ -76,7 +76,7 @@ mod tests {
 
     #[test]
     fn logic_and_compiles_with_phi() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         let and = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -109,7 +109,7 @@ mod tests {
     /// `expr/control.rs::null_coalesce` already has.
     #[test]
     fn logic_and_rhs_diverges_verifies() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         let diverging = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -148,7 +148,7 @@ mod tests {
 
     #[test]
     fn logic_or_compiles_with_phi() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         let or = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

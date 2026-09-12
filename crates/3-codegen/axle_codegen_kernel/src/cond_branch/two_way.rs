@@ -4,10 +4,7 @@
 //! through the first: a caller cannot close a region whose `then` arm it never
 //! sealed, because there is no value of the right type to call `close` on.
 
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::{BasicValueEnum, InstructionValue};
-
-use crate::builder::{Cond, FnBuilder, IrResult};
+use crate::builder::{Cond, FnBuilder, Instruction, IrResult, Repr, Value};
 use crate::diamond::{BranchOutcome, Diamond};
 use crate::ir::Block;
 
@@ -33,7 +30,7 @@ pub struct CondBranchLabels<'a> {
 pub struct CondBranch<'ctx> {
     els: Block<'ctx>,
     join: Block<'ctx>,
-    branch: InstructionValue<'ctx>,
+    branch: Instruction<'ctx>,
 }
 
 /// A two-sided region past its first arm, builder in the second one.
@@ -79,7 +76,7 @@ impl<'ctx> CondBranch<'ctx> {
     /// The emitted `cond_br`, for a caller with a branch-weight profile to
     /// attach. Which side is hot is a fact about the program, and the kernel
     /// has none.
-    pub fn branch(&self) -> InstructionValue<'ctx> {
+    pub fn branch(&self) -> Instruction<'ctx> {
         self.branch
     }
 
@@ -95,7 +92,7 @@ impl<'ctx> CondBranch<'ctx> {
     pub fn otherwise(
         self,
         fb: &FnBuilder<'ctx, '_>,
-        value: Option<BasicValueEnum<'ctx>>,
+        value: Option<Value<'ctx>>,
     ) -> IrResult<CondBranchElse<'ctx>> {
         let then = fb.branch_to_with(self.join, value)?;
         fb.position(self.els);
@@ -135,10 +132,10 @@ impl<'ctx> CondBranchElse<'ctx> {
     pub fn seal(
         self,
         fb: &FnBuilder<'ctx, '_>,
-        ty: BasicTypeEnum<'ctx>,
-        else_value: Option<BasicValueEnum<'ctx>>,
+        ty: Repr<'ctx>,
+        else_value: Option<Value<'ctx>>,
         phi_label: &str,
-    ) -> IrResult<BasicValueEnum<'ctx>> {
+    ) -> IrResult<Value<'ctx>> {
         let els = fb.branch_to_with(self.join, else_value)?;
         fb.position(self.join);
         Diamond::seal(fb, ty, self.then, els, phi_label)

@@ -2,6 +2,8 @@
 
 use std::fmt::Debug;
 
+use axle_codegen_kernel::types::Repr;
+
 /// `Reinterpret` only makes sense between same-LLVM-category
 /// values (int↔int, float↔float, ptr↔ptr). Any other shape is a
 /// sema bug — the type checker should have routed to
@@ -9,13 +11,10 @@ use std::fmt::Debug;
 /// Refusing here surfaces the bug loudly instead of producing
 /// IR with mismatched value/type categories that the LLVM
 /// verifier rejects (or worse, silently UB).
-pub fn reinterpret_type_mismatch(
-    got: inkwell::values::BasicValueEnum<'_>,
-    expected: inkwell::types::BasicTypeEnum<'_>,
-) -> String {
+pub fn reinterpret_type_mismatch(got: Repr<'_>, expected: Repr<'_>) -> String {
     format!(
         "Reinterpret cast across incompatible LLVM categories: \
-         got {got:?}, expected {expected:?}. This is a sema bug — \
+         got {got}, expected {expected}. This is a sema bug — \
          reinterpret requires same-category operands. \
          Use IntToFloat / FloatToInt / Upcast / Downcast for \
          cross-category conversions."

@@ -34,8 +34,9 @@ use std::cell::RefCell;
 use std::fs;
 use std::path::PathBuf;
 
-use axle_codegen::labels;
 use axle_common::abi::rtti::TAG_KIND;
+
+use axle_codegen::labels;
 
 mod common;
 

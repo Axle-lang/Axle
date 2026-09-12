@@ -1,12 +1,12 @@
 //! [`FnBuilder::guard_split`](crate::ir::FnBuilder::guard_split) coverage — the
 //! abort/ok pair it emits and the folded shapes it answers `None` for.
 
-use inkwell::context::Context;
+use axle_common::IntBits;
 
-use super::i64_fn_fixture;
+use super::{i64_fn_fixture, is_conditional_branch};
 use crate::bounds::SplitLabels;
 use crate::builder::{IntCmp, OrderRel};
-use crate::ir::{Cond, FnBuilder};
+use crate::ir::{Cond, Context};
 
 fn labels() -> SplitLabels<'static> {
     SplitLabels {
@@ -19,14 +19,15 @@ fn labels() -> SplitLabels<'static> {
 /// then the ok path continues where the caller left off. Verified by LLVM.
 #[test]
 fn test_guard_split_emits_a_verifiable_abort_and_ok_path() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let bad = fb
         .int_compare(
@@ -40,13 +41,13 @@ fn test_guard_split_emits_a_verifiable_abort_and_ok_path() {
         .guard_split(bad, &labels())
         .expect("open")
         .expect("a runtime condition does not fold");
-    fb.ret(Some(&i64t.const_zero()))
+    fb.ret(Some(i64t.const_zero().into()))
         .expect("the abort path returns");
     fb.resume_after_guard(split);
-    fb.ret(Some(&x)).expect("the ok path returns");
+    fb.ret(Some(x.into())).expect("the ok path returns");
 
     assert_valid!(module);
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains("br i1 %negative, label %guard.abort, label %guard.ok"),
         "the true edge is the abort one:\n{ir}"
@@ -60,24 +61,20 @@ fn test_guard_split_emits_a_verifiable_abort_and_ok_path() {
 /// through, which is the part that is not free.
 #[test]
 fn test_guard_split_folds_a_constant_false_condition() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
 
-    let never = ctx.bool_type().const_zero();
+    let never = ctx.types().bool().const_zero();
     let folded = fb
         .guard_split(Cond::assume(never), &labels())
         .expect("open");
 
     assert!(folded.is_none(), "a guard that cannot trip guards nothing");
-    fb.ret(Some(&i64t.const_zero()))
+    fb.ret(Some(i64t.const_zero().into()))
         .expect("the caller returns");
-    assert_eq!(
-        f.count_basic_blocks(),
-        1,
-        "the caller's block was not split"
-    );
+    assert_eq!(f.block_count(), 1, "the caller's block was not split");
     assert_valid!(module);
 }
 
@@ -86,25 +83,25 @@ fn test_guard_split_folds_a_constant_false_condition() {
 /// rather than quietly reshaped into a straight line.
 #[test]
 fn test_guard_split_keeps_a_constant_true_condition() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
 
-    let always = ctx.bool_type().const_int(1, false);
+    let always = ctx.types().bool().const_bits(1, false);
     let split = fb
         .guard_split(Cond::assume(always), &labels())
         .expect("open")
         .expect("a constant true is emitted, not folded");
-    fb.ret(Some(&i64t.const_zero()))
+    fb.ret(Some(i64t.const_zero().into()))
         .expect("the abort path returns");
     fb.resume_after_guard(split);
-    fb.ret(Some(&i64t.const_zero()))
+    fb.ret(Some(i64t.const_zero().into()))
         .expect("the ok path returns");
 
     assert_valid!(module);
     assert_eq!(
-        f.count_basic_blocks(),
+        f.block_count(),
         3,
         "entry, abort and ok — the split was emitted"
     );
@@ -114,14 +111,15 @@ fn test_guard_split_keeps_a_constant_true_condition() {
 /// abort path is, is a judgement about the program the kernel has no view on.
 #[test]
 fn test_resume_after_guard_hands_back_the_branch() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let bad = fb
         .int_compare(
@@ -135,15 +133,15 @@ fn test_resume_after_guard_hands_back_the_branch() {
         .guard_split(bad, &labels())
         .expect("open")
         .expect("a runtime condition does not fold");
-    fb.ret(Some(&i64t.const_zero()))
+    fb.ret(Some(i64t.const_zero().into()))
         .expect("the abort path returns");
 
     let branch = fb.resume_after_guard(split);
     assert!(
-        branch.is_conditional().expect("the guard emits a branch"),
+        is_conditional_branch(branch),
         "the handed-back instruction is the one a weight profile attaches to"
     );
-    fb.ret(Some(&x)).expect("the ok path returns");
+    fb.ret(Some(x.into())).expect("the ok path returns");
     assert_valid!(module);
 }
 
@@ -152,14 +150,15 @@ fn test_resume_after_guard_hands_back_the_branch() {
 /// report it somewhere else.
 #[test]
 fn test_guard_split_refuses_a_terminated_block() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let bad = fb
         .int_compare(
@@ -169,7 +168,7 @@ fn test_guard_split_refuses_a_terminated_block() {
             "negative",
         )
         .expect("the guard condition");
-    fb.ret(Some(&i64t.const_zero()))
+    fb.ret(Some(i64t.const_zero().into()))
         .expect("the caller terminates first");
 
     assert!(

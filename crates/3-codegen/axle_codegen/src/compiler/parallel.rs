@@ -15,11 +15,11 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use inkwell::context::Context;
-
-use axle_codegen_kernel::machine::UnitEmitError;
 use axle_common::Profiler;
 use axle_hir::HirProgram;
+
+use axle_codegen_kernel::ir::Context;
+use axle_codegen_kernel::machine::UnitEmitError;
 
 use super::Compiler;
 use crate::binary::{write_module, MachineSource, ObjectEmit, TargetCpu};
@@ -109,7 +109,7 @@ fn emit_one_unit(
             // `-O0` build takes.
             None => MachineSource::Build {
                 cpu: TargetCpu::Generic,
-                opt: compiler.opt_level.to_inkwell(),
+                opt: compiler.opt_level.to_machine(),
                 reloc: compiler.reloc_mode(),
             },
         },

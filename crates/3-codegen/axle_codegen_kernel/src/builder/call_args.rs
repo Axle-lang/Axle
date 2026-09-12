@@ -19,10 +19,11 @@
 //! function this module is about to *define*, where the parameter types come
 //! from the front end and there is nothing to derive them from.
 
-use inkwell::context::Context;
-use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum, FunctionType};
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue, PointerValue};
+use inkwell::types::{BasicMetadataTypeEnum, BasicType};
+use inkwell::values::BasicMetadataValueEnum;
 
+use super::sealed::Wraps;
+use super::{FnRepr, Function, Pointer, Repr, Types, Value};
 use crate::builder::signature::{shaped_fn_type, ShapedReturn};
 use crate::builder::{IrError, IrResult};
 
@@ -58,21 +59,24 @@ impl<'ctx> CallArgs<'ctx> {
     }
 
     /// Append one argument.
-    pub fn push(&mut self, value: impl Into<BasicMetadataValueEnum<'ctx>>) {
-        self.values.push(value.into());
+    pub fn push(&mut self, value: impl Into<Value<'ctx>>) {
+        self.values.push(value.into().llvm().into());
     }
 
     /// Append one argument, fluently — for the call sites that read as a list.
     #[must_use]
-    pub fn and(mut self, value: impl Into<BasicMetadataValueEnum<'ctx>>) -> Self {
+    pub fn and(mut self, value: impl Into<Value<'ctx>>) -> Self {
         self.push(value);
         self
     }
 
     /// Append every value of `values`, in order.
-    pub fn extend(&mut self, values: impl IntoIterator<Item = BasicValueEnum<'ctx>>) {
-        self.values
-            .extend(values.into_iter().map(BasicMetadataValueEnum::from));
+    pub fn extend(&mut self, values: impl IntoIterator<Item = Value<'ctx>>) {
+        self.values.extend(
+            values
+                .into_iter()
+                .map(|v| BasicMetadataValueEnum::from(v.llvm())),
+        );
     }
 
     /// How many arguments.
@@ -96,9 +100,9 @@ impl<'ctx> CallArgs<'ctx> {
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when there is no such argument, or it is not a
     /// pointer — the caller states which it expected, and a mismatch is a
     /// sema↔codegen drift rather than something to paper over.
-    pub fn ptr_at(&self, index: usize) -> IrResult<PointerValue<'ctx>> {
+    pub fn ptr_at(&self, index: usize) -> IrResult<Pointer<'ctx>> {
         match self.values.get(index) {
-            Some(BasicMetadataValueEnum::PointerValue(p)) => Ok(*p),
+            Some(BasicMetadataValueEnum::PointerValue(p)) => Ok(Pointer::wrap(*p)),
             _ => Err(IrError::shape_detail(
                 ARG_KIND,
                 format!("argument {index} is not a pointer"),
@@ -136,16 +140,23 @@ impl<'ctx> CallArgs<'ctx> {
     ///
     /// # Errors
     /// See [`Self::fn_type`].
-    pub fn fn_type(&self, ret: BasicTypeEnum<'ctx>) -> IrResult<FunctionType<'ctx>> {
-        Ok(ret.fn_type(&self.param_types()?, false))
+    pub fn fn_type(&self, ret: impl Into<Repr<'ctx>>) -> IrResult<FnRepr<'ctx>> {
+        Ok(FnRepr::wrap(
+            ret.into().llvm().fn_type(&self.param_types()?, false),
+        ))
     }
 
     /// The signature of a callee taking these arguments and answering nothing.
     ///
     /// # Errors
     /// See [`Self::fn_type`].
-    pub fn fn_type_void(&self, ctx: &'ctx Context) -> IrResult<FunctionType<'ctx>> {
-        Ok(ctx.void_type().fn_type(&self.param_types()?, false))
+    pub fn fn_type_void(&self, types: Types<'ctx>) -> IrResult<FnRepr<'ctx>> {
+        Ok(FnRepr::wrap(
+            types
+                .context()
+                .void_type()
+                .fn_type(&self.param_types()?, false),
+        ))
     }
 
     /// The signature of an uncatalogued runtime symbol taking these arguments —
@@ -153,12 +164,8 @@ impl<'ctx> CallArgs<'ctx> {
     ///
     /// # Errors
     /// See [`Self::fn_type`].
-    pub fn shaped_fn_type(
-        &self,
-        ctx: &'ctx Context,
-        ret: ShapedReturn,
-    ) -> IrResult<FunctionType<'ctx>> {
-        Ok(shaped_fn_type(ctx, &self.param_types()?, ret))
+    pub fn shaped_fn_type(&self, types: Types<'ctx>, ret: ShapedReturn) -> IrResult<FnRepr<'ctx>> {
+        Ok(shaped_fn_type(types, &self.param_types()?, ret))
     }
 
     /// The first way these arguments do not fit `callee`, or `None` when they
@@ -172,8 +179,8 @@ impl<'ctx> CallArgs<'ctx> {
     ///
     /// # Errors
     /// See [`Self::fn_type`].
-    pub fn mismatch_against(&self, callee: FunctionValue<'ctx>) -> IrResult<Option<ArgMismatch>> {
-        let declared = callee.get_type().get_param_types();
+    pub fn mismatch_against(&self, callee: Function<'ctx>) -> IrResult<Option<ArgMismatch>> {
+        let declared = callee.llvm().get_type().get_param_types();
         let given = self.param_types()?;
         if declared.len() != given.len() {
             return Ok(Some(ArgMismatch::Count {
@@ -226,13 +233,13 @@ impl<'ctx> FnParams<'ctx> {
     }
 
     /// Append one parameter type.
-    pub fn push(&mut self, ty: impl Into<BasicMetadataTypeEnum<'ctx>>) {
-        self.types.push(ty.into());
+    pub fn push(&mut self, ty: impl Into<Repr<'ctx>>) {
+        self.types.push(ty.into().llvm().into());
     }
 
     /// Append one parameter type, fluently.
     #[must_use]
-    pub fn and(mut self, ty: impl Into<BasicMetadataTypeEnum<'ctx>>) -> Self {
+    pub fn and(mut self, ty: impl Into<Repr<'ctx>>) -> Self {
         self.push(ty);
         self
     }
@@ -250,15 +257,18 @@ impl<'ctx> FnParams<'ctx> {
     }
 
     /// The signature answering `ret`.
+    ///
+    /// Takes the return representation at whatever kind the caller holds it,
+    /// which is what keeps a `Repr::from(...)` off every declaration site.
     #[must_use]
-    pub fn fn_type(&self, ret: BasicTypeEnum<'ctx>) -> FunctionType<'ctx> {
-        ret.fn_type(&self.types, false)
+    pub fn fn_type(&self, ret: impl Into<Repr<'ctx>>) -> FnRepr<'ctx> {
+        FnRepr::wrap(ret.into().llvm().fn_type(&self.types, false))
     }
 
     /// The signature answering nothing.
     #[must_use]
-    pub fn fn_type_void(&self, ctx: &'ctx Context) -> FunctionType<'ctx> {
-        ctx.void_type().fn_type(&self.types, false)
+    pub fn fn_type_void(&self, types: Types<'ctx>) -> FnRepr<'ctx> {
+        FnRepr::wrap(types.context().void_type().fn_type(&self.types, false))
     }
 }
 

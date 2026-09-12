@@ -14,16 +14,17 @@
 //! `write_bitcode_to_memory` output — the exact producer the back-end feeds
 //! it — rather than a hand-typed byte string.
 
-use inkwell::attributes::AttributeLoc;
-use inkwell::context::Context;
-use inkwell::module::{Linkage, Module};
+use axle_common::IntBits;
 
-use crate::builder;
+use crate::calls::{CallArgs, FnParams};
+use crate::downcast::call_site_basic;
+use crate::ir::Context;
 use crate::link::{
     import_bitcode_as_available_externally, import_ir_as_available_externally,
     import_ir_as_linkonce_odr, link_bitcode_module, ModuleLinkError, LL_ATTR_TARGET_CPU,
     LL_ATTR_TARGET_FEATURES,
 };
+use crate::module::{Linkage, Module};
 
 /// A textual leaf: one definition carrying host-CPU tuning (which the import
 /// paths strip) and one declaration (which they must leave alone). Trailing
@@ -47,18 +48,18 @@ attributes #0 = { \"target-cpu\"=\"skylake\" \"target-features\"=\"+avx2\" }\n\0
 /// that asserted on that setup would be asserting on a case the caller never
 /// produces.
 fn dest_calling_leaf(ctx: &Context) -> Module<'_> {
-    let dest = ctx.create_module("dest");
-    let i64t = ctx.i64_type();
-    let leaf = dest.add_function("leaf", i64t.fn_type(&[i64t.into()], false), None);
-    let caller = dest.add_function("caller", i64t.fn_type(&[], false), None);
-    let builder = ctx.create_builder();
-    builder.position_at_end(ctx.append_basic_block(caller, "entry"));
-    let call = builder
-        .build_call(leaf, &[i64t.const_int(1, false).into()], "c")
+    let dest = ctx.open_module("dest");
+    let i64t = ctx.types().int(IntBits::B64);
+    let leaf = dest.declare_function("leaf", FnParams::new().and(i64t).fn_type(i64t), None);
+    let caller = dest.declare_function("caller", FnParams::new().fn_type(i64t), None);
+    let builder = ctx.open_builder();
+    let ir = builder.ir();
+    ir.position(ir.append_in(caller, "entry"));
+    let call = ir
+        .call(leaf, &CallArgs::new().and(i64t.const_bits(1, false)), "c")
         .expect("a direct call to a declared function builds");
-    let v =
-        builder::call_site_basic(call).expect("leaf returns i64, so the call yields a basic value");
-    builder.build_return(Some(&v)).expect("ret builds");
+    let v = call_site_basic(call).expect("leaf returns i64, so the call yields a basic value");
+    ir.ret(Some(v)).expect("ret builds");
     dest
 }
 
@@ -70,67 +71,62 @@ fn leaf_ir_unterminated() -> &'static [u8] {
 
 #[test]
 fn test_import_ir_as_available_externally_retags_definitions_and_strips_tuning() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let dest = dest_calling_leaf(&ctx);
 
     import_ir_as_available_externally(&dest, &ctx, LEAF_IR, "leaf")
         .expect("a NUL-terminated, well-formed leaf must fold");
 
-    let leaf = dest
-        .get_function("leaf")
-        .expect("the definition is folded in");
+    let leaf = dest.function("leaf").expect("the definition is folded in");
     assert_eq!(
-        leaf.get_linkage(),
+        leaf.linkage(),
         Linkage::AvailableExternally,
         "the real body lives in the staticlib; this copy exists to be inlined"
     );
     let decl = dest
-        .get_function("host_only")
+        .function("host_only")
         .expect("the declaration is folded in");
     assert_eq!(
-        decl.get_linkage(),
+        decl.linkage(),
         Linkage::External,
         "a declaration must stay external or the linker stops resolving it"
     );
     for key in [LL_ATTR_TARGET_CPU, LL_ATTR_TARGET_FEATURES] {
         assert!(
-            leaf.get_string_attribute(AttributeLoc::Function, key)
-                .is_none(),
+            !leaf.text().contains(key),
             "{key} must be stripped or the inliner refuses on a feature-subset \
              check; IR was:\n{}",
-            dest.print_to_string().to_string()
+            dest.ir_text()
         );
     }
 }
 
 #[test]
 fn test_import_ir_as_linkonce_odr_retags_definitions() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let dest = dest_calling_leaf(&ctx);
 
     import_ir_as_linkonce_odr(&dest, &ctx, LEAF_IR, "leaf")
         .expect("a NUL-terminated, well-formed leaf must fold");
 
-    let leaf = dest
-        .get_function("leaf")
-        .expect("the definition is folded in");
+    let leaf = dest.function("leaf").expect("the definition is folded in");
     assert_eq!(
-        leaf.get_linkage(),
-        Linkage::LinkOnceODR,
+        leaf.linkage(),
+        Linkage::LinkOnceOdr,
         "this leaf must be emitted as a real symbol, mergeable and dce-able"
     );
     assert_eq!(
-        dest.get_function("host_only")
+        dest.function("host_only")
             .expect("the declaration is folded in")
-            .get_linkage(),
+            .linkage(),
         Linkage::External,
     );
 }
 
 #[test]
 fn test_import_ir_as_available_externally_unterminated_buffer_is_a_parse_error() {
-    let ctx = Context::create();
-    let dest = ctx.create_module("dest");
+    let ctx = Context::new();
+    let dest = ctx.open_module("dest");
 
     let r = import_ir_as_available_externally(&dest, &ctx, leaf_ir_unterminated(), "leaf");
 
@@ -139,15 +135,15 @@ fn test_import_ir_as_available_externally_unterminated_buffer_is_a_parse_error()
         "an unterminated buffer must be a typed Parse error, not an abort"
     );
     assert!(
-        dest.get_function("leaf").is_none(),
+        dest.function("leaf").is_none(),
         "a refused import must fold nothing"
     );
 }
 
 #[test]
 fn test_import_ir_as_linkonce_odr_unterminated_buffer_is_a_parse_error() {
-    let ctx = Context::create();
-    let dest = ctx.create_module("dest");
+    let ctx = Context::new();
+    let dest = ctx.open_module("dest");
 
     let r = import_ir_as_linkonce_odr(&dest, &ctx, leaf_ir_unterminated(), "leaf");
 
@@ -156,8 +152,8 @@ fn test_import_ir_as_linkonce_odr_unterminated_buffer_is_a_parse_error() {
 
 #[test]
 fn test_link_bitcode_module_unterminated_buffer_is_a_parse_error() {
-    let ctx = Context::create();
-    let dest = ctx.create_module("dest");
+    let ctx = Context::new();
+    let dest = ctx.open_module("dest");
 
     // A plausible bitcode header with its terminator missing — the shape of a
     // `--emit=bitcode` file read back off disk.
@@ -171,8 +167,8 @@ fn test_link_bitcode_module_unterminated_buffer_is_a_parse_error() {
 
 #[test]
 fn test_link_bitcode_module_empty_buffer_is_a_parse_error() {
-    let ctx = Context::create();
-    let dest = ctx.create_module("dest");
+    let ctx = Context::new();
+    let dest = ctx.open_module("dest");
 
     // The degenerate case the inkwell constructor indexes out of bounds on.
     let r = link_bitcode_module(&dest, &ctx, b"", "blob");
@@ -182,24 +178,24 @@ fn test_link_bitcode_module_empty_buffer_is_a_parse_error() {
 
 #[test]
 fn test_link_bitcode_module_accepts_inkwell_written_bitcode() {
-    let ctx = Context::create();
-    let dest = ctx.create_module("dest");
-    let source = ctx.create_module("source");
-    let i64t = ctx.i64_type();
-    let f = source.add_function("folded", i64t.fn_type(&[], false), None);
-    let builder = ctx.create_builder();
-    builder.position_at_end(ctx.append_basic_block(f, "entry"));
-    builder
-        .build_return(Some(&i64t.const_int(7, false)))
+    let ctx = Context::new();
+    let dest = ctx.open_module("dest");
+    let source = ctx.open_module("source");
+    let i64t = ctx.types().int(IntBits::B64);
+    let f = source.declare_function("folded", FnParams::new().fn_type(i64t), None);
+    let builder = ctx.open_builder();
+    let ir = builder.ir();
+    ir.position(ir.append_in(f, "entry"));
+    ir.ret(Some(i64t.const_bits(7, false).into()))
         .expect("ret 7");
-    let blob = source.write_bitcode_to_memory();
+    let blob = source.bitcode();
 
     // The producer the back-end actually uses: its buffer keeps the trailing
     // NUL, so the guard must let it through unchanged.
     link_bitcode_module(&dest, &ctx, blob.as_slice(), "blob").expect("real bitcode must fold");
 
     assert!(
-        dest.get_function("folded").is_some(),
+        dest.function("folded").is_some(),
         "the merged module must carry the source's definition"
     );
     assert_valid!(dest);
@@ -207,8 +203,8 @@ fn test_link_bitcode_module_accepts_inkwell_written_bitcode() {
 
 #[test]
 fn test_link_bitcode_module_terminated_but_malformed_blob_is_a_parse_error() {
-    let ctx = Context::create();
-    let dest = ctx.create_module("dest");
+    let ctx = Context::new();
+    let dest = ctx.open_module("dest");
 
     // NUL-terminated, so the guard passes it on: the refusal must come from
     // LLVM's parser. The guard must not be the only thing rejecting garbage.
@@ -222,8 +218,8 @@ fn test_link_bitcode_module_terminated_but_malformed_blob_is_a_parse_error() {
 
 #[test]
 fn test_import_ir_malformed_text_is_a_parse_error() {
-    let ctx = Context::create();
-    let dest = ctx.create_module("dest");
+    let ctx = Context::new();
+    let dest = ctx.open_module("dest");
 
     let r = import_ir_as_available_externally(&dest, &ctx, b"this is not llvm ir\0", "leaf");
 
@@ -236,30 +232,31 @@ fn test_import_ir_malformed_text_is_a_parse_error() {
 /// function-only relabel produced — the crate's `RUNTIME_BITCODE` byte array
 /// collided before a single body had a chance to inline.
 fn crate_shaped_bitcode(ctx: &Context) -> Vec<u8> {
-    let m = ctx.create_module("crate_shaped");
-    let i64t = ctx.i64_type();
+    let m = ctx.open_module("crate_shaped");
+    let i64t = ctx.types().int(IntBits::B64);
 
     // A defined global (the shape that collides) and a defined function.
-    let g = m.add_global(i64t, None, "crate_global");
-    g.set_initializer(&i64t.const_int(7, false));
+    let g = m.declare_global("crate_global", i64t);
+    g.set_initializer(i64t.const_bits(7, false));
 
-    let f = m.add_function("leaf", i64t.fn_type(&[i64t.into()], false), None);
-    let builder = ctx.create_builder();
-    builder.position_at_end(ctx.append_basic_block(f, "entry"));
-    let loaded = builder
-        .build_load(i64t, g.as_pointer_value(), "g")
+    let f = m.declare_function("leaf", FnParams::new().and(i64t).fn_type(i64t), None);
+    let builder = ctx.open_builder();
+    let ir = builder.ir();
+    ir.position(ir.append_in(f, "entry"));
+    let loaded = ir
+        .load(i64t, g.address(), "g")
         .expect("a load from a module global builds");
-    builder.build_return(Some(&loaded)).expect("ret builds");
+    ir.ret(Some(loaded.into())).expect("ret builds");
 
     // The producer the back-end is fed: its buffer already carries the
     // trailing NUL the guard checks for, so it is copied out as-is. Appending
     // a second one corrupts the signature.
-    m.write_bitcode_to_memory().as_slice().to_vec()
+    m.bitcode()
 }
 
 #[test]
 fn test_import_bitcode_as_available_externally_retags_globals_not_only_functions() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let dest = dest_calling_leaf(&ctx);
     let bc = crate_shaped_bitcode(&ctx);
 
@@ -267,16 +264,16 @@ fn test_import_bitcode_as_available_externally_retags_globals_not_only_functions
         .expect("a well-formed crate-shaped blob folds in");
 
     let g = dest
-        .get_global("crate_global")
+        .global("crate_global")
         .expect("the global crossed into the destination");
     assert_eq!(
-        g.get_linkage(),
+        g.linkage(),
         Linkage::AvailableExternally,
         "a defined global must not be emitted beside the archive's copy — that is the duplicate symbol"
     );
-    let f = dest.get_function("leaf").expect("the body crossed too");
+    let f = dest.function("leaf").expect("the body crossed too");
     assert_eq!(
-        f.get_linkage(),
+        f.linkage(),
         Linkage::AvailableExternally,
         "the function half must still be retagged"
     );
@@ -284,7 +281,7 @@ fn test_import_bitcode_as_available_externally_retags_globals_not_only_functions
 
 #[test]
 fn test_import_bitcode_as_available_externally_takes_the_whole_blob() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let dest = dest_calling_leaf(&ctx);
     let bc = crate_shaped_bitcode(&ctx);
 
@@ -304,7 +301,7 @@ fn test_import_bitcode_as_available_externally_takes_the_whole_blob() {
 
 #[test]
 fn test_import_bitcode_as_available_externally_empty_blob_is_a_parse_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let dest = dest_calling_leaf(&ctx);
 
     let r = import_bitcode_as_available_externally(&dest, &ctx, &[], "crate");

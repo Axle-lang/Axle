@@ -7,16 +7,26 @@
 //! attributes **per position** instead.
 
 use inkwell::attributes::AttributeLoc;
-use inkwell::context::Context;
-use inkwell::module::Module;
-use inkwell::values::FunctionValue;
+
+use axle_common::IntBits;
 
 use crate::attr_plan::{
     allocator_plan, apply_allocator_attrs, apply_fn_plan, AllocSizePlan, FnAttrPlan, ParamAttrPlan,
     ReturnAttrPlan, ERR_ALLOCATOR_RETURNS_NON_POINTER, ERR_ALLOCATOR_SIZE_PARAM_NOT_INT,
 };
 use crate::attributes::{Access, AttrKind, MemoryEffectSpec};
-use crate::ir::IrError;
+use crate::builder::sealed::Wraps;
+use crate::calls::FnParams;
+use crate::ir::{Context, Function, IrError};
+use crate::module::Module;
+
+/// How many attributes sit at `at`. The engine's whole claim is *where* each
+/// one landed, and LLVM's per-position count is the only reading that
+/// distinguishes slot 0 from slot 1 — so this test names LLVM's position
+/// directly, once, rather than at each assertion.
+fn attr_count(f: Function<'_>, at: AttributeLoc) -> u32 {
+    f.llvm().count_attributes(at)
+}
 
 /// LLVM's numeric id for `fastcc`, the one convention the back-end selects.
 const FASTCC: u32 = 8;
@@ -24,12 +34,15 @@ const FASTCC: u32 = 8;
 /// `fn f(i64, ptr) -> ptr` — two parameters of different shapes, so a plan
 /// naming slot 1 is distinguishable from one naming slot 0, and slot 0 is
 /// the integer `allocsize` must point at.
-fn size_and_ptr_params_fn<'ctx>(ctx: &'ctx Context) -> (Module<'ctx>, FunctionValue<'ctx>) {
-    let module = ctx.create_module("attr_plan");
-    let ptr_ty = ctx.ptr_type(inkwell::AddressSpace::default());
-    let f = module.add_function(
+fn size_and_ptr_params_fn<'ctx>(ctx: &'ctx Context) -> (Module<'ctx>, Function<'ctx>) {
+    let module = ctx.open_module("attr_plan");
+    let ptr_ty = ctx.types().pointer();
+    let f = module.declare_function(
         "f",
-        ptr_ty.fn_type(&[ctx.i64_type().into(), ptr_ty.into()], false),
+        FnParams::new()
+            .and(ctx.types().int(IntBits::B64))
+            .and(ptr_ty)
+            .fn_type(ptr_ty),
         None,
     );
     (module, f)
@@ -39,7 +52,7 @@ fn size_and_ptr_params_fn<'ctx>(ctx: &'ctx Context) -> (Module<'ctx>, FunctionVa
 /// exactly the attributes the plan put there, and none of the others.
 #[test]
 fn test_apply_fn_plan_lands_every_attribute_at_its_declared_position() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, f) = size_and_ptr_params_fn(&ctx);
 
     let plan = FnAttrPlan {
@@ -68,30 +81,30 @@ fn test_apply_fn_plan_lands_every_attribute_at_its_declared_position() {
             dereferenceable: Some(32),
         },
     };
-    apply_fn_plan(&ctx, f, &plan).expect("a well-formed plan applies");
+    apply_fn_plan(ctx.types(), f, &plan).expect("a well-formed plan applies");
 
     assert_eq!(
-        f.count_attributes(AttributeLoc::Function),
+        attr_count(f, AttributeLoc::Function),
         5,
         "function position: 2 enum + memory + allocsize + 1 string"
     );
     assert_eq!(
-        f.count_attributes(AttributeLoc::Param(0)),
+        attr_count(f, AttributeLoc::Param(0)),
         0,
         "slot 0 was not named by the plan and must stay bare"
     );
     assert_eq!(
-        f.count_attributes(AttributeLoc::Param(1)),
+        attr_count(f, AttributeLoc::Param(1)),
         4,
         "slot 1: 2 enum + dereferenceable + align"
     );
     assert_eq!(
-        f.count_attributes(AttributeLoc::Return),
+        attr_count(f, AttributeLoc::Return),
         2,
         "return position: 1 enum + dereferenceable"
     );
     assert_eq!(
-        f.get_call_conventions(),
+        f.call_convention(),
         FASTCC,
         "the plan's calling convention must reach the declaration"
     );
@@ -102,11 +115,11 @@ fn test_apply_fn_plan_lands_every_attribute_at_its_declared_position() {
 /// defaults — an empty plan must leave the function exactly as declared.
 #[test]
 fn test_apply_fn_plan_with_an_empty_plan_attaches_nothing() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, f) = size_and_ptr_params_fn(&ctx);
-    let before = f.get_call_conventions();
+    let before = f.call_convention();
 
-    apply_fn_plan(&ctx, f, &FnAttrPlan::default()).expect("an empty plan applies");
+    apply_fn_plan(ctx.types(), f, &FnAttrPlan::default()).expect("an empty plan applies");
 
     for loc in [
         AttributeLoc::Function,
@@ -115,13 +128,13 @@ fn test_apply_fn_plan_with_an_empty_plan_attaches_nothing() {
         AttributeLoc::Return,
     ] {
         assert_eq!(
-            f.count_attributes(loc),
+            attr_count(f, loc),
             0,
             "an empty plan must attach nothing at {loc:?}"
         );
     }
     assert_eq!(
-        f.get_call_conventions(),
+        f.call_convention(),
         before,
         "an empty plan must not change the calling convention"
     );
@@ -133,7 +146,7 @@ fn test_apply_fn_plan_with_an_empty_plan_attaches_nothing() {
 /// refused *before* anything is attached, so a bad plan cannot half-apply.
 #[test]
 fn test_apply_fn_plan_with_a_slot_past_arity_is_a_shape_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, f) = size_and_ptr_params_fn(&ctx);
 
     let plan = FnAttrPlan {
@@ -145,7 +158,7 @@ fn test_apply_fn_plan_with_a_slot_past_arity_is_a_shape_error() {
         }],
         ..Default::default()
     };
-    match apply_fn_plan(&ctx, f, &plan) {
+    match apply_fn_plan(ctx.types(), f, &plan) {
         Err(IrError::Shape { invariant: msg, .. }) => assert!(
             msg.contains("arity"),
             "the refusal must name the arity; got: {msg}"
@@ -153,7 +166,7 @@ fn test_apply_fn_plan_with_a_slot_past_arity_is_a_shape_error() {
         other => panic!("slot 2 of a 2-parameter function must be refused, got {other:?}"),
     }
     assert_eq!(
-        f.count_attributes(AttributeLoc::Function),
+        attr_count(f, AttributeLoc::Function),
         0,
         "the arity check must run before any attachment"
     );
@@ -165,7 +178,7 @@ fn test_apply_fn_plan_with_a_slot_past_arity_is_a_shape_error() {
 /// it, which is where an index and a declaration drift apart.
 #[test]
 fn test_apply_fn_plan_with_an_allocsize_operand_past_arity_is_a_shape_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
 
     // Both operands are checked: `elt_size_arg` alone, then the `calloc`
     // shape's `num_elts_arg`, whose second index is the easier one to
@@ -186,7 +199,7 @@ fn test_apply_fn_plan_with_an_allocsize_operand_past_arity_is_a_shape_error() {
             allocsize: Some(alloc),
             ..Default::default()
         };
-        match apply_fn_plan(&ctx, f, &plan) {
+        match apply_fn_plan(ctx.types(), f, &plan) {
             Err(IrError::Shape { invariant: msg, .. }) => assert!(
                 msg.contains("allocsize"),
                 "the refusal must name the operand; got: {msg}"
@@ -194,7 +207,7 @@ fn test_apply_fn_plan_with_an_allocsize_operand_past_arity_is_a_shape_error() {
             other => panic!("{alloc:?} on a 2-parameter function must be refused, got {other:?}"),
         }
         assert_eq!(
-            f.count_attributes(AttributeLoc::Function),
+            attr_count(f, AttributeLoc::Function),
             0,
             "the allocsize check must run before any attachment"
         );
@@ -206,7 +219,7 @@ fn test_apply_fn_plan_with_an_allocsize_operand_past_arity_is_a_shape_error() {
 /// refused at the stamping site instead.
 #[test]
 fn test_apply_fn_plan_with_a_malformed_align_is_a_shape_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, f) = size_and_ptr_params_fn(&ctx);
 
     for bad in [0, 3] {
@@ -219,7 +232,10 @@ fn test_apply_fn_plan_with_a_malformed_align_is_a_shape_error() {
             ..Default::default()
         };
         assert!(
-            matches!(apply_fn_plan(&ctx, f, &plan), Err(IrError::Shape { .. })),
+            matches!(
+                apply_fn_plan(ctx.types(), f, &plan),
+                Err(IrError::Shape { .. })
+            ),
             "align({bad}) must be refused"
         );
     }
@@ -237,9 +253,9 @@ fn test_apply_fn_plan_with_a_malformed_align_is_a_shape_error() {
 /// what makes the operation atomic.
 #[test]
 fn test_apply_fn_plan_refused_plan_attaches_nothing_at_any_position() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, f) = size_and_ptr_params_fn(&ctx);
-    let conv_before = f.get_call_conventions();
+    let conv_before = f.call_convention();
 
     let plan = FnAttrPlan {
         fn_attrs: vec![AttrKind::Nounwind, AttrKind::Willreturn],
@@ -260,7 +276,10 @@ fn test_apply_fn_plan_refused_plan_attaches_nothing_at_any_position() {
         },
     };
     assert!(
-        matches!(apply_fn_plan(&ctx, f, &plan), Err(IrError::Shape { .. })),
+        matches!(
+            apply_fn_plan(ctx.types(), f, &plan),
+            Err(IrError::Shape { .. })
+        ),
         "align(3) must be refused"
     );
 
@@ -271,13 +290,13 @@ fn test_apply_fn_plan_refused_plan_attaches_nothing_at_any_position() {
         AttributeLoc::Return,
     ] {
         assert_eq!(
-            f.count_attributes(loc),
+            attr_count(f, loc),
             0,
             "a refused plan must leave {loc:?} exactly as it was found"
         );
     }
     assert_eq!(
-        f.get_call_conventions(),
+        f.call_convention(),
         conv_before,
         "a refused plan must not have changed the calling convention"
     );
@@ -289,7 +308,7 @@ fn test_apply_fn_plan_refused_plan_attaches_nothing_at_any_position() {
 /// boundary.
 #[test]
 fn test_apply_fn_plan_refusal_carries_the_offending_slot() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, f) = size_and_ptr_params_fn(&ctx);
 
     let plan = FnAttrPlan {
@@ -300,7 +319,7 @@ fn test_apply_fn_plan_refusal_carries_the_offending_slot() {
         }],
         ..Default::default()
     };
-    let Err(IrError::Shape { detail, .. }) = apply_fn_plan(&ctx, f, &plan) else {
+    let Err(IrError::Shape { detail, .. }) = apply_fn_plan(ctx.types(), f, &plan) else {
         panic!("slot 7 of a 2-parameter function must be refused");
     };
     let detail = detail.expect("the offending slot must ride along with the refusal");
@@ -376,44 +395,45 @@ fn test_allocator_plan_states_every_fact_a_malloc_declaration_carries() {
 /// the line that caused it.
 #[test]
 fn test_apply_allocator_attrs_refuses_a_callee_that_is_not_one() {
-    let ctx = Context::create();
-    let module = ctx.create_module("not_allocators");
-    let ptr_ty = ctx.ptr_type(inkwell::AddressSpace::default());
+    let ctx = Context::new();
+    let module = ctx.open_module("not_allocators");
+    let ptr_ty = ctx.types().pointer();
 
-    let returns_int = module.add_function(
+    let returns_int = module.declare_function(
         "returns_int",
-        ctx.i64_type().fn_type(&[ctx.i64_type().into()], false),
+        FnParams::new()
+            .and(ctx.types().int(IntBits::B64))
+            .fn_type(ctx.types().int(IntBits::B64)),
         None,
     );
     assert!(matches!(
-        apply_allocator_attrs(&ctx, returns_int),
+        apply_allocator_attrs(ctx.types(), returns_int),
         Err(IrError::IllegalArgument {
             what: ERR_ALLOCATOR_RETURNS_NON_POINTER,
             ..
         })
     ));
 
-    let sized_by_pointer = module.add_function(
+    let sized_by_pointer = module.declare_function(
         "sized_by_ptr",
-        ptr_ty.fn_type(&[ptr_ty.into()], false),
+        FnParams::new().and(ptr_ty).fn_type(ptr_ty),
         None,
     );
     assert!(matches!(
-        apply_allocator_attrs(&ctx, sized_by_pointer),
+        apply_allocator_attrs(ctx.types(), sized_by_pointer),
         Err(IrError::IllegalArgument {
             what: ERR_ALLOCATOR_SIZE_PARAM_NOT_INT,
             ..
         })
     ));
 
-    let real = module.add_function(
+    let real = module.declare_function(
         "real",
-        ptr_ty.fn_type(&[ctx.i64_type().into()], false),
+        FnParams::new()
+            .and(ctx.types().int(IntBits::B64))
+            .fn_type(ptr_ty),
         None,
     );
-    assert!(apply_allocator_attrs(&ctx, real).is_ok());
-    assert!(module
-        .print_to_string()
-        .to_string()
-        .contains("noalias ptr @real"));
+    assert!(apply_allocator_attrs(ctx.types(), real).is_ok());
+    assert!(module.ir_text().contains("noalias ptr @real"));
 }

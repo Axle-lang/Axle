@@ -12,26 +12,24 @@
 //! with the back-end: the declaration is module state (and usually cached),
 //! which this carrier does not hold.
 
-use inkwell::types::{FunctionType, IntType, StructType};
-use inkwell::values::{FunctionValue, IntValue};
-
 use super::{
-    call_site_basic, expect_int, expect_struct, CallArgs, Cond, FnBuilder, IrError, IrResult,
+    call_site_basic, expect_int, expect_struct, CallArgs, Cond, FnBuilder, FnRepr, Function, Int,
+    IntRepr, IrError, IrResult, Packing, StructRepr,
 };
+use crate::calls::FnParams;
 
 impl<'ctx> FnBuilder<'ctx, '_> {
     /// The `{ int_ty, i1 }(int_ty, int_ty)` signature every
     /// `llvm.*.with.overflow.*` intrinsic on `int_ty` has, for the back-end to
     /// declare the intrinsic against.
-    pub fn overflow_intrinsic_type(&self, int_ty: IntType<'ctx>) -> FunctionType<'ctx> {
-        self.overflow_result_type(int_ty)
-            .fn_type(&[int_ty.into(), int_ty.into()], false)
+    pub fn overflow_intrinsic_type(&self, int_ty: IntRepr<'ctx>) -> FnRepr<'ctx> {
+        let pair = self.overflow_result_type(int_ty);
+        FnParams::new().and(int_ty).and(int_ty).fn_type(pair)
     }
 
     /// The `{ int_ty, i1 }` pair an overflow intrinsic returns.
-    pub fn overflow_result_type(&self, int_ty: IntType<'ctx>) -> StructType<'ctx> {
-        self.ctx
-            .struct_type(&[int_ty.into(), self.ctx.bool_type().into()], false)
+    pub fn overflow_result_type(&self, int_ty: IntRepr<'ctx>) -> StructRepr<'ctx> {
+        self.struct_type(&[int_ty.into(), self.bool_type().into()], Packing::Padded)
     }
 
     /// Call an already-declared overflow intrinsic and unpack its result.
@@ -51,13 +49,13 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// [`BuilderError`](inkwell::builder::BuilderError).
     pub fn call_overflow_intrinsic(
         &self,
-        intrinsic: FunctionValue<'ctx>,
-        lhs: IntValue<'ctx>,
-        rhs: IntValue<'ctx>,
+        intrinsic: Function<'ctx>,
+        lhs: Int<'ctx>,
+        rhs: Int<'ctx>,
         call_name: &str,
         value_name: &str,
         overflow_name: &str,
-    ) -> IrResult<(IntValue<'ctx>, Cond<'ctx>)> {
+    ) -> IrResult<(Int<'ctx>, Cond<'ctx>)> {
         let args = CallArgs::new().and(lhs).and(rhs);
         let site = self.call(intrinsic, &args, call_name)?;
         let returned = call_site_basic(site)
@@ -68,13 +66,13 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         )?;
 
         let value = expect_int(
-            self.builder.build_extract_value(pair, 0, value_name)?,
+            self.extract_field(pair, 0, value_name)?,
             "field 0 of an overflow intrinsic's result is the wrapped iN value",
         )?;
         let overflowed = expect_int(
-            self.builder.build_extract_value(pair, 1, overflow_name)?,
+            self.extract_field(pair, 1, overflow_name)?,
             "field 1 of an overflow intrinsic's result is the i1 overflow bit",
         )?;
-        Ok((value, Cond::wrap(overflowed)))
+        Ok((value, Cond::assume(overflowed)))
     }
 }

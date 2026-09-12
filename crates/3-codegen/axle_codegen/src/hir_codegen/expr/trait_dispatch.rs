@@ -19,12 +19,12 @@
 //! canonical `axle_panic_msg` helper should the table ever drift from
 //! the live class set, rather than emitting LLVM `unreachable` UB.
 
-use inkwell::values::{BasicValueEnum, PointerValue};
+use axle_hir::{CallEffect, HirExpr, HirType, TypeId};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Pointer, Value};
 use axle_codegen_kernel::regions::{TagSwitch, TagSwitchLabels};
-use axle_hir::{CallEffect, HirExpr, HirType, TypeId};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -43,7 +43,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     args: &[HirExpr],
     result_ty: &HirType,
     effect: &CallEffect,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let rows = read::class::trait_dispatch_rows(cg, trait_id, method_index);
     if rows.is_empty() {
         // Sema accepts a trait call only when at least one concrete
@@ -148,7 +148,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 ///
 /// # Errors
 /// [`CodegenError`] in both of those cases.
-fn receiver_ptr<'ctx>(lowered: &CallArgs<'ctx>) -> Result<PointerValue<'ctx>, CodegenError> {
+fn receiver_ptr<'ctx>(lowered: &CallArgs<'ctx>) -> Result<Pointer<'ctx>, CodegenError> {
     if lowered.is_empty() {
         return Err(internal_err(msg::TRAIT_DISPATCH_NO_RECEIVER));
     }

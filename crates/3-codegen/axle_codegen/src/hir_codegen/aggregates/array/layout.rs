@@ -10,8 +10,6 @@
 //! no static one and the caller must emit the dynamic size expression),
 //! plus the power-of-two alignment view of it.
 
-use inkwell::types::BasicTypeEnum;
-
 use axle_hir::HirType;
 
 use crate::hir_codegen::ProgramCodegen;
@@ -46,10 +44,9 @@ pub(in crate::hir_codegen) fn elem_size_bytes(
     if let Some(size) = elem.storage_size_bytes() {
         return Some(size);
     }
-    match cg.mcg.type_mapper.array_elem_storage_type(elem).ok()? {
-        BasicTypeEnum::PointerType(p) => Some(cg.abi_layout().abi_size(&p)),
-        _ => None,
-    }
+    let storage = cg.mcg.type_mapper.array_elem_storage_type(elem).ok()?;
+    let p = storage.as_pointer()?;
+    Some(cg.abi_layout().abi_size(p))
 }
 
 /// Power-of-two alignment view of an element byte size. A primitive

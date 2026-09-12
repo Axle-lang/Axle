@@ -10,9 +10,11 @@
 //! the expected numbers are fixed constants and the test asserts the real
 //! contract instead of restating whatever the oracle happens to return.
 
-use inkwell::context::Context;
+use axle_common::IntBits;
 
+use crate::ir::Context;
 use crate::machine::AbiLayout;
+use crate::types::{array_type_of, FloatBits, Packing};
 
 /// The x86_64 SysV datalayout, pinned so the expected sizes / offsets below
 /// are ground truth rather than host-dependent.
@@ -21,65 +23,83 @@ const X86_64_LAYOUT: &str =
 
 #[test]
 fn test_abi_size_of_scalars_matches_the_datalayout() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let layout = AbiLayout::from_data_layout(X86_64_LAYOUT);
 
-    assert_eq!(layout.abi_size(&ctx.i8_type()), 1);
-    assert_eq!(layout.abi_size(&ctx.i32_type()), 4);
-    assert_eq!(layout.abi_size(&ctx.i64_type()), 8);
-    assert_eq!(layout.abi_size(&ctx.f64_type()), 8);
+    assert_eq!(layout.abi_size(ctx.types().int(IntBits::B8)), 1);
+    assert_eq!(layout.abi_size(ctx.types().int(IntBits::B32)), 4);
+    assert_eq!(layout.abi_size(ctx.types().int(IntBits::B64)), 8);
+    assert_eq!(layout.abi_size(ctx.types().float(FloatBits::B64)), 8);
 }
 
 #[test]
 fn test_abi_alignment_of_scalars_matches_the_datalayout() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let layout = AbiLayout::from_data_layout(X86_64_LAYOUT);
 
-    assert_eq!(layout.abi_alignment(&ctx.i8_type()), 1);
-    assert_eq!(layout.abi_alignment(&ctx.i32_type()), 4);
+    assert_eq!(layout.abi_alignment(ctx.types().int(IntBits::B8)), 1);
+    assert_eq!(layout.abi_alignment(ctx.types().int(IntBits::B32)), 4);
     // `i64:64` in the string above: an oracle ignoring the datalayout and
     // guessing would land on 4 here on a 32-bit-ish default.
-    assert_eq!(layout.abi_alignment(&ctx.i64_type()), 8);
+    assert_eq!(layout.abi_alignment(ctx.types().int(IntBits::B64)), 8);
 }
 
 #[test]
 fn test_abi_size_of_a_padded_struct_counts_the_tail_padding() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let layout = AbiLayout::from_data_layout(X86_64_LAYOUT);
     // { i64, i8 } → 8 + 1 + 7 tail padding.
-    let st = ctx.struct_type(&[ctx.i64_type().into(), ctx.i8_type().into()], false);
+    let st = ctx.types().struct_of(
+        &[
+            ctx.types().int(IntBits::B64).into(),
+            ctx.types().int(IntBits::B8).into(),
+        ],
+        Packing::Padded,
+    );
 
     assert_eq!(
-        layout.abi_size(&st),
+        layout.abi_size(st),
         16,
         "the ABI-padded size is what an allocation reserves: reporting the 9 \
          unpadded bytes would under-state every `dereferenceable` built on it"
     );
-    assert_eq!(layout.abi_alignment(&st), 8);
+    assert_eq!(layout.abi_alignment(st), 8);
 }
 
 #[test]
 fn test_abi_size_of_a_packed_struct_drops_the_padding() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let layout = AbiLayout::from_data_layout(X86_64_LAYOUT);
-    let packed = ctx.struct_type(&[ctx.i64_type().into(), ctx.i8_type().into()], true);
+    let packed = ctx.types().struct_of(
+        &[
+            ctx.types().int(IntBits::B64).into(),
+            ctx.types().int(IntBits::B8).into(),
+        ],
+        Packing::Packed,
+    );
 
     // The packed differential: same fields, no padding. An oracle that ignored
     // the packed flag would over-state this by 7 bytes.
-    assert_eq!(layout.abi_size(&packed), 9);
-    assert_eq!(layout.abi_alignment(&packed), 1);
+    assert_eq!(layout.abi_size(packed), 9);
+    assert_eq!(layout.abi_alignment(packed), 1);
 }
 
 #[test]
 fn test_offset_of_element_walks_past_the_padding() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let layout = AbiLayout::from_data_layout(X86_64_LAYOUT);
     // { i8, i64 }: field 1 sits at 8, not at 1 — the padding is the point.
-    let st = ctx.struct_type(&[ctx.i8_type().into(), ctx.i64_type().into()], false);
+    let st = ctx.types().struct_of(
+        &[
+            ctx.types().int(IntBits::B8).into(),
+            ctx.types().int(IntBits::B64).into(),
+        ],
+        Packing::Padded,
+    );
 
-    assert_eq!(layout.offset_of_element(&st, 0), Some(0));
+    assert_eq!(layout.offset_of_element(st, 0), Some(0));
     assert_eq!(
-        layout.offset_of_element(&st, 1),
+        layout.offset_of_element(st, 1),
         Some(8),
         "an offset that ignored alignment padding would address the middle of \
          field 1 and corrupt every read through it"
@@ -88,41 +108,67 @@ fn test_offset_of_element_walks_past_the_padding() {
 
 #[test]
 fn test_offset_of_element_past_the_last_field_is_none() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let layout = AbiLayout::from_data_layout(X86_64_LAYOUT);
-    let st = ctx.struct_type(&[ctx.i8_type().into(), ctx.i64_type().into()], false);
+    let st = ctx.types().struct_of(
+        &[
+            ctx.types().int(IntBits::B8).into(),
+            ctx.types().int(IntBits::B64).into(),
+        ],
+        Packing::Padded,
+    );
 
     // Out of range must be `None`, not a fabricated offset a caller would then
     // GEP with.
-    assert_eq!(layout.offset_of_element(&st, 2), None);
-    assert_eq!(layout.offset_of_element(&st, 99), None);
+    assert_eq!(layout.offset_of_element(st, 2), None);
+    assert_eq!(layout.offset_of_element(st, 99), None);
 }
 
 #[test]
 fn test_offset_of_element_on_a_packed_struct_has_no_padding() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let layout = AbiLayout::from_data_layout(X86_64_LAYOUT);
-    let packed = ctx.struct_type(&[ctx.i8_type().into(), ctx.i64_type().into()], true);
+    let packed = ctx.types().struct_of(
+        &[
+            ctx.types().int(IntBits::B8).into(),
+            ctx.types().int(IntBits::B64).into(),
+        ],
+        Packing::Packed,
+    );
 
-    assert_eq!(layout.offset_of_element(&packed, 1), Some(1));
+    assert_eq!(layout.offset_of_element(packed, 1), Some(1));
 }
 
 #[test]
 fn test_abi_size_of_an_array_is_the_padded_element_size_times_the_count() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let layout = AbiLayout::from_data_layout(X86_64_LAYOUT);
 
-    assert_eq!(layout.abi_size(&ctx.i64_type().array_type(4)), 32);
-    assert_eq!(layout.abi_size(&ctx.i8_type().array_type(3)), 3);
-    assert_eq!(layout.abi_alignment(&ctx.i64_type().array_type(4)), 8);
+    assert_eq!(
+        layout.abi_size(
+            array_type_of(ctx.types().int(IntBits::B64), 4).expect("the count fits LLVM")
+        ),
+        32
+    );
+    assert_eq!(
+        layout
+            .abi_size(array_type_of(ctx.types().int(IntBits::B8), 3).expect("the count fits LLVM")),
+        3
+    );
+    assert_eq!(
+        layout.abi_alignment(
+            array_type_of(ctx.types().int(IntBits::B64), 4).expect("the count fits LLVM")
+        ),
+        8
+    );
 }
 
 #[test]
 fn test_abi_alignment_of_a_pointer_matches_the_datalayout() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let layout = AbiLayout::from_data_layout(X86_64_LAYOUT);
-    let ptr = ctx.ptr_type(inkwell::AddressSpace::default());
+    let ptr = ctx.types().pointer();
 
-    assert_eq!(layout.abi_size(&ptr), 8);
-    assert_eq!(layout.abi_alignment(&ptr), 8);
+    assert_eq!(layout.abi_size(ptr), 8);
+    assert_eq!(layout.abi_alignment(ptr), 8);
 }

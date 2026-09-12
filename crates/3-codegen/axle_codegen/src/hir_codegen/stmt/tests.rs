@@ -1,7 +1,5 @@
 //! Integration tests for HIR statement lowering.
 
-use inkwell::context::Context;
-
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
@@ -9,6 +7,9 @@ use axle_hir::{
     HirStmtKind, HirType, ScalarSignedness, SlotClass,
 };
 
+use axle_codegen_kernel::ir::Context;
+
+use crate::error::CodegenError;
 use crate::hir_codegen::compile_hir_to_module;
 use crate::hir_codegen::test_support::fn_from_stmts as mk;
 
@@ -30,7 +31,7 @@ fn int_lit(v: i128) -> HirExpr {
 }
 
 fn run(f: HirFunction) {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let mut hir = HirProgram::new();
     hir.push_function(f);
     let m = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
@@ -113,7 +114,7 @@ fn for_of_non_range_is_rejected_with_unsupported() {
     )];
     let f = mk("f", HirType::Unit, stmts);
 
-    let ctx = Context::create();
+    let ctx = Context::new();
     let mut hir = HirProgram::new();
     hir.push_function(f);
     let errs =
@@ -201,8 +202,6 @@ fn sparse_local_ids_resolve_to_correct_binding() {
 /// that reads it. The dispatcher must surface a typed `internal_err`.
 #[test]
 fn test_dispatch_defer_returns_internal_err() {
-    use crate::error::CodegenError;
-
     let stmts = vec![HirStmt::new(
         HirStmtKind::Defer(Box::new(HirStmt::new(
             HirStmtKind::Return(None),
@@ -211,7 +210,7 @@ fn test_dispatch_defer_returns_internal_err() {
         Span::dummy(),
     )];
     let f = mk("f", HirType::Unit, stmts);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let mut hir = HirProgram::new();
     hir.push_function(f);
     let errs =
@@ -230,8 +229,6 @@ fn test_dispatch_defer_returns_internal_err() {
 fn test_dispatch_try_resources_returns_internal_err() {
     use axle_hir::HirTryResourcesStmt;
 
-    use crate::error::CodegenError;
-
     let stmts = vec![HirStmt::new(
         HirStmtKind::TryResources(HirTryResourcesStmt {
             resources: vec![],
@@ -240,7 +237,7 @@ fn test_dispatch_try_resources_returns_internal_err() {
         Span::dummy(),
     )];
     let f = mk("f", HirType::Unit, stmts);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let mut hir = HirProgram::new();
     hir.push_function(f);
     let errs = compile_hir_to_module(&hir, &ctx, "t")
@@ -259,14 +256,12 @@ fn test_dispatch_try_resources_returns_internal_err() {
 fn test_dispatch_nested_type_returns_internal_err() {
     use axle_hir::{NestedItemRef, TypeId};
 
-    use crate::error::CodegenError;
-
     let stmts = vec![HirStmt::new(
         HirStmtKind::NestedItem(NestedItemRef::Type(TypeId::new(1))),
         Span::dummy(),
     )];
     let f = mk("f", HirType::Unit, stmts);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let mut hir = HirProgram::new();
     hir.push_function(f);
     let errs = compile_hir_to_module(&hir, &ctx, "t")

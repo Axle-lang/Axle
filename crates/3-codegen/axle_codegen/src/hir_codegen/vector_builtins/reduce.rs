@@ -8,13 +8,13 @@
 //! - emit the inline `llvm.vector.reduce.*` intrinsic, which LLVM
 //!   legalises per the compile-time `target-features` baseline.
 
-use inkwell::types::{BasicTypeEnum, VectorType};
-use inkwell::values::{BasicValueEnum, CallSiteValue, VectorValue};
-
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::{downcast, module};
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
+
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::ir::{CallSite, Value, Vector};
+use axle_codegen_kernel::types::{Repr, VectorRepr};
+use axle_codegen_kernel::{downcast, module};
 
 use super::{has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
@@ -28,8 +28,8 @@ use crate::labels;
 /// instruction doesn't accept FMF).
 fn finish_reduce<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
-    site: CallSiteValue<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    site: CallSite<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
     let basic = downcast::call_site_basic(site)
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
     fast_math::apply_to_value(basic, cg.state.bindings.current_fp_mode);
@@ -45,9 +45,9 @@ fn call_reduce_intrinsic<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     intrinsic: &str,
     args: &CallArgs<'ctx>,
-    answers: BasicTypeEnum<'ctx>,
+    answers: Repr<'ctx>,
     label: &str,
-) -> Result<CallSiteValue<'ctx>, CodegenError> {
+) -> Result<CallSite<'ctx>, CodegenError> {
     let func = module::get_or_declare_fn(&cg.mcg.module, intrinsic, args.fn_type(answers)?)?;
     Ok(cg.ir().call(func, args, label)?)
 }
@@ -58,7 +58,7 @@ pub(super) fn lower_sum<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if args.len() != 1 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
@@ -76,7 +76,7 @@ pub(super) fn lower_sum<'ctx, 'hir>(
         );
     }
 
-    let elem_ll = vec_ty.get_element_type();
+    let elem_ll = vec_ty.element();
     let scalar_tag = shape.elem.bit_tag();
 
     // A float reduction is ordered and so takes a start accumulator; an integer
@@ -112,7 +112,7 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
     shape: VectorShape,
     args: &[HirExpr],
     is_max: bool,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if args.len() != 1 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
@@ -134,7 +134,7 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
         );
     }
 
-    let elem_ll = vec_ty.get_element_type();
+    let elem_ll = vec_ty.element();
     let scalar_tag = shape.elem.bit_tag();
 
     // Which end of the range is asked for names the label; which opcode reaches
@@ -164,9 +164,9 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
 /// `emit_runtime_reduce` consumes. Kills a 5-positional-arg signature.
 struct ReduceInputs<'ctx> {
     shape: VectorShape,
-    vec_ty: VectorType<'ctx>,
+    vec_ty: VectorRepr<'ctx>,
     op: VectorOp,
-    v: VectorValue<'ctx>,
+    v: Vector<'ctx>,
 }
 
 /// Emit a call to `__axle_simd_reduce_<op>_<elem>x<lanes>(in*, out*)`.
@@ -177,7 +177,7 @@ struct ReduceInputs<'ctx> {
 fn emit_runtime_reduce<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inputs: &ReduceInputs<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Which trampoline: the op, the lane type and the lane count name one.
     let op_tag = inputs
         .op
@@ -191,12 +191,12 @@ fn emit_runtime_reduce<'ctx, 'hir>(
     // every iteration of a hot loop and overflow the stack — `alloc/stack.rs`'s
     // `entry_slot` is the canonical idiom.
     let operand = cg.entry_slot(inputs.vec_ty.into(), labels::LL_VEC_REDUCE_IN)?;
-    let answer = cg.entry_slot(inputs.vec_ty.get_element_type(), labels::LL_VEC_REDUCE_OUT)?;
+    let answer = cg.entry_slot(inputs.vec_ty.element(), labels::LL_VEC_REDUCE_OUT)?;
     cg.ir().store_at(operand, inputs.v)?;
 
     // Call it, then read the answer back out of its slot.
     let args = CallArgs::new().and(operand.ptr()).and(answer.ptr());
-    let signature = args.fn_type_void(cg.context)?;
+    let signature = args.fn_type_void(cg.types())?;
     let trampoline = cg.declare_shaped_fn(&symbol, signature)?;
     cg.ir().call(trampoline, &args, labels::LL_NOOP)?;
     cg.ir()
@@ -206,13 +206,13 @@ fn emit_runtime_reduce<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
         HirProgram, HirStmt, HirStmtKind, VectorElem, VectorOp, VectorShape,
     };
+
+    use axle_codegen_kernel::ir::Context;
 
     use crate::hir_codegen::compile_hir_to_module;
 
@@ -285,10 +285,10 @@ mod tests {
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, name).expect("reduce must compile");
         module.verify().expect("reduce IR must verify");
-        module.print_to_string().to_string()
+        module.ir_text()
     }
 
     /// `f32x4.sum()` is one of the shapes wired to

@@ -5,7 +5,7 @@
 //! handle ABI.
 //!
 //! **Why this bypasses `ModuleCg::declare_function`** — spawn thunks
-//! are addressed only by `FunctionValue`, never by a HIR
+//! are addressed only by `Function`, never by a HIR
 //! `FunctionId`. They live in the LLVM module under a synthesised
 //! `__axle_spawn_thunk_<n>` symbol and are captured into the spawn
 //! call site at the moment they're built. Going through
@@ -29,15 +29,15 @@
 
 use std::any;
 
-use inkwell::types::{BasicType, BasicTypeEnum, StructType};
-use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
+use axle_common::abi::symbol;
+use axle_common::IntBits;
+use axle_hir::HirType;
 
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
-use axle_codegen_kernel::ir::Cond;
+use axle_codegen_kernel::ir::{Cond, Function, Int, Pointer, Value};
 use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels, SynthFn, SynthFnPlan};
+use axle_codegen_kernel::types::{Repr, StructRepr};
 use axle_codegen_kernel::{calls, downcast};
-use axle_common::abi::symbol;
-use axle_hir::HirType;
 
 use super::abi64_map::abi64_encoding_of;
 use super::coro_create;
@@ -57,14 +57,14 @@ pub(super) fn build_thunk<'ctx, 'hir>(
     kind: SpawnKind<'ctx>,
     result_ty: HirType,
     args_plan: &SpawnArgsPlan<'_, 'ctx>,
-    args_struct_size: IntValue<'ctx>,
-) -> Result<FunctionValue<'ctx>, CodegenError> {
+    args_struct_size: Int<'ctx>,
+) -> Result<Function<'ctx>, CodegenError> {
     cg.mcg.thunk_counter += 1;
     let name = symbol::spawn_thunk_name(cg.mcg.thunk_counter);
 
-    let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.opaque_ptr_type();
-    let thunk_ty = FnParams::new().and(ptr_ty).fn_type(i64_ty.into());
+    let i64_ty = cg.types().int(IntBits::B64);
+    let ptr_ty = cg.pointer_type();
+    let thunk_ty = FnParams::new().and(ptr_ty).fn_type(i64_ty);
     let synth = SynthFn::open(
         &cg.ir(),
         &cg.mcg.module,
@@ -84,7 +84,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
     // Unpack each argument from the heap struct.
     let unpacked = unpack_args(cg, args_ptr, &args_plan.arg_llvm_tys)?;
 
-    let widened: IntValue<'ctx> = match kind {
+    let widened: Int<'ctx> = match kind {
         SpawnKind::AsyncCoroutine { resume, frame_type } => {
             // Build + register the coroutine frame on THIS worker thread (its
             // own thread-local task table + reactor are lazily created here),
@@ -140,7 +140,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         labels::LL_SPAWN_ARGS_FREE,
     )?;
 
-    cg.ir().ret(Some(&widened))?;
+    cg.ir().ret(Some(widened.into()))?;
 
     Ok(synth.close(&cg.ir()))
 }
@@ -157,10 +157,10 @@ pub(super) fn build_thunk<'ctx, 'hir>(
 /// skips this entirely — `axle_coro_await` already returns the widened i64.)
 fn widen_call_result<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    result: Option<BasicValueEnum<'ctx>>,
+    result: Option<Value<'ctx>>,
     result_ty: &HirType,
-) -> Result<IntValue<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
+) -> Result<Int<'ctx>, CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
     if !matches!(
         result_ty,
         HirType::Tuple(_) | HirType::User(_) | HirType::Array { .. }
@@ -213,10 +213,10 @@ fn widen_call_result<'ctx, 'hir>(
 /// the struct dance entirely and return an empty vec.
 fn unpack_args<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    args_ptr: PointerValue<'ctx>,
-    arg_llvm_tys: &[BasicTypeEnum<'ctx>],
-) -> Result<Vec<BasicValueEnum<'ctx>>, CodegenError> {
-    let layout = SpawnArgsLayout::from_arg_types(cg.context, arg_llvm_tys);
+    args_ptr: Pointer<'ctx>,
+    arg_llvm_tys: &[Repr<'ctx>],
+) -> Result<Vec<Value<'ctx>>, CodegenError> {
+    let layout = SpawnArgsLayout::from_arg_types(cg.types(), arg_llvm_tys);
     if layout.is_empty() {
         return Ok(Vec::new());
     }
@@ -236,11 +236,11 @@ fn unpack_args<'ctx, 'hir>(
 /// it to i64 for the task handle.
 fn emit_ctor_alloc_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ctor: FunctionValue<'ctx>,
-    struct_ty: StructType<'ctx>,
-    unpacked_args: &[BasicValueEnum<'ctx>],
+    ctor: Function<'ctx>,
+    struct_ty: StructRepr<'ctx>,
+    unpacked_args: &[Value<'ctx>],
     class_id: axle_hir::TypeId,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Pointer<'ctx>, CodegenError> {
     // Through the shared `malloc(i64)` choke point so the spawn thunk's
     // allocation shares the module-wide `malloc` signature rather than
     // inkwell's divergent (32-bit) `build_malloc` form.
@@ -277,13 +277,13 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
 /// `axle_spawn_args_alloc`, and the await side unboxes and frees it.
 pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    value: Option<BasicValueEnum<'ctx>>,
+    value: Option<Value<'ctx>>,
     result_ty: &HirType,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Int<'ctx>, CodegenError> {
     // A `void` target produces nothing to encode, whatever its declared type
     // says; the slot carries the conventional zero.
     let Some(value) = value else {
-        return Ok(cg.context.i64_type().const_zero());
+        return Ok(cg.types().int(IntBits::B64).const_zero());
     };
     let Some(encoding) = abi64_encoding_of(cg, result_ty) else {
         return Err(internal_err(msg::spawn_widen_value_unmatched(
@@ -306,14 +306,15 @@ pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
 /// using the same size so the freelist stays balanced.
 fn box_composite_result<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    value: BasicValueEnum<'ctx>,
+    value: Value<'ctx>,
     target_ty: &HirType,
-) -> Result<IntValue<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
+) -> Result<Int<'ctx>, CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
     let llvm_ty = cg.mcg.type_mapper.map(target_ty)?;
-    let size_const = llvm_ty
-        .size_of()
-        .ok_or_else(|| internal_err(msg::SPAWN_RETURN_NO_SIZEOF))?;
+    let size_const = cg
+        .ir()
+        .type_size_i64(llvm_ty, labels::LL_SPAWN_RET_BOX_SIZE)
+        .map_err(|_| internal_err(msg::SPAWN_RETURN_NO_SIZEOF))?;
     let box_ptr = alloc_raw_struct(cg, size_const, labels::LL_SPAWN_RET_BOX_ALLOC)?;
     cg.ir().store(box_ptr, value)?;
     Ok(cg

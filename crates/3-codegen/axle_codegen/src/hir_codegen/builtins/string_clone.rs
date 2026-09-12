@@ -72,19 +72,19 @@
 //! alike. Carrying the tag over would make `axle_string_free` a no-op on the
 //! copy — a leak with nothing to report it.
 
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
-
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::compare::{IntCmp, OrderRel};
-use axle_codegen_kernel::ir::Cond;
-use axle_codegen_kernel::regions::{FastPath, FastPathLabels};
-use axle_codegen_kernel::{annotate, downcast};
 use axle_common::abi::symbol;
 use axle_common::limits::{
     STRING_ALLOC_OVERHEAD_BYTES, STRING_HEADER_SIZE, STRING_MAX_PAYLOAD_BYTES,
     STRING_STATIC_LEN_TAG,
 };
+use axle_common::IntBits;
 use axle_hir::HirExpr;
+
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_kernel::ir::{Cond, Int, Pointer, Value};
+use axle_codegen_kernel::regions::{FastPath, FastPathLabels};
+use axle_codegen_kernel::{annotate, downcast};
 
 use super::ProgramCodegen;
 use crate::error::{msg, CodegenError};
@@ -100,7 +100,7 @@ use crate::labels;
 pub(super) fn lower_string_clone<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Arity (exactly one string) is guaranteed by the builtin dispatcher's
     // `Arity::Exact(1)` check before this lowering runs.
     let src = cg.lower_expr(&args[0])?;
@@ -132,7 +132,7 @@ pub(super) fn lower_string_clone<'ctx, 'hir>(
     let path = path.otherwise(&cg.ir(), Some(copied.into()))?;
     let from_shim = call_shim(cg, src)?;
 
-    let ptr_ty = cg.opaque_ptr_type();
+    let ptr_ty = cg.pointer_type();
     let joined = path.seal(
         &cg.ir(),
         ptr_ty.into(),
@@ -168,8 +168,8 @@ fn cold_guard<'ctx, 'hir>(
 /// right number of bytes and to be releasable.
 fn read_masked_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    src: PointerValue<'ctx>,
-) -> Result<IntValue<'ctx>, CodegenError> {
+    src: Pointer<'ctx>,
+) -> Result<Int<'ctx>, CodegenError> {
     let header_ptr = cg.ir().string_len_field(src, labels::LL_STR_CLONE_HDR)?;
     let raw = cg.ir().load_int_at(header_ptr, labels::LL_STR_CLONE_RAW)?;
 
@@ -177,7 +177,7 @@ fn read_masked_len<'ctx, 'hir>(
     // `strings::lower_string_byte_len`, which masks the same header.
     let mask = cg
         .ir()
-        .const_int_of(raw.get_type(), !STRING_STATIC_LEN_TAG, false);
+        .const_bits(raw.repr(), !STRING_STATIC_LEN_TAG, false);
     Ok(cg.ir().and(raw, mask, labels::LL_STR_CLONE_LEN)?)
 }
 
@@ -185,12 +185,12 @@ fn read_masked_len<'ctx, 'hir>(
 /// applies, read from the one place it is written.
 fn fits_ceiling<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    len: IntValue<'ctx>,
+    len: Int<'ctx>,
 ) -> Result<Cond<'ctx>, CodegenError> {
     let ceiling = cg
-        .context
-        .i64_type()
-        .const_int(STRING_MAX_PAYLOAD_BYTES, false);
+        .types()
+        .int(IntBits::B64)
+        .const_bits(STRING_MAX_PAYLOAD_BYTES, false);
     Ok(cg.ir().int_compare(
         IntCmp::unsigned(OrderRel::Le),
         len,
@@ -202,9 +202,9 @@ fn fits_ceiling<'ctx, 'hir>(
 /// `fast`: take `HEADER + len + 1` bytes from the string-buffer recycler.
 fn alloc_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    len: IntValue<'ctx>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
+    len: Int<'ctx>,
+) -> Result<Pointer<'ctx>, CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
 
     // The ceiling check above is what makes this add non-wrapping.
     //
@@ -214,7 +214,7 @@ fn alloc_buffer<'ctx, 'hir>(
     // byte agree on the class for most lengths and disagree on exactly those
     // that straddle a boundary — a block returned to a class that promises
     // eight bytes more than it has, on a fraction of the inputs.
-    let overhead = i64_ty.const_int(STRING_ALLOC_OVERHEAD_BYTES, false);
+    let overhead = i64_ty.const_bits(STRING_ALLOC_OVERHEAD_BYTES, false);
     let total = cg.ir().int_add(len, overhead, labels::LL_STR_CLONE_TOTAL)?;
 
     // The recycler and not `malloc`: this is one of the two ends of every
@@ -228,7 +228,7 @@ fn alloc_buffer<'ctx, 'hir>(
     // deliberately not used — it flushes the arena cursor before every call,
     // and this callee cannot run a user callback that would allocate arena.
     let pool_alloc = cg.declare_runtime(symbol::STRING_POOL_ALLOC)?;
-    annotate::apply_allocator_attrs(cg.context, pool_alloc)?;
+    annotate::apply_allocator_attrs(cg.types(), pool_alloc)?;
 
     let site = cg.ir().call(
         pool_alloc,
@@ -245,14 +245,17 @@ fn alloc_buffer<'ctx, 'hir>(
 /// data pointer — the payload, one header past `base`.
 fn write_copy<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    src: PointerValue<'ctx>,
-    base: PointerValue<'ctx>,
-    len: IntValue<'ctx>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+    src: Pointer<'ctx>,
+    base: Pointer<'ctx>,
+    len: Int<'ctx>,
+) -> Result<Pointer<'ctx>, CodegenError> {
     // Untagged — see the module doc on the literal case.
     cg.ir().store(base, len)?;
 
-    let header_bytes = cg.context.i64_type().const_int(STRING_HEADER_SIZE, false);
+    let header_bytes = cg
+        .types()
+        .int(IntBits::B64)
+        .const_bits(STRING_HEADER_SIZE, false);
     // SAFETY: the allocation of `HEADER + len + 1` returned non-null on this
     // edge, so `base + HEADER` and `base + HEADER + len` are both inside that
     // one allocation — `byte_gep`'s in-allocation obligation. Byte-granular
@@ -273,7 +276,8 @@ fn write_copy<'ctx, 'hir>(
     let end = unsafe { cg.ir().byte_gep(data, len, labels::LL_STR_CLONE_END)? };
     // The trailing NUL keeps the payload usable as a C string, exactly as
     // `alloc_string_uninit` writes it.
-    cg.ir().store(end, cg.context.i8_type().const_zero())?;
+    cg.ir()
+        .store(end, cg.types().int(IntBits::B8).const_zero())?;
 
     Ok(data)
 }
@@ -285,8 +289,8 @@ fn write_copy<'ctx, 'hir>(
 /// moment the hot path is sealed.
 fn call_shim<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    src: PointerValue<'ctx>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+    src: Pointer<'ctx>,
+) -> Result<Pointer<'ctx>, CodegenError> {
     let clone_fn = cg.declare_runtime(symbol::STRING_CLONE)?;
 
     let site = cg.ir().call(
@@ -302,8 +306,6 @@ fn call_shim<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
     use axle_common::abi::fn_name;
     use axle_common::limits;
     use axle_diagnostics::Span;
@@ -311,6 +313,8 @@ mod tests {
         builtins, BuiltinId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
         HirProgram, HirStmt, HirStmtKind, HirType, ParamId, StringId,
     };
+
+    use axle_codegen_kernel::ir::Context;
 
     use crate::hir_codegen::compile_hir_to_module;
     use crate::labels;
@@ -358,10 +362,10 @@ mod tests {
             body: HirBlock::new(stmts, sp()),
             ..Default::default()
         });
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t").map_err(|_| ())?;
         module.verify().expect("emitted IR must verify");
-        Ok(module.print_to_string().to_string())
+        Ok(module.ir_text())
     }
 
     /// The `string` parameter — an unfoldable source, so every guard the

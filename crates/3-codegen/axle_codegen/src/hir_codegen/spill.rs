@@ -1,14 +1,14 @@
 //! Value → pointer spill helpers.
 //!
 //! Some HIR expressions (`StructInit`, register-sized aggregates)
-//! lower to a `BasicValueEnum::StructValue` / `IntValue` / etc.,
+//! lower to a `Value::StructValue` / `IntValue` / etc.,
 //! but the surrounding op (a `field` load, a memcpy) needs a
 //! pointer. The spill helper allocates an entry-block slot, stores
 //! the value, and returns the slot's pointer — single point of
 //! truth so every consumer routes through `entry_slot`
 //! rather than ad-hoc mid-block allocas.
 
-use inkwell::values::{BasicValueEnum, PointerValue};
+use axle_codegen_kernel::ir::{Pointer, Value};
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;
@@ -23,14 +23,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// loop don't leak one stack slot per iteration.
     pub(in crate::hir_codegen) fn as_ptr_or_spill(
         &mut self,
-        val: BasicValueEnum<'ctx>,
+        val: Value<'ctx>,
         label: &str,
-    ) -> Result<PointerValue<'ctx>, CodegenError> {
-        match val {
-            BasicValueEnum::PointerValue(p) => Ok(p),
-            other => Ok(self
-                .entry_alloca_init(other.get_type(), other, label)?
-                .ptr()),
+    ) -> Result<Pointer<'ctx>, CodegenError> {
+        match val.as_pointer() {
+            Some(p) => Ok(p),
+            None => Ok(self.entry_alloca_init(val.repr(), val, label)?.ptr()),
         }
     }
 }

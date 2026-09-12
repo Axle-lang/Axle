@@ -13,9 +13,9 @@
 //! (`HirTypeDef::Enum`), mapped through the type mapper — no re-derivation
 //! from HIR shape (CONV-001), a pure type query (no raw builder).
 
-use inkwell::types::{BasicTypeEnum, StructType};
-
 use axle_hir::TypeId;
+
+use axle_codegen_kernel::types::{Packing, Repr, StructRepr};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::{read, ProgramCodegen};
@@ -38,18 +38,18 @@ pub(in crate::hir_codegen) fn variant_payload_struct<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     enum_ty: TypeId,
     variant_index: u32,
-) -> Result<(StructType<'ctx>, Vec<BasicTypeEnum<'ctx>>), CodegenError> {
+) -> Result<(StructRepr<'ctx>, Vec<Repr<'ctx>>), CodegenError> {
     let Some(variants) = read::layout::enum_variants(cg, enum_ty) else {
         return Err(internal_err(msg::scoped_path_not_enum(enum_ty)));
     };
     let variant = variants
         .get(variant_index as usize)
         .ok_or_else(|| internal_err(msg::enum_variant_index_oor(enum_ty, variant_index)))?;
-    let field_tys: Vec<BasicTypeEnum<'ctx>> = variant
+    let field_tys: Vec<Repr<'ctx>> = variant
         .fields
         .iter()
         .map(|t| cg.mcg.type_mapper.map(t))
         .collect::<Result<_, _>>()?;
-    let variant_st = cg.context.struct_type(&field_tys, false);
+    let variant_st = cg.types().struct_of(&field_tys, Packing::Padded);
     Ok((variant_st, field_tys))
 }

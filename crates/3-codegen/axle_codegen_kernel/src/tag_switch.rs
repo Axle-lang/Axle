@@ -12,9 +12,7 @@
 //! The tag constants stay the caller's — only it knows whether a case is a
 //! discriminant, a class id or an exception tag — and so does the default arm.
 
-use inkwell::values::IntValue;
-
-use crate::builder::{FnBuilder, IrError, IrResult};
+use crate::builder::{FnBuilder, Int, IrError, IrResult};
 use crate::ir::Block;
 
 /// The builder sits in no block, so there is nowhere to emit the `switch`.
@@ -43,9 +41,9 @@ pub struct TagSwitch<'ctx> {
     /// Where every case branches, and where the builder ends up.
     cont: Block<'ctx>,
     /// The scrutinee the `switch` reads.
-    tag: IntValue<'ctx>,
+    tag: Int<'ctx>,
     /// `(tag constant, block)` in the order the arms were opened.
-    cases: Vec<(IntValue<'ctx>, Block<'ctx>)>,
+    cases: Vec<(Int<'ctx>, Block<'ctx>)>,
     /// Base name for a case block; the arm index is appended.
     case_label: String,
 }
@@ -61,7 +59,7 @@ impl<'ctx> TagSwitch<'ctx> {
     /// function or in no block.
     pub fn open(
         fb: &FnBuilder<'ctx, '_>,
-        tag: IntValue<'ctx>,
+        tag: Int<'ctx>,
         labels: TagSwitchLabels<'_>,
     ) -> IrResult<Self> {
         let function = fb.current_function()?;
@@ -87,7 +85,7 @@ impl<'ctx> TagSwitch<'ctx> {
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when the builder sits in no
     /// function.
-    pub fn arm(&mut self, fb: &FnBuilder<'ctx, '_>, tag_value: IntValue<'ctx>) -> IrResult<()> {
+    pub fn arm(&mut self, fb: &FnBuilder<'ctx, '_>, tag_value: Int<'ctx>) -> IrResult<()> {
         self.seal_open_case(fb)?;
         let function = fb.current_function()?;
         let label = format!("{}.{}", self.case_label, self.cases.len());

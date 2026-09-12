@@ -11,10 +11,10 @@
 //! fields are LLVM constants, which skips the alloca + 3 stores +
 //! load round-trip a `0..10` literal would otherwise pay at -O0.
 
-use inkwell::types::{BasicType, StructType};
-use inkwell::values::{BasicValueEnum, IntValue};
-
 use axle_hir::{HirExpr, HirType};
+
+use axle_codegen_kernel::ir::{Float, Int, Value};
+use axle_codegen_kernel::types::{Packing, StructRepr};
 
 use super::{numeric, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
@@ -30,13 +30,15 @@ pub(in crate::hir_codegen) fn range_binary<'ctx, 'hir>(
     hi: &HirExpr,
     inclusive: bool,
     range_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let elem_ty = range_ty
         .range_elem()
         .ok_or_else(|| internal_err(msg::RANGE_BINARY_NON_RANGE_TYPE))?;
     let elem_ll = cg.mcg.type_mapper.map(elem_ty)?;
-    let bool_ll = cg.ir().bool_type().as_basic_type_enum();
-    let struct_ty = cg.context.struct_type(&[elem_ll, elem_ll, bool_ll], false);
+    let bool_ll = cg.ir().bool_type();
+    let struct_ty = cg
+        .types()
+        .struct_of(&[elem_ll, elem_ll, bool_ll.into()], Packing::Padded);
 
     let lo_v = cg.lower_expr(lo)?;
     let lo_v = numeric::coerce_numeric(cg, lo_v, elem_ty)?;
@@ -58,7 +60,7 @@ pub(in crate::hir_codegen) fn range_binary<'ctx, 'hir>(
     // Spill into an entry-block alloca, GEP each field, store, load
     // the whole struct as the result value. Same shape as
     // `aggregates::tuple_init`.
-    let alloca = cg.entry_slot(struct_ty.as_basic_type_enum(), labels::LL_RANGE_ALLOCA)?;
+    let alloca = cg.entry_slot(struct_ty.into(), labels::LL_RANGE_ALLOCA)?;
     let f0 = cg
         .ir()
         .struct_gep(struct_ty, alloca.ptr(), 0, labels::LL_RANGE_START)?;
@@ -85,37 +87,34 @@ pub(in crate::hir_codegen) fn range_binary<'ctx, 'hir>(
 /// field is a non-const SSA value; the caller then runs the
 /// alloca/store/load fallback.
 fn try_const_range<'ctx>(
-    struct_ty: StructType<'ctx>,
-    lo: BasicValueEnum<'ctx>,
-    hi: BasicValueEnum<'ctx>,
-    inc: IntValue<'ctx>,
-) -> Option<BasicValueEnum<'ctx>> {
+    struct_ty: StructRepr<'ctx>,
+    lo: Value<'ctx>,
+    hi: Value<'ctx>,
+    inc: Int<'ctx>,
+) -> Option<Value<'ctx>> {
     let lo_const = is_basic_const(lo)?;
     let hi_const = is_basic_const(hi)?;
     if !inc.is_const() {
         return None;
     }
-    let s = struct_ty.const_named_struct(&[lo_const, hi_const, inc.into()]);
+    let s = struct_ty.const_fields(&[lo_const, hi_const, inc.into()]);
     Some(s.into())
 }
 
-fn is_basic_const(v: BasicValueEnum<'_>) -> Option<BasicValueEnum<'_>> {
-    match v {
-        BasicValueEnum::IntValue(i) if i.is_const() => Some(v),
-        BasicValueEnum::FloatValue(f) if f.is_const() => Some(v),
-        _ => None,
-    }
+fn is_basic_const(v: Value<'_>) -> Option<Value<'_>> {
+    let known = v.as_int().is_some_and(Int::is_const) || v.as_float().is_some_and(Float::is_const);
+    known.then_some(v)
 }
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirProgram,
         HirRangeBinary, HirStmt, HirStmtKind, HirType, ParamId,
     };
+
+    use axle_codegen_kernel::ir::Context;
 
     use crate::hir_codegen::compile_hir_to_module;
 
@@ -149,10 +148,10 @@ mod tests {
     fn compile(f: HirFunction, name: &str) -> String {
         let mut hir = HirProgram::new();
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, name).expect("range must compile");
         module.verify().expect("range IR must verify");
-        module.print_to_string().to_string()
+        module.ir_text()
     }
 
     /// Both bounds are LLVM constants — `range_binary` must take the
@@ -289,7 +288,7 @@ mod tests {
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         let errs = compile_hir_to_module(&hir, &ctx, "range_bad_ty")
             .expect_err("a non-Range expr.ty on RangeBinary must be rejected");
         assert!(

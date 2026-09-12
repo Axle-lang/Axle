@@ -8,7 +8,7 @@
 //! point of truth for every "we may have just terminated"
 //! decision.
 
-use inkwell::values::FunctionValue;
+use axle_codegen_kernel::ir::Function;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -25,13 +25,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .is_some()
     }
 
-    /// The LLVM `FunctionValue` of the block currently being
+    /// The LLVM `Function` of the block currently being
     /// lowered. Fails with `CodegenError::Internal` if no block
     /// is positioned — a programming error, not a user-facing
     /// one.
-    pub(in crate::hir_codegen) fn current_function(
-        &self,
-    ) -> Result<FunctionValue<'ctx>, CodegenError> {
+    pub(in crate::hir_codegen) fn current_function(&self) -> Result<Function<'ctx>, CodegenError> {
         self.ir()
             .insert_block()
             .and_then(|b| b.parent())

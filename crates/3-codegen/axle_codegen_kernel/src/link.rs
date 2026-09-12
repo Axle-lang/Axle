@@ -21,9 +21,11 @@
 //! it is told to and reports which step failed as a [`ModuleLinkError`].
 
 use inkwell::attributes::AttributeLoc;
-use inkwell::context::Context;
 use inkwell::memory_buffer::MemoryBuffer;
-use inkwell::module::{Linkage, Module};
+use inkwell::module::{Linkage, Module as LlvmModule};
+
+use crate::context::Context;
+use crate::ir_module::Module;
 
 /// LLVM's fixed IR string-attribute key naming the CPU a function was
 /// tuned for (e.g. `"target-cpu"="skylake"`). Fixed LLVM IR vocabulary,
@@ -119,6 +121,7 @@ pub(crate) fn import_ir_as_available_externally<'ctx>(
     ir_text: &[u8],
     name: &str,
 ) -> Result<(), ModuleLinkError> {
+    let (dest, ctx) = (dest.llvm(), ctx.llvm());
     require_nul_terminated(ir_text)?;
     let buf = MemoryBuffer::create_from_memory_range_copy(ir_text, name);
     let extra = ctx
@@ -147,13 +150,14 @@ pub fn link_bitcode_module<'ctx>(
     bitcode: &[u8],
     name: &str,
 ) -> Result<(), ModuleLinkError> {
+    let (dest, ctx) = (dest.llvm(), ctx.llvm());
     // `bitcode` is inkwell's own `write_bitcode_to_memory` output, whose
     // buffer ends in the padding zero the guard reads. See
     // `require_nul_terminated`: the check is this entry point's precondition
     // on what `build.rs` produced, not something LLVM asks for.
     require_nul_terminated(bitcode)?;
     let buf = MemoryBuffer::create_from_memory_range(bitcode, name);
-    let extra = Module::parse_bitcode_from_buffer(&buf, ctx)
+    let extra = LlvmModule::parse_bitcode_from_buffer(&buf, ctx)
         .map_err(|e| ModuleLinkError::Parse(e.to_string()))?;
     dest.link_in_module(extra)
         .map_err(|e| ModuleLinkError::Link(e.to_string()))
@@ -188,6 +192,7 @@ pub(crate) fn import_ir_as_linkonce_odr<'ctx>(
     ir_text: &[u8],
     name: &str,
 ) -> Result<(), ModuleLinkError> {
+    let (dest, ctx) = (dest.llvm(), ctx.llvm());
     require_nul_terminated(ir_text)?;
     let buf = MemoryBuffer::create_from_memory_range_copy(ir_text, name);
     let extra = ctx
@@ -253,11 +258,12 @@ pub fn import_bitcode_as_available_externally<'ctx>(
     bitcode: &[u8],
     name: &str,
 ) -> Result<(), ModuleLinkError> {
+    let (dest, ctx) = (dest.llvm(), ctx.llvm());
     if bitcode.is_empty() {
         return Err(ModuleLinkError::Parse(ERR_EMPTY_BITCODE.to_string()));
     }
     let buf = MemoryBuffer::create_from_memory_range_copy(bitcode, name);
-    let extra = Module::parse_bitcode_from_buffer(&buf, ctx)
+    let extra = LlvmModule::parse_bitcode_from_buffer(&buf, ctx)
         .map_err(|e| ModuleLinkError::Parse(e.to_string()))?;
     extra.set_triple(&dest.get_triple());
     extra.set_data_layout(&dest.get_data_layout());
@@ -277,7 +283,7 @@ pub fn import_bitcode_as_available_externally<'ctx>(
 /// A declaration is left alone — only a definition can be
 /// `available_externally`, and inkwell reports the distinction as
 /// [`GlobalValue::is_declaration`].
-fn relabel_globals_as_available_externally(module: &Module<'_>) {
+fn relabel_globals_as_available_externally(module: &LlvmModule<'_>) {
     for g in module.get_globals() {
         if g.is_declaration() {
             continue;
@@ -294,7 +300,7 @@ fn relabel_globals_as_available_externally(module: &Module<'_>) {
 /// can be `available_externally`. Emptying the callee's feature set makes
 /// it a subset of every caller's, so the inliner never refuses on a
 /// feature-subset check regardless of the caller's host-CPU tuning.
-fn relabel_defs_as_available_externally(module: &Module<'_>) {
+fn relabel_defs_as_available_externally(module: &LlvmModule<'_>) {
     for f in module.get_functions() {
         if f.count_basic_blocks() == 0 {
             continue;
@@ -311,7 +317,7 @@ fn relabel_defs_as_available_externally(module: &Module<'_>) {
 /// binds any external reference to it in the destination, merges with a
 /// duplicate, and is dropped by `globaldce` when unused. Declarations
 /// (zero blocks) are left alone.
-fn relabel_defs_as_linkonce_odr(module: &Module<'_>) {
+fn relabel_defs_as_linkonce_odr(module: &LlvmModule<'_>) {
     for f in module.get_functions() {
         if f.count_basic_blocks() == 0 {
             continue;

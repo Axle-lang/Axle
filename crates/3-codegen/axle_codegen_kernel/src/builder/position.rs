@@ -30,9 +30,9 @@
 //! exist to remove.
 
 use inkwell::builder::Builder;
-use inkwell::values::InstructionValue;
 
-use super::{Block, FnBuilder, IrError, IrResult};
+use super::sealed::Wraps;
+use super::{Block, FnBuilder, Instruction, IrError, IrResult};
 
 /// An instruction that is not attached to a basic block has no "after" to
 /// position at.
@@ -49,8 +49,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// the way a test *creates* the mid-block position those scopes must
     /// survive.
     #[cfg(test)]
-    pub(crate) fn position_before(&self, instruction: &InstructionValue<'ctx>) {
-        self.builder.position_before(instruction);
+    pub(crate) fn position_before(&self, instruction: Instruction<'ctx>) {
+        self.builder.position_before(&instruction.llvm());
     }
 
     /// Run `f` with a builder positioned immediately **before**
@@ -58,15 +58,11 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// # Errors
     /// Whatever `f` returns.
-    pub fn with_position_before<T, F>(
-        &self,
-        instruction: &InstructionValue<'ctx>,
-        f: F,
-    ) -> IrResult<T>
+    pub fn with_position_before<T, F>(&self, instruction: Instruction<'ctx>, f: F) -> IrResult<T>
     where
         F: for<'s> FnOnce(FnBuilder<'ctx, 's>) -> IrResult<T>,
     {
-        self.detached(|b| b.position_before(instruction), f)
+        self.detached(|b| b.position_before(&instruction.llvm()), f)
     }
 
     /// Run `f` with a builder positioned immediately **after**
@@ -82,11 +78,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when `instruction` is not attached to a block;
     /// otherwise whatever `f` returns.
-    pub fn with_position_after<T, F>(
-        &self,
-        instruction: &InstructionValue<'ctx>,
-        f: F,
-    ) -> IrResult<T>
+    pub fn with_position_after<T, F>(&self, instruction: Instruction<'ctx>, f: F) -> IrResult<T>
     where
         F: for<'s> FnOnce(FnBuilder<'ctx, 's>) -> IrResult<T>,
     {
@@ -94,11 +86,11 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         // query walks the parent block's list and has no defined answer for
         // an instruction that is not in one.
         let parent = instruction
-            .get_parent()
+            .block()
             .ok_or_else(|| IrError::shape(ORPHAN_INSTRUCTION))?;
-        match instruction.get_next_instruction() {
-            Some(next) => self.detached(|b| b.position_before(&next), f),
-            None => self.detached(|b| b.position_at_end(parent), f),
+        match instruction.next() {
+            Some(next) => self.detached(|b| b.position_before(&next.llvm()), f),
+            None => self.detached(|b| b.position_at_end(parent.llvm()), f),
         }
     }
 
@@ -117,8 +109,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         F: for<'s> FnOnce(FnBuilder<'ctx, 's>) -> IrResult<T>,
     {
         match block.first_instruction() {
-            Some(first) => self.detached(|b| b.position_before(&first), f),
-            None => self.detached(|b| b.position_at_end(block.raw()), f),
+            Some(first) => self.detached(|b| b.position_before(&first.llvm()), f),
+            None => self.detached(|b| b.position_at_end(block.llvm()), f),
         }
     }
 

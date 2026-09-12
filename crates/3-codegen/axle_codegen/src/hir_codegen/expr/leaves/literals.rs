@@ -5,9 +5,11 @@
 //! router that emits no IR itself — even the one-line bool / char / null
 //! constructions, for symmetry with `lower_int` / `lower_float`.
 
-use inkwell::values::BasicValueEnum;
-
+use axle_common::IntBits;
 use axle_hir::HirType;
+
+use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::types::FloatBits;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -23,7 +25,7 @@ pub(in crate::hir_codegen) fn lower_int<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     value: i128,
     ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let Some(kind) = ty.int_kind() else {
         return Err(internal_err(msg::int_literal_non_integer_type(ty)));
     };
@@ -34,20 +36,20 @@ pub(in crate::hir_codegen) fn lower_float<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     value: f64,
     ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let float_ty = match ty {
-        HirType::F32 => cg.context.f32_type(),
-        HirType::F64 => cg.context.f64_type(),
+        HirType::F32 => cg.types().float(FloatBits::B32),
+        HirType::F64 => cg.types().float(FloatBits::B64),
         other => return Err(internal_err(msg::float_literal_non_float_type(other))),
     };
-    Ok(float_ty.const_float(value).into())
+    Ok(float_ty.const_value(value).into())
 }
 
 /// `BoolLiteral` → an `i1` constant (0 / 1).
 pub(in crate::hir_codegen) fn lower_bool<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     value: bool,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     Ok(cg.const_bool(value).as_int().into())
 }
 
@@ -55,16 +57,16 @@ pub(in crate::hir_codegen) fn lower_bool<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn lower_char<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     value: char,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     Ok(cg
         .ir()
-        .const_int_of(cg.context.i32_type(), value as u64, false)
+        .const_bits(cg.types().int(IntBits::B32), value as u64, false)
         .into())
 }
 
 /// `NullLiteral` → a null opaque pointer.
 pub(in crate::hir_codegen) fn lower_null<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     Ok(cg.ir().const_null().into())
 }

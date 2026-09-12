@@ -25,10 +25,10 @@
 // `forbid`). No module outside that list may repeat the `allow`.
 #![allow(unsafe_code)]
 
-use inkwell::context::Context;
 use inkwell::values::{AsValueRef, BasicMetadataValueEnum};
 
 use super::{md_node, md_string, MdNode};
+use crate::context::Context;
 use crate::ir::{IrError, IrResult};
 use crate::metadata::MdOperand;
 
@@ -58,10 +58,11 @@ impl<'ctx> MdNode<'ctx> {
         ctx: &'ctx Context,
         properties: &[MdOperand<'ctx>],
     ) -> IrResult<MdNode<'ctx>> {
+        let ctx = ctx.llvm();
         let mut operands: Vec<BasicMetadataValueEnum<'ctx>> =
             Vec::with_capacity(properties.len() + 1);
         operands.push(md_string(ctx, IDENTITY_PLACEHOLDER).into());
-        operands.extend(properties.iter().map(MdOperand::raw));
+        operands.extend(properties.iter().map(MdOperand::llvm));
         let node = md_node(ctx, &operands);
 
         // A non-node value, or a node with no operands, has no slot 0:

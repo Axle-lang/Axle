@@ -21,13 +21,13 @@
 //! returns the bit width — matching the wrapper contract the
 //! stdlib documents.
 
-use inkwell::context::Context;
-use inkwell::types::{BasicType, IntType};
-use inkwell::values::{BasicValueEnum, IntValue};
+use axle_common::IntBits;
+use axle_hir::HirExpr;
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::downcast;
-use axle_hir::HirExpr;
+use axle_codegen_kernel::ir::{Context, Int, Value};
+use axle_codegen_kernel::types::IntRepr;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -44,13 +44,13 @@ use crate::labels;
 pub(super) fn lower_abs<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Arity (exactly one arg) is guaranteed by the builtin dispatcher's
     // `Arity::Exact(1)` check before this lowering runs.
     let lowered = cg.lower_expr(&args[0])?;
     let int_v = downcast::expect_int(lowered, "abs: operand is an integer")?;
-    let int_ty = int_v.get_type();
-    let bits = int_ty.get_bit_width();
+    let int_ty = int_v.repr();
+    let bits = int_ty.bits();
     if !matches!(bits, 8 | 16 | 32 | 64) {
         return Err(internal_err(msg::SREM_ABS_UNSUPPORTED_TY));
     }
@@ -58,7 +58,7 @@ pub(super) fn lower_abs<'ctx, 'hir>(
     let bool_ty = cg.ir().bool_type();
     let is_int_min_poison = bool_ty.const_zero();
     let call_args = CallArgs::new().and(int_v).and(is_int_min_poison);
-    let signature = call_args.fn_type(int_ty.as_basic_type_enum())?;
+    let signature = call_args.fn_type(int_ty)?;
     let func = cg.declare_shaped_fn(&intrinsic_name, signature)?;
     let site = cg.ir().call(func, &call_args, labels::LL_ABS)?;
     cg.call_basic_value(site, msg::LLVM_ABS_NO_VALUE)
@@ -107,7 +107,7 @@ enum OperandShape {
 /// symbol naming one width can sit beside a signature built at another.
 struct BitIntrinsicRow<'ctx> {
     symbol: String,
-    int_ty: IntType<'ctx>,
+    int_ty: IntRepr<'ctx>,
     shape: OperandShape,
 }
 
@@ -122,8 +122,8 @@ impl<'ctx> BitIntrinsicRow<'ctx> {
     /// far from the row that asked for it.
     fn of(context: &'ctx Context, family: u8, bits: u32) -> Option<Self> {
         let int_ty = match bits {
-            32 => context.i32_type(),
-            64 => context.i64_type(),
+            32 => context.types().int(IntBits::B32),
+            64 => context.types().int(IntBits::B64),
             _ => return None,
         };
         let (symbol, shape) = match family {
@@ -168,7 +168,7 @@ impl<'ctx> BitIntrinsicRow<'ctx> {
 pub(super) fn lower_bit_intrinsic<'ctx, 'hir, const FAMILY: u8, const BITS: u32>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let row = BitIntrinsicRow::of(cg.context, FAMILY, BITS)
         .ok_or_else(|| internal_err(msg::bit_intrinsic_unknown_row(FAMILY, BITS)))?;
     match row.shape {
@@ -194,18 +194,18 @@ fn lower_funnel_rotate<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
     intrinsic: &str,
-    int_ty: IntType<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    int_ty: IntRepr<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
     // Arity (value + rotate count) is guaranteed by the builtin
     // dispatcher's `Arity::Exact(2)` check before this lowering runs.
     let value = check_intrinsic_width(cg.lower_int(&args[0])?, int_ty, intrinsic)?;
-    let intrinsic_bits = int_ty.get_bit_width();
+    let intrinsic_bits = int_ty.bits();
     // The wrapper's rotate count is i32; the funnel-shift intrinsic is
     // monomorphic on the value width, so bring the count to that width.
     // Zero-extend (the count is a small non-negative rotate amount) and
     // let the intrinsic's mod-width reduction handle any value.
     let raw_count = cg.lower_int(&args[1])?;
-    let count = if raw_count.get_type().get_bit_width() == intrinsic_bits {
+    let count = if raw_count.bits() == intrinsic_bits {
         raw_count
     } else {
         cg.ir().int_z_extend(raw_count, int_ty, labels::LL_NOOP)?
@@ -215,7 +215,7 @@ fn lower_funnel_rotate<'ctx, 'hir>(
     // restating them, so a count brought to the wrong width cannot be declared
     // away.
     let call_args = CallArgs::new().and(value).and(value).and(count);
-    let signature = call_args.fn_type(int_ty.as_basic_type_enum())?;
+    let signature = call_args.fn_type(int_ty)?;
     let func = cg.declare_shaped_fn(intrinsic, signature)?;
     let site = cg.ir().call(func, &call_args, labels::LL_NOOP)?;
     cg.call_basic_value(site, msg::bit_intrinsic_no_value(intrinsic))
@@ -228,9 +228,9 @@ fn lower_unary_intrinsic<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
     intrinsic: &str,
-    int_ty: IntType<'ctx>,
+    int_ty: IntRepr<'ctx>,
     needs_is_zero_poison: bool,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Arity (exactly one arg) is guaranteed by the builtin dispatcher's
     // `Arity::Exact(1)` check before this lowering runs.
     // The LLVM intrinsic is monomorphic on width. Sema's
@@ -247,7 +247,7 @@ fn lower_unary_intrinsic<'ctx, 'hir>(
     if needs_is_zero_poison {
         call_args.push(cg.ir().bool_type().const_zero());
     }
-    let signature = call_args.fn_type(int_ty.as_basic_type_enum())?;
+    let signature = call_args.fn_type(int_ty)?;
     let func = cg.declare_shaped_fn(intrinsic, signature)?;
     let site = cg.ir().call(func, &call_args, labels::LL_NOOP)?;
     cg.call_basic_value(site, msg::bit_intrinsic_no_value(intrinsic))
@@ -261,12 +261,12 @@ fn lower_unary_intrinsic<'ctx, 'hir>(
 /// inflate `ctlz`'s leading-zero count). Shared by the rotate and the
 /// count/permute lowerers so the guard lives once.
 fn check_intrinsic_width<'ctx>(
-    value: IntValue<'ctx>,
-    int_ty: IntType<'ctx>,
+    value: Int<'ctx>,
+    int_ty: IntRepr<'ctx>,
     intrinsic: &str,
-) -> Result<IntValue<'ctx>, CodegenError> {
-    let value_bits = value.get_type().get_bit_width();
-    let intrinsic_bits = int_ty.get_bit_width();
+) -> Result<Int<'ctx>, CodegenError> {
+    let value_bits = value.bits();
+    let intrinsic_bits = int_ty.bits();
     if value_bits != intrinsic_bits {
         return Err(internal_err(msg::bit_intrinsic_width_mismatch(
             intrinsic,
@@ -279,7 +279,7 @@ fn check_intrinsic_width<'ctx>(
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
+    use axle_codegen_kernel::ir::Context;
 
     use super::family::{BITREVERSE, BSWAP, CTLZ, CTPOP, CTTZ, FSHL, FSHR};
     use super::{BitIntrinsicRow, OperandShape};
@@ -313,12 +313,12 @@ mod tests {
     /// `module.verify()`, far from the row that asked for it.
     #[test]
     fn test_every_registered_row_names_the_width_its_signature_is_built_at() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         for &(family, bits) in REGISTERED {
             let row = BitIntrinsicRow::of(&ctx, family, bits)
                 .unwrap_or_else(|| panic!("family {family} at i{bits} is a registered row"));
             assert_eq!(
-                row.int_ty.get_bit_width(),
+                row.int_ty.bits(),
                 bits,
                 "family {family}: the signature width must be the one the row named"
             );
@@ -334,7 +334,7 @@ mod tests {
     /// a copy-pasted `labels::ll_*_intrinsic` row would fail.
     #[test]
     fn test_registered_rows_have_pairwise_distinct_symbols() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         let mut seen: Vec<String> = Vec::new();
         for &(family, bits) in REGISTERED {
             let row = BitIntrinsicRow::of(&ctx, family, bits)
@@ -352,7 +352,7 @@ mod tests {
     /// through `ctpop` would be an arity mismatch LLVM accepts at declaration.
     #[test]
     fn test_only_the_counting_families_carry_the_poison_operand() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         let shape = |family: u8, bits: u32| {
             BitIntrinsicRow::of(&ctx, family, bits)
                 .unwrap_or_else(|| panic!("family {family} at i{bits} is a registered row"))
@@ -373,7 +373,7 @@ mod tests {
     /// 32, so `(CTTZ, 16)` produced a row whose symbol said `.i16`.
     #[test]
     fn test_an_unnamed_width_yields_no_row() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         for bits in [1, 8, 16, 128] {
             assert!(
                 BitIntrinsicRow::of(&ctx, CTTZ, bits).is_none(),
@@ -388,7 +388,7 @@ mod tests {
     /// answered `fshr`, so any unnamed constant lowered as a rotate.
     #[test]
     fn test_an_unnamed_family_yields_no_row() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         for family in [7u8, 9, 200, u8::MAX] {
             assert!(
                 BitIntrinsicRow::of(&ctx, family, 64).is_none(),

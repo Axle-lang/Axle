@@ -7,16 +7,17 @@
 //! make two files a reader has to search instead of one they can scan.
 //!
 //! What *was* mixed in with it — the projection onto the kernel's
-//! [`FnAttrPlan`](axle_codegen_kernel::annotate::FnAttrPlan) and the three entry points
+//! [`FnAttrPlan`](annotate::FnAttrPlan) and the three entry points
 //! that apply it — lives in [`super`], because those are code and the
 //! exemption should not cover code.
 //!
 //! Adding an attribute is one line in [`RuntimeAttrSet`], one column in each
 //! row that carries it, and one line in `super`'s projection.
 
-use axle_codegen_kernel::annotate::AllocSizePlan;
 use axle_common::abi::{host_symbol as host_sym, stdlib_text, symbol as sym};
 use axle_hir::analysis::MemoryEffect;
+
+use axle_codegen_kernel::annotate::AllocSizePlan;
 
 use crate::hir_codegen::ctx::attr;
 

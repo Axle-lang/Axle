@@ -1,7 +1,7 @@
 //! LLVM calling-convention policy — `fastcc` on internal, non
 //! address-taken free functions.
 //!
-//! Entry: a resolved `FunctionValue` (definition) or `CallSiteValue`
+//! Entry: a resolved `FunctionValue` (definition) or `CallSite`
 //! (direct call) plus the callee's [`HirFunction`]. Exit: the LLVM
 //! `fastcc` convention stamped on it when eligible, else the default
 //! `ccc` left untouched.
@@ -25,11 +25,11 @@
 //! function that is not address-taken is reached *only* through
 //! `expr/calls.rs`, so its decl↔call convention stays symmetric.
 
-use inkwell::values::CallSiteValue;
-
-use axle_codegen_kernel::annotate;
 use axle_common::abi::LLVM_CALLCONV_FAST;
 use axle_hir::{FunctionId, HirFunction, HirFunctionKind};
+
+use axle_codegen_kernel::annotate;
+use axle_codegen_kernel::ir::CallSite;
 
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::units::BodyRole;
@@ -81,7 +81,7 @@ pub(in crate::hir_codegen) fn decl_conv(
 /// unknown or ineligible, keeping the call `ccc`.
 pub(in crate::hir_codegen) fn apply_to_call_site<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
-    site: CallSiteValue<'ctx>,
+    site: CallSite<'ctx>,
     callee: FunctionId,
 ) {
     if let Some(f) = read::function::definition(cg, callee) {

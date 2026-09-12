@@ -3,12 +3,11 @@
 //! compare that decides whether the loop body runs this iteration. Called
 //! by [`super::for_of_range`]; emits IR only through the guarded builder.
 
-use inkwell::values::BasicValueEnum;
+use axle_hir::HirExpr;
 
 use axle_codegen_kernel::compare::{IntCmp, OrderRel, Signedness};
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Block;
-use axle_hir::HirExpr;
+use axle_codegen_kernel::ir::{Block, Value};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
@@ -47,7 +46,7 @@ pub(super) fn unpack_range_pattern<'a>(
 /// flags (inclusivity + signedness) that pick the LLVM predicate.
 /// Grouped so the seven shape parameters travel as one named unit.
 pub(super) struct RangeCompare<'ctx, 'a> {
-    pub(super) i_value: BasicValueEnum<'ctx>,
+    pub(super) i_value: Value<'ctx>,
     pub(super) elem_ty: &'a axle_hir::HirType,
     pub(super) hi_expr: &'a HirExpr,
     pub(super) inclusive: bool,

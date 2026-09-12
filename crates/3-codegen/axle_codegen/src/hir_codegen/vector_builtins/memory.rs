@@ -50,10 +50,10 @@
 //! Reading `BoundsCheckPolicy::Elided` here therefore transcribes the
 //! caller's verified precondition rather than deciding it.
 
-use inkwell::values::BasicValueEnum;
-
 use axle_common::IntKind;
 use axle_hir::{HirExpr, VectorShape};
+
+use axle_codegen_kernel::ir::Value;
 
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
@@ -72,7 +72,7 @@ pub(super) fn lower_load<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if args.len() != 2 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
@@ -93,10 +93,11 @@ pub(super) fn lower_load<'ctx, 'hir>(
     // Override the vector type's own alignment down to the element's —
     // `&buf[i]` is only element-aligned for a free `i`.
     let inst = loaded
-        .as_instruction()
+        .instruction()
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
-    inst.set_alignment(lane_align(cg, shape))
-        .map_err(|_| internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED))?;
+    if !inst.set_alignment(lane_align(cg, shape)) {
+        return Err(internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED));
+    }
     Ok(loaded.into())
 }
 
@@ -106,7 +107,7 @@ pub(super) fn lower_store<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if args.len() != 3 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
@@ -122,8 +123,9 @@ pub(super) fn lower_store<'ctx, 'hir>(
     let gep = compute_index_gep(cg, access, plan)?.ptr();
     let val = cg.lower_expr(val_expr)?;
     let inst = cg.ir().store(gep, val)?;
-    inst.set_alignment(lane_align(cg, shape))
-        .map_err(|_| internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED))?;
+    if !inst.set_alignment(lane_align(cg, shape)) {
+        return Err(internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED));
+    }
     // Store returns `Unit` — represented as the `i8` constant zero
     // so value-flow stays uniform with scalar statements.
     Ok(cg.ir().const_of_kind(IntKind::I8, 0).into())

@@ -3,11 +3,9 @@
 //! matched read+write field accesses collapse to a single
 //! `getelementptr`.
 
-use inkwell::types::StructType;
-use inkwell::values::PointerValue;
-
 use axle_codegen_kernel::caches::{LlvmTypeIdentity, SsaIdentity};
-use axle_codegen_kernel::ir::Addr;
+use axle_codegen_kernel::ir::{Addr, Pointer};
+use axle_codegen_kernel::types::StructRepr;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::{GepCacheKey, GepIndex};
@@ -25,8 +23,8 @@ use crate::hir_codegen::ProgramCodegen;
 /// preserve it across SSA reuse anyway).
 pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    struct_ty: StructType<'ctx>,
-    recv_ptr: PointerValue<'ctx>,
+    struct_ty: StructRepr<'ctx>,
+    recv_ptr: Pointer<'ctx>,
     index: u32,
     label: &str,
 ) -> Result<Addr<'ctx>, CodegenError> {
@@ -35,8 +33,8 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
     // earns its keep: the address then reports the field's type rather than the
     // struct's, so a store through it is measured against the right one.
     let holds = struct_ty
-        .get_field_type_at_index(index)
-        .ok_or_else(|| internal_err(msg::safe_field_unknown_field(struct_ty.get_name(), index)))?;
+        .field(index)
+        .ok_or_else(|| internal_err(msg::safe_field_unknown_field(struct_ty.name(), index)))?;
     let key = GepCacheKey {
         base: recv_ptr.ssa_id(),
         index: GepIndex::Field(index),

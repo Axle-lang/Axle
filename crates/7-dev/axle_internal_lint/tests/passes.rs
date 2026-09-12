@@ -1461,10 +1461,10 @@ pub fn declare(cg: &mut Cg) -> FunctionValue {
     assert!(findings(&t, Rule::SynthFnOutsideRegion).is_empty());
 }
 
-/// A folder over its ceiling is reported, with both numbers, so the reader
+/// A codegen file naming inkwell is reported, with the count, so the reader
 /// sees whether it is one import or a drift.
 #[test]
-fn test_a_folder_over_its_inkwell_ceiling_is_rejected() {
+fn test_a_codegen_folder_naming_inkwell_is_rejected() {
     let t = tree_at(&[(
         "crates/3-codegen/axle_codegen/src/hir_codegen/closures/adapter.rs",
         r#"
@@ -1477,23 +1477,6 @@ pub fn f(v: inkwell::values::BasicValueEnum) -> IntValue {
 "#,
     )]);
     assert_eq!(findings(&t, Rule::InkwellDoesNotGrow).len(), 1);
-}
-
-/// At the ceiling it passes: the rule is a ratchet, not a ban — the target is
-/// zero, and the way there is one reduction at a time.
-#[test]
-fn test_a_folder_at_its_inkwell_ceiling_is_accepted() {
-    let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen/src/hir_codegen/closures/adapter.rs",
-        r#"
-use inkwell::values::IntValue;
-
-pub fn f() -> IntValue {
-    todo!()
-}
-"#,
-    )]);
-    assert!(findings(&t, Rule::InkwellDoesNotGrow).is_empty());
 }
 
 /// Prose naming inkwell is not counted. Explaining why a wrapper exists costs
@@ -1515,10 +1498,9 @@ pub fn f() -> u32 {
     assert!(findings(&t, Rule::InkwellDoesNotGrow).is_empty());
 }
 
-/// A folder with no row holds none and may hold none: a new folder starts at
-/// zero rather than at whatever it happened to be written with.
+/// Every folder holds none, a new one included — there is no row to inherit.
 #[test]
-fn test_a_folder_with_no_ceiling_may_name_inkwell_at_all() {
+fn test_a_new_codegen_folder_may_not_name_inkwell_either() {
     let t = tree_at(&[(
         "crates/3-codegen/axle_codegen/src/hir_codegen/brand_new/thing.rs",
         r#"

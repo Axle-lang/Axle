@@ -22,12 +22,11 @@ pub mod dereferenceable;
 pub mod nullness;
 pub mod ref_attrs;
 
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::FunctionValue;
+use axle_hir::HirParameter;
 
 use axle_codegen_kernel::annotate::{AttrKind, FnAttrPlan};
 use axle_codegen_kernel::calls;
-use axle_hir::HirParameter;
+use axle_codegen_kernel::ir::Function;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::ProgramCodegen;
@@ -60,7 +59,7 @@ pub(in crate::hir_codegen) enum SlotShape {
 pub(in crate::hir_codegen) fn contribute<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     plan: &mut FnAttrPlan,
-    llvm_fn: FunctionValue<'ctx>,
+    llvm_fn: Function<'ctx>,
     params: &[HirParameter],
 ) -> Result<(), CodegenError> {
     for (i, p) in params.iter().enumerate() {
@@ -77,11 +76,13 @@ pub(in crate::hir_codegen) fn contribute<'ctx>(
 
 /// What LLVM lowered parameter `index` to — the only thing here read off the
 /// emitted function rather than off sema's stamps, and read once per slot.
-fn slot_shape(llvm_fn: FunctionValue<'_>, index: usize) -> Result<SlotShape, CodegenError> {
-    Ok(match calls::nth_param(llvm_fn, index)?.get_type() {
-        BasicTypeEnum::PointerType(_) => SlotShape::Pointer,
-        _ => SlotShape::Other,
-    })
+fn slot_shape(llvm_fn: Function<'_>, index: usize) -> Result<SlotShape, CodegenError> {
+    Ok(
+        match calls::nth_param(llvm_fn, index)?.repr().as_pointer() {
+            Some(_) => SlotShape::Pointer,
+            None => SlotShape::Other,
+        },
+    )
 }
 
 /// The three zero-payload derivations, in one list for one slot.

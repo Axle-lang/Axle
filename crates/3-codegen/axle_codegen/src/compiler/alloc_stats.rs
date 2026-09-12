@@ -6,11 +6,11 @@
 //! it. Run on the **linked** module, after the stdlib and runtime bitcodes are
 //! folded in, so the tally covers their allocations too.
 
-use inkwell::module::Module;
+use axle_common::abi::symbol;
 
 use axle_codegen_kernel::ir::IrResult;
 use axle_codegen_kernel::module;
-use axle_common::abi::symbol;
+use axle_codegen_kernel::module::Module;
 
 /// The symbols `--alloc-stats` swaps, paired with what they become.
 ///
@@ -56,7 +56,10 @@ pub(crate) fn redirect_allocators(module: &Module<'_>) -> IrResult<usize> {
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
+    use axle_common::IntBits;
+
+    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::ir::Context;
 
     use super::*;
 
@@ -106,22 +109,22 @@ mod tests {
     /// is every real module: absent entries are skipped, present ones move.
     #[test]
     fn test_redirect_allocators_moves_only_what_the_module_references() {
-        let ctx = Context::create();
-        let module = ctx.create_module("alloc");
-        let i64t = ctx.i64_type();
-        let ptr = ctx.ptr_type(inkwell::AddressSpace::default());
-        module.add_function(symbol::MALLOC, ptr.fn_type(&[i64t.into()], false), None);
-        module.add_function(
+        let ctx = Context::new();
+        let module = ctx.open_module("alloc");
+        let i64t = ctx.types().int(IntBits::B64);
+        let ptr = ctx.types().pointer();
+        module.declare_function(symbol::MALLOC, FnParams::new().and(i64t).fn_type(ptr), None);
+        module.declare_function(
             symbol::FREE,
-            ctx.void_type().fn_type(&[ptr.into()], false),
+            FnParams::new().and(ptr).fn_type_void(ctx.types()),
             None,
         );
         assert_eq!(
             redirect_allocators(&module).expect("a well-formed table"),
             2
         );
-        assert!(module.get_function(symbol::STATS_MALLOC).is_some());
-        assert!(module.get_function(symbol::STATS_FREE).is_some());
-        assert!(module.get_function(symbol::MALLOC).is_none());
+        assert!(module.function(symbol::STATS_MALLOC).is_some());
+        assert!(module.function(symbol::STATS_FREE).is_some());
+        assert!(module.function(symbol::MALLOC).is_none());
     }
 }

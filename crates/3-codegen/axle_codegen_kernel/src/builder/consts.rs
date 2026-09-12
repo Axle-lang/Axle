@@ -1,92 +1,57 @@
-//! LLVM constants and the types they are minted at.
+//! The constants a lowering mints, and which door each one goes through.
 //!
 //! Two doors for an integer constant, and the call site chooses. A **value** —
-//! a length, an offset, a limit — goes through [`FnBuilder::const_exact`],
-//! which refuses a width that would change it. A **bit pattern** — `1 <<
-//! sign_pos`, an `int_min` mask, a tag — goes through
-//! [`FnBuilder::const_int_of`] or [`FnBuilder::const_of_kind`], where LLVM
+//! a length, an offset, a limit — goes through [`FnBuilder::const_exact`] or
+//! [`FnBuilder::const_int`], which refuse a width that would change it. A
+//! **bit pattern** — `1 << sign_pos`, an `int_min` mask, a tag — goes through
+//! [`FnBuilder::const_bits`] or [`FnBuilder::const_of_kind`], where LLVM
 //! truncates, which is what the hardware does and what the pattern was written
 //! for. Only the site knows which one it wrote.
 //!
-//! `const_exact` takes the window admitting **either reading** of the width —
-//! `0xFF` and `-1` are both eight-bit values — because an LLVM integer type
+//! The checked door takes the window admitting **either reading** of the width
+//! — `0xFF` and `-1` are both eight-bit values — because an LLVM integer type
 //! carries no signedness for a caller to state. Refusing is the conservative
 //! direction: a rejected constant is a typed error at the site that asked, an
 //! accepted wrong one is a literal no later pass has reason to question.
+//!
+//! The `_like` family takes its width from a value already in hand. That is
+//! the question a site asks when it writes "a one, as wide as this" — and
+//! reading the width off the operand is what keeps a mask and the value it
+//! masks from drifting apart.
 
-use inkwell::context::Context;
-use inkwell::types::{BasicTypeEnum, IntType, PointerType};
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
-use inkwell::AddressSpace;
+use inkwell::types::BasicTypeEnum;
 
 use axle_common::{IntBits, IntKind};
 
-use super::{Cond, FnBuilder, IntWindow, IrError, IrResult};
+use super::sealed::Wraps;
+use super::{
+    Array, Cond, Float, FloatBits, FnBuilder, FromValue, Int, IntRepr, IntWindow, IrError,
+    IrResult, Pointer, Repr, Value,
+};
 
 /// The value is not one the type's width holds under either reading.
-const VALUE_OUTSIDE_WIDTH: &str = "const_exact: the type's width holds no such value";
+const VALUE_OUTSIDE_WIDTH: &str = "the type's width holds no such value";
 
 /// The width has no representable window — over 64 bits, which LLVM's
 /// `u64`-taking constant door could not carry regardless.
-const WIDTH_HAS_NO_WINDOW: &str = "const_exact: no window for a width past 64 bits";
+const WIDTH_HAS_NO_WINDOW: &str = "no window for a width past 64 bits";
 
-/// The default opaque LLVM pointer type (`ptr` in textual IR).
-///
-/// A free function on the context because that is the only receiver every
-/// caller shares: a lowerer holds a carrier, an attribute helper a bare
-/// `&Context`, the kernel's own type builders neither. One spelling means the
-/// address space is chosen once — an open-coded
-/// `ptr_type(AddressSpace::default())` is a site to find again the day a
-/// target's default is not zero.
-pub fn opaque_ptr_type(ctx: &Context) -> PointerType<'_> {
-    ctx.ptr_type(AddressSpace::default())
-}
-
-/// The LLVM integer type `kind` lowers to.
-///
-/// Width only: LLVM integers carry no signedness, which lives on the
-/// *instructions* (`sdiv`/`udiv`, `sext`/`zext`) rather than on the type.
-///
-/// Free rather than a method alone because a carrier that holds only the
-/// context — [`MdBuilder`](crate::annotate::MdBuilder) — needs the same answer, and two
-/// matches over [`IntBits`] would be two places for a width to be wrong.
-pub fn int_type_of(ctx: &Context, kind: IntKind) -> IntType<'_> {
-    match kind.width() {
-        IntBits::B8 => ctx.i8_type(),
-        IntBits::B16 => ctx.i16_type(),
-        IntBits::B32 => ctx.i32_type(),
-        IntBits::B64 => ctx.i64_type(),
-    }
-}
+/// A scalable vector's element count is not known until the program runs, so
+/// no undefined value of one can be named here. Its *zero* can: LLVM spells
+/// that `zeroinitializer` whatever the count turns out to be.
+const NO_SCALABLE_VECTOR: &str = "a scalable vector has no statically sized undefined value";
 
 impl<'ctx> FnBuilder<'ctx, '_> {
-    // ── types ───────────────────────────────────────────────────────────
-
-    /// The `i1` type — what a predicate is, and what a `bool` local holds.
-    pub fn bool_type(&self) -> IntType<'ctx> {
-        self.ctx.bool_type()
-    }
-
-    /// See [`opaque_ptr_type`] — the carrier-shaped spelling of it.
-    pub fn opaque_ptr_type(&self) -> PointerType<'ctx> {
-        opaque_ptr_type(self.ctx)
-    }
-
-    /// See [`int_type_of`] — the carrier-shaped spelling of it.
-    pub fn int_type_of(&self, kind: IntKind) -> IntType<'ctx> {
-        int_type_of(self.ctx, kind)
-    }
-
-    // ── the checked door ────────────────────────────────────────────────
-
-    /// `value` as a constant of `ty`, refused when the width does not hold it.
+    /// `value` as a constant of `repr`, refused when the width does not hold
+    /// it.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when `ty`'s width holds no such value under either
-    /// reading, or when that width is past 64 bits. The detail names the value
-    /// and the window, in the order a reader needs them.
-    pub fn const_exact(&self, ty: IntType<'ctx>, value: i128) -> IrResult<IntValue<'ctx>> {
-        let bits = ty.get_bit_width();
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when `repr`'s width holds
+    /// no such value under either reading, or when that width is past 64 bits.
+    /// The detail names the value and the window, in the order a reader needs
+    /// them.
+    pub fn const_exact(&self, repr: IntRepr<'ctx>, value: i128) -> IrResult<Int<'ctx>> {
+        let bits = repr.bits();
         let window = IntWindow::either_reading(bits)
             .ok_or_else(|| IrError::shape_detail(WIDTH_HAS_NO_WINDOW, format!("i{bits}")))?;
         if !window.holds(value) {
@@ -101,16 +66,46 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         // `value as u64` is the full two's-complement pattern, so LLVM
         // truncates it to `bits` and the extension flag has nothing left to
         // decide — see the module doc, and the test that pins it.
-        Ok(ty.const_int(value as u64, value < 0))
+        Ok(self.const_bits(repr, value as u64, value < 0))
     }
 
-    // ── the pattern doors ───────────────────────────────────────────────
+    /// `value` as a constant `bits` wide. [`Self::const_exact`] at a width the
+    /// site states rather than one it holds a representation for.
+    ///
+    /// # Errors
+    /// See [`Self::const_exact`].
+    pub fn const_int(&self, bits: IntBits, value: i128) -> IrResult<Int<'ctx>> {
+        self.const_exact(self.int_type(bits), value)
+    }
 
-    /// An integer constant of width `ty` holding the bits of `v`; with
-    /// `sign_extend`, `v`'s high bit fills `ty`. The primitive every helper
-    /// below delegates to.
-    pub fn const_int_of(&self, ty: IntType<'ctx>, v: u64, sign_extend: bool) -> IntValue<'ctx> {
-        ty.const_int(v, sign_extend)
+    /// `value` as a constant as wide as `of`.
+    ///
+    /// # Errors
+    /// See [`Self::const_exact`].
+    pub fn const_like(&self, of: Int<'ctx>, value: i128) -> IrResult<Int<'ctx>> {
+        self.const_exact(of.repr(), value)
+    }
+
+    /// Zero, as wide as `of`.
+    pub fn zero_like(&self, of: Int<'ctx>) -> Int<'ctx> {
+        self.const_bits(of.repr(), 0, false)
+    }
+
+    /// Every bit set, as wide as `of` — the mask a caller ANDs or XORs
+    /// against.
+    pub fn ones_like(&self, of: Int<'ctx>) -> Int<'ctx> {
+        // Sign-extending `-1` fills the width whatever it is, which is what
+        // `const_all_ones` does and spares naming a second door for it.
+        self.const_bits(of.repr(), u64::MAX, true)
+    }
+
+    /// An integer constant of width `repr` holding the bits of `v`; with
+    /// `sign_extend`, `v`'s high bit fills `repr`.
+    ///
+    /// The pattern door — see the module doc. It is the primitive the two
+    /// below delegate to.
+    pub fn const_bits(&self, repr: IntRepr<'ctx>, v: u64, sign_extend: bool) -> Int<'ctx> {
+        repr.const_bits(v, sign_extend)
     }
 
     /// The constant of `kind` denoting `value` — where a source literal stops
@@ -123,55 +118,132 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// produces the value the program would compute. Sema range-checks before
     /// this point, and the `as u64` is exact: `wrap` has already reduced into a
     /// window at most 64 bits wide.
-    pub fn const_of_kind(&self, kind: IntKind, value: i128) -> IntValue<'ctx> {
-        let ty = self.int_type_of(kind);
-        self.const_int_of(ty, kind.wrap(value) as u64, kind.is_signed())
+    pub fn const_of_kind(&self, kind: IntKind, value: i128) -> Int<'ctx> {
+        self.const_bits(
+            self.int_type_of(kind),
+            kind.wrap(value) as u64,
+            kind.is_signed(),
+        )
     }
 
-    // `const_of_kind` is the door for a width the language names. The two
+    // `const_of_kind` is the door for a width the language names. The three
     // below stay because their width is not the language's: an `i64` byte
-    // offset and an `i64` unsigned count are the machine's, and naming a
-    // machine width through `IntKind` at every offset site would read as a
-    // claim about a type that has none.
+    // offset, an `i64` unsigned count and an `i8` buffer byte are the
+    // machine's, and naming a machine width through `IntKind` at every offset
+    // site would read as a claim about a type that has none.
 
     /// An `i64` constant equal to `v`.
-    pub fn const_i64(&self, v: i64) -> IntValue<'ctx> {
-        self.const_int_of(self.ctx.i64_type(), v as u64, true)
+    pub fn const_i64(&self, v: i64) -> Int<'ctx> {
+        self.const_bits(self.int_type(IntBits::B64), v as u64, true)
     }
 
     /// An `i64` constant equal to the unsigned `v`.
-    pub fn const_u64(&self, v: u64) -> IntValue<'ctx> {
-        self.const_int_of(self.ctx.i64_type(), v, false)
+    pub fn const_u64(&self, v: u64) -> Int<'ctx> {
+        self.const_bits(self.int_type(IntBits::B64), v, false)
+    }
+
+    /// An `i8` constant — one byte of a buffer.
+    pub fn const_byte(&self, v: u8) -> Int<'ctx> {
+        self.const_bits(self.int_type(IntBits::B8), u64::from(v), false)
     }
 
     /// An `i1` constant.
     pub fn const_bool(&self, value: bool) -> Cond<'ctx> {
-        Cond::wrap(self.ctx.bool_type().const_int(u64::from(value), false))
+        Cond::wrap(
+            self.const_bits(self.bool_type(), u64::from(value), false)
+                .llvm(),
+        )
     }
 
-    // ── whole-value constants ───────────────────────────────────────────
-
-    /// A null opaque pointer (`ptr null` in textual IR).
-    pub fn const_null(&self) -> PointerValue<'ctx> {
-        self.opaque_ptr_type().const_null()
+    /// A floating-point constant of width `bits`.
+    pub fn const_float(&self, bits: FloatBits, value: f64) -> Float<'ctx> {
+        Float::wrap(self.float_type(bits).llvm().const_float(value))
     }
 
-    /// The all-ones constant of `ty` — the width-agnostic bitmask a caller
-    /// ANDs or XORs against.
-    pub fn const_all_ones(&self, ty: IntType<'ctx>) -> IntValue<'ctx> {
-        ty.const_all_ones()
+    /// A null address (`ptr null` in textual IR).
+    pub fn const_null(&self) -> Pointer<'ctx> {
+        Pointer::wrap(self.pointer_type().llvm().const_null())
     }
 
-    /// The zero / null value of an LLVM basic type.
-    pub fn zero_of(&self, ty: BasicTypeEnum<'ctx>) -> BasicValueEnum<'ctx> {
-        match ty {
-            BasicTypeEnum::IntType(it) => it.const_zero().into(),
-            BasicTypeEnum::FloatType(ft) => ft.const_zero().into(),
-            BasicTypeEnum::PointerType(pt) => pt.const_null().into(),
-            BasicTypeEnum::ArrayType(at) => at.const_zero().into(),
-            BasicTypeEnum::StructType(st) => st.const_zero().into(),
-            BasicTypeEnum::VectorType(vt) => vt.const_zero().into(),
-            BasicTypeEnum::ScalableVectorType(vt) => vt.const_zero().into(),
-        }
+    /// The zero value of `repr` — a zero integer, a zero float, a null
+    /// address, an all-zero aggregate.
+    pub fn zero_of(&self, repr: impl Into<Repr<'ctx>>) -> Value<'ctx> {
+        Value::wrap(match repr.into().llvm() {
+            BasicTypeEnum::IntType(t) => t.const_zero().into(),
+            BasicTypeEnum::FloatType(t) => t.const_zero().into(),
+            BasicTypeEnum::PointerType(t) => t.const_null().into(),
+            BasicTypeEnum::ArrayType(t) => t.const_zero().into(),
+            BasicTypeEnum::StructType(t) => t.const_zero().into(),
+            BasicTypeEnum::VectorType(t) => t.const_zero().into(),
+            BasicTypeEnum::ScalableVectorType(t) => t.const_zero().into(),
+        })
     }
+
+    /// The undefined value of `repr` — what an aggregate is built from, one
+    /// `insertvalue` at a time.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) for a scalable vector,
+    /// whose element count is not known until the program runs.
+    pub fn undef_of(&self, repr: impl Into<Repr<'ctx>>) -> IrResult<Value<'ctx>> {
+        Ok(Value::wrap(match repr.into().llvm() {
+            BasicTypeEnum::IntType(t) => t.get_undef().into(),
+            BasicTypeEnum::FloatType(t) => t.get_undef().into(),
+            BasicTypeEnum::PointerType(t) => t.get_undef().into(),
+            BasicTypeEnum::ArrayType(t) => t.get_undef().into(),
+            BasicTypeEnum::StructType(t) => t.get_undef().into(),
+            BasicTypeEnum::VectorType(t) => t.get_undef().into(),
+            BasicTypeEnum::ScalableVectorType(_) => return Err(IrError::shape(NO_SCALABLE_VECTOR)),
+        }))
+    }
+
+    /// `values` as one constant run of `element`, or `None` when any of them
+    /// is not a constant of that kind.
+    ///
+    /// The kind test is here rather than at the call site because LLVM hangs
+    /// `const_array` off the *element* type: folding a literal means
+    /// recovering the element kind and narrowing every value to it, which is a
+    /// match over LLVM's enum and the one thing a back end has no way to
+    /// write. Refusing is always safe — the caller that gets `None` builds the
+    /// run in memory, the fold being an optimisation rather than a
+    /// correctness gate.
+    pub fn const_array(&self, element: Repr<'ctx>, values: &[Value<'ctx>]) -> Option<Array<'ctx>> {
+        const_array_of(element, values)
+    }
+}
+
+/// The fold itself, shared with [`Types::const_array`](super::Types::const_array)
+/// — a constant has no position, so a caller holding no builder reaches it
+/// through the type family instead.
+pub(super) fn const_array_of<'ctx>(
+    element: Repr<'ctx>,
+    values: &[Value<'ctx>],
+) -> Option<Array<'ctx>> {
+    match element.llvm() {
+        BasicTypeEnum::IntType(t) => Some(Array::wrap(
+            t.const_array(&constants::<Int>(values, |v| v.is_const())?),
+        )),
+        BasicTypeEnum::FloatType(t) => Some(Array::wrap(
+            t.const_array(&constants::<Float>(values, |v| v.is_const())?),
+        )),
+        BasicTypeEnum::PointerType(_)
+        | BasicTypeEnum::ArrayType(_)
+        | BasicTypeEnum::StructType(_)
+        | BasicTypeEnum::VectorType(_)
+        | BasicTypeEnum::ScalableVectorType(_) => None,
+    }
+}
+
+/// The values as LLVM holds them, or `None` unless every one of them is a
+/// constant of `T`'s kind. Both halves matter to a fold: a non-constant has no
+/// place in an initialiser, and a value of another kind is a literal whose
+/// elements did not all widen to the storage type.
+fn constants<'ctx, T: FromValue<'ctx> + Wraps<'ctx>>(
+    values: &[Value<'ctx>],
+    is_const: impl Fn(&T::Llvm) -> bool,
+) -> Option<Vec<T::Llvm>> {
+    values
+        .iter()
+        .map(|v| T::from_value(*v).map(Wraps::llvm).filter(&is_const))
+        .collect()
 }

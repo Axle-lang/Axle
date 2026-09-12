@@ -32,19 +32,18 @@
 //! `Shared.try_unwrap(...)` call sites to these HIR variants lives in
 //! `axle_sema::hir_builder::expr::dispatch::calls::shared_call::shared_transition_call`.
 
-use inkwell::values::{BasicValueEnum, PointerValue};
-use inkwell::AtomicOrdering;
-
-use axle_codegen_kernel::atomics::SyncScope;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels};
 use axle_common::abi::{fn_name, symbol};
 use axle_hir::{HirExpr, HirType, RefcountAtomicity};
+
+use axle_codegen_kernel::atomics::{Ordering, SyncScope};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Pointer, Value};
+use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels};
 
 use super::runtime_call::RuntimeCall;
 use super::{refcount, ProgramCodegen};
 use crate::abi_resolver::runtime_symbol;
-use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::error::{unsupported, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::labels;
 
@@ -64,14 +63,12 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inner: &HirExpr,
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let elem_id = result_ty
         .peel_class_id()
         .ok_or_else(|| unsupported("Shared::wrap requires a class payload type"))?;
     let st = cg.resolve_struct_type(elem_id)?;
-    let size = st
-        .size_of()
-        .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))?;
+    let size = cg.struct_alloc_size_i64(st)?;
 
     let src = cg
         .lower_expr(inner)?
@@ -95,7 +92,7 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     // concrete class. Both pointers carry at least `T`'s ABI alignment
     // (the allocators over-align), so passing it lets LLVM widen the
     // copy into aligned vector stores instead of a byte-wise loop.
-    let align = cg.abi_layout().abi_alignment(&st);
+    let align = cg.abi_layout().abi_alignment(st);
     cg.memcpy_buffer(shared, align, src, align, size)?;
     // The operand is `Consumed` at sema (and excluded from
     // drop-insertion), so reclaim its old buffer here — through the
@@ -116,15 +113,13 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     recovery: &axle_hir::HirTryUnwrap,
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let inner = recovery.inner.as_ref();
     let elem_id = result_ty
         .peel_class_id()
         .ok_or_else(|| unsupported("Shared::try_unwrap requires a class payload type"))?;
     let st = cg.resolve_struct_type(elem_id)?;
-    let size = st
-        .size_of()
-        .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))?;
+    let size = cg.struct_alloc_size_i64(st)?;
 
     let shared = cg
         .lower_expr(inner)?
@@ -169,10 +164,10 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     // `RefcountAtomicity::Plain` never had a cross-thread writer to
     // synchronise with, so the fence is skipped.
     if atomicity == RefcountAtomicity::Atomic {
-        cg.ir().fence(AtomicOrdering::Acquire, SyncScope::System)?;
+        cg.ir().fence(Ordering::Acquire, SyncScope::System)?;
     }
     let own = cg.emit_struct_malloc(st)?;
-    let align = cg.abi_layout().abi_alignment(&st);
+    let align = cg.abi_layout().abi_alignment(st);
     cg.memcpy_buffer(own, align, shared, align, size)?;
     let free_sym = runtime_symbol(fn_name::SHARED_FREE)?;
     RuntimeCall::new(cg, free_sym)
@@ -189,7 +184,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     // restore-increment: the surviving holders own the object now.
     // `Nullable<own T>` is an opaque pointer, so `Some` is the owned pointer
     // and `None` is `null`.
-    let ptr_ty = cg.opaque_ptr_type();
+    let ptr_ty = cg.pointer_type();
     Ok(shared_arm.seal(
         &cg.ir(),
         ptr_ty.into(),
@@ -203,7 +198,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn emit_downgrade<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inner: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let ptr = cg.lower_expr(inner)?.expect_pointer("downgrade source")?;
     RuntimeCall::new(cg, symbol::SHARED_DOWNGRADE)
         .arg(ptr)
@@ -216,7 +211,7 @@ pub(in crate::hir_codegen) fn emit_downgrade<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn emit_upgrade<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inner: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let ptr = cg.lower_expr(inner)?.expect_pointer("upgrade source")?;
     RuntimeCall::new(cg, symbol::WEAK_UPGRADE)
         .arg(ptr)
@@ -230,7 +225,7 @@ pub(in crate::hir_codegen) fn emit_upgrade<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn emit_weak_dec<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inner: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
     let ptr = val.expect_pointer("weak_dec source")?;
     emit_weak_dec_slot(cg, ptr)?;
@@ -248,7 +243,7 @@ pub(in crate::hir_codegen) fn emit_weak_dec<'ctx, 'hir>(
 /// consumed by `alloc::array_free` and `mem::reclaim_slot`).
 pub(in crate::hir_codegen) fn emit_weak_dec_slot<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ptr: PointerValue<'ctx>,
+    ptr: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
     RuntimeCall::new(cg, symbol::WEAK_DECREMENT)
         .arg(ptr)

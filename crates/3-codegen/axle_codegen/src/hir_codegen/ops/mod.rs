@@ -27,12 +27,11 @@ pub(in crate::hir_codegen) use cmp::cmp;
 pub(in crate::hir_codegen) use div_guard::SignedDivGuard;
 pub(in crate::hir_codegen) use float_intrinsic::lower as lower_float_intrinsic;
 
-use inkwell::values::{BasicValueEnum, IntValue};
-
-use axle_codegen_kernel::compare::IntCmp;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::FnBuilder;
 use axle_hir::{BitOp, HirExpr, HirType, ScalarSignedness, UnaryOp};
+
+use axle_codegen_kernel::compare::{IntCmp, Signedness};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{FnBuilder, Int, Value};
 
 use super::{optimization, ProgramCodegen};
 use crate::error::CodegenError;
@@ -66,7 +65,7 @@ pub(in crate::hir_codegen) fn bit<'ctx, 'hir>(
     lhs: &HirExpr,
     rhs: &HirExpr,
     signedness: ScalarSignedness,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let l = cg.lower_int(lhs)?;
     let r = cg.lower_int(rhs)?;
     let signed = signedness.is_signed();
@@ -98,13 +97,17 @@ pub(in crate::hir_codegen) fn bit<'ctx, 'hir>(
             } else {
                 labels::LL_LSHR
             };
-            cg.ir().right_shift(l, r, signed, label)?.into()
+            cg.ir()
+                .right_shift(l, r, Signedness::from_signed(signed), label)?
+                .into()
         }
         // `>>>` is the spelling that asks for the logical shift outright, so
         // it is logical on both signednesses — that is what it is for.
         BitOp::Ushr => {
             let r = match_shift_width(cg.ir(), l, r)?;
-            cg.ir().right_shift(l, r, false, labels::LL_LSHR)?.into()
+            cg.ir()
+                .right_shift(l, r, Signedness::Unsigned, labels::LL_LSHR)?
+                .into()
         }
     })
 }
@@ -119,19 +122,19 @@ pub(in crate::hir_codegen) fn bit<'ctx, 'hir>(
 /// high bits of the `i64` and `& ` would keep them).
 fn reconcile_bitop_widths<'ctx>(
     fb: FnBuilder<'ctx, '_>,
-    l: IntValue<'ctx>,
-    r: IntValue<'ctx>,
+    l: Int<'ctx>,
+    r: Int<'ctx>,
     signed: bool,
-) -> Result<(IntValue<'ctx>, IntValue<'ctx>), CodegenError> {
-    let lhs_bits = l.get_type().get_bit_width();
-    let rhs_bits = r.get_type().get_bit_width();
+) -> Result<(Int<'ctx>, Int<'ctx>), CodegenError> {
+    let lhs_bits = l.bits();
+    let rhs_bits = r.bits();
     if lhs_bits == rhs_bits {
         return Ok((l, r));
     }
     let (narrow, wide_ty, label) = if lhs_bits < rhs_bits {
-        (l, r.get_type(), labels::LL_BITOP_LHS_WIDEN)
+        (l, r.repr(), labels::LL_BITOP_LHS_WIDEN)
     } else {
-        (r, l.get_type(), labels::LL_BITOP_RHS_WIDEN)
+        (r, l.repr(), labels::LL_BITOP_RHS_WIDEN)
     };
     let ext = if signed {
         fb.int_s_extend(narrow, wide_ty, label)?
@@ -153,15 +156,15 @@ fn reconcile_bitop_widths<'ctx>(
 /// bits matches the language semantics.
 fn match_shift_width<'ctx>(
     fb: FnBuilder<'ctx, '_>,
-    l: IntValue<'ctx>,
-    r: IntValue<'ctx>,
-) -> Result<IntValue<'ctx>, CodegenError> {
-    let lhs_bits = l.get_type().get_bit_width();
-    let rhs_bits = r.get_type().get_bit_width();
+    l: Int<'ctx>,
+    r: Int<'ctx>,
+) -> Result<Int<'ctx>, CodegenError> {
+    let lhs_bits = l.bits();
+    let rhs_bits = r.bits();
     if lhs_bits == rhs_bits {
         return Ok(r);
     }
-    let lhs_ty = l.get_type();
+    let lhs_ty = l.repr();
     let cast = if rhs_bits < lhs_bits {
         fb.int_z_extend(r, lhs_ty, labels::LL_SHIFT_COUNT_ZEXT)?
     } else {
@@ -175,7 +178,7 @@ pub(in crate::hir_codegen) fn unary<'ctx, 'hir>(
     op: UnaryOp,
     operand: &HirExpr,
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let v = cg.lower_expr(operand)?;
     match op {
         UnaryOp::Neg => lower_neg(cg, v, result_ty),
@@ -194,9 +197,9 @@ pub(in crate::hir_codegen) fn unary<'ctx, 'hir>(
 /// integer two's-complement `neg`.
 fn lower_neg<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: BasicValueEnum<'ctx>,
+    v: Value<'ctx>,
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if result_ty.is_float() {
         let fneg = cg.ir().float_neg(
             downcast::expect_float(v, "float negation operand is a float")?,
@@ -220,26 +223,20 @@ fn lower_neg<'ctx, 'hir>(
 /// what LLVM instcombine reaches at -O1+.
 fn lower_logical_not<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    v: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
     let int_v = downcast::expect_int(v, "logical-not (!) operand is an integer")?;
     if let Some(src) = bool_trunc_source(int_v) {
-        let zero = src.get_type().const_zero();
+        let zero = src.repr().const_zero();
         let cmp = cg
             .ir()
             .int_compare(IntCmp::Eq, src, zero, labels::LL_LNOT)?;
-        // Drop the now-dead `trunc i8 → i1` the peephole bypassed —
-        // but only when it has no other uses. The operand is normally
-        // freshly produced by this `!` site (single-use), yet erasing a
-        // still-referenced instruction would leave a dangling use and
-        // produce IR the verifier rejects, so the use-count check is the
-        // safety gate (mirrors the `get_first_use().is_none()` guard in
-        // `stmt::if_stmt`). When the trunc is shared, LLVM instcombine
-        // folds the redundant pair at -O1+ anyway.
-        if let Some(trunc) = int_v.as_instruction() {
-            if trunc.get_first_use().is_none() {
-                trunc.erase_from_basic_block();
-            }
+        // Drop the now-dead `trunc i8 -> i1` the peephole bypassed. The
+        // operand is normally freshly produced by this `!` site, so the erase
+        // usually takes; when the trunc is shared it refuses, and LLVM's own
+        // instcombine folds the redundant pair at `-O1` and above.
+        if let Some(trunc) = int_v.instruction() {
+            trunc.erase_if_unused();
         }
         return Ok(cmp.as_int().into());
     }
@@ -249,22 +246,11 @@ fn lower_logical_not<'ctx, 'hir>(
 /// The `i8` source of a `trunc i8 → i1` value, when `int_v` is exactly
 /// that shape — the operand the `!bool[i]` peephole rewrites. `None`
 /// for any other value (the general `not` path applies).
-fn bool_trunc_source(int_v: IntValue) -> Option<IntValue> {
-    use inkwell::values::InstructionOpcode;
-
-    if int_v.get_type().get_bit_width() != 1 {
+fn bool_trunc_source(int_v: Int<'_>) -> Option<Int<'_>> {
+    if int_v.bits() != 1 {
         return None;
     }
-    let inst = int_v.as_instruction()?;
-    if inst.get_opcode() != InstructionOpcode::Trunc {
-        return None;
-    }
-    let src = downcast::expect_int(
-        downcast::operand_value(inst.get_operand(0)?)?,
-        "trunc-to-i1 source operand is an integer",
-    )
-    .ok()?;
-    (src.get_type().get_bit_width() == 8).then_some(src)
+    int_v.defining_truncation().filter(|src| src.bits() == 8)
 }
 
 #[cfg(test)]

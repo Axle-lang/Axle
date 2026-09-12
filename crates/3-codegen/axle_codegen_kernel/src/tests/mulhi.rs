@@ -13,10 +13,10 @@
 //! constants, which is what lets a value check run without executing
 //! anything: the folded `i64` is read straight back off the returned value.
 
-use inkwell::context::Context;
+use axle_common::IntBits;
 
 use super::i64_fn_fixture;
-use crate::ir::{FnBuilder, IrError};
+use crate::ir::{Context, IrError};
 
 /// `mulhiₛ(l, m)` computed independently, in Rust, at 128 bits.
 fn mulhi_reference(l: i64, m: i64) -> i64 {
@@ -43,16 +43,16 @@ const CASES: &[(i64, i64)] = &[
 
 #[test]
 fn test_mulhi_signed_matches_the_i128_reference_for_signed_operands() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
 
     for &(l, m) in CASES {
         let hi = fb
             .mulhi_signed(
-                i64t.const_int(l as u64, false),
-                i64t.const_int(m as u64, false),
+                i64t.const_bits(l as u64, false),
+                i64t.const_bits(m as u64, false),
                 "hi",
             )
             .expect("i64 operands are in the guarded domain");
@@ -62,7 +62,7 @@ fn test_mulhi_signed_matches_the_i128_reference_for_signed_operands() {
             "constant operands must fold, so the value can be read back ({l}, {m})"
         );
         assert_eq!(
-            hi.get_sign_extended_constant(),
+            hi.sign_extended(),
             Some(mulhi_reference(l, m)),
             "mulhi_signed({l}, {m}) must equal the i128 reference — a logical \
              shift instead of an arithmetic one agrees on the non-negative \
@@ -76,21 +76,18 @@ fn test_mulhi_signed_matches_the_i128_reference_for_signed_operands() {
 /// arithmetically. `lshr` here is the silent wrong-quotient bug.
 #[test]
 fn test_mulhi_signed_emits_a_sign_extending_sequence() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
-    let x = f
-        .get_nth_param(0)
-        .expect("f takes one i64")
-        .into_int_value();
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
+    let x = f.param(0).expect("f takes one i64").as_int().unwrap();
 
     let hi = fb
-        .mulhi_signed(x, i64t.const_int(3, false), "hi")
+        .mulhi_signed(x, i64t.const_bits(3, false), "hi")
         .expect("i64 operands are in the guarded domain");
-    fb.ret(Some(&hi)).expect("terminate");
+    fb.ret(Some(hi.into())).expect("terminate");
 
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(ir.contains("sext i64"), "operands widen signed; got:\n{ir}");
     assert!(
         ir.contains("ashr i128") || ir.contains("ashr exact i128"),
@@ -112,11 +109,11 @@ fn test_mulhi_signed_emits_a_sign_extending_sequence() {
 /// argument rests on the product being exactly 128 bits wide.
 #[test]
 fn test_mulhi_signed_narrow_operand_is_a_shape_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let i32t = ctx.i32_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let i32t = ctx.types().int(IntBits::B32);
+    let fb = builder.ir();
 
     let both_narrow = fb.mulhi_signed(i32t.const_zero(), i32t.const_zero(), "a");
     let left_narrow = fb.mulhi_signed(i32t.const_zero(), i64t.const_zero(), "b");

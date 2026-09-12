@@ -124,12 +124,6 @@ pub fn super_base_no_ctor(base_type_id: axle_hir::TypeId) -> String {
     )
 }
 
-/// LLVM target init failure during codegen bootstrap (rare —
-/// usually means the host LLVM build is broken).
-pub fn llvm_native_target_init(err: impl Display) -> String {
-    format!("LLVM native target init failed: {}", err)
-}
-
 /// The per-function cleanup stack lost the frame a lowering had just
 /// pushed — a structural invariant breach (the body emission popped a
 /// frame it does not own). `context` names the lowering whose frame

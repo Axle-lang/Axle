@@ -52,12 +52,11 @@
 //! would have to be kept in step with the first; there is one, and it is the
 //! registry's.
 
-use inkwell::types::StructType;
-use inkwell::values::{IntValue, PointerValue};
-
-use axle_codegen_kernel::ir::Addr;
 use axle_common::abi;
 use axle_hir::{HirTypeDef, TypeId};
+
+use axle_codegen_kernel::ir::{Addr, Int, Pointer};
+use axle_codegen_kernel::types::{Repr, StructRepr};
 
 use super::read::class;
 use super::{read, ProgramCodegen};
@@ -148,8 +147,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// dispatch) route here.
     pub(in crate::hir_codegen) fn tag_slot_ptr(
         &self,
-        st: StructType<'ctx>,
-        ptr: PointerValue<'ctx>,
+        st: StructRepr<'ctx>,
+        ptr: Pointer<'ctx>,
         ty: TypeId,
     ) -> Result<Addr<'ctx>, CodegenError> {
         Ok(self
@@ -167,8 +166,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// would take the `message` pointer for a tag. The claim is stated here,
     /// once, instead of at each site that would otherwise spell the width
     /// beside a raw load.
-    pub(in crate::hir_codegen) fn header_tag_ptr(&self, ptr: PointerValue<'ctx>) -> Addr<'ctx> {
-        Addr::assume(ptr, self.ir().int_type_of(abi::rtti::TAG_KIND).into())
+    pub(in crate::hir_codegen) fn header_tag_ptr(&self, ptr: Pointer<'ctx>) -> Addr<'ctx> {
+        let holds: Repr<'ctx> = self.ir().int_type_of(abi::rtti::TAG_KIND).into();
+        Addr::assume(ptr, holds)
     }
 
     /// `ty`'s runtime tag as an LLVM constant, at the width the slot holds.
@@ -182,7 +182,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn rtti_tag_const(
         &self,
         ty: TypeId,
-    ) -> Result<IntValue<'ctx>, CodegenError> {
+    ) -> Result<Int<'ctx>, CodegenError> {
         let tag = self.rtti_tag_value(ty)?;
         Ok(self
             .ir()
@@ -194,8 +194,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// being the most-derived class. A class carrying no slot stamps nothing.
     pub(in crate::hir_codegen) fn stamp_tag(
         &self,
-        st: StructType<'ctx>,
-        ptr: PointerValue<'ctx>,
+        st: StructRepr<'ctx>,
+        ptr: Pointer<'ctx>,
         ty: TypeId,
     ) -> Result<(), CodegenError> {
         // A monomorphic class reserves no tag slot; stamping one would GEP

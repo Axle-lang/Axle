@@ -1,5 +1,5 @@
-//! Typed downcasts from a [`BasicValueEnum`] — the `IrResult`
-//! alternative to inkwell's panicking `into_*_value()`.
+//! Typed downcasts from a [`Value`] — the `IrResult` alternative to LLVM's
+//! panicking narrowing.
 //!
 //! A lowerer that knows an operand's LLVM kind states that knowledge as
 //! the `invariant` message; a mismatch surfaces as a typed
@@ -7,15 +7,14 @@
 //! diagnostic. Free functions (not methods): they touch no builder
 //! state, only the value.
 
-use inkwell::types::{
-    ArrayType, BasicTypeEnum, FloatType, IntType, PointerType, StructType, VectorType,
-};
-use inkwell::values::{
-    AggregateValueEnum, BasicValueEnum, CallSiteValue, FloatValue, InstructionValue, IntValue,
-    Operand, PointerValue, StructValue, ValueKind, VectorValue,
-};
+use inkwell::types::BasicTypeEnum;
+use inkwell::values::{AggregateValueEnum, BasicValueEnum, Operand, ValueKind};
 
-use super::{IrError, IrResult};
+use super::sealed::Wraps;
+use super::{
+    ArrayRepr, CallSite, Float, FloatRepr, Instruction, Int, IntRepr, IrError, IrResult, Pointer,
+    PointerRepr, Repr, Struct, StructRepr, Value, Vector, VectorRepr,
+};
 
 /// Reduce a call site to the value it produced, or `None` for a void call.
 ///
@@ -23,9 +22,9 @@ use super::{IrError, IrResult};
 /// "did this call produce a value?" would otherwise re-spell the same two-arm
 /// match. Pair it with an [`expect_int`]-family downcast when the callee's
 /// return type is known.
-pub fn call_site_basic(site: CallSiteValue<'_>) -> Option<BasicValueEnum<'_>> {
-    match site.try_as_basic_value() {
-        ValueKind::Basic(v) => Some(v),
+pub fn call_site_basic(site: CallSite<'_>) -> Option<Value<'_>> {
+    match site.llvm().try_as_basic_value() {
+        ValueKind::Basic(v) => Some(Value::wrap(v)),
         ValueKind::Instruction(_) => None,
     }
 }
@@ -37,7 +36,7 @@ pub fn call_site_basic(site: CallSiteValue<'_>) -> Option<BasicValueEnum<'_>> {
 /// caller reading an arithmetic operand never meets one, and says so by
 /// treating `None` as "not the operand I was looking for" rather than by a
 /// downcast that would panic on it.
-pub fn operand_value(op: Operand<'_>) -> Option<BasicValueEnum<'_>> {
+pub(crate) fn operand_value(op: Operand<'_>) -> Option<BasicValueEnum<'_>> {
     match op {
         Operand::Value(v) => Some(v),
         Operand::Block(_) => None,
@@ -57,8 +56,8 @@ pub fn operand_value(op: Operand<'_>) -> Option<BasicValueEnum<'_>> {
 /// that only cared about floats wrote `_ => None`, which is a new
 /// `BasicValueEnum` variant silently annotating nothing. One copy with every
 /// arm named makes the next variant a build failure instead (CONV-003).
-pub fn instruction_of(value: BasicValueEnum<'_>) -> Option<InstructionValue<'_>> {
-    match value {
+pub fn instruction_of(value: Value<'_>) -> Option<Instruction<'_>> {
+    let inst = match value.llvm() {
         BasicValueEnum::IntValue(v) => v.as_instruction(),
         BasicValueEnum::FloatValue(v) => v.as_instruction(),
         BasicValueEnum::PointerValue(v) => v.as_instruction(),
@@ -66,7 +65,8 @@ pub fn instruction_of(value: BasicValueEnum<'_>) -> Option<InstructionValue<'_>>
         BasicValueEnum::ArrayValue(v) => v.as_instruction(),
         BasicValueEnum::VectorValue(v) => v.as_instruction(),
         BasicValueEnum::ScalableVectorValue(v) => v.as_instruction(),
-    }
+    };
+    inst.map(Instruction::wrap)
 }
 
 /// `value` as an integer; `invariant` names the violated expectation on
@@ -75,12 +75,9 @@ pub fn instruction_of(value: BasicValueEnum<'_>) -> Option<InstructionValue<'_>>
 /// # Errors
 /// [`IrError::Shape`](crate::ir::IrError::Shape) carrying `invariant` when `value` is not an
 /// integer.
-pub fn expect_int<'ctx>(
-    value: BasicValueEnum<'ctx>,
-    invariant: &'static str,
-) -> IrResult<IntValue<'ctx>> {
-    match value {
-        BasicValueEnum::IntValue(v) => Ok(v),
+pub fn expect_int<'ctx>(value: Value<'ctx>, invariant: &'static str) -> IrResult<Int<'ctx>> {
+    match value.llvm() {
+        BasicValueEnum::IntValue(v) => Ok(Int::wrap(v)),
         BasicValueEnum::ArrayValue(_)
         | BasicValueEnum::FloatValue(_)
         | BasicValueEnum::PointerValue(_)
@@ -95,12 +92,9 @@ pub fn expect_int<'ctx>(
 ///
 /// # Errors
 /// [`IrError::Shape`](crate::ir::IrError::Shape) carrying `invariant` when `value` is not a float.
-pub fn expect_float<'ctx>(
-    value: BasicValueEnum<'ctx>,
-    invariant: &'static str,
-) -> IrResult<FloatValue<'ctx>> {
-    match value {
-        BasicValueEnum::FloatValue(v) => Ok(v),
+pub fn expect_float<'ctx>(value: Value<'ctx>, invariant: &'static str) -> IrResult<Float<'ctx>> {
+    match value.llvm() {
+        BasicValueEnum::FloatValue(v) => Ok(Float::wrap(v)),
         BasicValueEnum::ArrayValue(_)
         | BasicValueEnum::IntValue(_)
         | BasicValueEnum::PointerValue(_)
@@ -116,12 +110,9 @@ pub fn expect_float<'ctx>(
 /// # Errors
 /// [`IrError::Shape`](crate::ir::IrError::Shape) carrying `invariant` when `value` is not a
 /// pointer.
-pub fn expect_ptr<'ctx>(
-    value: BasicValueEnum<'ctx>,
-    invariant: &'static str,
-) -> IrResult<PointerValue<'ctx>> {
-    match value {
-        BasicValueEnum::PointerValue(v) => Ok(v),
+pub fn expect_ptr<'ctx>(value: Value<'ctx>, invariant: &'static str) -> IrResult<Pointer<'ctx>> {
+    match value.llvm() {
+        BasicValueEnum::PointerValue(v) => Ok(Pointer::wrap(v)),
         BasicValueEnum::ArrayValue(_)
         | BasicValueEnum::IntValue(_)
         | BasicValueEnum::FloatValue(_)
@@ -137,12 +128,9 @@ pub fn expect_ptr<'ctx>(
 /// # Errors
 /// [`IrError::Shape`](crate::ir::IrError::Shape) carrying `invariant` when `value` is not a
 /// struct.
-pub fn expect_struct<'ctx>(
-    value: BasicValueEnum<'ctx>,
-    invariant: &'static str,
-) -> IrResult<StructValue<'ctx>> {
-    match value {
-        BasicValueEnum::StructValue(v) => Ok(v),
+pub fn expect_struct<'ctx>(value: Value<'ctx>, invariant: &'static str) -> IrResult<Struct<'ctx>> {
+    match value.llvm() {
+        BasicValueEnum::StructValue(v) => Ok(Struct::wrap(v)),
         BasicValueEnum::ArrayValue(_)
         | BasicValueEnum::IntValue(_)
         | BasicValueEnum::FloatValue(_)
@@ -160,12 +148,12 @@ pub fn expect_struct<'ctx>(
 /// # Errors
 /// [`IrError::Shape`](crate::ir::IrError::Shape) carrying `invariant` when `agg` is an array, not a
 /// struct.
-pub fn expect_aggregate_struct<'ctx>(
+pub(crate) fn expect_aggregate_struct<'ctx>(
     agg: AggregateValueEnum<'ctx>,
     invariant: &'static str,
-) -> IrResult<StructValue<'ctx>> {
+) -> IrResult<Struct<'ctx>> {
     match agg {
-        AggregateValueEnum::StructValue(v) => Ok(v),
+        AggregateValueEnum::StructValue(v) => Ok(Struct::wrap(v)),
         AggregateValueEnum::ArrayValue(_) => Err(IrError::shape(invariant)),
     }
 }
@@ -177,12 +165,9 @@ pub fn expect_aggregate_struct<'ctx>(
 /// [`IrError::Shape`](crate::ir::IrError::Shape) carrying `invariant` when `value` is not a
 /// fixed-width vector (a scalable vector is a distinct kind and is
 /// refused too).
-pub fn expect_vector<'ctx>(
-    value: BasicValueEnum<'ctx>,
-    invariant: &'static str,
-) -> IrResult<VectorValue<'ctx>> {
-    match value {
-        BasicValueEnum::VectorValue(v) => Ok(v),
+pub fn expect_vector<'ctx>(value: Value<'ctx>, invariant: &'static str) -> IrResult<Vector<'ctx>> {
+    match value.llvm() {
+        BasicValueEnum::VectorValue(v) => Ok(Vector::wrap(v)),
         BasicValueEnum::ArrayValue(_)
         | BasicValueEnum::IntValue(_)
         | BasicValueEnum::FloatValue(_)
@@ -199,12 +184,9 @@ pub fn expect_vector<'ctx>(
 /// # Errors
 /// [`IrError::Shape`](crate::ir::IrError::Shape) carrying `invariant` when `ty` is not an integer
 /// type.
-pub fn expect_int_type<'ctx>(
-    ty: BasicTypeEnum<'ctx>,
-    invariant: &'static str,
-) -> IrResult<IntType<'ctx>> {
-    match ty {
-        BasicTypeEnum::IntType(t) => Ok(t),
+pub fn expect_int_type<'ctx>(ty: Repr<'ctx>, invariant: &'static str) -> IrResult<IntRepr<'ctx>> {
+    match ty.llvm() {
+        BasicTypeEnum::IntType(t) => Ok(IntRepr::wrap(t)),
         BasicTypeEnum::ArrayType(_)
         | BasicTypeEnum::FloatType(_)
         | BasicTypeEnum::PointerType(_)
@@ -220,11 +202,11 @@ pub fn expect_int_type<'ctx>(
 /// # Errors
 /// [`IrError::Shape`](crate::ir::IrError::Shape) carrying `invariant` when `ty` is not a float type.
 pub fn expect_float_type<'ctx>(
-    ty: BasicTypeEnum<'ctx>,
+    ty: Repr<'ctx>,
     invariant: &'static str,
-) -> IrResult<FloatType<'ctx>> {
-    match ty {
-        BasicTypeEnum::FloatType(t) => Ok(t),
+) -> IrResult<FloatRepr<'ctx>> {
+    match ty.llvm() {
+        BasicTypeEnum::FloatType(t) => Ok(FloatRepr::wrap(t)),
         BasicTypeEnum::ArrayType(_)
         | BasicTypeEnum::IntType(_)
         | BasicTypeEnum::PointerType(_)
@@ -246,11 +228,11 @@ pub fn expect_float_type<'ctx>(
 /// [`IrError::Shape`](crate::ir::IrError::Shape) carrying `invariant` when `ty` is not a pointer
 /// type.
 pub fn expect_ptr_type<'ctx>(
-    ty: BasicTypeEnum<'ctx>,
+    ty: Repr<'ctx>,
     invariant: &'static str,
-) -> IrResult<PointerType<'ctx>> {
-    match ty {
-        BasicTypeEnum::PointerType(t) => Ok(t),
+) -> IrResult<PointerRepr<'ctx>> {
+    match ty.llvm() {
+        BasicTypeEnum::PointerType(t) => Ok(PointerRepr::wrap(t)),
         BasicTypeEnum::ArrayType(_)
         | BasicTypeEnum::IntType(_)
         | BasicTypeEnum::FloatType(_)
@@ -267,11 +249,11 @@ pub fn expect_ptr_type<'ctx>(
 /// [`IrError::Shape`](crate::ir::IrError::Shape) carrying `invariant` when `ty` is not a struct
 /// type.
 pub fn expect_struct_type<'ctx>(
-    ty: BasicTypeEnum<'ctx>,
+    ty: Repr<'ctx>,
     invariant: &'static str,
-) -> IrResult<StructType<'ctx>> {
-    match ty {
-        BasicTypeEnum::StructType(t) => Ok(t),
+) -> IrResult<StructRepr<'ctx>> {
+    match ty.llvm() {
+        BasicTypeEnum::StructType(t) => Ok(StructRepr::wrap(t)),
         BasicTypeEnum::ArrayType(_)
         | BasicTypeEnum::IntType(_)
         | BasicTypeEnum::FloatType(_)
@@ -288,11 +270,11 @@ pub fn expect_struct_type<'ctx>(
 /// [`IrError::Shape`](crate::ir::IrError::Shape) carrying `invariant` when `ty` is not a fixed-width
 /// vector type (a scalable vector is a distinct kind and is refused too).
 pub fn expect_vector_type<'ctx>(
-    ty: BasicTypeEnum<'ctx>,
+    ty: Repr<'ctx>,
     invariant: &'static str,
-) -> IrResult<VectorType<'ctx>> {
-    match ty {
-        BasicTypeEnum::VectorType(t) => Ok(t),
+) -> IrResult<VectorRepr<'ctx>> {
+    match ty.llvm() {
+        BasicTypeEnum::VectorType(t) => Ok(VectorRepr::wrap(t)),
         BasicTypeEnum::ArrayType(_)
         | BasicTypeEnum::IntType(_)
         | BasicTypeEnum::FloatType(_)
@@ -310,11 +292,11 @@ pub fn expect_vector_type<'ctx>(
 /// # Errors
 /// [`IrError::Shape`](crate::ir::IrError::Shape) carrying `invariant` when `ty` is not an array type.
 pub fn expect_array_type<'ctx>(
-    ty: BasicTypeEnum<'ctx>,
+    ty: Repr<'ctx>,
     invariant: &'static str,
-) -> IrResult<ArrayType<'ctx>> {
-    match ty {
-        BasicTypeEnum::ArrayType(t) => Ok(t),
+) -> IrResult<ArrayRepr<'ctx>> {
+    match ty.llvm() {
+        BasicTypeEnum::ArrayType(t) => Ok(ArrayRepr::wrap(t)),
         BasicTypeEnum::IntType(_)
         | BasicTypeEnum::FloatType(_)
         | BasicTypeEnum::PointerType(_)

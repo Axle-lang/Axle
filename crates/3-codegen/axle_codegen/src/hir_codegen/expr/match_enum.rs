@@ -7,12 +7,11 @@
 //! of the union storage into its local — the destructure mirror of
 //! `aggregates::enum_ctor`'s construction.
 
-use inkwell::values::BasicValueEnum;
+use axle_hir::{LocalId, TypeId};
 
 use axle_codegen_kernel::compare::IntCmp;
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Cond;
-use axle_hir::{LocalId, TypeId};
+use axle_codegen_kernel::ir::{Cond, Value};
 
 use super::slot;
 use crate::error::{internal_err, msg, CodegenError};
@@ -27,7 +26,7 @@ use crate::labels;
 /// binders, each bound field is read out of the inline union into its local.
 pub(super) fn match_enum_variant<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    scrutinee: BasicValueEnum<'ctx>,
+    scrutinee: Value<'ctx>,
     enum_ty: TypeId,
     variant_index: u32,
     discriminant: i64,
@@ -38,9 +37,7 @@ pub(super) fn match_enum_variant<'ctx, 'hir>(
         aggregates::unwrap_enum_tag(cg, scrutinee)?,
         "enum scrutinee tag is an integer",
     )?;
-    let disc = cg
-        .ir()
-        .const_int_of(tag.get_type(), discriminant as u64, false);
+    let disc = cg.ir().const_bits(tag.repr(), discriminant as u64, false);
     let matched = cg
         .ir()
         .int_compare(IntCmp::Eq, tag, disc, labels::LL_MATCH_EQ)?;
@@ -57,7 +54,7 @@ pub(super) fn match_enum_variant<'ctx, 'hir>(
 /// reinterpret free). Mirrors `match_struct`'s field load + bind.
 fn bind_enum_payload<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    scrutinee: BasicValueEnum<'ctx>,
+    scrutinee: Value<'ctx>,
     enum_ty: TypeId,
     variant_index: u32,
     binds: &[(u32, LocalId)],
@@ -68,7 +65,7 @@ fn bind_enum_payload<'ctx, 'hir>(
         .type_mapper
         .user_type(enum_ty.0)
         .ok_or_else(|| internal_err(msg::scoped_path_not_enum(enum_ty)))?;
-    let slot = cg.entry_alloca_init(scrutinee.get_type(), scrutinee, labels::LL_ENUM_SPILL)?;
+    let slot = cg.entry_alloca_init(scrutinee.repr(), scrutinee, labels::LL_ENUM_SPILL)?;
     let storage_ptr = cg
         .ir()
         .struct_gep(enum_st, slot.ptr(), 1, labels::LL_ENUM_PAYLOAD_GEP)?;

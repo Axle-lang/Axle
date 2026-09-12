@@ -25,17 +25,17 @@
 //!    convention (`thunk::widen_value_to_i64`), store `ASYNC_STATE_DONE` and
 //!    return it.
 
-use inkwell::types::StructType;
-use inkwell::values::{FunctionValue, PointerValue};
+use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
+use axle_common::IntBits;
+use axle_hir::{ArraySize, HirAllocStrategy, HirType};
 
 use axle_codegen_kernel::bounds::SplitLabels;
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
 use axle_codegen_kernel::compare::IntCmp;
-use axle_codegen_kernel::ir::{Addr, Block};
+use axle_codegen_kernel::ir::{Addr, Block, Function, Pointer};
 use axle_codegen_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge, SynthFn, SynthFnPlan};
+use axle_codegen_kernel::types::StructRepr;
 use axle_codegen_kernel::{calls, downcast};
-use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
-use axle_hir::{ArraySize, HirAllocStrategy, HirType};
 
 use super::join_create::join_frame_type;
 use super::join_narrow::{narrow_children_into, NarrowWalk};
@@ -53,11 +53,11 @@ use crate::labels;
 /// rather than as three positionals threaded through five calls (CONV-014).
 struct ResumeFrame<'ctx> {
     /// The `internal i64 (*mut u8)` function being built.
-    f: FunctionValue<'ctx>,
+    f: Function<'ctx>,
     /// The coroutine frame's LLVM struct type.
-    ty: StructType<'ctx>,
+    ty: StructRepr<'ctx>,
     /// This resume's frame pointer — the function's only parameter.
-    ptr: PointerValue<'ctx>,
+    ptr: Pointer<'ctx>,
 }
 
 /// Whether the join settled by throwing, which decides what
@@ -76,7 +76,7 @@ enum Settled {
 pub(super) fn build_join_resume<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem_result: &HirType,
-) -> Result<FunctionValue<'ctx>, CodegenError> {
+) -> Result<Function<'ctx>, CodegenError> {
     let (frame, synth) = open_resume_fn(cg)?;
 
     let js_gep = cg
@@ -105,8 +105,8 @@ fn open_resume_fn<'ctx>(
 ) -> Result<(ResumeFrame<'ctx>, SynthFn<'ctx>), CodegenError> {
     cg.mcg.thunk_counter += 1;
     let name = symbol::join_resume_name(cg.mcg.thunk_counter);
-    let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.opaque_ptr_type();
+    let i64_ty = cg.types().int(IntBits::B64);
+    let ptr_ty = cg.pointer_type();
     let ty = join_frame_type(cg);
 
     let synth = SynthFn::open(
@@ -114,7 +114,7 @@ fn open_resume_fn<'ctx>(
         &cg.mcg.module,
         SynthFnPlan {
             name: &name,
-            signature: FnParams::new().and(ptr_ty).fn_type(i64_ty.into()),
+            signature: FnParams::new().and(ptr_ty).fn_type(i64_ty),
             entry: labels::LL_JOIN_RESUME_ENTRY,
         },
     )?;
@@ -181,9 +181,9 @@ fn begin_collector_on_first_entry<'ctx>(
 fn step_and_park_if_pending<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame: &ResumeFrame<'ctx>,
-    js: PointerValue<'ctx>,
+    js: Pointer<'ctx>,
 ) -> Result<(Block<'ctx>, Block<'ctx>), CodegenError> {
-    let i64_ty = cg.context.i64_type();
+    let i64_ty = cg.types().int(IntBits::B64);
 
     let step_fn = cg.declare_runtime(symbol::JOIN_STEP)?;
     let step_site = cg.ir().call(
@@ -215,7 +215,7 @@ fn step_and_park_if_pending<'ctx>(
             },
         )?
         .ok_or_else(|| internal_err(msg::JOIN_STEP_GUARD_FOLDED))?;
-    cg.ir().ret(Some(&i64_ty.const_zero()))?;
+    cg.ir().ret(Some(i64_ty.const_zero().into()))?;
     cg.ir().resume_after_guard(parked);
 
     // The second split is not a guard: both arms carry on, and the caller
@@ -240,13 +240,14 @@ fn emit_threw_path<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame: &ResumeFrame<'ctx>,
     threw_bb: Block<'ctx>,
-    js: PointerValue<'ctx>,
+    js: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
     cg.ir().position(threw_bb);
     join_finish(cg, js, Settled::Threw)?;
     free_children(cg, frame)?;
     store_done(cg, frame)?;
-    cg.ir().ret(Some(&cg.context.i64_type().const_zero()))?;
+    cg.ir()
+        .ret(Some(cg.types().int(IntBits::B64).const_zero().into()))?;
     Ok(())
 }
 
@@ -258,7 +259,7 @@ fn emit_done_path<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame: &ResumeFrame<'ctx>,
     done_bb: Block<'ctx>,
-    js: PointerValue<'ctx>,
+    js: Pointer<'ctx>,
     elem_result: &HirType,
 ) -> Result<(), CodegenError> {
     cg.ir().position(done_bb);
@@ -307,7 +308,7 @@ fn emit_done_path<'ctx>(
     };
     let boxed = widen_value_to_i64(cg, Some(result_val), &array_ty)?;
     store_done(cg, frame)?;
-    cg.ir().ret(Some(&boxed))?;
+    cg.ir().ret(Some(boxed.into()))?;
     Ok(())
 }
 
@@ -315,7 +316,7 @@ fn emit_done_path<'ctx>(
 fn load_children<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame: &ResumeFrame<'ctx>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Pointer<'ctx>, CodegenError> {
     let children_gep =
         cg.ir()
             .struct_gep(frame.ty, frame.ptr, 1, labels::LL_JOIN_RESUME_CHILDREN_LOAD)?;
@@ -328,10 +329,10 @@ fn load_children<'ctx>(
 /// first-by-order exception onto this thread's slot first.
 fn join_finish<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-    js: PointerValue<'ctx>,
+    js: Pointer<'ctx>,
     settled: Settled,
 ) -> Result<(), CodegenError> {
-    let i64_ty = cg.context.i64_type();
+    let i64_ty = cg.types().int(IntBits::B64);
     let finish_fn = cg.declare_runtime(symbol::JOIN_FINISH)?;
     cg.ir().call(
         finish_fn,
@@ -361,7 +362,7 @@ fn store_done<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame: &ResumeFrame<'ctx>,
 ) -> Result<(), CodegenError> {
-    let i64_ty = cg.context.i64_type();
+    let i64_ty = cg.types().int(IntBits::B64);
     let state_gep = cg
         .ir()
         .struct_gep(frame.ty, frame.ptr, 0, labels::LL_JOIN_STATE_GEP)?;

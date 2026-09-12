@@ -5,13 +5,12 @@
 //! constant array and needs no storage at all; anything else is built in
 //! an alloca, slot by slot, and loaded back as the aggregate value.
 
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::{ArrayValue, BasicValueEnum};
+use axle_common::IntBits;
+use axle_hir::{HirExpr, HirType};
 
 use axle_codegen_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::ElemGep;
-use axle_hir::{HirExpr, HirType};
+use axle_codegen_kernel::ir::{ElemGep, Value};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::{array_storage, ProgramCodegen};
@@ -35,7 +34,7 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elements: &[HirExpr],
     array_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let llvm_ty = cg.mcg.type_mapper.map(array_ty)?;
     let arr_ty =
         downcast::expect_array_type(llvm_ty, "an array literal lowers to an [N x T] array")?;
@@ -55,12 +54,15 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
         });
     }
 
-    if let Some(folded) = try_const_array(arr_ty.get_element_type(), &values) {
+    // A literal whose every element is already a constant is one constant, and
+    // needs no storage at all. The fold is an optimisation rather than a
+    // correctness gate, so a refusal falls through to the alloca below.
+    if let Some(folded) = cg.ir().const_array(arr_ty.element(), &values) {
         return Ok(folded.into());
     }
 
     let alloca = cg.entry_slot(llvm_ty, labels::LL_ARRAY_ALLOCA)?;
-    let i32_ty = cg.context.i32_type();
+    let i32_ty = cg.types().int(IntBits::B32);
     for (i, v) in values.into_iter().enumerate() {
         let idx_i = cg.ir().const_exact(i32_ty, i as i128)?;
         // `slots` is the stamped `[N x T]`'s own length, so the index is
@@ -81,42 +83,4 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
     cg.ir()
         .load_at(alloca, labels::LL_ARR_LOAD)
         .map_err(Into::into)
-}
-
-/// The whole literal as one LLVM constant array, or `None` when any element
-/// is not a constant of `elem_ty`'s kind.
-///
-/// `const_array` lives on the *element* type in inkwell, so the element
-/// kind has to be recovered and each value downcast to it. A kind mismatch
-/// (a struct or vector element, a value that did not widen to the storage
-/// type) yields `None` and the caller builds the array in memory — the
-/// fold is an optimisation, never a correctness gate, so refusing is
-/// always safe.
-fn try_const_array<'ctx>(
-    elem_ty: BasicTypeEnum<'ctx>,
-    values: &[BasicValueEnum<'ctx>],
-) -> Option<ArrayValue<'ctx>> {
-    match elem_ty {
-        BasicTypeEnum::IntType(t) => {
-            let v: Vec<_> = values
-                .iter()
-                .map(|v| match v {
-                    BasicValueEnum::IntValue(i) if i.is_const() => Some(*i),
-                    _ => None,
-                })
-                .collect::<Option<_>>()?;
-            Some(t.const_array(&v))
-        }
-        BasicTypeEnum::FloatType(t) => {
-            let v: Vec<_> = values
-                .iter()
-                .map(|v| match v {
-                    BasicValueEnum::FloatValue(f) if f.is_const() => Some(*f),
-                    _ => None,
-                })
-                .collect::<Option<_>>()?;
-            Some(t.const_array(&v))
-        }
-        _ => None,
-    }
 }

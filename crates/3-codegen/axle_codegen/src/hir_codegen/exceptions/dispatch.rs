@@ -1,13 +1,12 @@
 //! Try-body lowering, dispatch chain, catch-handler bodies, and the
 //! rethrow tail when no catch matches.
 
-use inkwell::values::{BasicValueEnum, FunctionValue, IntValue};
+use axle_common::abi::{symbol, EXCEPTION_CLASS_ID_KIND};
+use axle_hir::{HirBlock, HirCatchClause, TypeId};
 
 use axle_codegen_kernel::compare::IntCmp;
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Addr, Cond};
-use axle_common::abi::{symbol, EXCEPTION_CLASS_ID_KIND};
-use axle_hir::{HirBlock, HirCatchClause, TypeId};
+use axle_codegen_kernel::ir::{Addr, Cond, Function, Int, Value};
 
 use super::try_layout::TryCatchLayout;
 use super::unwind::rethrow_exception;
@@ -52,7 +51,7 @@ pub(super) fn emit_try_body_with_scope<'ctx, 'hir>(
 /// block (which the rethrow tail consumes).
 pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    function: FunctionValue<'ctx>,
+    function: Function<'ctx>,
     layout: &TryCatchLayout<'ctx>,
     catches: &[HirCatchClause],
 ) -> Result<(), CodegenError> {
@@ -109,7 +108,7 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
 /// produce IR-name collisions across the chain.
 fn match_any_id<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    class_val: IntValue<'ctx>,
+    class_val: Int<'ctx>,
     ids: &[u32],
     dispatch_idx: usize,
 ) -> Result<Cond<'ctx>, CodegenError> {
@@ -245,7 +244,7 @@ fn emit_caught_exception_free<'ctx, 'hir>(
 fn bind_caught_exception<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     catch: &HirCatchClause,
-    bound: BasicValueEnum<'ctx>,
+    bound: Value<'ctx>,
 ) -> Result<(), CodegenError> {
     match catch.frame_field {
         Some(field_idx) => {

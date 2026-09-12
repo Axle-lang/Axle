@@ -6,12 +6,13 @@
 //! optimisation works uniformly on both `HirCallTarget::Function`
 //! and `HirCallTarget::Method`.
 
-use inkwell::types::{BasicType, BasicTypeEnum, StructType};
-use inkwell::values::{FunctionValue, IntValue, PointerValue};
+use axle_common::IntBits;
+use axle_hir::{HirTypeDef, LocalId, ParamId};
 
 use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Function, Int, Pointer};
 use axle_codegen_kernel::machine::AbiLayout;
-use axle_hir::{HirTypeDef, LocalId, ParamId};
+use axle_codegen_kernel::types::{Repr, StructRepr};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -84,21 +85,19 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 
     /// Build the ABI-layout oracle from this module's pinned datalayout
-    /// (`lib::pin_module_layout`). Single source of truth for the
-    /// `TargetData::create(module.get_data_layout())` plumbing — the
-    /// low-level LLVM mechanism lives in the codegen kernel
+    /// (`machine::pin_to_triple`). Single source of truth for the layout
+    /// plumbing — the LLVM mechanism lives in the codegen kernel
     /// ([`AbiLayout`]), so lowerers query concrete `align N` /
-    /// `dereferenceable(N)` / allocation sizes without hand-rolling
-    /// `TargetData` at each site.
+    /// `dereferenceable(N)` / allocation sizes without reaching for the
+    /// target data at each site.
     pub(in crate::hir_codegen) fn abi_layout(&self) -> AbiLayout {
-        let dl = self.mcg.module.get_data_layout();
-        AbiLayout::from_data_layout(&dl.as_str().to_string_lossy())
+        AbiLayout::from_data_layout(&self.mcg.module.data_layout())
     }
 
     /// `sizeof(st)` as an `i64` **literal**, for the allocators that take a
     /// byte count.
     ///
-    /// inkwell's `StructType::size_of()` answers with a constant
+    /// `StructRepr::size_of()` answers with a constant
     /// *expression* — `ptrtoint (ptr getelementptr (%T, ptr null, i32 1) to
     /// i64)` — which is a correct value and a poor operand. It survives
     /// verbatim wherever no constant-folding pass runs (the `-O0` pipeline is
@@ -116,9 +115,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// an opaque type is not a question `TargetData` may be asked.
     pub(in crate::hir_codegen) fn struct_alloc_size_i64(
         &self,
-        st: StructType<'ctx>,
-    ) -> Result<IntValue<'ctx>, CodegenError> {
-        self.type_alloc_size_i64(st.as_basic_type_enum())
+        st: StructRepr<'ctx>,
+    ) -> Result<Int<'ctx>, CodegenError> {
+        self.type_alloc_size_i64(st.into())
             .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))
     }
 
@@ -135,14 +134,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// `dereferenceable_or_null` that read it both decline for a composite
     /// element and attach for a scalar one — a difference in the element type,
     /// not in what is known about the allocation.
-    pub(in crate::hir_codegen) fn type_alloc_size_i64(
-        &self,
-        ty: BasicTypeEnum<'ctx>,
-    ) -> Option<IntValue<'ctx>> {
-        // `size_of()` is the sizedness question; the oracle answers the value.
-        ty.size_of()?;
-        let bytes = self.abi_layout().abi_size(&ty);
-        Some(self.context.i64_type().const_int(bytes, false))
+    pub(in crate::hir_codegen) fn type_alloc_size_i64(&self, ty: Repr<'ctx>) -> Option<Int<'ctx>> {
+        // Sizedness is the type's own question; the oracle answers the value.
+        if !ty.is_sized() {
+            return None;
+        }
+        let bytes = self.abi_layout().abi_size(ty);
+        Some(self.types().int(IntBits::B64).const_bits(bytes, false))
     }
 
     /// Resolve the LLVM struct layout registered for `id` during
@@ -152,7 +150,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn resolve_struct_type(
         &self,
         id: axle_hir::TypeId,
-    ) -> Result<StructType<'ctx>, CodegenError> {
+    ) -> Result<StructRepr<'ctx>, CodegenError> {
         self.mcg
             .type_mapper
             .user_type(id.0)
@@ -166,7 +164,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// no `async_frame`, which is a sema/codegen drift, not a user error.
     pub(in crate::hir_codegen) fn current_async_frame(
         &mut self,
-    ) -> Result<(StructType<'ctx>, PointerValue<'ctx>), CodegenError> {
+    ) -> Result<(StructRepr<'ctx>, Pointer<'ctx>), CodegenError> {
         let frame_tid = self
             .current_fn()
             .and_then(|f| f.async_frame)
@@ -179,14 +177,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         Ok((frame_ty, frame_ptr))
     }
 
-    /// Resolve a top-level `FunctionId` to its LLVM `FunctionValue`.
+    /// Resolve a top-level `FunctionId` to its LLVM `Function`.
     /// Single source of truth so call-sites can stop duplicating the
     /// bounds-checked `self.mcg.functions.get(id.0 as usize).copied()`
     /// pattern.
     pub(in crate::hir_codegen) fn resolve_function(
         &self,
         id: axle_hir::FunctionId,
-    ) -> Result<FunctionValue<'ctx>, CodegenError> {
+    ) -> Result<Function<'ctx>, CodegenError> {
         self.mcg
             .functions
             .get(id.0 as usize)
@@ -194,14 +192,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .ok_or_else(|| internal_err(msg::function_not_registered(id)))
     }
 
-    /// Resolve `(class TypeId, MethodId)` to its LLVM `FunctionValue`
+    /// Resolve `(class TypeId, MethodId)` to its LLVM `Function`
     /// by reading the class's method list via `TypeIndices.class_defs`
     /// — O(1).
     pub(in crate::hir_codegen) fn resolve_method(
         &self,
         class: axle_hir::TypeId,
         method: axle_hir::MethodId,
-    ) -> Result<FunctionValue<'ctx>, CodegenError> {
+    ) -> Result<Function<'ctx>, CodegenError> {
         self.resolve_method_with_id(class, method).map(|(v, _)| v)
     }
 
@@ -213,7 +211,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &self,
         class: axle_hir::TypeId,
         method: axle_hir::MethodId,
-    ) -> Result<(FunctionValue<'ctx>, axle_hir::FunctionId), CodegenError> {
+    ) -> Result<(Function<'ctx>, axle_hir::FunctionId), CodegenError> {
         let def = self
             .indices
             .class_defs

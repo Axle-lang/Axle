@@ -11,10 +11,7 @@
 //! caller — live in [`cond_branch`](crate::cond_branch). Every one of them
 //! ends here.
 
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::BasicValueEnum;
-
-use crate::builder::{FnBuilder, IrError, IrResult};
+use crate::builder::{FnBuilder, IrError, IrResult, Repr, Value};
 use crate::ir::Block;
 
 /// One side of the merge: whether the arm reached it, and with what.
@@ -34,7 +31,7 @@ pub(crate) enum BranchOutcome<'ctx> {
         /// own has already left.
         block: Block<'ctx>,
         /// What it produced there, when the region answers something.
-        value: Option<BasicValueEnum<'ctx>>,
+        value: Option<Value<'ctx>>,
     },
 }
 
@@ -45,10 +42,7 @@ impl<'ctx> BranchOutcome<'ctx> {
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) for the one combination
     /// that describes no arm — a value whose block is gone.
-    pub(crate) fn read(
-        value: Option<BasicValueEnum<'ctx>>,
-        block: Option<Block<'ctx>>,
-    ) -> IrResult<Self> {
+    pub(crate) fn read(value: Option<Value<'ctx>>, block: Option<Block<'ctx>>) -> IrResult<Self> {
         match (value, block) {
             (None, None) => Ok(Self::Dead),
             (value, Some(block)) => Ok(Self::Reached { block, value }),
@@ -62,7 +56,7 @@ impl<'ctx> BranchOutcome<'ctx> {
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when the arm rejoined
     /// without a value. The merge then has a predecessor with no incoming,
     /// which `verify()` reports far from the arm that skipped it.
-    fn incoming(self) -> IrResult<Option<(BasicValueEnum<'ctx>, Block<'ctx>)>> {
+    fn incoming(self) -> IrResult<Option<(Value<'ctx>, Block<'ctx>)>> {
         match self {
             Self::Dead => Ok(None),
             Self::Reached {
@@ -104,11 +98,11 @@ impl Diamond {
     /// owes an incoming. Propagates an inkwell builder error from the φ.
     pub(crate) fn seal<'ctx>(
         fb: &FnBuilder<'ctx, '_>,
-        ty: BasicTypeEnum<'ctx>,
+        ty: Repr<'ctx>,
         then: BranchOutcome<'ctx>,
         els: BranchOutcome<'ctx>,
         phi_label: &str,
-    ) -> IrResult<BasicValueEnum<'ctx>> {
+    ) -> IrResult<Value<'ctx>> {
         match (then.incoming()?, els.incoming()?) {
             (None, None) => {
                 fb.unreachable()?;

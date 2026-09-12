@@ -13,23 +13,28 @@
 //! rejected by LLVM, it is *renamed* (`slot.1`), leaving two thread-local
 //! slots where the caller means one.
 
-use inkwell::context::Context;
-use inkwell::module::Linkage;
+use axle_common::IntBits;
 
-use crate::builder::IrError;
-use crate::ir::FnBuilder;
-use crate::module::{get_or_define_tls_global, GlobalScope};
+use crate::calls::FnParams;
+use crate::ir::{Context, IrError};
+use crate::module::{get_or_define_tls_global, GlobalScope, Linkage, TlsModel};
+use crate::types::{Packing, Repr};
 
 #[test]
 fn test_get_or_define_tls_global_stamps_internal_linkage_and_thread_local() {
-    let ctx = Context::create();
-    let module = ctx.create_module("t");
+    let ctx = Context::new();
+    let module = ctx.open_module("t");
 
-    let g = get_or_define_tls_global(&module, "slot", ctx.i64_type().into(), GlobalScope::Module)
-        .expect("first define");
+    let g = get_or_define_tls_global(
+        &module,
+        "slot",
+        ctx.types().int(IntBits::B64),
+        GlobalScope::Module,
+    )
+    .expect("first define");
 
     assert_eq!(
-        g.get_linkage(),
+        g.linkage(),
         Linkage::Internal,
         "external linkage would let this global collide across translation units"
     );
@@ -37,38 +42,43 @@ fn test_get_or_define_tls_global_stamps_internal_linkage_and_thread_local() {
         g.is_thread_local(),
         "without thread_local every thread shares one slot — a data race, not a build error"
     );
-    assert_eq!(g.get_name().to_str().unwrap(), "slot");
+    assert_eq!(g.name(), "slot");
     assert!(
-        module.get_global("slot").is_some(),
+        module.global("slot").is_some(),
         "the global must be reachable by name from the module"
     );
 }
 
 #[test]
 fn test_get_or_define_tls_global_leaves_the_initializer_to_the_caller() {
-    let ctx = Context::create();
-    let module = ctx.create_module("t");
+    let ctx = Context::new();
+    let module = ctx.open_module("t");
 
-    let g = get_or_define_tls_global(&module, "slot", ctx.i64_type().into(), GlobalScope::Module)
-        .expect("first define");
+    let g = get_or_define_tls_global(
+        &module,
+        "slot",
+        ctx.types().int(IntBits::B64),
+        GlobalScope::Module,
+    )
+    .expect("first define");
 
     // The doc's caveat, pinned: no initializer means this is still only a
     // declaration. A caller that stops here ships an undefined symbol.
-    assert!(g.get_initializer().is_none());
+    assert!(g.initializer().is_none());
 }
 
 #[test]
 fn test_get_or_define_tls_global_with_an_initializer_is_a_valid_definition() {
-    let ctx = Context::create();
-    let module = ctx.create_module("t");
-    let i64t = ctx.i64_type();
+    let ctx = Context::new();
+    let module = ctx.open_module("t");
+    let i64t = ctx.types().int(IntBits::B64);
 
-    let g = get_or_define_tls_global(&module, "slot", i64t.into(), GlobalScope::Module)
-        .expect("first define");
-    g.set_initializer(&i64t.const_zero());
+    let g =
+        get_or_define_tls_global(&module, "slot", i64t, GlobalScope::Module).expect("first define");
+    g.set_initializer(i64t.const_zero());
 
-    assert!(g.get_initializer().is_some());
-    let ir = module.print_to_string().to_string();
+    assert!(g.initializer().is_some());
+    let ir = module.ir_text();
     assert!(
         ir.contains("internal thread_local"),
         "both stamps must reach the emitted IR — IR was:\n{ir}"
@@ -80,17 +90,21 @@ fn test_get_or_define_tls_global_with_an_initializer_is_a_valid_definition() {
 
 #[test]
 fn test_get_or_define_tls_global_honours_the_requested_type() {
-    let ctx = Context::create();
-    let module = ctx.create_module("t");
-    let i64t = ctx.i64_type();
-    let ty = ctx.struct_type(&[i64t.into(), i64t.into()], false);
+    let ctx = Context::new();
+    let module = ctx.open_module("t");
+    let i64t = ctx.types().int(IntBits::B64);
+    let ty = ctx
+        .types()
+        .struct_of(&[i64t.into(), i64t.into()], Packing::Padded);
 
-    let g = get_or_define_tls_global(&module, "pair", ty.into(), GlobalScope::Module)
-        .expect("first define");
-    g.set_initializer(&ty.const_zero());
+    let g =
+        get_or_define_tls_global(&module, "pair", ty, GlobalScope::Module).expect("first define");
+    g.set_initializer(ty.const_zero());
 
     assert_eq!(
-        g.get_value_type().into_struct_type(),
+        g.value_type()
+            .and_then(Repr::as_struct)
+            .expect("the global holds a struct"),
         ty,
         "the caller's type must be the global's value type, not a pointer to it"
     );
@@ -103,25 +117,25 @@ fn test_get_or_define_tls_global_honours_the_requested_type() {
 /// writer then address different thread-local slots, in valid IR.
 #[test]
 fn test_get_or_define_tls_global_second_call_returns_the_first_global() {
-    let ctx = Context::create();
-    let module = ctx.create_module("t");
-    let i64t = ctx.i64_type();
+    let ctx = Context::new();
+    let module = ctx.open_module("t");
+    let i64t = ctx.types().int(IntBits::B64);
 
-    let first = get_or_define_tls_global(&module, "slot", i64t.into(), GlobalScope::Module)
-        .expect("first define");
-    let second = get_or_define_tls_global(&module, "slot", i64t.into(), GlobalScope::Module)
+    let first =
+        get_or_define_tls_global(&module, "slot", i64t, GlobalScope::Module).expect("first define");
+    let second = get_or_define_tls_global(&module, "slot", i64t, GlobalScope::Module)
         .expect("second define is a get");
-    first.set_initializer(&i64t.const_zero());
+    first.set_initializer(i64t.const_zero());
 
     assert_eq!(
         first, second,
         "the same name must return the identical GlobalValue, not a renamed twin"
     );
     assert_eq!(
-        module.get_globals().count(),
+        module.globals().count(),
         1,
         "a second define must not add a second global; IR was:\n{}",
-        module.print_to_string().to_string()
+        module.ir_text()
     );
     assert!(
         second.is_thread_local(),
@@ -135,13 +149,23 @@ fn test_get_or_define_tls_global_second_call_returns_the_first_global() {
 /// never laid out for.
 #[test]
 fn test_get_or_define_tls_global_conflicting_type_is_a_drift_error() {
-    let ctx = Context::create();
-    let module = ctx.create_module("t");
+    let ctx = Context::new();
+    let module = ctx.open_module("t");
 
-    get_or_define_tls_global(&module, "slot", ctx.i64_type().into(), GlobalScope::Module)
-        .expect("first define");
-    let err = get_or_define_tls_global(&module, "slot", ctx.i32_type().into(), GlobalScope::Module)
-        .expect_err("a conflicting value type must not be accepted");
+    get_or_define_tls_global(
+        &module,
+        "slot",
+        ctx.types().int(IntBits::B64),
+        GlobalScope::Module,
+    )
+    .expect("first define");
+    let err = get_or_define_tls_global(
+        &module,
+        "slot",
+        ctx.types().int(IntBits::B32),
+        GlobalScope::Module,
+    )
+    .expect_err("a conflicting value type must not be accepted");
 
     assert!(
         matches!(err, IrError::Shape { .. }),
@@ -154,13 +178,13 @@ fn test_get_or_define_tls_global_conflicting_type_is_a_drift_error() {
 /// thread shares — the data race the `thread_local` stamp exists to prevent.
 #[test]
 fn test_get_or_define_tls_global_non_tls_existing_global_is_a_drift_error() {
-    let ctx = Context::create();
-    let module = ctx.create_module("t");
-    let i64t = ctx.i64_type();
-    let plain = module.add_global(i64t, None, "slot");
-    plain.set_initializer(&i64t.const_zero());
+    let ctx = Context::new();
+    let module = ctx.open_module("t");
+    let i64t = ctx.types().int(IntBits::B64);
+    let plain = module.declare_global("slot", i64t);
+    plain.set_initializer(i64t.const_zero());
 
-    let err = get_or_define_tls_global(&module, "slot", i64t.into(), GlobalScope::Module)
+    let err = get_or_define_tls_global(&module, "slot", i64t, GlobalScope::Module)
         .expect_err("a non-thread-local global must not be adopted as a TLS slot");
 
     assert!(
@@ -175,30 +199,26 @@ fn test_get_or_define_tls_global_non_tls_existing_global_is_a_drift_error() {
 /// diagnostic.
 #[test]
 fn test_get_or_define_tls_global_binary_owner_is_external_and_local_exec() {
-    use inkwell::ThreadLocalMode;
-
-    let ctx = Context::create();
-    let module = ctx.create_module("t");
+    let ctx = Context::new();
+    let module = ctx.open_module("t");
 
     let g = get_or_define_tls_global(
         &module,
         "slot",
-        ctx.i64_type().into(),
+        ctx.types().int(IntBits::B64),
         GlobalScope::BinaryOwner,
     )
     .expect("first define");
 
     assert_eq!(
-        g.get_linkage(),
+        g.linkage(),
         Linkage::External,
         "the owning module must export the symbol the importers resolve against"
     );
     assert!(g.is_thread_local());
-    assert!(
-        matches!(
-            g.get_thread_local_mode(),
-            Some(ThreadLocalMode::LocalExecTLSModel)
-        ),
+    assert_eq!(
+        g.tls_model(),
+        Some(TlsModel::LocalExec),
         "an external thread-local otherwise gets a __tls_get_addr call per access"
     );
     assert!(
@@ -212,20 +232,20 @@ fn test_get_or_define_tls_global_binary_owner_is_external_and_local_exec() {
 /// initializer. One with an initializer would be a second definition.
 #[test]
 fn test_get_or_define_tls_global_binary_import_is_a_declaration() {
-    let ctx = Context::create();
-    let module = ctx.create_module("t");
+    let ctx = Context::new();
+    let module = ctx.open_module("t");
 
     let g = get_or_define_tls_global(
         &module,
         "slot",
-        ctx.i64_type().into(),
+        ctx.types().int(IntBits::B64),
         GlobalScope::BinaryImport,
     )
     .expect("first define");
 
-    assert_eq!(g.get_linkage(), Linkage::External);
+    assert_eq!(g.linkage(), Linkage::External);
     assert!(
-        g.get_initializer().is_none(),
+        g.initializer().is_none(),
         "an importing module must leave the symbol undefined"
     );
     assert!(
@@ -246,16 +266,16 @@ fn test_global_scope_default_is_module_private() {
 /// remember — the omission this closes was one of the two sites forgetting.
 #[test]
 fn test_an_interned_c_string_is_content_addressed() {
-    let ctx = Context::create();
-    let module = ctx.create_module("cstr");
-    let builder = ctx.create_builder();
-    let f = module.add_function("f", ctx.void_type().fn_type(&[], false), None);
-    builder.position_at_end(ctx.append_basic_block(f, "entry"));
-    let fb = FnBuilder::new(&ctx, &builder);
+    let ctx = Context::new();
+    let module = ctx.open_module("cstr");
+    let builder = ctx.open_builder();
+    let f = module.declare_function("f", FnParams::new().fn_type_void(ctx.types()), None);
+    let fb = builder.ir();
+    fb.position(fb.append_in(f, "entry"));
 
     fb.global_string_ptr("hello", "msg").expect("a global");
 
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     for expected in ["private", "unnamed_addr", "constant"] {
         assert!(
             ir.contains(expected),
@@ -271,13 +291,13 @@ fn test_an_interned_c_string_is_content_addressed() {
 /// simply folds nothing, or folds something it should not have.
 #[test]
 fn test_a_content_addressed_global_carries_all_three_attributes() {
-    let ctx = Context::create();
-    let module = ctx.create_module("content");
-    let bytes = ctx.const_string(b"hello", true);
+    let ctx = Context::new();
+    let module = ctx.open_module("content");
+    let bytes = ctx.types().const_bytes(b"hello", true);
 
     crate::module::define_content_addressed(&module, "text", bytes.into());
 
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     for expected in ["private", "unnamed_addr", "constant"] {
         assert!(
             ir.contains(expected),

@@ -8,12 +8,12 @@
 
 use std::collections::HashMap;
 
-use inkwell::values::{BasicValueEnum, InstructionValue};
-
-use axle_codegen_kernel::annotate::{MdBuilder, MdNode, MdOperand};
 use axle_common::abi::llvm_md;
 use axle_common::IntKind;
 use axle_hir::AliasClass;
+
+use axle_codegen_kernel::annotate::{MdBuilder, MdNode, MdOperand};
+use axle_codegen_kernel::ir::{Instruction, Value};
 
 use super::class::{leaf_label, FieldDesc};
 use crate::error::CodegenError;
@@ -206,7 +206,7 @@ impl<'ctx> TbaaTree<'ctx> {
     /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
     pub(in crate::hir_codegen) fn attach_load(
         &mut self,
-        value: BasicValueEnum<'ctx>,
+        value: Value<'ctx>,
         ty: &axle_hir::HirType,
     ) -> Result<(), CodegenError> {
         let key = ty.alias_class();
@@ -221,16 +221,15 @@ impl<'ctx> TbaaTree<'ctx> {
         Ok(())
     }
 
-    /// Stamp `!tbaa` on a freshly-built store instruction. Caller
-    /// passes the store's `InstructionValue` directly because
-    /// inkwell's `build_store` returns it (no need to round-trip
-    /// through `BasicValueEnum`).
+    /// Stamp `!tbaa` on a freshly-built store instruction. The caller passes
+    /// the store's `Instruction` directly, because that is what the kernel's
+    /// `store` answers with — no round trip through a `Value` that names it.
     ///
     /// # Errors
     /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
     pub(in crate::hir_codegen) fn attach_store(
         &mut self,
-        store_inst: InstructionValue<'ctx>,
+        store_inst: Instruction<'ctx>,
         ty: &axle_hir::HirType,
     ) -> Result<(), CodegenError> {
         let key = ty.alias_class();
@@ -251,7 +250,7 @@ impl<'ctx> TbaaTree<'ctx> {
     /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
     pub(in crate::hir_codegen) fn attach_field_load(
         &mut self,
-        value: BasicValueEnum<'ctx>,
+        value: Value<'ctx>,
         plan: &FieldTbaaPlan,
     ) -> Result<(), CodegenError> {
         let Some(inst) = metadata::underlying_load(value) else {
@@ -273,7 +272,7 @@ impl<'ctx> TbaaTree<'ctx> {
     /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
     pub(in crate::hir_codegen) fn attach_field_store(
         &mut self,
-        store_inst: InstructionValue<'ctx>,
+        store_inst: Instruction<'ctx>,
         plan: &FieldTbaaPlan,
     ) -> Result<(), CodegenError> {
         let Some(tag) = self.field_tag_for(plan) else {
@@ -302,7 +301,7 @@ mod tests {
     /// falls back to the flat scheme instead.
     #[test]
     fn test_a_second_layout_under_one_name_is_refused() {
-        let context = Context::create();
+        let context = Context::new();
         let mut tree = TbaaTree::new(MdBuilder::new(&context));
         let one = vec![FieldDesc {
             leaf: AliasClass::I64,
@@ -322,10 +321,12 @@ mod tests {
         assert!(tree.struct_node("Clash", &one).is_some());
     }
 
-    use inkwell::context::Context;
-    use inkwell::AddressSpace;
-
+    use axle_common::IntBits;
     use axle_hir::HirType;
+
+    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_kernel::types::Packing;
 
     use super::*;
 
@@ -335,31 +336,32 @@ mod tests {
     /// identity), exercised indirectly by reusing the same tree.
     #[test]
     fn tbaa_on_load_and_store_keeps_module_valid() {
-        let context = Context::create();
-        let module = context.create_module("tbaa_test");
-        let builder = context.create_builder();
+        let context = Context::new();
+        let module = context.open_module("tbaa_test");
+        let builder = context.open_builder();
         let mut tree = TbaaTree::new(MdBuilder::new(&context));
 
-        let i32_ty = context.i32_type();
-        let ptr_ty = context.ptr_type(AddressSpace::default());
-        let fn_ty = context
-            .void_type()
-            .fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
-        let f = module.add_function("copy_i32", fn_ty, None);
-        let entry = context.append_basic_block(f, "entry");
-        builder.position_at_end(entry);
+        let i32_ty = context.types().int(IntBits::B32);
+        let ptr_ty = context.types().pointer();
+        let fn_ty = FnParams::new()
+            .and(ptr_ty)
+            .and(ptr_ty)
+            .fn_type_void(context.types());
+        let f = module.declare_function("copy_i32", fn_ty, None);
+        let entry = builder.ir().append_in(f, "entry");
+        builder.ir().position(entry);
 
-        let src = f.get_nth_param(0).expect("p0").into_pointer_value();
-        let dst = f.get_nth_param(1).expect("p1").into_pointer_value();
-        let loaded = builder.build_load(i32_ty, src, "v").expect("load");
-        tree.attach_load(loaded, &HirType::I32)
+        let src = f.param(0).and_then(Value::as_pointer).expect("p0");
+        let dst = f.param(1).and_then(Value::as_pointer).expect("p1");
+        let loaded = builder.ir().load(i32_ty, src, "v").expect("load");
+        tree.attach_load(loaded.into(), &HirType::I32)
             .expect("attach load tbaa");
-        let store = builder.build_store(dst, loaded).expect("store");
+        let store = builder.ir().store(dst, loaded).expect("store");
         tree.attach_store(store, &HirType::I32)
             .expect("attach store tbaa");
-        builder.build_return(None).expect("ret");
+        builder.ir().ret(None).expect("ret");
 
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(
             ir.contains("!tbaa"),
             "load/store must carry !tbaa; got:\n{ir}"
@@ -373,7 +375,7 @@ mod tests {
     /// depends on.
     #[test]
     fn same_class_shares_tag_distinct_class_differs() {
-        let context = Context::create();
+        let context = Context::new();
         let mut tree = TbaaTree::new(MdBuilder::new(&context));
         let a = tree.tag(AliasClass::I32);
         let b = tree.tag(AliasClass::I32);
@@ -391,7 +393,7 @@ mod tests {
     /// field under it.
     #[test]
     fn struct_path_tags_are_distinct_memoised_and_contained() {
-        let context = Context::create();
+        let context = Context::new();
         let mut tree = TbaaTree::new(MdBuilder::new(&context));
         // struct A { i32 @0; ptr @8 }
         let fields = [
@@ -434,9 +436,9 @@ mod tests {
     /// that a path-aware `!tbaa` verifies.
     #[test]
     fn field_tags_on_two_loads_keep_module_valid() {
-        let context = Context::create();
-        let module = context.create_module("tbaa_field_test");
-        let builder = context.create_builder();
+        let context = Context::new();
+        let module = context.open_module("tbaa_field_test");
+        let builder = context.open_builder();
         let mut tree = TbaaTree::new(MdBuilder::new(&context));
 
         let fields = vec![
@@ -462,35 +464,37 @@ mod tests {
             offset: 4,
         };
 
-        let i32_ty = context.i32_type();
-        let ptr_ty = context.ptr_type(AddressSpace::default());
-        let struct_ty = context.struct_type(&[i32_ty.into(), i32_ty.into()], false);
-        let fn_ty = i32_ty.fn_type(&[ptr_ty.into()], false);
-        let f = module.add_function("read_two_fields", fn_ty, None);
-        let entry = context.append_basic_block(f, "entry");
-        builder.position_at_end(entry);
-        let base = f.get_nth_param(0).expect("p0").into_pointer_value();
+        let i32_ty = context.types().int(IntBits::B32);
+        let ptr_ty = context.types().pointer();
+        let struct_ty = context
+            .types()
+            .struct_of(&[i32_ty.into(), i32_ty.into()], Packing::Padded);
+        let fn_ty = FnParams::new().and(ptr_ty).fn_type(i32_ty);
+        let f = module.declare_function("read_two_fields", fn_ty, None);
+        let entry = builder.ir().append_in(f, "entry");
+        builder.ir().position(entry);
+        let base = f.param(0).and_then(Value::as_pointer).expect("p0");
 
         let gx = builder
-            .build_struct_gep(struct_ty, base, 0, "gx")
+            .ir()
+            .struct_gep(struct_ty, base, 0, "gx")
             .expect("gep x");
-        let vx = builder.build_load(i32_ty, gx, "x").expect("load x");
-        tree.attach_field_load(vx, &plan_x)
+        let vx = builder.ir().load_int_at(gx, "x").expect("load x");
+        tree.attach_field_load(vx.into(), &plan_x)
             .expect("attach field load x");
 
         let gy = builder
-            .build_struct_gep(struct_ty, base, 1, "gy")
+            .ir()
+            .struct_gep(struct_ty, base, 1, "gy")
             .expect("gep y");
-        let vy = builder.build_load(i32_ty, gy, "y").expect("load y");
-        tree.attach_field_load(vy, &plan_y)
+        let vy = builder.ir().load_int_at(gy, "y").expect("load y");
+        tree.attach_field_load(vy.into(), &plan_y)
             .expect("attach field load y");
 
-        let sum = builder
-            .build_int_add(vx.into_int_value(), vy.into_int_value(), "sum")
-            .expect("add");
-        builder.build_return(Some(&sum)).expect("ret");
+        let sum = builder.ir().int_add(vx, vy, "sum").expect("add");
+        builder.ir().ret(Some(sum.into())).expect("ret");
 
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(
             ir.contains("!tbaa"),
             "both field loads must carry !tbaa; got:\n{ir}"
@@ -545,7 +549,7 @@ mod tests {
     /// second structurally-identical node would alias nothing.
     #[test]
     fn test_a_repeated_type_name_reuses_one_node() {
-        let context = Context::create();
+        let context = Context::new();
         let mut tree = TbaaTree::new(MdBuilder::new(&context));
         let fields = vec![FieldDesc {
             leaf: AliasClass::I64,
@@ -553,14 +557,14 @@ mod tests {
         }];
         let first = struct_node_of(&mut tree, "Same", &fields);
         let second = struct_node_of(&mut tree, "Same", &fields);
-        assert_eq!(first.into_raw(), second.into_raw());
+        assert_eq!(first, second);
     }
 
     /// Two names produce two nodes — the property the whole scheme rests
     /// on, since struct-path TBAA disjoins types by node identity.
     #[test]
     fn test_two_type_names_produce_two_nodes() {
-        let context = Context::create();
+        let context = Context::new();
         let mut tree = TbaaTree::new(MdBuilder::new(&context));
         let fields = vec![FieldDesc {
             leaf: AliasClass::I64,
@@ -568,7 +572,7 @@ mod tests {
         }];
         let a = struct_node_of(&mut tree, "Left", &fields);
         let b = struct_node_of(&mut tree, "Right", &fields);
-        assert_ne!(a.into_raw(), b.into_raw());
+        assert_ne!(a, b);
     }
 
     /// A field tag is memoised per `(type name, offset)`: the same field
@@ -576,7 +580,7 @@ mod tests {
     /// when the leaf class is identical.
     #[test]
     fn test_field_tags_key_on_the_name_and_the_offset() {
-        let context = Context::create();
+        let context = Context::new();
         let mut tree = TbaaTree::new(MdBuilder::new(&context));
         let fields = vec![
             FieldDesc {
@@ -589,13 +593,11 @@ mod tests {
             },
         ];
         let rec = struct_node_of(&mut tree, "Rec", &fields);
-        let a0 = tree.field_tag("Rec", rec, AliasClass::I64, 0).into_raw();
-        let a0_again = tree.field_tag("Rec", rec, AliasClass::I64, 0).into_raw();
-        let a8 = tree.field_tag("Rec", rec, AliasClass::I64, 8).into_raw();
+        let a0 = tree.field_tag("Rec", rec, AliasClass::I64, 0);
+        let a0_again = tree.field_tag("Rec", rec, AliasClass::I64, 0);
+        let a8 = tree.field_tag("Rec", rec, AliasClass::I64, 8);
         let other = struct_node_of(&mut tree, "Other", &fields);
-        let b0 = tree
-            .field_tag("Other", other, AliasClass::I64, 0)
-            .into_raw();
+        let b0 = tree.field_tag("Other", other, AliasClass::I64, 0);
         assert_eq!(a0, a0_again, "one field of one type is one tag");
         assert_ne!(a0, a8, "two offsets are two tags");
         assert_ne!(a0, b0, "two types are two tags at the same offset");

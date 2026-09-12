@@ -21,10 +21,11 @@
 
 use std::ffi::CString;
 
-use inkwell::values::{BasicValueEnum, GlobalValue, PointerValue};
+use axle_common::{limits, IntBits};
 
+use axle_codegen_kernel::ir::{Global, Pointer, Value};
 use axle_codegen_kernel::module;
-use axle_common::limits;
+use axle_codegen_kernel::types::Packing;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -37,10 +38,10 @@ const STRING_HEADER: u64 = limits::STRING_HEADER_SIZE;
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     id: u32,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let idx = id as usize;
     if let Some(Some(g)) = cg.mcg.string_globals.get(idx) {
-        return Ok(byte_ptr_of(cg, *g).into());
+        return Ok(byte_ptr_of(cg, *g)?.into());
     }
     let s = read::program::interned_string(cg, id)
         .ok_or_else(|| internal_err(msg::string_id_out_of_range(id)))?;
@@ -52,11 +53,11 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     let data = cstr.as_bytes_with_nul(); // payload + NUL
     let byte_len = (data.len() - 1) as u64;
 
-    let i8_ty = cg.context.i8_type();
-    let i64_ty = cg.context.i64_type();
-    let arr: Vec<_> = data
+    let i8_ty = cg.types().int(IntBits::B8);
+    let i64_ty = cg.types().int(IntBits::B64);
+    let arr: Vec<Value<'ctx>> = data
         .iter()
-        .map(|b| i8_ty.const_int(u64::from(*b), false))
+        .map(|b| i8_ty.const_bits(u64::from(*b), false).into())
         .collect();
     // `{ i64 byte_len, [N+1 x i8] data }` — the i64 forces 8-byte struct
     // alignment, so the data starts at offset 8 (= the header size) and
@@ -65,12 +66,13 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // `axle_string_free` on it no-ops instead of `libc::free`-ing
     // read-only data — the readers mask the tag back off.
     let tagged_len = byte_len | limits::STRING_STATIC_LEN_TAG;
-    let init = cg.context.const_struct(
-        &[
-            i64_ty.const_int(tagged_len, false).into(),
-            i8_ty.const_array(&arr).into(),
-        ],
-        false,
+    let bytes = cg
+        .types()
+        .const_array(i8_ty.into(), &arr)
+        .ok_or_else(|| internal_err(msg::STRING_LITERAL_NOT_CONSTANT))?;
+    let init = cg.types().const_struct(
+        &[i64_ty.const_bits(tagged_len, false).into(), bytes.into()],
+        Packing::Padded,
     );
     let name = labels::ll_string_global(id);
     let global = module::define_content_addressed(&cg.mcg.module, &name, init.into());
@@ -80,7 +82,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         cg.mcg.string_globals.resize(idx + 1, None);
     }
     cg.mcg.string_globals[idx] = Some(global);
-    Ok(byte_ptr_of(cg, global).into())
+    Ok(byte_ptr_of(cg, global)?.into())
 }
 
 /// Constant pointer to the **first payload byte** of a string global —
@@ -89,17 +91,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 /// length header.
 fn byte_ptr_of<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    global: GlobalValue<'ctx>,
-) -> PointerValue<'ctx> {
-    let i8_ty = cg.context.i8_type();
-    // A design magnitude on an `i64`, and a site with no `FnBuilder` to
-    // reach: the address is a constant expression on a global, computed
-    // outside any function body. `const_exact` is a `FnBuilder` method, so
-    // this stays on the raw door — see `builder::consts` for the split.
-    let off = cg.context.i64_type().const_int(STRING_HEADER, false);
-    // SAFETY: the global is `{ i64, [.. x i8] }`; the byte payload begins
-    // at offset `STRING_HEADER`, in bounds of the global.
-    unsafe { global.as_pointer_value().const_in_bounds_gep(i8_ty, &[off]) }
+    global: Global<'ctx>,
+) -> Result<Pointer<'ctx>, CodegenError> {
+    module::global_byte_offset(global, STRING_HEADER, cg.types(), &cg.abi_layout())
+        .ok_or_else(|| internal_err(msg::STRING_LITERAL_NOT_CONSTANT))
 }
 
 /// Intern a borrowed string as a module-scope C-string global,
@@ -111,12 +106,12 @@ pub(in crate::hir_codegen) fn intern_cstring<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     text: &str,
     label: &str,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Pointer<'ctx>, CodegenError> {
     if let Some(cached) = cg.mcg.cstring_cache.get(text).copied() {
         return Ok(cached);
     }
     let global = cg.ir().global_string_ptr(text, label)?;
-    let ptr = global.as_pointer_value();
+    let ptr = global.address();
     cg.mcg.cstring_cache.insert(text.to_string(), ptr);
     Ok(ptr)
 }

@@ -4,7 +4,7 @@
 //! as the rest of the cache family (`rotate_caches_for_current_block`,
 //! see [`super::block_caches::BlockCacheRegistry`]).
 
-use inkwell::values::PointerValue;
+use axle_codegen_kernel::ir::Pointer;
 
 use super::ProgramCodegen;
 
@@ -16,7 +16,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn cached_array_arg_spill(
         &mut self,
         node: axle_hir::HirNodeId,
-    ) -> Option<PointerValue<'ctx>> {
+    ) -> Option<Pointer<'ctx>> {
         if self.rotate_caches_for_current_block() {
             return None;
         }
@@ -29,7 +29,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn record_array_arg_spill(
         &mut self,
         node: axle_hir::HirNodeId,
-        ptr: PointerValue<'ctx>,
+        ptr: Pointer<'ctx>,
     ) {
         self.rotate_caches_for_current_block();
         self.state.caches.array_arg_spill_cache.insert(node, ptr);
@@ -38,10 +38,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
+    use axle_common::IntBits;
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{HirNodeId, HirProgram};
+
+    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::ir::Context;
 
     use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
 
@@ -60,11 +62,11 @@ mod tests {
             CodegenOptions::default(),
         )
         .expect("ProgramCodegen::new_with_opts must succeed");
-        let void_ty = context.void_type();
-        let f = cg
-            .mcg
-            .module
-            .add_function("probe", void_ty.fn_type(&[], false), None);
+        let f = cg.mcg.module.declare_function(
+            "probe",
+            FnParams::new().fn_type_void(context.types()),
+            None,
+        );
         let entry = cg.ir().append_in(f, "entry");
         cg.ir().position(entry);
         cg
@@ -75,7 +77,7 @@ mod tests {
     /// `array_arg_pointer` depends on to decide whether to re-spill.
     #[test]
     fn test_array_arg_spill_cache_hits_only_the_same_node_in_block() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = cg_with_entry(&context, &hir);
         let node = HirNodeId::new(7);
@@ -86,7 +88,7 @@ mod tests {
             "nothing spilled yet"
         );
 
-        let i64_ty = context.i64_type();
+        let i64_ty = context.types().int(IntBits::B64);
         let alloca = cg.ir().alloca_in_entry(i64_ty, "spill").expect("alloca");
         cg.record_array_arg_spill(node, alloca);
 
@@ -106,12 +108,12 @@ mod tests {
     /// into a dominator-disjoint block.
     #[test]
     fn test_array_arg_spill_cache_cleared_on_block_change() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = cg_with_entry(&context, &hir);
         let node = HirNodeId::new(3);
 
-        let i64_ty = context.i64_type();
+        let i64_ty = context.types().int(IntBits::B64);
         let alloca = cg.ir().alloca_in_entry(i64_ty, "spill").expect("alloca");
         cg.record_array_arg_spill(node, alloca);
         assert_eq!(cg.cached_array_arg_spill(node), Some(alloca));

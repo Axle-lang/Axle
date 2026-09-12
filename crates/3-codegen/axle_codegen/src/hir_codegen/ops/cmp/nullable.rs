@@ -3,10 +3,10 @@
 //! the scalar / pointer paths (which assume plain operands) by the
 //! `cmp` dispatcher in the parent module.
 
-use inkwell::values::BasicValueEnum;
+use axle_hir::{CmpOp, HirType, ScalarSignedness};
 
 use axle_codegen_kernel::downcast;
-use axle_hir::{CmpOp, HirType, ScalarSignedness};
+use axle_codegen_kernel::ir::Value;
 
 use super::{value_cmp, CmpOperand};
 use crate::error::{internal_err, msg, CodegenError};
@@ -34,7 +34,7 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
     lhs: CmpOperand<'ctx, '_>,
     rhs: CmpOperand<'ctx, '_>,
     signedness: ScalarSignedness,
-) -> Result<Option<BasicValueEnum<'ctx>>, CodegenError> {
+) -> Result<Option<Value<'ctx>>, CodegenError> {
     // Identify the tagged-nullable side, its payload type, and the other
     // operand. Asked of the types: a payload may itself be a struct, so
     // the `{ i1, T }` wrapper and a bare aggregate are the same
@@ -68,7 +68,7 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
     // Bare `null` literal on the other side (a null pointer): no payload to
     // compare — the result is the present flag (`!= null`) or its negation
     // (`== null`); an ordering against `null` is vacuously `false`.
-    if matches!(other_raw, BasicValueEnum::PointerValue(_)) {
+    if other_raw.as_pointer().is_some() {
         let res = match op {
             CmpOp::NotEq => present.as_int(),
             CmpOp::Eq => cg

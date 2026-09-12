@@ -14,16 +14,14 @@
 //! same `limits` block the offset came from, so the two cannot be stated
 //! apart.
 
-use inkwell::types::BasicType;
-use inkwell::values::PointerValue;
-
-use axle_codegen_kernel::ir::{Addr, FnBuilder, IrResult};
 use axle_common::limits::{
     ARRAY_CAP_OFFSET, ARRAY_HEADER_KIND, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET, SHARED_COUNT_KIND,
     SHARED_HEADER_SIZE, SHARED_STRONG_OFFSET, STRING_HEADER_SIZE, STRING_LEN_KIND,
     STRING_LEN_OFFSET,
 };
 use axle_common::IntKind;
+
+use axle_codegen_kernel::ir::{Addr, FnBuilder, IrResult, Pointer};
 
 /// The header fields of the three Axle object shapes that carry one.
 ///
@@ -42,22 +40,21 @@ pub(in crate::hir_codegen) trait ObjectHeaders<'ctx> {
     /// # Errors
     /// Propagates the kernel door's, which the layout constants make
     /// unreachable: `limits` checks them against each other.
-    fn shared_strong_field(&self, user_ptr: PointerValue<'ctx>, name: &str)
-        -> IrResult<Addr<'ctx>>;
+    fn shared_strong_field(&self, user_ptr: Pointer<'ctx>, name: &str) -> IrResult<Addr<'ctx>>;
 
     /// The **length** slot of the dynamic array whose payload is `payload` —
     /// the count of live elements.
     ///
     /// # Errors
     /// See [`Self::shared_strong_field`].
-    fn array_len_field(&self, payload: PointerValue<'ctx>, name: &str) -> IrResult<Addr<'ctx>>;
+    fn array_len_field(&self, payload: Pointer<'ctx>, name: &str) -> IrResult<Addr<'ctx>>;
 
     /// The **capacity** slot of that array — the allocated element count, and
     /// the byte the libc allocation starts at.
     ///
     /// # Errors
     /// See [`Self::shared_strong_field`].
-    fn array_cap_field(&self, payload: PointerValue<'ctx>, name: &str) -> IrResult<Addr<'ctx>>;
+    fn array_cap_field(&self, payload: Pointer<'ctx>, name: &str) -> IrResult<Addr<'ctx>>;
 
     /// The tagged length slot of the `string` whose payload is `payload`.
     ///
@@ -68,15 +65,11 @@ pub(in crate::hir_codegen) trait ObjectHeaders<'ctx> {
     ///
     /// # Errors
     /// See [`Self::shared_strong_field`].
-    fn string_len_field(&self, payload: PointerValue<'ctx>, name: &str) -> IrResult<Addr<'ctx>>;
+    fn string_len_field(&self, payload: Pointer<'ctx>, name: &str) -> IrResult<Addr<'ctx>>;
 }
 
 impl<'ctx> ObjectHeaders<'ctx> for FnBuilder<'ctx, '_> {
-    fn shared_strong_field(
-        &self,
-        user_ptr: PointerValue<'ctx>,
-        name: &str,
-    ) -> IrResult<Addr<'ctx>> {
+    fn shared_strong_field(&self, user_ptr: Pointer<'ctx>, name: &str) -> IrResult<Addr<'ctx>> {
         shared_header_field(
             self,
             user_ptr,
@@ -86,15 +79,15 @@ impl<'ctx> ObjectHeaders<'ctx> for FnBuilder<'ctx, '_> {
         )
     }
 
-    fn array_len_field(&self, payload: PointerValue<'ctx>, name: &str) -> IrResult<Addr<'ctx>> {
+    fn array_len_field(&self, payload: Pointer<'ctx>, name: &str) -> IrResult<Addr<'ctx>> {
         array_header_field(self, payload, ARRAY_LEN_OFFSET, name)
     }
 
-    fn array_cap_field(&self, payload: PointerValue<'ctx>, name: &str) -> IrResult<Addr<'ctx>> {
+    fn array_cap_field(&self, payload: Pointer<'ctx>, name: &str) -> IrResult<Addr<'ctx>> {
         array_header_field(self, payload, ARRAY_CAP_OFFSET, name)
     }
 
-    fn string_len_field(&self, payload: PointerValue<'ctx>, name: &str) -> IrResult<Addr<'ctx>> {
+    fn string_len_field(&self, payload: Pointer<'ctx>, name: &str) -> IrResult<Addr<'ctx>> {
         header_field(
             self,
             payload,
@@ -113,7 +106,7 @@ impl<'ctx> ObjectHeaders<'ctx> for FnBuilder<'ctx, '_> {
 /// what keeps a lowering from writing `-16` / `-12` / `-8` by hand.
 fn shared_header_field<'ctx>(
     ir: &FnBuilder<'ctx, '_>,
-    user_ptr: PointerValue<'ctx>,
+    user_ptr: Pointer<'ctx>,
     offset: i64,
     holds: IntKind,
     name: &str,
@@ -129,7 +122,7 @@ fn shared_header_field<'ctx>(
 /// to say so.
 fn array_header_field<'ctx>(
     ir: &FnBuilder<'ctx, '_>,
-    payload: PointerValue<'ctx>,
+    payload: Pointer<'ctx>,
     offset: i64,
     name: &str,
 ) -> IrResult<Addr<'ctx>> {
@@ -146,7 +139,7 @@ fn array_header_field<'ctx>(
 /// Widen the `limits` pair into what the kernel door takes, and hand it over.
 fn header_field<'ctx>(
     ir: &FnBuilder<'ctx, '_>,
-    payload: PointerValue<'ctx>,
+    payload: Pointer<'ctx>,
     header_bytes: u64,
     offset: i64,
     holds: IntKind,
@@ -156,22 +149,21 @@ fn header_field<'ctx>(
         payload,
         header_bytes,
         offset,
-        ir.int_type_of(holds).as_basic_type_enum(),
+        ir.int_type_of(holds).into(),
         name,
     )
 }
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-    use inkwell::types::BasicType;
-    use inkwell::values::PointerValue;
-
     use axle_common::limits::{
         ARRAY_CAP_OFFSET, ARRAY_HEADER_KIND, ARRAY_LEN_OFFSET, SHARED_SIZE_KIND,
         SHARED_SIZE_OFFSET, SHARED_WEAK_OFFSET, STRING_HEADER_SIZE, STRING_LEN_KIND,
         STRING_LEN_OFFSET,
     };
+
+    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::ir::{Context, Pointer, Value};
 
     use super::*;
 
@@ -179,17 +171,18 @@ mod tests {
     /// incoming pointer as the base address — everything an address test needs.
     macro_rules! with_base {
         ($ctx:ident, $module:ident, $builder:ident, $fb:ident, $base:ident, $body:block) => {{
-            let $ctx = Context::create();
-            let $module = $ctx.create_module("t");
-            let $builder = $ctx.create_builder();
-            let ptr = $ctx.ptr_type(inkwell::AddressSpace::default());
-            let f = $module.add_function("f", $ctx.void_type().fn_type(&[ptr.into()], false), None);
-            $builder.position_at_end($ctx.append_basic_block(f, "entry"));
-            let $fb = FnBuilder::new(&$ctx, &$builder);
-            let $base: PointerValue<'_> = f
-                .get_nth_param(0)
-                .expect("f has one pointer param")
-                .into_pointer_value();
+            let $ctx = Context::new();
+            let $module = $ctx.open_module("t");
+            let $builder = $ctx.open_builder();
+            let ptr = $ctx.types().pointer();
+            let signature = FnParams::new().and(ptr).fn_type_void($ctx.types());
+            let f = $module.declare_function("f", signature, None);
+            let $fb = $builder.ir();
+            $fb.position($fb.append_in(f, "entry"));
+            let $base: Pointer<'_> = f
+                .param(0)
+                .and_then(Value::as_pointer)
+                .expect("f has one pointer param");
             $body
         }};
     }
@@ -212,7 +205,7 @@ mod tests {
     fn test_shared_accessors_gep_at_the_offsets_limits_names() {
         with_base!(ctx, module, builder, fb, base, {
             fb.shared_strong_field(base, "strong").expect("emits");
-            let ir = module.print_to_string().to_string();
+            let ir = module.ir_text();
             assert_eq!(
                 header_offset_in_ir(&ir, "strong"),
                 Some(SHARED_STRONG_OFFSET),
@@ -225,7 +218,7 @@ mod tests {
         ] {
             with_base!(ctx, module, builder, fb, base, {
                 shared_header_field(&fb, base, offset, kind, name).expect("emits");
-                let ir = module.print_to_string().to_string();
+                let ir = module.ir_text();
                 assert_eq!(
                     header_offset_in_ir(&ir, name),
                     Some(offset),
@@ -243,8 +236,9 @@ mod tests {
         with_base!(ctx, module, builder, fb, base, {
             let width = |a: Addr<'_>| -> i64 {
                 a.holds()
-                    .into_int_type()
-                    .get_bit_width()
+                    .as_int()
+                    .expect("an integer type")
+                    .bits()
                     .checked_div(8)
                     .expect("a byte width")
                     .into()
@@ -282,11 +276,11 @@ mod tests {
         with_base!(ctx, module, builder, fb, base, {
             let addr = fb.array_len_field(base, "len").expect("emits");
             assert_eq!(
-                u64::from(addr.holds().into_int_type().get_bit_width()),
+                u64::from(addr.holds().as_int().expect("an integer type").bits()),
                 u64::from(ARRAY_HEADER_KIND.bits()),
                 "the slot holds what ARRAY_HEADER_KIND declares"
             );
-            let ir = module.print_to_string().to_string();
+            let ir = module.ir_text();
             assert_eq!(
                 header_offset_in_ir(&ir, "len"),
                 Some(ARRAY_LEN_OFFSET),
@@ -299,7 +293,7 @@ mod tests {
     fn test_array_cap_field_uses_the_common_offset() {
         with_base!(ctx, module, builder, fb, base, {
             fb.array_cap_field(base, "cap").expect("emits");
-            let ir = module.print_to_string().to_string();
+            let ir = module.ir_text();
             assert_eq!(
                 header_offset_in_ir(&ir, "cap"),
                 Some(ARRAY_CAP_OFFSET),
@@ -322,11 +316,11 @@ mod tests {
         with_base!(ctx, module, builder, fb, base, {
             let addr = fb.string_len_field(base, "slen").expect("emits");
             assert_eq!(
-                u64::from(addr.holds().into_int_type().get_bit_width()),
+                u64::from(addr.holds().as_int().expect("an integer type").bits()),
                 u64::from(STRING_LEN_KIND.bits()),
                 "the slot holds what STRING_LEN_KIND declares"
             );
-            let ir = module.print_to_string().to_string();
+            let ir = module.ir_text();
             assert_eq!(
                 header_offset_in_ir(&ir, "slen"),
                 Some(STRING_LEN_OFFSET),
@@ -349,7 +343,7 @@ mod tests {
                     base,
                     STRING_HEADER_SIZE,
                     ARRAY_CAP_OFFSET,
-                    fb.int_type_of(STRING_LEN_KIND).as_basic_type_enum(),
+                    fb.int_type_of(STRING_LEN_KIND).into(),
                     "bad",
                 )
                 .is_err(),

@@ -37,10 +37,11 @@
 //! (each attribute lands at the position the plan names), [`scoped_cache`]
 //! (an invalidation empties exactly the scopes it claims).
 
-use inkwell::builder::Builder;
-use inkwell::context::Context;
-use inkwell::module::Module;
-use inkwell::values::FunctionValue;
+use axle_common::IntBits;
+
+use crate::calls::FnParams;
+use crate::ir::{Builder, Context, Function, Instruction};
+use crate::module::Module;
 
 /// Assert the module is valid IR, printing it on failure.
 macro_rules! assert_valid {
@@ -48,7 +49,7 @@ macro_rules! assert_valid {
         assert!(
             $module.verify().is_ok(),
             "module.verify() rejected the IR:\n{}",
-            $module.print_to_string().to_string()
+            $module.ir_text()
         );
     };
 }
@@ -95,17 +96,37 @@ mod terminators;
 mod vector;
 mod window;
 
+/// The opcode `inst` was emitted as, read off its printed form.
+///
+/// Read from the text rather than from LLVM's opcode enum because the enum is
+/// a dependency's vocabulary the kernel does not publish, and the printed
+/// opcode is the same fact — `sext` against `zext` is exactly what a
+/// signedness flag reaching the instruction looks like.
+fn opcode_of(inst: Instruction<'_>) -> String {
+    let text = inst.text();
+    let mut words = text.split_whitespace().skip_while(|w| *w != "=").skip(1);
+    words
+        .next()
+        .or_else(|| text.split_whitespace().next())
+        .unwrap_or("")
+        .to_string()
+}
+
+/// Whether `inst` is the two-edged branch a `!prof` weight profile attaches
+/// to. An unconditional `br` prints its single destination and no condition.
+fn is_conditional_branch(inst: Instruction<'_>) -> bool {
+    let text = inst.text();
+    text.split_whitespace().next() == Some("br") && text.contains(" i1 ")
+}
+
 /// A `fn f(i64) -> i64` with the builder positioned at a fresh `entry` block —
 /// the scaffolding every test in this module would otherwise repeat.
-///
-/// Raw inkwell on purpose: it assembles a module and a builder *before* a
-/// `FnBuilder` exists to wrap them, which is the one place in these tests where
-/// reaching for the kernel's doors would be describing the wrong thing.
-fn i64_fn_fixture(ctx: &Context) -> (Module<'_>, Builder<'_>, FunctionValue<'_>) {
-    let module = ctx.create_module("t");
-    let builder = ctx.create_builder();
-    let i64t = ctx.i64_type();
-    let f = module.add_function("f", i64t.fn_type(&[i64t.into()], false), None);
-    builder.position_at_end(ctx.append_basic_block(f, "entry"));
+fn i64_fn_fixture(ctx: &Context) -> (Module<'_>, Builder<'_>, Function<'_>) {
+    let module = ctx.open_module("t");
+    let builder = ctx.open_builder();
+    let i64t = ctx.types().int(IntBits::B64);
+    let f = module.declare_function("f", FnParams::new().and(i64t).fn_type(i64t), None);
+    let ir = builder.ir();
+    ir.position(ir.append_in(f, "entry"));
     (module, builder, f)
 }

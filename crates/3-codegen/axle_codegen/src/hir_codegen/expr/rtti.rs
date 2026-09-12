@@ -32,13 +32,12 @@
 //! it sits: `tag_slot_ptr` for a class-typed receiver, `header_tag_ptr` for a
 //! trait-typed one.
 
-use inkwell::values::{BasicValueEnum, PointerValue};
+use axle_common::limits;
+use axle_hir::{HirExpr, HirTypeDef, TypeId};
 
 use axle_codegen_kernel::compare::IntCmp;
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Addr, Cond};
-use axle_common::limits;
-use axle_hir::{HirExpr, HirTypeDef, TypeId};
+use axle_codegen_kernel::ir::{Addr, Cond, Pointer, Value};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -55,7 +54,7 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
     against: TypeId,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let recv_class = expr
         .ty
         .peel_class_id()
@@ -97,7 +96,7 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
 fn tag_pointer<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     recv_class: TypeId,
-    recv_ptr: PointerValue<'ctx>,
+    recv_ptr: Pointer<'ctx>,
 ) -> Result<Addr<'ctx>, CodegenError> {
     match cg.type_def(recv_class) {
         Some(HirTypeDef::Class { .. } | HirTypeDef::Exception { .. }) => {

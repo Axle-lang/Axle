@@ -14,14 +14,14 @@
 //! position names, so the caller does not have to say which. Exit: the
 //! builder sits in the walk's exit block, the destination buffer filled.
 
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::{IntValue, PointerValue};
+use axle_common::IntBits;
+use axle_hir::HirType;
 
 use axle_codegen_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_kernel::compare::Signedness;
-use axle_codegen_kernel::ir::ElemGep;
+use axle_codegen_kernel::ir::{ElemGep, Int, Pointer};
 use axle_codegen_kernel::regions::{CountedLoop, CountedLoopLabels};
-use axle_hir::HirType;
+use axle_codegen_kernel::types::Repr;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::array_storage::widen_to_storage;
@@ -32,15 +32,15 @@ use crate::labels;
 /// The narrowing walk's two buffers and the element type it converts through.
 pub(super) struct NarrowWalk<'ctx, 'a> {
     /// The `i64[count]` scratch buffer `axle_join_take_raw` handed over.
-    pub(super) raw: PointerValue<'ctx>,
+    pub(super) raw: Pointer<'ctx>,
     /// The freshly allocated `T[count]` the walk fills.
-    pub(super) dst: PointerValue<'ctx>,
+    pub(super) dst: Pointer<'ctx>,
     /// How many children settled.
-    pub(super) count: IntValue<'ctx>,
+    pub(super) count: Int<'ctx>,
     /// `T` — only codegen knows it (CONV-001).
     pub(super) elem: &'a HirType,
     /// `T`'s storage-shaped LLVM type, which the destination GEP strides by.
-    pub(super) elem_storage: BasicTypeEnum<'ctx>,
+    pub(super) elem_storage: Repr<'ctx>,
 }
 
 /// Walk the raw `i64[count]` buffer, narrowing each element to `T` and storing
@@ -49,7 +49,7 @@ pub(super) fn narrow_children_into<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     walk: NarrowWalk<'ctx, '_>,
 ) -> Result<(), CodegenError> {
-    let i64_ty = cg.context.i64_type();
+    let i64_ty = cg.types().int(IntBits::B64);
 
     // A raw kernel entry-alloca (not `cg.entry_slot`): the latter
     // registers a matching `llvm.lifetime.end` against the *outer* function's

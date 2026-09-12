@@ -5,13 +5,12 @@
 //! Everything a block does *inside* itself is elsewhere: `arith`, `bitwise`,
 //! `casts`, `memory`, `aggregate`, `atomics`, `calls_emit`.
 
-use inkwell::types::BasicType;
-use inkwell::values::{
-    BasicValue, BasicValueEnum, FloatValue, InstructionValue, IntValue, PointerValue,
-};
+use inkwell::values::BasicValue;
 
+use super::sealed::Wraps;
 use super::{
-    Block, Cond, FloatCmp, FnBuilder, IntCmp, IrResult, PhiSeal, TERMINATED_RET, TERMINATED_SWITCH,
+    Block, Cond, Float, FloatCmp, FnBuilder, Instruction, Int, IntCmp, IrResult, PhiSeal, Pointer,
+    Repr, Value, TERMINATED_RET, TERMINATED_SWITCH,
 };
 use crate::diamond::BranchOutcome;
 
@@ -22,9 +21,10 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when the current block is already terminated
     /// (a second terminator is invalid IR); otherwise propagates an
     /// inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn ret(&self, value: Option<&dyn BasicValue<'ctx>>) -> IrResult<InstructionValue<'ctx>> {
+    pub fn ret(&self, value: Option<Value<'ctx>>) -> IrResult<Instruction<'ctx>> {
         self.require_open_block(TERMINATED_RET)?;
-        Ok(self.builder.build_return(value)?)
+        let value = value.map(Wraps::llvm);
+        self.emit(|b| b.build_return(value.as_ref().map(|v| v as &dyn BasicValue<'ctx>)))
     }
 
     /// Integer comparison. [`IntCmp`] states the relation and, where it
@@ -35,16 +35,11 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     pub fn int_compare(
         &self,
         cmp: IntCmp,
-        lhs: IntValue<'ctx>,
-        rhs: IntValue<'ctx>,
+        lhs: Int<'ctx>,
+        rhs: Int<'ctx>,
         name: &str,
     ) -> IrResult<Cond<'ctx>> {
-        Ok(Cond::wrap(self.builder.build_int_compare(
-            cmp.to_llvm(),
-            lhs,
-            rhs,
-            name,
-        )?))
+        self.emit(|b| b.build_int_compare(cmp.llvm(), lhs.llvm(), rhs.llvm(), name))
     }
 
     /// Pointer comparison `lhs <op> rhs`. LLVM accepts `icmp` directly on
@@ -56,16 +51,11 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     pub fn ptr_compare(
         &self,
         cmp: IntCmp,
-        lhs: PointerValue<'ctx>,
-        rhs: PointerValue<'ctx>,
+        lhs: Pointer<'ctx>,
+        rhs: Pointer<'ctx>,
         name: &str,
     ) -> IrResult<Cond<'ctx>> {
-        Ok(Cond::wrap(self.builder.build_int_compare(
-            cmp.to_llvm(),
-            lhs,
-            rhs,
-            name,
-        )?))
+        self.emit(|b| b.build_int_compare(cmp.llvm(), lhs.llvm(), rhs.llvm(), name))
     }
 
     /// Stack-allocate a `ty` slot named `name` **at the current insertion
@@ -77,12 +67,10 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub(crate) fn alloca<T: BasicType<'ctx>>(
-        &self,
-        ty: T,
-        name: &str,
-    ) -> IrResult<PointerValue<'ctx>> {
-        Ok(self.builder.build_alloca(ty, name)?)
+    pub(crate) fn alloca(&self, ty: impl Into<Repr<'ctx>>, name: &str) -> IrResult<Pointer<'ctx>> {
+        Ok(Pointer::wrap(
+            self.builder.build_alloca(ty.into().llvm(), name)?,
+        ))
     }
 
     /// Float comparison. [`FloatCmp`] names the source operator and carries
@@ -93,14 +81,14 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     pub fn float_compare(
         &self,
         cmp: FloatCmp,
-        lhs: FloatValue<'ctx>,
-        rhs: FloatValue<'ctx>,
+        lhs: Float<'ctx>,
+        rhs: Float<'ctx>,
         name: &str,
     ) -> IrResult<Cond<'ctx>> {
         Ok(Cond::wrap(self.builder.build_float_compare(
-            cmp.to_llvm(),
-            lhs,
-            rhs,
+            cmp.llvm(),
+            lhs.llvm(),
+            rhs.llvm(),
             name,
         )?))
     }
@@ -114,16 +102,16 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub(crate) fn switch(
         &self,
-        value: IntValue<'ctx>,
+        value: Int<'ctx>,
         else_block: Block<'ctx>,
-        cases: &[(IntValue<'ctx>, Block<'ctx>)],
-    ) -> IrResult<InstructionValue<'ctx>> {
+        cases: &[(Int<'ctx>, Block<'ctx>)],
+    ) -> IrResult<Instruction<'ctx>> {
         self.require_open_block(TERMINATED_SWITCH)?;
-        let raw: Vec<_> = cases
+        let arms: Vec<_> = cases
             .iter()
-            .map(|(tag, block)| (*tag, block.raw()))
+            .map(|(tag, block)| (tag.llvm(), block.llvm()))
             .collect();
-        Ok(self.builder.build_switch(value, else_block.raw(), &raw)?)
+        self.emit(|b| b.build_switch(value.llvm(), else_block.llvm(), &arms))
     }
 
     /// Branch the current block to `dst` and report which block that was, or
@@ -161,7 +149,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     pub(crate) fn branch_to_with(
         &self,
         dst: Block<'ctx>,
-        value: Option<BasicValueEnum<'ctx>>,
+        value: Option<Value<'ctx>>,
     ) -> IrResult<BranchOutcome<'ctx>> {
         let exit = self.branch_to(dst)?;
         BranchOutcome::read(exit.and(value), exit)
@@ -175,12 +163,14 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn phi_seal<T: BasicType<'ctx>>(
+    pub fn phi_seal(
         &self,
-        ty: T,
+        ty: impl Into<Repr<'ctx>>,
         name: &str,
     ) -> IrResult<super::PhiSeal<'ctx>> {
-        Ok(PhiSeal::new(self.builder.build_phi(ty, name)?))
+        Ok(PhiSeal::new(
+            self.builder.build_phi(ty.into().llvm(), name)?,
+        ))
     }
 
     // The safe field GEP lives here; general pointer arithmetic is the

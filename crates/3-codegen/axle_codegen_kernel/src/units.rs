@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 use std::thread;
 
-use inkwell::context::Context;
+use crate::context::Context;
 
 /// Why one unit did not produce its object file.
 ///
@@ -63,7 +63,7 @@ where
             .map(|(index, output)| {
                 let emit = &emit;
                 scope.spawn(move || {
-                    let context = Context::create();
+                    let context = Context::new();
                     emit(&context, index, output)
                 })
             })

@@ -30,15 +30,15 @@
 //! immediately above the user-visible pointer — the array layout
 //! is `[ i64 capacity | i64 length ] [ T x capacity ]`.
 
-use inkwell::values::PointerValue;
+use axle_common::abi::fn_name;
+use axle_common::limits::{ARRAY_HEADER_KIND, ARRAY_HEADER_SIZE};
+use axle_common::IntBits;
+use axle_hir::{ArrayElementCleanup, HirExpr, HirType};
 
 use axle_codegen_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_kernel::compare::Signedness;
-use axle_codegen_kernel::ir::ElemGep;
+use axle_codegen_kernel::ir::{ElemGep, Pointer};
 use axle_codegen_kernel::regions::{CountedLoop, CountedLoopLabels, NullGuard, NullGuardLabels};
-use axle_common::abi::fn_name;
-use axle_common::limits::{ARRAY_HEADER_KIND, ARRAY_HEADER_SIZE};
-use axle_hir::{ArrayElementCleanup, HirExpr, HirType};
 
 use super::refcount::{self, PointerNullability};
 use super::runtime_call::RuntimeCall;
@@ -47,8 +47,9 @@ use super::{dtor, transitions, ProgramCodegen};
 use crate::abi_resolver::runtime_symbol;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
-use crate::hir_codegen::mem::ObjectHeaders;
-use crate::hir_codegen::mem::{array_total_bytes, dynamic_array_alloc_base, ArraySize, CountBound};
+use crate::hir_codegen::mem::{
+    array_total_bytes, dynamic_array_alloc_base, ArraySize, CountBound, ObjectHeaders,
+};
 use crate::labels;
 
 /// `FreeArray` lowering from a HIR expression that evaluates to the array
@@ -76,7 +77,7 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
 /// storage slot.
 pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    arr_ptr: PointerValue<'ctx>,
+    arr_ptr: Pointer<'ctx>,
     arr_ty: &HirType,
     element_cleanup: &ArrayElementCleanup,
 ) -> Result<(), CodegenError> {
@@ -170,7 +171,7 @@ pub(in crate::hir_codegen) fn null_guard_labels() -> NullGuardLabels<'static> {
 pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     arr_ty: &HirType,
-    base: PointerValue<'ctx>,
+    base: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
     // Not a `T[]`, or an element type with no LLVM storage mapping: the
     // exact byte size the allocation used cannot be recomputed, so release
@@ -221,7 +222,7 @@ pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(
 /// literal (the static length-tag), so no guard is needed here.
 pub(in crate::hir_codegen) fn emit_free_string_slot<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    slot_ptr: PointerValue<'ctx>,
+    slot_ptr: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
     let free_sym = runtime_symbol(fn_name::STRING_FREE)?;
     RuntimeCall::new(cg, free_sym)
@@ -243,7 +244,7 @@ pub(in crate::hir_codegen) fn emit_free_string_slot<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn emit_dtor_then_free<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     class: Option<axle_hir::TypeId>,
-    ptr: PointerValue<'ctx>,
+    ptr: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
     if let Some(class) = class {
         dtor::emit_if_any(cg, class, ptr)?;
@@ -260,14 +261,14 @@ pub(in crate::hir_codegen) fn emit_dtor_then_free<'ctx, 'hir>(
 /// slot's pointer, run `body` for every non-null slot.
 fn emit_element_walk<'ctx, 'hir, F>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    arr_ptr: PointerValue<'ctx>,
+    arr_ptr: Pointer<'ctx>,
     mut body: F,
 ) -> Result<(), CodegenError>
 where
-    F: FnMut(&mut ProgramCodegen<'ctx, 'hir>, PointerValue<'ctx>) -> Result<(), CodegenError>,
+    F: FnMut(&mut ProgramCodegen<'ctx, 'hir>, Pointer<'ctx>) -> Result<(), CodegenError>,
 {
-    let i64_ty = cg.context.i64_type();
-    let opaque_ptr_ty = cg.opaque_ptr_type();
+    let i64_ty = cg.types().int(IntBits::B64);
+    let opaque_ptr_ty = cg.pointer_type();
 
     // The kernel's length door owns the offset and the SAFETY of the backward
     // GEP, so the free walk, the header write and the bounds guard all reach

@@ -259,6 +259,13 @@ pub const FLOAT_BITS_NON_F32_F64: &str =
 // "Leaked past sema" markers + `super` / `spawn` lowering preconditions
 // live in the sibling [`super::gate_violations`] module (re-exported).
 
+/// A string literal's bytes are constants by construction and its global is
+/// `{ i64, [N x i8] }`, so both the fold and the payload offset are decided
+/// before a single instruction exists. Either answering `None` means the
+/// literal reached codegen in a shape sema does not produce.
+pub const STRING_LITERAL_NOT_CONSTANT: &str =
+    "a string literal must fold to a constant global with its payload past the length header";
+
 pub const STRING_CONCAT_EMPTY: &str =
     "StringConcat reached codegen with no parts — sema invariant violated \
      (HIR `StringConcat` is produced from `a + b` or interpolation, ≥ 2 ops)";
@@ -314,8 +321,6 @@ pub const FILL_HEAP_BUFFER_UNSIZED_ELEMENT: &str =
 pub const MALLOC_RETURNED_NO_VALUE: &str = "malloc returned no value";
 pub const CALLOC_RETURNED_NO_VALUE: &str = "calloc returned no value";
 pub const FPTOSI_SAT_NO_VALUE: &str = "fptosi.sat intrinsic returned no value";
-pub const FPTOSI_SAT_UNKNOWN_FLOAT_WIDTH: &str =
-    "fptosi.sat: source float type is neither f32 nor f64";
 pub const MALLOC_ARRAY_UNSIZED_ELEMENT: &str =
     "malloc_array: element storage type has no static size for the header byte count";
 pub const MALLOC_ARRAY_SIZE_OVERFLOW: &str =
@@ -374,8 +379,8 @@ pub const DEREF_LVALUE_OPERAND_NOT_POINTER: &str =
 /// operand after coercion to the result type — sema's `compound`
 /// bitwise gate (mirror of `binary::bit::check`) should have rejected
 /// `f &= g` / `b ^= c` upstream with E0001. Surfacing this as a typed
-/// internal error keeps `apply_bit_op` from panicking inside inkwell's
-/// `into_int_value()` on a `FloatValue`.
+/// internal error keeps `apply_bit_op` from meeting a float where it
+/// narrows its operand to an integer.
 pub const COMPOUND_BIT_NON_INTEGER: &str =
     "compound bitwise op lowered a non-integer operand — sema's bitwise gate \
      should have rejected a float / bool compound bit";
@@ -385,7 +390,7 @@ pub const COMPOUND_BIT_NON_INTEGER: &str =
 /// coercion. The `Vec` result type is routed to `arith_vector` before
 /// this point, so a non-integer here means an unexpected LLVM shape;
 /// surfacing it as a typed internal error keeps `apply_arith_op` from
-/// panicking inside inkwell's `into_int_value()`.
+/// meeting one where it narrows its operand to an integer.
 pub const COMPOUND_ARITH_NON_INTEGER: &str =
     "compound arithmetic op lowered a non-integer operand on the integer path";
 
@@ -533,9 +538,12 @@ pub const REFCOUNT_OP_NOT_POINTER: &str = "refcount inc/dec lowered with a non-p
 /// actual LLVM type. The HIR invariant for every site that calls
 /// `expect_pointer` is "the operand lowers to a pointer" ; reaching
 /// this branch always points at a sema/HIR drift.
-pub fn expected_pointer_at(site: &'static str, ty: impl Debug) -> String {
+///
+/// `ty` is rendered as the IR spells it (`i64`, `ptr`), not as the back end's
+/// own struct: the reader is about to go and look at the module.
+pub fn expected_pointer_at(site: &'static str, ty: impl Display) -> String {
     format!(
-        "{site}: expected a pointer SSA value, got {ty:?} \
+        "{site}: expected a pointer SSA value, got {ty} \
          — sema invariant violated"
     )
 }
@@ -727,8 +735,8 @@ mod tests {
     #[test]
     fn test_expected_pointer_at_orders_site_then_type() {
         assert_eq!(
-            expected_pointer_at("refcount_dec", "IntType"),
-            "refcount_dec: expected a pointer SSA value, got \"IntType\" \
+            expected_pointer_at("refcount_dec", "i64"),
+            "refcount_dec: expected a pointer SSA value, got i64 \
          — sema invariant violated"
         );
     }
@@ -740,8 +748,8 @@ mod tests {
     #[test]
     fn test_expected_pointer_at_distinguishes_call_sites() {
         assert_ne!(
-            expected_pointer_at("free", "IntType"),
-            expected_pointer_at("refcount_dec", "IntType")
+            expected_pointer_at("free", "i64"),
+            expected_pointer_at("refcount_dec", "i64")
         );
     }
 

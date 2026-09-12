@@ -9,10 +9,9 @@
 //! [`super::HirLoopBuilder`]. It honours the same sema-stamped loop
 //! payload, `HirLoopMeta::arena_per_iteration` included.
 
-use inkwell::values::BasicValueEnum;
-
-use axle_codegen_kernel::ir::{Block, PhiSeal};
 use axle_hir::{HirBlock, HirExpr, RangeSignedness};
+
+use axle_codegen_kernel::ir::{Block, PhiSeal, Value};
 
 use super::{metadata, precheck};
 use crate::error::{internal_err, msg, CodegenError};
@@ -143,7 +142,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // the latch below.
     cg.ir().position(blocks.header);
     let mut phi = cg.ir().phi_seal(ll_elem, labels::LL_LOOP_IND_LOAD)?;
-    let i_value: BasicValueEnum<'ctx> = phi.value();
+    let i_value: Value<'ctx> = phi.value();
     cg.state
         .bindings
         .locals
@@ -184,8 +183,8 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // Both predecessors terminate by this point — the preheader with its
     // branch into the header, the increment block with its back-edge — which
     // is the condition for wiring the φ at all.
-    phi.add_incoming(&lo_val, preheader_bb)
-        .add_incoming(&next_value, increment_bb);
+    phi.add_incoming(lo_val, preheader_bb)
+        .add_incoming(next_value, increment_bb);
     close_induction(cg, phi, local_id)?;
     cg.ir().position(blocks.exit);
     Ok(())
@@ -279,7 +278,7 @@ fn seed_preheader<'ctx, 'hir>(
     range: &axle_hir::HirRangeBinary,
     elem_ty: &axle_hir::HirType,
     bounds_prechecks: &[axle_hir::HirBoundsPrecheck],
-) -> Result<(BasicValueEnum<'ctx>, Block<'ctx>), CodegenError> {
+) -> Result<(Value<'ctx>, Block<'ctx>), CodegenError> {
     // Sema marks the for-of induction variable `Const` — bound once per
     // iteration, never written — which is what lets `i` be carried as a
     // φ-driven SSA value rather than an alloca, the shape `mem2reg` would
@@ -302,10 +301,10 @@ fn seed_preheader<'ctx, 'hir>(
 fn emit_increment<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     blocks: &RangeBlocks<'ctx>,
-    i_value: BasicValueEnum<'ctx>,
+    i_value: Value<'ctx>,
     vectorize_hint: Option<axle_common::VectorizeHint>,
     induction_nuw: InductionNuw,
-) -> Result<(BasicValueEnum<'ctx>, Block<'ctx>), CodegenError> {
+) -> Result<(Value<'ctx>, Block<'ctx>), CodegenError> {
     match blocks.update {
         Some(update) => Ok((
             emit_range_update(

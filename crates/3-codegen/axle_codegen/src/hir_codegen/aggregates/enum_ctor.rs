@@ -13,10 +13,10 @@
 //! payload-bearing enum routes here with an empty payload: the alloca is zeroed
 //! and only the tag is written.
 
-use inkwell::types::{BasicType, BasicTypeEnum};
-use inkwell::values::BasicValueEnum;
-
 use axle_hir::{HirExpr, TypeId};
+
+use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::types::Repr;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
@@ -30,7 +30,7 @@ pub(in crate::hir_codegen) fn enum_ctor<'ctx, 'hir>(
     variant_index: u32,
     discriminant: i64,
     payload: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let mut values = Vec::with_capacity(payload.len());
     for arg in payload {
         values.push(cg.lower_expr(arg)?);
@@ -51,21 +51,19 @@ pub(in crate::hir_codegen) fn build_enum_value<'ctx, 'hir>(
     enum_ty: TypeId,
     variant_index: u32,
     discriminant: i64,
-    payload: &[BasicValueEnum<'ctx>],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    payload: &[Value<'ctx>],
+) -> Result<Value<'ctx>, CodegenError> {
     let enum_st = cg
         .mcg
         .type_mapper
         .user_type(enum_ty.0)
         .ok_or_else(|| internal_err(msg::scoped_path_not_enum(enum_ty)))?;
-    let BasicTypeEnum::IntType(tag_ty) = enum_st
-        .get_field_type_at_index(0)
-        .ok_or_else(|| internal_err(msg::enum_backing_not_int(enum_ty)))?
-    else {
-        return Err(internal_err(msg::enum_backing_not_int(enum_ty)));
-    };
+    let tag_ty = enum_st
+        .field(0)
+        .and_then(Repr::as_int)
+        .ok_or_else(|| internal_err(msg::enum_backing_not_int(enum_ty)))?;
 
-    let slot = cg.entry_slot(enum_st.as_basic_type_enum(), labels::LL_ENUM_CTOR_ALLOCA)?;
+    let slot = cg.entry_slot(enum_st.into(), labels::LL_ENUM_CTOR_ALLOCA)?;
     // A nullary variant of a payload-bearing enum writes only the tag, so the
     // shared `storage` union is left indeterminate without this. Zero it before
     // the tag write so the value's padding/inactive-variant bytes are
@@ -110,13 +108,13 @@ pub(in crate::hir_codegen) fn build_enum_value<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirFunction, HirMatch, HirMatchArm,
         HirNodeId, HirPattern, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId,
     };
+
+    use axle_codegen_kernel::ir::Context;
 
     use crate::hir_codegen::compile_hir_to_module;
 
@@ -225,7 +223,7 @@ mod tests {
         };
         hir.push_function(f);
 
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         module
             .verify()
@@ -323,7 +321,7 @@ mod tests {
         };
         hir.push_function(f);
 
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         module.verify().unwrap_or_else(|e| {
             panic!(
@@ -368,10 +366,10 @@ mod tests {
         };
         hir.push_function(f);
 
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         module.verify().unwrap();
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(
             ir.contains("zeroinitializer"),
             "nullary-variant ctor must zero the enum storage union — IR was:\n{}",

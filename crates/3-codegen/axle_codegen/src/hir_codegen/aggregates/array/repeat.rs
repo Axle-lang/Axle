@@ -5,9 +5,10 @@
 //! sema by `axle_sema::hir_analyses::alloc_routing`; codegen matches the
 //! stamped variant and emits the corresponding LLVM IR sequence.
 
-use inkwell::values::BasicValueEnum;
-
+use axle_common::IntBits;
 use axle_hir::{HirAllocStrategy, HirExpr, MallocRuntimeCheck};
+
+use axle_codegen_kernel::ir::Value;
 
 use super::alloc::{malloc_array_buffer, try_calloc_buffer, try_stack_alloc_buffer};
 use super::fill::fill_heap_buffer_with;
@@ -36,7 +37,7 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
     strategy: HirAllocStrategy,
     fill_byte: Option<u8>,
     headered: bool,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // A `headered` store into a dynamic `T[]` slot lays out the
     // `[capacity|length]` header exactly like `malloc<T>(n)` and returns
     // the user pointer past it — so the slot's bounds-check (`ptr - 8`)
@@ -73,7 +74,10 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
     // constant. `StackAlloca` and the memset arm of the malloc path
     // consume it; the loop arm consumes `v` when it is `None`.
     let fill_byte_v = fill_byte
-        .map(|b| cg.ir().const_exact(cg.context.i8_type(), i128::from(b)))
+        .map(|b| {
+            cg.ir()
+                .const_exact(cg.types().int(IntBits::B8), i128::from(b))
+        })
         .transpose()?;
 
     match strategy {
@@ -131,7 +135,7 @@ fn array_repeat_headered<'ctx, 'hir>(
     uninit_ok: bool,
     strategy: HirAllocStrategy,
     fill_byte: Option<u8>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let zero_fill = fill_byte == Some(0);
     // `malloc_array` guards a negative count itself; the guard goes when sema
     // proved the count non-negative. Read off the recorded interval, not off the
@@ -175,7 +179,10 @@ fn array_repeat_headered<'ctx, 'hir>(
     let v_raw = cg.lower_expr(value)?;
     let v = array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
     let fill_byte_v = fill_byte
-        .map(|b| cg.ir().const_exact(cg.context.i8_type(), i128::from(b)))
+        .map(|b| {
+            cg.ir()
+                .const_exact(cg.types().int(IntBits::B8), i128::from(b))
+        })
         .transpose()?;
     fill_heap_buffer_with(cg, buffer_ptr, &value.ty, count_v, v, fill_byte_v)?;
     Ok(buffer)

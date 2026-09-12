@@ -9,9 +9,9 @@
 //! *address* rather than the buffer, which is the only question the
 //! GEP base depends on.
 
-use inkwell::values::{BasicValueEnum, PointerValue};
-
 use axle_hir::{HirExpr, HirExprKind, HirType};
+
+use axle_codegen_kernel::ir::{Pointer, Value};
 
 use super::{cached_struct_field_gep, compute_index_gep, GepPlan};
 use crate::error::{internal_err, msg, CodegenError};
@@ -33,7 +33,7 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     tmp_label: &str,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Pointer<'ctx>, CodegenError> {
     match &receiver.kind {
         // Local of a heap-pointer type stores **the pointer** in its
         // alloca, not the buffer. GEPing into the alloca directly would
@@ -72,15 +72,17 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
         }
         _ => {
             let recv_val = cg.lower_expr(receiver)?;
-            match recv_val {
-                BasicValueEnum::PointerValue(p) => Ok(p),
-                BasicValueEnum::ArrayValue(_) => Ok(cg
-                    .entry_alloca_init(recv_val.get_type(), recv_val, tmp_label)?
-                    .ptr()),
-                _ => Err(internal_err(msg::index_receiver_not_indexable(
-                    &receiver.ty,
-                ))),
+            if let Some(p) = recv_val.as_pointer() {
+                return Ok(p);
             }
+            if recv_val.as_array().is_some() {
+                return Ok(cg
+                    .entry_alloca_init(recv_val.repr(), recv_val, tmp_label)?
+                    .ptr());
+            }
+            Err(internal_err(msg::index_receiver_not_indexable(
+                &receiver.ty,
+            )))
         }
     }
 }
@@ -115,7 +117,7 @@ pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     tmp_label: &str,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Pointer<'ctx>, CodegenError> {
     // A `Local` / `Param` keeps its own resolution even when its type is
     // pointer-like: `receiver_base_ptr` loads the pointer *and* caches the load
     // per block, which the generic lowering below would forgo.
@@ -192,9 +194,9 @@ pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
 fn cached_heap_pointer_payload<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver_ty: &HirType,
-    slot_ptr: PointerValue<'ctx>,
+    slot_ptr: Pointer<'ctx>,
     cache_key: HeapPtrSlot,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Pointer<'ctx>, CodegenError> {
     // Dynamic-sized arrays (`T[]`) and typed raw pointers (`ptr<T>`)
     // lower to an opaque pointer at the LLVM level — the local / param
     // alloca holds the buffer address, not the inline buffer. Treat
@@ -224,7 +226,7 @@ fn index_place_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     access: super::IndexAccess<'_>,
     plan: GepPlan<'_>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Pointer<'ctx>, CodegenError> {
     Ok(compute_index_gep(cg, access, plan)?.ptr())
 }
 
@@ -240,15 +242,11 @@ fn index_place_ptr<'ctx, 'hir>(
 /// the invariant break surfaces as a `CodegenError`, never a crash that
 /// could unwind across the FFI boundary (CONV-021/023).
 fn direct_slot_ptr<'ctx>(
-    v: BasicValueEnum<'ctx>,
+    v: Value<'ctx>,
     receiver: &HirExpr,
-) -> Result<PointerValue<'ctx>, CodegenError> {
-    match v {
-        BasicValueEnum::PointerValue(p) => Ok(p),
-        _ => Err(internal_err(msg::index_receiver_not_indexable(
-            &receiver.ty,
-        ))),
-    }
+) -> Result<Pointer<'ctx>, CodegenError> {
+    v.as_pointer()
+        .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))
 }
 
 /// Load the heap-buffer pointer held in `slot_ptr` once per block,
@@ -257,13 +255,13 @@ fn direct_slot_ptr<'ctx>(
 /// or a call, both of which clear the cache.
 fn load_cached_heap_pointer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    slot_ptr: PointerValue<'ctx>,
+    slot_ptr: Pointer<'ctx>,
     cache_key: HeapPtrSlot,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Pointer<'ctx>, CodegenError> {
     if let Some(cached) = cg.cached_heap_ptr(cache_key) {
         return Ok(cached);
     }
-    let ptr_ty = cg.opaque_ptr_type();
+    let ptr_ty = cg.pointer_type();
     let loaded = cg.ir().load(ptr_ty, slot_ptr, labels::LL_HEAP_PTR_LOAD)?;
     cg.record_heap_ptr(cache_key, loaded);
     Ok(loaded)

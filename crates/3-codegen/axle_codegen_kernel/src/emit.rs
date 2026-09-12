@@ -14,8 +14,10 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use inkwell::module::Module;
-use inkwell::targets::{FileType, TargetMachine};
+use inkwell::targets::FileType;
+
+use crate::ir_module::Module;
+use crate::target::Machine;
 
 /// What a module is written out as.
 ///
@@ -31,7 +33,7 @@ pub enum EmitFormat {
 }
 
 impl EmitFormat {
-    fn to_llvm(self) -> FileType {
+    fn llvm(self) -> FileType {
         match self {
             EmitFormat::Object => FileType::Object,
             EmitFormat::Assembly => FileType::Assembly,
@@ -75,11 +77,12 @@ pub struct EmitTimings {
 /// [`BackendError::InvalidModule`] when the module does not verify;
 /// [`BackendError::WriteFailed`] when the machine cannot emit it.
 pub fn verify_and_write(
-    machine: &TargetMachine,
+    machine: &Machine,
     module: &Module<'_>,
     format: EmitFormat,
     path: &Path,
 ) -> Result<EmitTimings, BackendError> {
+    let module = module.llvm();
     let started = Instant::now();
     module
         .verify()
@@ -88,7 +91,8 @@ pub fn verify_and_write(
 
     let started = Instant::now();
     machine
-        .write_to_file(module, format.to_llvm(), path)
+        .llvm()
+        .write_to_file(module, format.llvm(), path)
         .map_err(|e| BackendError::WriteFailed(e.to_string()))?;
     Ok(EmitTimings {
         verify,
@@ -101,45 +105,45 @@ mod tests {
     use std::path::PathBuf;
     use std::{env, fs, process};
 
-    use inkwell::context::Context;
-    use inkwell::OptimizationLevel;
-
     use super::*;
-    use crate::target::{build_machine, DEFAULT_CODE_MODEL, DEFAULT_RELOC};
+    use crate::calls::FnParams;
+    use crate::ir::Context;
+    use crate::target::{build_machine, host_triple, OptLevel, DEFAULT_RELOC};
 
     /// A machine for the host, so the test exercises the real backend.
-    fn host_machine() -> TargetMachine {
-        inkwell::targets::Target::initialize_native(
-            &inkwell::targets::InitializationConfig::default(),
-        )
-        .expect("native target must initialise");
-        build_machine(
-            &TargetMachine::get_default_triple(),
-            "generic",
-            "",
-            OptimizationLevel::None,
-            DEFAULT_RELOC,
-            DEFAULT_CODE_MODEL,
-        )
-        .expect("a machine for the host triple must build")
+    fn host_machine() -> Machine {
+        build_machine(host_triple(), "generic", "", OptLevel::None, DEFAULT_RELOC)
+            .expect("a machine for the host triple must build")
     }
 
     fn scratch(name: &str) -> PathBuf {
         env::temp_dir().join(format!("axle_kernel_emit_{}_{}.o", process::id(), name))
     }
 
+    /// A module holding one `void f()`, pinned to the host, whose body is
+    /// emitted only when `terminated` — an entry block without a terminator
+    /// assembles and does not verify, which is what the refusal test needs.
+    fn host_module<'ctx>(ctx: &'ctx Context, name: &str, terminated: bool) -> Module<'ctx> {
+        let module = ctx.open_module(name);
+        crate::target::pin_to_triple(&module, host_triple());
+        let signature = FnParams::new().fn_type_void(ctx.types());
+        let f = module.declare_function("f", signature, None);
+        let builder = ctx.open_builder();
+        let ir = builder.ir();
+        let entry = ir.append_in(f, "entry");
+        if terminated {
+            ir.position(entry);
+            ir.ret(None).expect("the return is emitted");
+        }
+        module
+    }
+
     /// The happy path: a valid module reaches disk and both halves are timed.
     #[test]
     fn test_verify_and_write_emits_an_object_for_a_valid_module() {
         let machine = host_machine();
-        let ctx = Context::create();
-        let module = ctx.create_module("good");
-        module.set_triple(&TargetMachine::get_default_triple());
-        let f = module.add_function("f", ctx.void_type().fn_type(&[], false), None);
-        let entry = ctx.append_basic_block(f, "entry");
-        let builder = ctx.create_builder();
-        builder.position_at_end(entry);
-        builder.build_return(None).expect("return builds");
+        let ctx = Context::new();
+        let module = host_module(&ctx, "good", true);
 
         let out = scratch("good");
         let _ = fs::remove_file(&out);
@@ -169,14 +173,8 @@ mod tests {
     #[test]
     fn test_the_format_decides_what_reaches_disk() {
         let machine = host_machine();
-        let ctx = Context::create();
-        let module = ctx.create_module("fmt");
-        module.set_triple(&TargetMachine::get_default_triple());
-        let f = module.add_function("f", ctx.void_type().fn_type(&[], false), None);
-        let entry = ctx.append_basic_block(f, "entry");
-        let builder = ctx.create_builder();
-        builder.position_at_end(entry);
-        builder.build_return(None).expect("return builds");
+        let ctx = Context::new();
+        let module = host_module(&ctx, "fmt", true);
 
         let out = scratch("assembly");
         let _ = fs::remove_file(&out);
@@ -186,7 +184,8 @@ mod tests {
         let _ = fs::remove_file(&out);
         assert!(
             text.contains(".text") || text.contains(".section"),
-            "assembly carries assembler directives:\n{text}"
+            "assembly carries assembler directives:
+{text}"
         );
     }
 
@@ -196,12 +195,8 @@ mod tests {
     #[test]
     fn test_verify_and_write_refuses_an_invalid_module_and_writes_nothing() {
         let machine = host_machine();
-        let ctx = Context::create();
-        let module = ctx.create_module("bad");
-        module.set_triple(&TargetMachine::get_default_triple());
-        // An entry block with no terminator: assembles, does not verify.
-        let f = module.add_function("f", ctx.void_type().fn_type(&[], false), None);
-        let _entry = ctx.append_basic_block(f, "entry");
+        let ctx = Context::new();
+        let module = host_module(&ctx, "bad", false);
 
         let out = scratch("bad");
         let _ = fs::remove_file(&out);

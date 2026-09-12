@@ -28,12 +28,9 @@
 //! opens the entry block and nothing else, because what a synthesised function
 //! computes is exactly the part the kernel cannot know.
 
-use inkwell::module::{Linkage, Module};
-use inkwell::types::FunctionType;
-use inkwell::values::FunctionValue;
-
-use crate::builder::{FnBuilder, IrError, IrResult};
+use crate::builder::{FnBuilder, FnRepr, Function, IrError, IrResult};
 use crate::ir::Block;
+use crate::ir_module::{Linkage, Module};
 
 /// What a synthesised function is: its symbol, its signature, and the label of
 /// the entry block the region opens.
@@ -45,7 +42,7 @@ pub struct SynthFnPlan<'a, 'ctx> {
     /// The symbol. Minting it — a counter, a mangling — is the caller's.
     pub name: &'a str,
     /// The LLVM signature.
-    pub signature: FunctionType<'ctx>,
+    pub signature: FnRepr<'ctx>,
     /// Label for the entry block.
     pub entry: &'a str,
 }
@@ -59,7 +56,7 @@ const NO_CALLER_BLOCK: &str = "SynthFn::open: the builder is in no block to retu
 #[must_use = "an open synthesised function leaves the builder inside it; \
               `close` puts the caller's insertion point back"]
 pub struct SynthFn<'ctx> {
-    function: FunctionValue<'ctx>,
+    function: Function<'ctx>,
     /// Where the caller was, captured before the helper existed.
     caller_block: Block<'ctx>,
 }
@@ -81,7 +78,7 @@ impl<'ctx> SynthFn<'ctx> {
         let caller_block = fb
             .insert_block()
             .ok_or_else(|| IrError::shape(NO_CALLER_BLOCK))?;
-        let function = module.add_function(plan.name, plan.signature, Some(Linkage::Internal));
+        let function = module.declare_function(plan.name, plan.signature, Some(Linkage::Internal));
         let entry = fb.append_in(function, plan.entry);
         fb.position(entry);
         Ok(Self {
@@ -92,7 +89,7 @@ impl<'ctx> SynthFn<'ctx> {
 
     /// The helper, for a body that needs to append further blocks to it or
     /// read its parameters.
-    pub fn function(&self) -> FunctionValue<'ctx> {
+    pub fn function(&self) -> Function<'ctx> {
         self.function
     }
 
@@ -101,7 +98,7 @@ impl<'ctx> SynthFn<'ctx> {
     /// Nothing is asserted about the body: an unterminated block is what
     /// `verify()` is for, and this region has no view on what the helper was
     /// supposed to compute.
-    pub fn close(self, fb: &FnBuilder<'ctx, '_>) -> FunctionValue<'ctx> {
+    pub fn close(self, fb: &FnBuilder<'ctx, '_>) -> Function<'ctx> {
         fb.position(self.caller_block);
         self.function
     }

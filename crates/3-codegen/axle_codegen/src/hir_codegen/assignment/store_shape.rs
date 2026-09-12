@@ -11,10 +11,7 @@
 //! named. Anything unrecognised goes to the checked store and is refused there,
 //! which is what keeps a new mismatch from being waved through in silence.
 
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::BasicValueEnum;
-
-use axle_codegen_kernel::ir::Addr;
+use axle_codegen_kernel::ir::{Addr, Value};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
@@ -41,22 +38,19 @@ use crate::labels;
 pub(super) fn reconcile_store_shape<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     addr: Addr<'ctx>,
-    v: BasicValueEnum<'ctx>,
+    v: Value<'ctx>,
 ) -> Result<StoreShape<'ctx>, CodegenError> {
-    if v.get_type() == addr.holds() {
+    if v.repr() == addr.holds() {
         return Ok(StoreShape::Checked(v));
     }
-    match (v, addr.holds()) {
-        (BasicValueEnum::PointerValue(p), BasicTypeEnum::IntType(int_ty)) => {
-            Ok(StoreShape::Checked(
-                cg.ir()
-                    .ptr_to_int(p, int_ty, labels::LL_HANDLE_PTR_AS_INT)?
-                    .into(),
-            ))
-        }
-        (BasicValueEnum::PointerValue(_), BasicTypeEnum::ArrayType(_)) => {
-            Ok(StoreShape::PromotedArrayRebind(v))
-        }
+    let slot = addr.holds();
+    match (v.as_pointer(), slot.as_int(), slot.as_array()) {
+        (Some(p), Some(int_ty), _) => Ok(StoreShape::Checked(
+            cg.ir()
+                .ptr_to_int(p, int_ty, labels::LL_HANDLE_PTR_AS_INT)?
+                .into(),
+        )),
+        (Some(_), _, Some(_)) => Ok(StoreShape::PromotedArrayRebind(v)),
         // Handed to the checked store *unconverted*, so its refusal is what
         // reports the mismatch. A shape nobody has named is a shape nobody has
         // looked at, and the diagnostic belongs where the type is compared —
@@ -75,10 +69,10 @@ pub(super) enum StoreShape<'ctx> {
     /// Emit through the **checked** store. Either the value is what the slot
     /// holds, was converted into it — or it is neither, and `store_at`'s type
     /// comparison is what refuses it.
-    Checked(BasicValueEnum<'ctx>),
+    Checked(Value<'ctx>),
     /// Emit through the **raw** store. The §46 shape: a pointer written into an
     /// inline-array slot, which no conversion expresses and whose bytes the
     /// program's behaviour rests on today. One `match` arm rather than a silent
     /// fall-through, so the exception is visible where it is taken.
-    PromotedArrayRebind(BasicValueEnum<'ctx>),
+    PromotedArrayRebind(Value<'ctx>),
 }

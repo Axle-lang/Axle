@@ -12,24 +12,24 @@
 //! induction variable that silently split into two would miscompile every
 //! loop.
 
-use inkwell::context::Context;
-use inkwell::types::BasicTypeEnum;
+use axle_common::IntBits;
 
 use super::i64_fn_fixture;
 use crate::builder::{IntCmp, PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH};
-use crate::ir::{FnBuilder, IrError};
+use crate::ir::{Context, IrError, Value};
+use crate::types::{FloatBits, Repr};
 
 #[test]
 fn test_phi_two_matching_incomings_joins_the_branches() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
 
     let then_bb = fb.append("then").unwrap();
     let else_bb = fb.append("else").unwrap();
     let merge = fb.append("merge").unwrap();
-    let p = f.get_nth_param(0).unwrap().into_int_value();
+    let p = f.param(0).and_then(Value::as_int).unwrap();
     let cond = fb
         .int_compare(IntCmp::Ne, p, i64t.const_zero(), "c")
         .unwrap();
@@ -42,36 +42,36 @@ fn test_phi_two_matching_incomings_joins_the_branches() {
     fb.position(merge);
     let joined = fb
         .phi(
-            i64t.into(),
+            i64t,
             &[
-                (i64t.const_int(10, false).into(), then_bb),
-                (i64t.const_int(20, false).into(), else_bb),
+                (i64t.const_bits(10, false).into(), then_bb),
+                (i64t.const_bits(20, false).into(), else_bb),
             ],
             "j",
         )
         .unwrap();
 
-    let want: BasicTypeEnum = i64t.into();
-    assert_eq!(joined.get_type(), want, "the φ carries the type asked for");
-    fb.ret(Some(&joined)).unwrap();
+    let want: Repr = i64t.into();
+    assert_eq!(joined.repr(), want, "the φ carries the type asked for");
+    fb.ret(Some(joined)).unwrap();
     assert_valid!(module);
 }
 
 #[test]
 fn test_phi_second_incoming_mismatch_is_a_shape_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
     let entry = fb.insert_block().unwrap();
 
     // The first incoming matches and the second does not. A guard that only
     // inspected `incomings[0]` would wave this through into invalid IR.
     let r = fb.phi(
-        i64t.into(),
+        i64t,
         &[
             (i64t.const_zero().into(), entry),
-            (ctx.f64_type().const_zero().into(), entry),
+            (ctx.types().float(FloatBits::B64).const_zero().into(), entry),
         ],
         "p",
     );
@@ -80,16 +80,16 @@ fn test_phi_second_incoming_mismatch_is_a_shape_error() {
 
 #[test]
 fn test_phi_same_width_different_kind_incoming_is_a_shape_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
+    let fb = builder.ir();
     let entry = fb.insert_block().unwrap();
 
     // i64 and f64 are both 64 bits wide: a guard comparing bit widths rather
     // than LLVM types would accept this, and the φ would be invalid IR.
     let r = fb.phi(
-        ctx.i64_type().into(),
-        &[(ctx.f64_type().const_zero().into(), entry)],
+        ctx.types().int(IntBits::B64),
+        &[(ctx.types().float(FloatBits::B64).const_zero().into(), entry)],
         "p",
     );
     assert!(matches!(r, Err(IrError::Shape { .. })));
@@ -97,24 +97,24 @@ fn test_phi_same_width_different_kind_incoming_is_a_shape_error() {
 
 #[test]
 fn test_phi_seal_hands_back_the_same_node_the_body_read() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
     let entry = fb.insert_block().unwrap();
 
     let mut phi = fb.phi_seal(i64t, "induction").unwrap();
     // The loop-header contract: the body reads the value before the back-edge
     // predecessor exists.
     let early = phi.value();
-    let want: BasicTypeEnum = i64t.into();
+    let want: Repr = i64t.into();
     assert_eq!(
-        early.get_type(),
+        early.repr(),
         want,
         "the pre-seal value is already typed, so the body can use it"
     );
 
-    phi.add_incoming(&i64t.const_zero(), entry);
+    phi.add_incoming(i64t.const_zero(), entry);
     let sealed = phi.seal().unwrap();
     assert_eq!(
         sealed, early,
@@ -125,28 +125,28 @@ fn test_phi_seal_hands_back_the_same_node_the_body_read() {
 
 #[test]
 fn test_phi_seal_two_matching_incomings_seals_to_the_phi_type() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
     let entry = fb.insert_block().unwrap();
     let other = fb.append("other").unwrap();
 
     let mut phi = fb.phi_seal(i64t, "p").unwrap();
-    phi.add_incoming(&i64t.const_zero(), entry)
-        .add_incoming(&i64t.const_int(1, false), other);
+    phi.add_incoming(i64t.const_zero(), entry)
+        .add_incoming(i64t.const_bits(1, false), other);
     let sealed = phi.seal().unwrap();
 
-    let want: BasicTypeEnum = i64t.into();
-    assert_eq!(sealed.get_type(), want);
+    let want: Repr = i64t.into();
+    assert_eq!(sealed.repr(), want);
 }
 
 #[test]
 fn test_phi_seal_second_incoming_mismatch_is_a_shape_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
     let entry = fb.insert_block().unwrap();
     let other = fb.append("other").unwrap();
 
@@ -155,8 +155,8 @@ fn test_phi_seal_second_incoming_mismatch_is_a_shape_error() {
     // check that only looked at the latest edge, or only at the first, misses
     // one of these two orders.
     let mut phi = fb.phi_seal(i64t, "p").unwrap();
-    phi.add_incoming(&i64t.const_zero(), entry)
-        .add_incoming(&ctx.i32_type().const_int(1, false), other);
+    phi.add_incoming(i64t.const_zero(), entry)
+        .add_incoming(ctx.types().int(IntBits::B32).const_bits(1, false), other);
 
     assert!(
         matches!(phi.seal(), Err(IrError::Shape { invariant: m, .. }) if m == PHI_TYPE_MISMATCH)
@@ -165,29 +165,29 @@ fn test_phi_seal_second_incoming_mismatch_is_a_shape_error() {
 
 #[test]
 fn test_phi_seal_mismatch_then_match_still_seals_as_a_shape_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
     let entry = fb.insert_block().unwrap();
     let other = fb.append("other").unwrap();
 
     // Mirror of the previous order: the bad edge comes first and a good one
     // follows. The latch must not be cleared by a later well-typed edge.
     let mut phi = fb.phi_seal(i64t, "p").unwrap();
-    phi.add_incoming(&ctx.i32_type().const_int(1, false), entry)
-        .add_incoming(&i64t.const_zero(), other);
+    phi.add_incoming(ctx.types().int(IntBits::B32).const_bits(1, false), entry)
+        .add_incoming(i64t.const_zero(), other);
 
     assert!(matches!(phi.seal(), Err(IrError::Shape { .. })));
 }
 
 #[test]
 fn test_phi_seal_zero_incomings_is_a_shape_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
+    let fb = builder.ir();
 
-    let phi = fb.phi_seal(ctx.i64_type(), "empty").unwrap();
+    let phi = fb.phi_seal(ctx.types().int(IntBits::B64), "empty").unwrap();
     assert!(matches!(phi.seal(), Err(IrError::Shape { invariant: m, .. }) if m == PHI_EMPTY));
 }
 
@@ -196,12 +196,12 @@ fn test_phi_seal_zero_incomings_is_a_shape_error() {
 /// lowerer happened to use.
 #[test]
 fn test_phi_and_phi_seal_report_the_empty_case_identically() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
 
-    let one_shot = fb.phi(i64t.into(), &[], "p");
+    let one_shot = fb.phi(i64t, &[], "p");
     let two_phase = fb.phi_seal(i64t, "p").unwrap().seal();
 
     match (one_shot, two_phase) {
@@ -219,17 +219,17 @@ fn test_phi_and_phi_seal_report_the_empty_case_identically() {
 /// rejects it, exactly like the two forms already guarded.
 #[test]
 fn test_phi_duplicate_predecessor_with_different_values_is_a_shape_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
     let entry = fb.insert_block().unwrap();
 
     let r = fb.phi(
-        i64t.into(),
+        i64t,
         &[
-            (i64t.const_int(1, false).into(), entry),
-            (i64t.const_int(2, false).into(), entry),
+            (i64t.const_bits(1, false).into(), entry),
+            (i64t.const_bits(2, false).into(), entry),
         ],
         "dup",
     );
@@ -242,32 +242,28 @@ fn test_phi_duplicate_predecessor_with_different_values_is_a_shape_error() {
 /// appears twice. The duplicate guard must not reject it.
 #[test]
 fn test_phi_duplicate_predecessor_with_equal_values_is_accepted() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
     let entry = fb.insert_block().unwrap();
     let merge = fb.append("merge").unwrap();
 
     // Two edges entry → merge, spelled as a conditional branch to the same
     // destination: the shape LLVM prints as one φ entry per edge.
-    let p = f.get_nth_param(0).unwrap().into_int_value();
+    let p = f.param(0).and_then(Value::as_int).unwrap();
     let cond = fb
         .int_compare(IntCmp::Ne, p, i64t.const_zero(), "c")
         .unwrap();
     fb.cond_br(cond, merge, merge).unwrap();
     fb.position(merge);
 
-    let same = i64t.const_int(7, false);
+    let same = i64t.const_bits(7, false);
     let joined = fb
-        .phi(
-            i64t.into(),
-            &[(same.into(), entry), (same.into(), entry)],
-            "j",
-        )
+        .phi(i64t, &[(same.into(), entry), (same.into(), entry)], "j")
         .expect("one value, one predecessor, two edges: valid IR");
 
-    fb.ret(Some(&joined)).unwrap();
+    fb.ret(Some(joined)).unwrap();
     assert_valid!(module);
 }
 
@@ -275,15 +271,15 @@ fn test_phi_duplicate_predecessor_with_equal_values_is_accepted() {
 /// one at a time, so the conflict is latched and surfaced at `seal`.
 #[test]
 fn test_phi_seal_duplicate_predecessor_with_different_values_is_a_shape_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
     let entry = fb.insert_block().unwrap();
 
     let mut phi = fb.phi_seal(i64t, "dup").unwrap();
-    phi.add_incoming(&i64t.const_int(1, false), entry)
-        .add_incoming(&i64t.const_int(2, false), entry);
+    phi.add_incoming(i64t.const_bits(1, false), entry)
+        .add_incoming(i64t.const_bits(2, false), entry);
 
     assert!(
         matches!(phi.seal(), Err(IrError::Shape { invariant: m, .. }) if m == PHI_DUPLICATE_PRED)
@@ -294,17 +290,17 @@ fn test_phi_seal_duplicate_predecessor_with_different_values_is_a_shape_error() 
 /// from another block arriving after it — the latch mirrors `type_mismatch`.
 #[test]
 fn test_phi_seal_duplicate_then_distinct_predecessor_still_seals_as_an_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
     let entry = fb.insert_block().unwrap();
     let other = fb.append("other").unwrap();
 
     let mut phi = fb.phi_seal(i64t, "dup").unwrap();
-    phi.add_incoming(&i64t.const_int(1, false), entry)
-        .add_incoming(&i64t.const_int(2, false), entry)
-        .add_incoming(&i64t.const_int(3, false), other);
+    phi.add_incoming(i64t.const_bits(1, false), entry)
+        .add_incoming(i64t.const_bits(2, false), entry)
+        .add_incoming(i64t.const_bits(3, false), other);
 
     assert!(
         matches!(phi.seal(), Err(IrError::Shape { invariant: m, .. }) if m == PHI_DUPLICATE_PRED)
@@ -315,15 +311,15 @@ fn test_phi_seal_duplicate_then_distinct_predecessor_still_seals_as_an_error() {
 /// value, twice.
 #[test]
 fn test_phi_seal_duplicate_predecessor_with_equal_values_seals() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
     let entry = fb.insert_block().unwrap();
 
-    let same = i64t.const_int(7, false);
+    let same = i64t.const_bits(7, false);
     let mut phi = fb.phi_seal(i64t, "same").unwrap();
-    phi.add_incoming(&same, entry).add_incoming(&same, entry);
+    phi.add_incoming(same, entry).add_incoming(same, entry);
 
     assert!(
         phi.seal().is_ok(),

@@ -6,12 +6,11 @@
 //! The div/mod UB guards and the reading of sema's per-node division
 //! facts live next door in [`super::div_guard`].
 
-use inkwell::values::{BasicValueEnum, FloatMathValue, FloatValue, IntMathValue, IntValue};
+use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
 
 use axle_codegen_kernel::caches::SsaIdentity;
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::FnBuilder;
-use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
+use axle_codegen_kernel::ir::{Float, FloatOperand, FnBuilder, Int, IntOperand, Value};
 
 use super::div_guard::{self, SignedDivGuard};
 use super::vector_div_guard::emit_vector_div_guard;
@@ -43,7 +42,7 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     b: &HirArithBinary,
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let op = b.op;
     let l = cg.lower_expr(&b.lhs)?;
     let r = cg.lower_expr(&b.rhs)?;
@@ -83,14 +82,14 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
     }
 }
 
-/// Emit the `op` float instruction for any inkwell float-math value —
-/// scalar `FloatValue` or a `<N x f>` `VectorValue`. The op→builder
+/// Emit the `op` float instruction for any float operand — a scalar
+/// `Float` or a `<N x f>` `Vector`. The op→builder
 /// table lives here alone, so the scalar (`arith_float`) and vector
 /// (`arith_vector`) float paths can never drift to a different opcode
 /// or label for the same `ArithOp`. This is the bare opcode only: the
 /// divisor-zero guard and the `FpMode` fast-math stamp stay the
 /// caller's job.
-fn build_float_op<'ctx, T: FloatMathValue<'ctx>>(
+fn build_float_op<'ctx, T: FloatOperand<'ctx>>(
     fb: FnBuilder<'ctx, '_>,
     op: ArithOp,
     l: T,
@@ -105,14 +104,14 @@ fn build_float_op<'ctx, T: FloatMathValue<'ctx>>(
     })
 }
 
-/// Emit the `op` integer instruction for any inkwell int-math value —
-/// scalar `IntValue` or a `<N x i>` `VectorValue`. Single home for the
+/// Emit the `op` integer instruction for any integer operand — a scalar
+/// `Int` or a `<N x i>` `Vector`. Single home for the
 /// op→builder table shared by the scalar (`arith_int`) and vector
 /// (`arith_vector`) integer paths. `signed` picks `sdiv`/`srem` vs
 /// `udiv`/`urem` for div / rem (scalars are always signed; only the
 /// unsigned vector lanes pass `false`); the divisor guard is the
 /// caller's job.
-fn build_int_op<'ctx, T: IntMathValue<'ctx>>(
+fn build_int_op<'ctx, T: IntOperand<'ctx>>(
     fb: FnBuilder<'ctx, '_>,
     op: ArithOp,
     l: T,
@@ -137,15 +136,15 @@ fn build_int_op<'ctx, T: IntMathValue<'ctx>>(
 /// tail would carry different fast-math flags on the same `fadd`.
 ///
 /// The per-block integer-arith CSE cache is intentionally skipped: its
-/// key shape is `IntValue<'ctx>`, vectors come in as `VectorValue`. The
+/// key shape is `Int<'ctx>`, vectors come in as `VectorValue`. The
 /// miss is rare (vector arith rarely sits in scalar idiom hot spots).
 pub(in crate::hir_codegen) fn arith_vector<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
-    l: BasicValueEnum<'ctx>,
-    r: BasicValueEnum<'ctx>,
+    l: Value<'ctx>,
+    r: Value<'ctx>,
     signed: bool,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let lv = downcast::expect_vector(l, "Vec result type lowers the LHS to a SIMD vector")?;
     let rv = downcast::expect_vector(r, "Vec result type lowers the RHS to a SIMD vector")?;
     // Same UB shapes as the scalar guards, lifted lane-wise: a zero
@@ -156,9 +155,9 @@ pub(in crate::hir_codegen) fn arith_vector<'ctx, 'hir>(
     if matches!(op, ArithOp::Div | ArithOp::Mod) {
         emit_vector_div_guard(cg, lv, rv, signed)?;
     }
-    if lv.get_type().get_element_type().is_float_type() {
+    if lv.repr().element().as_float().is_some() {
         let out = build_float_op(cg.ir(), op, lv, rv)?;
-        if let Some(inst) = out.as_instruction() {
+        if let Some(inst) = out.instruction() {
             fast_math::apply_to_instruction(inst, cg.state.bindings.current_fp_mode);
         }
         Ok(out.into())
@@ -173,9 +172,9 @@ pub(in crate::hir_codegen) fn arith_vector<'ctx, 'hir>(
 fn lookup_int_arith_cache<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
-    lhs: IntValue<'ctx>,
-    rhs: IntValue<'ctx>,
-) -> Option<BasicValueEnum<'ctx>> {
+    lhs: Int<'ctx>,
+    rhs: Int<'ctx>,
+) -> Option<Value<'ctx>> {
     cg.cached_arith(arith_cache_key(op, lhs, rhs))
 }
 
@@ -185,9 +184,9 @@ fn lookup_int_arith_cache<'ctx, 'hir>(
 fn record_int_arith_cache<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
-    lhs: IntValue<'ctx>,
-    rhs: IntValue<'ctx>,
-    result: BasicValueEnum<'ctx>,
+    lhs: Int<'ctx>,
+    rhs: Int<'ctx>,
+    result: Value<'ctx>,
 ) {
     cg.record_arith(arith_cache_key(op, lhs, rhs), result);
 }
@@ -196,7 +195,7 @@ fn record_int_arith_cache<'ctx, 'hir>(
 /// [`std::mem::discriminant`] (see [`crate::hir_codegen::ArithCacheKey`])
 /// so a new `ArithOp` variant gets a distinct tag automatically; the
 /// operand keys are SSA pointer-identity (`LLVMValueRef as u64`).
-fn arith_cache_key<'ctx>(op: ArithOp, lhs: IntValue<'ctx>, rhs: IntValue<'ctx>) -> ArithCacheKey {
+fn arith_cache_key<'ctx>(op: ArithOp, lhs: Int<'ctx>, rhs: Int<'ctx>) -> ArithCacheKey {
     ArithCacheKey::for_op(op, lhs.ssa_id(), rhs.ssa_id())
 }
 
@@ -217,11 +216,11 @@ fn arith_cache_key<'ctx>(op: ArithOp, lhs: IntValue<'ctx>, rhs: IntValue<'ctx>) 
 pub(in crate::hir_codegen) fn arith_int<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
-    l: IntValue<'ctx>,
-    r: IntValue<'ctx>,
+    l: Int<'ctx>,
+    r: Int<'ctx>,
     signedness: ScalarSignedness,
     guard: SignedDivGuard,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Int<'ctx>, CodegenError> {
     let signed = signedness.is_signed();
     // Constant `/` `%` → an exact multiply/shift sequence instead of the
     // hardware `idiv` the `-O0` backend keeps (it runs no strength
@@ -250,9 +249,9 @@ pub(in crate::hir_codegen) fn arith_int<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn arith_float<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
-    l: FloatValue<'ctx>,
-    r: FloatValue<'ctx>,
-) -> Result<FloatValue<'ctx>, CodegenError> {
+    l: Float<'ctx>,
+    r: Float<'ctx>,
+) -> Result<Float<'ctx>, CodegenError> {
     if matches!(op, ArithOp::Div | ArithOp::Mod) && !div_guard::is_const_nonzero_float(r) {
         div_guard::emit_float_div_guard(cg, r)?;
     }

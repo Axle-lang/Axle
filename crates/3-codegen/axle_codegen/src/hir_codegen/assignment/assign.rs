@@ -6,10 +6,11 @@
 //! here and is shared with [`super::inc_dec`], the single-step special case of
 //! the compound path.
 
-use inkwell::values::{BasicValueEnum, IntValue};
-
-use axle_codegen_kernel::downcast;
 use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirLValue, HirType, ScalarSignedness};
+
+use axle_codegen_kernel::compare::Signedness;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Int, Value};
 
 use super::after_store::{after_store, attach_field_tbaa_load, Written};
 use super::lvalue::lvalue_ptr;
@@ -30,7 +31,7 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     target: &HirLValue,
     value: &HirExpr,
     target_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // A field whose child lives inside its parent has no pointer slot to store
     // into: the write *is* the construction. Decided before the lvalue is
     // resolved, because the two paths want the same GEP for opposite reasons —
@@ -61,7 +62,7 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     // both sides while the slot holds an `i32`. The binding's own declared type
     // is what the slot was made from, and that is what the address reports.
     // Ledger §46.
-    let v = if matches!(value.ty, HirType::Unit) && v.get_type() != addr.holds() {
+    let v = if matches!(value.ty, HirType::Unit) && v.repr() != addr.holds() {
         cg.zero_of(addr.holds())
     } else {
         v
@@ -112,7 +113,7 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     target: &HirLValue,
     value: &HirExpr,
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Single `lvalue_ptr` call: any side effects in the target's
     // index / field path (e.g. `arr[f()] |= 1`) are evaluated once.
     let addr = lvalue_ptr(cg, target)?;
@@ -170,18 +171,17 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
 fn apply_bit_op<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: BitOp,
-    lhs: BasicValueEnum<'ctx>,
-    rhs: BasicValueEnum<'ctx>,
+    lhs: Value<'ctx>,
+    rhs: Value<'ctx>,
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let lhs = coerce_numeric(cg, lhs, result_ty)?;
     let rhs = coerce_numeric(cg, rhs, result_ty)?;
     // Defence in depth for the "sema decides, codegen reads" contract:
     // sema's compound bitwise gate rejects non-integer operands (E0001),
-    // so by the time we get here both sides are integers. Extract through
-    // a typed guard rather than `into_int_value()` — the latter panics
-    // inside inkwell on a `FloatValue`, which would crash the compiler
-    // (CONV-021/023) if the gate ever regressed.
+    // so by the time we get here both sides are integers. Extract through the
+    // typed guard: a narrowing that assumed the kind would abort on a float,
+    // crashing the compiler (CONV-021/023) if the gate ever regressed.
     let l = downcast::expect_int(lhs, msg::COMPOUND_BIT_NON_INTEGER)?;
     let r = downcast::expect_int(rhs, msg::COMPOUND_BIT_NON_INTEGER)?;
     // `x >>= n` must select the same instruction `x = x >> n` does, and that
@@ -191,7 +191,7 @@ fn apply_bit_op<'ctx, 'hir>(
     // read it through `HirType::scalar_signedness`, the single producer, so
     // the two paths cannot drift onto different opcodes.
     let signed = result_ty.scalar_signedness().is_signed();
-    let out: IntValue<'ctx> = match op {
+    let out: Int<'ctx> = match op {
         BitOp::And => cg.ir().and(l, r, labels::LL_AND)?,
         BitOp::Or => cg.ir().or(l, r, labels::LL_OR)?,
         BitOp::Xor => cg.ir().xor(l, r, labels::LL_XOR)?,
@@ -202,9 +202,12 @@ fn apply_bit_op<'ctx, 'hir>(
             } else {
                 labels::LL_LSHR
             };
-            cg.ir().right_shift(l, r, signed, label)?
+            cg.ir()
+                .right_shift(l, r, Signedness::from_signed(signed), label)?
         }
-        BitOp::Ushr => cg.ir().right_shift(l, r, false, labels::LL_LSHR)?,
+        BitOp::Ushr => cg
+            .ir()
+            .right_shift(l, r, Signedness::Unsigned, labels::LL_LSHR)?,
     };
     Ok(out.into())
 }
@@ -221,16 +224,15 @@ fn apply_bit_op<'ctx, 'hir>(
 pub(super) fn apply_arith_op<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
-    lhs: BasicValueEnum<'ctx>,
-    rhs: BasicValueEnum<'ctx>,
+    lhs: Value<'ctx>,
+    rhs: Value<'ctx>,
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // SIMD compound (`v += w`, `v /= w`): route through the shared
     // vector path so the lane-wise division guard and the lane's own
     // signedness apply exactly as for a stand-alone
-    // `v + w`. `coerce_numeric` is a no-op on `Vec` and the scalar
-    // `into_int_value()` / `into_float_value()` extractions below would
-    // panic inside inkwell on a `VectorValue`, so this branch must come
+    // `v + w`. `coerce_numeric` is a no-op on `Vec`, and the scalar
+    // extractions below would refuse a lane bundle, so this branch must come
     // first.
     if let HirType::Vec { elem, .. } = result_ty {
         return ops::arith_vector(cg, op, lhs, rhs, elem.scalar_signedness().is_signed());

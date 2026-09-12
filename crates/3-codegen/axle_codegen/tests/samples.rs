@@ -65,8 +65,9 @@ fn collect_samples() -> Vec<(String, PathBuf)> {
 
 #[test]
 fn test_codegen_compile_pass_samples() {
-    use axle_codegen::Compiler;
     use axle_hir::stdlib_metadata::StdlibMetadata;
+
+    use axle_codegen::Compiler;
     use axle_lexer::tokenize;
     use axle_parser::Parser;
     use axle_sema::{analyze_with_opts, AnalyzeOptions};

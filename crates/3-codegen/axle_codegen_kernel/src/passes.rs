@@ -11,11 +11,11 @@
 //! sets a flag, the other forgets, and the difference is an optimisation that
 //! did not happen. [`PassPipeline`] makes the option part of the request.
 
-use inkwell::module::Module;
 use inkwell::passes::PassBuilderOptions;
-use inkwell::targets::TargetMachine;
 
 use crate::builder::{IrError, IrResult};
+use crate::ir_module::Module;
+use crate::target::Machine;
 
 /// Whether the run folds functions with identical bodies.
 ///
@@ -56,16 +56,17 @@ impl<'a> PassPipeline<'a> {
 /// pass fails. The caller renders it; nothing here decides what a user reads.
 pub fn run_pipeline(
     module: &Module<'_>,
-    machine: &TargetMachine,
+    machine: &Machine,
     pipeline: PassPipeline<'_>,
 ) -> IrResult<()> {
+    let module = module.llvm();
     let opts = PassBuilderOptions::create();
     match pipeline.merge_functions {
         MergeFunctions::Yes => opts.set_merge_functions(true),
         MergeFunctions::No => {}
     }
     module
-        .run_passes(pipeline.spec, machine, opts)
+        .run_passes(pipeline.spec, machine.llvm(), opts)
         .map_err(|e| IrError::shape_detail(PIPELINE_FAILED, e.to_string()))
 }
 

@@ -58,10 +58,12 @@ pub(in crate::hir_codegen) fn promised_layout(
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
+    use axle_common::IntBits;
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{HirProgram, HirType, ParamAbiAttrs, TypeId};
+
+    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_kernel::types::Packing;
 
     use super::*;
     use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
@@ -86,9 +88,9 @@ mod tests {
             CodegenOptions::default(),
         )
         .expect("ProgramCodegen::new_with_opts must succeed");
-        let i64_ty = context.i64_type();
-        let st = context.opaque_struct_type("T.Klass");
-        st.set_body(&[i64_ty.into(), i64_ty.into()], false);
+        let i64_ty = context.types().int(IntBits::B64);
+        let st = context.types().named_struct("T.Klass");
+        st.set_body(&[i64_ty.into(), i64_ty.into()], Packing::Padded);
         cg.mcg.type_mapper.register_user_type(CLASS_ID.0, st);
         cg
     }
@@ -110,7 +112,7 @@ mod tests {
     /// the wrong type fail here rather than reading as "present".
     #[test]
     fn test_layout_of_owned_class_param_is_the_class_size_and_alignment() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let cg = cg_with_class(&context, &hir);
         let p = param(HirType::HeapOwned(Box::new(HirType::User(CLASS_ID))));
@@ -129,7 +131,7 @@ mod tests {
     /// size, and a non-pointer slot cannot bear the attributes at all.
     #[test]
     fn test_layout_is_absent_without_a_live_sized_nonnull_pointee() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let cg = cg_with_class(&context, &hir);
         let owned = HirType::HeapOwned(Box::new(HirType::User(CLASS_ID)));

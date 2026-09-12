@@ -8,10 +8,8 @@
 //! this one's. Split into three thematic sub-structs (`bindings`, `scopes`,
 //! `caches`).
 
-use inkwell::values::{IntValue, PointerValue};
-
 use axle_codegen_kernel::caches::DenseMap;
-use axle_codegen_kernel::ir::{Addr, Block};
+use axle_codegen_kernel::ir::{Addr, Block, Int, Pointer};
 
 use super::block_cache_state::BlockCaches;
 use super::ProgramCodegen;
@@ -54,7 +52,7 @@ pub(crate) struct LoopContext<'ctx> {
     /// emitted at body entry ; every exit edge (break / continue /
     /// fall-through) calls `axle_arena_reset_to_mark(mark, …)` to
     /// rewind the bump allocator to its pre-iteration state.
-    pub(crate) arena_mark: Option<IntValue<'ctx>>,
+    pub(crate) arena_mark: Option<Int<'ctx>>,
     /// The finalizer-registration count captured beside [`Self::arena_mark`],
     /// when the body was also stamped
     /// `HirLoopMeta::arena_finalizers_per_iteration`.
@@ -63,7 +61,7 @@ pub(crate) struct LoopContext<'ctx> {
     /// the objects live in the chunks the rewind is about to hand back, so a
     /// registration that outlived one iteration would be walked at the
     /// function's own rewind against storage already reused.
-    pub(crate) arena_finalizer_mark: Option<IntValue<'ctx>>,
+    pub(crate) arena_finalizer_mark: Option<Int<'ctx>>,
 }
 
 /// LLVM-side cleanup action emitted before any function-exit
@@ -76,7 +74,7 @@ pub(crate) struct LoopContext<'ctx> {
 /// block-scoped — see that field's doc).
 #[derive(Clone, Copy)]
 pub(crate) enum Cleanup<'ctx> {
-    MutexUnlock(PointerValue<'ctx>),
+    MutexUnlock(Pointer<'ctx>),
 }
 
 /// Identifies the alloca slot a heap-pointer load reads from. Mirrors
@@ -133,8 +131,8 @@ impl<'ctx> TryScope<'ctx> {
     pub(in crate::hir_codegen) fn store_and_branch<'hir>(
         &self,
         cg: &ProgramCodegen<'ctx, 'hir>,
-        value: PointerValue<'ctx>,
-        class_id: IntValue<'ctx>,
+        value: Pointer<'ctx>,
+        class_id: Int<'ctx>,
     ) -> Result<(), CodegenError> {
         cg.ir().store_at(self.value_slot, value)?;
         cg.ir().store_at(self.class_slot, class_id)?;
@@ -203,14 +201,14 @@ pub(crate) struct BindingState<'ctx> {
     /// instruction produced during this emission, and no HIR field
     /// carries it. Emitting it in the entry block is what makes it
     /// dominate every exit, so no stack slot is needed.
-    pub(crate) current_fn_arena_mark: Option<IntValue<'ctx>>,
+    pub(crate) current_fn_arena_mark: Option<Int<'ctx>>,
 
     /// The finalizer-registration count this frame inherited — the same nesting
     /// contract [`Self::current_fn_arena_mark`] carries for the bump position,
     /// applied to the teardown list: the frame runs what it registered and none
     /// of its caller's. `None` (the common case) emits neither the capture nor
     /// the run.
-    pub(crate) current_fn_arena_finalizer_mark: Option<IntValue<'ctx>>,
+    pub(crate) current_fn_arena_finalizer_mark: Option<Int<'ctx>>,
     /// Entry-block `alloca` holding the arena bump **cursor** for this
     /// function's arena scope. The fast path bumps this slot instead of the
     /// `@axle_arena_cursor` thread-local, and the slow path

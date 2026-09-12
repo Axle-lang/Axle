@@ -49,16 +49,16 @@
 //! clamp the minting pass applies; this reads the place the way an address-of
 //! does, with the guard policy sema stamped.
 
-use inkwell::values::{BasicValueEnum, IntValue};
+use axle_common::abi::host_symbol;
+use axle_common::IntBits;
+use axle_hir::{HirExpr, HirExprKind, HirIndexExpr, HirLenSource};
 
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
 use axle_codegen_kernel::compare::{IntCmp, OrderRel};
-use axle_codegen_kernel::ir::Cond;
+use axle_codegen_kernel::ir::{Cond, Int, Value};
 use axle_codegen_kernel::prefetch::{PrefetchLocality, PrefetchSpec};
 use axle_codegen_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge};
 use axle_codegen_kernel::{downcast, module};
-use axle_common::abi::host_symbol;
-use axle_hir::{HirExpr, HirExprKind, HirIndexExpr, HirLenSource};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::elem_size_bytes;
@@ -75,7 +75,7 @@ use crate::labels;
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     place: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let HirExprKind::Index(ix) = &place.kind else {
         return Err(internal_err(msg::PREFETCH_PLACE_IS_NOT_AN_ELEMENT));
     };
@@ -125,7 +125,7 @@ fn table_exceeds_llc<'ctx, 'hir>(
     let count = mem::stamped_array_len(cg, &ix.receiver, ix.len_source)?;
     let width = cg
         .ir()
-        .const_exact(cg.context.i64_type(), i128::from(width))?;
+        .const_exact(cg.types().int(IntBits::B64), i128::from(width))?;
     let bytes = cg.ir().int_mul(count, width, labels::LL_PREFETCH_BYTES)?;
 
     let llc = host_cache_size(cg)?;
@@ -152,17 +152,14 @@ fn table_exceeds_llc<'ctx, 'hir>(
 /// level below it that could not.
 fn host_cache_size<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Int<'ctx>, CodegenError> {
     if let Some(cached) = *cg.state.caches.llc_bytes {
         return Ok(cached);
     }
-    let i64_ty = cg.context.i64_type();
+    let i64_ty = cg.types().int(IntBits::B64);
     // Declared through the funnel so the purity attributes the catalogue holds
     // for this symbol are stamped on the first declaration.
-    let func = cg.declare_shaped_fn(
-        host_symbol::LLC_BYTES,
-        FnParams::new().fn_type(i64_ty.into()),
-    )?;
+    let func = cg.declare_shaped_fn(host_symbol::LLC_BYTES, FnParams::new().fn_type(i64_ty))?;
     let entry = cg.ir().entry_block(cg.current_function()?)?;
     let site = cg
         .ir()

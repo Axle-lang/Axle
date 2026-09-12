@@ -10,11 +10,15 @@
 //! "optional" drops what it was applying with no diagnostic. Both refuse here
 //! instead, once, rather than at each call site.
 
-use inkwell::context::Context;
-use inkwell::types::{ArrayType, BasicMetadataTypeEnum, BasicType, FunctionType};
-use inkwell::values::{BasicValueEnum, FunctionValue};
+use inkwell::types::{BasicMetadataTypeEnum, BasicType};
 
-use super::{opaque_ptr_type, IrError, IrResult};
+use axle_common::IntBits;
+
+use super::sealed::Wraps;
+use super::{
+    ArrayRepr, FloatBits, FnParams, FnRepr, Function, IrError, IrResult, Packing, Repr, Types,
+    Value,
+};
 
 /// The signature being walked has more parameters than the function declares.
 const PARAM_INDEX_PAST_END: &str = "nth_param: the function has no parameter at that index";
@@ -28,17 +32,17 @@ const ARRAY_COUNT_PAST_U32: &str = "array_type_of: the element count exceeds LLV
 /// [`IrError::Shape`](crate::ir::IrError::Shape) when `f` declares no parameter there — which means the
 /// caller's parameter list and the LLVM signature disagree, not that the
 /// parameter is optional.
-pub fn nth_param<'ctx>(f: FunctionValue<'ctx>, index: usize) -> IrResult<BasicValueEnum<'ctx>> {
+pub fn nth_param<'ctx>(f: Function<'ctx>, index: usize) -> IrResult<Value<'ctx>> {
     u32::try_from(index)
         .ok()
-        .and_then(|i| f.get_nth_param(i))
+        .and_then(|i| f.param(i))
         .ok_or_else(|| {
             IrError::shape_detail(
                 PARAM_INDEX_PAST_END,
                 format!(
                     "{} declares {} parameter(s), asked for index {index}",
-                    f.get_name().to_string_lossy(),
-                    f.count_params()
+                    f.llvm().get_name().to_string_lossy(),
+                    f.llvm().count_params()
                 ),
             )
         })
@@ -50,10 +54,10 @@ pub fn nth_param<'ctx>(f: FunctionValue<'ctx>, index: usize) -> IrResult<BasicVa
 /// [`IrError::Shape`](crate::ir::IrError::Shape) when `count` is past `u32::MAX`, naming it. Narrowing
 /// instead would build a shorter array than the program asked for, and every
 /// address computed through it would land inside that shorter one.
-pub fn array_type_of<'ctx, T: BasicType<'ctx>>(elem: T, count: u64) -> IrResult<ArrayType<'ctx>> {
+pub fn array_type_of<'ctx>(elem: impl Into<Repr<'ctx>>, count: u64) -> IrResult<ArrayRepr<'ctx>> {
     let n = u32::try_from(count)
         .map_err(|_| IrError::shape_detail(ARRAY_COUNT_PAST_U32, format!("count {count}")))?;
-    Ok(elem.array_type(n))
+    Ok(ArrayRepr::wrap(elem.into().llvm().array_type(n)))
 }
 
 /// A parameter of a C-ABI signature the caller holds without LLVM in reach.
@@ -95,26 +99,23 @@ pub enum AbiReturn {
 /// lives here because a caller that assembled the parameter list itself would
 /// import inkwell's type enums to do it, which is the dependency the back end
 /// is being taken off.
-pub fn abi_fn_type<'ctx>(
-    ctx: &'ctx Context,
-    params: &[AbiParam],
-    ret: AbiReturn,
-) -> FunctionType<'ctx> {
-    let params: Vec<BasicMetadataTypeEnum<'ctx>> = params
-        .iter()
-        .map(|p| match p {
-            AbiParam::Ptr => opaque_ptr_type(ctx).into(),
-            AbiParam::I32 => ctx.i32_type().into(),
-            AbiParam::I64 => ctx.i64_type().into(),
-            AbiParam::F64 => ctx.f64_type().into(),
-        })
-        .collect();
+pub fn abi_fn_type<'ctx>(types: Types<'ctx>, params: &[AbiParam], ret: AbiReturn) -> FnRepr<'ctx> {
+    let mut declared = FnParams::with_capacity(params.len());
+    for p in params {
+        let declared_as: Repr<'ctx> = match p {
+            AbiParam::Ptr => types.pointer().into(),
+            AbiParam::I32 => types.int(IntBits::B32).into(),
+            AbiParam::I64 => types.int(IntBits::B64).into(),
+            AbiParam::F64 => types.float(FloatBits::B64).into(),
+        };
+        declared.push(declared_as);
+    }
     match ret {
-        AbiReturn::Void => ctx.void_type().fn_type(&params, false),
-        AbiReturn::Ptr => opaque_ptr_type(ctx).fn_type(&params, false),
-        AbiReturn::I32 => ctx.i32_type().fn_type(&params, false),
-        AbiReturn::I64 => ctx.i64_type().fn_type(&params, false),
-        AbiReturn::Bool => ctx.bool_type().fn_type(&params, false),
+        AbiReturn::Void => declared.fn_type_void(types),
+        AbiReturn::Ptr => declared.fn_type(types.pointer()),
+        AbiReturn::I32 => declared.fn_type(types.int(IntBits::B32)),
+        AbiReturn::I64 => declared.fn_type(types.int(IntBits::B64)),
+        AbiReturn::Bool => declared.fn_type(types.bool()),
     }
 }
 
@@ -139,16 +140,16 @@ pub enum ShapedReturn {
 /// is the door, and it derives the parameters from the arguments. Reaching this
 /// directly is how the two lists came apart in the first place.
 pub(crate) fn shaped_fn_type<'ctx>(
-    ctx: &'ctx Context,
+    types: Types<'ctx>,
     params: &[BasicMetadataTypeEnum<'ctx>],
     ret: ShapedReturn,
-) -> FunctionType<'ctx> {
-    match ret {
-        ShapedReturn::Handle => opaque_ptr_type(ctx).fn_type(params, false),
+) -> FnRepr<'ctx> {
+    let returns: Repr<'ctx> = match ret {
+        ShapedReturn::Handle => types.pointer().into(),
         ShapedReturn::WordPair => {
-            let word = ctx.i64_type();
-            ctx.struct_type(&[word.into(), word.into()], false)
-                .fn_type(params, false)
+            let word = types.int(IntBits::B64).into();
+            types.struct_of(&[word, word], Packing::Padded).into()
         }
-    }
+    };
+    FnRepr::wrap(returns.llvm().fn_type(params, false))
 }

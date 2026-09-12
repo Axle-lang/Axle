@@ -7,13 +7,12 @@
 //! the branch-weight profile and the merge's terminator, which are facts
 //! about the *program* the kernel has no view on.
 
-use inkwell::values::InstructionValue;
+use axle_hir::{ColdArm, HirBlock, HirElseRef, HirExpr};
 
-use axle_codegen_kernel::ir::Cond;
+use axle_codegen_kernel::ir::{Cond, Instruction};
 use axle_codegen_kernel::regions::{
     CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge,
 };
-use axle_hir::{ColdArm, HirBlock, HirElseRef, HirExpr};
 
 use super::{dispatcher, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
@@ -96,7 +95,7 @@ fn lower_both_arms<'ctx, 'hir>(
 /// profile flipped.
 fn attach_cold_arm(
     cg: &ProgramCodegen<'_, '_>,
-    branch: InstructionValue<'_>,
+    branch: Instruction<'_>,
     cold_arm: ColdArm,
 ) -> Result<(), CodegenError> {
     match cold_arm {

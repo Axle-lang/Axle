@@ -17,17 +17,16 @@ mod declare;
 mod effects;
 mod kind;
 
-pub use call_site::{apply_call_param_align, set_call_site_conv};
-pub use effects::{Access, MemoryEffectSpec};
-pub use kind::AttrKind;
-
 pub(crate) use align::{align_is_representable, ERR_ALIGN_DOMAIN};
+pub use call_site::{apply_call_param_align, set_call_site_conv};
 pub(crate) use call_site::{apply_call_return_align, apply_call_return_dereferenceable_or_null};
 pub(crate) use declare::{
     apply_fn_allocsize, apply_fn_attr, apply_fn_memory_effect, apply_fn_string, apply_param_align,
     apply_param_attr, apply_param_dereferenceable, apply_return_attr, apply_return_dereferenceable,
     set_call_conv,
 };
+pub use effects::{Access, MemoryEffectSpec};
+pub use kind::AttrKind;
 
 #[cfg(test)]
 mod tests;

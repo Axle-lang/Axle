@@ -1,16 +1,18 @@
 //! [`SynthFn`] coverage — that a synthesised body leaves the caller's
 //! insertion point exactly where it stood.
 
-use inkwell::context::Context;
+use axle_common::IntBits;
 
 use super::i64_fn_fixture;
-use crate::ir::FnBuilder;
+use crate::calls::FnParams;
+use crate::ir::Context;
+use crate::module::Linkage;
 use crate::regions::{SynthFn, SynthFnPlan};
 
 fn plan<'ctx>(ctx: &'ctx Context, name: &'static str) -> SynthFnPlan<'static, 'ctx> {
     SynthFnPlan {
         name,
-        signature: ctx.i64_type().fn_type(&[], false),
+        signature: FnParams::new().fn_type(ctx.types().int(IntBits::B64)),
         entry: "synth.entry",
     }
 }
@@ -23,29 +25,30 @@ fn plan<'ctx>(ctx: &'ctx Context, name: &'static str) -> SynthFnPlan<'static, 'c
 /// `verify()`.
 #[test]
 fn test_synth_fn_close_returns_the_builder_to_the_caller() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     let x = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture takes one i64")
-        .into_int_value();
+        .as_int()
+        .unwrap();
 
     let before = fb.int_add(x, x, "caller.before").expect("caller work");
 
     let synth = SynthFn::open(&fb, &module, plan(&ctx, "helper")).expect("open");
-    fb.ret(Some(&i64t.const_int(7, false)))
+    fb.ret(Some(i64t.const_bits(7, false).into()))
         .expect("the helper returns");
     synth.close(&fb);
 
     let after = fb
         .int_add(before, x, "caller.after")
         .expect("the caller resumes");
-    fb.ret(Some(&after)).expect("the caller returns");
+    fb.ret(Some(after.into())).expect("the caller returns");
 
     assert_valid!(module);
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     let helper_body = ir
         .split("define internal i64 @helper")
         .nth(1)
@@ -65,46 +68,43 @@ fn test_synth_fn_close_returns_the_builder_to_the_caller() {
 /// another module.
 #[test]
 fn test_synth_fn_carries_internal_linkage() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, _f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
+    let fb = builder.ir();
 
     let synth = SynthFn::open(&fb, &module, plan(&ctx, "helper")).expect("open");
-    fb.ret(Some(&ctx.i64_type().const_zero()))
+    fb.ret(Some(ctx.types().int(IntBits::B64).const_zero().into()))
         .expect("the helper returns");
     let function = synth.close(&fb);
-    fb.ret(Some(&ctx.i64_type().const_zero()))
+    fb.ret(Some(ctx.types().int(IntBits::B64).const_zero().into()))
         .expect("the caller returns");
 
-    assert_eq!(function.get_linkage(), inkwell::module::Linkage::Internal);
+    assert_eq!(function.linkage(), Linkage::Internal);
     assert_valid!(module);
-    assert!(module
-        .print_to_string()
-        .to_string()
-        .contains("define internal i64 @helper"));
+    assert!(module.ir_text().contains("define internal i64 @helper"));
 }
 
 /// The region opens the entry block and stops: everything past it is the
 /// caller's, including any further block the helper's body needs.
 #[test]
 fn test_synth_fn_opens_only_the_entry_block() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, _f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
+    let fb = builder.ir();
 
     let synth = SynthFn::open(&fb, &module, plan(&ctx, "helper")).expect("open");
     let helper = synth.function();
     let more = fb.append_in(helper, "synth.more");
     fb.br(more).expect("the body branches on");
     fb.position(more);
-    fb.ret(Some(&ctx.i64_type().const_zero()))
+    fb.ret(Some(ctx.types().int(IntBits::B64).const_zero().into()))
         .expect("the helper returns");
     synth.close(&fb);
-    fb.ret(Some(&ctx.i64_type().const_zero()))
+    fb.ret(Some(ctx.types().int(IntBits::B64).const_zero().into()))
         .expect("the caller returns");
 
     assert_eq!(
-        helper.count_basic_blocks(),
+        helper.block_count(),
         2,
         "the entry the region opened, and the one the body added"
     );
@@ -116,17 +116,17 @@ fn test_synth_fn_opens_only_the_entry_block() {
 /// than opening a helper the caller would then be left inside.
 #[test]
 fn test_synth_fn_refuses_a_builder_in_no_block() {
-    let ctx = Context::create();
-    let module = ctx.create_module("m");
-    let builder = ctx.create_builder();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let ctx = Context::new();
+    let module = ctx.open_module("m");
+    let builder = ctx.open_builder();
+    let fb = builder.ir();
 
     assert!(
         SynthFn::open(&fb, &module, plan(&ctx, "helper")).is_err(),
         "a region that restores a position needs one to restore"
     );
     assert!(
-        module.get_function("helper").is_none(),
+        module.function("helper").is_none(),
         "and it declares nothing on the way out"
     );
 }

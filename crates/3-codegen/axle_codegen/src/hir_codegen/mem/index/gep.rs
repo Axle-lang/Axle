@@ -9,13 +9,15 @@
 //! canonical type peelers the dispatch uses to pick the right GEP
 //! shape.
 
-use inkwell::values::{IntValue, PointerValue};
+pub(super) use super::plan::{Addressing, GepPlan};
+
+use axle_common::IntBits;
+use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirLenSource, IndexSignedness};
 
 use axle_codegen_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_kernel::caches::{LlvmTypeIdentity, SsaIdentity};
-use axle_codegen_kernel::ir::{Addr, ElemGep};
+use axle_codegen_kernel::ir::{Addr, ElemGep, Int, Pointer};
 use axle_codegen_kernel::{downcast, types};
-use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirLenSource, IndexSignedness};
 
 use super::length::{emit_bounds_trap, load_dynamic_array_len};
 use super::receiver;
@@ -23,8 +25,6 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::{CastCacheKey, CastOp, GepCacheKey, GepIndex};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-
-pub(super) use super::plan::{Addressing, GepPlan};
 
 /// One indexed access and every fact sema stamped on it.
 ///
@@ -170,10 +170,10 @@ fn widen_index<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     idx: &HirExpr,
     idx_signedness: axle_hir::IndexSignedness,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Int<'ctx>, CodegenError> {
     let idx_raw = cg.lower_int(idx)?;
-    let i64_ty = cg.context.i64_type();
-    if idx_raw.get_type() == i64_ty {
+    let i64_ty = cg.types().int(IntBits::B64);
+    if idx_raw.repr() == i64_ty {
         return Ok(idx_raw);
     }
 
@@ -222,8 +222,8 @@ fn widen_index<'ctx, 'hir>(
 /// one.
 fn discharge_bounds<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    idx_val: IntValue<'ctx>,
-    ptr: PointerValue<'ctx>,
+    idx_val: Int<'ctx>,
+    ptr: Pointer<'ctx>,
     check: axle_hir::BoundsCheckPolicy,
     len_source: axle_hir::HirLenSource,
 ) -> Result<IndexProof<'ctx>, CodegenError> {
@@ -233,7 +233,9 @@ fn discharge_bounds<'ctx, 'hir>(
         // loaded header is what lets LLVM's SCEV prove `i < N` and drop the
         // guard entirely in a `for i { buf[i] }` loop.
         (BoundsCheckPolicy::Checked, HirLenSource::Const(n)) => {
-            let len = cg.ir().const_exact(cg.context.i64_type(), i128::from(n))?;
+            let len = cg
+                .ir()
+                .const_exact(cg.types().int(IntBits::B64), i128::from(n))?;
             IndexProof::Bounded(emit_bounds_trap(cg, idx_val, len)?)
         }
         (BoundsCheckPolicy::Checked, HirLenSource::Header) => {
@@ -335,8 +337,8 @@ fn gep_shape<'ctx, 'hir>(
 /// three identical `getelementptr inbounds i32, ptr %buf, i32 %col`.
 fn emit_or_reuse_gep<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ptr: PointerValue<'ctx>,
-    idx_val: IntValue<'ctx>,
+    ptr: Pointer<'ctx>,
+    idx_val: Int<'ctx>,
     shape: ElemGep<'ctx>,
     proof: IndexProof<'ctx>,
     plan: GepPlan<'_>,

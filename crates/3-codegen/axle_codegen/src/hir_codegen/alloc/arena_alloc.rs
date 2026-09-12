@@ -9,14 +9,14 @@
 //! `arena_inline` module, which also owns the shared globals + cursor
 //! slot this path reads through `super::`.
 
-use inkwell::values::{FunctionValue, IntValue, PointerValue};
+use axle_common::abi::symbol;
+use axle_common::IntBits;
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::{IntCmp, OrderRel};
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Addr;
+use axle_codegen_kernel::ir::{Addr, Function, Int, Pointer};
 use axle_codegen_kernel::regions::{CondBranch, CondBranchElse, CondBranchLabels};
-use axle_common::abi::symbol;
 
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::alloc::arena_inline::{
@@ -31,8 +31,8 @@ use crate::labels;
 /// the fast path addresses through, and the cursor it commits. The blocks are
 /// the region's.
 struct Bump<'ctx> {
-    aligned: IntValue<'ctx>,
-    new_cur: IntValue<'ctx>,
+    aligned: Int<'ctx>,
+    new_cur: Int<'ctx>,
 }
 
 /// Declare-or-fetch the `axle_arena_alloc_slow` external function.
@@ -41,7 +41,7 @@ struct Bump<'ctx> {
 /// live counts so the inlined mark/reset read them without a call.
 fn slow_path_fn<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-) -> Result<FunctionValue<'ctx>, CodegenError> {
+) -> Result<Function<'ctx>, CodegenError> {
     cg.declare_runtime(symbol::ARENA_ALLOC_SLOW)
 }
 
@@ -52,9 +52,9 @@ fn slow_path_fn<'ctx, 'hir>(
 /// guarantees) so a small leaf packs at its natural stride.
 pub(in crate::hir_codegen) fn emit_arena_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    size_const: IntValue<'ctx>,
+    size_const: Int<'ctx>,
     align: u32,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Pointer<'ctx>, CodegenError> {
     let globals = arena_globals(cg)?;
     let slow_fn = slow_path_fn(cg)?;
     let slot = cursor_slot(cg)?;
@@ -93,15 +93,15 @@ pub(in crate::hir_codegen) fn emit_arena_alloc<'ctx, 'hir>(
 /// 16 would cost a third of `arena_micro`'s 24-byte nodes.
 fn emit_bump_check<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    size_const: IntValue<'ctx>,
+    size_const: Int<'ctx>,
     align: u64,
     slot: Addr<'ctx>,
 ) -> Result<(CondBranch<'ctx>, Bump<'ctx>), CodegenError> {
-    let i64_ty = cg.context.i64_type();
+    let i64_ty = cg.types().int(IntBits::B64);
     // Cursor from the mem2reg-promoted slot, not the thread-local global.
     let cur = cg.ir().load_int_at(slot, labels::LL_ARENA_CUR_LOAD)?;
-    let align_minus_one = i64_ty.const_int(align - 1, false);
-    let neg_align = i64_ty.const_int(!(align - 1), false);
+    let align_minus_one = i64_ty.const_bits(align - 1, false);
+    let neg_align = i64_ty.const_bits(!(align - 1), false);
     let cur_plus = cg
         .ir()
         .int_add(cur, align_minus_one, labels::LL_ARENA_CUR_BUMPED)?;
@@ -142,7 +142,7 @@ fn emit_fast_path<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     bump: &Bump<'ctx>,
     slot: Addr<'ctx>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Pointer<'ctx>, CodegenError> {
     let assume_fn = intr_assume(cg.context, &cg.mcg.module)?;
     let base_slot = chunk_slots(cg)?.base;
     let base = cg.ir().load_ptr_at(base_slot, labels::LL_ARENA_BASE_LOAD)?;
@@ -178,11 +178,11 @@ fn emit_fast_path<'ctx, 'hir>(
 fn emit_slow_path<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     globals: &ArenaGlobals<'ctx>,
-    slow_fn: FunctionValue<'ctx>,
-    size_const: IntValue<'ctx>,
+    slow_fn: Function<'ctx>,
+    size_const: Int<'ctx>,
     slot: Addr<'ctx>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
+) -> Result<Pointer<'ctx>, CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
     // Cold scratch for `alloc_slow`'s cursor out-param. Passing the hot slot's
     // address to the opaque call would make it address-taken and block
     // mem2reg's promotion of the cursor; instead the runtime writes this cold
@@ -219,9 +219,9 @@ fn emit_slow_path<'ctx, 'hir>(
 fn seal_paths<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     paths: CondBranchElse<'ctx>,
-    slow_ptr: PointerValue<'ctx>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
-    let ptr_ty = cg.opaque_ptr_type();
+    slow_ptr: Pointer<'ctx>,
+) -> Result<Pointer<'ctx>, CodegenError> {
+    let ptr_ty = cg.pointer_type();
     let joined = paths.seal(
         &cg.ir(),
         ptr_ty.into(),

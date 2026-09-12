@@ -3,9 +3,9 @@
 //! per-block store-forwarding cache so a repeated read of the same
 //! SSA GEP skips the load.
 
-use inkwell::values::BasicValueEnum;
-
 use axle_hir::HirType;
+
+use axle_codegen_kernel::ir::Value;
 
 use super::gep;
 use super::plan::GepPlan;
@@ -29,7 +29,7 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     access: gep::IndexAccess<'_>,
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let plan = GepPlan::read(labels::LL_ARR_TMP, labels::LL_INDEX_GEP);
     let addr = gep::compute_index_gep(cg, access, plan)?;
     let gep = addr.ptr();

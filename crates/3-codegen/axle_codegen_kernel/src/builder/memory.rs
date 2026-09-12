@@ -9,14 +9,10 @@
 //! Entry: a positioned builder. Exit: the instruction, or the typed refusal
 //! naming the invariant it would have broken.
 
-use inkwell::types::{BasicType, BasicTypeEnum, StructType};
-use inkwell::values::{
-    BasicValue, BasicValueEnum, GlobalValue, InstructionValue, IntValue, PointerValue,
-};
-
+use super::sealed::Wraps;
 use super::{
-    expect_int, expect_int_type, expect_ptr, expect_ptr_type, instruction_of, typed, Addr, Cond,
-    FnBuilder, IrError, IrResult, TypedAs,
+    expect_int, expect_int_type, expect_ptr, expect_ptr_type, typed, Addr, Cond, FnBuilder, Global,
+    Instruction, Int, IrError, IrResult, Pointer, Repr, StructRepr, TypedAs, Value,
 };
 use crate::globals;
 
@@ -61,12 +57,12 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn store<V: BasicValue<'ctx>>(
+    pub fn store(
         &self,
-        ptr: PointerValue<'ctx>,
-        value: V,
-    ) -> IrResult<InstructionValue<'ctx>> {
-        Ok(self.builder.build_store(ptr, value)?)
+        ptr: Pointer<'ctx>,
+        value: impl Into<Value<'ctx>>,
+    ) -> IrResult<Instruction<'ctx>> {
+        self.emit(|b| b.build_store(ptr.llvm(), value.into().llvm()))
     }
 
     /// Load what `addr` holds.
@@ -77,7 +73,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn load_at(&self, addr: Addr<'ctx>, name: &str) -> IrResult<BasicValueEnum<'ctx>> {
+    pub fn load_at(&self, addr: Addr<'ctx>, name: &str) -> IrResult<Value<'ctx>> {
         self.load(addr.holds(), addr.ptr(), name)
     }
 
@@ -93,7 +89,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// against the *address*, which is the thing that was wrong, rather than
     /// against a value that was loaded anyway. Otherwise propagates an
     /// inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn load_int_at(&self, addr: Addr<'ctx>, name: &str) -> IrResult<IntValue<'ctx>> {
+    pub fn load_int_at(&self, addr: Addr<'ctx>, name: &str) -> IrResult<Int<'ctx>> {
         expect_int_type(addr.holds(), ADDR_HOLDS_NO_INT)?;
         expect_int(self.load_at(addr, name)?, ADDR_HOLDS_NO_INT)
     }
@@ -103,7 +99,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when `addr` does not hold a pointer; otherwise
     /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn load_ptr_at(&self, addr: Addr<'ctx>, name: &str) -> IrResult<PointerValue<'ctx>> {
+    pub fn load_ptr_at(&self, addr: Addr<'ctx>, name: &str) -> IrResult<Pointer<'ctx>> {
         expect_ptr_type(addr.holds(), ADDR_HOLDS_NO_PTR)?;
         expect_ptr(self.load_at(addr, name)?, ADDR_HOLDS_NO_PTR)
     }
@@ -118,16 +114,21 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// # Errors
     /// [`IrError::IllegalArgument`] when `value` is not of the address's type;
     /// otherwise propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn store_at<V: BasicValue<'ctx>>(
+    pub fn store_at(
         &self,
         addr: Addr<'ctx>,
-        value: V,
-    ) -> IrResult<InstructionValue<'ctx>> {
-        let got = value.as_basic_value_enum().get_type();
+        value: impl Into<Value<'ctx>>,
+    ) -> IrResult<Instruction<'ctx>> {
+        let value = value.into();
+        let got = value.repr();
         if got != addr.holds() {
             return Err(IrError::illegal_argument(
                 STORE_AT_TYPE,
-                format!("the address holds {}, the value is {got}", addr.holds()),
+                format!(
+                    "the address holds {}, the value is {}",
+                    addr.holds().llvm(),
+                    got.llvm()
+                ),
             ));
         }
         self.store(addr.ptr(), value)
@@ -153,14 +154,14 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// [`IrError::IllegalArgument`] when `index` names no field, or when
     /// `value` is not of the field's type; otherwise propagates the GEP's
     /// error.
-    pub fn store_field<V: BasicValue<'ctx>>(
+    pub fn store_field(
         &self,
-        struct_ty: StructType<'ctx>,
-        base: PointerValue<'ctx>,
+        struct_ty: StructRepr<'ctx>,
+        base: Pointer<'ctx>,
         index: u32,
-        value: V,
+        value: impl Into<Value<'ctx>>,
         name: &str,
-    ) -> IrResult<InstructionValue<'ctx>> {
+    ) -> IrResult<Instruction<'ctx>> {
         self.store_at(self.struct_gep(struct_ty, base, index, name)?, value)
     }
 
@@ -179,11 +180,11 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) if no block is positioned or the function has no
     /// entry block; propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError) from the alloca.
-    pub fn alloca_in_entry<T: BasicType<'ctx>>(
+    pub fn alloca_in_entry(
         &self,
-        ty: T,
+        ty: impl Into<Repr<'ctx>>,
         name: &str,
-    ) -> IrResult<PointerValue<'ctx>> {
+    ) -> IrResult<Pointer<'ctx>> {
         let unpositioned = |what| {
             IrError::illegal_argument(what, "the builder is not positioned inside a function")
         };
@@ -198,6 +199,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
             .entry_block(function)
             .map_err(|_| unpositioned(ALLOCA_NO_ENTRY))?;
 
+        let ty = ty.into();
         self.with_position_at_top_of(entry, |fb| fb.alloca(ty, name))
     }
 
@@ -212,9 +214,9 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates [`Self::alloca_in_entry`]'s.
-    pub fn slot_in_entry<T: BasicType<'ctx>>(&self, ty: T, name: &str) -> IrResult<Addr<'ctx>> {
-        let holds = ty.as_basic_type_enum();
-        Ok(Addr::assume(self.alloca_in_entry(ty, name)?, holds))
+    pub fn slot_in_entry(&self, ty: impl Into<Repr<'ctx>>, name: &str) -> IrResult<Addr<'ctx>> {
+        let holds = ty.into();
+        Ok(Addr::assume(self.alloca_in_entry(holds, name)?, holds))
     }
 
     /// Load a `pointee_ty` value from `ptr`. Plain load — callers that
@@ -226,10 +228,10 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     pub fn load<T: TypedAs<'ctx>>(
         &self,
         pointee_ty: T,
-        ptr: PointerValue<'ctx>,
+        ptr: Pointer<'ctx>,
         name: &str,
     ) -> IrResult<T::Value> {
-        typed::at::<T>(self.builder.build_load(pointee_ty, ptr, name)?)
+        self.emit_at::<T>(|b| b.build_load(pointee_ty.into().llvm(), ptr.llvm(), name))
     }
 
     /// Load a `pointee_ty` value from an address with **no alignment
@@ -249,12 +251,16 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     pub fn load_unaligned<T: TypedAs<'ctx>>(
         &self,
         pointee_ty: T,
-        ptr: PointerValue<'ctx>,
+        ptr: Pointer<'ctx>,
         name: &str,
     ) -> IrResult<T::Value> {
-        let loaded = self.builder.build_load(pointee_ty, ptr, name)?;
-        let inst = instruction_of(loaded).ok_or_else(|| IrError::shape(LOAD_NOT_AN_INSTRUCTION))?;
-        inst.set_alignment(1)
+        let loaded: Value<'ctx> =
+            self.emit(|b| b.build_load(pointee_ty.into().llvm(), ptr.llvm(), name))?;
+        let inst = loaded
+            .instruction()
+            .ok_or_else(|| IrError::shape(LOAD_NOT_AN_INSTRUCTION))?;
+        inst.llvm()
+            .set_alignment(1)
             .map_err(|_| IrError::shape(LOAD_ALIGNMENT_REFUSED))?;
         typed::at::<T>(loaded)
     }
@@ -275,14 +281,14 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// the *call* being wrong rather than the emitted module, which is what
     /// points a reader at the caller. Any other cause keeps its original
     /// [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn struct_gep<T: BasicType<'ctx>>(
+    pub fn struct_gep(
         &self,
-        pointee_ty: T,
-        ptr: PointerValue<'ctx>,
+        pointee_ty: impl Into<Repr<'ctx>>,
+        ptr: Pointer<'ctx>,
         index: u32,
         name: &str,
     ) -> IrResult<Addr<'ctx>> {
-        let BasicTypeEnum::StructType(st) = pointee_ty.as_basic_type_enum() else {
+        let Some(st) = pointee_ty.into().as_struct() else {
             return Err(IrError::illegal_argument(
                 STRUCT_GEP_POINTEE,
                 name.to_string(),
@@ -292,9 +298,9 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         // code afterwards: the field type is the answer being carried
         // forward, so its absence *is* the refusal.
         let field = st
-            .get_field_type_at_index(index)
+            .field(index)
             .ok_or_else(|| IrError::illegal_argument(STRUCT_GEP_INDEX, index.to_string()))?;
-        let addr = self.builder.build_struct_gep(st, ptr, index, name)?;
+        let addr = self.emit(|b| b.build_struct_gep(st.llvm(), ptr.llvm(), index, name))?;
         Ok(Addr::assume(addr, field))
     }
 
@@ -304,12 +310,12 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn memset(
         &self,
-        dest: PointerValue<'ctx>,
+        dest: Pointer<'ctx>,
         align: u32,
-        val: IntValue<'ctx>,
-        size: IntValue<'ctx>,
-    ) -> IrResult<PointerValue<'ctx>> {
-        Ok(self.builder.build_memset(dest, align, val, size)?)
+        val: Int<'ctx>,
+        size: Int<'ctx>,
+    ) -> IrResult<Pointer<'ctx>> {
+        self.emit(|b| b.build_memset(dest.llvm(), align, val.llvm(), size.llvm()))
     }
 
     /// `memcpy(dest, src, size)` with the given source/destination byte
@@ -319,15 +325,13 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn memcpy(
         &self,
-        dest: PointerValue<'ctx>,
+        dest: Pointer<'ctx>,
         dest_align: u32,
-        src: PointerValue<'ctx>,
+        src: Pointer<'ctx>,
         src_align: u32,
-        size: IntValue<'ctx>,
-    ) -> IrResult<PointerValue<'ctx>> {
-        Ok(self
-            .builder
-            .build_memcpy(dest, dest_align, src, src_align, size)?)
+        size: Int<'ctx>,
+    ) -> IrResult<Pointer<'ctx>> {
+        self.emit(|b| b.build_memcpy(dest.llvm(), dest_align, src.llvm(), src_align, size.llvm()))
     }
 
     /// `memmove(dest, src, size)` with the given source/destination byte
@@ -338,15 +342,13 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn memmove(
         &self,
-        dest: PointerValue<'ctx>,
+        dest: Pointer<'ctx>,
         dest_align: u32,
-        src: PointerValue<'ctx>,
+        src: Pointer<'ctx>,
         src_align: u32,
-        size: IntValue<'ctx>,
-    ) -> IrResult<PointerValue<'ctx>> {
-        Ok(self
-            .builder
-            .build_memmove(dest, dest_align, src, src_align, size)?)
+        size: Int<'ctx>,
+    ) -> IrResult<Pointer<'ctx>> {
+        self.emit(|b| b.build_memmove(dest.llvm(), dest_align, src.llvm(), src_align, size.llvm()))
     }
 
     /// Intern `text` as a global string constant, returning its global.
@@ -359,9 +361,9 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn global_string_ptr(&self, text: &str, name: &str) -> IrResult<GlobalValue<'ctx>> {
-        let global = self.builder.build_global_string_ptr(text, name)?;
-        globals::mark_content_addressed(global);
+    pub fn global_string_ptr(&self, text: &str, name: &str) -> IrResult<Global<'ctx>> {
+        let global: Global<'ctx> = self.emit(|b| b.build_global_string_ptr(text, name))?;
+        globals::mark_content_addressed(global.llvm());
         Ok(global)
     }
 
@@ -369,15 +371,15 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn is_null(&self, ptr: PointerValue<'ctx>, name: &str) -> IrResult<Cond<'ctx>> {
-        Ok(Cond::wrap(self.builder.build_is_null(ptr, name)?))
+    pub fn is_null(&self, ptr: Pointer<'ctx>, name: &str) -> IrResult<Cond<'ctx>> {
+        self.emit(|b| b.build_is_null(ptr.llvm(), name))
     }
 
     /// `true` when `ptr` is non-null (`ptr != null`).
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn is_not_null(&self, ptr: PointerValue<'ctx>, name: &str) -> IrResult<Cond<'ctx>> {
-        Ok(Cond::wrap(self.builder.build_is_not_null(ptr, name)?))
+    pub fn is_not_null(&self, ptr: Pointer<'ctx>, name: &str) -> IrResult<Cond<'ctx>> {
+        self.emit(|b| b.build_is_not_null(ptr.llvm(), name))
     }
 }

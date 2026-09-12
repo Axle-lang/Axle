@@ -3,12 +3,12 @@
 //! [`super::emit_body`]. (Pass 1 declares the user struct types — see
 //! [`crate::hir_codegen::decl_types`].)
 
-use inkwell::module::Linkage;
-use inkwell::values::FunctionValue;
+use axle_hir::{HirFunction, HirParameter, HirType};
 
 use axle_codegen_kernel::annotate::{AttrKind, FnAttrPlan};
+use axle_codegen_kernel::ir::Function;
+use axle_codegen_kernel::module::Linkage;
 use axle_codegen_kernel::{annotate, module};
-use axle_hir::{HirFunction, HirParameter, HirType};
 
 use super::return_policy::effective_return_type;
 use crate::error::CodegenError;
@@ -19,7 +19,7 @@ use crate::hir_codegen::{read, ProgramCodegen};
 use crate::units::BodyRole;
 
 /// Register the LLVM function for a `HirFunction`. Stores the
-/// resulting `FunctionValue` in `ProgramCodegen.functions`, indexed by
+/// resulting `Function` in `ProgramCodegen.functions`, indexed by
 /// the same position `HirProgram.functions` uses.
 pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -78,7 +78,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     // it here the user binary would emit a call to the bare-name
     // symbol (`libm_sincos`) which the linker can't resolve.
     let llvm_name = f.link_name.as_deref().unwrap_or(&f.name);
-    let llvm_fn = cg.mcg.module.add_function(llvm_name, fn_ty, linkage);
+    let llvm_fn = cg.mcg.module.declare_function(llvm_name, fn_ty, linkage);
     // Every attribute this declaration earns is filed into one plan and
     // attached in one go. The plan is screened whole before its first
     // attribute lands, so it is all-or-nothing rather than half-applied — and
@@ -93,7 +93,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
         .with_call_conv(cg, f)
         .with_return(cg, f, &effective_return)
         .with_params(cg, llvm_fn, effective_params)?;
-    annotate::apply_fn_plan(cg.context, llvm_fn, &plan)?;
+    annotate::apply_fn_plan(cg.types(), llvm_fn, &plan)?;
     // The one attachment that is not this plan's: it reads a *second* table,
     // keyed by the linked symbol rather than by the function, and applies that
     // row's own plan.
@@ -178,7 +178,7 @@ trait DeclaredAttrs {
     fn with_params<'ctx>(
         self,
         cg: &ProgramCodegen<'ctx, '_>,
-        llvm_fn: FunctionValue<'ctx>,
+        llvm_fn: Function<'ctx>,
         params: &[HirParameter],
     ) -> Result<Self, CodegenError>
     where
@@ -269,7 +269,7 @@ impl DeclaredAttrs for FnAttrPlan {
     fn with_params<'ctx>(
         mut self,
         cg: &ProgramCodegen<'ctx, '_>,
-        llvm_fn: FunctionValue<'ctx>,
+        llvm_fn: Function<'ctx>,
         params: &[HirParameter],
     ) -> Result<Self, CodegenError> {
         param_attrs::contribute(cg, &mut self, llvm_fn, params)?;
@@ -303,17 +303,17 @@ impl DeclaredAttrs for FnAttrPlan {
 /// bindings (also native fns) are left untouched.
 fn apply_native_readonly_query<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    llvm_fn: FunctionValue<'ctx>,
+    llvm_fn: Function<'ctx>,
     f: &HirFunction,
     llvm_name: &str,
 ) -> Result<(), CodegenError> {
     if !f.is_native {
         return Ok(());
     }
-    runtime_attrs::apply_if_readonly_query(cg.context, llvm_name, llvm_fn)?;
+    runtime_attrs::apply_if_readonly_query(cg.types(), llvm_name, llvm_fn)?;
     // Same catalogue, allocating side: a native stdlib string producer
     // (`__stringRepeat` / `__txtFormatDecimal`) earns its `noalias` / `nofree`
     // / `willreturn` here — its bodyless declaration is silent to the sema
     // purity pass, so only `nounwind` was stamped upstream.
-    runtime_attrs::apply_if_native_producer(cg.context, llvm_name, llvm_fn)
+    runtime_attrs::apply_if_native_producer(cg.types(), llvm_name, llvm_fn)
 }

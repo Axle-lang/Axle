@@ -21,8 +21,9 @@
 //! miscompiles — so the soundness lives wholly in the sema proof this
 //! module transcribes.
 
-use axle_codegen_kernel::annotate::AttrKind;
 use axle_hir::HirParameter;
+
+use axle_codegen_kernel::annotate::AttrKind;
 
 use super::SlotShape;
 
@@ -47,10 +48,10 @@ pub(in crate::hir_codegen) fn attrs(p: &HirParameter, shape: SlotShape) -> Vec<A
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
     use axle_diagnostics::Span;
     use axle_hir::ParamAbiAttrs;
+
+    use axle_codegen_kernel::ir::Context;
 
     use super::*;
 
@@ -134,10 +135,10 @@ mod tests {
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t").expect("module compiles");
         module.verify().expect("module must verify");
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         // The stamped slot carries both attributes; the written-through
         // sibling slot stays bare. Assert the exact signature so the
         // `captures(none)` on the `llvm.lifetime.*` intrinsic declarations

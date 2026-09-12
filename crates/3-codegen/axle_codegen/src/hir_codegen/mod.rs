@@ -83,6 +83,7 @@ pub(crate) mod vector_builtins;
 // canonical nested path (`super::expr::numeric`, …).
 #[allow(unused_imports)]
 pub(crate) use alloc::{free as free_stmt, heap as allocation, refcount, stack as alloca};
+
 #[allow(unused_imports)]
 pub(crate) use expr::{
     calls, casts, control, dispatcher as dispatch_expr, logic, match_expr, numeric, range_value,
@@ -102,11 +103,11 @@ pub(crate) use ctx::{
     ArenaGlobals, ArithCacheKey, Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen,
 };
 
-use inkwell::context::Context;
-use inkwell::module::Module;
-
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
+
+use axle_codegen_kernel::ir::Context;
+use axle_codegen_kernel::module::Module;
 
 use crate::config::OptLevel;
 use crate::error::CodegenError;
@@ -242,7 +243,7 @@ mod tests {
 
     #[test]
     fn compile_empty_program_produces_empty_module() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::new();
         let module = compile_hir_to_module(&hir, &context, "empty").expect("must compile");
         // Module verifies as valid LLVM IR.
@@ -250,6 +251,6 @@ mod tests {
             .verify()
             .expect("empty module must verify as valid LLVM IR");
         // No functions emitted.
-        assert!(module.get_first_function().is_none());
+        assert!(module.first_function().is_none());
     }
 }

@@ -13,9 +13,7 @@
 //! Exit: the builder at the join, with the φ of both paths — or at the join
 //! with no φ, for a path that produces nothing.
 
-use inkwell::values::{BasicValueEnum, InstructionValue};
-
-use crate::builder::{Cond, FnBuilder, IrError, IrResult};
+use crate::builder::{Cond, FnBuilder, Instruction, IrError, IrResult, Value};
 use crate::cond_branch::CondBranchElse;
 use crate::ir::Block;
 
@@ -79,7 +77,7 @@ impl<'ctx> FastPath<'ctx> {
         fb: &FnBuilder<'ctx, '_>,
         cond: Cond<'ctx>,
         next: &str,
-    ) -> IrResult<InstructionValue<'ctx>> {
+    ) -> IrResult<Instruction<'ctx>> {
         let function = fb.current_function()?;
         let on_pass = fb.append_in(function, next);
         let branch = fb.cond_br(cond, on_pass, self.fallback)?;
@@ -106,7 +104,7 @@ impl<'ctx> FastPath<'ctx> {
     pub fn otherwise(
         self,
         fb: &FnBuilder<'ctx, '_>,
-        value: Option<BasicValueEnum<'ctx>>,
+        value: Option<Value<'ctx>>,
     ) -> IrResult<CondBranchElse<'ctx>> {
         let last_hot = fb
             .insert_block()

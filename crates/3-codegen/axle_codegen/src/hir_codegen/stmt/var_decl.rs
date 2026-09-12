@@ -6,10 +6,9 @@
 //! the function-scoped heap-pointer cache so subsequent indexed
 //! accesses skip a redundant `load ptr, ptr %arr`.
 
-use inkwell::values::BasicValueEnum;
-
-use axle_codegen_kernel::ir::Addr;
 use axle_hir::SlotClass;
+
+use axle_codegen_kernel::ir::{Addr, Value};
 
 use super::{numeric, slot, HeapPtrSlot, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
@@ -123,7 +122,7 @@ fn store_initialiser<'ctx, 'hir>(
     // `cached_heap_pointer_payload` reads, so a type that needs the load there
     // is never one that skips it here.
     if ty.slot_holds_buffer_pointer() {
-        if let BasicValueEnum::PointerValue(p) = v {
+        if let Some(p) = v.as_pointer() {
             cg.record_heap_ptr_dominator_stable(HeapPtrSlot::Local(local.0), p);
         }
     }
@@ -148,7 +147,7 @@ fn lower_init<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     init_expr: &axle_hir::HirExpr,
     ty: &axle_hir::HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let v = cg.lower_expr(init_expr)?;
     let v = numeric::coerce_numeric(cg, v, ty)?;
     nullable::coerce_nullable_boundary(cg, ty, v)

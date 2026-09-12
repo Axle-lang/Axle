@@ -34,31 +34,31 @@ mod sortkey;
 mod string_clone;
 mod strings;
 
+use bits::family::{BITREVERSE, BSWAP, CTLZ, CTPOP, CTTZ, FSHL, FSHR};
+use bits::lower_bit_intrinsic as bit;
 pub(in crate::hir_codegen) use hash::{
     define_shared_seed as define_shared_hash_seed, emit_hash_seed_init,
 };
 
-use inkwell::values::BasicValueEnum;
-
-use axle_codegen_kernel::dispatch::{Arity, BuiltinDispatcher};
 use axle_common::abi::fn_name;
 use axle_hir::{builtins, BuiltinId, HirExpr};
 
+use axle_codegen_kernel::dispatch::{Arity, BuiltinDispatcher};
+use axle_codegen_kernel::ir::Value;
+
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
-use bits::family::{BITREVERSE, BSWAP, CTLZ, CTPOP, CTTZ, FSHL, FSHR};
-use bits::lower_bit_intrinsic as bit;
 
 /// A lowering fn pointer selected by [`lower_fn_for`].
 type LowerFn<'ctx, 'hir> =
-    fn(&mut ProgramCodegen<'ctx, 'hir>, &[HirExpr]) -> Result<BasicValueEnum<'ctx>, CodegenError>;
+    fn(&mut ProgramCodegen<'ctx, 'hir>, &[HirExpr]) -> Result<Value<'ctx>, CodegenError>;
 
 /// The back-end's [`BuiltinDispatcher`], specialised to this codegen's
 /// carrier / arg / value / error types. Held as a field on
 /// `ProgramCodegen`, built once per compilation by
 /// [`build_builtin_dispatcher`].
 pub(in crate::hir_codegen) type BuiltinRouter<'ctx, 'hir> =
-    BuiltinDispatcher<ProgramCodegen<'ctx, 'hir>, HirExpr, BasicValueEnum<'ctx>, CodegenError>;
+    BuiltinDispatcher<ProgramCodegen<'ctx, 'hir>, HirExpr, Value<'ctx>, CodegenError>;
 
 /// The single codegen-side registry of wired builtins: one
 /// `(reserved dispatch name, lowering fn)` row each. This is the whole
@@ -115,7 +115,7 @@ pub(in crate::hir_codegen) fn build_builtin_dispatcher<'ctx, 'hir>() -> BuiltinR
 fn lower_print<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     print::lower_print(cg, args, false, print::PrintStream::Stdout)
 }
 
@@ -123,7 +123,7 @@ fn lower_print<'ctx, 'hir>(
 fn lower_println<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     print::lower_print(cg, args, true, print::PrintStream::Stdout)
 }
 
@@ -131,7 +131,7 @@ fn lower_println<'ctx, 'hir>(
 fn lower_eprint<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     print::lower_print(cg, args, false, print::PrintStream::Stderr)
 }
 
@@ -139,7 +139,7 @@ fn lower_eprint<'ctx, 'hir>(
 fn lower_eprintln<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     print::lower_print(cg, args, true, print::PrintStream::Stderr)
 }
 
@@ -158,7 +158,7 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     id: BuiltinId,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Route through the compilation-wide `BuiltinDispatcher` built once
     // in `ProgramCodegen::new_with_opts` — no per-call rebuild.
     //
@@ -179,14 +179,14 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
     use axle_hir::{
         builtins, BuiltinId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
         HirProgram, HirStmt, HirStmtKind, HirType, StringId, TupleShape,
     };
+
+    use axle_codegen_kernel::ir::Context;
 
     use crate::error::CodegenError;
     use crate::hir_codegen::compile_hir_to_module;
@@ -225,11 +225,11 @@ mod tests {
         )];
         let mut hir = HirProgram::new();
         hir.push_function(fn_from_stmts("f", HirType::Unit, stmts));
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         module.verify().unwrap();
         assert!(
-            module.get_function(fn_name::PRINTF_D).is_some(),
+            module.function(fn_name::PRINTF_D).is_some(),
             "println must declare axle_printf_d",
         );
     }
@@ -264,21 +264,21 @@ mod tests {
         let mut hir = HirProgram::new();
         hir.strings.push("two".into());
         hir.push_function(fn_from_stmts("f", HirType::Unit, stmts));
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         module.verify().unwrap();
         // All three typed wrappers must be referenced: i32, string, f64.
-        assert!(module.get_function(fn_name::PRINTF_D).is_some());
-        assert!(module.get_function(fn_name::PRINTF_S).is_some());
-        assert!(module.get_function(fn_name::PRINTF_F).is_some());
+        assert!(module.function(fn_name::PRINTF_D).is_some());
+        assert!(module.function(fn_name::PRINTF_S).is_some());
+        assert!(module.function(fn_name::PRINTF_F).is_some());
         // The trailing newline is folded into the LAST arg's fmt
         // string ("%f\n"), so the standalone axle_printf_0("\n")
         // call is gone — saves one libc call per println-with-args.
         assert!(
-            module.get_function(fn_name::PRINTF_0).is_none(),
+            module.function(fn_name::PRINTF_0).is_none(),
             "trailing newline must be folded into the last arg's fmt",
         );
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(
             ir.contains(r"%f\0A"),
             "last arg's fmt must embed `\\n` (0x0A) — IR was:\n{}",
@@ -295,15 +295,15 @@ mod tests {
         )];
         let mut hir = HirProgram::new();
         hir.push_function(fn_from_stmts("f", HirType::Unit, stmts));
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         module.verify().unwrap();
         assert!(
-            module.get_function(fn_name::PRINTF_0).is_some(),
+            module.function(fn_name::PRINTF_0).is_some(),
             "bare println() must emit axle_printf_0('\\n')",
         );
         assert!(
-            module.get_function(fn_name::PRINTF_D).is_none(),
+            module.function(fn_name::PRINTF_D).is_none(),
             "no typed printers for zero args",
         );
     }
@@ -330,15 +330,15 @@ mod tests {
         )];
         let mut hir = HirProgram::new();
         hir.push_function(fn_from_stmts("f", HirType::Unit, stmts));
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         module.verify().unwrap();
         assert!(
-            module.get_function(fn_name::EPRINTF_D).is_some(),
+            module.function(fn_name::EPRINTF_D).is_some(),
             "eprintln(i32) must declare axle_eprintf_d",
         );
         assert!(
-            module.get_function(fn_name::PRINTF_D).is_none(),
+            module.function(fn_name::PRINTF_D).is_none(),
             "eprintln must never touch the stdout wrapper",
         );
     }
@@ -357,15 +357,15 @@ mod tests {
         )];
         let mut hir = HirProgram::new();
         hir.push_function(fn_from_stmts("f", HirType::Unit, stmts));
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         module.verify().unwrap();
         assert!(
-            module.get_function(fn_name::EPRINTF_0).is_some(),
+            module.function(fn_name::EPRINTF_0).is_some(),
             "bare eprintln() must emit axle_eprintf_0('\\n')",
         );
         assert!(
-            module.get_function(fn_name::PRINTF_0).is_none(),
+            module.function(fn_name::PRINTF_0).is_none(),
             "eprintln must never touch the stdout newline wrapper",
         );
     }
@@ -391,11 +391,11 @@ mod tests {
             sp(),
         )];
         hir.push_function(fn_from_stmts("f", HirType::Unit, stmts));
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         module.verify().unwrap();
         assert!(
-            module.get_function(fn_name::EPRINTF_S).is_some(),
+            module.function(fn_name::EPRINTF_S).is_some(),
             "eprint(string) must declare axle_eprintf_s",
         );
     }
@@ -423,10 +423,10 @@ mod tests {
         )];
         let mut hir = HirProgram::new();
         hir.push_function(fn_from_stmts("f", HirType::Unit, stmts));
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         module.verify().unwrap();
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(
             ir.contains(r"%c\00"),
             "eprint(char) must intern the `%c` format string, not `%d`:\n{ir}",
@@ -451,10 +451,10 @@ mod tests {
         let stmts = vec![HirStmt::new(HirStmtKind::Expression(call), sp())];
         let mut hir = HirProgram::new();
         hir.push_function(fn_from_stmts("f", HirType::Unit, stmts));
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t")?;
         module.verify().expect("emitted IR must verify");
-        Ok(module.print_to_string().to_string())
+        Ok(module.ir_text())
     }
 
     /// Per-print-arg-type coverage: a `Bool` arg zero-extends to i32
@@ -569,10 +569,10 @@ mod tests {
         let stmts = vec![HirStmt::new(HirStmtKind::Return(Some(call)), sp())];
         let mut hir = HirProgram::new();
         hir.push_function(fn_from_stmts("f", ret, stmts));
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t")?;
         module.verify().expect("emitted IR must verify");
-        Ok(module.print_to_string().to_string())
+        Ok(module.ir_text())
     }
 
     fn int_lit(ty: HirType, v: i128) -> HirExpr {
@@ -777,7 +777,7 @@ mod tests {
         let call = call_builtin(builtin_id(fn_name::STRING_BYTE_AT), vec![s], HirType::I32);
         let stmts = vec![HirStmt::new(HirStmtKind::Return(Some(call)), sp())];
         hir.push_function(fn_from_stmts("f", HirType::I32, stmts));
-        let ctx = Context::create();
+        let ctx = Context::new();
         let errs = compile_hir_to_module(&hir, &ctx, "t")
             .expect_err("string_byte_at with one arg must error");
         assert!(
@@ -793,7 +793,7 @@ mod tests {
         let stmts = vec![HirStmt::new(HirStmtKind::Expression(call), sp())];
         let mut hir = HirProgram::new();
         hir.push_function(fn_from_stmts("f", HirType::Unit, stmts));
-        let ctx = Context::create();
+        let ctx = Context::new();
         let errs = compile_hir_to_module(&hir, &ctx, "t").unwrap_err();
         // Assert against the structured `Internal` variant +
         // its message text, not a `format!("{:?}", e)` Debug round-trip.
@@ -818,8 +818,9 @@ mod tests {
     /// an `Exact`↔`AtLeast` transposition can't slip through silently.
     #[test]
     fn kernel_arity_bridges_every_variant_in_phase() {
-        use axle_codegen_kernel::dispatch::Arity as K;
         use axle_hir::builtins::Arity as H;
+
+        use axle_codegen_kernel::dispatch::Arity as K;
 
         assert_eq!(super::kernel_arity(H::Exact(3)), K::Exact(3));
         assert_eq!(super::kernel_arity(H::AtLeast(2)), K::AtLeast(2));
@@ -964,10 +965,10 @@ mod tests {
             body: HirBlock::new(stmts, sp()),
             ..Default::default()
         });
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t").expect("rotate must compile");
         module.verify().expect("emitted IR must verify");
-        module.print_to_string().to_string()
+        module.ir_text()
     }
 
     /// `rotl_i64(x, n)` lowers to `@llvm.fshl.i64(x, x, n)` — the

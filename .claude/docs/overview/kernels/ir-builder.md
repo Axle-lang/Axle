@@ -3,12 +3,13 @@
 `axle_codegen_kernel` — the HIR-agnostic mechanism `axle_codegen` builds its lowerers on.
 
 The crate is `#![deny(unsafe_code)]` — `deny` rather than `forbid` so exactly
-four audited modules can carry an `#[allow(unsafe_code)]`, each for an operation
+five audited modules can carry an `#[allow(unsafe_code)]`, each for an operation
 no safe path reaches:
 
 - `builder/gep.rs` — inkwell marks `build_gep` / `build_in_bounds_gep` `unsafe`
 - `builder/flags.rs` — no constructor builds an `add` carrying both `nsw` and `nuw`
 - `metadata/distinct.rs` — a self-referential node needs an operand rewritten in place
+- `ir_module.rs` — deleting a function is `unsafe` because a remaining operand would dangle
 - `lld.rs` — LLD's entry point is C++, so the call goes through a shim and reaching it is `unsafe`
 
 The choice each one settles is *where* the `unsafe` lives: in one audited kernel
@@ -52,6 +53,47 @@ caller asks *how do I name a type*, not *which file holds the type family*, so
 The name `downcast` rather than `read` is deliberate: `axle_codegen` has a
 `read` module of its own, and a namespace that shadows a back-end module a
 caller also imports costs the caller an alias at every such file.
+
+## `ir` — who owns LLVM
+
+A back end holds no LLVM type. It holds a [`Context`], and everything it needs
+comes out of that one root: `types()` for the type family, `open_module(name)`
+for a translation unit, `open_builder()` for a builder, and `parse_ir(text,
+label)` for a unit read back from bitcode. `Builder::ir()` is the only way to
+reach a [`FnBuilder`], so the emitting surface is behind a door rather than
+beside one.
+
+That the root is a type of this crate rather than inkwell's is the whole
+mechanism. `Wraps` — the trait carrying `wrap` in and `llvm` out — is
+crate-private and sealed, so a back end cannot unwrap a value to reach the
+dependency's surface, and cannot wrap one to get back in. The crossing exists
+in exactly the places this crate writes it, and `axle_codegen` names `inkwell`
+in neither its production code nor its manifest.
+
+[`Context`]: ../../../../crates/3-codegen/axle_codegen_kernel/src/context.rs
+[`FnBuilder`]: ../../../../crates/3-codegen/axle_codegen_kernel/src/builder/mod.rs
+
+## `module` — `Module`, and the symbols it holds
+
+[`Module<'ctx>`] is the translation unit: `declare_function` / `declare_global`
+mint symbols, `function(name)` / `global(name)` read them back, `functions()` /
+`globals()` walk them, and `ir_text` / `bitcode` / `verify` render or check the
+whole. `Linkage` and `TlsModel` are named enums rather than LLVM's, and
+`Linkage` carries the five the back end emits — `External`, `Internal`,
+`Private`, `AvailableExternally`, `LinkOnceOdr` — plus `Other` for a linkage a
+parsed unit may hold and this crate never writes. Collapsing the folding
+linkages into `External` would make every assertion about a folded leaf vacuous,
+which is the reason the list is the emitted set and not a convenient subset.
+
+[`Function`] and [`Global`] are the symbol handles: `linkage` / `set_linkage`,
+`section` / `set_section`, `param`, `blocks`, `address`, `text`, `is_unused`.
+`Function::erase_if_unused` is the one that refuses: it deletes only a function
+nothing names, because LLVM's precondition *is* that guard, and a caller holding
+`delete` would carry the obligation to re-prove it at every site.
+
+[`Module<'ctx>`]: ../../../../crates/3-codegen/axle_codegen_kernel/src/ir_module.rs
+[`Function`]: ../../../../crates/3-codegen/axle_codegen_kernel/src/builder/symbol.rs
+[`Global`]: ../../../../crates/3-codegen/axle_codegen_kernel/src/builder/symbol.rs
 
 ## `builder` — `FnBuilder<'ctx, 'a>`
 
@@ -139,12 +181,28 @@ restatement that used to drift is gone: a group of slots whose types are
 declared together (`ChunkSlots`' base pointer and its `i64` offset cap) cannot
 be swapped at a call site, because they no longer have the same type.
 
-### Widths come from a fact, not from a door
+### Widths come from a fact, not from a spelling
 
-`FnBuilder` exposes no `i64_type()` / `i32_type()`, and that is a decision
-rather than a gap. Asking the builder for a width instead of the context
-renames the caller and answers nothing; a site that keeps the binding for a
-second use only gets longer for it.
+`FnBuilder` exposes `int_type(IntBits)` and no `i64_type()` / `i32_type()`,
+and the difference is the whole of the rule. A width that arrives as a *value
+of a width type* cannot name a width no target has, and a site that means "the
+ABI's counter width" passes the `IntKind` the ABI states rather than re-typing
+`64`. A width that arrives as a spelling checks against nothing.
+
+The door is on the carrier because a lowerer holds one. Two other holders need
+the same answer with no builder in reach: the metadata writer, which annotates
+an instruction that already exists, and the back end's type mapper, which
+settles a program's machine shapes long before there is a function to emit
+into. [`Types`] is the family they get — every constructor, and nothing else
+the context has — so the match over `IntBits` exists once and holding a context
+stops being the way to reach a width.
+
+A constant is minted on the representation that holds it for the same reason.
+It has no position, so demanding a builder for one is what sends a caller
+looking for the context again; `FnBuilder`'s constant doors are one line over
+the representation's.
+
+[`Types`]: ../../../../crates/3-codegen/axle_codegen_kernel/src/builder/repr.rs
 
 What pays is narrower: a width that is an **ABI contract stated twice**. The
 refcount counters, the exception class id, and the array and string headers are
@@ -352,13 +410,40 @@ so an invalid module leaves nothing on disk. `EmitFormat` is `Object` or
 `Assembly` — named here rather than taken from LLVM, because a caller states the
 artefact it wants and never reaches for the backend's vocabulary to say it.
 
-## `target` — `Reloc`, the two models with a linker half
+## `machine` — the target, and what a module records about it
 
-LLVM names four relocation models; [`Reloc`] names the two that mean something
-to a link. The omitted pair is the reason the type exists: a link line asks only
-*is this static* and treats every other answer as position-independent, so
+`Machine` is the target machine every emit, pass and layout scrape runs
+against, and `build_machine(triple, cpu, features, opt, reloc)` is its one
+constructor. There is no code-model parameter: every caller wanted `Small`, and
+a parameter no caller varies is a knob whose other settings nothing checks.
+`MachineCache` memoises by `MachineKey` — every argument the constructor takes,
+named rather than positional, because three of them are `String` and the
+inversion the tuple invited is exactly what would serve one caller's machine to
+another.
+
+[`Reloc`] names the two relocation models that mean something to a link, out of
+LLVM's four. The omitted pair is the reason the type exists: a link line asks
+only *is this static* and treats every other answer as position-independent, so
 `Default` or `DynamicNoPic` would put PIC flags on a link over code that is not,
-and nothing between LLVM and the linker would report it.
+and nothing between LLVM and the linker would report it. `OptLevel` is the same
+shape for the pipeline's effort: a back end's `-Os` / `-Oz` are its own
+vocabulary, so what crosses is only what LLVM has.
+
+What a module records about its target lives here for the same reason:
+
+- `pin_to_triple(module, triple)` installs the triple and its data layout. It
+  runs on an **empty** module, because LLVM reads a load's ABI alignment from
+  the layout in force *when the instruction is created* — a layout installed
+  later leaves every already-built instruction carrying the alignments of
+  whatever was in place before.
+- `pin_reloc_flags(module, reloc, types)` stamps the PIC / PIE levels, and only
+  for `Reloc::Pic`: a static build is position-*dependent*, and the flags would
+  contradict the absolute relocations codegen emits. Idempotent, because a
+  module flag is write-once and a second write is what `verify()` rejects.
+- `records_pic(module)` reads that back.
+- `host_triple` / `host_cpu` answer what the compiler is running on, and
+  `ensure_backends_for(triple)` registers the backends a triple needs — called
+  by every door above, so a back end never has to remember to.
 
 [`Reloc`]: ../../codegen/binary/object-emit.md
 

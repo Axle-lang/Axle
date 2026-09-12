@@ -5,9 +5,9 @@
 //! leaves, to `expr::leaves`. The dispatcher itself emits no
 //! IR.
 
-use inkwell::values::BasicValueEnum;
-
 use axle_hir::{HirExpr, HirExprKind};
+
+use axle_codegen_kernel::ir::Value;
 
 use super::{
     aggregates, allocation, assignment, calls, casts, concurrency, control, fn_value, layout_query,
@@ -29,7 +29,7 @@ use crate::hir_codegen::closures;
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if !recording() {
         return lower_kind(cg, expr);
     }
@@ -44,7 +44,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 fn lower_kind<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     match &expr.kind {
         HirExprKind::Prefetch(place) => mem::prefetch::lower(cg, place),
         HirExprKind::IntLiteral(v) => leaves::literals::lower_int(cg, *v, &expr.ty),
@@ -232,13 +232,13 @@ fn lower_kind<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
         HirType, LambdaId,
     };
+
+    use axle_codegen_kernel::ir::Context;
 
     use crate::error::CodegenError;
     use crate::hir_codegen::compile_hir_to_module;
@@ -259,7 +259,7 @@ mod tests {
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         compile_hir_to_module(&hir, &ctx, "t").map(|_| ())
     }
 

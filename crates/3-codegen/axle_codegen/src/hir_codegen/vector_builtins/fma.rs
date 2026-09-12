@@ -9,13 +9,13 @@
 //! - Otherwise, emit the inline `llvm.fma.vNfM` intrinsic — LLVM
 //!   legalises per the compile-time `target-features` baseline.
 
-use inkwell::types::VectorType;
-use inkwell::values::{BasicValueEnum, VectorValue};
-
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::{downcast, module};
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorShape};
+
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::ir::{Value, Vector};
+use axle_codegen_kernel::types::VectorRepr;
+use axle_codegen_kernel::{downcast, module};
 
 use super::{has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
@@ -28,17 +28,17 @@ use crate::labels;
 /// emission paths share one constructor.
 struct FmaInputs<'ctx> {
     shape: VectorShape,
-    vec_ty: VectorType<'ctx>,
-    a: VectorValue<'ctx>,
-    b: VectorValue<'ctx>,
-    c: VectorValue<'ctx>,
+    vec_ty: VectorRepr<'ctx>,
+    a: Vector<'ctx>,
+    b: Vector<'ctx>,
+    c: Vector<'ctx>,
 }
 
 pub(super) fn lower_fma<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if args.len() != 3 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
@@ -82,10 +82,10 @@ pub(super) fn lower_fma<'ctx, 'hir>(
 fn emit_llvm_fma<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     inputs: &FmaInputs<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let intrinsic = labels::ll_fma_intrinsic(inputs.shape.lanes, inputs.shape.elem.bit_tag());
     let args = CallArgs::new().and(inputs.a).and(inputs.b).and(inputs.c);
-    let signature = args.fn_type(inputs.vec_ty.into())?;
+    let signature = args.fn_type(inputs.vec_ty)?;
     let func = module::get_or_declare_fn(&cg.mcg.module, &intrinsic, signature)?;
 
     let site = cg.ir().call(func, &args, labels::LL_VEC_FMA)?;
@@ -107,7 +107,7 @@ fn emit_llvm_fma<'ctx, 'hir>(
 fn emit_runtime_fma<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inputs: &FmaInputs<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // The trampoline takes its three operands and leaves its answer through
     // memory, so each needs a slot. All four MUST be entry-block allocas: one
     // emitted here would re-run on every iteration of a hot SIMD loop and
@@ -128,7 +128,7 @@ fn emit_runtime_fma<'ctx, 'hir>(
         .and(b.ptr())
         .and(c.ptr())
         .and(answer.ptr());
-    let signature = args.fn_type_void(cg.context)?;
+    let signature = args.fn_type_void(cg.types())?;
     let trampoline = cg.declare_shaped_fn(&symbol, signature)?;
     cg.ir().call(trampoline, &args, labels::LL_NOOP)?;
     cg.ir()
@@ -138,13 +138,13 @@ fn emit_runtime_fma<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
         HirProgram, HirStmt, HirStmtKind, VectorElem, VectorOp, VectorShape,
     };
+
+    use axle_codegen_kernel::ir::Context;
 
     use crate::error::CodegenError;
     use crate::hir_codegen::compile_hir_to_module;
@@ -225,10 +225,10 @@ mod tests {
     fn compile(shape: VectorShape, body: HirExpr, name: &str) -> String {
         let mut hir = HirProgram::new();
         hir.push_function(fn_returning(shape, body));
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, name).expect("fma must compile");
         module.verify().expect("fma IR must verify");
-        module.print_to_string().to_string()
+        module.ir_text()
     }
 
     /// `f32x4` is one of the four shapes wired to
@@ -288,7 +288,7 @@ mod tests {
         let shape = VectorShape::new(VectorElem::I32, 4);
         let mut hir = HirProgram::new();
         hir.push_function(fn_returning(shape, fma_call(shape)));
-        let ctx = Context::create();
+        let ctx = Context::new();
         let errs = compile_hir_to_module(&hir, &ctx, "fma_int")
             .expect_err("an integer-element fma must be rejected");
         assert!(

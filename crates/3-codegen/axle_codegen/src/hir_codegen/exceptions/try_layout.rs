@@ -3,11 +3,9 @@
 //! [`super::try_catch::lower_try_catch`] and threaded through the
 //! body / dispatch / handler emission phases.
 
-use inkwell::types::BasicType;
-use inkwell::values::FunctionValue;
-
-use axle_codegen_kernel::ir::{Addr, Block};
 use axle_common::abi::EXCEPTION_CLASS_ID_KIND;
+
+use axle_codegen_kernel::ir::{Addr, Block, Function};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
@@ -57,17 +55,17 @@ impl<'ctx> TryCatchLayout<'ctx> {
     /// function's tail.
     pub(super) fn allocate<'hir>(
         cg: &mut ProgramCodegen<'ctx, 'hir>,
-        function: FunctionValue<'ctx>,
+        function: Function<'ctx>,
         n_catches: usize,
         has_finally: bool,
     ) -> Result<Self, CodegenError> {
-        let ptr_ty = cg.opaque_ptr_type();
+        let ptr_ty = cg.pointer_type();
         // The class slot's width is the runtime's, not this site's — every
         // reader below takes it off the `Addr`, so it is stated once here and
         // read from `abi` rather than spelled.
         let class_ty = cg.ir().int_type_of(EXCEPTION_CLASS_ID_KIND);
-        let value_slot = cg.entry_slot(ptr_ty.as_basic_type_enum(), labels::LL_TRY_VALUE)?;
-        let class_slot = cg.entry_slot(class_ty.as_basic_type_enum(), labels::LL_TRY_CLASS)?;
+        let value_slot = cg.entry_slot(ptr_ty.into(), labels::LL_TRY_VALUE)?;
+        let class_slot = cg.entry_slot(class_ty.into(), labels::LL_TRY_CLASS)?;
         let dispatch_bb = cg.ir().append_in(function, labels::LL_TRY_DISPATCH);
         let exit_bb = cg.ir().append_in(function, labels::LL_TRY_EXIT);
         let mut handler_bbs = Vec::with_capacity(n_catches);

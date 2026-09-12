@@ -5,10 +5,9 @@
 //! must drain before any function-exit terminator (`return` / `throw`)
 //! so resources are released in source order.
 
-use inkwell::values::IntValue;
-
-use axle_codegen_kernel::ir::{Addr, Block};
 use axle_common::abi::symbol;
+
+use axle_codegen_kernel::ir::{Addr, Block, Int};
 
 use super::{cleanup, ProgramCodegen};
 use crate::error::CodegenError;
@@ -87,7 +86,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     fn free_owned_ffi_slot(&mut self, alloca: Addr<'ctx>) -> Result<(), CodegenError> {
         use super::llvm_helpers::BasicValueExt;
 
-        let opaque_ptr_ty = self.opaque_ptr_type();
+        let opaque_ptr_ty = self.pointer_type();
         let buf = self.ir().load_at(alloca, labels::LL_FFI_STR_PTR)?;
         let buf_ptr = buf.expect_pointer("ffi_string_free")?;
         RuntimeCall::new(self, symbol::STRING_FREE)
@@ -154,8 +153,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         continue_block: Block<'ctx>,
         break_block: Block<'ctx>,
-        arena_mark: Option<IntValue<'ctx>>,
-        arena_finalizer_mark: Option<IntValue<'ctx>>,
+        arena_mark: Option<Int<'ctx>>,
+        arena_finalizer_mark: Option<Int<'ctx>>,
     ) -> usize {
         let cleanup_depth = self.current_cleanup_depth();
         let ffi_string_depth = self.state.scopes.owned_ffi_strings.len();
@@ -214,14 +213,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirFunction, HirLocal, HirProgram, HirStmt, HirStmtKind, HirType,
         HirVariableDecl, LocalId,
     };
+
+    use axle_codegen_kernel::ir::Context;
 
     use crate::hir_codegen::compile_hir_to_module;
 
@@ -259,11 +258,11 @@ mod tests {
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         let m =
             compile_hir_to_module(&hir, &ctx, "t").expect("owned-ffi-string function must compile");
         m.verify().expect("emitted module must verify");
-        m.print_to_string().to_string()
+        m.ir_text()
     }
 
     /// Regression for the nulling asymmetry between the function-exit
@@ -309,10 +308,10 @@ mod tests {
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         let m = compile_hir_to_module(&hir, &ctx, "t").expect("empty function must compile");
         m.verify().expect("emitted module must verify");
-        let ir = m.print_to_string().to_string();
+        let ir = m.ir_text();
         assert!(
             !ir.contains("axle_string_free"),
             "a function with no owned AxleStrings must emit no free — IR was:\n{ir}"

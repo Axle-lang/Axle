@@ -20,15 +20,15 @@
 //! 4. Copy each segment in order, threading a write cursor; a `Shared<U>`
 //!    slot is `RefcountInc`-ed as it is copied.
 
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
+use axle_common::IntBits;
+use axle_hir::{HirAllocStrategy, HirArraySegment, HirExpr, HirType, RefcountAtomicity, TypeId};
 
 use axle_codegen_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_kernel::compare::Signedness;
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Addr, ElemGep};
+use axle_codegen_kernel::ir::{Addr, ElemGep, Int, Pointer, Value};
 use axle_codegen_kernel::regions::{CountedLoop, CountedLoopLabels};
-use axle_hir::{HirAllocStrategy, HirArraySegment, HirExpr, HirType, RefcountAtomicity, TypeId};
+use axle_codegen_kernel::types::Repr;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::refcount::{self, PointerNullability};
@@ -58,7 +58,7 @@ struct CopyInc {
 fn emit_copy_inc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inc: CopyInc,
-    v: BasicValueEnum<'ctx>,
+    v: Value<'ctx>,
 ) -> Result<(), CodegenError> {
     if inc.class.is_none() {
         return Ok(());
@@ -72,11 +72,11 @@ fn emit_copy_inc<'ctx, 'hir>(
 /// correctness — §3.2).
 enum Prepared<'ctx> {
     /// A plain element value, already widened to the element storage type.
-    One(BasicValueEnum<'ctx>),
+    One(Value<'ctx>),
     /// A spread source's element-0 user pointer and its runtime length.
     Spread {
-        src_ptr: PointerValue<'ctx>,
-        len: IntValue<'ctx>,
+        src_ptr: Pointer<'ctx>,
+        len: Int<'ctx>,
     },
 }
 
@@ -90,7 +90,7 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
     copy_inc: Option<TypeId>,
     atomicity: RefcountAtomicity,
     array_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let elem_hir = array_ty
         .array_element()
         .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(array_ty)))?
@@ -149,8 +149,8 @@ fn prepare_segments<'ctx, 'hir>(
 fn total_length<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     prepared: &[Prepared<'ctx>],
-) -> Result<IntValue<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
+) -> Result<Int<'ctx>, CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
     let mut total = cg.ir().const_exact(i64_ty, 0)?;
 
     for p in prepared {
@@ -175,10 +175,10 @@ fn copy_into<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     prepared: Vec<Prepared<'ctx>>,
     elem_hir: &HirType,
-    buffer: PointerValue<'ctx>,
+    buffer: Pointer<'ctx>,
     inc: CopyInc,
 ) -> Result<(), CodegenError> {
-    let i64_ty = cg.context.i64_type();
+    let i64_ty = cg.types().int(IntBits::B64);
     let elem_storage = cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?;
 
     let has_spread = prepared
@@ -234,12 +234,12 @@ fn copy_into<'ctx, 'hir>(
 /// no header is ever consulted).
 fn source_base_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    src: BasicValueEnum<'ctx>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
-    if let BasicValueEnum::PointerValue(p) = src {
+    src: Value<'ctx>,
+) -> Result<Pointer<'ctx>, CodegenError> {
+    if let Some(p) = src.as_pointer() {
         return Ok(p);
     }
-    let slot = cg.entry_slot(src.get_type(), labels::LL_CONCAT_SRC_SPILL)?;
+    let slot = cg.entry_slot(src.repr(), labels::LL_CONCAT_SRC_SPILL)?;
     cg.ir().store_at(slot, src)?;
     Ok(slot.ptr())
 }
@@ -251,10 +251,12 @@ fn source_base_ptr<'ctx, 'hir>(
 fn spread_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     source: &HirExpr,
-    src_ptr: PointerValue<'ctx>,
-) -> Result<IntValue<'ctx>, CodegenError> {
+    src_ptr: Pointer<'ctx>,
+) -> Result<Int<'ctx>, CodegenError> {
     if let Some(n) = source.ty.static_array_len() {
-        return Ok(cg.ir().const_exact(cg.context.i64_type(), i128::from(n))?);
+        return Ok(cg
+            .ir()
+            .const_exact(cg.types().int(IntBits::B64), i128::from(n))?);
     }
     let len_gep = cg
         .ir()
@@ -270,10 +272,10 @@ fn spread_len<'ctx, 'hir>(
 /// pointer.
 fn store_slot<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    buffer_ptr: PointerValue<'ctx>,
-    elem_storage_ty: BasicTypeEnum<'ctx>,
-    idx: IntValue<'ctx>,
-    v: BasicValueEnum<'ctx>,
+    buffer_ptr: Pointer<'ctx>,
+    elem_storage_ty: Repr<'ctx>,
+    idx: Int<'ctx>,
+    v: Value<'ctx>,
     label: &str,
 ) -> Result<(), CodegenError> {
     let inside = InBounds::assume_static(
@@ -303,15 +305,15 @@ fn store_slot<'ctx, 'hir>(
 /// (CONV-014).
 struct SpreadCopy<'ctx> {
     /// The destination buffer being assembled.
-    buffer: PointerValue<'ctx>,
+    buffer: Pointer<'ctx>,
     /// Element 0 of the spread source.
-    src: PointerValue<'ctx>,
+    src: Pointer<'ctx>,
     /// The storage-shaped element type both GEPs stride by.
-    elem_storage: BasicTypeEnum<'ctx>,
+    elem_storage: Repr<'ctx>,
     /// Where in the destination this segment starts.
-    cursor: IntValue<'ctx>,
+    cursor: Int<'ctx>,
     /// How many elements the source holds.
-    len: IntValue<'ctx>,
+    len: Int<'ctx>,
     /// The refcount increment each copied slot owes, if any.
     inc: CopyInc,
     /// The entry-block counter slot the walk counts in.

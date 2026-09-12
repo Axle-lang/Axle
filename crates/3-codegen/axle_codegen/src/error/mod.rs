@@ -120,19 +120,11 @@ pub fn unsupported(feature: impl Into<String>) -> CodegenError {
     }
 }
 
-impl From<inkwell::builder::BuilderError> for CodegenError {
-    fn from(e: inkwell::builder::BuilderError) -> Self {
-        CodegenError::LlvmError {
-            message: e.to_string(),
-        }
-    }
-}
-
 impl From<IrError> for CodegenError {
     fn from(e: IrError) -> Self {
         match e {
-            // A raw LLVM builder failure keeps its `LlvmError` mapping.
-            IrError::Builder(b) => b.into(),
+            // LLVM's own refusal keeps its `LlvmError` mapping.
+            IrError::Builder(message) => CodegenError::LlvmError { message },
             // A structural violation the kernel refused to assemble is a
             // sema↔codegen contract breach → a typed internal error.
             IrError::Shape { invariant, detail } => match detail {
@@ -209,7 +201,7 @@ mod tests {
     /// variant (CONV-033 — at least one error path covered).
     #[test]
     fn test_from_builder_error_produces_llvm_error_variant() {
-        let e: CodegenError = inkwell::builder::BuilderError::UnsetPosition.into();
+        let e: CodegenError = IrError::Builder("the builder is not positioned".into()).into();
         assert!(matches!(e, CodegenError::LlvmError { .. }));
     }
 }

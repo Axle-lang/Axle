@@ -9,14 +9,14 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
-use inkwell::context::Context;
-use inkwell::module::Module;
-use inkwell::targets::{TargetMachine, TargetTriple};
-
-use axle_codegen_kernel::machine::{MachineCache, MachineKey, PassPipeline, TargetMachineError};
-use axle_codegen_kernel::module::ModuleLinkError;
-use axle_codegen_kernel::{machine, module};
 use axle_hir::stdlib_metadata::StdlibMetadata;
+
+use axle_codegen_kernel::ir::Context;
+use axle_codegen_kernel::machine::{
+    Machine, MachineCache, MachineKey, PassPipeline, TargetMachineError,
+};
+use axle_codegen_kernel::module::{Module, ModuleLinkError};
+use axle_codegen_kernel::{machine, module};
 
 use super::{alloc_stats, Compiler};
 use crate::error::{llvm_err_vec as codegen_err_vec, msg, CodegenError};
@@ -84,11 +84,11 @@ impl Compiler {
         unit: &UnitPlan,
     ) -> Result<Module<'ctx>, Vec<CodegenError>> {
         let module = self.compile_module(hir, context, unit)?;
-        crate::pin_module_layout(&module, self.effective_target().triple());
-        // Stamp the PIC/PIE-level module flags now that the relocation
-        // model is known (skipped for a static build). `pin_module_layout`
-        // runs earlier without this context, so it deliberately omits them.
-        crate::pin_reloc_flags(&module, self.reloc_mode());
+        machine::pin_to_triple(&module, self.effective_target().triple());
+        // Stamp the PIC/PIE-level module flags now that the relocation model is
+        // known (skipped for a static build). The triple pin runs earlier, with
+        // no relocation context, so it deliberately omits them.
+        machine::pin_reloc_flags(&module, self.reloc_mode(), context.types());
         let stdlib_merged = !self.extra_bitcodes.is_empty();
         self.link_extra_bitcodes(&module, context)?;
         // Import native hot leaves as `available_externally` (gated to `-O ≥ 1`
@@ -160,31 +160,29 @@ impl Compiler {
     /// target (no host-only feature stamped, so no cross-target `SIGILL`).
     ///
     /// Cached per thread in [`GENERIC_MACHINE_CACHE`]: constructing a
-    /// `TargetMachine` re-scrapes LLVM's subtarget info (not free), and
+    /// `Machine` re-scrapes LLVM's subtarget info (not free), and
     /// this path runs on every `-O0` compile plus every stdlib-merged
     /// build — the parallel `axle_cli` integration-test harness alone
-    /// drives many such calls per process. `TargetMachine` is
+    /// drives many such calls per process. `Machine` is
     /// `!Send + !Sync + !Clone`, so the cache cannot be a process-wide
     /// `static` (and `unsafe impl Send` would be UB the moment two
     /// threads touch the same machine); a `thread_local!` of `Rc`s keeps
     /// the reuse within one thread, where sharing is always sound.
-    fn generic_target_machine(&self) -> Result<Rc<TargetMachine>, Vec<CodegenError>> {
+    fn generic_target_machine(&self) -> Result<Rc<Machine>, Vec<CodegenError>> {
         let key = MachineKey {
             triple: self.effective_target().triple().to_string(),
             // Generic by design: this machine drives target-independent
             // passes, so it must not inherit the host's tuning.
             cpu: String::new(),
             features: String::new(),
-            opt: self.opt_level.to_inkwell(),
+            opt: self.opt_level.to_machine(),
             reloc: self.reloc_mode(),
-            code_model: machine::DEFAULT_CODE_MODEL,
         };
         GENERIC_MACHINE_CACHE
             .with(|cache| {
-                cache.borrow_mut().get_or_try_build(key, |k| {
-                    crate::ensure_targets_for_triple(&k.triple);
-                    machine::build_machine_for_key(k)
-                })
+                cache
+                    .borrow_mut()
+                    .get_or_try_build(key, machine::build_machine_for_key)
             })
             .map_err(|e| codegen_err_vec(pass_manager_machine_error(e)))
     }
@@ -271,21 +269,17 @@ impl Compiler {
     /// the New Pass Manager via `Module::run_passes("default<O…>")`,
     /// which covers mem2reg / instcombine / inlining / LICM / DSE /
     /// simplifycfg / GVN / loop-unroll / vectorisation in one shot.
-    pub(crate) fn pass_target_machine(&self) -> Result<Option<TargetMachine>, Vec<CodegenError>> {
+    pub(crate) fn pass_target_machine(&self) -> Result<Option<Machine>, Vec<CodegenError>> {
         if !self.opt_level.enables_passes() {
             return Ok(None);
         }
-        let triple_str = self.effective_target().triple().to_string();
-        crate::ensure_targets_for_triple(&triple_str);
-        let triple = TargetTriple::create(&triple_str);
         let (cpu, features) = self.effective_cpu_attrs();
         machine::build_machine(
-            &triple,
+            self.effective_target().triple(),
             cpu.as_deref().unwrap_or(""),
             features.as_deref().unwrap_or(""),
-            self.opt_level.to_inkwell(),
+            self.opt_level.to_machine(),
             self.reloc_mode(),
-            machine::DEFAULT_CODE_MODEL,
         )
         .map(Some)
         .map_err(|e| codegen_err_vec(pass_manager_machine_error(e)))
@@ -303,7 +297,7 @@ impl Compiler {
     pub(crate) fn run_passes(
         &self,
         module: &Module<'_>,
-        machine: Option<&TargetMachine>,
+        machine: Option<&Machine>,
     ) -> Result<(), Vec<CodegenError>> {
         match machine {
             Some(machine) => self.run_pipeline(module, machine),
@@ -320,7 +314,7 @@ impl Compiler {
     fn run_pipeline(
         &self,
         module: &Module<'_>,
-        machine: &TargetMachine,
+        machine: &Machine,
     ) -> Result<(), Vec<CodegenError>> {
         machine::run_pipeline(module, machine, self.opt_level.pipeline())
             .map_err(|e| vec![CodegenError::from(e)])
@@ -412,7 +406,7 @@ thread_local! {
     /// [`Compiler::generic_target_machine`] has already built. The reuse
     /// mechanism (linear-scan `Vec`, `Rc` sharing, cache-or-build) lives
     /// in the kernel's [`MachineCache`](axle_codegen_kernel::machine::MachineCache);
-    /// a `thread_local!` keeps it per thread because `TargetMachine` is
+    /// a `thread_local!` keeps it per thread because `Machine` is
     /// `!Send + !Sync`, so a process-wide `static` would be unsound.
     static GENERIC_MACHINE_CACHE: RefCell<MachineCache> =
         const { RefCell::new(MachineCache::new()) };
@@ -428,8 +422,7 @@ fn host_cpu_attrs() -> (Option<String>, Option<String>) {
     static CACHE: OnceLock<(Option<String>, Option<String>)> = OnceLock::new();
     CACHE
         .get_or_init(|| {
-            let cpu = TargetMachine::get_host_cpu_name().to_string();
-            let feats = TargetMachine::get_host_cpu_features().to_string();
+            let (cpu, feats) = machine::host_cpu();
             (
                 if cpu.is_empty() { None } else { Some(cpu) },
                 if feats.is_empty() { None } else { Some(feats) },
@@ -442,14 +435,15 @@ fn host_cpu_attrs() -> (Option<String>, Option<String>) {
 mod tests {
     use std::rc::Rc;
 
-    use inkwell::context::Context;
+    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::ir::Context;
 
     use super::{verify_module, Compiler};
     use crate::target::TargetSpec;
 
     /// A second call with the same `(triple, opt, reloc)` key must hit
     /// the thread-local cache — the very allocation the first call
-    /// built, not a freshly-scraped `TargetMachine` — proving the cache
+    /// built, not a freshly-scraped `Machine` — proving the cache
     /// actually short-circuits the expensive LLVM subtarget lookup
     /// rather than merely compiling.
     #[test]
@@ -473,14 +467,14 @@ mod tests {
     /// transparent for valid IR.
     #[test]
     fn test_verify_module_valid_module_returns_ok() {
-        let ctx = Context::create();
-        let module = ctx.create_module("verify_ok");
-        let fn_ty = ctx.void_type().fn_type(&[], false);
-        let f = module.add_function("f", fn_ty, None);
-        let builder = ctx.create_builder();
-        let entry = ctx.append_basic_block(f, "entry");
-        builder.position_at_end(entry);
-        builder.build_return(None).expect("ret must build");
+        let ctx = Context::new();
+        let module = ctx.open_module("verify_ok");
+        let fn_ty = FnParams::new().fn_type_void(ctx.types());
+        let f = module.declare_function("f", fn_ty, None);
+        let builder = ctx.open_builder();
+        let entry = builder.ir().append_in(f, "entry");
+        builder.ir().position(entry);
+        builder.ir().ret(None).expect("ret must build");
 
         assert!(
             verify_module(&module).is_ok(),
@@ -494,11 +488,12 @@ mod tests {
     /// lld as an opaque failure or a silent -O0 miscompile.
     #[test]
     fn test_verify_module_block_without_terminator_returns_error() {
-        let ctx = Context::create();
-        let module = ctx.create_module("verify_bad");
-        let fn_ty = ctx.void_type().fn_type(&[], false);
-        let f = module.add_function("f", fn_ty, None);
-        let _entry = ctx.append_basic_block(f, "entry");
+        let ctx = Context::new();
+        let module = ctx.open_module("verify_bad");
+        let fn_ty = FnParams::new().fn_type_void(ctx.types());
+        let f = module.declare_function("f", fn_ty, None);
+        let builder = ctx.open_builder();
+        let _entry = builder.ir().append_in(f, "entry");
 
         assert!(
             verify_module(&module).is_err(),

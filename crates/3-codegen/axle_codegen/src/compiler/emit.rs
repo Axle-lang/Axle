@@ -9,11 +9,11 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::{fs, thread};
 
-use inkwell::context::Context;
-use inkwell::module::Module;
-
-use axle_codegen_kernel::machine::{EmitFormat, Reloc};
 use axle_common::{timed, Profiler};
+
+use axle_codegen_kernel::ir::{Context, Function};
+use axle_codegen_kernel::machine::{EmitFormat, Reloc};
+use axle_codegen_kernel::module::Module;
 
 use super::pipeline::{self, HostTuning};
 use super::{parallel, Compiler};
@@ -35,10 +35,10 @@ impl Compiler {
         &self,
         hir: &axle_hir::HirProgram,
     ) -> Result<String, Vec<CodegenError>> {
-        let context = Context::create();
+        let context = Context::new();
         let module = self.prepare_user_module(hir, &context, &UnitPlan::whole_program())?;
         self.run_passes(&module, self.pass_target_machine()?.as_ref())?;
-        Ok(module.print_to_string().to_string())
+        Ok(module.ir_text())
     }
 
     /// Compile a [`HirProgram`](axle_hir::HirProgram) to LLVM IR text
@@ -64,9 +64,9 @@ impl Compiler {
         &self,
         hir: &axle_hir::HirProgram,
     ) -> Result<String, Vec<CodegenError>> {
-        let context = Context::create();
+        let context = Context::new();
         let module = self.prepare_user_module(hir, &context, &UnitPlan::whole_program())?;
-        Ok(module.print_to_string().to_string())
+        Ok(module.ir_text())
     }
 
     /// Compile a [`HirProgram`](axle_hir::HirProgram) directly to a
@@ -118,7 +118,7 @@ impl Compiler {
         // the HIR alone (`may_split`), so the stage carries the same memory
         // reading every other stage does — a duration filed after the fact
         // cannot.
-        let context = Context::create();
+        let context = Context::new();
         let row = if self.may_split(hir) {
             REACH_PROBE
         } else {
@@ -155,7 +155,7 @@ impl Compiler {
             None => module_to_binary_with_cpu(
                 module,
                 TargetCpu::Generic,
-                self.opt_level.to_inkwell(),
+                self.opt_level.to_machine(),
                 plan,
             ),
         });
@@ -236,7 +236,7 @@ impl Compiler {
         hir: &axle_hir::HirProgram,
     ) -> Result<Vec<u8>, Vec<CodegenError>> {
         let blob = self.blob_compiler();
-        let context = Context::create();
+        let context = Context::new();
         let module = blob.compile_module(hir, &context, &UnitPlan::whole_program())?;
         // `compile_hir_to_bitcode` bypasses `prepare_user_module` (it
         // builds the very blobs user compiles later link against), so it
@@ -249,7 +249,7 @@ impl Compiler {
         // fed straight back into inkwell (stdlib fold, `merge_bitcodes`).
         // The strict-reader trim (for a `--emit=bitcode` file) happens at the
         // CLI write boundary, not here.
-        Ok(module.write_bitcode_to_memory().as_slice().to_vec())
+        Ok(module.bitcode())
     }
 
     /// A configuration clone pinned to the invariants a relocatable
@@ -304,7 +304,7 @@ impl Compiler {
         output: &Path,
         file_type: EmitFormat,
     ) -> Result<(), Vec<CodegenError>> {
-        let context = Context::create();
+        let context = Context::new();
         let module = self.prepare_user_module(hir, &context, &UnitPlan::whole_program())?;
         self.run_passes(&module, self.pass_target_machine()?.as_ref())?;
         ensure_parent_dir(output)?;
@@ -318,7 +318,7 @@ impl Compiler {
             file_type,
             machine: MachineSource::Build {
                 cpu,
-                opt: self.opt_level.to_inkwell(),
+                opt: self.opt_level.to_machine(),
                 reloc: self.reloc_mode(),
             },
             prof: None,
@@ -359,9 +359,9 @@ fn ensure_parent_dir(output: &Path) -> Result<(), Vec<CodegenError>> {
 /// dropped rather than lossily converted.
 fn defined_symbols(module: &Module<'_>) -> HashSet<String> {
     module
-        .get_functions()
-        .filter(|f| f.count_basic_blocks() > 0)
-        .filter_map(|f| f.get_name().to_str().ok().map(str::to_string))
+        .functions()
+        .filter(|f| f.block_count() > 0)
+        .map(Function::name)
         .collect()
 }
 

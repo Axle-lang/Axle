@@ -15,11 +15,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use inkwell::types::{ArrayType, BasicType, BasicTypeEnum};
-
-use axle_codegen_kernel::types;
-use axle_common::{abi, IntKind};
+use axle_common::{abi, IntBits, IntKind};
 use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
+
+use axle_codegen_kernel::types::{array_type_of, ArrayRepr, Packing, Repr};
 
 use super::{read, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
@@ -34,8 +33,8 @@ pub(super) fn declare_all<'ctx, 'hir>(
     // recursive layouts) before its body is known.
     for (id, def) in &hir.types {
         let st = cg
-            .context
-            .opaque_struct_type(&labels::ll_user_struct_name(type_name(def)));
+            .types()
+            .named_struct(&labels::ll_user_struct_name(type_name(def)));
         cg.mcg.type_mapper.register_user_type(id.0, st);
     }
     // Phase 2 — set each concrete body. Traits carry no stored
@@ -50,13 +49,16 @@ pub(super) fn declare_all<'ctx, 'hir>(
         // everything goes, and this says whether it may insert bytes between
         // them. Read off the stamped repr — a type that promised nothing pads
         // as LLVM sees fit, which is what it has always done.
-        let packed = read::class::layout_repr(cg, id).is_some_and(|r| r.is_packed());
+        let packing = match read::class::layout_repr(cg, id).is_some_and(|r| r.is_packed()) {
+            true => Packing::Packed,
+            false => Packing::Padded,
+        };
         let st = cg
             .mcg
             .type_mapper
             .user_type(id.0)
             .ok_or_else(|| internal_err(msg::opaque_struct_missing(def_kind(def), id)))?;
-        st.set_body(&body, packed);
+        st.set_body(&body, packing);
     }
     refuse_colliding_rtti_tags(cg)
 }
@@ -228,14 +230,14 @@ fn field_count_of(hir: &HirProgram, id: TypeId) -> u32 {
 fn permute<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     id: TypeId,
-    tys: Vec<BasicTypeEnum<'ctx>>,
-) -> Result<Vec<BasicTypeEnum<'ctx>>, CodegenError> {
+    tys: Vec<Repr<'ctx>>,
+) -> Result<Vec<Repr<'ctx>>, CodegenError> {
     let Some(slots) = read::class::field_slots(cg, id) else {
         return Ok(tys);
     };
     // `None` marks a slot nothing has claimed; a duplicate slot therefore
     // leaves one behind, and the collect below is what reports it.
-    let mut placed: Vec<Option<BasicTypeEnum<'ctx>>> = vec![None; tys.len()];
+    let mut placed: Vec<Option<Repr<'ctx>>> = vec![None; tys.len()];
     for (logical, ty) in tys.into_iter().enumerate() {
         let slot = slots[logical] as usize;
         if slot >= placed.len() || placed[slot].is_some() {
@@ -252,8 +254,8 @@ fn permute<'ctx>(
 /// The LLVM type of a class's `__type_id` slot, at the width its contract
 /// declares. A function rather than a shared binding so the two placements
 /// cannot end up reading one.
-fn tag_slot<'ctx>(cg: &ProgramCodegen<'ctx, '_>, kind: IntKind) -> BasicTypeEnum<'ctx> {
-    cg.ir().int_type_of(kind).as_basic_type_enum()
+fn tag_slot<'ctx>(cg: &ProgramCodegen<'ctx, '_>, kind: IntKind) -> Repr<'ctx> {
+    cg.types().int_of(kind).into()
 }
 
 /// LLVM field types for a type def's body, or `None` when the type is
@@ -273,7 +275,7 @@ fn body_field_types<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     id: TypeId,
     def: &HirTypeDef,
-) -> Result<Option<Vec<BasicTypeEnum<'ctx>>>, CodegenError> {
+) -> Result<Option<Vec<Repr<'ctx>>>, CodegenError> {
     let body = match def {
         HirTypeDef::Struct { fields, .. } => permute(cg, id, map_field_types(cg, id, fields)?)?,
         HirTypeDef::Class { fields, .. } | HirTypeDef::Exception { fields, .. } => {
@@ -316,7 +318,7 @@ fn enum_body<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     backing: &axle_hir::HirType,
     variants: &[axle_hir::HirEnumVariant],
-) -> Result<Vec<BasicTypeEnum<'ctx>>, CodegenError> {
+) -> Result<Vec<Repr<'ctx>>, CodegenError> {
     let tag = cg.mcg.type_mapper.map(backing)?;
     if variants.iter().all(|v| v.fields.is_empty()) {
         return Ok(vec![tag]);
@@ -333,14 +335,11 @@ fn enum_body<'ctx>(
             .iter()
             .map(|t| cg.mcg.type_mapper.map(t))
             .collect::<Result<Vec<_>, _>>()?;
-        let st = cg.context.struct_type(&field_tys, false);
-        max_size = max_size.max(layout.abi_size(&st));
-        max_align = max_align.max(layout.abi_alignment(&st));
+        let st = cg.types().struct_of(&field_tys, Packing::Padded);
+        max_size = max_size.max(layout.abi_size(st));
+        max_align = max_align.max(layout.abi_alignment(st));
     }
-    Ok(vec![
-        tag,
-        union_storage(cg, max_size, max_align)?.as_basic_type_enum(),
-    ])
+    Ok(vec![tag, union_storage(cg, max_size, max_align)?.into()])
 }
 
 /// `[K x iA]` storage covering `size` bytes at `align` alignment — the
@@ -350,16 +349,16 @@ fn union_storage<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     size: u64,
     align: u32,
-) -> Result<ArrayType<'ctx>, CodegenError> {
+) -> Result<ArrayRepr<'ctx>, CodegenError> {
     let (elem, elem_bytes) = match align {
-        1 => (cg.context.i8_type(), 1u64),
-        2 => (cg.context.i16_type(), 2),
-        4 => (cg.context.i32_type(), 4),
-        _ => (cg.context.i64_type(), 8),
+        1 => (cg.types().int(IntBits::B8), 1u64),
+        2 => (cg.types().int(IntBits::B16), 2),
+        4 => (cg.types().int(IntBits::B32), 4),
+        _ => (cg.types().int(IntBits::B64), 8),
     };
     // The same conversion door as every other array type, re-worded: what is
     // too large here is a union's storage, not an element count a user wrote.
-    types::array_type_of(elem, size.div_ceil(elem_bytes).max(1))
+    array_type_of(elem, size.div_ceil(elem_bytes).max(1))
         .map_err(|_| internal_err(msg::UNION_STORAGE_TOO_LARGE))
 }
 
@@ -373,15 +372,13 @@ fn map_field_types<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     host: TypeId,
     fields: &[HirField],
-) -> Result<Vec<BasicTypeEnum<'ctx>>, CodegenError> {
+) -> Result<Vec<Repr<'ctx>>, CodegenError> {
     fields
         .iter()
         .enumerate()
         .map(
             |(logical, f)| match read::class::inlined_child(cg, host, logical as u32) {
-                Some(child) => cg
-                    .resolve_struct_type(child)
-                    .map(|st| st.as_basic_type_enum()),
+                Some(child) => cg.resolve_struct_type(child).map(Repr::from),
                 None => cg.mcg.type_mapper.map(&f.ty),
             },
         )

@@ -16,14 +16,15 @@
 //! — the scope-exit free is selected on the same stamped tier, so a
 //! divergent local decision would risk a deallocator mismatch (CONV-001).
 
-use inkwell::types::StructType;
-use inkwell::values::{IntValue, PointerValue};
-
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::types;
 use axle_common::abi::symbol;
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
+use axle_common::IntBits;
 use axle_hir::{HirAllocStrategy, HirType};
+
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::ir::{Int, Pointer};
+use axle_codegen_kernel::types;
+use axle_codegen_kernel::types::StructRepr;
 
 use super::layout::{align_for_size, elem_size_bytes, AGGREGATE_ALLOC_ALIGN};
 use crate::error::{internal_err, msg, CodegenError};
@@ -46,10 +47,10 @@ use crate::labels;
 pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem: &HirType,
-    count_v: IntValue<'ctx>,
-    fill: IntValue<'ctx>,
-) -> Result<Option<PointerValue<'ctx>>, CodegenError> {
-    let count_const = match count_v.get_zero_extended_constant() {
+    count_v: Int<'ctx>,
+    fill: Int<'ctx>,
+) -> Result<Option<Pointer<'ctx>>, CodegenError> {
+    let count_const = match count_v.zero_extended() {
         Some(c) => c,
         None => return Ok(None),
     };
@@ -78,7 +79,7 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
     // memset the buffer in one shot. A zero fill folds the `0` immediate
     // into the intrinsic; a non-zero byte-replicable value (e.g.
     // `i32[4](-1)` widened to byte 0xFF) takes the same path.
-    let i64_ty = cg.context.i64_type();
+    let i64_ty = cg.types().int(IntBits::B64);
     let len_const = cg.ir().const_exact(i64_ty, i128::from(total))?;
     cg.memset_buffer(alloca.ptr(), align, fill, len_const)?;
     Ok(Some(alloca.ptr()))
@@ -100,10 +101,10 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
 pub(super) fn try_calloc_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem: &HirType,
-    count_v: IntValue<'ctx>,
+    count_v: Int<'ctx>,
     strategy: HirAllocStrategy,
-) -> Result<Option<PointerValue<'ctx>>, CodegenError> {
-    let count_const = match count_v.get_zero_extended_constant() {
+) -> Result<Option<Pointer<'ctx>>, CodegenError> {
+    let count_const = match count_v.zero_extended() {
         Some(c) => c,
         None => return Ok(None),
     };
@@ -113,7 +114,7 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
     };
     let align = align_for_size(Some(elem_size));
     let ops = resolve_tier(strategy)?;
-    let i64_ty = cg.context.i64_type();
+    let i64_ty = cg.types().int(IntBits::B64);
     let nmemb = cg.ir().const_exact(i64_ty, i128::from(count_const))?;
     let size = cg.ir().const_exact(i64_ty, i128::from(elem_size))?;
     let total_bytes = count_const.saturating_mul(elem_size);
@@ -155,9 +156,9 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
 pub(super) fn malloc_array_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem: &HirType,
-    count_v: IntValue<'ctx>,
+    count_v: Int<'ctx>,
     strategy: HirAllocStrategy,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Pointer<'ctx>, CodegenError> {
     let ops = resolve_tier(strategy)?;
     let static_elem_size = elem_size_bytes(cg, elem);
     let align = align_for_size(static_elem_size);
@@ -176,12 +177,12 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
         return Err(internal_err(msg::MALLOC_ARRAY_BUFFER_HUGE_DYNAMIC));
     }
 
-    let i64_ty = cg.context.i64_type();
+    let i64_ty = cg.types().int(IntBits::B64);
     // Sign-extended, matching `malloc_array`'s widening, so the count's i64
     // value is its true signed value and the shared checked-size helper traps
     // on an overflowing `count * sizeof(elem)` rather than under-allocating a
     // header-less buffer.
-    let count_i64 = if count_v.get_type().get_bit_width() == 64 {
+    let count_i64 = if count_v.bits() == 64 {
         count_v
     } else {
         cg.ir()
@@ -199,12 +200,11 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
 fn try_const_total_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ops: &TierOps,
-    count_v: IntValue<'ctx>,
+    count_v: Int<'ctx>,
     static_elem_size: Option<u64>,
     align: u32,
-) -> Result<Option<PointerValue<'ctx>>, CodegenError> {
-    let (Some(count), Some(elem_size)) = (count_v.get_zero_extended_constant(), static_elem_size)
-    else {
+) -> Result<Option<Pointer<'ctx>>, CodegenError> {
+    let (Some(count), Some(elem_size)) = (count_v.zero_extended(), static_elem_size) else {
         return Ok(None);
     };
     // Sema rejects a negative or non-literal count, so the only way past this
@@ -237,10 +237,10 @@ fn emit_const_sized_alloc<'ctx, 'hir>(
     allocator: &str,
     total: u64,
     align: u32,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Pointer<'ctx>, CodegenError> {
     let size = cg
         .ir()
-        .const_exact(cg.context.i64_type(), i128::from(total))?;
+        .const_exact(cg.types().int(IntBits::B64), i128::from(total))?;
     let allocator = cg.declare_runtime(allocator)?;
     cg.emit_checked_alloc(allocator, &CallArgs::new().and(size), align, Some(total))
 }
@@ -264,9 +264,11 @@ fn elem_size_operand<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem: &HirType,
     static_elem_size: Option<u64>,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Int<'ctx>, CodegenError> {
     match static_elem_size {
-        Some(sz) => Ok(cg.ir().const_exact(cg.context.i64_type(), i128::from(sz))?),
+        Some(sz) => Ok(cg
+            .ir()
+            .const_exact(cg.types().int(IntBits::B64), i128::from(sz))?),
         None => {
             let storage = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
             cg.type_alloc_size_i64(storage)
@@ -289,9 +291,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// site here keeps the module's `malloc` signature single-valued.
     pub(in crate::hir_codegen) fn emit_libc_malloc(
         &mut self,
-        size_bytes: IntValue<'ctx>,
+        size_bytes: Int<'ctx>,
         align: u32,
-    ) -> Result<PointerValue<'ctx>, CodegenError> {
+    ) -> Result<Pointer<'ctx>, CodegenError> {
         let malloc = self.declare_runtime(symbol::MALLOC)?;
         // Through the checked allocator: it yields a pointer already branched
         // on, with `align` and — for a constant request — the
@@ -301,7 +303,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             malloc,
             &CallArgs::new().and(size_bytes),
             align,
-            size_bytes.get_zero_extended_constant(),
+            size_bytes.zero_extended(),
         )
     }
 
@@ -316,8 +318,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// already earns from its folded byte total.
     pub(in crate::hir_codegen) fn emit_struct_malloc(
         &mut self,
-        st: StructType<'ctx>,
-    ) -> Result<PointerValue<'ctx>, CodegenError> {
+        st: StructRepr<'ctx>,
+    ) -> Result<Pointer<'ctx>, CodegenError> {
         let size_i64 = self.struct_alloc_size_i64(st)?;
         // A whole struct, not an array element: no element width applies,
         // so the allocation claims only the alignment every allocator

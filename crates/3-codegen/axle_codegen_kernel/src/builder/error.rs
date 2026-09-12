@@ -15,15 +15,19 @@
 
 use inkwell::builder::BuilderError;
 
-/// An IR-assembly failure. Either an inkwell builder error (bad
-/// positioning, malformed instruction) or a structural violation the
-/// caller must surface (a diamond branch that yielded a value with no
-/// live exit block). Mapped back to `CodegenError` by one `From` on the
-/// codegen side.
+/// An IR-assembly failure. Either LLVM's own refusal (bad positioning, a
+/// malformed instruction) or a structural violation the caller must surface (a
+/// diamond branch that yielded a value with no live exit block). Mapped back to
+/// `CodegenError` by one `From` on the codegen side.
 #[derive(Debug)]
 pub enum IrError {
-    /// An underlying inkwell builder error.
-    Builder(BuilderError),
+    /// LLVM refused to build the instruction, in its own words.
+    ///
+    /// The message rather than LLVM's error type: a back end renders this into
+    /// a diagnostic and does nothing else with it, and carrying the type would
+    /// put the dependency this crate exists to hold back into every caller's
+    /// signature.
+    Builder(String),
     /// A structural invariant the assembly relies on was violated.
     Shape {
         /// The invariant, worded once as a `&'static str` so a matcher can
@@ -90,7 +94,7 @@ impl IrError {
 
 impl From<BuilderError> for IrError {
     fn from(e: BuilderError) -> Self {
-        IrError::Builder(e)
+        IrError::Builder(e.to_string())
     }
 }
 

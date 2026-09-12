@@ -22,10 +22,11 @@ mod pipeline;
 
 pub(crate) use pipeline::module_link_error;
 
+use axle_hir::stdlib_metadata::StdlibMetadata;
+
 use axle_codegen_kernel::machine;
 use axle_codegen_kernel::machine::Reloc;
 use axle_codegen_kernel::module::{NativeIrLeaf, NativeIrRegistry};
-use axle_hir::stdlib_metadata::StdlibMetadata;
 
 use crate::binary::LinkConfig;
 use crate::config::OptLevel;

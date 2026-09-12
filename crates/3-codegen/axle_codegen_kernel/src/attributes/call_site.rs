@@ -12,21 +12,17 @@
 
 use inkwell::attributes::AttributeLoc;
 use inkwell::context::Context;
-use inkwell::values::CallSiteValue;
 
 use super::align::require_representable_align;
 use super::kind::{valued_attr, SPELL_ALIGN, SPELL_DEREFERENCEABLE_OR_NULL};
-use crate::builder::IrResult;
+use crate::builder::sealed::Wraps;
+use crate::builder::{CallSite, IrResult, Types};
 
 /// Attach `align(n)` to the **return** of a direct call site — an allocator's
 /// result, where the alignment is the caller's element alignment rather than
 /// anything the callee declared.
-pub(crate) fn apply_call_return_align<'ctx>(
-    context: &'ctx Context,
-    site: CallSiteValue<'ctx>,
-    n: u32,
-) {
-    site.add_attribute(
+pub(crate) fn apply_call_return_align<'ctx>(context: &'ctx Context, site: CallSite<'ctx>, n: u32) {
+    site.llvm().add_attribute(
         AttributeLoc::Return,
         valued_attr(context, SPELL_ALIGN, u64::from(n)),
     );
@@ -40,10 +36,10 @@ pub(crate) fn apply_call_return_align<'ctx>(
 /// on the refusal path.
 pub(crate) fn apply_call_return_dereferenceable_or_null<'ctx>(
     context: &'ctx Context,
-    site: CallSiteValue<'ctx>,
+    site: CallSite<'ctx>,
     n: u64,
 ) {
-    site.add_attribute(
+    site.llvm().add_attribute(
         AttributeLoc::Return,
         valued_attr(context, SPELL_DEREFERENCEABLE_OR_NULL, n),
     );
@@ -64,15 +60,15 @@ pub(crate) fn apply_call_return_dereferenceable_or_null<'ctx>(
 /// [`IrError::Shape`](crate::ir::IrError::Shape) when `n` is not a non-zero power of two within LLVM's
 /// range (see [`apply_param_align`](crate::annotate::apply_param_align)).
 pub fn apply_call_param_align<'ctx>(
-    context: &'ctx Context,
-    site: CallSiteValue<'ctx>,
+    types: Types<'ctx>,
+    site: CallSite<'ctx>,
     n: u64,
     param_idx: u32,
 ) -> IrResult<()> {
     require_representable_align(n)?;
-    site.add_attribute(
+    site.llvm().add_attribute(
         AttributeLoc::Param(param_idx),
-        valued_attr(context, SPELL_ALIGN, n),
+        valued_attr(types.context(), SPELL_ALIGN, n),
     );
     Ok(())
 }
@@ -80,6 +76,6 @@ pub fn apply_call_param_align<'ctx>(
 /// Set the LLVM calling convention on a direct *call site* — the mirror of
 /// [`set_call_conv`](crate::annotate::set_call_conv) that keeps a call convention matched to its callee's
 /// declaration (a mismatch is undefined behaviour).
-pub fn set_call_site_conv(site: CallSiteValue<'_>, conv: u32) {
-    site.set_call_convention(conv);
+pub fn set_call_site_conv(site: CallSite<'_>, conv: u32) {
+    site.llvm().set_call_convention(conv);
 }

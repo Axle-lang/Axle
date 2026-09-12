@@ -11,10 +11,11 @@
 //! runs before a store (`SSA → storage`). Both are no-ops when the
 //! HIR type and its storage type already match.
 
-use inkwell::values::{BasicValueEnum, InstructionOpcode};
+use axle_common::IntBits;
+use axle_hir::{HirLValue, HirType};
 
 use axle_codegen_kernel::downcast;
-use axle_hir::{HirLValue, HirType};
+use axle_codegen_kernel::ir::{Int, Value};
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;
@@ -39,14 +40,14 @@ pub(in crate::hir_codegen) fn is_array_element_target(lv: &HirLValue) -> bool {
 /// Currently a `trunc i8 → i1` for `Bool`; pass-through otherwise.
 pub(in crate::hir_codegen) fn narrow_to_hir<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    v: BasicValueEnum<'ctx>,
+    v: Value<'ctx>,
     target: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if !matches!(target, HirType::Bool) {
         return Ok(v);
     }
     let i = downcast::expect_int(v, "array bool slot loads as an integer to narrow")?;
-    if i.get_type().get_bit_width() == 1 {
+    if i.bits() == 1 {
         return Ok(v);
     }
     let i1_ty = cg.ir().bool_type();
@@ -57,52 +58,33 @@ pub(in crate::hir_codegen) fn narrow_to_hir<'ctx, 'hir>(
 /// storage shape before a `store`. `Bool` widens i1 → i8 via `zext`;
 /// other types pass through.
 ///
-/// Peephole: when the input is itself the result of a
-/// `trunc i8 → i1` (i.e. a value freshly narrowed by
-/// [`narrow_to_hir`] from another i8 storage slot — typical for
-/// `arr_a[i] = arr_b[j]` bool copies), return the trunc's
-/// operand directly. Skips an emitted `zext i1 → i8` instruction
-/// that LLVM-O0 would otherwise carry through to the binary, and
-/// drops the dead trunc once nothing else uses it.
+/// The peephole is [`byte_wide_source`].
 pub(in crate::hir_codegen) fn widen_to_storage<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    v: BasicValueEnum<'ctx>,
+    v: Value<'ctx>,
     elem_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if !matches!(elem_ty, HirType::Bool) {
         return Ok(v);
     }
     let i = downcast::expect_int(v, "array bool value is an integer to widen")?;
-    let i8_ty = cg.context.i8_type();
-    if i.get_type() == i8_ty {
+    let storage = cg.ir().int_type(IntBits::B8);
+    if i.repr() == storage {
         return Ok(v);
     }
-    if let Some(src) = trunc_from_i8_source(v) {
-        return Ok(src);
+    if let Some(src) = byte_wide_source(i) {
+        return Ok(src.into());
     }
-    Ok(cg.ir().int_z_extend(i, i8_ty, labels::LL_ZEXT)?.into())
+    Ok(cg.ir().int_z_extend(i, storage, labels::LL_ZEXT)?.into())
 }
 
-/// If `v` is the result of a `trunc i8 → i1` instruction, return
-/// the i8 operand of that trunc. `None` otherwise (constant, phi,
-/// other compute, or wider source). Used to short-circuit
-/// `zext i1 (trunc i8 X) → i8` back to `X`.
-fn trunc_from_i8_source(v: BasicValueEnum) -> Option<BasicValueEnum> {
-    let int_v = match v {
-        BasicValueEnum::IntValue(iv) => iv,
-        _ => return None,
-    };
-    if int_v.get_type().get_bit_width() != 1 {
+/// The byte `v` was truncated from, when [`narrow_to_hir`] produced it out of
+/// another array slot — the `arr_a[i] = arr_b[j]` bool copy. Handing that byte
+/// back skips a `zext` to the width it already had, and drops the `trunc` once
+/// nothing else reads it.
+fn byte_wide_source(v: Int<'_>) -> Option<Int<'_>> {
+    if v.bits() != 1 {
         return None;
     }
-    let instr = int_v.as_instruction()?;
-    if instr.get_opcode() != InstructionOpcode::Trunc {
-        return None;
-    }
-    let operand = downcast::operand_value(instr.get_operand(0)?)?;
-    let src_int = match operand {
-        BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() == 8 => iv,
-        _ => return None,
-    };
-    Some(src_int.into())
+    v.defining_truncation().filter(|src| src.bits() == 8)
 }

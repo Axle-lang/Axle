@@ -20,15 +20,15 @@
 //! the full list); codegen only emits the intrinsic and never inspects
 //! loop bodies for idioms.
 
-use inkwell::types::BasicType;
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
-
-use axle_codegen_kernel::caches::SsaIdentity;
-use axle_codegen_kernel::compare::{IntCmp, OrderRel};
+use axle_common::IntBits;
 use axle_hir::{
     ArrayBulkMode, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirExpr,
     HirRangeBinary, HirType,
 };
+
+use axle_codegen_kernel::caches::SsaIdentity;
+use axle_codegen_kernel::compare::{IntCmp, OrderRel, Signedness};
+use axle_codegen_kernel::ir::{Int, Pointer};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array;
@@ -49,11 +49,17 @@ pub(in crate::hir_codegen) fn lower_array_fill<'ctx, 'hir>(
     af: &HirArrayFillStmt,
 ) -> Result<(), CodegenError> {
     let byte = match &af.fill_byte {
-        FillByte::Const(b) => cg.ir().const_exact(cg.context.i8_type(), i128::from(*b))?,
+        FillByte::Const(b) => cg
+            .ir()
+            .const_exact(cg.types().int(IntBits::B8), i128::from(*b))?,
         FillByte::Runtime(expr) => {
             let raw = cg.lower_int(expr)?;
-            cg.ir()
-                .int_z_extend_or_bit_cast(raw, cg.context.i8_type(), labels::LL_ZEXT)?
+            cg.ir().int_widen(
+                raw,
+                cg.types().int(IntBits::B8),
+                Signedness::Unsigned,
+                labels::LL_ZEXT,
+            )?
         }
     };
     emit_memset_for_range(cg, &af.dst, &af.range, &af.elem_ty, byte)
@@ -90,9 +96,10 @@ pub(in crate::hir_codegen) fn lower_array_move<'ctx, 'hir>(
         return Err(internal_err(msg::ARRAY_MOVE_NON_POINTER_RECEIVER));
     }
     let storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&am.elem_ty)?;
-    let elem_size = storage_ty
-        .size_of()
-        .ok_or_else(|| internal_err(msg::MEMMOVE_IDIOM_UNSIZED))?;
+    let elem_size = cg
+        .ir()
+        .type_size_i64(storage_ty, labels::LL_ELEM_SIZE)
+        .map_err(|_| internal_err(msg::MEMMOVE_IDIOM_UNSIZED))?;
     // Same natural-alignment logic as `emit_memset_for_range` — both
     // sides carry the same element type so a single align value
     // applies to both the destination and source pointers.
@@ -129,16 +136,22 @@ pub(in crate::hir_codegen) fn lower_array_move<'ctx, 'hir>(
 fn lower_range_bounds<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     range: &HirRangeBinary,
-) -> Result<(IntValue<'ctx>, IntValue<'ctx>), CodegenError> {
-    let i64_ty = cg.context.i64_type();
+) -> Result<(Int<'ctx>, Int<'ctx>), CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
     let lo_v = cg.lower_int(&range.lo)?;
     let hi_v = cg.lower_int(&range.hi)?;
-    let lo_i64 = cg
-        .ir()
-        .int_s_extend_or_bit_cast(lo_v, i64_ty, labels::LL_ARR_FILL_COUNT_I64)?;
-    let hi_i64 = cg
-        .ir()
-        .int_s_extend_or_bit_cast(hi_v, i64_ty, labels::LL_ARR_FILL_COUNT_I64)?;
+    let lo_i64 = cg.ir().int_widen(
+        lo_v,
+        i64_ty,
+        Signedness::Signed,
+        labels::LL_ARR_FILL_COUNT_I64,
+    )?;
+    let hi_i64 = cg.ir().int_widen(
+        hi_v,
+        i64_ty,
+        Signedness::Signed,
+        labels::LL_ARR_FILL_COUNT_I64,
+    )?;
     let count = cg
         .ir()
         .int_sub(hi_i64, lo_i64, labels::LL_ARR_FILL_COUNT_I64)?;
@@ -159,12 +172,12 @@ fn lower_range_bounds<'ctx, 'hir>(
 /// `dst_offset` / `src_offset`.
 fn offset_bytes_from_lo<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    lo_i64: IntValue<'ctx>,
-    elem_size: IntValue<'ctx>,
+    lo_i64: Int<'ctx>,
+    elem_size: Int<'ctx>,
     elem: &HirType,
     index_offset: i64,
-) -> Result<IntValue<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
+) -> Result<Int<'ctx>, CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
     let offset_const = cg.ir().const_exact(i64_ty, i128::from(index_offset))?;
     let shifted_lo = cg
         .ir()
@@ -174,7 +187,7 @@ fn offset_bytes_from_lo<'ctx, 'hir>(
         // the range below zero (an out-of-bounds source loop to begin
         // with) falls through to the dynamic multiply instead of
         // const-folding a huge unsigned offset.
-        if let Some(lo_const) = shifted_lo.get_sign_extended_constant() {
+        if let Some(lo_const) = shifted_lo.sign_extended() {
             if lo_const >= 0 {
                 return Ok(cg
                     .ir()
@@ -192,12 +205,13 @@ fn emit_memset_for_range<'ctx, 'hir>(
     receiver: &HirExpr,
     range: &HirRangeBinary,
     elem_hir: &HirType,
-    byte: IntValue<'ctx>,
+    byte: Int<'ctx>,
 ) -> Result<(), CodegenError> {
     let storage_ty = cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?;
-    let elem_size = storage_ty
-        .size_of()
-        .ok_or_else(|| internal_err(msg::MEMSET_IDIOM_UNSIZED))?;
+    let elem_size = cg
+        .ir()
+        .type_size_i64(storage_ty, labels::LL_ELEM_SIZE)
+        .map_err(|_| internal_err(msg::MEMSET_IDIOM_UNSIZED))?;
     let buffer = resolve_array_buffer_ptr(cg, receiver)?;
     // Buffer is a typed array of `storage_ty` — its natural alignment
     // is the element's byte size for primitive scalars (i32 → 4,
@@ -220,9 +234,10 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
     lower_mode: ArrayBulkMode,
 ) -> Result<(), CodegenError> {
     let storage_ty = cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?;
-    let elem_size = storage_ty
-        .size_of()
-        .ok_or_else(|| internal_err(msg::MEMCPY_IDIOM_UNSIZED))?;
+    let elem_size = cg
+        .ir()
+        .type_size_i64(storage_ty, labels::LL_ELEM_SIZE)
+        .map_err(|_| internal_err(msg::MEMCPY_IDIOM_UNSIZED))?;
     // Same natural-alignment logic as `emit_memset_for_range` —
     // both arrays carry the same element type so a single align
     // value applies to both `dst` and `src`.
@@ -261,9 +276,9 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
 /// unchanged so no redundant GEP is emitted.
 fn offset_buffer<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    buffer: PointerValue<'ctx>,
-    start_offset_bytes: IntValue<'ctx>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+    buffer: Pointer<'ctx>,
+    start_offset_bytes: Int<'ctx>,
+) -> Result<Pointer<'ctx>, CodegenError> {
     if is_zero_constant(start_offset_bytes) {
         return Ok(buffer);
     }
@@ -282,41 +297,44 @@ fn offset_buffer<'ctx, 'hir>(
     Ok(gep)
 }
 
-fn is_same_buffer<'ctx>(a: PointerValue<'ctx>, b: PointerValue<'ctx>) -> bool {
+fn is_same_buffer<'ctx>(a: Pointer<'ctx>, b: Pointer<'ctx>) -> bool {
     a.ssa_id() == b.ssa_id()
 }
 
 fn resolve_array_buffer_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Pointer<'ctx>, CodegenError> {
     match mem::receiver_base_ptr(cg, receiver, labels::LL_ARR_TMP) {
         Ok(p) => Ok(p),
-        Err(_) => {
-            let v = cg.lower_expr(receiver)?;
-            match v {
-                BasicValueEnum::PointerValue(p) => Ok(p),
-                _ => Err(internal_err(msg::MEMSET_MEMCPY_RECV_NOT_PTR)),
-            }
-        }
+        Err(_) => cg
+            .lower_expr(receiver)?
+            .as_pointer()
+            .ok_or_else(|| internal_err(msg::MEMSET_MEMCPY_RECV_NOT_PTR)),
     }
 }
 
 fn compute_byte_extent<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     range: &HirRangeBinary,
-    elem_size: IntValue<'ctx>,
+    elem_size: Int<'ctx>,
     elem: &HirType,
-) -> Result<(IntValue<'ctx>, IntValue<'ctx>), CodegenError> {
-    let i64_ty = cg.context.i64_type();
+) -> Result<(Int<'ctx>, Int<'ctx>), CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
     let lo_v = cg.lower_int(&range.lo)?;
     let hi_v = cg.lower_int(&range.hi)?;
-    let lo_i64 = cg
-        .ir()
-        .int_s_extend_or_bit_cast(lo_v, i64_ty, labels::LL_ARR_FILL_COUNT_I64)?;
-    let hi_i64 = cg
-        .ir()
-        .int_s_extend_or_bit_cast(hi_v, i64_ty, labels::LL_ARR_FILL_COUNT_I64)?;
+    let lo_i64 = cg.ir().int_widen(
+        lo_v,
+        i64_ty,
+        Signedness::Signed,
+        labels::LL_ARR_FILL_COUNT_I64,
+    )?;
+    let hi_i64 = cg.ir().int_widen(
+        hi_v,
+        i64_ty,
+        Signedness::Signed,
+        labels::LL_ARR_FILL_COUNT_I64,
+    )?;
     let count = cg
         .ir()
         .int_sub(hi_i64, lo_i64, labels::LL_ARR_FILL_COUNT_I64)?;
@@ -339,10 +357,8 @@ fn compute_byte_extent<'ctx, 'hir>(
     // sema's `array_idioms` does not gate.
     let count = clamp_count_nonneg(cg, count)?;
     if let Some(s) = array::elem_size_bytes(cg, elem) {
-        if let (Some(lo_const), Some(count_const)) = (
-            lo_i64.get_sign_extended_constant(),
-            count.get_sign_extended_constant(),
-        ) {
+        if let (Some(lo_const), Some(count_const)) = (lo_i64.sign_extended(), count.sign_extended())
+        {
             // Only fold a non-negative offset and a strictly-positive
             // count. A reversed literal range (`hi < lo`) yields a
             // negative count; reinterpreting it as `u64` would const-fold
@@ -376,9 +392,9 @@ fn compute_byte_extent<'ctx, 'hir>(
 /// reaches here.
 fn clamp_count_nonneg<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    count: IntValue<'ctx>,
-) -> Result<IntValue<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
+    count: Int<'ctx>,
+) -> Result<Int<'ctx>, CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
     let zero = i64_ty.const_zero();
     let is_nonneg = cg.ir().int_compare(
         IntCmp::signed(OrderRel::Ge),
@@ -391,11 +407,11 @@ fn clamp_count_nonneg<'ctx, 'hir>(
         .select(is_nonneg, count, zero, labels::LL_ARR_FILL_COUNT_I64)?)
 }
 
-fn is_zero_constant(v: IntValue) -> bool {
+fn is_zero_constant(v: Int) -> bool {
     if !v.is_const() {
         return false;
     }
-    matches!(v.get_zero_extended_constant(), Some(0))
+    matches!(v.zero_extended(), Some(0))
 }
 
 #[cfg(test)]
@@ -405,6 +421,10 @@ mod tests {
     use axle_hir::{
         array_fill, HirBlock, HirExpr, HirExprKind, HirNodeId, HirType, LocalId, RangeSignedness,
     };
+
+    use axle_codegen_kernel::ir::Context;
+
+    use crate::hir_codegen::compile_hir_to_module;
 
     fn lit(kind: HirExprKind, ty: HirType) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
@@ -457,14 +477,12 @@ mod tests {
     /// OOB write) is caught at the IR level.
     #[test]
     fn array_fill_dynamic_range_clamps_count_to_nonneg() {
-        use inkwell::context::Context;
-
         use axle_hir::{
             FillByte, HirArrayFillStmt, HirFunction, HirParameter, HirProgram, HirRangeBinary,
             HirStmt, HirStmtKind, ParamId,
         };
 
-        use crate::hir_codegen::compile_hir_to_module;
+        use axle_codegen_kernel::ir::Context;
 
         let span = Span::dummy();
         let mk_expr = |kind, ty| HirExpr::new(HirNodeId::new(0), span, ty, kind);
@@ -505,12 +523,12 @@ mod tests {
             ..Default::default()
         };
 
-        let ctx = Context::create();
+        let ctx = Context::new();
         let mut hir = HirProgram::new();
         hir.push_function(f);
         let m = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
         m.verify().expect("valid IR");
-        let ir = m.print_to_string().to_string();
+        let ir = m.ir_text();
         assert!(
             ir.contains("select"),
             "dynamic-range array fill must clamp the count with a `select`; IR:\n{ir}"
@@ -526,14 +544,10 @@ mod tests {
     /// constant — the single-byte fast path for a non-literal fill.
     #[test]
     fn array_fill_runtime_byte_lowers_to_memset() {
-        use inkwell::context::Context;
-
         use axle_hir::{
             FillByte, HirArrayFillStmt, HirFunction, HirParameter, HirProgram, HirRangeBinary,
             HirStmt, HirStmtKind, ParamId,
         };
-
-        use crate::hir_codegen::compile_hir_to_module;
 
         let span = Span::dummy();
         let mk_expr = |kind, ty| HirExpr::new(HirNodeId::new(0), span, ty, kind);
@@ -573,12 +587,12 @@ mod tests {
             ..Default::default()
         };
 
-        let ctx = Context::create();
+        let ctx = Context::new();
         let mut hir = HirProgram::new();
         hir.push_function(f);
         let m = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
         m.verify().expect("valid IR");
-        let ir = m.print_to_string().to_string();
+        let ir = m.ir_text();
         assert!(
             ir.contains("memset"),
             "runtime-byte array fill must emit a memset; IR:\n{ir}"
@@ -591,14 +605,10 @@ mod tests {
     /// idiom is that codegen never emits a conditional branch for it.
     #[test]
     fn array_move_shift_left_lowers_to_memmove_no_loop() {
-        use inkwell::context::Context;
-
         use axle_hir::{
             HirArrayMoveStmt, HirFunction, HirParameter, HirProgram, HirRangeBinary, HirStmt,
             HirStmtKind, ParamId,
         };
-
-        use crate::hir_codegen::compile_hir_to_module;
 
         let span = Span::dummy();
         let mk_expr = |kind, ty| HirExpr::new(HirNodeId::new(0), span, ty, kind);
@@ -637,12 +647,12 @@ mod tests {
             ..Default::default()
         };
 
-        let ctx = Context::create();
+        let ctx = Context::new();
         let mut hir = HirProgram::new();
         hir.push_function(f);
         let m = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
         m.verify().expect("valid IR");
-        let ir = m.print_to_string().to_string();
+        let ir = m.ir_text();
         assert!(
             ir.contains("memmove"),
             "a same-array affine shift must emit an @llvm.memmove call; IR:\n{ir}"

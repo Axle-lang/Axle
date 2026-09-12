@@ -23,12 +23,12 @@
 //! its rewind; a scope that does not emits none of the three, so a program of
 //! plain data pays neither a call nor a comparison.
 
-use inkwell::values::{IntValue, PointerValue};
+use axle_common::abi::symbol;
+use axle_hir::FunctionId;
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::downcast;
-use axle_common::abi::symbol;
-use axle_hir::FunctionId;
+use axle_codegen_kernel::ir::{Int, Pointer};
 
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
@@ -48,16 +48,14 @@ use crate::labels;
 /// Propagates the declaration or call emission failure.
 pub(in crate::hir_codegen) fn emit_push<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    obj: PointerValue<'ctx>,
+    obj: Pointer<'ctx>,
     dtor: FunctionId,
 ) -> Result<(), CodegenError> {
     let push = cg.declare_runtime(symbol::ARENA_PUSH_FINALIZER)?;
     let dtor_fn = cg.resolve_function(dtor)?;
     cg.ir().call(
         push,
-        &CallArgs::new()
-            .and(obj)
-            .and(dtor_fn.as_global_value().as_pointer_value()),
+        &CallArgs::new().and(obj).and(dtor_fn.address()),
         labels::LL_ARENA_PUSH_FINALIZER,
     )?;
     Ok(())
@@ -75,7 +73,7 @@ pub(in crate::hir_codegen) fn emit_push<'ctx, 'hir>(
 /// Propagates the declaration or call emission failure.
 pub(in crate::hir_codegen) fn emit_mark<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-) -> Result<IntValue<'ctx>, CodegenError> {
+) -> Result<Int<'ctx>, CodegenError> {
     let f = cg.declare_runtime(symbol::ARENA_FINALIZERS_LEN)?;
     let site = cg
         .ir()
@@ -100,7 +98,7 @@ pub(in crate::hir_codegen) fn emit_mark<'ctx, 'hir>(
 /// Propagates the declaration or call emission failure.
 pub(in crate::hir_codegen) fn emit_run_to<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    watermark: IntValue<'ctx>,
+    watermark: Int<'ctx>,
 ) -> Result<(), CodegenError> {
     let f = cg.declare_runtime(symbol::ARENA_RUN_FINALIZERS_TO)?;
     cg.ir().call(

@@ -24,11 +24,11 @@
 //! Without that, a catalogued symbol declared by hand is a shape stated twice
 //! and checked never, which is the whole failure this file exists to close.
 
-use inkwell::types::FunctionType;
-use inkwell::values::FunctionValue;
+use axle_common::abi::runtime_fn::{def_for_symbol, ParamTy, ReturnTy};
 
 use axle_codegen_kernel::calls;
-use axle_common::abi::runtime_fn::{def_for_symbol, ParamTy, ReturnTy};
+use axle_codegen_kernel::ir::Function;
+use axle_codegen_kernel::types::FnRepr;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -45,11 +45,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn declare_runtime(
         &mut self,
         symbol: &str,
-    ) -> Result<FunctionValue<'ctx>, CodegenError> {
+    ) -> Result<Function<'ctx>, CodegenError> {
         let def = def_for_symbol(symbol)
             .ok_or_else(|| internal_err(msg::runtime_symbol_uncatalogued(symbol)))?;
         let params: Vec<calls::AbiParam> = def.params.iter().copied().map(abi_param).collect();
-        let fn_ty = calls::abi_fn_type(self.context, &params, abi_return(def.ret));
+        let fn_ty = calls::abi_fn_type(self.types(), &params, abi_return(def.ret));
         self.declare_named(symbol, fn_ty)
     }
 
@@ -68,13 +68,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// owns that signature and [`Self::declare_runtime`] is how it is read.
     /// `msg::runtime_signature_conflict` when `symbol` is already declared with
     /// a different type — dedup is by name, so without this a second site would
-    /// silently receive the first site's `FunctionValue` and call it through
+    /// silently receive the first site's `Function` and call it through
     /// the wrong frame.
     pub(in crate::hir_codegen) fn declare_shaped_fn(
         &mut self,
         symbol: &str,
-        fn_ty: FunctionType<'ctx>,
-    ) -> Result<FunctionValue<'ctx>, CodegenError> {
+        fn_ty: FnRepr<'ctx>,
+    ) -> Result<Function<'ctx>, CodegenError> {
         if def_for_symbol(symbol).is_some() {
             return Err(internal_err(msg::runtime_symbol_is_catalogued(symbol)));
         }
@@ -87,10 +87,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     fn declare_named(
         &mut self,
         symbol: &str,
-        fn_ty: FunctionType<'ctx>,
-    ) -> Result<FunctionValue<'ctx>, CodegenError> {
-        if let Some(f) = self.mcg.module.get_function(symbol) {
-            let existing = f.get_type();
+        fn_ty: FnRepr<'ctx>,
+    ) -> Result<Function<'ctx>, CodegenError> {
+        if let Some(f) = self.mcg.module.function(symbol) {
+            let existing = f.repr();
             if existing != fn_ty {
                 return Err(internal_err(msg::runtime_signature_conflict(
                     symbol, existing, fn_ty,
@@ -98,13 +98,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             }
             return Ok(f);
         }
-        let fn_val = self.mcg.module.add_function(symbol, fn_ty, None);
+        let fn_val = self.mcg.module.declare_function(symbol, fn_ty, None);
         // Attributes are attached at first declaration only — the short-circuit
         // above returns the already-attributed function on every later lookup.
         // A symbol the attribute catalogue does not name declares nothing,
         // which LLVM reads as "may unwind and may read and write every
         // location".
-        runtime_attrs::apply(self.context, symbol, fn_val)?;
+        runtime_attrs::apply(self.types(), symbol, fn_val)?;
         Ok(fn_val)
     }
 }

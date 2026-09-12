@@ -1,9 +1,8 @@
 //! `StructName { field: value, ... }` lowering — alloca-and-populate.
 
-use inkwell::types::BasicType;
-use inkwell::values::BasicValueEnum;
-
 use axle_hir::{HirFieldInit, TypeId};
+
+use axle_codegen_kernel::ir::Value;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::expr::numeric::coerce_numeric;
@@ -16,9 +15,9 @@ pub(in crate::hir_codegen) fn struct_init<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     fields: &[HirFieldInit],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let st = cg.resolve_struct_type(ty)?;
-    let alloca = cg.entry_slot(st.as_basic_type_enum(), labels::LL_STRUCT_INIT)?;
+    let alloca = cg.entry_slot(st.into(), labels::LL_STRUCT_INIT)?;
     // Zero-init the alloca so fields not explicitly set in the literal
     // (e.g. `Foo { a: 1 }` where `Foo` also has `b`) read as zero
     // instead of indeterminate stack memory.
@@ -64,8 +63,8 @@ fn widen_to_field<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     host: TypeId,
     logical: u32,
-    v: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    v: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
     match read::class::field_type(cg, host, logical) {
         Some(field_ty) => coerce_numeric(cg, v, field_ty),
         None => Ok(v),

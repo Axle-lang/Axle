@@ -20,12 +20,10 @@
 //! the opaque-pointer representation (null = null pointer) and never
 //! reach these helpers; every entry point is a no-op / `None` for them.
 
-use inkwell::types::BasicType;
-use inkwell::values::BasicValueEnum;
+use axle_hir::HirType;
 
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Cond;
-use axle_hir::HirType;
+use axle_codegen_kernel::ir::{Cond, Value};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
@@ -70,8 +68,8 @@ pub(in crate::hir_codegen) fn is_tagged_nullable(
 pub(in crate::hir_codegen) fn coerce_nullable_boundary<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     target_ty: &HirType,
-    v: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    v: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
     if !is_tagged_nullable(cg, target_ty) {
         return Ok(v);
     }
@@ -80,36 +78,27 @@ pub(in crate::hir_codegen) fn coerce_nullable_boundary<'ctx>(
         "a tagged-nullable type lowers to a struct",
     )?;
     // An existing nullable value flowing on (e.g. `return map.get(k)`).
-    if v.get_type() == struct_ty.as_basic_type_enum() {
+    if v.repr() == struct_ty.into() {
         return Ok(v);
     }
-    if matches!(v, BasicValueEnum::PointerValue(_)) {
+    if v.as_pointer().is_some() {
         // The `null` literal: present = false, payload left undefined.
-        let agg = downcast::expect_aggregate_struct(
-            cg.ir().insert_value(
-                struct_ty.get_undef(),
-                cg.ir().bool_type().const_zero(),
-                0,
-                labels::LL_NULLABLE_PRESENT,
-            )?,
-            "nullable present-flag insert yields the { i1, T } struct",
+        let agg = cg.ir().insert_field(
+            struct_ty.undef(),
+            cg.ir().bool_type().const_zero(),
+            0,
+            labels::LL_NULLABLE_PRESENT,
         )?;
         return Ok(agg.into());
     }
     // Non-null `T` widening: present = true, payload = v.
-    let agg = downcast::expect_aggregate_struct(
-        cg.ir().insert_value(
-            struct_ty.get_undef(),
-            cg.ir().const_exact(cg.ir().bool_type(), 1)?,
-            0,
-            labels::LL_NULLABLE_PRESENT,
-        )?,
-        "nullable present-flag insert yields the { i1, T } struct",
+    let agg = cg.ir().insert_field(
+        struct_ty.undef(),
+        cg.ir().const_exact(cg.ir().bool_type(), 1)?,
+        0,
+        labels::LL_NULLABLE_PRESENT,
     )?;
-    let agg = downcast::expect_aggregate_struct(
-        cg.ir().insert_value(agg, v, 1, labels::LL_NULLABLE_VALUE)?,
-        "nullable payload insert yields the { i1, T } struct",
-    )?;
+    let agg = cg.ir().insert_field(agg, v, 1, labels::LL_NULLABLE_VALUE)?;
     Ok(agg.into())
 }
 
@@ -119,31 +108,27 @@ pub(in crate::hir_codegen) fn coerce_nullable_boundary<'ctx>(
 /// so a `StructValue` here is unambiguous.
 pub(in crate::hir_codegen) fn present_flag<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
-    v: BasicValueEnum<'ctx>,
+    v: Value<'ctx>,
 ) -> Result<Option<Cond<'ctx>>, CodegenError> {
-    match v {
-        BasicValueEnum::StructValue(sv) => {
-            let f = cg.ir().extract_value(sv, 0, labels::LL_NULLABLE_PRESENT)?;
-            Ok(Some(Cond::assume(downcast::expect_int(
-                f,
-                "nullable present flag is the i1 tag in field 0",
-            )?)))
-        }
-        _ => Ok(None),
-    }
+    let Some(sv) = v.as_struct() else {
+        return Ok(None);
+    };
+    let f = cg.ir().extract_field(sv, 0, labels::LL_NULLABLE_PRESENT)?;
+    Ok(Some(Cond::assume(downcast::expect_int(
+        f,
+        "nullable present flag is the i1 tag in field 0",
+    )?)))
 }
 
 /// Extract the payload `T` (field 1) from a tagged nullable value.
 pub(in crate::hir_codegen) fn extract_value<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
-    v: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    match v {
-        BasicValueEnum::StructValue(sv) => {
-            Ok(cg.ir().extract_value(sv, 1, labels::LL_NULLABLE_VALUE)?)
-        }
-        _ => Err(internal_err(msg::NULLABLE_TAGGED_NOT_STRUCT)),
-    }
+    v: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
+    let sv = v
+        .as_struct()
+        .ok_or_else(|| internal_err(msg::NULLABLE_TAGGED_NOT_STRUCT))?;
+    Ok(cg.ir().extract_field(sv, 1, labels::LL_NULLABLE_VALUE)?)
 }
 
 /// Which way the flag [`test_and_value`] returns reads.
@@ -169,9 +154,9 @@ pub(in crate::hir_codegen) enum NullTest {
 pub(in crate::hir_codegen) fn test_and_value<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     ty: &HirType,
-    value: BasicValueEnum<'ctx>,
+    value: Value<'ctx>,
     test: NullTest,
-) -> Result<(Cond<'ctx>, BasicValueEnum<'ctx>), CodegenError> {
+) -> Result<(Cond<'ctx>, Value<'ctx>), CodegenError> {
     if is_tagged_nullable(cg, ty) {
         let present = present_flag(cg, value)?
             .ok_or_else(|| internal_err(msg::NULLABLE_TAGGED_NOT_STRUCT))?;
@@ -181,7 +166,7 @@ pub(in crate::hir_codegen) fn test_and_value<'ctx>(
         };
         return Ok((flag, extract_value(cg, value)?));
     }
-    let BasicValueEnum::PointerValue(ptr) = value else {
+    let Some(ptr) = value.as_pointer() else {
         return Err(internal_err(msg::NULL_COALESCE_LHS_NOT_PTR));
     };
     let flag = match test {

@@ -8,16 +8,17 @@
 //! the resume function with `axle_coro_create`, which hands back the
 //! `Future<T>` i64 handle.
 
-use inkwell::types::{PointerType, StructType};
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
-
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::module;
 use axle_common::abi::{
     symbol, ASYNC_RESULT_DROP_NONE, ASYNC_RESULT_DROP_OWNED, ASYNC_RESULT_DROP_SHARED,
     ASYNC_RESULT_DROP_STRING, ASYNC_STATE_START,
 };
+use axle_common::IntBits;
 use axle_hir::{HirCoroCreate, HirType};
+
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::ir::{Int, Pointer, Value};
+use axle_codegen_kernel::module;
+use axle_codegen_kernel::types::{PointerRepr, StructRepr};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::dtor;
@@ -28,7 +29,7 @@ use crate::labels;
 pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     cc: &HirCoroCreate,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Evaluate every argument BEFORE allocating the frame. An argument
     // expression can itself throw — any `may_throw` call plants an unwind
     // branch — and a throw between the allocation and `axle_coro_create`
@@ -57,15 +58,16 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     resume: axle_hir::FunctionId,
     frame_type: axle_hir::TypeId,
-    arg_values: &[BasicValueEnum<'ctx>],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    arg_values: &[Value<'ctx>],
+) -> Result<Value<'ctx>, CodegenError> {
     let frame_st = cg.resolve_struct_type(frame_type)?;
-    let size = frame_st
-        .size_of()
-        .ok_or_else(|| internal_err(msg::SPAWN_ARGS_NO_SIZE))?;
+    let size = cg
+        .ir()
+        .type_size_i64(frame_st, labels::LL_CORO_FRAME_SIZE)
+        .map_err(|_| internal_err(msg::SPAWN_ARGS_NO_SIZE))?;
 
-    let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.opaque_ptr_type();
+    let i64_ty = cg.types().int(IntBits::B64);
+    let ptr_ty = cg.pointer_type();
 
     // Frame allocation — same sized 8-aligned heap pair as the spawn
     // args struct; `axle_coro_await` frees it.
@@ -138,7 +140,7 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
         .copied()
         .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
     let create_fn = cg.declare_runtime(symbol::CORO_CREATE)?;
-    let resume_ptr = resume_fn.as_global_value().as_pointer_value();
+    let resume_ptr = resume_fn.address();
     let call = cg.ir().call(
         create_fn,
         &CallArgs::new()
@@ -173,8 +175,8 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
 fn result_drop_descriptor<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     return_ty: &HirType,
-    ptr_ty: PointerType<'ctx>,
-) -> Result<(i64, PointerValue<'ctx>), CodegenError> {
+    ptr_ty: PointerRepr<'ctx>,
+) -> Result<(i64, Pointer<'ctx>), CodegenError> {
     let peeled = return_ty.peel_nullable();
     let (kind, class_id) = match peeled {
         HirType::String => (ASYNC_RESULT_DROP_STRING, None),
@@ -191,40 +193,44 @@ fn result_drop_descriptor<'ctx, 'hir>(
 /// `(null, 0)`. One global per frame type, keyed by the resume function id.
 fn owned_string_offsets_global<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    frame_st: StructType<'ctx>,
+    frame_st: StructRepr<'ctx>,
     resume: axle_hir::FunctionId,
     field_indices: &[u32],
-) -> Result<(PointerValue<'ctx>, IntValue<'ctx>), CodegenError> {
-    let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.opaque_ptr_type();
+) -> Result<(Pointer<'ctx>, Int<'ctx>), CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
+    let ptr_ty = cg.pointer_type();
     if field_indices.is_empty() {
         return Ok((ptr_ty.const_null(), i64_ty.const_zero()));
     }
     let name = labels::ll_frame_owned_str_offsets(resume.0);
-    let global = match cg.mcg.module.get_global(&name) {
+    let global = match cg.mcg.module.global(&name) {
         Some(g) => g,
         None => {
             let layout = cg.abi_layout();
-            let offsets: Vec<IntValue<'ctx>> = field_indices
+            let offsets: Vec<Int<'ctx>> = field_indices
                 .iter()
                 .map(|&idx| {
                     // A `None` offset means `idx` is out of range for the frame
                     // — offset 0 (the `__state` word) would be catastrophic, so
                     // fail loudly instead of substituting it.
                     let off = layout
-                        .offset_of_element(&frame_st, idx)
+                        .offset_of_element(frame_st, idx)
                         .ok_or_else(|| internal_err(msg::CORO_OWNED_STR_FIELD_OUT_OF_RANGE))?;
                     Ok(cg.ir().const_exact(i64_ty, i128::from(off))?)
                 })
                 .collect::<Result<Vec<_>, CodegenError>>()?;
-            let init = i64_ty.const_array(&offsets);
+            let offsets: Vec<Value<'ctx>> = offsets.into_iter().map(Into::into).collect();
+            let init = cg
+                .types()
+                .const_array(i64_ty.into(), &offsets)
+                .ok_or_else(|| internal_err(msg::CORO_OWNED_STR_FIELD_OUT_OF_RANGE))?;
             // Read through, never compared by address, so two coroutines whose
             // owned-string fields sit at the same offsets share one table.
             module::define_content_addressed(&cg.mcg.module, &name, init.into())
         }
     };
     Ok((
-        global.as_pointer_value(),
+        global.address(),
         cg.ir().const_exact(i64_ty, field_indices.len() as i128)?,
     ))
 }

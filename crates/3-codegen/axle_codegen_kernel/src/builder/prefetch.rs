@@ -31,10 +31,9 @@
 //! the guard against two sites declaring one name with two signatures already
 //! lives in [`get_or_declare_fn`](crate::module::get_or_declare_fn).
 
-use inkwell::types::{BasicMetadataTypeEnum, FunctionType};
-use inkwell::values::{FunctionValue, PointerValue};
+use axle_common::IntBits;
 
-use super::{CallArgs, FnBuilder, IrError, IrResult};
+use super::{CallArgs, FnBuilder, FnParams, FnRepr, Function, IrError, IrResult, Pointer};
 
 /// Whether the prefetched line is going to be read or written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -169,12 +168,14 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// Built here rather than at the declaration site so the registry's
     /// signature guard compares one shape against itself.
-    pub fn prefetch_intrinsic_type(&self) -> FunctionType<'ctx> {
-        let ptr = self.ctx.ptr_type(inkwell::AddressSpace::default());
-        let i32t = self.ctx.i32_type();
-        let args: [BasicMetadataTypeEnum<'ctx>; 4] =
-            [ptr.into(), i32t.into(), i32t.into(), i32t.into()];
-        self.ctx.void_type().fn_type(&args, false)
+    pub fn prefetch_intrinsic_type(&self) -> FnRepr<'ctx> {
+        let operand = self.int_type(IntBits::B32);
+        FnParams::new()
+            .and(self.pointer_type())
+            .and(operand)
+            .and(operand)
+            .and(operand)
+            .fn_type_void(self.types())
     }
 
     /// Emit a prefetch of `addr`.
@@ -187,19 +188,19 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// commonly.
     pub fn prefetch(
         &self,
-        intrinsic: FunctionValue<'ctx>,
-        addr: PointerValue<'ctx>,
+        intrinsic: Function<'ctx>,
+        addr: Pointer<'ctx>,
         spec: PrefetchSpec,
     ) -> IrResult<()> {
         let (rw, locality, cache) = spec.operands();
-        let i32t = self.ctx.i32_type();
+        let operand = self.int_type(IntBits::B32);
         // A prefetch answers nothing, so the call takes no name: naming a void
         // call is what makes LLVM append `.N` suffixes to an unused value.
         let args = CallArgs::new()
             .and(addr)
-            .and(i32t.const_int(rw, false))
-            .and(i32t.const_int(locality, false))
-            .and(i32t.const_int(cache, false));
+            .and(operand.const_bits(rw, false))
+            .and(operand.const_bits(locality, false))
+            .and(operand.const_bits(cache, false));
         self.call(intrinsic, &args, "")?;
         Ok(())
     }

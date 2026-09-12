@@ -20,7 +20,8 @@
 use inkwell::types::BasicType;
 use inkwell::values::IntValue;
 
-use super::{FnBuilder, IrError, IrResult};
+use super::sealed::Wraps;
+use super::{FnBuilder, Int, IrError, IrResult, Repr};
 
 /// An unsized type has no `size_of` constant: an opaque struct (declared,
 /// never defined) and a function type are the two shapes that reach here.
@@ -42,8 +43,12 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when `ty` has no statically known size (an opaque
     /// struct), or when the measure is wider than `i64`; otherwise
     /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn type_size_i64<T: BasicType<'ctx>>(&self, ty: T, name: &str) -> IrResult<IntValue<'ctx>> {
-        let size = ty.size_of().ok_or_else(|| IrError::shape(UNSIZED_TYPE))?;
+    pub fn type_size_i64(&self, ty: impl Into<Repr<'ctx>>, name: &str) -> IrResult<Int<'ctx>> {
+        let size = ty
+            .into()
+            .llvm()
+            .size_of()
+            .ok_or_else(|| IrError::shape(UNSIZED_TYPE))?;
         self.normalize_measure_to_i64(size, name)
     }
 
@@ -55,32 +60,22 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when the measure is wider than `i64`; otherwise
     /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn type_align_i64<T: BasicType<'ctx>>(
-        &self,
-        ty: T,
-        name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
-        let align = ty.get_alignment();
+    pub fn type_align_i64(&self, ty: impl Into<Repr<'ctx>>, name: &str) -> IrResult<Int<'ctx>> {
+        let align = ty.into().llvm().get_alignment();
         self.normalize_measure_to_i64(align, name)
     }
 
     /// Widen a target-width measure to `i64`. Zero-extension is the correct
     /// direction for both measures: a size and an alignment are unsigned
     /// byte counts, so no sign bit exists to preserve.
-    fn normalize_measure_to_i64(
-        &self,
-        measure: IntValue<'ctx>,
-        name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
+    fn normalize_measure_to_i64(&self, measure: IntValue<'ctx>, name: &str) -> IrResult<Int<'ctx>> {
         let width = measure.get_type().get_bit_width();
         if width == 64 {
-            return Ok(measure);
+            return Ok(Int::wrap(measure));
         }
         if width > 64 {
             return Err(IrError::shape(WIDER_THAN_I64));
         }
-        Ok(self
-            .builder
-            .build_int_z_extend_or_bit_cast(measure, self.ctx.i64_type(), name)?)
+        self.emit(|b| b.build_int_z_extend_or_bit_cast(measure, self.ctx.i64_type(), name))
     }
 }

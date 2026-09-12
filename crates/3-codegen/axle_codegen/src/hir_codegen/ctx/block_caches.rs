@@ -68,12 +68,13 @@ impl<'a, 'ctx> BlockCacheRegistry<'a, 'ctx> {
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-    use inkwell::module::Module;
-    use inkwell::values::{BasicValueEnum, InstructionValue, PointerValue};
+    use axle_common::IntBits;
+    use axle_hir::{ArithOp, HirNodeId};
 
     use axle_codegen_kernel::caches::{LlvmTypeId, LlvmTypeIdentity, SsaIdentity};
-    use axle_hir::{ArithOp, HirNodeId};
+    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::ir::{Context, Instruction, Int, Pointer, Value};
+    use axle_codegen_kernel::module::Module;
 
     use super::*;
     use crate::hir_codegen::ctx::cache_keys::{
@@ -91,18 +92,16 @@ mod tests {
     /// heap-pointer cache and the host cache size.
     const FN_SCOPED_CACHE_COUNT: usize = 2;
 
-    /// Real LLVM values to seed the caches with. The maps hold
-    /// `PointerValue` / `BasicValueEnum` / `InstructionValue`, so a
-    /// meaningful seed needs an inkwell context — and the `store`
-    /// instruction is owned by the module, which is therefore kept alive
-    /// alongside the values that point into it.
+    /// Real values to seed the caches with. The maps hold addresses, values
+    /// and instructions, so a meaningful seed needs a live module — which is
+    /// therefore kept alive alongside the values that point into it.
     struct SeedValues<'ctx> {
         _module: Module<'ctx>,
-        ptr: PointerValue<'ctx>,
-        value: BasicValueEnum<'ctx>,
-        store: InstructionValue<'ctx>,
+        ptr: Pointer<'ctx>,
+        value: Value<'ctx>,
+        store: Instruction<'ctx>,
         /// Seeds `llc_bytes`, which holds a bare value rather than a map.
-        size: inkwell::values::IntValue<'ctx>,
+        size: Int<'ctx>,
         /// The GEP key's element type. A real interned type, because the
         /// field's type says it is one — the previous seed passed a zero into
         /// a bare `u64` and stood for nothing.
@@ -112,26 +111,24 @@ mod tests {
     /// Build a throwaway module with one entry-block `alloca` + `store`
     /// and hand back the three value shapes the caches are keyed on.
     fn seed_values(ctx: &Context) -> SeedValues<'_> {
-        let module = ctx.create_module(labels::LL_TEST_MODULE);
-        let fn_ty = ctx.void_type().fn_type(&[], false);
-        let f = module.add_function(labels::LL_TEST_FN, fn_ty, None);
-        let entry = ctx.append_basic_block(f, labels::LL_ENTRY_BB);
-        let builder = ctx.create_builder();
-        builder.position_at_end(entry);
-        let i32_ty = ctx.i32_type();
-        let ptr = builder
-            .build_alloca(i32_ty, labels::LL_TEST_LOCAL)
+        let module = ctx.open_module(labels::LL_TEST_MODULE);
+        let fn_ty = FnParams::new().fn_type_void(ctx.types());
+        let f = module.declare_function(labels::LL_TEST_FN, fn_ty, None);
+        let builder = ctx.open_builder();
+        let ir = builder.ir();
+        ir.position(ir.append_in(f, labels::LL_ENTRY_BB));
+        let i32_ty = ctx.types().int(IntBits::B32);
+        let ptr = ir
+            .alloca_in_entry(i32_ty, labels::LL_TEST_LOCAL)
             .expect("an alloca into a positioned builder");
-        let value = i32_ty.const_int(7, false);
-        let store = builder
-            .build_store(ptr, value)
-            .expect("a store into a fresh alloca");
+        let value = i32_ty.const_bits(7, false);
+        let store = ir.store(ptr, value).expect("a store into a fresh alloca");
         SeedValues {
             _module: module,
             ptr,
             value: value.into(),
             store,
-            size: i32_ty.const_int(64, false),
+            size: i32_ty.const_bits(64, false),
             elem_ty: i32_ty.llvm_type_id(),
         }
     }
@@ -197,7 +194,7 @@ mod tests {
     /// in it.
     #[test]
     fn test_rotate_for_new_block_empties_every_block_scoped_cache() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         let seed = seed_values(&ctx);
         let mut state: EmitState<'_> = EmitState::default();
         seed_every_cache(&mut state, &seed);
@@ -226,7 +223,7 @@ mod tests {
     /// The alias-leaking flush takes both scopes: after it nothing is held.
     #[test]
     fn test_clear_for_alias_leaking_call_empties_every_cache() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         let seed = seed_values(&ctx);
         let mut state: EmitState<'_> = EmitState::default();
         seed_every_cache(&mut state, &seed);

@@ -10,10 +10,10 @@
 //! The one thing read off the LLVM values is compile-time constness, which is an
 //! LLVM property sema cannot see.
 
-use inkwell::values::{FloatValue, IntValue};
+use axle_hir::{ArithOp, HirArithBinary, HirType, Interval, ProvenRange, ScalarSignedness};
 
 use axle_codegen_kernel::compare::{FloatCmp, IntCmp};
-use axle_hir::{ArithOp, HirArithBinary, HirType, Interval, ProvenRange, ScalarSignedness};
+use axle_codegen_kernel::ir::{Float, Int};
 
 use super::guard_msg;
 use crate::error::CodegenError;
@@ -94,8 +94,8 @@ pub(in crate::hir_codegen) fn proven_nonneg(range: ProvenRange) -> bool {
 /// merely `>= 0` can still be `0` at run time.
 pub(in crate::hir_codegen) fn emit_div_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    l: IntValue<'ctx>,
-    r: IntValue<'ctx>,
+    l: Int<'ctx>,
+    r: Int<'ctx>,
     signedness: ScalarSignedness,
 ) -> Result<(), CodegenError> {
     if signedness.is_signed() {
@@ -114,9 +114,9 @@ pub(in crate::hir_codegen) fn emit_div_guard<'ctx, 'hir>(
 /// win of the unsigned selection — only the necessary compare stays.
 fn emit_unsigned_div_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    r: IntValue<'ctx>,
+    r: Int<'ctx>,
 ) -> Result<(), CodegenError> {
-    let zero = r.get_type().const_zero();
+    let zero = r.repr().const_zero();
     let bad = cg
         .ir()
         .int_compare(IntCmp::Eq, r, zero, labels::LL_UDIV_GUARD_RZERO)?;
@@ -136,20 +136,20 @@ fn emit_unsigned_div_guard<'ctx, 'hir>(
 /// instead of the generic "unhandled exception at 0x0".
 fn emit_signed_div_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    l: IntValue<'ctx>,
-    r: IntValue<'ctx>,
+    l: Int<'ctx>,
+    r: Int<'ctx>,
 ) -> Result<(), CodegenError> {
-    let int_ty = l.get_type();
+    let int_ty = l.repr();
     let zero = int_ty.const_zero();
-    let neg_one = cg.ir().const_all_ones(int_ty);
-    let width = int_ty.get_bit_width();
+    let neg_one = int_ty.const_all_ones();
+    let width = int_ty.bits();
     // INT_MIN as a width-correct constant (sign bit set, rest clear).
-    // `const_int_of(int_ty, 0x8000…, false)` works for every supported width and
+    // `const_bits(int_ty, 0x8000…, false)` works for every supported width and
     // matches LLVM's IntegerType layout. The bit pattern is the shared
     // `HirType::int_min_u64` so the scalar and vector guards agree.
     let int_min = cg
         .ir()
-        .const_int_of(int_ty, HirType::int_min_u64(width), false);
+        .const_bits(int_ty, HirType::int_min_u64(width), false);
 
     let r_is_zero = cg
         .ir()
@@ -187,8 +187,8 @@ fn emit_signed_div_guard<'ctx, 'hir>(
 /// A constant `NaN` returns `true` (it is `!= 0.0`) and so skips the guard —
 /// intentional: `x / NaN` is `NaN`, not a divide-by-zero divergence to `±Inf`,
 /// so there is nothing to trap. The guard targets the zero divisor specifically.
-pub(in crate::hir_codegen) fn is_const_nonzero_float(r: FloatValue<'_>) -> bool {
-    matches!(r.get_constant(), Some((v, _)) if v != 0.0)
+pub(in crate::hir_codegen) fn is_const_nonzero_float(r: Float<'_>) -> bool {
+    matches!(r.constant(), Some(v) if v != 0.0)
 }
 
 /// Emit `if (r == 0.0) { abort; }` before a float div / rem. The ordered-equal
@@ -197,9 +197,9 @@ pub(in crate::hir_codegen) fn is_const_nonzero_float(r: FloatValue<'_>) -> bool 
 /// zero-divide. `axle_panic_msg` names the cause on stderr.
 pub(in crate::hir_codegen) fn emit_float_div_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    r: FloatValue<'ctx>,
+    r: Float<'ctx>,
 ) -> Result<(), CodegenError> {
-    let zero = r.get_type().const_zero();
+    let zero = r.repr().const_zero();
     let bad = cg
         .ir()
         .float_compare(FloatCmp::Eq, r, zero, labels::LL_FDIV_GUARD_RZERO)?;

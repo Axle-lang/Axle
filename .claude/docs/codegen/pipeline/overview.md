@@ -152,22 +152,32 @@ kernel never reads the HIR — deciding *what* to emit stays in
   codegen reaches it through the one canonical wrapper
   `ProgramCodegen::build_entry_alloca` (`alloc/stack.rs`) — every stack
   slot lands in the entry block, where `mem2reg` can promote it.
-- **Aggregates**: `insert_value` is guarded; the aggregate operand is
-  checked through `expect_aggregate_struct`.
+- **Aggregates**: `insert_field` takes a struct and answers one, so a run
+  of inserts building a fat pointer or a tagged nullable chains without a
+  downcast between each.
 - **Ops**: the arithmetic / bitwise / shift / cast wrappers are generic
-  over inkwell's `IntMathValue` / `FloatMathValue`, so one wrapper serves
+  over the kernel's `IntOperand` / `FloatOperand`, so one wrapper serves
   scalar and SIMD operands (`int_signed_div` / `int_unsigned_div`,
-  `right_shift` with an explicit sign-extend flag, `int_nsw_add` for
-  induction increments, …); the SIMD compares / element ops live in the
-  kernel's `builder/vector.rs`.
+  `int_nsw_add` for induction increments, …). Where one machine
+  instruction is selected by signedness the door takes a `Signedness`
+  rather than splitting in two: `right_shift`, `int_to_float`,
+  `int_widen` and `int_resize` each name the operation and take the
+  fact. The SIMD compares and element ops live in the kernel's
+  `builder/vector.rs`, because a lane-wise compare answers a mask where
+  a scalar one answers a `Cond` a branch may test.
 
 Value downcasts are typed too: the free `expect_int` / `expect_float` /
-`expect_ptr` / `expect_struct` / `expect_vector` /
-`expect_aggregate_struct` family (`axle_codegen_kernel::downcast`)
-replaces inkwell's panicking `into_*_value()` — the caller states its
-operand-kind invariant and a mismatch surfaces as the named `Shape`
-error. `ProgramCodegen::lower_int` / `lower_ptr` fold the common
-"lower this expr, read it as int/ptr" pairing.
+`expect_ptr` / `expect_struct` / `expect_vector` family
+(`axle_codegen_kernel::downcast`) replaces LLVM's panicking narrowing —
+the caller states its operand-kind invariant and a mismatch surfaces as
+the named `Shape` error. `ProgramCodegen::lower_int` / `lower_ptr` fold
+the common "lower this expr, read it as int/ptr" pairing.
+
+The back end names no LLVM type at all: `inkwell` is absent from
+`axle_codegen`'s manifest, so a file reaching for one does not compile.
+Everything it needs comes out of the kernel's `ir::Context` — the module
+it opens, the builder it emits through, and the `types::Types` family its
+type mapper reads.
 
 `IrError` maps back to `CodegenError` through one `From` impl
 (structural violations render via `error::msg::ir_shape_violation`).

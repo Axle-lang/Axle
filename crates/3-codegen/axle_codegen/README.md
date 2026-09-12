@@ -2,9 +2,14 @@
 
 **Layer L3** — HIR → LLVM IR → native binary.
 
-Translates [`axle_hir::HirProgram`] into LLVM IR via [inkwell] (LLVM 21),
-runs the New Pass Manager, then emits an object file and links it
-into a native executable through `lld`.
+Translates [`axle_hir::HirProgram`] into LLVM IR through
+[`axle_codegen_kernel`] (LLVM 21), runs the New Pass Manager, then emits an
+object file and links it into a native executable through `lld`.
+
+It names no LLVM type of its own: `inkwell` is absent from this crate's
+manifest, so a file reaching for one does not compile. Everything comes out of
+the kernel's `ir::Context` — the module it opens, the builder it emits
+through, and the `types::Types` family the type mapper reads.
 
 The crate's public surface is intentionally small:
 
@@ -27,7 +32,7 @@ crate-internal.
 HirProgram
    │
    ▼  hir_codegen::compile_hir_to_module_with_meta
-LLVM Module (inkwell::module::Module)
+LLVM Module (axle_codegen_kernel::module::Module)
    │
    ▼  Compiler::run_passes — New Pass Manager, `default<O…>`
 Optimised Module
@@ -36,7 +41,7 @@ Optimised Module
    ├──► Bitcode   (Compiler::compile_hir_to_bitcode)
    └──► binary::module_to_binary_with_cpu
            │
-           ▼  inkwell::TargetMachine — emit object
+           ▼  axle_codegen_kernel::machine::Machine — emit object
         .o file
            │
            ▼  binary::linker::link_to_executable (`lld` subprocess)
@@ -102,10 +107,9 @@ directly bypasses them. The one exception is the general pointer GEP, and it
 now lives on `cg.ir()` too (`gep_in_bounds` / `byte_gep`, `unsafe fn` because
 the in-bounds proof is the caller's and no wrapper can discharge it).
 
-The line between the two crates is mechanical: **if a helper takes inkwell
-values and returns inkwell values, naming no Axle type, it is plumbing and
-belongs in the kernel.** What stays here is the decision — which shape to
-emit for a stamped HIR fact.
+The line between the two crates is mechanical: **if a helper names no Axle
+type, it is plumbing and belongs in the kernel.** What stays here is the
+decision — which shape to emit for a stamped HIR fact.
 
 `axle_internal_lint`'s `raw-builder-in-codegen` enforces this: a raw
 `cg.mcg.builder` use bypasses the kernel's guards and is rejected. It is asked of
@@ -117,13 +121,13 @@ which is what the shell gate it replaces got wrong.
 | gate | what it holds |
 |---|---|
 | `raw-builder-in-codegen` | every IR op goes through `cg.ir()`; no raw `cg.mcg.builder`, however it is formatted |
-| `panicking-downcast` | no panicking inkwell `into_*_value()` — the kernel's fallible `expect_*` family instead |
+| `panicking-downcast` | no panicking LLVM `into_*_value()` — the kernel's fallible `expect_*` family instead |
 | `inline-symbol-literal` | every runtime symbol comes from `axle_common::abi::*` and every label from `labels::*`; no literal at the call site |
 | `diag-message-inline` | no `{:?}` on a type and no inline `format!` in a user-facing message; templates live in `error::msg::*` |
 | `hir-visit-in-codegen` | `HirVisit` / `HirVisitMut` belong to sema |
 | `raw-cond-br-outside-region` | a two-way branch is opened by a kernel region, not written by hand |
 | `raw-llvm-handle-in-codegen` | no `AsValueRef` / `AsTypeRef` / `llvm_sys` — the raw handle is where an `unsafe` block and its bounds guard get re-derived beside the kernel copy |
-| `inkwell-does-not-grow` | a folder here names `inkwell` no more times than it does today |
+| `inkwell-does-not-grow` | no folder here names `inkwell` at all — the import that would put it back in the manifest |
 | `check_unsupported_in_codegen.sh` | caps the `unsupported(…)` sites — each is a feature sema should have refused upstream with an E0xxx |
 | `check_layers.sh` | this crate depends on `axle_common` and `axle_hir` only: never the AST, never sema |
 
@@ -169,4 +173,3 @@ export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)
 
 [`axle_hir::HirProgram`]: ../../0-base/axle_hir/src/lib.rs
 
-[inkwell]: https://github.com/TheDan64/inkwell

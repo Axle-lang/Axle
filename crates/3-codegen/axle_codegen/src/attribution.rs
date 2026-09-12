@@ -36,11 +36,10 @@
 
 use std::cell::RefCell;
 
-use inkwell::values::InstructionValue;
-
-use axle_codegen_kernel::ir::Block;
 use axle_common::journal::{Guard, Journal, JournalSlot};
 use axle_hir::HirExpr;
+
+use axle_codegen_kernel::ir::{Block, Instruction};
 
 /// One lowered node, and what it put in the module.
 #[derive(Debug, Clone)]
@@ -79,7 +78,7 @@ pub fn recording() -> bool {
 /// also the shape that makes the observation a no-op there.
 pub struct Mark<'ctx> {
     block: Option<Block<'ctx>>,
-    last: Option<InstructionValue<'ctx>>,
+    last: Option<Instruction<'ctx>>,
 }
 
 /// Note where the builder is, before a lowerer runs.
@@ -106,23 +105,15 @@ pub fn note(expr: &HirExpr, before: Mark<'_>, after: Option<Block<'_>>) {
     // Same block: everything after the mark. A different block: everything in
     // it, since the lowerer opened it.
     let same = before.block == Some(block);
-    let first = if same {
-        match before.last {
-            Some(i) => i.get_next_instruction(),
-            None => block.first_instruction(),
-        }
-    } else {
-        block.first_instruction()
+    let first = match (same, before.last) {
+        (true, Some(i)) => i.next(),
+        _ => block.first_instruction(),
     };
     let mut values = Vec::new();
     let mut cur = first;
     while let Some(inst) = cur {
-        if let Some(name) = inst.get_name().map(|n| n.to_string_lossy().into_owned()) {
-            if !name.is_empty() {
-                values.push(name);
-            }
-        }
-        cur = inst.get_next_instruction();
+        values.extend(inst.value_name());
+        cur = inst.next();
     }
     if values.is_empty() {
         return;

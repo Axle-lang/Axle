@@ -28,6 +28,8 @@
 use inkwell::types::AsTypeRef;
 use inkwell::values::AsValueRef;
 
+use crate::builder::sealed::Wraps;
+
 /// The identity of an LLVM value — what a CSE cache is keyed on.
 ///
 /// Ordered as well as hashed so a keyed collection can be a sorted map, and
@@ -44,7 +46,7 @@ pub struct SsaId(u64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct LlvmTypeId(u64);
 
-/// `value.ssa_id()`, on every inkwell value.
+/// `value.ssa_id()`, on every value of the vocabulary.
 ///
 /// A method rather than a function taking one: the identity is a property *of*
 /// the value and reads that way at a call site, and a free `ssa_id(x)` would be
@@ -54,20 +56,26 @@ pub trait SsaIdentity {
     fn ssa_id(&self) -> SsaId;
 }
 
-impl<T: AsValueRef> SsaIdentity for T {
+impl<'ctx, T: Wraps<'ctx>> SsaIdentity for T
+where
+    T::Llvm: AsValueRef,
+{
     fn ssa_id(&self) -> SsaId {
-        SsaId(self.as_value_ref() as u64)
+        SsaId((*self).llvm().as_value_ref() as u64)
     }
 }
 
-/// `ty.llvm_type_id()`, on every inkwell type. See [`SsaIdentity`].
+/// `ty.llvm_type_id()`, on every representation. See [`SsaIdentity`].
 pub trait LlvmTypeIdentity {
     /// This type's identity.
     fn llvm_type_id(&self) -> LlvmTypeId;
 }
 
-impl<T: AsTypeRef> LlvmTypeIdentity for T {
+impl<'ctx, T: Wraps<'ctx>> LlvmTypeIdentity for T
+where
+    T::Llvm: AsTypeRef,
+{
     fn llvm_type_id(&self) -> LlvmTypeId {
-        LlvmTypeId(self.as_type_ref() as u64)
+        LlvmTypeId((*self).llvm().as_type_ref() as u64)
     }
 }

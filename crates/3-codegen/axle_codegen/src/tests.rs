@@ -2,9 +2,11 @@
 //! the public API surface (helpers + the `Compiler` re-export) stays
 //! the only thing in the module's namespace at first glance.
 
+use axle_diagnostics::Span;
+use axle_hir::{HirBlock, HirFunction, HirProgram, HirType, ParamAbiAttrs, SlotClass, Stamped};
+
 use axle_codegen_kernel::machine;
 use axle_codegen_kernel::machine::Reloc;
-use axle_hir::{ParamAbiAttrs, SlotClass, Stamped};
 
 use super::*;
 
@@ -50,7 +52,6 @@ fn mk_trivial_int_return_fn(name: &str, id: u32, is_native: bool) -> axle_hir::H
 /// `crates/6-tools/axle_cli/tests/integration.rs::compile_pass_*`.
 #[test]
 fn compile_hir_to_ir_roundtrips_for_minimal_program() {
-    use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
         HirType,
@@ -97,7 +98,6 @@ fn compile_hir_to_ir_roundtrips_for_minimal_program() {
 /// inliner) keeps `@make` out of line so the attribute is observable.
 #[test]
 fn returns_fresh_alloc_stamps_return_noalias_end_to_end() {
-    use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirFunction, HirProgram, HirType};
 
     let sp = Span::dummy();
@@ -136,9 +136,6 @@ fn returns_fresh_alloc_stamps_return_noalias_end_to_end() {
 /// alias the caller's storage, so a `noalias` there would miscompile.
 #[test]
 fn no_fresh_alloc_stamp_omits_return_noalias_end_to_end() {
-    use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirFunction, HirProgram, HirType};
-
     let sp = Span::dummy();
     let identity = HirFunction {
         name: "identity".into(),
@@ -174,7 +171,6 @@ fn no_fresh_alloc_stamp_omits_return_noalias_end_to_end() {
 /// returns LLVM bitcode bytes.
 #[test]
 fn compile_hir_to_bitcode_emits_bitcode_magic() {
-    use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
         HirType,
@@ -217,7 +213,6 @@ fn compile_hir_to_bitcode_emits_bitcode_magic() {
 /// into one.
 #[test]
 fn merge_bitcodes_folds_multiple_blobs() {
-    use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
         HirType,
@@ -273,7 +268,6 @@ fn merge_bitcodes_folds_multiple_blobs() {
 #[test]
 fn with_opt_level_o2_strips_redundant_alloca() {
     use axle_common::OwnershipKind;
-    use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirProgram, HirStmt,
         HirStmtKind, HirType, ParamId,
@@ -346,7 +340,6 @@ fn with_opt_level_o2_strips_redundant_alloca() {
 /// falling back to the host default.
 #[test]
 fn with_target_sets_llvm_triple_on_emitted_ir() {
-    use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
         HirType,
@@ -405,7 +398,6 @@ fn with_target_sets_llvm_triple_on_emitted_ir() {
 /// triple is proof the layout came from the wrong machine.
 #[test]
 fn with_target_sets_matching_data_layout_not_the_host_one() {
-    use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
         HirType,
@@ -458,7 +450,6 @@ fn with_target_sets_matching_data_layout_not_the_host_one() {
 /// bitcode.
 #[test]
 fn link_with_stdlib_merges_two_modules() {
-    use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
         HirType,
@@ -554,7 +545,6 @@ fn internal_linkage_default_keeps_main_external() {
 /// assertion.
 #[test]
 fn fastcc_on_internal_leaf_symmetric_and_vtable_member_stays_ccc() {
-    use axle_diagnostics::Span;
     use axle_hir::{
         CallEffect, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
         HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
@@ -635,8 +625,6 @@ fn fastcc_on_internal_leaf_symmetric_and_vtable_member_stays_ccc() {
 /// unoptimised builds stay reproducible across machines.
 #[test]
 fn target_attrs_track_opt_level() {
-    use axle_hir::HirProgram;
-
     let mut hir = HirProgram::new();
     hir.push_function(mk_trivial_int_return_fn("main", 0, false));
 
@@ -691,8 +679,6 @@ fn test_merge_bitcodes_corrupt_blob_returns_parse_error() {
 /// surface a typed parse error.
 #[test]
 fn test_link_with_stdlib_corrupt_bitcode_returns_parse_error() {
-    use axle_hir::HirProgram;
-
     let mut hir = HirProgram::new();
     hir.push_function(mk_trivial_int_return_fn("main", 0, false));
     let garbage: &[u8] = &[0, 1, 2, 3, 0];
@@ -700,36 +686,6 @@ fn test_link_with_stdlib_corrupt_bitcode_returns_parse_error() {
     assert!(
         result.is_err(),
         "a corrupt stdlib bitcode blob must fail to parse, not panic"
-    );
-}
-
-/// `pin_module_layout` must install a non-empty data layout for the
-/// host triple — without it LLVM falls back to a 32-bit default where
-/// `i64` is `align 4`, pessimising the vectoriser (the documented
-/// catastrophe on `pin_module_layout`).
-#[test]
-fn test_pin_module_layout_sets_data_layout_for_host() {
-    use inkwell::context::Context;
-    use inkwell::targets::TargetMachine;
-
-    let ctx = Context::create();
-    let module = ctx.create_module("layout_probe");
-    let triple = TargetMachine::get_default_triple();
-    super::pin_module_layout(&module, &triple.as_str().to_string_lossy());
-    assert!(
-        !module.get_data_layout().as_str().to_bytes().is_empty(),
-        "pin_module_layout must install a non-empty data layout for the host triple"
-    );
-}
-
-/// `cached_layout_string` returns `None` for a triple LLVM cannot
-/// resolve, rather than panicking — the cache must tolerate a junk
-/// triple gracefully.
-#[test]
-fn test_cached_layout_string_unknown_triple_returns_none() {
-    assert!(
-        super::cached_layout_string("definitely-not-a-real-triple").is_none(),
-        "an unresolvable triple must yield None, not a panic"
     );
 }
 
@@ -744,97 +700,7 @@ fn test_compiler_reloc_mode_defaults_to_pic() {
         Reloc::Pic,
         "the default relocation model must be PIC"
     );
-    // The kernel default the four machine sites read must agree — the
-    // single source of truth for the relocation model / code model.
+    // The kernel default the machine sites read must agree — the single
+    // source of truth for the relocation model.
     assert_eq!(machine::DEFAULT_RELOC, Reloc::Pic);
-    assert_eq!(
-        machine::DEFAULT_CODE_MODEL,
-        inkwell::targets::CodeModel::Small
-    );
-}
-
-/// `with_reloc_mode(Static)` overrides the default — the static-release
-/// hook the object-emit machine reads. The RÈGLE requires a `Static`
-/// build to still verify, so the produced module (with the default PIC
-/// module flags) must remain valid IR.
-#[test]
-fn test_compiler_with_reloc_mode_static_overrides_and_module_verifies() {
-    use inkwell::context::Context;
-    use inkwell::targets::TargetMachine;
-
-    let compiler = Compiler::new("static_probe").with_reloc_mode(Reloc::Static);
-    assert_eq!(compiler.reloc_mode(), Reloc::Static);
-
-    let ctx = Context::create();
-    let module = ctx.create_module("static_verify");
-    let triple = TargetMachine::get_default_triple();
-    pin_module_layout(&module, &triple.as_str().to_string_lossy());
-    assert!(
-        module.verify().is_ok(),
-        "a module carrying the relocation module flags must remain valid IR"
-    );
-}
-
-/// `pin_reloc_flags` stamps the `PIC Level` / `PIE Level` module flags
-/// for a PIC build (reloc↔flag coherence) and stays idempotent across the
-/// repeated pins one compile performs — a duplicated module flag would
-/// trip the verifier's uniqueness rule. `pin_module_layout` itself no
-/// longer stamps them (it runs before the reloc model is known).
-#[test]
-fn test_pin_reloc_flags_pic_sets_flags_idempotently() {
-    use inkwell::context::Context;
-    use inkwell::targets::TargetMachine;
-
-    let ctx = Context::create();
-    let module = ctx.create_module("reloc_flags");
-    let triple = TargetMachine::get_default_triple();
-    let triple_str = triple.as_str().to_string_lossy().into_owned();
-
-    // Layout pin alone must not stamp reloc flags.
-    pin_module_layout(&module, &triple_str);
-    assert!(
-        module.get_flag(labels::LL_MODULE_FLAG_PIC_LEVEL).is_none(),
-        "pin_module_layout must not stamp reloc flags (no reloc context yet)"
-    );
-
-    pin_reloc_flags(&module, Reloc::Pic);
-    pin_reloc_flags(&module, Reloc::Pic);
-
-    assert!(
-        module.get_flag(labels::LL_MODULE_FLAG_PIC_LEVEL).is_some(),
-        "the PIC Level module flag must be set for a PIC build"
-    );
-    assert!(
-        module.get_flag(labels::LL_MODULE_FLAG_PIE_LEVEL).is_some(),
-        "the PIE Level module flag must be set for a PIC build"
-    );
-    assert!(
-        module.verify().is_ok(),
-        "re-pinning must not duplicate the module flags (verifier uniqueness rule)"
-    );
-}
-
-/// A static (position-dependent) build carries NO PIC/PIE-level flags:
-/// stamping them would contradict the absolute relocations codegen emits.
-#[test]
-fn test_pin_reloc_flags_static_omits_flags() {
-    use inkwell::context::Context;
-    use inkwell::targets::TargetMachine;
-
-    let ctx = Context::create();
-    let module = ctx.create_module("reloc_flags_static");
-    let triple = TargetMachine::get_default_triple();
-    let triple_str = triple.as_str().to_string_lossy().into_owned();
-
-    pin_module_layout(&module, &triple_str);
-    pin_reloc_flags(&module, Reloc::Static);
-
-    assert!(
-        module.get_flag(labels::LL_MODULE_FLAG_PIC_LEVEL).is_none(),
-        "a static build must not carry the PIC Level flag"
-    );
-    assert!(
-        module.get_flag(labels::LL_MODULE_FLAG_PIE_LEVEL).is_none(),
-        "a static build must not carry the PIE Level flag"
-    );
 }

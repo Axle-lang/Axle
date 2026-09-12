@@ -1,35 +1,27 @@
-//! `axle_codegen` names LLVM in fewer places than it did, never more.
+//! `axle_codegen` names LLVM nowhere.
 //!
-//! The target is that `inkwell` leaves `axle_codegen`'s manifest entirely and
-//! only `axle_codegen_kernel` names LLVM. Between here and there the useful
-//! guarantee is monotone: a folder may fall, and may not rise.
+//! The back end reaches LLVM through `axle_codegen_kernel` and through nothing
+//! else: `inkwell` is absent from its manifest, so a file naming it does not
+//! compile. What this rule holds is the step before that — the import somebody
+//! adds back, together with the manifest line that would make it build.
 //!
 //! # The counter that says the opposite of the truth
 //!
 //! The obvious metric — how many distinct inkwell types are named — moves the
-//! wrong way. Hoisting `inkwell::values::PointerValue<'ctx>` out of a
-//! signature into a `use` at the top is exactly what the repository asks for,
-//! and it makes the name *countable* where it was buried in a path. A branch
-//! that did that across the back end cut total mentions by a fifth while the
-//! distinct-name count went **up** by four. A ratchet on distinct names would
-//! punish the right move and reward the wrong one.
-//!
-//! So the unit is every mention, per folder. Per folder because one number for
-//! the crate lets an increase here hide behind a decrease there, and because a
-//! folder is the grain a single change touches.
+//! wrong way while a back end is being weaned off one. Hoisting
+//! `inkwell::values::PointerValue<'ctx>` out of a signature into a `use` at the
+//! top is exactly what the work asks for, and it makes the name *countable*
+//! where it was buried in a path. A branch that did that across the back end
+//! cut total mentions by a fifth while the distinct-name count went **up** by
+//! four. So the unit is every mention, per folder — and the ceiling every
+//! folder now holds is zero.
 //!
 //! # What is counted
 //!
 //! Occurrences of the identifier in the **syntax tree** — a `use` tree's
 //! segments, a path in a signature or an expression — in production items
-//! only. Not comments: prose naming inkwell to explain why something is the
-//! way it is costs nothing and taxing it would push writers to explain less.
-//!
-//! # Lowering a ceiling
-//!
-//! When a folder falls, its row falls with it, in the same commit. A ceiling
-//! left above what the tree holds is slack the next change spends without
-//! anyone deciding to.
+//! only. Not comments: prose naming inkwell to explain why a wrapper exists
+//! costs nothing and taxing it would push writers to explain less.
 
 use std::path::{Path, PathBuf};
 
@@ -47,41 +39,12 @@ const CRATE: &str = "axle_codegen";
 /// The identifier being counted.
 const NAME: &str = "inkwell";
 
-/// What each folder holds today, and may not exceed.
+/// The folders allowed to name it, and how many times.
 ///
-/// Keyed on the path under `src/`, with a file at the crate root keyed on its
-/// own name. A folder absent from this table holds none and may hold none —
-/// which is the point: a new folder starts at zero rather than at whatever it
-/// happened to be written with.
-const CEILINGS: &[(&str, usize)] = &[
-    ("hir_codegen/optimization", 34),
-    ("hir_codegen/expr", 26),
-    ("hir_codegen/ctx", 20),
-    ("hir_codegen/concurrency", 19),
-    ("hir_codegen", 15),
-    ("hir_codegen/mem", 14),
-    ("hir_codegen/alloc", 16),
-    ("hir_codegen/ops", 12),
-    ("hir_codegen/aggregates", 19),
-    ("hir_codegen/builtins", 10),
-    ("hir_codegen/vector_builtins", 13),
-    ("lib.rs", 13),
-    ("hir_codegen/exceptions", 6),
-    ("binary/object", 10),
-    ("hir_codegen/loops", 7),
-    ("hir_codegen/assignment", 7),
-    ("compiler", 6),
-    ("config.rs", 5),
-    ("hir_codegen/functions", 3),
-    ("hir_codegen/runtime", 2),
-    ("hir_codegen/stmt", 4),
-    ("post_link.rs", 3),
-    ("error", 2),
-    ("error/msg", 2),
-    ("hir_codegen/closures", 2),
-    ("attribution.rs", 1),
-    ("bitcode_link.rs", 1),
-];
+/// Empty, and that is the whole statement: the back end holds no LLVM type, so
+/// every folder's ceiling is zero and a folder absent from this table holds
+/// none. An entry here would be a reduction somebody paid for, given back.
+const CEILINGS: &[(&str, usize)] = &[];
 
 pub struct InkwellDoesNotGrow;
 

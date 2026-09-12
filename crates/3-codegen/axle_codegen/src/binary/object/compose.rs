@@ -7,14 +7,12 @@
 
 use std::path::{Path, PathBuf};
 
-use inkwell::context::Context;
-use inkwell::memory_buffer::MemoryBuffer;
-use inkwell::module::Module;
-use inkwell::targets::TargetMachine;
-use inkwell::OptimizationLevel;
-
-use axle_codegen_kernel::machine;
 use axle_common::timed;
+
+use axle_codegen_kernel::ir::Context;
+use axle_codegen_kernel::machine;
+use axle_codegen_kernel::machine::{Machine, OptLevel};
+use axle_codegen_kernel::module::Module;
 
 use super::machine::write_module;
 use super::plan::{BinaryEmitPlan, MachineSource, ObjectEmit, TargetCpu};
@@ -48,7 +46,7 @@ pub fn module_to_binary(
     module_to_binary_with_cpu(
         module,
         TargetCpu::Generic,
-        OptimizationLevel::Default,
+        OptLevel::Default,
         &BinaryEmitPlan {
             target,
             output,
@@ -62,14 +60,14 @@ pub fn module_to_binary(
 /// Emit a Module to a native executable, choosing the target CPU and
 /// optimisation level. Used by the compiler's binary path so `-O2` /
 /// `-O3` builds get host-tuned codegen instead of the historical
-/// default `OptimizationLevel::Default` / `TargetCpu::Generic` mix.
+/// default `OptLevel::Default` / `TargetCpu::Generic` mix.
 pub fn module_to_binary_with_cpu(
     module: &Module,
     cpu: TargetCpu,
-    opt: OptimizationLevel,
+    opt: OptLevel,
     plan: &BinaryEmitPlan<'_>,
 ) -> Result<(), CodegenError> {
-    crate::pin_module_layout(module, plan.target.triple());
+    machine::pin_to_triple(module, plan.target.triple());
     let emit = ObjectEmit::object(
         MachineSource::Build {
             cpu,
@@ -82,19 +80,19 @@ pub fn module_to_binary_with_cpu(
 }
 
 /// Emit a Module to a native executable using a **pre-built**
-/// `TargetMachine` — the one the pass pipeline already constructed, so
+/// `Machine` — the one the pass pipeline already constructed, so
 /// an `-O ≥ 1` compile pays `create_target_machine` once instead of
 /// twice.
 ///
 /// `reloc` on `plan` must match the model `machine` was built with:
-/// `TargetMachine` exposes no getter for it, and the linker stage needs
+/// `Machine` exposes no getter for it, and the linker stage needs
 /// it to decide `-no-pie`.
 pub fn module_to_binary_with_machine(
     module: &Module,
-    machine: &TargetMachine,
+    machine: &Machine,
     plan: &BinaryEmitPlan<'_>,
 ) -> Result<(), CodegenError> {
-    crate::pin_module_layout(module, plan.target.triple());
+    machine::pin_to_triple(module, plan.target.triple());
     let emit = ObjectEmit::object(MachineSource::Shared(machine), plan.prof);
     emit_and_link(plan, |obj_file| write_module(module, obj_file, &emit))
 }
@@ -104,10 +102,9 @@ pub fn module_to_binary_with_machine(
 /// Kept around for callers that still hand IR strings instead of
 /// building a `Module` directly (tests, replays).
 pub fn ir_to_binary(ir: &str, target: &TargetSpec, output: &Path) -> Result<(), CodegenError> {
-    let context = Context::create();
-    let memory_buffer = MemoryBuffer::create_from_memory_range(ir.as_bytes(), IR_TEXT_BUFFER_LABEL);
+    let context = Context::new();
     let module = context
-        .create_module_from_ir(memory_buffer)
+        .parse_ir(ir.as_bytes(), IR_TEXT_BUFFER_LABEL)
         .map_err(|e| emit_err(msg::parse_llvm_ir_failed(e)))?;
     module_to_binary(&context, &module, target, output)
 }

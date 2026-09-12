@@ -16,8 +16,9 @@
 //! decision: a fourth lands here as a compile error rather than as an arm
 //! nobody wrote.
 
-use axle_codegen_kernel::annotate::AttrKind;
 use axle_hir::{HirFunction, InlineHint};
+
+use axle_codegen_kernel::annotate::AttrKind;
 
 /// The attribute `f`'s stamped hint earns, or `None` for a body sema left to
 /// the inliner's own judgement.

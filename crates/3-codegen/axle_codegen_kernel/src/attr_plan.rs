@@ -26,15 +26,13 @@
 //! *Which* attributes a function deserves stays entirely the back-end's
 //! decision — this is the vocabulary it writes that decision in.
 
-use inkwell::context::Context;
-use inkwell::values::FunctionValue;
-
 use crate::attributes::{
     align_is_representable, apply_fn_allocsize, apply_fn_attr, apply_fn_memory_effect,
     apply_fn_string, apply_param_align, apply_param_attr, apply_param_dereferenceable,
     apply_return_attr, apply_return_dereferenceable, set_call_conv, AttrKind, MemoryEffectSpec,
     ERR_ALIGN_DOMAIN,
 };
+use crate::builder::{Function, Types};
 use crate::ir::{IrError, IrResult};
 
 /// A parameter slot in the plan does not exist on the function. LLVM
@@ -210,31 +208,28 @@ pub fn allocator_plan() -> FnAttrPlan {
 /// byte count, is a mis-stamp. The second is not even valid IR. Refusing at the
 /// call is the difference between a diagnostic and a module the verifier
 /// rejects a hundred lines later.
-pub fn apply_allocator_attrs<'ctx>(
-    context: &'ctx Context,
-    llvm_fn: FunctionValue<'ctx>,
-) -> IrResult<()> {
-    let ty = llvm_fn.get_type();
-    if !ty.get_return_type().is_some_and(|r| r.is_pointer_type()) {
+pub fn apply_allocator_attrs<'ctx>(types: Types<'ctx>, function: Function<'ctx>) -> IrResult<()> {
+    let signature = function.repr();
+    if signature.returns().is_none_or(|r| r.as_pointer().is_none()) {
         return Err(IrError::IllegalArgument {
             what: ERR_ALLOCATOR_RETURNS_NON_POINTER,
-            got: llvm_fn.get_name().to_string_lossy().into_owned(),
+            got: function.name(),
         });
     }
-    if !ty
-        .get_param_types()
+    if signature
+        .params()
         .first()
-        .is_some_and(|p| p.is_int_type())
+        .is_none_or(|p| p.as_int().is_none())
     {
         return Err(IrError::IllegalArgument {
             what: ERR_ALLOCATOR_SIZE_PARAM_NOT_INT,
-            got: llvm_fn.get_name().to_string_lossy().into_owned(),
+            got: function.name(),
         });
     }
-    apply_fn_plan(context, llvm_fn, &allocator_plan())
+    apply_fn_plan(types, function, &allocator_plan())
 }
 
-/// Attach `plan` to `llvm_fn`. The one site in the attribute path that
+/// Attach `plan` to `function`. The one site in the attribute path that
 /// touches inkwell.
 ///
 /// Nothing is attached for an empty plan — the default plan is "state
@@ -258,57 +253,57 @@ pub fn apply_allocator_attrs<'ctx>(
 /// two within LLVM's range. In every case the function is left exactly as it
 /// was found.
 pub fn apply_fn_plan<'ctx>(
-    context: &'ctx Context,
-    llvm_fn: FunctionValue<'ctx>,
+    types: Types<'ctx>,
+    function: Function<'ctx>,
     plan: &FnAttrPlan,
 ) -> IrResult<()> {
-    validate(llvm_fn, plan)?;
+    validate(function, plan)?;
 
     for kind in &plan.fn_attrs {
-        apply_fn_attr(context, llvm_fn, *kind);
+        apply_fn_attr(types, function, *kind);
     }
     if let Some(effect) = plan.memory {
-        apply_fn_memory_effect(context, llvm_fn, effect);
+        apply_fn_memory_effect(types, function, effect);
     }
     if let Some(alloc) = plan.allocsize {
-        apply_fn_allocsize(context, llvm_fn, alloc.elt_size_arg, alloc.num_elts_arg);
+        apply_fn_allocsize(types, function, alloc.elt_size_arg, alloc.num_elts_arg);
     }
     for (key, value) in &plan.strings {
-        apply_fn_string(context, llvm_fn, key, value);
+        apply_fn_string(types, function, key, value);
     }
     if let Some(conv) = plan.call_conv {
-        set_call_conv(llvm_fn, conv);
+        set_call_conv(function, conv);
     }
 
     for param in &plan.params {
         for kind in &param.attrs {
-            apply_param_attr(context, llvm_fn, *kind, param.slot);
+            apply_param_attr(types, function, *kind, param.slot);
         }
         if let Some(n) = param.dereferenceable {
-            apply_param_dereferenceable(context, llvm_fn, n, param.slot);
+            apply_param_dereferenceable(types, function, n, param.slot);
         }
         if let Some(n) = param.align {
             // `validate` has already screened the operand; this re-checks it
             // rather than assuming the bound a second time, and the `?` is
             // unreachable by construction.
-            apply_param_align(context, llvm_fn, n, param.slot)?;
+            apply_param_align(types, function, n, param.slot)?;
         }
     }
 
     for kind in &plan.ret.attrs {
-        apply_return_attr(context, llvm_fn, *kind);
+        apply_return_attr(types, function, *kind);
     }
     if let Some(n) = plan.ret.dereferenceable {
-        apply_return_dereferenceable(context, llvm_fn, n);
+        apply_return_dereferenceable(types, function, n);
     }
     Ok(())
 }
 
-/// Screen every operand of `plan` LLVM could reject against `llvm_fn`,
+/// Screen every operand of `plan` LLVM could reject against `function`,
 /// attaching nothing. Split out so the read of [`apply_fn_plan`] is
 /// "check, then attach" and neither half can quietly grow into the other.
-fn validate(llvm_fn: FunctionValue<'_>, plan: &FnAttrPlan) -> IrResult<()> {
-    let arity = llvm_fn.count_params();
+fn validate(function: Function<'_>, plan: &FnAttrPlan) -> IrResult<()> {
+    let arity = function.param_count();
     if let Some(bad) = plan.params.iter().find(|p| p.slot >= arity) {
         return Err(IrError::shape_detail(
             SLOT_PAST_ARITY,

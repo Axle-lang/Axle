@@ -23,14 +23,14 @@
 //! `<Class>_new` FFI, not a struct address — see
 //! [`stdlib_handle_new`].
 
-pub(in crate::hir_codegen) use super::site::AllocSite;
-use inkwell::types::{BasicType, StructType};
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
+use axle_hir::{HirExpr, HirNodeId, HirTypeDef, TypeId};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::downcast;
-use axle_hir::{HirExpr, HirNodeId, HirTypeDef, TypeId};
+use axle_codegen_kernel::ir::{Int, Pointer, Value};
+use axle_codegen_kernel::types::StructRepr;
 
+pub(in crate::hir_codegen) use super::site::AllocSite;
 use super::{arena_alloc, arena_finalizer, exceptions, ProgramCodegen};
 use crate::abi_resolver::runtime_symbol;
 use crate::error::{internal_err, msg, CodegenError};
@@ -51,7 +51,7 @@ use crate::labels;
 pub(in crate::hir_codegen) fn heap_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     site: AllocSite<'_>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if cg.is_stdlib_handle(site.ty) {
         return stdlib_handle_new(cg, site.ty, site.args);
     }
@@ -62,7 +62,7 @@ pub(in crate::hir_codegen) fn heap_alloc<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn stack_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     site: AllocSite<'_>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     lower_alloc(cg, AllocKind::Stack, site)
 }
 
@@ -73,7 +73,7 @@ pub(in crate::hir_codegen) fn stack_alloc<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn arena_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     site: AllocSite<'_>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     lower_alloc(cg, AllocKind::Arena, site)
 }
 
@@ -83,7 +83,7 @@ pub(in crate::hir_codegen) fn arena_alloc<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn shared_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     site: AllocSite<'_>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     lower_alloc(cg, AllocKind::Shared, site)
 }
 
@@ -113,7 +113,7 @@ fn lower_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     kind: AllocKind,
     site: AllocSite<'_>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let st = cg.resolve_struct_type(site.ty)?;
     let ptr = allocate_storage(cg, kind, st)?;
     // No post-alloc OOM poll on any tier: `axle_shared_alloc` aborts on
@@ -145,7 +145,7 @@ fn lower_alloc<'ctx, 'hir>(
 /// it — that is the saving.
 pub(in crate::hir_codegen) fn construct_in_place<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    dest: PointerValue<'ctx>,
+    dest: Pointer<'ctx>,
     site: AllocSite<'_>,
 ) -> Result<(), CodegenError> {
     let st = cg.resolve_struct_type(site.ty)?;
@@ -170,8 +170,8 @@ pub(in crate::hir_codegen) fn construct_in_place<'ctx, 'hir>(
 /// nothing and a second body is where the two would drift.
 fn construct_into<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ptr: PointerValue<'ctx>,
-    st: StructType<'ctx>,
+    ptr: Pointer<'ctx>,
+    st: StructRepr<'ctx>,
     site: AllocSite<'_>,
 ) -> Result<(), CodegenError> {
     let ty = site.ty;
@@ -213,16 +213,14 @@ fn construct_into<'ctx, 'hir>(
 fn allocate_storage<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     kind: AllocKind,
-    st: StructType<'ctx>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+    st: StructRepr<'ctx>,
+) -> Result<Pointer<'ctx>, CodegenError> {
     match kind {
         // Through the shared `malloc(i64)` choke point, not inkwell's
         // `build_malloc` (which auto-declares `malloc` with a divergent
         // 32-bit size type that collides with the array path's i64 call).
         AllocKind::Heap => cg.emit_struct_malloc(st),
-        AllocKind::Stack => Ok(cg
-            .entry_slot(st.as_basic_type_enum(), labels::LL_STACK_ALLOC)?
-            .ptr()),
+        AllocKind::Stack => Ok(cg.entry_slot(st.into(), labels::LL_STACK_ALLOC)?.ptr()),
         AllocKind::Arena => emit_arena_alloc(cg, st),
         AllocKind::Shared => emit_shared_alloc(cg, st),
     }
@@ -232,14 +230,14 @@ fn allocate_storage<'ctx, 'hir>(
 /// [`super::arena_inline::emit_arena_alloc`] for the IR shape.
 fn emit_arena_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    st: StructType<'ctx>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+    st: StructRepr<'ctx>,
+) -> Result<Pointer<'ctx>, CodegenError> {
     let size_i64 = struct_size_i64(cg, st)?;
     // Bump-align to the object's own ABI alignment, not a blanket 16: a
     // `{ i64 }` leaf packs at 8-byte stride, halving the arena's memory
     // traffic. `arena_inline` clamps to `ARENA_ALIGN`, the maximum the
     // chunk base guarantees.
-    let align = cg.abi_layout().abi_alignment(&st.as_basic_type_enum());
+    let align = cg.abi_layout().abi_alignment(st);
     arena_alloc::emit_arena_alloc(cg, size_i64, align)
 }
 
@@ -247,8 +245,8 @@ fn emit_arena_alloc<'ctx, 'hir>(
 /// prepended by the runtime; the returned pointer is the payload.
 fn emit_shared_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    st: StructType<'ctx>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+    st: StructRepr<'ctx>,
+) -> Result<Pointer<'ctx>, CodegenError> {
     use axle_common::abi::fn_name;
 
     use super::runtime_call::RuntimeCall;
@@ -316,8 +314,8 @@ fn call_ctor<'ctx, 'hir>(
 fn stamp_type_id<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
-    ptr: PointerValue<'ctx>,
-    st: StructType<'ctx>,
+    ptr: Pointer<'ctx>,
+    st: StructRepr<'ctx>,
 ) -> Result<(), CodegenError> {
     // `lower_alloc`'s `is_class` guard already gates this call — only a
     // class carries the RTTI slot — so the tag is stamped unconditionally
@@ -338,7 +336,7 @@ fn stdlib_handle_new<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Borrow rather than clone — the read below only needs shared access to
     // `name`, and `cg.hir` is not mutated until `lower_args` / `build_call`
     // (which take `&mut cg.mcg.builder`, a disjoint field).
@@ -373,8 +371,8 @@ fn stdlib_handle_new<'ctx, 'hir>(
 /// constant expression is the wrong operand here.
 fn struct_size_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    st: StructType<'ctx>,
-) -> Result<IntValue<'ctx>, CodegenError> {
+    st: StructRepr<'ctx>,
+) -> Result<Int<'ctx>, CodegenError> {
     cg.struct_alloc_size_i64(st)
 }
 

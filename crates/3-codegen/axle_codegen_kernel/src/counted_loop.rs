@@ -20,10 +20,8 @@
 //! picking one — an engine that picked would be adopted by half its sites
 //! and hand-rolled by the other half.
 
-use inkwell::values::IntValue;
-
 use crate::builder::{
-    expect_int, Addr, FnBuilder, IntCmp, IrError, IrResult, OrderRel, Signedness,
+    expect_int, Addr, FnBuilder, Int, IntCmp, IrError, IrResult, OrderRel, Signedness,
 };
 use crate::ir::Block;
 
@@ -66,7 +64,7 @@ pub struct CountedLoop<'ctx, 'a> {
     header: Block<'ctx>,
     latch: Block<'ctx>,
     exit: Block<'ctx>,
-    iv: IntValue<'ctx>,
+    iv: Int<'ctx>,
     next_label: &'a str,
 }
 
@@ -88,7 +86,7 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
     pub fn open(
         fb: &FnBuilder<'ctx, '_>,
         slot: Addr<'ctx>,
-        bound: IntValue<'ctx>,
+        bound: Int<'ctx>,
         order: Signedness,
         labels: CountedLoopLabels<'a>,
     ) -> IrResult<Self> {
@@ -98,11 +96,11 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
         let latch = fb.append_in(function, labels.latch);
         let exit = fb.append_in(function, labels.exit);
 
-        let counter_ty = bound.get_type();
+        let counter_ty = bound.repr();
         if slot.holds() != counter_ty.into() {
             return Err(IrError::shape(SLOT_TYPE_MISMATCH));
         }
-        fb.store(slot.ptr(), counter_ty.const_zero())?;
+        fb.store(slot.ptr(), fb.zero_like(bound))?;
         fb.br(header)?;
 
         fb.position(header);
@@ -127,7 +125,7 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
     }
 
     /// The current iteration's counter value, live throughout the body.
-    pub fn iv(&self) -> IntValue<'ctx> {
+    pub fn iv(&self) -> Int<'ctx> {
         self.iv
     }
 
@@ -150,7 +148,7 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
     pub fn close(self, fb: &FnBuilder<'ctx, '_>) -> IrResult<()> {
         fb.branch_to(self.latch)?;
         fb.position(self.latch);
-        let one = self.iv.get_type().const_int(1, false);
+        let one = fb.const_like(self.iv, 1)?;
         let next = fb.int_add(self.iv, one, self.next_label)?;
         fb.store_at(self.slot, next)?;
         fb.br(self.header)?;

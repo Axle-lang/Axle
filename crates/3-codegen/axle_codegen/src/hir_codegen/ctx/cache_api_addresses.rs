@@ -13,10 +13,8 @@
 //! does on the value side. The three that do not are the three with a body of
 //! their own, each stating why.
 
-use inkwell::values::{BasicValueEnum, PointerValue};
-
 use axle_codegen_kernel::caches::SsaIdentity;
-use axle_codegen_kernel::ir::Block;
+use axle_codegen_kernel::ir::{Block, Pointer, Value};
 
 use super::emit_state::HeapPtrSlot;
 use super::{cache_keys, ProgramCodegen};
@@ -31,8 +29,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// through [`crate::hir_codegen::array_storage::narrow_to_hir`].
     pub(in crate::hir_codegen) fn cached_gep_value(
         &mut self,
-        gep: PointerValue<'ctx>,
-    ) -> Option<BasicValueEnum<'ctx>> {
+        gep: Pointer<'ctx>,
+    ) -> Option<Value<'ctx>> {
         self.cached_in(&gep.ssa_id(), |c| &c.gep_value_cache)
     }
 
@@ -45,8 +43,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// be wrong.
     pub(in crate::hir_codegen) fn record_gep_value(
         &mut self,
-        gep: PointerValue<'ctx>,
-        value: BasicValueEnum<'ctx>,
+        gep: Pointer<'ctx>,
+        value: Value<'ctx>,
     ) {
         self.rotate_caches_for_current_block();
         let key = gep.ssa_id();
@@ -67,8 +65,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// for other GEPs remain valid.
     pub(in crate::hir_codegen) fn seed_gep_value_from_load(
         &mut self,
-        gep: PointerValue<'ctx>,
-        value: BasicValueEnum<'ctx>,
+        gep: Pointer<'ctx>,
+        value: Value<'ctx>,
     ) {
         self.record_in(gep.ssa_id(), value, |c| &mut c.gep_value_cache);
     }
@@ -95,8 +93,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// block through the same GEP and no store/call has invalidated it.
     pub(in crate::hir_codegen) fn cached_field_load(
         &mut self,
-        gep: PointerValue<'ctx>,
-    ) -> Option<BasicValueEnum<'ctx>> {
+        gep: Pointer<'ctx>,
+    ) -> Option<Value<'ctx>> {
         self.cached_in(&gep.ssa_id(), |c| &c.field_load_cache)
     }
 
@@ -107,8 +105,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// the store path would have to widen.
     pub(in crate::hir_codegen) fn seed_field_load(
         &mut self,
-        gep: PointerValue<'ctx>,
-        value: BasicValueEnum<'ctx>,
+        gep: Pointer<'ctx>,
+        value: Value<'ctx>,
     ) {
         self.record_in(gep.ssa_id(), value, |c| &mut c.field_load_cache);
     }
@@ -122,7 +120,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn cached_heap_ptr(
         &mut self,
         slot: HeapPtrSlot,
-    ) -> Option<PointerValue<'ctx>> {
+    ) -> Option<Pointer<'ctx>> {
         if let Some(p) = self.state.caches.heap_ptr_cache_fn.get(&slot).copied() {
             return Some(p);
         }
@@ -140,7 +138,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn record_heap_ptr(
         &mut self,
         slot: HeapPtrSlot,
-        value: PointerValue<'ctx>,
+        value: Pointer<'ctx>,
     ) {
         self.record_in(slot, value, |c| &mut c.heap_ptr_cache);
     }
@@ -163,7 +161,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn record_heap_ptr_dominator_stable(
         &mut self,
         slot: HeapPtrSlot,
-        value: PointerValue<'ctx>,
+        value: Pointer<'ctx>,
     ) {
         // A fn-scoped entry is returned in every later block, before any
         // rotation, so the caller's dominance promise is what stops a value
@@ -198,7 +196,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn cached_gep(
         &mut self,
         key: cache_keys::GepCacheKey,
-    ) -> Option<PointerValue<'ctx>> {
+    ) -> Option<Pointer<'ctx>> {
         self.cached_in(&key, |c| &c.gep_cache)
     }
 
@@ -207,7 +205,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn record_gep(
         &mut self,
         key: cache_keys::GepCacheKey,
-        value: PointerValue<'ctx>,
+        value: Pointer<'ctx>,
     ) {
         self.record_in(key, value, |c| &mut c.gep_cache);
     }
@@ -223,16 +221,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 /// function. Referenced from a `debug_assert!`, so it is compiled in all
 /// profiles but only evaluated in debug builds.
 fn dominator_stable_def_in_current_fn<'a>(
-    value: PointerValue<'a>,
+    value: Pointer<'a>,
     entry_block: Option<Block<'a>>,
 ) -> bool {
-    let (Some(inst), Some(entry)) = (value.as_instruction(), entry_block) else {
+    let (Some(inst), Some(entry)) = (value.instruction(), entry_block) else {
         return true;
     };
-    match (
-        inst.get_parent().and_then(|bb| bb.get_parent()),
-        entry.parent(),
-    ) {
+    match (inst.block().and_then(|bb| bb.parent()), entry.parent()) {
         (Some(def_fn), Some(entry_fn)) => def_fn == entry_fn,
         _ => true,
     }

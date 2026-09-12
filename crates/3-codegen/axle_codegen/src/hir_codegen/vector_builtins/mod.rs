@@ -4,8 +4,8 @@
 //! `f32x8.splat(0.0)`, `v.fma(a, b, c)`, `v.sum()`, `f32x8(1.0, …)`,
 //! `f64x4.load(buf, i)`, etc. into one HIR call carrying a
 //! [`axle_hir::VectorShape`] + a [`axle_hir::VectorOp`]. This module
-//! consumes that pair and emits the matching LLVM vector IR via
-//! `inkwell`.
+//! consumes that pair and emits the matching LLVM vector IR through the
+//! kernel's SIMD doors.
 //!
 //! # Layout
 //!
@@ -58,12 +58,12 @@ mod memory;
 mod reduce;
 mod splat;
 
-use inkwell::types::VectorType;
-use inkwell::values::BasicValueEnum;
-
-use axle_codegen_kernel::downcast;
 use axle_common::limits::SIMD_DISPATCH_SHAPES;
 use axle_hir::{HirExpr, HirNodeId, HirType, VectorOp, VectorShape};
+
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::types::VectorRepr;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -80,7 +80,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     args: &[HirExpr],
     _result_ty: &HirType,
     _expr_id: HirNodeId,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     match op {
         VectorOp::Splat => splat::lower_splat(cg, shape, args),
         VectorOp::LiteralConstruct => splat::lower_literal_construct(cg, shape, args),
@@ -124,7 +124,7 @@ pub(super) fn has_runtime_kernel(shape: VectorShape) -> bool {
 pub(super) fn vec_llvm_ty<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
-) -> Result<VectorType<'ctx>, CodegenError> {
+) -> Result<VectorRepr<'ctx>, CodegenError> {
     let mapped = cg.mcg.type_mapper.map(&shape.vec())?;
     downcast::expect_vector_type(mapped, "vec builtin shape maps to an LLVM vector type")
         .map_err(|_| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))

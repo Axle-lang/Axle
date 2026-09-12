@@ -9,11 +9,11 @@
 
 use std::mem;
 
-use inkwell::values::{BasicValueEnum, FunctionValue};
+use axle_hir::{CallEffect, HirCallTarget, HirExpr, HirNodeId, HirType, TailPosition};
 
 use axle_codegen_kernel::calls::CallShape;
 use axle_codegen_kernel::downcast;
-use axle_hir::{CallEffect, HirCallTarget, HirExpr, HirNodeId, HirType, TailPosition};
+use axle_codegen_kernel::ir::{Function, Value};
 
 use super::{allocation, args, builtins, exceptions, trait_dispatch, ProgramCodegen};
 use crate::error::{internal_err, msg, unsupported, CodegenError};
@@ -30,7 +30,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
     result_ty: &HirType,
     effect: &CallEffect,
     expr_id: HirNodeId,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // A call may clobber any local we cached a load for — by writing
     // through an alias handed out via `addr_of`, or via a global a
     // cached value depends on. Sema's `hir_analyses::call_effects`
@@ -116,7 +116,7 @@ fn lower_indirect_call<'ctx, 'hir>(
     args: &[HirExpr],
     result_ty: &HirType,
     effect: &CallEffect,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let HirType::Function(sig) = &callee.ty else {
         return Err(internal_err(msg::INDIRECT_CALLEE_NOT_FUNCTION));
     };
@@ -164,12 +164,12 @@ fn lower_indirect_call<'ctx, 'hir>(
 
 fn lower_llvm_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    fn_val: FunctionValue<'ctx>,
+    fn_val: Function<'ctx>,
     args: &[HirExpr],
     result_ty: &HirType,
     callee_id: Option<axle_hir::FunctionId>,
     effect: &CallEffect,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let lowered = args::lower_args(cg, args, args::ArgProofs::Stamped(effect))?;
     // The callee marks `@axle_arena_cursor` at its entry; the fast path bumps a
     // local slot, so flush it to the global first or the callee would allocate
@@ -188,7 +188,7 @@ fn lower_llvm_call<'ctx, 'hir>(
     // pass that can verify ABI match. Read off the call node's
     // sema-stamped `effect` (CONV-001), not the program-level set.
     if matches!(effect.tail_position, TailPosition::Tail) {
-        site.set_tail_call(true);
+        site.mark_tail_call();
     }
     // Mirror the declaration's calling convention (`functions::declare`):
     // an internal, non-address-taken free callee is `fastcc` on both its
@@ -235,13 +235,13 @@ fn lower_llvm_call<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt,
         HirStmtKind, HirType,
     };
+
+    use axle_codegen_kernel::ir::Context;
 
     use crate::hir_codegen::expr::compile_hir_to_module;
     use crate::hir_codegen::test_support::fn_from_stmts as mk;
@@ -287,7 +287,7 @@ mod tests {
         hir.push_function(helper);
         hir.push_function(main);
 
-        let ctx = Context::create();
+        let ctx = Context::new();
         let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         m.verify().unwrap();
     }

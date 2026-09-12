@@ -4,18 +4,16 @@
 //! binary, `--emit=object`, `--emit=asm`, and each worker of a split build —
 //! goes through [`write_module`], and the kernel's
 //! [`machine::verify_and_write`](axle_codegen_kernel::machine::verify_and_write) is what it
-//! reaches inkwell with. That door verifies, so no emit path can write an
+//! reaches LLVM with. That door verifies, so no emit path can write an
 //! object from a module nobody checked; a path that reached
-//! `TargetMachine::write_to_file` on its own would be exactly that path
+//! `Machine::write_to_file` on its own would be exactly that path
 //! (`tools/watchdogs/check_object_emit_is_confined.sh`).
 
 use std::path::Path;
 
-use inkwell::module::Module;
-use inkwell::targets::TargetMachine;
-
 use axle_codegen_kernel::machine;
-use axle_codegen_kernel::machine::{BackendError, Reloc, TargetMachineError};
+use axle_codegen_kernel::machine::{BackendError, Machine, OptLevel, Reloc, TargetMachineError};
+use axle_codegen_kernel::module::Module;
 
 use super::plan::{MachineSource, ObjectEmit, TargetCpu};
 use crate::error::{emit_err, msg, CodegenError};
@@ -69,35 +67,20 @@ pub(crate) fn write_module(
 fn build_for_module(
     module: &Module<'_>,
     cpu: TargetCpu,
-    opt: inkwell::OptimizationLevel,
+    opt: OptLevel,
     reloc: Reloc,
     emit: &ObjectEmit<'_>,
-) -> Result<TargetMachine, CodegenError> {
-    let triple = module.get_triple();
-    // Triple-aware init: native-only for the host (cheap), full init
-    // for cross-compile (paid once per process). Avoids forcing every
-    // host build to pay the heavyweight all-targets registration.
-    crate::ensure_targets_for_triple(&triple.as_str().to_string_lossy());
+) -> Result<Machine, CodegenError> {
+    let triple = module.triple();
     // When the caller asks for the host CPU, surface its name + feature string
     // to LLVM so tight loops light up AVX2 / SSE4 / etc. `Generic` keeps the
     // safe default for reproducible outputs (CI, stdlib bitcode, …).
-    let (cpu_name, cpu_features): (String, String) = match cpu {
+    let (cpu_name, cpu_features) = match cpu {
         TargetCpu::Generic => (GENERIC_CPU.to_string(), String::new()),
-        TargetCpu::Native => (
-            TargetMachine::get_host_cpu_name().to_string(),
-            TargetMachine::get_host_cpu_features().to_string(),
-        ),
+        TargetCpu::Native => machine::host_cpu(),
     };
     axle_common::timed(emit.prof, timings::MACHINE, timings::BACKEND_DEPTH, || {
-        machine::build_machine(
-            &triple,
-            &cpu_name,
-            &cpu_features,
-            opt,
-            reloc,
-            machine::DEFAULT_CODE_MODEL,
-        )
-        .map_err(machine_error)
+        machine::build_machine(&triple, &cpu_name, &cpu_features, opt, reloc).map_err(machine_error)
     })
 }
 
@@ -125,21 +108,22 @@ mod tests {
     use std::path::PathBuf;
     use std::{env, fs, process};
 
-    use inkwell::context::Context;
-    use inkwell::OptimizationLevel;
-
-    use axle_codegen_kernel::machine::EmitFormat;
+    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_kernel::machine::{host_triple, EmitFormat, OptLevel};
 
     use super::*;
 
     /// A module whose only function's entry block has no terminator: it
     /// assembles, and it does not verify.
     fn unverifiable_module(ctx: &Context) -> Module<'_> {
-        let module = ctx.create_module("bad_emit");
-        module.set_triple(&TargetMachine::get_default_triple());
-        let fn_ty = ctx.void_type().fn_type(&[], false);
-        let f = module.add_function("f", fn_ty, None);
-        let _entry = ctx.append_basic_block(f, "entry");
+        let module = ctx.open_module("bad_emit");
+        machine::pin_to_triple(&module, host_triple());
+        let fn_ty = FnParams::new().fn_type_void(ctx.types());
+        let f = module.declare_function("f", fn_ty, None);
+        let builder = ctx.open_builder();
+        let ir = builder.ir();
+        let _entry = ir.append_in(f, "entry");
         module
     }
 
@@ -154,8 +138,7 @@ mod tests {
     /// where `create_target_machine` silently falls back.
     #[test]
     fn test_host_cpu_resolves_to_a_non_empty_name() {
-        crate::ensure_llvm_targets_initialized();
-        let name = TargetMachine::get_host_cpu_name().to_string();
+        let (name, _features) = machine::host_cpu();
         assert!(!name.is_empty(), "host CPU name must be non-empty");
     }
 
@@ -165,8 +148,7 @@ mod tests {
     /// skip the pre-pass verify.
     #[test]
     fn test_write_module_rejects_an_unverifiable_module() {
-        crate::ensure_llvm_targets_initialized();
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = unverifiable_module(&ctx);
 
         let out = scratch("build");
@@ -177,7 +159,7 @@ mod tests {
             &ObjectEmit::object(
                 MachineSource::Build {
                     cpu: TargetCpu::Generic,
-                    opt: OptimizationLevel::None,
+                    opt: OptLevel::None,
                     reloc: Reloc::Pic,
                 },
                 None,
@@ -205,18 +187,11 @@ mod tests {
     /// other.
     #[test]
     fn test_write_module_rejects_an_unverifiable_module_through_a_shared_machine() {
-        crate::ensure_llvm_targets_initialized();
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = unverifiable_module(&ctx);
-        let machine = machine::build_machine(
-            &TargetMachine::get_default_triple(),
-            GENERIC_CPU,
-            "",
-            OptimizationLevel::None,
-            Reloc::Pic,
-            machine::DEFAULT_CODE_MODEL,
-        )
-        .expect("a machine for the host triple must build");
+        let machine =
+            machine::build_machine(host_triple(), GENERIC_CPU, "", OptLevel::None, Reloc::Pic)
+                .expect("a machine for the host triple must build");
 
         let out = scratch("shared");
         let _ = fs::remove_file(&out);

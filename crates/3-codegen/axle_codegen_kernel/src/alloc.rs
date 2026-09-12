@@ -12,21 +12,20 @@
 //! It also attaches `align` and `dereferenceable_or_null`, so the call site
 //! never escapes to a caller who could forget those either.
 //!
-//! Language-agnostic (L0, R-09): the allocator is whatever [`FunctionValue`]
+//! Language-agnostic (L0, R-09): the allocator is whatever [`Function`]
 //! the caller declared and the abort is a function plus its arguments — the
 //! caller supplies `axle_panic_msg` and its message, the kernel the branch.
 
-use inkwell::context::Context;
-use inkwell::values::{FunctionValue, PointerValue};
-
 use crate::attributes::{apply_call_return_align, apply_call_return_dereferenceable_or_null};
-use crate::builder::{CallArgs, FnBuilder, GuardAbort, IrError, IrResult, SplitLabels};
-use crate::downcast::expect_ptr;
+use crate::builder::{
+    CallArgs, FnBuilder, Function, GuardAbort, IrError, IrResult, Pointer, SplitLabels,
+};
+use crate::downcast::{call_site_basic, expect_ptr};
 
 /// One allocation request.
 pub struct AllocRequest<'ctx, 'a> {
     /// The allocator to call.
-    pub allocator: FunctionValue<'ctx>,
+    pub allocator: Function<'ctx>,
     /// Its arguments — a byte count, or a pointer and a byte count.
     pub args: &'a CallArgs<'ctx>,
     /// `align(n)` for the returned pointer.
@@ -62,21 +61,19 @@ pub struct AllocLabels<'a> {
 /// surfaced here rather than at `module.verify()`.
 pub fn emit_checked_alloc<'ctx>(
     ir: &FnBuilder<'ctx, '_>,
-    context: &'ctx Context,
     req: AllocRequest<'ctx, '_>,
     labels: AllocLabels<'_>,
     on_null: GuardAbort<'ctx, '_>,
-) -> IrResult<PointerValue<'ctx>> {
+) -> IrResult<Pointer<'ctx>> {
+    let context = ir.types().context();
     let site = ir.call(req.allocator, req.args, labels.call)?;
     apply_call_return_align(context, site, req.align);
     if let Some(bytes) = req.dereferenceable {
         apply_call_return_dereferenceable_or_null(context, site, bytes);
     }
 
-    let returned = site
-        .try_as_basic_value()
-        .basic()
-        .ok_or_else(|| IrError::shape("allocator call returned no value"))?;
+    let returned =
+        call_site_basic(site).ok_or_else(|| IrError::shape("allocator call returned no value"))?;
     let ptr = expect_ptr(returned, "an allocator returns a pointer")?;
 
     // The same skeleton a bounds guard emits, through the same door: two

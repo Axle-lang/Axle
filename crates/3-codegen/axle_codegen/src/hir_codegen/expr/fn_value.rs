@@ -11,7 +11,7 @@
 //! signature. Two cases produce it:
 //!
 //! * a **hoisted lambda** (`closure_env.is_some()`) already has the
-//!   closure ABI baked into its real signature — its `FunctionValue` is
+//!   closure ABI baked into its real signature — its `Function` is
 //!   the code pointer directly;
 //! * a **named top-level function** used as a value has a bare signature
 //!   with no env slot, so codegen synthesises a one-per-target internal
@@ -20,13 +20,13 @@
 //!   once (keyed by `FunctionId`); a second `FnValue` of the same
 //!   function reuses it.
 
-use inkwell::values::{BasicValueEnum, FunctionValue, PointerValue};
-
-use axle_codegen_kernel::calls::{CallArgs, FnParams};
-use axle_codegen_kernel::regions::{SynthFn, SynthFnPlan};
-use axle_codegen_kernel::{calls, downcast};
 use axle_common::abi::symbol;
 use axle_hir::{FunctionId, HirType};
+
+use axle_codegen_kernel::calls::{CallArgs, FnParams};
+use axle_codegen_kernel::ir::{Function, Pointer, Value};
+use axle_codegen_kernel::regions::{SynthFn, SynthFnPlan};
+use axle_codegen_kernel::{calls, downcast};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -47,13 +47,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fid: FunctionId,
     ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if matches!(ty, HirType::Function(sig) if sig.abi.is_thin()) {
-        return Ok(cg
-            .resolve_function(fid)?
-            .as_global_value()
-            .as_pointer_value()
-            .into());
+        return Ok(cg.resolve_function(fid)?.address().into());
     }
     let code = code_pointer(cg, fid)?;
     let null_env = cg.ir().const_null();
@@ -63,7 +59,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         .mcg
         .type_mapper
         .closure_fat_type()
-        .const_named_struct(&[code.into(), null_env.into()]);
+        .const_fields(&[code.into(), null_env.into()]);
     Ok(fat.into())
 }
 
@@ -72,17 +68,14 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 fn code_pointer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fid: FunctionId,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Pointer<'ctx>, CodegenError> {
     let carries_env = read::function::definition(cg, fid)
         .map(|f| f.closure_env.is_some())
         .ok_or_else(|| internal_err(msg::function_not_registered(fid)))?;
     if carries_env {
-        return Ok(cg
-            .resolve_function(fid)?
-            .as_global_value()
-            .as_pointer_value());
+        return Ok(cg.resolve_function(fid)?.address());
     }
-    Ok(adapter_for(cg, fid)?.as_global_value().as_pointer_value())
+    Ok(adapter_for(cg, fid)?.address())
 }
 
 /// Get (emitting once) the closure-ABI adapter for a bare named
@@ -92,32 +85,32 @@ fn code_pointer<'ctx, 'hir>(
 fn adapter_for<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fid: FunctionId,
-) -> Result<FunctionValue<'ctx>, CodegenError> {
+) -> Result<Function<'ctx>, CodegenError> {
     let name = symbol::fnval_adapter_name(fid.0);
-    if let Some(existing) = cg.mcg.module.get_function(&name) {
+    if let Some(existing) = cg.mcg.module.function(&name) {
         return Ok(existing);
     }
 
     let real_fn = cg.resolve_function(fid)?;
-    let real_ty = real_fn.get_type();
+    let real_ty = real_fn.repr();
 
     // Append the opaque `ptr env` after the real parameter list. Reusing
     // the real fn's LLVM param/return types (rather than re-deriving from
     // the HIR) guarantees the adapter's forwarding call matches the
     // callee ABI exactly.
-    let real_params = real_ty.get_param_types();
+    let real_params = real_ty.params();
     let mut adapter_params = FnParams::with_capacity(real_params.len() + 1);
     for ty in real_params.iter().copied() {
         adapter_params.push(ty);
     }
-    adapter_params.push(cg.opaque_ptr_type());
-    let adapter_ty = match real_ty.get_return_type() {
+    adapter_params.push(cg.pointer_type());
+    let adapter_ty = match real_ty.returns() {
         Some(ret) => adapter_params.fn_type(ret),
-        None => adapter_params.fn_type_void(cg.context),
+        None => adapter_params.fn_type_void(cg.types()),
     };
 
     // Deliberately not `ModuleCg::declare_function`: the adapter is addressed
-    // only by its `FunctionValue`, never a HIR `FunctionId`, so it must stay
+    // only by its `Function`, never a HIR `FunctionId`, so it must stay
     // out of the frozen `mcg.functions` index — a push there would shift every
     // `FunctionId.0` pass 3 relies on.
     let synth = SynthFn::open(
@@ -139,7 +132,7 @@ fn adapter_for<'ctx, 'hir>(
     }
     let site = cg.ir().call(real_fn, &forwarded, LL_CALL)?;
     match downcast::call_site_basic(site) {
-        Some(v) => cg.ir().ret(Some(&v))?,
+        Some(v) => cg.ir().ret(Some(v))?,
         None => cg.ir().ret(None)?,
     };
 

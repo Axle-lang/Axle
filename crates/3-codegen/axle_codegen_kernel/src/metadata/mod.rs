@@ -23,12 +23,12 @@
 mod distinct;
 mod writer;
 
+pub use writer::{MdBuilder, MdOperand};
+
 use inkwell::context::Context;
 use inkwell::values::{BasicMetadataValueEnum, InstructionValue, MetadataValue};
 
 use crate::ir::{IrError, IrResult};
-
-pub use writer::{MdBuilder, MdOperand};
 
 /// LLVM's canonical discriminator string for a `!prof` branch-weight
 /// node. An LLVM-fixed metadata token rather than an Axle concept, so it is
@@ -70,12 +70,14 @@ impl<'ctx> MdNode<'ctx> {
         }
     }
 
-    /// The raw inkwell node, for reading a node back operand by operand
-    /// (`get_node_values`) — the inspection surface the kernel does not
-    /// wrap. Building a node is always done through [`md_node`] /
-    /// [`Self::distinct_self_referential`], which is what keeps the
-    /// operand-rewrite `unsafe` inside this module.
-    pub fn into_raw(self) -> MetadataValue<'ctx> {
+    /// The raw inkwell node, for reading it back operand by operand
+    /// (`get_node_values`).
+    ///
+    /// Test-only: [`Self::base_node`] is the one question production asks of a
+    /// built node, and a walk that named every operand would put LLVM's
+    /// argument-position enum back in a caller's hands.
+    #[cfg(test)]
+    pub(crate) fn into_raw(self) -> MetadataValue<'ctx> {
         self.0
     }
 }
@@ -161,36 +163,45 @@ pub(crate) fn branch_weights_node<'ctx>(
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
+    /// The instruction behind the handle. These tests drive `set_metadata`,
+    /// which is the crate's own plumbing and takes LLVM's own instruction —
+    /// the one crossing a test makes, written once here rather than at each
+    /// call.
+    fn inst_llvm<'ctx>(inst: crate::ir::Instruction<'ctx>) -> InstructionValue<'ctx> {
+        use crate::builder::sealed::Wraps;
+        inst.llvm()
+    }
+
+    use axle_common::IntBits;
 
     use super::*;
+    use crate::calls::FnParams;
+    use crate::ir::{Cond, Context, Value};
 
     /// A node built by [`md_node`] attaches to a fresh instruction and
     /// both the kind and the node's string operand round-trip into the
     /// printed IR.
     #[test]
     fn test_set_metadata_attaches_node_and_round_trips_in_ir() {
-        let ctx = Context::create();
-        let module = ctx.create_module("md_attach");
-        let builder = ctx.create_builder();
-        let i32_ty = ctx.i32_type();
-        let f = module.add_function(
-            "add2",
-            i32_ty.fn_type(&[i32_ty.into(), i32_ty.into()], false),
-            None,
-        );
-        builder.position_at_end(ctx.append_basic_block(f, "entry"));
-        let a = f.get_nth_param(0).expect("p0").into_int_value();
-        let b = f.get_nth_param(1).expect("p1").into_int_value();
-        let sum = builder.build_int_add(a, b, "sum").expect("add");
-        let inst = sum.as_instruction().expect("add lowers to an instruction");
+        let ctx = Context::new();
+        let module = ctx.open_module("md_attach");
+        let builder = ctx.open_builder();
+        let i32_ty = ctx.types().int(IntBits::B32);
+        let signature = FnParams::new().and(i32_ty).and(i32_ty).fn_type(i32_ty);
+        let f = module.declare_function("add2", signature, None);
+        let ir = builder.ir();
+        ir.position(ir.append_in(f, "entry"));
+        let a = f.param(0).and_then(Value::as_int).expect("p0");
+        let b = f.param(1).and_then(Value::as_int).expect("p1");
+        let sum = ir.int_add(a, b, "sum").expect("add");
+        let inst = sum.instruction().expect("add lowers to an instruction");
 
-        let node = md_node(&ctx, &[md_string(&ctx, "marker").into()]);
-        set_metadata(inst, kind_id(&ctx, "axle.probe"), node)
+        let node = md_node(ctx.llvm(), &[md_string(ctx.llvm(), "marker").into()]);
+        set_metadata(inst_llvm(inst), kind_id(ctx.llvm(), "axle.probe"), node)
             .expect("attach must succeed on a fresh instruction");
-        builder.build_return(Some(&sum)).expect("ret");
+        ir.ret(Some(sum.into())).expect("ret");
 
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(
             ir.contains("!axle.probe"),
             "instruction must carry the attached kind; got:\n{ir}"
@@ -211,28 +222,32 @@ mod tests {
     /// module carrying it verifies.
     #[test]
     fn test_branch_weights_node_prints_prof_shape_and_verifies() {
-        let ctx = Context::create();
-        let module = ctx.create_module("bw");
-        let builder = ctx.create_builder();
-        let void = ctx.void_type();
-        let f = module.add_function("br", void.fn_type(&[ctx.bool_type().into()], false), None);
-        let entry = ctx.append_basic_block(f, "entry");
-        let then_bb = ctx.append_basic_block(f, "then");
-        let else_bb = ctx.append_basic_block(f, "else");
-        builder.position_at_end(entry);
-        let cond = f.get_nth_param(0).expect("p0").into_int_value();
-        let br = builder
-            .build_conditional_branch(cond, then_bb, else_bb)
+        let ctx = Context::new();
+        let module = ctx.open_module("bw");
+        let builder = ctx.open_builder();
+        let signature = FnParams::new()
+            .and(ctx.types().bool())
+            .fn_type_void(ctx.types());
+        let f = module.declare_function("br", signature, None);
+        let ir = builder.ir();
+        let entry = ir.append_in(f, "entry");
+        let then_bb = ir.append_in(f, "then");
+        let else_bb = ir.append_in(f, "else");
+        ir.position(entry);
+        let cond = Cond::assume(f.param(0).and_then(Value::as_int).expect("p0"));
+        let br = ir
+            .cond_br(cond, then_bb, else_bb)
             .expect("conditional branch");
-        builder.position_at_end(then_bb);
-        builder.build_return(None).expect("ret then");
-        builder.position_at_end(else_bb);
-        builder.build_return(None).expect("ret else");
+        ir.position(then_bb);
+        ir.ret(None).expect("ret then");
+        ir.position(else_bb);
+        ir.ret(None).expect("ret else");
 
-        let node = branch_weights_node(&ctx, 10, 20);
-        set_metadata(br, kind_id(&ctx, "prof"), node).expect("attach !prof on the branch");
+        let node = branch_weights_node(ctx.llvm(), 10, 20);
+        set_metadata(inst_llvm(br), kind_id(ctx.llvm(), "prof"), node)
+            .expect("attach !prof on the branch");
 
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(ir.contains("!prof"), "branch must carry !prof; got:\n{ir}");
         assert!(
             ir.contains("!\"branch_weights\", i32 10, i32 20"),
@@ -241,7 +256,7 @@ mod tests {
         assert!(
             module.verify().is_ok(),
             "module with !prof must verify:\n{}",
-            module.print_to_string().to_string()
+            module.ir_text()
         );
     }
 
@@ -250,15 +265,15 @@ mod tests {
     /// once and reuse it.
     #[test]
     fn test_kind_id_is_stable_per_name_and_distinct_across_names() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         assert_eq!(
-            kind_id(&ctx, "prof"),
-            kind_id(&ctx, "prof"),
+            kind_id(ctx.llvm(), "prof"),
+            kind_id(ctx.llvm(), "prof"),
             "the same metadata kind name must resolve to one stable id"
         );
         assert_ne!(
-            kind_id(&ctx, "prof"),
-            kind_id(&ctx, "range"),
+            kind_id(ctx.llvm(), "prof"),
+            kind_id(ctx.llvm(), "range"),
             "distinct kind names must resolve to distinct ids"
         );
     }

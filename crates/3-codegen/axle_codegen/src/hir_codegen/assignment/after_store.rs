@@ -17,10 +17,9 @@
 //! for one layer down: an invalidation that is a *duty* is an invalidation
 //! somebody eventually does not discharge. It belongs to the operation.
 
-use inkwell::values::{BasicValueEnum, InstructionValue, PointerValue};
-
-use axle_codegen_kernel::ir::Addr;
 use axle_hir::HirLValue;
+
+use axle_codegen_kernel::ir::{Addr, Instruction, Pointer, Value};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::optimization::tbaa;
@@ -28,22 +27,22 @@ use crate::hir_codegen::{HeapPtrSlot, ProgramCodegen};
 
 /// A write that landed, in the two shapes its readers need.
 ///
-/// The two values are both a `BasicValueEnum` and they are **not** the same
+/// The two values are both a `Value` and they are **not** the same
 /// value, which is exactly why they are named rather than positional: a `bool`
 /// written into a `bool[]` is an `i1` to the next reader of the binding and an
 /// `i8` in the slot. Handing one where the other belongs is a wrong answer no
 /// type would catch.
 pub(super) struct Written<'ctx> {
     /// The `store` that landed the write.
-    pub inst: InstructionValue<'ctx>,
+    pub inst: Instruction<'ctx>,
     /// Where it landed.
     pub addr: Addr<'ctx>,
     /// The value in its HIR shape — what a later read of the same binding in
     /// this block must observe.
-    pub hir_shaped: BasicValueEnum<'ctx>,
+    pub hir_shaped: Value<'ctx>,
     /// The value in its storage shape — what the GEP forwarding cache hands
     /// back for a reader to run through `narrow_to_hir`.
-    pub storage_shaped: BasicValueEnum<'ctx>,
+    pub storage_shaped: Value<'ctx>,
 }
 
 /// Discharge everything a store owes, in the one order that is correct.
@@ -72,7 +71,7 @@ pub(super) fn after_store<'ctx, 'hir>(
 fn attach_field_tbaa_store<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
-    store_inst: InstructionValue<'ctx>,
+    store_inst: Instruction<'ctx>,
 ) -> Result<(), CodegenError> {
     if let HirLValue::Field { index, origin, .. } = target {
         if let Some(plan) = tbaa::field_tbaa_plan(cg, *origin, *index) {
@@ -89,7 +88,7 @@ fn attach_field_tbaa_store<'ctx, 'hir>(
 pub(super) fn attach_field_tbaa_load<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
-    loaded: BasicValueEnum<'ctx>,
+    loaded: Value<'ctx>,
 ) -> Result<(), CodegenError> {
     if let HirLValue::Field { index, origin, .. } = target {
         if let Some(plan) = tbaa::field_tbaa_plan(cg, *origin, *index) {
@@ -126,8 +125,8 @@ pub(super) fn attach_field_tbaa_load<'ctx, 'hir>(
 fn record_gep_store_forwarding<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
-    ptr: PointerValue<'ctx>,
-    value: BasicValueEnum<'ctx>,
+    ptr: Pointer<'ctx>,
+    value: Value<'ctx>,
 ) {
     match target {
         HirLValue::Index { .. } => cg.record_gep_value(ptr, value),
@@ -153,7 +152,7 @@ fn record_gep_store_forwarding<'ctx, 'hir>(
 /// any cached `arr[i]` base pointer is stale. Caching the new
 /// pointer would also be sound — the stored value *is* the new
 /// buffer for pointer-typed locals — but it would mean threading
-/// the pointer-typed `BasicValueEnum` through a narrow channel for
+/// the pointer-typed `Value` through a narrow channel for
 /// little gain in practice. Pessimistic invalidation keeps the
 /// rule simple.
 ///
@@ -168,7 +167,7 @@ fn record_gep_store_forwarding<'ctx, 'hir>(
 fn refresh_local_cache_after_store<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
-    new_value: BasicValueEnum<'ctx>,
+    new_value: Value<'ctx>,
 ) {
     match target {
         HirLValue::Local(id) => {
@@ -202,7 +201,7 @@ fn refresh_local_cache_after_store<'ctx, 'hir>(
 fn track_pending_store_for_dse<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
-    store_inst: InstructionValue<'ctx>,
+    store_inst: Instruction<'ctx>,
 ) {
     if let Some(id) = target.as_local() {
         cg.record_pending_local_store(id.0, store_inst);

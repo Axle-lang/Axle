@@ -3,11 +3,11 @@
 //! declare+call helper so the three sites cannot drift; the matching
 //! free is `axle_spawn_args_free` with the same size.
 
-use inkwell::values::{IntValue, PointerValue};
+use axle_common::abi::symbol;
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::downcast;
-use axle_common::abi::symbol;
+use axle_codegen_kernel::ir::{Int, Pointer};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
@@ -15,9 +15,9 @@ use crate::hir_codegen::ProgramCodegen;
 /// Call `axle_spawn_args_alloc(size)` and return the raw pointer.
 pub(super) fn alloc_raw_struct<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    size: IntValue<'ctx>,
+    size: Int<'ctx>,
     label: &str,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Pointer<'ctx>, CodegenError> {
     let alloc_fn = cg.declare_runtime(symbol::SPAWN_ARGS_ALLOC)?;
     let site = cg.ir().call(alloc_fn, &CallArgs::new().and(size), label)?;
     Ok(downcast::expect_ptr(

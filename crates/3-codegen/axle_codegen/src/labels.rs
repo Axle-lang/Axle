@@ -1,6 +1,6 @@
 //! LLVM value and basic-block label constants.
 //!
-//! All string literals that appear as `name` arguments to inkwell builder
+//! All string literals that appear as `name` arguments to kernel builder
 //! calls are centralised here.  This avoids ad-hoc spellings scattered
 //! across 10+ files and makes batch renames a single-line edit.
 //!
@@ -8,15 +8,6 @@
 //! the dots are preserved inside the string value for readability in `.ll`).
 
 use axle_common::abi::llvm_md;
-
-// ── Module flags (relocation-model coherence) ───────────────────────────────
-/// LLVM module-flag key recording the position-independent-code level.
-/// Set alongside the PIC `TargetMachine` every emit site builds so the
-/// module's relocation policy is self-describing.
-pub const LL_MODULE_FLAG_PIC_LEVEL: &str = "PIC Level";
-/// LLVM module-flag key recording the position-independent-executable
-/// level, paired with [`LL_MODULE_FLAG_PIC_LEVEL`].
-pub const LL_MODULE_FLAG_PIE_LEVEL: &str = "PIE Level";
 
 // ── Allocation ──────────────────────────────────────────────────────────────
 pub const LL_HEAP_ALLOC: &str = "heap.alloc";
@@ -413,6 +404,20 @@ pub const LL_PREFETCH_HINT_BB: &str = "prefetch.hint";
 /// Where both sides of the size test rejoin.
 pub const LL_PREFETCH_CONT_BB: &str = "prefetch.cont";
 pub const LL_ALLOC_SIZE: &str = "alloc.size";
+
+/// The ABI size of one array element, as the `i64` a bulk memory op multiplies
+/// its count by.
+pub const LL_ELEM_SIZE: &str = "elem.size";
+/// The ABI size of the box a composite `await` result is returned in.
+pub const LL_AWAIT_BOX_SIZE: &str = "await.box.size";
+/// The same, for the box a spawned thread's composite return travels in.
+pub const LL_SPAWN_RET_BOX_SIZE: &str = "spawn.ret.box.size";
+/// The ABI size of a coroutine frame.
+pub const LL_CORO_FRAME_SIZE: &str = "coro.frame.size";
+/// The ABI size of a join frame.
+pub const LL_JOIN_FRAME_SIZE: &str = "join.frame.size";
+/// The ABI size of a spawn call's packed argument struct.
+pub const LL_SPAWN_ARGS_SIZE: &str = "spawn.args.size";
 pub const LL_CPD_LOAD: &str = "cpd.load";
 pub const LL_ID_LOAD: &str = "id.load";
 pub const LL_ADDROF_TMP: &str = "addrof.tmp";
@@ -1176,7 +1181,7 @@ pub fn ll_text_section(name: &str) -> String {
 }
 
 // ── Test-only labels ────────────────────────────────────────────────────────
-// Used by `#[cfg(test)]` modules that build LLVM IR through inkwell to
+// Used by `#[cfg(test)]` modules that build LLVM IR through the kernel to
 // pin invariants on small carrier helpers (`slot`, `ctx`, …). Centralised
 // so the test harnesses share one spelling rather than each test file
 // inventing its own `"f"` / `"x"` / `"entry"` literals.

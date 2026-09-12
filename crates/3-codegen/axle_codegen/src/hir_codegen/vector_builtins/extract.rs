@@ -5,10 +5,10 @@
 //! already-typed index expression directly — codegen reads, it does
 //! not re-derive the lane (CONV-001). Result is the lane scalar.
 
-use inkwell::values::BasicValueEnum;
+use axle_hir::{HirExpr, VectorShape};
 
 use axle_codegen_kernel::downcast;
-use axle_hir::{HirExpr, VectorShape};
+use axle_codegen_kernel::ir::Value;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -19,7 +19,7 @@ pub(super) fn lower_extract<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     _shape: VectorShape,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if args.len() != 2 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }

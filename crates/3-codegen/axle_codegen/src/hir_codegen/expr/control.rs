@@ -3,12 +3,12 @@
 //! All three produce a value and are lowered as basic-block
 //! diamonds with a phi at the merge.
 
-use inkwell::values::BasicValueEnum;
+use axle_hir::{HirBlock, HirExpr, HirNullCoalesce, HirType};
 
+use axle_codegen_kernel::ir::Value;
 use axle_codegen_kernel::regions::{
     CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge,
 };
-use axle_hir::{HirBlock, HirExpr, HirNullCoalesce, HirType};
 
 use super::{dispatch_stmt, numeric, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
@@ -25,7 +25,7 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     nc: &HirNullCoalesce,
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if nc.branchless {
         null_coalesce_select(cg, &nc.lhs, &nc.rhs, result_ty)
     } else {
@@ -45,7 +45,7 @@ fn null_coalesce_select<'ctx, 'hir>(
     lhs: &HirExpr,
     rhs: &HirExpr,
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let lhs_val = cg.lower_expr(lhs)?;
     // Coerce the fallback to the result width (`i64_null ?? -1` widens the
     // i32 `-1`); a no-op for pointer-shaped results (string `?? "default"`).
@@ -67,7 +67,7 @@ fn null_coalesce_branch<'ctx, 'hir>(
     lhs: &HirExpr,
     rhs: &HirExpr,
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Evaluate the (possibly nullable) lhs once, then reduce it to the
     // test and the value that flows on the non-null edge.
     let lhs_val = cg.lower_expr(lhs)?;
@@ -110,7 +110,7 @@ pub(in crate::hir_codegen) fn lower_diamond<'ctx, 'hir>(
     then_expr: &HirExpr,
     else_expr: &HirExpr,
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let c = cg.lower_cond(cond)?;
     let region = CondBranch::open(
         &cg.ir(),
@@ -148,7 +148,7 @@ fn lower_arm<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
     result_ty: &HirType,
-) -> Result<Option<BasicValueEnum<'ctx>>, CodegenError> {
+) -> Result<Option<Value<'ctx>>, CodegenError> {
     let val = cg.lower_expr(expr)?;
     if cg.current_block_is_terminated() {
         return Ok(None);
@@ -166,15 +166,12 @@ fn lower_arm<'ctx, 'hir>(
 /// arm drifted. An arm that terminated contributes no incoming and so cannot
 /// disagree with anything.
 fn refuse_arm_type_mismatch(
-    then_val: Option<BasicValueEnum<'_>>,
-    else_val: Option<BasicValueEnum<'_>>,
+    then_val: Option<Value<'_>>,
+    else_val: Option<Value<'_>>,
 ) -> Result<(), CodegenError> {
     if let (Some(t), Some(e)) = (then_val, else_val) {
-        if t.get_type() != e.get_type() {
-            return Err(internal_err(msg::diamond_type_mismatch(
-                t.get_type(),
-                e.get_type(),
-            )));
+        if t.repr() != e.repr() {
+            return Err(internal_err(msg::diamond_type_mismatch(t.repr(), e.repr())));
         }
     }
     Ok(())
@@ -193,7 +190,7 @@ pub(in crate::hir_codegen) fn block_expr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     block: &HirBlock,
     result_ty: &axle_hir::HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     for stmt in &block.stmts {
         dispatch_stmt::lower(cg, stmt)?;
         if cg.current_block_is_terminated() {
@@ -227,13 +224,13 @@ pub(in crate::hir_codegen) fn block_expr<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use inkwell::context::Context;
-
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
         HirType, StringId,
     };
+
+    use axle_codegen_kernel::ir::Context;
 
     use crate::hir_codegen::expr::compile_hir_to_module;
 
@@ -283,7 +280,7 @@ mod tests {
         );
         let mut hir = HirProgram::new();
         hir.push_function(wrap(t, HirType::I32));
-        let ctx = Context::create();
+        let ctx = Context::new();
         compile_hir_to_module(&hir, &ctx, "t")
             .unwrap()
             .verify()
@@ -341,7 +338,7 @@ mod tests {
         let mut hir = HirProgram::new();
         hir.strings.push("x".into());
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         compile_hir_to_module(&hir, &ctx, "t")
             .unwrap()
             .verify()
@@ -359,7 +356,7 @@ mod tests {
         );
         let mut hir = HirProgram::new();
         hir.push_function(wrap(e, HirType::I32));
-        let ctx = Context::create();
+        let ctx = Context::new();
         compile_hir_to_module(&hir, &ctx, "t")
             .unwrap()
             .verify()

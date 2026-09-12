@@ -17,12 +17,12 @@
 //! native `@link_name` binding, where the allocator-shaping columns would
 //! describe an ABI codegen does not control.
 
-use inkwell::context::Context;
-use inkwell::values::FunctionValue;
-
-use axle_codegen_kernel::annotate::{self, AttrKind, FnAttrPlan, ReturnAttrPlan};
 use axle_common::abi::runtime_fn::never_returns;
 use axle_hir::analysis::MemoryEffect;
+
+use axle_codegen_kernel::annotate::{self, AttrKind, FnAttrPlan, ReturnAttrPlan};
+use axle_codegen_kernel::ir::Function;
+use axle_codegen_kernel::types::Types;
 
 use super::catalog::{RuntimeAttrSet, CATALOG};
 use crate::error::CodegenError;
@@ -31,14 +31,14 @@ use crate::hir_codegen::ctx::attr;
 /// Apply the catalogued attribute set for `symbol`. No-op when the
 /// symbol is absent from [`CATALOG`].
 pub(in crate::hir_codegen) fn apply<'ctx>(
-    context: &'ctx Context,
+    types: Types<'ctx>,
     symbol: &str,
-    fn_val: FunctionValue<'ctx>,
+    fn_val: Function<'ctx>,
 ) -> Result<(), CodegenError> {
     let Some(set) = CATALOG.iter().find(|(s, _)| *s == symbol).map(|(_, a)| *a) else {
         return Ok(());
     };
-    apply_set(context, symbol, fn_val, set)
+    apply_set(types, symbol, fn_val, set)
 }
 
 /// Apply the catalogued attribute set for `symbol` to a *native*
@@ -63,9 +63,9 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
 /// `memory(inaccessiblemem: read)` of `axle_arena_mark` — are likewise
 /// out: they describe a helper whose call sites codegen emits itself.
 pub(in crate::hir_codegen) fn apply_if_readonly_query<'ctx>(
-    context: &'ctx Context,
+    types: Types<'ctx>,
     symbol: &str,
-    fn_val: FunctionValue<'ctx>,
+    fn_val: Function<'ctx>,
 ) -> Result<(), CodegenError> {
     let Some(set) = CATALOG.iter().find(|(s, _)| *s == symbol).map(|(_, a)| *a) else {
         return Ok(());
@@ -73,7 +73,7 @@ pub(in crate::hir_codegen) fn apply_if_readonly_query<'ctx>(
     if set.memory != MemoryEffect::ReadOnly {
         return Ok(());
     }
-    apply_set(context, symbol, fn_val, set)
+    apply_set(types, symbol, fn_val, set)
 }
 
 /// Stamp the producer attributes (`noalias` return / `nofree` /
@@ -90,9 +90,9 @@ pub(in crate::hir_codegen) fn apply_if_readonly_query<'ctx>(
 /// producer rows, so no allocator / driving row is ever re-shaped on a
 /// foreign binding.
 pub(in crate::hir_codegen) fn apply_if_native_producer<'ctx>(
-    context: &'ctx Context,
+    types: Types<'ctx>,
     symbol: &str,
-    fn_val: FunctionValue<'ctx>,
+    fn_val: Function<'ctx>,
 ) -> Result<(), CodegenError> {
     let Some(set) = CATALOG.iter().find(|(s, _)| *s == symbol).map(|(_, a)| *a) else {
         return Ok(());
@@ -100,16 +100,16 @@ pub(in crate::hir_codegen) fn apply_if_native_producer<'ctx>(
     if !set.native_producer {
         return Ok(());
     }
-    apply_set(context, symbol, fn_val, set)
+    apply_set(types, symbol, fn_val, set)
 }
 
 fn apply_set<'ctx>(
-    context: &'ctx Context,
+    types: Types<'ctx>,
     symbol: &str,
-    fn_val: FunctionValue<'ctx>,
+    fn_val: Function<'ctx>,
     set: RuntimeAttrSet,
 ) -> Result<(), CodegenError> {
-    Ok(annotate::apply_fn_plan(context, fn_val, &set.plan(symbol))?)
+    Ok(annotate::apply_fn_plan(types, fn_val, &set.plan(symbol))?)
 }
 
 impl RuntimeAttrSet {
@@ -187,10 +187,12 @@ impl RuntimeAttrSet {
 
 #[cfg(test)]
 mod tests {
-    use inkwell::AddressSpace;
+    use axle_common::abi::{host_symbol as host_sym, stdlib_text, symbol as sym};
+    use axle_common::IntBits;
 
     use axle_codegen_kernel::annotate::AllocSizePlan;
-    use axle_common::abi::{host_symbol as host_sym, stdlib_text, symbol as sym};
+    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::ir::Context;
 
     use super::*;
     use crate::hir_codegen::optimization::attrs::runtime_attrs::catalog::STUB;
@@ -1874,18 +1876,18 @@ mod tests {
     /// LLVM output and fails.
     #[test]
     fn apply_shared_alloc_emits_noalias_but_no_allocator_model_in_ir() {
-        let ctx = Context::create();
-        let module = ctx.create_module("t");
-        let ptr = ctx.ptr_type(AddressSpace::default());
-        let i64_ty = ctx.i64_type();
-        let f = module.add_function(
+        let ctx = Context::new();
+        let module = ctx.open_module("t");
+        let ptr = ctx.types().pointer();
+        let i64_ty = ctx.types().int(IntBits::B64);
+        let f = module.declare_function(
             sym::SHARED_ALLOC,
-            ptr.fn_type(&[i64_ty.into()], false),
+            FnParams::new().and(i64_ty).fn_type(ptr),
             None,
         );
-        apply(&ctx, sym::SHARED_ALLOC, f)
+        apply(ctx.types(), sym::SHARED_ALLOC, f)
             .expect("the catalogued row must apply to the signature it is declared with");
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(
             ir.contains("noalias"),
             "shared alloc keeps noalias; got:\n{ir}"
@@ -1909,14 +1911,15 @@ mod tests {
     /// difference, not a broken stamping path.
     #[test]
     fn apply_malloc_emits_the_full_allocator_model_in_ir() {
-        let ctx = Context::create();
-        let module = ctx.create_module("t");
-        let ptr = ctx.ptr_type(AddressSpace::default());
-        let i64_ty = ctx.i64_type();
-        let f = module.add_function(sym::MALLOC, ptr.fn_type(&[i64_ty.into()], false), None);
-        apply(&ctx, sym::MALLOC, f)
+        let ctx = Context::new();
+        let module = ctx.open_module("t");
+        let ptr = ctx.types().pointer();
+        let i64_ty = ctx.types().int(IntBits::B64);
+        let f =
+            module.declare_function(sym::MALLOC, FnParams::new().and(i64_ty).fn_type(ptr), None);
+        apply(ctx.types(), sym::MALLOC, f)
             .expect("the catalogued row must apply to the signature it is declared with");
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(ir.contains("noalias"), "malloc is noalias; got:\n{ir}");
         assert!(ir.contains("allocsize(0)"), "malloc size arg 0; got:\n{ir}");
         assert!(
@@ -1933,13 +1936,13 @@ mod tests {
     /// stamped, so an unrelated function keeps LLVM's pessimistic default.
     #[test]
     fn apply_unknown_symbol_stamps_nothing() {
-        let ctx = Context::create();
-        let module = ctx.create_module("t");
-        let void = ctx.void_type();
-        let f = module.add_function("not_a_runtime_symbol", void.fn_type(&[], false), None);
-        apply(&ctx, "not_a_runtime_symbol", f)
+        let ctx = Context::new();
+        let module = ctx.open_module("t");
+        let signature = FnParams::new().fn_type_void(ctx.types());
+        let f = module.declare_function("not_a_runtime_symbol", signature, None);
+        apply(ctx.types(), "not_a_runtime_symbol", f)
             .expect("the catalogued row must apply to the signature it is declared with");
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(
             !ir.contains("nounwind") && !ir.contains("noalias"),
             "an uncatalogued symbol earns no attributes; got:\n{ir}"
@@ -1951,33 +1954,31 @@ mod tests {
     /// (`__stringConcat`) and for a plain allocator (`malloc`).
     #[test]
     fn apply_if_native_producer_fires_only_for_native_rows() {
-        use inkwell::values::AnyValue;
-
-        let ctx = Context::create();
-        let module = ctx.create_module("t");
-        let ptr = ctx.ptr_type(AddressSpace::default());
+        let ctx = Context::new();
+        let module = ctx.open_module("t");
+        let ptr = ctx.types().pointer();
         // Native producer → columns stamped.
-        let rep = module.add_function(
+        let rep = module.declare_function(
             stdlib_text::STRING_REPEAT_MANGLED,
-            ptr.fn_type(&[ptr.into()], false),
+            FnParams::new().and(ptr).fn_type(ptr),
             None,
         );
-        apply_if_native_producer(&ctx, stdlib_text::STRING_REPEAT_MANGLED, rep)
+        apply_if_native_producer(ctx.types(), stdlib_text::STRING_REPEAT_MANGLED, rep)
             .expect("the catalogued row must apply to the signature it is declared with");
         assert!(
-            rep.print_to_string().to_string().contains("noalias"),
+            rep.text().contains("noalias"),
             "native producer earns its noalias return"
         );
         // Codegen-emitted producer → gate is a no-op (applied via `apply`).
-        let cat = module.add_function(
+        let cat = module.declare_function(
             stdlib_text::STRING_CONCAT_MANGLED,
-            ptr.fn_type(&[ptr.into()], false),
+            FnParams::new().and(ptr).fn_type(ptr),
             None,
         );
-        apply_if_native_producer(&ctx, stdlib_text::STRING_CONCAT_MANGLED, cat)
+        apply_if_native_producer(ctx.types(), stdlib_text::STRING_CONCAT_MANGLED, cat)
             .expect("the catalogued row must apply to the signature it is declared with");
         assert!(
-            !cat.print_to_string().to_string().contains("noalias"),
+            !cat.text().contains("noalias"),
             "concat is codegen-emitted — the native gate must skip it"
         );
     }

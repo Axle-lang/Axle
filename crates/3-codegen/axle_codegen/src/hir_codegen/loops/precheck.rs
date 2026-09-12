@@ -6,9 +6,10 @@
 //! loop-invariant and every candidate `arr[i]` covered by it, flipping
 //! those guards to `Elided`. This just transcribes the check (CONV-001).
 
+use axle_hir::{HirBoundsPrecheck, HirType};
+
 use axle_codegen_kernel::compare::{IntCmp, OrderRel};
 use axle_codegen_kernel::downcast;
-use axle_hir::{HirBoundsPrecheck, HirType};
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;

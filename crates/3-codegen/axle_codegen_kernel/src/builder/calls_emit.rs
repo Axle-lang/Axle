@@ -4,10 +4,8 @@
 //! The operands and the signature they imply are [`CallArgs`](super::CallArgs)'s;
 //! what is here is the instruction.
 
-use inkwell::types::FunctionType;
-use inkwell::values::{CallSiteValue, FunctionValue, PointerValue};
-
-use super::{Block, CallArgs, FnBuilder, IrResult};
+use super::sealed::Wraps;
+use super::{Block, CallArgs, CallSite, FnBuilder, FnRepr, Function, IrResult, Pointer};
 
 impl<'ctx> FnBuilder<'ctx, '_> {
     /// Emit `call function(args)` named `name`, returning the call site
@@ -17,11 +15,11 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn call(
         &self,
-        function: FunctionValue<'ctx>,
+        function: Function<'ctx>,
         args: &CallArgs<'ctx>,
         name: &str,
-    ) -> IrResult<CallSiteValue<'ctx>> {
-        Ok(self.builder.build_call(function, args.values(), name)?)
+    ) -> IrResult<CallSite<'ctx>> {
+        self.emit(|b| b.build_call(function.llvm(), args.values(), name))
     }
 
     /// Emit an indirect `call` through a function pointer, given the callee's
@@ -33,14 +31,12 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn call_indirect(
         &self,
-        fn_ty: FunctionType<'ctx>,
-        fn_ptr: PointerValue<'ctx>,
+        fn_ty: FnRepr<'ctx>,
+        fn_ptr: Pointer<'ctx>,
         args: &CallArgs<'ctx>,
         name: &str,
-    ) -> IrResult<CallSiteValue<'ctx>> {
-        Ok(self
-            .builder
-            .build_indirect_call(fn_ty, fn_ptr, args.values(), name)?)
+    ) -> IrResult<CallSite<'ctx>> {
+        self.emit(|b| b.build_indirect_call(fn_ty.llvm(), fn_ptr.llvm(), args.values(), name))
     }
 
     /// Emit a call at the **top of `block`**, wherever the builder currently
@@ -58,10 +54,10 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     pub fn call_at_top_of(
         &self,
         block: Block<'ctx>,
-        function: FunctionValue<'ctx>,
+        function: Function<'ctx>,
         args: &CallArgs<'ctx>,
         name: &str,
-    ) -> IrResult<CallSiteValue<'ctx>> {
+    ) -> IrResult<CallSite<'ctx>> {
         self.with_position_at_top_of(block, |fb| fb.call(function, args, name))
     }
 }

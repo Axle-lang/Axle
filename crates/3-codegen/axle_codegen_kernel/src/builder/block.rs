@@ -20,7 +20,9 @@
 //! the order control takes.
 
 use inkwell::basic_block::BasicBlock;
-use inkwell::values::{FunctionValue, InstructionValue};
+
+use super::sealed::Wraps;
+use super::{Function, Instruction};
 
 /// A basic block in the function being emitted.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -35,37 +37,37 @@ impl<'ctx> Block<'ctx> {
     }
 
     /// The block behind the handle, for the kernel's own emission.
-    pub(crate) fn raw(self) -> BasicBlock<'ctx> {
+    pub(crate) fn llvm(self) -> BasicBlock<'ctx> {
         self.0
     }
 
     /// The function this block belongs to, or `None` for a block that has been
     /// detached from one.
-    pub fn parent(self) -> Option<FunctionValue<'ctx>> {
-        self.0.get_parent()
+    pub fn parent(self) -> Option<Function<'ctx>> {
+        self.0.get_parent().map(Function::wrap)
     }
 
     /// The first instruction, or `None` for an empty block.
     ///
     /// The anchor an attribution walk starts from: a debug location is
     /// attached to instructions, so a block with none has nothing to carry it.
-    pub fn first_instruction(self) -> Option<InstructionValue<'ctx>> {
-        self.0.get_first_instruction()
+    pub fn first_instruction(self) -> Option<Instruction<'ctx>> {
+        self.0.get_first_instruction().map(Instruction::wrap)
     }
 
     /// The last instruction, or `None` for an empty block.
     ///
     /// The other end of the pair an attribution walk brackets with.
-    pub fn last_instruction(self) -> Option<InstructionValue<'ctx>> {
-        self.0.get_last_instruction()
+    pub fn last_instruction(self) -> Option<Instruction<'ctx>> {
+        self.0.get_last_instruction().map(Instruction::wrap)
     }
 
     /// The block's terminator, or `None` while it is still open.
     ///
     /// Asked of a block the caller is *not* positioned in — for the one it is,
     /// the builder answers with `is_terminated`.
-    pub fn terminator(self) -> Option<InstructionValue<'ctx>> {
-        self.0.get_terminator()
+    pub fn terminator(self) -> Option<Instruction<'ctx>> {
+        self.0.get_terminator().map(Instruction::wrap)
     }
 
     /// `true` when no branch names this block.
