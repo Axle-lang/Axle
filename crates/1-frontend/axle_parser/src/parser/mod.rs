@@ -79,6 +79,27 @@ impl Parser {
         }
     }
 
+    /// Run `f` on a parser opened over a fragment of this one's input — the
+    /// `${…}` hole of a string interpolation — sharing the node-id counter
+    /// with it.
+    ///
+    /// Ids are unique within one parsed program by construction: one minter,
+    /// a fresh number each time. A sub-parser left with a counter of its own
+    /// starts again at zero and hands out ids this parser has already given
+    /// away, so two unrelated nodes answer to the same one and whatever keys
+    /// on it reads the wrong node.
+    pub(crate) fn with_sub_parser<T>(
+        &mut self,
+        tokens: Vec<SpannedToken>,
+        f: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let mut sub = Self::new(tokens);
+        sub.next_node_id = self.next_node_id;
+        let out = f(&mut sub);
+        self.next_node_id = sub.next_node_id;
+        out
+    }
+
     /// Run `f` one recursion level deeper, returning a `ParseError` instead of
     /// recursing past [`axle_common::limits::MAX_PARSE_DEPTH`]. Wraps the two
     /// unbounded recursion entries (`parse_expression_bp`, `parse_type`); the

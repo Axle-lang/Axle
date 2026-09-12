@@ -3,7 +3,7 @@
 #[cfg(test)]
 #[allow(clippy::module_inception)]
 mod tests {
-    use axle_ast::{Expression, ExpressionKind};
+    use axle_ast::{Expression, ExpressionKind, StringPart};
 
     use axle_lexer::tokenize;
 
@@ -180,8 +180,8 @@ mod tests {
     #[test]
     fn string_interpolation_hole_parses_a_full_binary_expression() {
         // The `${…}` hole is re-entrantly lexed and parsed with a fresh
-        // `Parser` (`parse_interpolated_expression_inner`); it must accept
-        // more than a bare identifier — a full sub-expression tree.
+        // `Parser`; it must accept more than a bare identifier — a full
+        // sub-expression tree.
         use axle_ast::{BinaryOp, StringPart};
         let expr = parse_expr_ok("\"sum: ${a + b}\"");
         let ExpressionKind::StringInterpolation(parts) = expr.kind else {
@@ -198,6 +198,83 @@ mod tests {
         assert_eq!(*op, BinaryOp::Add);
         assert!(matches!(&left.kind, ExpressionKind::Identifier(n) if n == "a"));
         assert!(matches!(&right.kind, ExpressionKind::Identifier(n) if n == "b"));
+    }
+
+    #[test]
+    fn string_interpolation_hole_spans_the_source_it_was_written_in() {
+        // The hole is read by a second lexer that counts from zero. Left in
+        // those coordinates the span addresses whatever sits at that offset
+        // near the top of the file: a diagnostic underlines an unrelated
+        // construct, and a tool slicing the source by it reads bytes that
+        // belong to something else.
+        let src = "\"hello ${name}!\"";
+        let expr = parse_expr_ok(src);
+        let ExpressionKind::StringInterpolation(parts) = &expr.kind else {
+            panic!("expected StringInterpolation, got {:?}", expr.kind);
+        };
+        let StringPart::Expression(hole) = &parts[1] else {
+            panic!("expected an Expression part, got {:?}", parts[1]);
+        };
+        let (start, end) = (hole.span.start() as usize, hole.span.end() as usize);
+        assert_eq!(&src[start..end], "name", "the span must cover the hole");
+    }
+
+    #[test]
+    fn string_interpolation_hole_falls_back_to_the_literal_when_an_escape_shifts_it() {
+        // An escape makes the decoded content shorter than what was written,
+        // and the parser holds only the decoded content — so the two spaces
+        // cannot be lined up. The literal's own span is coarse and true,
+        // where a computed offset would be precise and point elsewhere.
+        let src = "\"a\\tb ${name}\"";
+        let expr = parse_expr_ok(src);
+        let ExpressionKind::StringInterpolation(parts) = &expr.kind else {
+            panic!("expected StringInterpolation, got {:?}", expr.kind);
+        };
+        let StringPart::Expression(hole) = &parts[1] else {
+            panic!("expected an Expression part, got {:?}", parts[1]);
+        };
+        assert_eq!(
+            (hole.span.start(), hole.span.end()),
+            (expr.span.start(), expr.span.end()),
+            "an unmappable hole takes the literal's span"
+        );
+    }
+
+    #[test]
+    fn string_interpolation_hole_mints_ids_from_the_enclosing_parser() {
+        // A sub-parser with a counter of its own restarts at zero and hands
+        // out ids the enclosing parse has already given away, so two
+        // unrelated nodes answer to the same one.
+        let expr = parse_expr_ok("f(1) + \"${g(2)}\"");
+        let mut ids = Vec::new();
+        collect_ids(&expr, &mut ids);
+        let unique: std::collections::HashSet<_> = ids.iter().collect();
+        assert_eq!(unique.len(), ids.len(), "node ids collided: {ids:?}");
+    }
+
+    /// Every node id in the tree, the interpolation holes included.
+    fn collect_ids(e: &Expression, out: &mut Vec<u32>) {
+        out.push(e.id.raw());
+        match &e.kind {
+            ExpressionKind::Binary { left, right, .. } => {
+                collect_ids(left, out);
+                collect_ids(right, out);
+            }
+            ExpressionKind::FunctionCall { callee, args, .. } => {
+                collect_ids(callee, out);
+                for a in args {
+                    collect_ids(a, out);
+                }
+            }
+            ExpressionKind::StringInterpolation(parts) => {
+                for p in parts {
+                    if let StringPart::Expression(hole) = p {
+                        collect_ids(hole, out);
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     #[test]

@@ -1,6 +1,15 @@
-//! String literals and `"Hello ${name}!"` interpolation. The inner
-//! expressions inside `${…}` are re-parsed with a fresh `Parser`, then
-//! their spans are remapped to the surrounding source.
+//! String literals and `"Hello ${name}!"` interpolation.
+//!
+//! A `${…}` hole is a second program written inside a token, and it is read
+//! by a second lexer and a second parser. Both of them start counting from
+//! zero, so what they produce belongs to the hole and not to the file: a
+//! span that addresses byte 3 of `a + b`, and a node id somebody else in
+//! this file already answers to.
+//!
+//! Entry/exit: the hole's tokens are moved into the enclosing file's
+//! coordinates before a parser ever sees them, and the sub-parser mints its
+//! ids from this parser's counter. What comes back therefore means, in both
+//! namespaces, what every consumer of a span or an id reads it to mean.
 
 use axle_ast::{Expression, ExpressionKind, Span, StringPart};
 
@@ -25,6 +34,10 @@ impl Parser {
                 parts.push(StringPart::Literal(remaining[..idx].to_string()));
             }
             remaining = &remaining[idx + 2..];
+            // Read here and not after the hole is consumed: what is wanted
+            // is where the expression *begins*, and taking the closing `}`
+            // off `remaining` moves the only thing that measured it.
+            let hole_start = s.len() - remaining.len();
 
             let end = remaining
                 .find('}')
@@ -32,9 +45,8 @@ impl Parser {
             let expr_str = &remaining[..end];
             remaining = &remaining[end + 1..];
 
-            // Parse interpolated expression
-            let expr_offset = s.len() - remaining.len();
-            let expr = self.parse_interpolated_expression_inner(expr_str, start, expr_offset)?;
+            let base = hole_offset(start, s.len(), hole_start);
+            let expr = self.parse_interpolated_expression(expr_str, start, base)?;
             parts.push(StringPart::Expression(Box::new(expr)));
         }
 
@@ -45,67 +57,76 @@ impl Parser {
         Ok(self.make_expr(ExpressionKind::StringInterpolation(parts), start))
     }
 
-    /// Parse a single interpolated expression within a string literal.
-    /// Isolates re-entrant lexer + parser invocation with proper error remapping.
+    /// Parse one `${…}` hole, and hand back an expression that belongs to
+    /// the file the string was written in.
     ///
-    /// # Arguments
-    /// * `expr_str` - The expression code to parse (without `${` and `}`)
-    /// * `string_start` - Span of the containing string literal in source
-    /// * `expr_offset` - Byte offset of expression start within the string content
-    ///
-    /// # Returns
-    /// Parsed expression with spans remapped to source coordinates
-    pub(super) fn parse_interpolated_expression_inner(
-        &self,
+    /// `base` is where the hole's first byte sits in that file, or `None`
+    /// when [`hole_offset`] could not line the two coordinate spaces up.
+    fn parse_interpolated_expression(
+        &mut self,
         expr_str: &str,
-        string_start: Span,
-        expr_offset: usize,
+        literal: Span,
+        base: Option<u32>,
     ) -> Result<Expression, ParseError> {
-        let expr_tokens = axle_lexer::tokenize(expr_str).map_err(|lex_errors| {
-            use crate::error::lex_errors_to_parse_error;
-            // The sub-expression spans the bytes `[0, expr_str.len())` in
-            // sub-lexer coordinates; `remap_sub_parser_span` lifts those
-            // back to source coordinates. A real fallback covers the case
-            // where the lexer reports no positioned error.
-            let expr_len = u32::try_from(expr_str.len()).unwrap_or(u32::MAX);
-            let fallback = Span::new(0, expr_len);
-            let err = lex_errors_to_parse_error(lex_errors, fallback);
-            self.remap_sub_parser_span(err, string_start, expr_offset)
-        })?;
-        let mut sub_parser = Parser::new(expr_tokens);
-        sub_parser
-            .parse_expression()
-            .map_err(|err| self.remap_sub_parser_span(err, string_start, expr_offset))
-    }
+        use crate::error::lex_errors_to_parse_error;
 
-    /// Remap error span from sub-parser coordinates to source coordinates
-    /// Used for string interpolation and similar nested parsing contexts
-    ///
-    /// # Arguments
-    /// * `err` - ParseError with span relative to sub-parser
-    /// * `string_start` - Span of the string literal in source
-    /// * `expr_offset` - Byte offset of expression within string content
-    pub(super) fn remap_sub_parser_span(
-        &self,
-        mut err: ParseError,
-        string_start: Span,
-        expr_offset: usize,
-    ) -> ParseError {
-        // Map error span from expr_str coordinates back to source coordinates
-        // offset = string_start.start (quote pos) + 1 (past quote) + expr_offset (position in string)
-        // SAFETY: String content size never exceeds u32::MAX in practice.
-        // Axle enforces a 4 GiB file size limit via Span using u32.
-        let expr_offset_u32 = u32::try_from(expr_offset).unwrap_or(u32::MAX);
-        let base_offset = string_start
-            .start()
-            .saturating_add(1)
-            .saturating_add(expr_offset_u32);
-        let primary = err.span.primary();
-        err.span = Span::with_source(
-            primary.source,
-            primary.start.saturating_add(base_offset),
-            primary.end.saturating_add(base_offset),
-        );
-        err
+        let mut tokens = axle_lexer::tokenize(expr_str).map_err(|lex_errors| {
+            // The hole did not tokenise, so there is no token to carry a
+            // position: the fallback covers it whole, and is relocated on
+            // the same path as the tokens below.
+            let whole = Span::new(0, u32::try_from(expr_str.len()).unwrap_or(u32::MAX));
+            let err = lex_errors_to_parse_error(lex_errors, whole);
+            relocate(err, literal, base)
+        })?;
+        for t in &mut tokens {
+            t.span = in_file(t.span, literal, base);
+        }
+
+        self.with_sub_parser(tokens, Parser::parse_expression)
+            .map_err(|err| relocate(err, literal, base))
     }
+}
+
+/// Where the hole opening at `hole_start` in the literal's decoded content
+/// was written in the file, or `None` when the two coordinate spaces cannot
+/// be lined up.
+///
+/// They line up exactly when the literal carries no escape: what is on the
+/// page is then the content plus its two delimiters, and one byte of content
+/// is one byte of source. An escape breaks it — `\n` is two bytes written and
+/// one byte decoded — and the parser is handed only the decoded content, so
+/// nothing is left to count the difference with.
+///
+/// Answering `None` there is the conservative direction: the caller falls
+/// back to the literal's own span, which is coarse and true, where a computed
+/// offset would be precise and point at an unrelated part of the file — a
+/// diagnostic underlining the wrong construct, and a tool slicing the source
+/// by it reading bytes that belong to something else.
+fn hole_offset(literal: Span, content_len: usize, hole_start: usize) -> Option<u32> {
+    let written = u32::try_from(content_len).ok()?.checked_add(2)?;
+    if literal.len() != written {
+        return None;
+    }
+    let hole = u32::try_from(hole_start).ok()?;
+    literal.start().checked_add(1)?.checked_add(hole)
+}
+
+/// One span, moved out of the hole's coordinates and into the file's.
+fn in_file(span: Span, literal: Span, base: Option<u32>) -> Span {
+    let Some(base) = base else {
+        return literal;
+    };
+    let at = span.primary();
+    Span::with_source(
+        literal.source(),
+        base.saturating_add(at.start),
+        base.saturating_add(at.end),
+    )
+}
+
+/// [`in_file`] on an error's span — the path a failure inside the hole takes
+/// to the place the reader has to go and look.
+fn relocate(mut err: ParseError, literal: Span, base: Option<u32>) -> ParseError {
+    err.span = in_file(err.span, literal, base);
+    err
 }
