@@ -16,13 +16,21 @@
 
 use axle_ast::{ClassMember, ExternLink};
 
-use super::aggregates::StructItem;
+use super::members::{EnumItem, StructItem};
 
 /// The source start offset of a struct member.
 pub(super) fn struct_item_start(src: &str, it: &StructItem) -> u32 {
     match it {
         StructItem::Field(f) => f.span.start(),
         StructItem::Method(m) => method_start(src, m),
+    }
+}
+
+/// The source start offset of an enum body item.
+pub(super) fn enum_item_start(src: &str, it: &EnumItem) -> u32 {
+    match it {
+        EnumItem::Variant(v) => v.span.start(),
+        EnumItem::Method(m) => method_start(src, m),
     }
 }
 

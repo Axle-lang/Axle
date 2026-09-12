@@ -9,6 +9,7 @@
 
 mod atoms;
 mod calls;
+mod from_source;
 mod matching;
 
 use calls::{lower_args, method_call, struct_init};
@@ -16,13 +17,14 @@ mod patterns;
 
 use axle_ast::{BinaryOp, Expression, ExpressionKind, LambdaBody, LambdaParam, StringPart};
 
-use crate::doc::{concat, indent, join, text, Doc};
+use crate::doc::{concat, flat, indent, join, text, Doc};
 use crate::lower::types::type_str;
 use crate::lower::{lower_block, punctuated, punctuated_with_trailing, LowerCtx};
 use atoms::{
     bin_prec, bin_sym, escape_char, escape_in_interp, escape_string, expr_prec, float_lit,
     unary_sym,
 };
+use from_source::{array_repeat_doc, int_lit, verbatim};
 use patterns::lower_pattern;
 
 /// Lower an expression to a document, preserving the author's parentheses
@@ -106,10 +108,14 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
         ExpressionKind::NamedArg { name, value, .. } => {
             concat(vec![text(format!("{name}: ")), sub(cx, value, 29, false)])
         }
-        ExpressionKind::FunctionCall { callee, args, .. } => {
+        ExpressionKind::FunctionCall {
+            callee,
+            args,
+            generic_args,
+        } => {
             let head = sub(cx, callee, 29, false);
             let list = lower_args(cx, args);
-            concat(vec![head, list])
+            concat(vec![head, text(turbofish(generic_args)), list])
         }
         ExpressionKind::MethodCall {
             object,
@@ -242,29 +248,6 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
     }
 }
 
-/// Emit an integer literal exactly as written — preserving the `0x` / `0b`
-/// / `0o` base and any `_` digit separators — by reading it back from the
-/// source span. The AST keeps only the decoded `i64`, so re-printing `n`
-/// would rewrite `0xFFFFFFFF` to `4294967295`; a mask must stay a mask.
-/// Falls back to the decimal value if the span doesn't cover a literal.
-fn int_lit(cx: &LowerCtx, e: &Expression, n: i128) -> Doc {
-    let (s, t) = (e.span.start() as usize, e.span.end() as usize);
-    match cx.src.get(s..t) {
-        Some(raw) if is_int_literal_text(raw) => text(raw.to_string()),
-        _ => text(n.to_string()),
-    }
-}
-
-/// Whether `s` is the surface form of an integer literal: a leading digit
-/// followed only by digits, a base prefix letter (`x`/`b`/`o` and hex
-/// digits), or `_` separators. Guards [`int_lit`] against a span that does
-/// not line up on the literal token.
-fn is_int_literal_text(s: &str) -> bool {
-    let mut chars = s.chars();
-    matches!(chars.next(), Some(c) if c.is_ascii_digit())
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
 /// Lower a sub-expression, wrapping it in parentheses when its precedence
 /// is below `threshold` (or at/below it when `inclusive`, the right-hand
 /// rule for a left-associative operator).
@@ -346,80 +329,45 @@ fn match_expr(cx: &mut LowerCtx, value: &Expression, arms: &[axle_ast::MatchArm]
     ])
 }
 
+/// The explicit type arguments a call was written with, `<A, B>`, or the
+/// empty string when it was written with none.
+///
+/// Explicit where inference would do is one thing; explicit where inference
+/// *cannot* is another, and the AST holds no difference between them.
+/// `narrowChecked<i8>(n)` has nowhere else to learn its target, so dropping
+/// the arguments does not reformat the call, it deletes the only statement of
+/// what the call returns.
+pub(super) fn turbofish(args: &[axle_ast::AxleType]) -> String {
+    if args.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<{}>",
+            args.iter().map(type_str).collect::<Vec<_>>().join(", ")
+        )
+    }
+}
+
 /// Reconstruct an interpolated string `"…${expr}…"` from its parts.
+///
+/// A hole is lowered like any other expression and then [`flat`]tened: what
+/// sits between the quotes is the *literal's* text, so a break the renderer
+/// chose there would not be a layout choice but an edit to the string — and
+/// the lexer, which stops a literal at the closing quote and not at a line
+/// end, accepts the result without a word.
 fn interpolation(cx: &mut LowerCtx, parts: &[StringPart]) -> Doc {
     let mut out = vec![text("\"")];
     for part in parts {
         match part {
             StringPart::Literal(s) => out.push(text(escape_in_interp(s))),
             StringPart::Expression(e) => {
-                let inner = lower_expr(cx, e);
+                let was = std::mem::replace(&mut cx.in_interpolation, true);
+                let inner = flat(lower_expr(cx, e));
+                cx.in_interpolation = was;
                 out.push(concat(vec![text("${"), inner, text("}")]));
             }
         }
     }
     out.push(text("\""));
     concat(out)
-}
-
-/// Reconstruct a `T[count]` / `T[count](value)` array constructor from the
-/// source. Its AST loses the fidelity needed to rebuild it — a zero-init
-/// form keeps the element type only as a synthesised default value, and
-/// the constructor's span covers only the element-type token — so the
-/// surface text is recovered directly: from the type token, balance the
-/// `[ … ]` count and any following `( … )` fill.
-fn array_repeat_doc(cx: &LowerCtx, e: &Expression) -> Doc {
-    let bytes = cx.src.as_bytes();
-    let len = bytes.len();
-    let start = e.span.start() as usize;
-    let open = match (start..len).find(|&i| bytes[i] == b'[') {
-        Some(i) => i,
-        None => return verbatim(cx, e),
-    };
-    let mut end = match balanced(bytes, open, b'[', b']') {
-        Some(i) => i,
-        None => return verbatim(cx, e),
-    };
-    let mut k = end;
-    while k < len && (bytes[k] == b' ' || bytes[k] == b'\t') {
-        k += 1;
-    }
-    if k < len && bytes[k] == b'(' {
-        if let Some(close) = balanced(bytes, k, b'(', b')') {
-            end = close;
-        }
-    }
-    match cx.src.get(start..end) {
-        Some(slice) => text(slice.trim().to_string()),
-        None => verbatim(cx, e),
-    }
-}
-
-/// Index just past the delimiter that closes the `open`/`close` pair
-/// opened at byte `from` (which must hold `open`), balancing nesting.
-fn balanced(bytes: &[u8], from: usize, open: u8, close: u8) -> Option<usize> {
-    let mut depth = 0usize;
-    let mut i = from;
-    while i < bytes.len() {
-        if bytes[i] == open {
-            depth += 1;
-        } else if bytes[i] == close {
-            depth -= 1;
-            if depth == 0 {
-                return Some(i + 1);
-            }
-        }
-        i += 1;
-    }
-    None
-}
-
-/// Emit a node verbatim from the source — a last-resort fallback for a
-/// shape the AST cannot reconstruct when even its span is unusable.
-fn verbatim(cx: &LowerCtx, e: &Expression) -> Doc {
-    let (start, end) = (e.span.start() as usize, e.span.end() as usize);
-    match cx.src.get(start..end) {
-        Some(slice) => text(slice.trim().to_string()),
-        None => Doc::Nil,
-    }
 }

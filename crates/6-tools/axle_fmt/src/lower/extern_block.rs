@@ -131,14 +131,16 @@ pub(crate) fn top_item_doc(cx: &mut LowerCtx, item: &TopItem<'_>) -> Doc {
             // path and then have their own `extern "<abi>"` marker
             // dropped: inside a block the marker belongs to the block,
             // which is the repetition the sugar removes.
-            let inner = super::lower_seq(
-                cx,
-                members,
-                |d| d.span,
-                |cx, decl| strip_extern_marker(abi, decls::lower_decl(cx, decl)),
-                members.last().map(|d| d.span.end()).unwrap_or(u32::MAX),
-                SeqLevel::Item,
-            );
+            let inner = cx.indented(|cx| {
+                super::lower_seq(
+                    cx,
+                    members,
+                    |d| d.span,
+                    |cx, decl| strip_extern_marker(abi, decls::lower_decl(cx, decl)),
+                    members.last().map(|d| d.span.end()).unwrap_or(u32::MAX),
+                    SeqLevel::Item,
+                )
+            });
             concat(vec![
                 head,
                 indent(concat(vec![Doc::HardLine, inner])),

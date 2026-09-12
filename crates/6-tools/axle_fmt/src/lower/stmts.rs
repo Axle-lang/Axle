@@ -217,7 +217,7 @@ fn compact_if(
         lower_stmt(cx, stmt),
         text(" }"),
     ]);
-    match lower::flat_width(&doc, cx.cfg) {
+    match lower::flat_width(&doc, cx.cfg, cx.cfg.max_line_width) {
         Some(w) if w <= limit => Some(doc),
         _ => None,
     }

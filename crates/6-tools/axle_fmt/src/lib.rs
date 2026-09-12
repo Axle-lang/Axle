@@ -60,6 +60,8 @@ pub fn format_source(source: &str, cfg: &FmtConfig) -> Result<String, Vec<FmtErr
         src: source,
         trivia: Trivia::scan(source),
         field_align: HashMap::new(),
+        indent_cols: 0,
+        in_interpolation: false,
     };
     let document = lower_program(&mut cx, &program);
     Ok(doc::layout(&document, cfg))

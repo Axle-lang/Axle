@@ -23,6 +23,15 @@ formatter must never rewrite source it could not read — the one failure mode a
 user cannot recover from is a tool that mangled a broken buffer while they were
 still typing in it.
 
+## What it must not change
+
+It rewrites the file in place, so a construct the lowering forgets to print is
+a construct deleted from the user's source — and nothing goes red, because the
+output still parses and still means something. `tests/preserves_the_program.rs`
+holds the line: each modifier the AST carries survives a round trip, and over
+the repository's own corpus the count of `static` / `dyn` / `extern` / `fn`
+must not drop while the output re-parses and formats to itself.
+
 ## Comments, and the two gaps
 
 The lexer discards comments and the parser stores none on the AST, so

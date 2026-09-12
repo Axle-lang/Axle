@@ -15,6 +15,11 @@ use crate::doc::{concat, group, if_break, indent, join, text, Doc};
 use crate::lower::{authored_layout, punctuated_kept, Layout, LowerCtx};
 
 /// A method call `object<sep>method(args)`.
+///
+/// `MethodCall::generic_args` is not rendered: the grammar has no
+/// turbofish in method position, so a parsed call never carries one and
+/// printing one would emit a call nothing can read back. The property is
+/// pinned by `test_the_grammar_has_no_method_call_turbofish`.
 pub(super) fn method_call(
     cx: &mut LowerCtx,
     object: &Expression,
@@ -31,9 +36,13 @@ pub(super) fn method_call(
 pub(super) fn lower_args(cx: &mut LowerCtx, args: &[Expression]) -> Doc {
     // Measured before lowering: `cx` is borrowed mutably below, and the
     // source it points at does not change under it.
-    let layout = args.first().map_or(Layout::ByWidth, |a| {
-        authored_layout(cx.src, open_paren_after(cx.src, a), a.span.start())
-    });
+    let layout = if cx.in_interpolation {
+        Layout::ByWidth
+    } else {
+        args.first().map_or(Layout::ByWidth, |a| {
+            authored_layout(cx.src, open_paren_after(cx.src, a), a.span.start())
+        })
+    };
     let docs: Vec<Doc> = args.iter().map(|a| lower_expr(cx, a)).collect();
     punctuated_kept(docs, "(", ")", layout)
 }
