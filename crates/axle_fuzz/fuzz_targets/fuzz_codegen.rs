@@ -15,10 +15,10 @@
 use std::str;
 use std::sync::Once;
 
-use inkwell::context::{self, Context};
 use libfuzzer_sys::fuzz_target;
 
-use axle_codegen::hir_codegen;
+use axle_codegen::{hir_codegen, TargetSpec};
+use axle_codegen_kernel::ir::Context;
 use axle_parser::Parser;
 use axle_sema::AnalyzeOptions;
 
@@ -30,17 +30,16 @@ mod common;
 fn ensure_llvm_ready() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        axle_codegen::ensure_llvm_targets_initialized();
+        axle_codegen::ensure_backends_for(TargetSpec::host().triple());
     });
 }
 
-// `inkwell::context::Context` is `!Sync` so a thread-local cell is
-// the right shape (fuzz_target! runs single-threaded). Reusing
-// one Context across iterations avoids monotonic RSS growth from
-// LLVM's internal type-interning arenas — a fresh Context per
-// iter leaks ~tens of MB/min over a long fuzz session.
+// An LLVM `Context` is `!Sync`, so a thread-local cell is the right shape
+// (`fuzz_target!` runs single-threaded). Reusing one across iterations avoids
+// monotonic RSS growth from LLVM's type-interning arenas — a fresh context
+// per iteration leaks over a long fuzz session.
 thread_local! {
-    static LLVM_CONTEXT: context::Context = Context::create();
+    static LLVM_CONTEXT: Context = Context::new();
 }
 
 fuzz_target!(|data: &[u8]| {
@@ -77,8 +76,8 @@ fuzz_target!(|data: &[u8]| {
         if let Err(e) = module.verify() {
             panic!(
                 "module.verify() rejected codegen output:\n{}\nIR:\n{}",
-                e.to_string(),
-                module.print_to_string().to_string(),
+                e,
+                module.ir_text(),
             );
         }
     });

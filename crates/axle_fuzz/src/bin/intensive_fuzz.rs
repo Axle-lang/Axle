@@ -26,9 +26,8 @@ use std::sync::Once;
 use std::time::{Duration, Instant};
 use std::{env, fs, process, str};
 
-use inkwell::context::{self, Context};
-
-use axle_codegen::hir_codegen;
+use axle_codegen::{hir_codegen, TargetSpec};
+use axle_codegen_kernel::ir::Context;
 use axle_parser::Parser;
 use axle_sema::AnalyzeOptions;
 
@@ -45,11 +44,10 @@ const MAX_REPORTED_FAILURES: usize = 32;
 const MUTATION_MAX_PER_SAMPLE: u32 = 8;
 
 thread_local! {
-    /// Reuse one LLVM `Context` across iterations — `Context::create`
-    /// itself is cheap, but every codegen module interned into a
-    /// fresh context leaks ~tens of MB/min over a long fuzz session
-    /// (LLVM's per-context type/constant arenas don't reclaim).
-    static LLVM_CTX: context::Context = Context::create();
+    /// Reuse one LLVM `Context` across iterations — opening one is cheap, but
+    /// every codegen module interned into a fresh context leaks over a long
+    /// fuzz session (LLVM's per-context type/constant arenas don't reclaim).
+    static LLVM_CTX: Context = Context::new();
 }
 
 /// LLVM target backends register once per process; subsequent
@@ -153,7 +151,8 @@ fn run_one(input: &[u8]) -> Result<(), String> {
         let opts = AnalyzeOptions::with_stdlib(meta);
         let hir = axle_sema::analyze_with_opts(&program, opts).ok()?;
         // Sema-clean — exercise codegen + verify.
-        LLVM_TARGETS_READY.call_once(axle_codegen::ensure_llvm_targets_initialized);
+        LLVM_TARGETS_READY
+            .call_once(|| axle_codegen::ensure_backends_for(TargetSpec::host().triple()));
         LLVM_CTX.with(|context| {
             let module = hir_codegen::compile_hir_to_module_with_meta(
                 &hir,
@@ -163,17 +162,10 @@ fn run_one(input: &[u8]) -> Result<(), String> {
             )
             .ok()?;
             module.verify().err().map(|e| {
-                // Inkwell's `LLVMString::{Display,ToString}` impl
-                // formats via `{:?}` of the underlying `CStr` —
-                // newlines become `\n`, the whole payload gets
-                // quoted. Route through `CStr::to_string_lossy` to
-                // hand the formatter a real `&str` so the verifier
-                // message reads as multi-line text rather than one
-                // escaped blob.
                 format!(
                     "module.verify() rejected codegen output:\n{}\nIR:\n{}",
-                    e.to_string_lossy(),
-                    module.print_to_string().to_string_lossy(),
+                    e,
+                    module.ir_text(),
                 )
             })
         })
