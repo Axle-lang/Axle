@@ -3,7 +3,7 @@
 // callee gets stack-promoted by escape analysis. The
 // `AllocKind::Stack` codegen path was emitting the alloca at the
 // current builder position instead of routing through
-// `build_entry_alloca`, so a tight loop allocated a fresh slot
+// `entry_slot`, so a tight loop allocated a fresh slot
 // per iteration and overflowed the stack after ~60k turns.
 //
 // 100 outer × 6 inner = 600 stack-promoted Points. Without the

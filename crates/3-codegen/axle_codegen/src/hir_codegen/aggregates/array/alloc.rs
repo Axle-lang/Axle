@@ -144,8 +144,8 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
 /// in the binary. When `count_v` is constant and `elem` carries a
 /// storage size (the common case — `i32[1024]`,
 /// `bool[2500]`, …), compute the byte count on the Rust side and
-/// call `malloc(i32 N)` directly. Falls back to inkwell's helper for
-/// dynamic counts.
+/// call the allocator with that literal directly. A dynamic count falls
+/// through to the checked `count * sizeof(elem)` product.
 ///
 /// `strategy` is the sema-stamped allocator tier (`HugeAlloc` ⇒
 /// `__axle_runtime_huge_alloc`, `LibcMalloc` ⇒ `malloc`); its symbol
@@ -256,7 +256,7 @@ fn emit_const_sized_alloc<'ctx, 'hir>(
 /// width is read off the layout oracle instead. The product below is a real
 /// instruction either way, the count being a runtime value here; what a
 /// constant-*expression* factor would cost is readability to
-/// `get_zero_extended_constant`, which is why the overflow check and the
+/// `Int::zero_extended`, which is why the overflow check and the
 /// `dereferenceable_or_null` attach for a scalar element and decline for a
 /// composite one — a difference in the element type, not in what is known
 /// about the allocation.
@@ -282,13 +282,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// byte count, attaching `align` (the element alignment from
     /// `layout::elem_align_bytes`) to the result — plus
     /// `dereferenceable_or_null(N)` when the byte count is a compile-time
-    /// constant. The one choke point for the dynamic-size heap path:
-    /// inkwell's
-    /// `build_array_malloc` / `build_malloc` auto-declare `malloc` with
-    /// their own (32-bit) size type, which then collides with the
-    /// `malloc(i64)` the static paths emit — two disagreeing signatures
-    /// for one symbol, rejected by `module.verify()`. Routing every
-    /// site here keeps the module's `malloc` signature single-valued.
+    /// constant. The one choke point for the dynamic-size heap path: the
+    /// signature comes from `malloc`'s `abi::runtime_fn` row, and the two
+    /// attributes are what a site would otherwise have to remember — a
+    /// pointer with neither is a pointer LLVM will not hoist a load through.
     pub(in crate::hir_codegen) fn emit_libc_malloc(
         &mut self,
         size_bytes: Int<'ctx>,

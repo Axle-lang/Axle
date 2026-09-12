@@ -5,12 +5,13 @@
 # function's entry block: LLVM's `mem2reg` only promotes entry allocas to SSA,
 # and an alloca dropped inside a loop body re-allocates a fresh slot per
 # iteration — after enough iterations the process overflows its stack. The one
-# correct spot is `ProgramCodegen::build_entry_alloca` (`alloc/stack.rs`),
-# which routes through the kernel's `FnBuilder::alloca_in_entry`. Any other
-# `cg.ir().alloca(…)` is a wrong-block hazard: use `build_entry_alloca`.
+# correct spot is `ProgramCodegen::entry_slot` (`alloc/stack.rs`), which routes
+# through the kernel's `FnBuilder::alloca_in_entry`; `FnBuilder::slot_in_entry`
+# is the same door for a site that wants the typed `Addr` straight. Any other
+# `cg.ir().alloca(…)` is a wrong-block hazard.
 #
-# (`alloca_in_entry` itself does NOT match the pattern — the char after
-# `alloca` is `_`, not `(`.)
+# (`alloca_in_entry` / `slot_in_entry` do NOT match the pattern — the char after
+# `alloca` is `_`, and `slot_in_entry` does not contain `alloca` at all.)
 #
 # Tolerated locations:
 #   * `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/stack.rs` (the canonical home).
@@ -39,7 +40,7 @@ if [[ -n "$hits" ]]; then
     printf '%s\n' "$hits" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'
     echo
     echo "Every alloca must live in the function entry block — use"
-    echo "'cg.build_entry_alloca(ty, name)' (alloc/stack.rs), which routes"
+    echo "'cg.entry_slot(ty, name)' (alloc/stack.rs), which routes"
     echo "through the kernel's 'FnBuilder::alloca_in_entry'. A body-positioned"
     echo "alloca re-allocates per loop iteration and overflows the stack."
     exit 1

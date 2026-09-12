@@ -14,14 +14,14 @@ pub fn no_abi_binding(role: impl Debug) -> String {
     )
 }
 
-/// `AbiResolver::resolve_runtime` was called with a key the resolver
-/// doesn't know — typically a typo in `axle_common::abi::fn_name::*`.
-/// Without this rejection a passthrough would produce an unresolved
-/// LLVM symbol at link time instead of a clean compile error.
+/// `runtime_symbol` was handed a key no `abi::runtime_fn` row declares —
+/// typically a typo in `axle_common::abi::fn_name::*`. Without the refusal a
+/// passthrough would produce an unresolved LLVM symbol at link time instead of
+/// a clean compile error.
 pub fn unknown_runtime_key(key: &str) -> String {
     format!(
-        "unknown runtime key `{}` — every key must be registered in \
-         AbiResolver::resolve_runtime; check axle_common::abi::fn_name",
+        "unknown runtime key `{}` — every key needs a row in \
+         axle_common::abi::runtime_fn; check axle_common::abi::fn_name",
         key
     )
 }

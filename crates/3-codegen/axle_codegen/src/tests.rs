@@ -665,8 +665,8 @@ fn target_attrs_track_opt_level() {
 /// `merge_bitcodes_folds_multiple_blobs`.
 #[test]
 fn test_merge_bitcodes_corrupt_blob_returns_parse_error() {
-    // Nul-terminated so inkwell accepts the buffer and the bitcode
-    // parser — not the buffer constructor — is what rejects it.
+    // Nul-terminated so the buffer constructor accepts it and the bitcode
+    // parser — not the constructor — is what rejects it.
     let garbage: &[u8] = &[0, 1, 2, 3, 0];
     let result = Compiler::new("corrupt").merge_bitcodes(&[garbage]);
     assert!(

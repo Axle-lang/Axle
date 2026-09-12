@@ -50,7 +50,7 @@ pub struct RuntimeFnDef {
     /// site holds when the symbol it wants depends on an allocation tier or a
     /// refcount strength.
     ///
-    /// It is what `AbiResolver::resolve_runtime` resolves and what
+    /// It is what `resolve_symbol` answers for and what
     /// [`never_returns_axle`] is asked with, so a key here is a key both
     /// answer for.
     ///

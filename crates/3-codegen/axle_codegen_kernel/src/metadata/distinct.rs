@@ -8,7 +8,7 @@
 //! a node whose first operand is the node itself: LLVM cannot unique a
 //! cycle, so the node becomes `distinct` and its identity survives.
 //!
-//! inkwell 0.9 exposes no `metadata_node_distinct`, so slot 0 is rewritten
+//! inkwell exposes no `metadata_node_distinct`, so slot 0 is rewritten
 //! in place through `llvm-sys`. That is the whole reason this module
 //! carries `unsafe`, and the reason it lives here: the alternative is every
 //! back-end site that needs a distinct node re-deriving the operand

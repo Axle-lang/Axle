@@ -53,13 +53,13 @@ pub(in crate::hir_codegen) fn is_tagged_nullable(
 ///
 /// * a value whose LLVM type *is* the target's `{ i1, T }` struct → an
 ///   existing `Nullable<T>` flowing on, passed through unchanged;
-/// * a `PointerValue` → the `null` literal (which lowers to a null
+/// * a `Pointer` → the `null` literal (which lowers to a null
 ///   opaque pointer regardless of target), rebuilt as `{ false, undef }`;
 /// * anything else → a non-null `T` widening, wrapped as `{ true, v }`.
 ///
 /// The first test compares types rather than shapes because a payload
 /// may itself be a struct: once a value type can sit in a nullable, "is
-/// a `StructValue`" no longer distinguishes the wrapper from its
+/// a struct" no longer distinguishes the wrapper from its
 /// payload, and a bare `Event` would be passed through as if it were
 /// already wrapped — a `{ i1, T }` slot filled with a `T`.
 ///

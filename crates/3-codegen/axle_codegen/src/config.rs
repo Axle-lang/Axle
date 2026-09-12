@@ -98,7 +98,7 @@ impl OptLevel {
         matches!(self, Self::O2 | Self::O3)
     }
 
-    /// Map to LLVM's `OptimizationLevel` for the target machine's
+    /// Map to the kernel's `machine::OptLevel` for the target machine's
     /// code-generation phase (instruction selection, register allocation,
     /// scheduling). Distinct from the IR-pass pipeline driven by
     /// `run_passes`: `-O3` should make BOTH the IR passes and the code-gen
@@ -204,7 +204,7 @@ impl OptLevel {
 
     /// True when the level should merge structurally-identical function
     /// bodies (`mergefunc`) — not part of the `default<O…>` pipeline, so
-    /// it is force-enabled on `PassBuilderOptions`. Axle monomorphises
+    /// the [`PassPipeline`] carries it beside the spec. Axle monomorphises
     /// generics, so a generic instantiated for several concrete types
     /// produces near-identical bodies worth folding. Skipped at `O0`
     /// (canonicalization only) and `O1` (kept lean); on at `O2`..`Oz`.

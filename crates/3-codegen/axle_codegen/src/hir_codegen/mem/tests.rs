@@ -307,7 +307,7 @@ fn malloc_array_writes_capacity_length_header() {
     // User pointer at `base + 16`, capacity + length slots addressed
     // off it (`-16` / `-8`), each storing the count `16`. The malloc
     // byte size is `16*4 + 16 = 80`; its exact IR form — a folded
-    // literal or inkwell's `sizeof(i8) * 80` constexpr — is left to the
+    // literal or a `ptrtoint` size constexpr — is left to the
     // optimiser, so the layout proof is the header writes and the
     // returned offset pointer, not the call's textual shape.
     assert!(

@@ -241,9 +241,8 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
     unpacked_args: &[Value<'ctx>],
     class_id: axle_hir::TypeId,
 ) -> Result<Pointer<'ctx>, CodegenError> {
-    // Through the shared `malloc(i64)` choke point so the spawn thunk's
-    // allocation shares the module-wide `malloc` signature rather than
-    // inkwell's divergent (32-bit) `build_malloc` form.
+    // Through the shared choke point, so the thunk's allocation carries the
+    // alignment and the byte count every other heap struct does.
     let self_ptr = cg.emit_struct_malloc(struct_ty)?;
     cg.ir().store(self_ptr, struct_ty.const_zero())?;
     let mut call_args = CallArgs::with_capacity(unpacked_args.len() + 1);

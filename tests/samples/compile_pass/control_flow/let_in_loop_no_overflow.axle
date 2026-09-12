@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // A `let` inside a loop body emits its alloca in the function's entry
 // block, not the loop BB, so the loop does not leak one stack slot per
-// iteration. `ProgramCodegen::build_entry_alloca` hoists the alloca to
+// iteration. `ProgramCodegen::entry_slot` hoists the alloca to
 // entry so mem2reg can promote it, and the loop runs cleanly regardless
 // of iteration count.
 //

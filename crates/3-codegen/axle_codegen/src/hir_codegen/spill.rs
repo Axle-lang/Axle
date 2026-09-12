@@ -1,7 +1,7 @@
 //! Value → pointer spill helpers.
 //!
 //! Some HIR expressions (`StructInit`, register-sized aggregates)
-//! lower to a `Value::StructValue` / `IntValue` / etc.,
+//! lower to a struct or an integer rather than an address,
 //! but the surrounding op (a `field` load, a memcpy) needs a
 //! pointer. The spill helper allocates an entry-block slot, stores
 //! the value, and returns the slot's pointer — single point of

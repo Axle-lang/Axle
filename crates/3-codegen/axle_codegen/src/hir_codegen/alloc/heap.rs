@@ -216,9 +216,8 @@ fn allocate_storage<'ctx, 'hir>(
     st: StructRepr<'ctx>,
 ) -> Result<Pointer<'ctx>, CodegenError> {
     match kind {
-        // Through the shared `malloc(i64)` choke point, not inkwell's
-        // `build_malloc` (which auto-declares `malloc` with a divergent
-        // 32-bit size type that collides with the array path's i64 call).
+        // Through the shared choke point, so the struct allocation carries
+        // the same alignment and byte-count claims the array path attaches.
         AllocKind::Heap => cg.emit_struct_malloc(st),
         AllocKind::Stack => Ok(cg.entry_slot(st.into(), labels::LL_STACK_ALLOC)?.ptr()),
         AllocKind::Arena => emit_arena_alloc(cg, st),

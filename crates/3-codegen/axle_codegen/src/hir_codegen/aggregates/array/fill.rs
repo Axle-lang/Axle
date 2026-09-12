@@ -78,9 +78,8 @@ fn emit_memset_fill<'ctx, 'hir>(
     let align = layout::elem_align_bytes(cg, elem);
 
     // Constant-fold `count * sizeof(elem)` at emission time when
-    // both operands are compile-time constants. inkwell's
-    // `size_of()` returns a `ptrtoint sizeof` constexpr, so naive
-    // emission produces
+    // both operands are compile-time constants. A type's own `size_of` is a
+    // `ptrtoint sizeof` constexpr, so naive emission produces
     //   `mul (i64 ptrtoint (ptr getelementptr (i8, null, i32 1) to i64),
     //        i64 N)`
     // which LLVM eventually folds — but pollutes the IR at every

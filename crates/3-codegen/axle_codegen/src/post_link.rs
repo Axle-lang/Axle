@@ -111,8 +111,8 @@ pub(crate) fn prune_dead_externals(module: &Module<'_>) {
 }
 
 /// Put every defined function in its own `.text.<name>` section — the
-/// manual equivalent of `-ffunction-sections`, which inkwell 0.9 cannot
-/// request on the `TargetMachine`. With each function isolated, the ELF
+/// manual equivalent of `-ffunction-sections`, which the kernel's
+/// `build_machine` does not expose. With each function isolated, the ELF
 /// linker's `--gc-sections` (passed by the linker driver) drops a
 /// function whose whole section is unreferenced, and `--icf` folds
 /// identical ones.

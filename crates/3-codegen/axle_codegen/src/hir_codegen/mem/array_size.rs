@@ -96,7 +96,7 @@ pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
         // storage type has one, and it is read as a literal off the layout
         // oracle rather than as `size_of()`'s constant expression. The `mul`
         // below is a genuine instruction either way, but a symbolic factor
-        // makes the product unreadable to `get_zero_extended_constant`, so the
+        // makes the product unreadable to `Int::zero_extended`, so the
         // attributes downstream decline for a composite element and attach for
         // a scalar one.
         None => {

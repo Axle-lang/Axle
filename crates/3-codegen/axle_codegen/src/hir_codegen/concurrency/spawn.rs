@@ -104,13 +104,8 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     // Acquire on the child side. A Release here is sufficient to pin
     // the parent's pre-spawn writes visible to the child before it
     // starts — no Acquire is needed on the parent.
-    // inkwell 0.9 swapped the second arg from a numeric SSID to a
-    // `bool` (`is_single_thread`). Cross-thread fence == `false`.
-    // `fence` is void-typed — giving it a name produces
-    // `%name = fence ...` which the LLVM verifier rejects ("Instruction
-    // has a name, but provides a void value!"). inkwell's
-    // `build_fence` doesn't gate on this, so the empty label is
-    // load-bearing.
+    // `SyncScope::System` is the cross-thread scope: a single-thread fence
+    // would order nothing against the child.
     cg.ir().fence(Ordering::Release, SyncScope::System)?;
     let thunk_ptr = thunk.address();
     let site = cg.ir().call(
@@ -311,9 +306,8 @@ fn pack_args<'ctx, 'hir>(
     // `axle_spawn_args_free` by passing the Int directly. This preserves
     // the `ptrtoint (gep null, 1)` constant expression all the way
     // through codegen so LLVM resolves it during finalisation.
-    // Extracting the constant eagerly (e.g. via
-    // `get_zero_extended_constant()` + a rebuilt `i64.const_int`)
-    // would yield `0` for any struct whose size_of had not yet folded,
+    // Extracting the constant eagerly (`zero_extended()` plus a rebuilt
+    // literal) would yield `0` for any struct whose size_of had not yet folded,
     // and the thunk would `axle_spawn_args_free(ptr, 1)` and corrupt the
     // freelist.
     let ptr = alloc_raw_struct(cg, size_const, labels::LL_SPAWN_ARGS_ALLOC)?;

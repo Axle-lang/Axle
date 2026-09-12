@@ -102,7 +102,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// i64)` — which is a correct value and a poor operand. It survives
     /// verbatim wherever no constant-folding pass runs (the `-O0` pipeline is
     /// canonicalization only), and, worse, it answers `None` to
-    /// `get_zero_extended_constant()`, so every consumer that gates on a
+    /// `Int::zero_extended`, so every consumer that gates on a
     /// known count silently declines: `emit_libc_malloc`'s
     /// `dereferenceable_or_null(N)` is attached for an array allocation and
     /// dropped for a struct one, purely because of how the same number was
@@ -130,7 +130,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// operand costs the same there as it does alone: a runtime
     /// `count * sizeof(elem)` is a genuine `mul` either way, but with a
     /// constant-expression factor the product answers `None` to
-    /// `get_zero_extended_constant()`, so the overflow check and the
+    /// `Int::zero_extended`, so the overflow check and the
     /// `dereferenceable_or_null` that read it both decline for a composite
     /// element and attach for a scalar one — a difference in the element type,
     /// not in what is known about the allocation.

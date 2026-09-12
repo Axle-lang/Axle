@@ -36,7 +36,7 @@ pub(in crate::hir_codegen) fn apply_to_float(value: Float<'_>, mode: FpMode) {
 }
 
 /// Stamp directly, when the caller already holds the instruction — a float
-/// compare returns an `IntValue` whose owning instruction is the `fcmp`.
+/// compare answers an `i1` whose owning instruction is the `fcmp`.
 pub(in crate::hir_codegen) fn apply_to_instruction(inst: Instruction<'_>, mode: FpMode) {
     fp::stamp_fast_math(inst, flags_for(mode));
 }
@@ -59,9 +59,9 @@ mod tests {
     /// Build `fadd double %a, %b`, stamp `mode`, and return the printed IR.
     ///
     /// Asserted on the IR rather than on `flags_for`'s value: the mapping from
-    /// a bundle to what LLVM prints crosses inkwell's `#[repr(transparent)]`
-    /// cast, and a bit reordered by a dependency bump would leave `flags_for`
-    /// correct and the emitted flags wrong.
+    /// a bundle to what LLVM prints crosses the kernel's flag encoding, and a
+    /// bit reordered under it would leave `flags_for` correct and the emitted
+    /// flags wrong.
     fn fadd_ir_with_mode(mode: FpMode) -> String {
         let context = Context::new();
         let module = context.open_module("fmf_ir_test");

@@ -51,7 +51,7 @@ re-deriving the same raw plumbing behind its own `// SAFETY:` note.
   `nsw` and `nuw`, so the flag bits are set through `llvm-sys` after the
   instruction is built, guarded by an opcode check.
 - **`metadata/distinct.rs`** — a `distinct !{<self>, …}` node needs operand 0
-  rewritten in place, which inkwell 0.9 exposes no constructor for.
+  rewritten in place, which inkwell exposes no constructor for.
 - **`ir_module.rs`** — deleting a function is `unsafe` because a remaining
   operand would dangle. `Function::erase_if_unused` is the safe door over it:
   LLVM's precondition *is* the use check, so proving it once here is what keeps

@@ -58,7 +58,7 @@ use crate::labels;
 ///
 /// # Errors
 /// Returns a typed [`CodegenError`] on the wrong arity, a non-orderable
-/// operand type, or an inkwell IR failure.
+/// operand type, or an IR-assembly failure.
 pub(super) fn lower_compare<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],

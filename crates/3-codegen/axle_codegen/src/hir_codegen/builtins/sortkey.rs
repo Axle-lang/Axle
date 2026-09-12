@@ -59,7 +59,7 @@ use crate::labels;
 ///
 /// # Errors
 /// Returns a typed [`CodegenError`] on a non-radix-eligible operand type
-/// or an inkwell IR failure.
+/// or an IR-assembly failure.
 pub(super) fn lower_sort_key<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],

@@ -126,7 +126,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // integer. A floating-point range has no valid lowering here; sema's
     // `hir_checks::range_check` rejects it with E0518, so reaching this point
     // with a non-integer element is an invariant breach — surfaced as a typed
-    // error rather than left to panic inside `into_int_value`.
+    // error here rather than as a narrowing refusal several frames down.
     if !elem_ty.is_integer() {
         return Err(internal_err(msg::FOR_OF_RANGE_ELEM_NOT_INTEGER));
     }

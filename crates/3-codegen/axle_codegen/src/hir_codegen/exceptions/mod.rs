@@ -8,10 +8,10 @@
 //! picked up by codegen-emitted `axle_has_exception()` polling
 //! around every user call.
 //!
-//! LLVM-native EH (`invoke` / `landingpad`) is blocked by inkwell's
-//! lack of MSVC SEH funclet primitives (`build_catch_pad` /
-//! `build_catch_switch`) — the polling model is the cross-platform
-//! workaround until those land.
+//! LLVM-native EH (`invoke` / `landingpad`) needs the MSVC SEH funclet
+//! primitives — a catch pad and a catch switch — and the kernel opens no
+//! door onto either. The polling model is the cross-platform stand-in until
+//! one exists; the ledger carries the re-open condition.
 //!
 //! Lowering shape:
 //!

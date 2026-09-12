@@ -303,8 +303,8 @@ fn match_const_eq<'ctx, 'hir>(
 }
 
 /// Lower `expr` and zext / sext / truncate it to `target_ty` so the
-/// `int_compare` operands share a width. The pattern bound is sema-
-/// checked numeric so `into_int_value` is safe; truncation discards
+/// `int_compare` operands share a width. The pattern bound is sema-checked
+/// numeric, so the narrowing to an integer cannot refuse; truncation discards
 /// the upper bits without diagnosis (sema would have rejected an
 /// out-of-range literal earlier).
 fn coerce_to_int_type<'ctx, 'hir>(

@@ -47,9 +47,9 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
     let l = cg.lower_expr(&b.lhs)?;
     let r = cg.lower_expr(&b.rhs)?;
     // SIMD vector arithmetic: both operands must already be the same
-    // `<lanes x elem>` shape per sema's `promote_numeric` rule. inkwell
-    // routes vector add/sub/mul/div through the same scalar builders
-    // as long as both operands carry the matching `VectorType`.
+    // `<lanes x elem>` shape per sema's `promote_numeric` rule. The kernel
+    // routes vector add/sub/mul/div through the same doors a scalar takes,
+    // as long as both operands carry the matching vector type.
     // The lane type carries the signedness, so it is read the same way a
     // scalar's is — one producer for both, rather than a flag on the vector
     // that a lane type could contradict.
@@ -130,13 +130,13 @@ fn build_int_op<'ctx, T: IntOperand<'ctx>>(
 }
 
 /// Elementwise arith on `<lanes x elem>` SSA values, routed through the
-/// shared `build_float_op` / `build_int_op` tables (inkwell accepts the
-/// vector operands directly). Float-lane results take the same `FpMode`
+/// shared float / int arithmetic tables, which take a vector operand where
+/// they take a scalar one. Float-lane results take the same `FpMode`
 /// stamp as the scalar path, or a vectorised main loop and its scalar
 /// tail would carry different fast-math flags on the same `fadd`.
 ///
 /// The per-block integer-arith CSE cache is intentionally skipped: its
-/// key shape is `Int<'ctx>`, vectors come in as `VectorValue`. The
+/// key shape is `Int<'ctx>`, vectors come in as `Vector<'ctx>`. The
 /// miss is rare (vector arith rarely sits in scalar idiom hot spots).
 pub(in crate::hir_codegen) fn arith_vector<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,

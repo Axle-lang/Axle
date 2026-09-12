@@ -314,7 +314,7 @@ impl Compiler {
     /// [`Reloc::Pic`] to force position-independence back on (the
     /// `--pie` escape hatch on a hardened distro). An explicit override
     /// always wins over [`Compiler::with_final_exe`]; governs every
-    /// `TargetMachine` the compiler constructs.
+    /// `Machine` the compiler constructs.
     pub fn with_reloc_mode(mut self, reloc: Reloc) -> Self {
         self.reloc_override = Some(reloc);
         self
