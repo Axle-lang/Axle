@@ -24,7 +24,6 @@ use axle_codegen_kernel::types::Types;
 
 use super::emit_state::EmitState;
 use super::module_target;
-use crate::abi_resolver::AbiResolver;
 use crate::error::CodegenError;
 use crate::hir_codegen::builtins::{self, BuiltinRouter};
 use crate::hir_codegen::optimization::tbaa::TbaaTree;
@@ -277,10 +276,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.state.scopes.assert_clean();
     }
 
-    /// Build an [`AbiResolver`] borrowing the codegen's `stdlib_meta`.
-    /// Single source of truth so callers stop hand-typing
-    /// `AbiResolver::new(&cg.stdlib_meta)` at every runtime/internal
-    /// symbol resolution site.
     /// The LLVM type family of the context this program is emitted into.
     ///
     /// The door for a site with no builder in reach — a signature being
@@ -288,10 +283,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// lowerer does and the two cannot answer differently.
     pub(in crate::hir_codegen) fn types(&self) -> Types<'ctx> {
         self.context.types()
-    }
-
-    pub(in crate::hir_codegen) fn abi(&self) -> AbiResolver<'_> {
-        AbiResolver::new(&self.stdlib_meta)
     }
 
     /// Lower a [`HirExpr`] to its LLVM [`Value`].
@@ -526,7 +517,7 @@ mod tests {
     }
 
     #[test]
-    fn test_declare_runtime_fn_first_declaration_succeeds() {
+    fn test_declare_shaped_fn_first_declaration_succeeds() {
         let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = fresh(&context, &hir);
@@ -540,7 +531,7 @@ mod tests {
     }
 
     #[test]
-    fn test_declare_runtime_fn_same_signature_reuses_value() {
+    fn test_declare_shaped_fn_same_signature_reuses_value() {
         let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = fresh(&context, &hir);
@@ -653,7 +644,7 @@ mod tests {
     }
 
     #[test]
-    fn test_declare_runtime_fn_divergent_signature_is_rejected() {
+    fn test_declare_shaped_fn_divergent_signature_is_rejected() {
         let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = fresh(&context, &hir);

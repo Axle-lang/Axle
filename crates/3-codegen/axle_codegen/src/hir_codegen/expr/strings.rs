@@ -29,6 +29,7 @@ use axle_codegen_kernel::types;
 
 use super::runtime_call::RuntimeCall;
 use super::ProgramCodegen;
+use crate::abi_resolver::AbiResolver;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 
@@ -105,7 +106,8 @@ fn lower_pair<'ctx, 'hir>(
     a: Value<'ctx>,
     b: Value<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let ffi_name = cg.abi().resolve_internal(InternalRole::StringConcat)?;
+    let ffi_name =
+        AbiResolver::new(&cg.stdlib_meta).resolve_internal(InternalRole::StringConcat)?;
     RuntimeCall::shaped(cg, &ffi_name, ShapedReturn::Handle)
         .arg(a)
         .arg(b)
