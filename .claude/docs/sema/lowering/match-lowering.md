@@ -192,6 +192,24 @@ without changing the settled type. A full least-upper-bound across arm
 types (so arms of related class types unify to their common ancestor) is a
 deferred item tracked in `.claude/roadmap/README.md`.
 
+**One arm that yields nothing makes the whole match yield nothing**, and it
+overrides the rule above. A block's value is its trailing expression, so the
+arm of a statement-position match — `Quit => { running = false; }` — has the
+type of the assignment it ends on, while the `_ => {}` beside it has `Unit`.
+Typed off the first arm the match claims `bool` and the empty arm then reaches
+the same slot with the unit value: an `i1` slot receiving an `i8`. With a
+`bool` target that is a refusal at the store; with an `i32` one it is a silent
+store of the wrong width, which is the same defect without the report.
+
+`Unit` is what the arms actually agree on, so a match with a value-less
+yielding arm is `Unit` and the arm-compatibility check is skipped whole —
+there is no slot left for the arms to disagree about, and what an arm computes
+on its way out is discarded. A *use* of such a match is then a typed error at
+the use, which is where it can be explained. Codegen mirrors it: an arm of a
+`Unit` match stores the unit value rather than coercing its own
+(`expr/match_expr.rs`), since asking a `bool` to become the unit's `i8` is not
+a conversion.
+
 ### Exhaustiveness
 
 `check_exhaustiveness` skips an already-`Error` scrutinee, then asks

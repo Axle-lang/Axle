@@ -127,8 +127,16 @@ fn store_arm_result<'ctx, 'hir>(
     if cg.current_block_is_terminated() {
         return Ok(());
     }
-    let coerced = numeric::coerce_numeric(cg, body_val, layout.result_ty)?;
-    cg.ir().store_at(layout.merge_slot, coerced)?;
+    let stored = match layout.result_ty {
+        // A match that yields nothing still reaches the merge through the
+        // slot, so the arms have to agree on what they leave in it. The arm's
+        // own value is dropped rather than coerced: an arm body ending in an
+        // expression computes something, and asking that `bool` to become the
+        // unit's `i8` is not a conversion, it is a store of the wrong thing.
+        HirType::Unit => cg.unit_placeholder(),
+        ty => numeric::coerce_numeric(cg, body_val, ty)?,
+    };
+    cg.ir().store_at(layout.merge_slot, stored)?;
     cg.ir().br(layout.merge_bb)?;
     Ok(())
 }

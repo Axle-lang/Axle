@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 7
+// A statement-position match where one arm's body ends in an expression and
+// the others are empty.
+//
+// `running = false;` is the arm body's trailing expression, so that arm's
+// type is the assignment's — `bool` — while an empty arm's is unit. Typed off
+// the first arm alone the match claims `bool`, and the empty arm then reaches
+// the same result slot with the unit value: an `i1` slot receiving an `i8`,
+// which is how it was found. Every smalt example with an event loop stopped
+// compiling on it, and with an `i32` target in place of the `bool` the same
+// shape is a silent store of the wrong width instead of a refusal.
+//
+// The match yields nothing, the arm's value is discarded, and the assignment
+// still happens.
+
+enum Signal : i8 {
+    None = 0,
+    Go = 1,
+    Stop = 2,
+}
+
+fn main() : i32 {
+    let s : Signal = Signal::Stop;
+    let running : bool = true;
+
+    match s {
+        Signal::Stop => {
+            running = false;
+        },
+        _ => {},
+    }
+
+    if (running) {
+        return 1;
+    }
+    return 7;
+}

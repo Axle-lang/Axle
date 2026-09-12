@@ -14,6 +14,16 @@ under **Breaking**.
 
 ### Fixed
 
+- **A `match` used as a statement no longer takes the type of one arm.** A
+  block's value is its trailing expression, so an arm written
+  `Quit => { running = false; }` has the type of the assignment it ends on
+  while the `_ => {}` beside it has none. The match took the first arm's type
+  and the empty arm then reached the same slot with a value of another width —
+  refused outright when the target was a `bool`, which stopped such a program
+  compiling at all, and stored silently when it was an `i32`. A match with an
+  arm that yields nothing now yields nothing itself, and the value an arm
+  computes on its way out is discarded.
+
 - **A guard chain narrows the index the chain itself guards.** Two facts the
   bounds analysis could not use. A comparison over a *parameter* recorded
   nothing, so `while (n > 0)` proved nothing about `n % 10`; and a narrowing

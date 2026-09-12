@@ -6,7 +6,8 @@
 //! field index are stamped here and read as-is by codegen (CONV-001).
 //! Each arm's guard and body are lowered into HIR. The result type is
 //! taken from the first non-`Error` arm's body (so an upstream error in
-//! the first arm doesn't poison the whole match).
+//! the first arm doesn't poison the whole match) — unless some arm yields
+//! nothing, in which case the whole match does.
 //!
 //! Pattern-lowering helpers live in [`pattern_lower`], the exhaustiveness
 //! proof in [`exhaustive`]; the orchestrator, the diagnostic choice and the
@@ -90,7 +91,7 @@ pub(crate) fn check(
     // the first arm's type (all-`Error`); then `Unit` (no arms). A full LUB
     // across the yielding arms is open work.
     let yields = |a: &HirMatchArm| !control_flow::expr_diverges(&a.body);
-    let ty = hir_arms
+    let first_ty = hir_arms
         .iter()
         .filter(|a| yields(a))
         .map(|a| &a.body.ty)
@@ -104,15 +105,39 @@ pub(crate) fn check(
         .or_else(|| hir_arms.first().map(|a| &a.body.ty))
         .cloned()
         .unwrap_or(HirType::Unit);
-    // All arm bodies that yield must share a compatible type — the whole match
-    // expression collapses to one slot, so mixing `42` and `"text"` across arms
-    // is a hard error. A diverging arm is exempt for the same reason it does not
-    // decide the type: it reaches the slot on no path.
-    for arm in hir_arms.iter().skip(1).filter(|a| yields(a)) {
-        if !ctx.is_assignable_in(&arm.body.ty, &ty, AssignContext::MatchArm) {
-            let first = ctx.pretty_type(&ty);
-            let this = ctx.pretty_type(&arm.body.ty);
-            ctx.err(SemanticError::match_arm_mismatch(&first, &this, arm.span));
+    // One arm that yields nothing makes the whole match yield nothing.
+    //
+    // `match k { Quit => { running = false; } _ => {} }` is the shape every
+    // statement-position match has: an arm whose body happens to end in an
+    // expression, beside an arm that is empty. Typed off the first arm alone
+    // the match claims `bool`, and the empty arm then reaches the same slot
+    // with the unit value — a `bool` slot receiving an `i8`, which is
+    // well-formed IR that reads back as whatever the byte held. Answering
+    // `Unit` is what the arms actually agree on: the value an arm computes on
+    // the way out is discarded, and a *use* of the match is then a typed
+    // error at the use, which is where it can be explained.
+    let yields_nothing = hir_arms
+        .iter()
+        .filter(|a| yields(a))
+        .any(|a| matches!(a.body.ty, HirType::Unit));
+    let ty = if yields_nothing {
+        HirType::Unit
+    } else {
+        first_ty
+    };
+    // All arm bodies that yield a value must share a compatible type — the
+    // whole match expression collapses to one slot, so mixing `42` and
+    // `"text"` across arms is a hard error. A diverging arm is exempt for the
+    // same reason it does not decide the type: it reaches the slot on no path.
+    // A match that yields nothing is exempt as a whole: there is no slot for
+    // the arms to disagree about.
+    if !yields_nothing {
+        for arm in hir_arms.iter().skip(1).filter(|a| yields(a)) {
+            if !ctx.is_assignable_in(&arm.body.ty, &ty, AssignContext::MatchArm) {
+                let first = ctx.pretty_type(&ty);
+                let this = ctx.pretty_type(&arm.body.ty);
+                ctx.err(SemanticError::match_arm_mismatch(&first, &this, arm.span));
+            }
         }
     }
     check_exhaustiveness(ctx, &hir_arms, &scrutinee_ty, span);
@@ -301,6 +326,47 @@ mod tests {
             panic!();
         };
         assert_eq!(m.arms.len(), 1);
+    }
+
+    /// `{}` — an empty arm body. It yields, and what it yields is unit.
+    fn empty_arm(on: i128) -> MatchArm {
+        use axle_ast::statement::Block;
+        MatchArm {
+            pattern: AstPattern::Literal(int(on)),
+            guard: None,
+            body: Expression::new(
+                ExpressionKind::Block(Block {
+                    statements: vec![],
+                    span: sp(),
+                }),
+                sp(),
+                NodeId::new(0),
+            ),
+            span: sp(),
+        }
+    }
+
+    #[test]
+    fn match_with_a_value_less_arm_yields_nothing() {
+        // The shape every statement-position match has: one arm whose body
+        // ends in an expression, beside one that is empty. Typed off the
+        // first arm the match claims that arm's type, and the empty arm then
+        // reaches the same result slot with the unit value — a slot receiving
+        // a value of another width.
+        let mut ctx = LowerCtx::new();
+        let scrut = int(1);
+        let valued = MatchArm {
+            pattern: AstPattern::Literal(int(1)),
+            guard: None,
+            body: int(42),
+            span: sp(),
+        };
+        let e = check(&mut ctx, &scrut, &[valued, empty_arm(2)], sp());
+        assert_eq!(
+            e.ty,
+            HirType::Unit,
+            "a match with an empty arm yields nothing"
+        );
     }
 
     /// `{ return 42; }` — an arm that exits. Its body reads `Unit` because a
