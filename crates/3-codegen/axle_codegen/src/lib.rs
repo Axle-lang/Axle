@@ -46,10 +46,13 @@ pub mod target;
 mod timings;
 pub mod units;
 
-/// Re-exported so drivers can name the relocation model for
-/// [`Compiler::with_reloc_mode`] without depending on the kernel themselves
-/// (the CLI's `--pie` escape hatch forcing `Reloc::Pic`).
-pub use axle_codegen_kernel::machine::Reloc;
+/// The two kernel names a driver needs without depending on the kernel
+/// itself: [`Reloc`] to name the relocation model for
+/// [`Compiler::with_reloc_mode`] (the CLI's `--pie` escape hatch forcing
+/// `Reloc::Pic`), and `ensure_backends_for` to register a triple's backends
+/// early — where an unknown triple is reported against the triple rather than
+/// several frames inside an emit path.
+pub use axle_codegen_kernel::machine::{ensure_backends_for, Reloc};
 pub use binary::{ir_to_binary, module_to_binary, runtime_lib_paths, ENV_AXLE_DEBUG_INFO};
 pub use bitcode_link::bitcode_bytes_for_file;
 pub use compiler::Compiler;
@@ -81,14 +84,6 @@ pub fn host_simd_capabilities() -> SimdCapabilities {
         let (_cpu, features) = machine::host_cpu();
         SimdCapabilities::from_feature_string(&features)
     })
-}
-
-/// Register the LLVM backends `triple` needs.
-///
-/// Re-exported from the kernel because the CLI calls it before any codegen
-/// entry point does, to fail early on a triple this build has no backend for.
-pub fn ensure_targets_for_triple(triple: &str) {
-    machine::ensure_backends_for(triple);
 }
 
 #[cfg(test)]

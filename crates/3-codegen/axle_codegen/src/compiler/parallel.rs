@@ -19,11 +19,10 @@ use axle_common::Profiler;
 use axle_hir::HirProgram;
 
 use axle_codegen_kernel::ir::Context;
-use axle_codegen_kernel::machine::UnitEmitError;
+use axle_codegen_kernel::machine::{self, UnitEmitError};
 
 use super::Compiler;
 use crate::binary::{write_module, MachineSource, ObjectEmit, TargetCpu};
-use crate::ensure_targets_for_triple;
 use crate::error::{internal_err, llvm_err_vec, msg, CodegenError};
 use crate::timings::{self, EMIT_DEPTH, IR_BUILD, LLVM_OPT, OBJ_EMIT};
 use crate::units::UnitPlan;
@@ -61,9 +60,9 @@ pub(super) fn emit_units(
 ) -> Result<(), Vec<CodegenError>> {
     // Registering LLVM's backends mutates a process-global registry. It is
     // `Once`-guarded; doing it here keeps that guard uncontended.
-    ensure_targets_for_triple(compiler.effective_target().triple());
+    machine::ensure_backends_for(compiler.effective_target().triple());
 
-    let timings = axle_codegen_kernel::machine::emit_units(outputs, |context, index, object| {
+    let timings = machine::emit_units(outputs, |context, index, object| {
         let plan = plans
             .get(index)
             .ok_or_else(|| vec![internal_err(msg::CODEGEN_UNIT_PLAN_MISSING)])?;
