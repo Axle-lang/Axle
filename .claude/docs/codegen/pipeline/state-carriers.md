@@ -171,15 +171,22 @@ reset).
 
 ### `caches: BlockCaches<'ctx>`
 
-Per-block + per-function caches that mirror what mem2reg / GVN do at
--O1+. The shape lives in `ctx/block_cache_state.rs`, beside the two
-enumerations in `ctx/block_caches.rs` that empty it —
-`rotate_for_new_block` for the per-block fields, `clear_all_fn_scope_caches`
-for the function-scoped ones. Those lists are exhaustive by hand, and a field
-added to the struct but forgotten in a list is a stale entry served into a
-dominator-disjoint block: a miscompile with no diagnostic. So each field states
-its own scope in its type — `BlockScoped<_>` or `FnScoped<_>` — rather than
-only at the invalidation site.
+Per-block + per-function caches that mirror what mem2reg / GVN do at -O1+. The
+shape lives in `ctx/block_cache_state.rs`, and **no invalidation point
+enumerates it**. Each field states its own scope in its type — `BlockScoped<_>`
+or `FnScoped<_>` — `BlockCaches::scoped` registers the whole set once beside
+those declarations, and `ctx/block_caches.rs`'s two entry points ask that set:
+`rotate_for_new_block` empties the block-scoped half, `clear_for_alias_leaking_call`
+both halves.
+
+A hand-kept list is what that replaces, and the failure it had was silent: a
+field added to the struct and forgotten in the list is a stale entry served
+into a dominator-disjoint block — a miscompile with no diagnostic, and nothing
+red, because a list can only be read and found wanting. The single registration
+is instead **countable**: `ScopedCacheSet::live_entries` says how many entries
+are held, so a cache left out of it is still full after an invalidation and the
+test fails on a number. `ScopedCacheSet::registered` pins the other half — that
+the seeding in the tests fills exactly what the registration carries.
 
 - `local_load_cache: BlockScoped<HashMap<u32, Value<'ctx>>>` — `Local` reads.
 - `heap_ptr_cache: BlockScoped<HashMap<HeapPtrSlot, Pointer<'ctx>>>`.
@@ -222,23 +229,43 @@ only at the invalidation site.
 
 ## Block-scoped cache invalidation
 
-The block-scoped caches must be cleared on each
-`position_at_end(new_bb)`. Otherwise cached reads would survive
-across a BB boundary that makes them invalid. `load_cache_block`
-tracks the current BB; block rotation flushes every per-block cache
-through the single entry point
-`ctx::block_caches::BlockCacheRegistry::rotate_for_new_block()`, which
-enumerates the per-block cache family in one place (guarded by the
-`rotate_clears_all_per_block_caches` test, so adding a new per-block
-cache means adding one line there — the flush can never drift from the
-membership).
+The block-scoped caches must be cleared on each `position_at_end(new_bb)`.
+Otherwise cached reads would survive across a BB boundary that makes them
+invalid. `load_cache_block` tracks the current BB, and
+`ctx::block_caches::BlockCacheRegistry::rotate_for_new_block()` is the one
+entry point — it asks `BlockCaches::scoped()`, so the membership is the
+wrappers' and not a list this function keeps.
 
-`ProgramCodegen::clear_local_load_cache` — the alias-leaking-call
-invalidation (`cg.clear_local_load_cache()` after a call that could
-`realloc` or write through an aliased pointer) — **delegates** to
-`rotate_for_new_block()` and then additionally clears the one
-function-scoped pointer cache (`heap_ptr_cache_fn`), the only entry
-that outlives a plain block change but is still suspect after a leak.
+`ProgramCodegen::clear_local_load_cache` — the alias-leaking-call invalidation
+(`cg.clear_local_load_cache()` after a call that could `realloc` or write
+through an aliased pointer) — reaches `clear_for_alias_leaking_call()`, which
+asks the same set for **both** scopes: a callee may have moved a buffer behind
+a pointer whose def dominates every later block, so even `heap_ptr_cache_fn`
+and `llc_bytes` go.
+
+### The two doors a cache is reached through
+
+Every accessor goes through `cache_api`'s `cached_in` / `record_in`, which
+rotate before the lookup or the insert. Omitting that rotation is not a compile
+error and not a failing test — it is a hit from a block that does not dominate
+this one, which is a value reused where it was never defined. One door is what
+keeps that from being a thing each accessor remembers.
+
+The accessors are split by what they hold, along the line
+`invalidate_loads_through_buffer` already draws: a write through a known buffer
+changes what memory holds, so the value caches go and the address ones stay.
+
+| module | holds |
+|---|---|
+| `ctx/cache_api.rs` | the mechanism, plus the value caches — a local load, an arith result, a cast, a pending store |
+| `ctx/cache_api_addresses.rs` | the address caches — a GEP, the value stored through one, a field load, the heap-buffer pointer behind a slot |
+| `ctx/cache_api_array_spill.rs` | the array-argument spill |
+
+Three accessors in the address half carry a body of their own and say why:
+`record_gep_value` invalidates every other entry (a store through one SSA GEP
+may alias another), `invalidate_all_gep_values` drops the whole forwarding pair
+on a `Field` / `Deref` write, and `cached_heap_ptr` consults the fn-scoped
+cache *before* any rotation, since its entries dominate every block.
 
 ## Function return-type promotion — no whole-function clone
 

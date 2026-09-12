@@ -19,12 +19,24 @@ loops/
 └── metadata.rs       — attach !llvm.loop at latch
 ```
 
-A loop codegen writes for itself — an array fill, a spread copy, a free walk —
-does not go through `HirLoopBuilder` at all: it opens the kernel's
-`CountedLoop` region over an entry slot the caller supplies, reads the
-induction variable off `walk.iv()`, and closes it. `CountedLoopLabels` names
-the five blocks and two values the region mints: `header`, `body`, `latch`,
-`exit`, `iv`, `compare`, `next`.
+A loop codegen writes for itself — an array fill, a spread copy, a free walk,
+the join's result narrowing — does not go through `HirLoopBuilder` at all: it
+opens the kernel's `CountedLoop` region over an entry slot the caller supplies,
+reads the induction variable off `walk.iv()`, and closes it.
+`CountedLoopLabels` names the five blocks and two values the region mints:
+`header`, `body`, `latch`, `exit`, `iv`, `compare`, `next`.
+
+Where the slot lives is codegen's rule, not the region's: the caller allocates
+it through `cg.entry_slot` so a walk inside a user loop does not re-allocate a
+stack slot per iteration, and the region zeroes it on entry.
+
+**The header's compare carries a `Signedness`, and it is a decision.** Every
+walk over a buffer the compiler itself sized reads its count `Unsigned` — an
+element count is never negative. `alloc/array_free.rs`'s element walk is the
+exception and says so: its length comes out of the **heap header** rather than
+a register the compiler filled, so a signed compare leaves the loop on a
+corrupted header where an unsigned one would read the same bits as a huge count
+and walk off the end freeing whatever follows.
 
 ## Hoisted bounds prechecks — `precheck.rs`
 

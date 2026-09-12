@@ -7,7 +7,7 @@
 //! [`super::arena_usage`] already run. Exit: `program.purity[f].no_free`
 //! set `true` for every proven-`nofree` user function (the same field
 //! [`super::purity`] fills for its strict body-local classification and
-//! codegen reads in `functions::declare::apply_purity_attrs`). This pass
+//! codegen reads through `functions::declare`'s `with_purity`). This pass
 //! only ever *raises* `no_free` — it never clears one purity set, so the
 //! two writers compose.
 //!

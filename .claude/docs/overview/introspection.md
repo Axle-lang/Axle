@@ -139,6 +139,20 @@ string pool counts as its own family rather than under `malloc` because it *is*
 the allocator for string buffers ([`../memory/runtime/block-cache.md`](../memory/runtime/block-cache.md)),
 and string buffers are the volume.
 
+A tenth row is in the table and is not an allocator: `__axle_exit`, swapped for
+the entry that writes the tally. Deciding that at compile time is what lets the
+linker discard the reporter — and the formatting and panic path behind it —
+from a build that did not ask to be measured, so `--alloc-stats` off is
+byte-identical to a compiler that had never heard of the flag.
+
+The rewriting itself names no language and is the kernel's
+(`module::redirect_symbols`); what lives in `compiler/alloc_stats.rs` is the
+table of Axle runtime symbols and the flag that installs it. It runs on the
+**linked** module, after the stdlib and runtime bitcodes are folded in, so the
+tally covers their allocations too — and a refusal is an error rather than a
+shrug, because a half-instrumented binary looks exactly like a whole one and
+reports fewer allocations than were made.
+
 ```
 axle-alloc-stats: allocs=3000 bytes=32000 frees=3000 reallocs=0 mean_bytes=10
 axle-alloc-stats: hist 8=2000 16=1000

@@ -169,7 +169,10 @@ kernel never reads the HIR — deciding *what* to emit stays in
   reaches it through the one canonical wrapper `ProgramCodegen::entry_slot`
   (`alloc/stack.rs`) — every stack slot lands in the entry block, where
   `mem2reg` can promote it, and each answers an `Addr` carrying the type it
-  holds.
+  was allocated at, so a later read cannot pick its own width. The wrapper
+  also registers the `llvm.lifetime.start` beside the alloca and the slot for
+  the matching `.end`. A caller that genuinely needs the bare pointer says
+  `.ptr()`, which leaves the reach for one visible at the site that wanted it.
 - **Aggregates**: `insert_field` takes a struct and answers one, so a run
   of inserts building a fat pointer or a tagged nullable chains without a
   downcast between each.
@@ -196,6 +199,22 @@ The back end names no LLVM type at all: `inkwell` is absent from
 Everything it needs comes out of the kernel's `ir::Context` — the module
 it opens, the builder it emits through, and the `types::Types` family its
 type mapper reads.
+
+### Three carriers, and why they are three
+
+`ProgramCodegen` hands out three, each answering a question the other two
+cannot, so a site reaches for the one whose preconditions it actually meets:
+
+| Door | Carrier | Precondition |
+|---|---|---|
+| `cg.ir()` | `ir::FnBuilder` | a positioned builder — it *emits* |
+| `cg.md()` | `annotate::MdBuilder` | none: a metadata stamp annotates an instruction that already exists, and several stampers run where no block is open at all |
+| `cg.types()` | `types::Types` | none: a width, a struct shape, a signature being declared — the same family a lowerer names, so the two cannot answer differently |
+
+`cg.md()` is not a thinner `cg.ir()`. Demanding a positioned builder for a
+stamp is what sends a caller looking for a context it does not have, and the
+`!tbaa` / `!range` / `!noundef` / `!align` stampers, `branch_weights::attach`
+and the TBAA tree are all in that position.
 
 `IrError` maps back to `CodegenError` through one `From` impl
 (structural violations render via `error::msg::ir_shape_violation`).

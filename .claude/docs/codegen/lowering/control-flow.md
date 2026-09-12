@@ -69,7 +69,15 @@ speculate.
 
 ## `match`
 
-`expr/match_expr.rs` (+ `expr/match_enum.rs` for variant patterns).
+Two files, because a match is two questions. `expr/match_expr.rs` owns the
+**site**: the arm chain, the result slot, the merge. `expr/match_pattern.rs`
+owns the **test**: one function per pattern family behind a dispatcher that
+stays a single arm per `HirPattern` variant, emitting no control flow at all —
+it answers a `Cond` and records the bindings the pattern brought into scope,
+which the arm's exit unwinds. (`expr/match_enum.rs` is the variant half of the
+second.) A new pattern family lands as one arm and one helper, never as growth
+in the dispatcher.
+
 Supported patterns:
 - Literals (int, char, bool, null)
 - Enum variants (`E::A` tag dispatch) and payload destructuring
@@ -86,6 +94,37 @@ Enum `match` is checked for exhaustiveness in sema, so a fully-covered
 `match` needs no `_` arm. Tuple patterns and string / float literal
 patterns are unsupported (open work tracked in
 [`../../../roadmap/README.md`](../../../roadmap/README.md)).
+
+**The tail no arm matched** routes to `axle_panic_msg`, which prints and
+aborts. The two alternatives both lose the program: falling through to the
+merge loads whatever the uninitialised result slot held, and a bare
+`unreachable` lowers to `ud2` at `-O0` and `undef` above it — neither tells the
+user what went wrong. Sema's exhaustiveness check is what would make this tail
+dead; until it lands, the abort is the honest shape.
+
+## `narrowChecked<T>(x)` — a cast that is control flow
+
+`expr/narrow_guard.rs`, split out of `expr/casts.rs` because it is the one
+"cast" that is a *shape*: up to two compares, a cold block that calls and never
+returns, and the narrowed value on the path that resumes.
+
+Which of the two bounds can be missed is a question about the two **types** — a
+`u32` source cannot fall below a `u8`'s zero, an `i64` source can miss both ends
+of an `i8` — and the kernel's `guard_int_window` answers it from the two
+`IntWindow`s. Each bound gets its own guard rather than one `or` of two
+compares: the abort block is cold and `unreachable`-terminated, so two of them
+cost two branches on a path no correct execution takes, and each names in the IR
+which bound was missed.
+
+The compares run in the **source's** width, against the target's bounds widened
+into it, under the source's signedness: a negative `i32` must read as below a
+`u8`'s zero, which an unsigned compare would read as a very large value instead.
+That case is the whole reason the intrinsic exists.
+
+What stays on the codegen side is the trap's four words —
+the refused value, the window it missed, and the reading word
+`axle_common::abi::narrow_trap` defines — because the runtime takes them apart
+with those same constants.
 
 ## `break` / `continue` / `return`
 

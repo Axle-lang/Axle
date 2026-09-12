@@ -40,7 +40,7 @@ Orchestrated by [`axle_cli::pipeline`](../../../crates/6-tools/axle_cli/README.m
    Before the optimisation pass runs, `axle_stdlib::STDLIB_BITCODE` + `axle_runtime::RUNTIME_BITCODE` are linked into the user module verbatim.
    A handful of hot native (Rust) runtime leaves (`axle_runtime::RUNTIME_NATIVE_IR` — the `Shared<T>` free/downgrade/upgrade trio and the string free/length-read leaves) are imported as `available_externally` so LLVM inlines them at the call site instead of crossing the opaque `libaxle_runtime.a` boundary.
    See [`../runtime/README.md`](../runtime/README.md) §"Native-IR-leaf fold". This is an IR merge, not link-time optimisation: there is no LTO plugin at the `lld` step.
-5. **Binary emission** — `TargetMachine::write_to_file` then `lld` subprocess. See [`../codegen/binary/`](../codegen/binary/).
+5. **Binary emission** — `axle_codegen_kernel::machine::verify_and_write` (the one door, and it verifies first), then lld. Windows links **in this process** through the kernel's `machine::lld_link`, so a user needs no `lld-link.exe` on their `PATH`; Unix spawns a cc driver over `ld.lld`. See [`../codegen/binary/`](../codegen/binary/).
    After a successful link, the CLI's `deploy_link_dlls` (`crates/6-tools/axle_cli/src/pipeline/emit.rs`) copies each `--link-lib` / manifest `[link]` library's `<lib>.dll` found in the `--lib-path` directories next to the produced executable (Windows sidecar deployment).
    A missing DLL is fine (static / system libs); a failed copy warns without failing the build.
 

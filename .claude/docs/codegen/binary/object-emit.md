@@ -164,9 +164,14 @@ and nothing for a static one; the stamp is idempotent across the 2-3 pins one
 compile performs, because a module flag is write-once and a second write is
 what `verify()` rejects.
 
-Target registration is triple-aware (`ensure_targets_for_triple`, the kernel's
-`machine::ensure_backends_for`): native-only init for the host (cheap), full
-all-targets init only when cross-compiling.
+Target registration is triple-aware — `machine::ensure_backends_for`,
+`Once`-guarded per triple family: native-only init for the host (cheap), the
+x86-64 + AArch64 pair only when the triple is not the host's. `build_machine`
+calls it first thing, so every path that reaches a machine — the object emit,
+the pass pipeline, and `pin_to_triple` through its layout probe — registers
+what it needs without a caller remembering to. The split build calls it once
+up front as well, to keep that process-global `Once` uncontended across the
+worker threads.
 
 ### The layout is pinned before the first instruction, from the target
 

@@ -17,7 +17,7 @@ HirExprKind::HeapAlloc(...) → AllocKind::Heap → emit_struct_malloc (libc::ma
                                               + invoke_ctor
 ```
 
-`lower_alloc` ([`../runtime/allocator-routing.md`](../runtime/allocator-routing.md)) funnels the 4 variants; for Heap it calls `emit_struct_malloc(st)` — the shared `malloc(i64)` choke point, not inkwell's `build_malloc` (which would auto-declare `malloc` with a divergent 32-bit size type colliding with the array path's i64 call) — (`libc::malloc`), unconditionally: single-object class allocations are not routed to the huge-page allocator.
+`lower_alloc` ([`../runtime/allocator-routing.md`](../runtime/allocator-routing.md)) funnels the 4 variants; for Heap it calls `emit_struct_malloc(st)` — the shared choke point onto `libc::malloc` — unconditionally: single-object class allocations are not routed to the huge-page allocator. The signature comes from `malloc`'s `abi::runtime_fn` row rather than from the site, and the choke point is what makes the struct allocation carry the same alignment and byte-count claims the array path attaches; a pointer with neither is a pointer LLVM will not hoist a load through.
 
 ## `uninit_alloc` — skip the zero-fill
 

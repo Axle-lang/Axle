@@ -237,8 +237,8 @@ scans statements for the first guaranteed exit: a `throw` (cold), a
 `return` / any non-throw divergence (not cold), or fall-through (not cold);
 an `if`/`else` is cold only when both arms are. Computed with an **empty**
 cold set (purely syntactic `throw`), so this half needs no fixpoint.
-Codegen attaches the LLVM `cold` attribute
-(`functions/declare.rs::apply_cold_attr`).
+Codegen files the LLVM `cold` attribute into the declaration's attribute
+plan (`functions/declare.rs`, `DeclaredAttrs::with_cold`).
 
 **Per-`if` cold-arm hints** — for every user `if`, which single arm is
 provably always-cold: it leaves via `throw`, **or** unconditionally calls
@@ -255,14 +255,14 @@ affects correctness.
 
 ## Codegen projection
 
-`functions/declare.rs::apply_purity_attrs` hands the sema-stamped
+`functions/declare.rs`'s `DeclaredAttrs::with_purity` hands the sema-stamped
 `MemoryEffect` to `attr::api::memory_effect_spec`, which maps it onto the
 L0 kernel's position-independent `MemoryEffectSpec` (or `None` for the
-variants equal to LLVM's implicit default). `MemoryEffectSpec::pack` then
-encodes the per-location access bits exactly like LLVM's
-`MemoryEffects::toIntValue` (`argmem | (inaccessible << 2) | (other << 4)`)
-and `axle_codegen_kernel::annotate::apply_fn_memory_effect` attaches a single typed
-`memory(...)` attribute:
+variants equal to LLVM's implicit default) and files it as a field of the
+declaration's `FnAttrPlan`. `MemoryEffectSpec::pack` then encodes the
+per-location access bits exactly like LLVM's `MemoryEffects::toIntValue`
+(`argmem | (inaccessible << 2) | (other << 4)`), and
+`annotate::apply_fn_plan` attaches a single typed `memory(...)` attribute:
 
 | Variant | LLVM attribute |
 |---|---|

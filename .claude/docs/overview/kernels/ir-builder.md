@@ -212,6 +212,41 @@ from it — so the lowering site reads the width off what it is handed. A width
 that is merely a `HirType`'s translation belongs to `HirTypeMapper` instead,
 and a local `i1` predicate belongs to neither.
 
+### Two doors for an integer constant, and the site picks
+
+A length, an offset, a limit is a **value**: it means the number it says, and a
+width that cannot hold it is a mistake. `1 << sign_pos`, an `int_min` mask, a
+tag is a **bit pattern**: it means the bits it names, and a width that truncates
+it is what the hardware does. The two want opposite answers from the same call,
+and only the site that wrote the constant knows which it wrote.
+
+| door | takes | a width that does not hold it |
+|---|---|---|
+| `const_exact(repr, value)` / `const_int(bits, value)` / `const_like(of, value)` | an `i128` value | refused as a typed `Shape` error |
+| `const_bits(repr, v, fill)` / `const_of_kind(kind, value)` | a `u64` pattern | truncates, as the pattern intended |
+
+The checked door admits **either reading** of the width — `0xFF` and `-1` are
+both eight-bit — because an LLVM integer type carries no signedness for the
+caller to state. Refusing is the conservative direction: a rejected constant is
+an error at the site that asked, while an accepted wrong one is a literal no
+later pass has reason to question.
+
+`SignFill::{SignExtended, Zeroed}` is the pattern door's second answer — what
+fills the width *above* the pattern. It is not a property of the number: `0xFF`
+at `i32` is `255` zero-filled and `-1` sign-extended, and both are constants
+LLVM accepts. An enum rather than a `bool` because the question has no name at
+the call site otherwise (CONV-015), and because this is the direction that goes
+wrong quietly — a mask filled with ones where zeroes were meant is a valid
+constant, and the `and` that keeps those bits reports nothing. `SignFill::of_signed`
+and `::from_signed` are the bridges for a site that *computes* the answer rather
+than writing it: a negative literal's own sign, or an `IntKind::is_signed`
+already in hand.
+
+The `_like` family — `const_like`, `zero_like`, `ones_like` — reads its width
+off a value already held. That is the question a site actually asks when it
+writes "a one, as wide as this", and taking the width from the operand is what
+keeps a mask and the value it masks from drifting apart.
+
 ### Position scoping
 
 **Emitting elsewhere in the function never moves the caller.** `alloca_in_entry`
@@ -493,6 +528,13 @@ signature in front of it, which is where an index and a declaration drift
 apart. `AllocSizePlan::bytes` / `::elements` name the two allocator shapes,
 because the two argument indices swap between them.
 
+Attachment itself is `attributes/`, one file per question: `kind` the spellings
+and their constructors behind the closed `AttrKind` enum, `effects` the
+`memory(...)` summary, `align` the domain of an alignment operand, `declare` the
+attachment on a declaration, `call_site` the attachment on a call. Closed rather
+than a string means an LLVM spelling can never be a stray literal, which is the
+failure that reads as an attribute silently doing nothing.
+
 ## `builder::abi64` — uniform i64 ABI boundary
 
 One value decides both directions of a uniform `i64` ABI boundary. A runtime that
@@ -692,6 +734,54 @@ is the argument for one copy. The tag constants stay the caller's — only it
 knows whether a case is a discriminant, a class id or an exception tag — and so
 does the default arm: what an unmatched tag *means* is the dispatch's decision,
 not the kernel's.
+
+## `synth_fn` — a function the compiler invents, mid-lowering
+
+A spawn thunk, a function-value adapter, a join-resume state machine: none of
+them is in the source, each is built while a lowering is part-way through a
+caller's body, and each is finished before that body resumes. `SynthFn::open`
+takes a `SynthFnPlan` — symbol, signature, entry label, named rather than three
+positionals of which two are strings that nothing would catch transposed.
+
+Two properties, and both fail silently without the region.
+
+**The caller's insertion point comes back.** `open` remembers the block the
+builder was in and `close` returns to it. Forgotten, the caller's next
+instruction lands in the helper's body: the lowering continues, the module
+verifies, and the program computes something else. Nothing goes red — which is
+why `close` consumes the region and the type is `#[must_use]`, so dropping one
+instead is a compile error.
+
+**The helper is never externally visible.** `Internal` linkage is decided here
+rather than at each site, because the failure is not local: an `External` helper
+survives `globaldce`, is interposable, and collides with the same-named helper of
+another module.
+
+What the region opens is the entry block and nothing else. The body is the
+caller's to emit and to terminate, since what a synthesised function computes is
+exactly the part the kernel cannot know.
+
+## `identity` — `SsaId` / `LlvmTypeId`, what a cache is keyed on
+
+A cache keyed on "the same GEP" or "the same struct type" needs *identity*, not
+structure: two `getelementptr` instructions with equal operands are still two
+instructions, and folding them into one slot hands a caller the value computed
+for the other. LLVM already has that identity — the address it interns the value
+or type at — and `value.ssa_id()` is the door onto it.
+
+Two types rather than one `u64`, because a GEP key holds three at once: a base
+pointer, an index, an element type. Transposing two compiles and returns the
+address computed for a different GEP, and the third comes from LLVM's *type*
+table while the other two come from its value table — two unrelated spaces whose
+numbers can collide with nothing in a `u64` to say which is which. Neither type
+hands its number back; comparing and hashing are all a cache does with it.
+
+An identity is stable while the module lives and unique among live values, which
+is all a per-block or per-function cache needs. It is **not** a name, not stable
+across runs, and meaningless once the module is dropped — LLVM reuses the
+storage, so an id outliving its value can collide with an unrelated one. That is
+the one misuse this module cannot prevent, and the reason every cache built on it
+is scope-bound (below).
 
 ## `scoped_cache` — scope-tagged memoisation
 

@@ -1,10 +1,10 @@
 # Runtime attrs — catalog for runtime fns
 
-`hir_codegen/optimization/attrs/runtime_attrs/` — a keyed table of pre-defined LLVM attributes for each runtime fn declaration, split in two: `catalog.rs` holds the column struct and the rows, `mod.rs` the projection onto the kernel plan and the three entry points that apply it. The table is the one file under `hir_codegen/` the length gate exempts — it has no cohesion boundary to cut at — and keeping the code out of it is what stops that exemption covering anything but rows.
+`hir_codegen/optimization/attrs/runtime_attrs/` — a keyed table of pre-defined LLVM attributes for each runtime fn declaration, in three files: `catalog.rs` holds the column struct and the rows, `plan.rs` the projection onto the kernel plan and the three entry points that apply it, `mod.rs` the wiring. The table is the one file under `hir_codegen/` the length gate exempts — it has no cohesion boundary to cut at — and keeping the code out of it is what stops that exemption covering anything but rows.
 
 **Three entry points:**
 
-- `apply(ctx, symbol, fn_val)` — invoked at declaration time by `ProgramCodegen::declare_shaped_fn`, which both declaration doors reach; stamps the full catalog set.
+- `apply(types, symbol, fn_val)` — invoked at declaration time by `declare_named`, the half `declare_runtime` and `declare_shaped_fn` share, so a symbol is attributed once per module whichever door declared it; stamps the full catalog set.
 
 - `apply_if_readonly_query(ctx, symbol, fn_val)` — stamps onto a native `@link_name` FFI declaration **only** when its row has `memory: Some(MemoryEffect::ReadOnly)`. Lifts read-purity without touching allocator/mutating rows (whose `allocsize`/`alloc_family`/return-`noalias` are only meaningful where codegen controls the ABI).
 - `apply_if_native_producer(ctx, symbol, fn_val)` — the allocating-side counterpart; stamps return-`noalias` / `nofree` / `willreturn` on native `native_producer` rows (e.g. `__stringRepeat` / `__txtFormatDecimal`).
@@ -30,12 +30,15 @@ Runtime fns (`axle_arena_alloc_slow`, `__axle_runtime_huge_alloc`, `axle_shared_
 // optimization/attrs/runtime_attrs/catalog.rs
 struct RuntimeAttrSet {
     nounwind: bool,
-    noreturn: bool,
     returns_noalias: bool,          // `noalias` on the return slot
     nofree: bool,
     nosync: bool,
     willreturn: bool,
     cold: bool,                     // throw / panic / abort paths
+    speculatable: bool,             // safe to execute unconditionally, so LICM may
+                                    // hoist the call past the guard it sits behind
+    noinline: bool,                 // the body carries its own loop; inlined, that
+                                    // loop sinks into the caller's and stops hoisting
     allocsize: Option<AllocSizePlan>,
                                     // `AllocSizePlan::bytes(i)`        = `allocsize(i)`
                                     // `AllocSizePlan::elements(i, j)`  = `allocsize(i, j)`
@@ -46,6 +49,9 @@ struct RuntimeAttrSet {
     memory: MemoryEffect,           // typed memory(...) summary — a REQUIRED verdict
     native_producer: bool,          // gates `apply_if_native_producer` (allocating-side rows)
 }
+// `noreturn` is deliberately not a column: which helpers end the process is
+// `abi::never_returns`', shared with the runtime's own declarations, and a
+// column here would be a second answer to a question already settled.
 
 const CATALOG: &[(&str, RuntimeAttrSet)] = &[ /* one row per symbol */ ];
 
@@ -104,6 +110,13 @@ arena's out-parameter writers, the registrar, the string producers).
 The table below is the full row set. `memory` reads `—` for none of them:
 every row states a verdict, and `unbounded` is the written refusal.
 
+`noreturn` is in the matrix because it is stamped, but it is **not** a catalog
+column: `plan.rs` reads it from `abi::never_returns`, the same answer the
+runtime's own declarations are written against. `speculatable` and `noinline`
+carry no column here because only two rows set either — `axle_sdiv_magic`
+(both) and `__axle_llc_bytes` (`speculatable`) — and both say why above
+themselves in `catalog.rs`.
+
 | Symbol | nounwind | noreturn | returns_noalias | nofree | nosync | willreturn | cold | allocsize | allockind | alloc-family | memory |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | `axle_has_exception` / `axle_current_exception_class_id` | ✓ | — | — | ✓ | ✓ | ✓ | — | — | — | — | `read` |
@@ -155,7 +168,7 @@ catalog stamps only the LLVM function attributes, the ordering lives in
 [`../../memory/tiers/shared-refcount.md`](../../memory/tiers/shared-refcount.md)).
 The invariants above are test-locked in `runtime_attrs::tests`.
 
-Memory effects are emitted as the typed `memory(...)` attribute. The catalog's `memory` column is mapped by `attr::api::memory_effect_spec` and stamped via the kernel `apply_fn_memory_effect`, the same helpers the user-function path uses. `MemoryEffect::ReadOnly` packs to LLVM `memory(read)`; `MemoryEffect::InaccessibleMemRead` to `memory(inaccessiblemem: read)`. The legacy single-bit `readonly` fn-enum and the `argmemonly` / `inaccessiblememonly` enums are rejected by the LLVM verifier from version 16 onwards, so none of them is emitted.
+Memory effects are emitted as the typed `memory(...)` attribute. The catalog's `memory` column is mapped by `attr::api::memory_effect_spec` onto the kernel's `MemoryEffectSpec` and rides the same `FnAttrPlan` as everything else, so it lands through `annotate::apply_fn_plan` rather than through a stamping call of its own. `MemoryEffect::ReadOnly` packs to LLVM `memory(read)`; `MemoryEffect::InaccessibleMemRead` to `memory(inaccessiblemem: read)`. The legacy single-bit `readonly` fn-enum and the `argmemonly` / `inaccessiblememonly` enums are rejected by the LLVM verifier from version 16 onwards, so none of them is emitted.
 
 ## Benefit
 
