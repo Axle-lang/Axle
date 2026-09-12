@@ -175,10 +175,13 @@ pub(super) fn lower_bit_intrinsic<'ctx, 'hir, const FAMILY: u8, const BITS: u32>
         // A rotate is a funnel shift over the value twice, with the count as
         // the third operand — a different arity, so a different body.
         OperandShape::FunnelRotate => lower_funnel_rotate(cg, args, &row.symbol, row.int_ty),
-        OperandShape::UnaryPoisonFlagged => {
-            lower_unary_intrinsic(cg, args, &row.symbol, row.int_ty, true)
+        // The two unary shapes share a body and differ only in the trailing
+        // flag, so the shape travels rather than a `bool` nothing at the call
+        // site reads (CONV-015). Both are named rather than swept into a
+        // binding arm: a shape added later must be routed by hand.
+        shape @ (OperandShape::UnaryPoisonFlagged | OperandShape::Unary) => {
+            lower_unary_intrinsic(cg, args, &row.symbol, row.int_ty, shape)
         }
-        OperandShape::Unary => lower_unary_intrinsic(cg, args, &row.symbol, row.int_ty, false),
     }
 }
 
@@ -221,15 +224,17 @@ fn lower_funnel_rotate<'ctx, 'hir>(
     cg.call_basic_value(site, msg::bit_intrinsic_no_value(intrinsic))
 }
 
-/// Shared body: one arg, optional trailing `is_zero_poison` bool
-/// (`cttz` / `ctlz` need it ; `ctpop` does not). Declare-or-reuse
-/// the LLVM intrinsic by symbol name.
+/// Shared body for the two one-operand shapes: `cttz` / `ctlz` carry a trailing
+/// `is_zero_poison` flag, `ctpop` / `bitreverse` / `bswap` do not. Which of the
+/// two is the [`OperandShape`] the row named, not a `bool` the caller spells —
+/// `lower_unary_intrinsic(…, true)` says nothing about what is true.
+/// Declare-or-reuse the LLVM intrinsic by symbol name.
 fn lower_unary_intrinsic<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
     intrinsic: &str,
     int_ty: IntRepr<'ctx>,
-    needs_is_zero_poison: bool,
+    shape: OperandShape,
 ) -> Result<Value<'ctx>, CodegenError> {
     // Arity (exactly one arg) is guaranteed by the builtin dispatcher's
     // `Arity::Exact(1)` check before this lowering runs.
@@ -244,7 +249,7 @@ fn lower_unary_intrinsic<'ctx, 'hir>(
     // The declaration's parameter list is the arguments' own types, so the two
     // cannot say different things about the poison flag.
     let mut call_args = CallArgs::new().and(arg);
-    if needs_is_zero_poison {
+    if shape == OperandShape::UnaryPoisonFlagged {
         call_args.push(cg.ir().bool_type().const_zero());
     }
     let signature = call_args.fn_type(int_ty)?;
