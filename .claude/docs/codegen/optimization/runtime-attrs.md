@@ -11,7 +11,7 @@
 
 Each of the three projects the row onto the kernel's `FnAttrPlan` through
 `RuntimeAttrSet::plan(symbol)` and hands it to `apply_fn_plan`, the single
-site that touches inkwell. Two things follow. A row is testable as a
+site that reaches LLVM's attribute API. Two things follow. A row is testable as a
 **value** — `set.plan(sym) == FnAttrPlan { … }` needs no LLVM context and no
 printed IR to search, and it says which *position* each attribute lands on,
 which a substring search cannot. And the plan is screened whole before the
@@ -27,7 +27,7 @@ Runtime fns (`axle_arena_alloc_slow`, `__axle_runtime_huge_alloc`, `axle_shared_
 ## Shape
 
 ```rust
-// optimization/attrs/runtime_attrs.rs
+// optimization/attrs/runtime_attrs/catalog.rs
 struct RuntimeAttrSet {
     nounwind: bool,
     noreturn: bool,
@@ -50,10 +50,10 @@ struct RuntimeAttrSet {
 const CATALOG: &[(&str, RuntimeAttrSet)] = &[ /* one row per symbol */ ];
 
 pub(in crate::hir_codegen) fn apply<'ctx>(
-    context: &'ctx Context,
+    types: Types<'ctx>,
     symbol: &str,
-    fn_val: FunctionValue<'ctx>,
-);
+    fn_val: Function<'ctx>,
+) -> Result<(), CodegenError>;
 ```
 
 Symbol literals come from `axle_common::abi::symbol::*` — never hand-typed at the call site.

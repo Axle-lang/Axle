@@ -138,7 +138,7 @@ allocates, throws, or branches falls back to `Unknown`:
 deeper write-through / escape walker. `InaccessibleMemRead` and
 `ArgAndInaccessibleMem` are not produced by this classifier: they are the
 runtime-registrar shapes stamped codegen-side on runtime FFI declarations
-(`optimization/attrs/runtime_attrs.rs`), carried on the same `MemoryEffect`
+(`optimization/attrs/runtime_attrs/catalog.rs`), carried on the same `MemoryEffect`
 enum.
 
 ## `hir_analyses/termination/`

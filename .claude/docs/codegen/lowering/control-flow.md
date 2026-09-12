@@ -1,6 +1,6 @@
 # Control flow lowering
 
-`stmt/` + `expr/control.rs` + `expr/diamond.rs` + `expr/match_expr.rs`
+`stmt/` + `expr/control.rs` + `expr/match_expr.rs` + `expr/match_pattern.rs`
 — lowering of if/while/do-while/for/match/break/continue/return.
 
 ## `if` / `else`
@@ -50,15 +50,14 @@ Lowering of `for (i of 0..N)` via `HirLoopBuilder` (`loops/`). Shared infra with
 ## Value-position `if` / ternary / `??`
 
 `expr/control.rs` lowers `cond ? a : b`, `if (cond) a else b` and
-`lhs ?? rhs` as 2-way diamonds joined by a phi at the merge block.
-Common machinery — branch lowering, single-incoming phi for branches
-that terminated early via `return` / `throw` / `break`, and the
-"both arms terminated" fall-through — lives in `expr/diamond.rs`
-(`seal_branches_with_phi`, `lower_branch_expr`) so other 2-way
-value-producing diamond sites can reach the same helpers. The φ
-assembly itself (all four live/dead-branch shapes) is the pure
-`axle_codegen_kernel::regions::Diamond::seal`; the wrapper keeps only the
-HIR-informed then/else type-agreement diagnostic.
+`lhs ?? rhs` through the kernel's `CondBranch` region: open it on the
+condition, lower the `then` arm, `otherwise` into the `else` arm, then `seal`
+with the result type. The region appends the blocks, emits the branch, reads
+each arm's exit block off the builder rather than from the caller, and covers
+all four live/dead shapes — including the branch that terminated early via
+`return` / `throw` / `break`, and the "both arms terminated" fall-through.
+What stays in `control.rs` is the HIR-informed then/else type-agreement
+diagnostic.
 
 **Branchless `??`.** `null_coalesce` (`expr/control.rs`) dispatches on
 the sema-stamped `HirNullCoalesce.branchless` bit (set by

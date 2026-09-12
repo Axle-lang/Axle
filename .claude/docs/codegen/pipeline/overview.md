@@ -72,7 +72,7 @@ Topo order is computed via DFS on the struct → struct dependency graph.
 
 ## Pass 2 — declare functions
 
-`functions::declare` turns each `HirFunction` into an LLVM `FunctionValue` with:
+`functions::declare` turns each `HirFunction` into an LLVM `Function` with:
 - The right signature (params + return)
 - The right linkage (`internal` for user fns, `external` for exports)
 - LLVM attributes derived from sema analyses (purity, may_throw, termination → `memory()`, `nounwind`, `willreturn`, …)
@@ -96,8 +96,8 @@ and unsubstituted generic-class template methods):
 
 ## The L0 IR kernel — `cg.ir()`
 
-The raw LLVM plumbing every lowerer needs is not driven off the inkwell
-`Builder` directly: it goes through `axle_codegen_kernel::ir::FnBuilder`, the
+The raw LLVM plumbing every lowerer needs is not driven off the LLVM
+builder directly: it goes through `axle_codegen_kernel::ir::FnBuilder`, the
 L0 (HIR-agnostic, `#![forbid(unsafe_code)]`) IR-assembly carrier acquired
 via `ProgramCodegen::ir()` (`hir_codegen/ctx/llvm_helpers.rs`). The
 kernel never reads the HIR — deciding *what* to emit stays in
@@ -117,18 +117,33 @@ kernel never reads the HIR — deciding *what* to emit stays in
   reason to reach for `phi_seal`: the loop-header φ in
   `loops/range/mod.rs` is codegen's single `phi_seal` site, because its
   back-edge incoming does not exist yet when the φ is created. A 2-way
-  merge whose branch outcomes are both already in hand is a diamond and
-  goes through `Diamond::seal` instead.
-- **Diamonds**: `Diamond::seal(fb, ty, then, els, label)` joins a 2-way
-  merge over all four live/dead-branch shapes (both live → 2-incoming φ,
-  or the bare value when the arms are the identical SSA value; one live
-  → 1-incoming φ; both dead → `unreachable` + a zero of `ty`). Every
-  2-way join in codegen rides it — the if-expression / ternary /
-  null-coalesce diamonds, `&&` / `||` short-circuit, the arena fast/slow
-  merge, `Shared::try_unwrap`'s recovered/contended join, the await
-  timeout merge, the spawn thunk's boxed/throw join, the nullable
-  string-equality join. A hand-written merge φ is how the both-dead
-  shape gets forgotten site by site.
+  merge whose blocks codegen would otherwise append itself is a **region**.
+- **Regions** (`axle_codegen_kernel::regions`): a shape a back end would
+  otherwise assemble out of `append` and `cond_br` — open it, fill the arms,
+  close it. Each is `#[must_use]`, so a region left open is a compile error
+  rather than a block without a terminator.
+
+  | Region | Shape |
+  |---|---|
+  | `CondBranch` → `CondBranchElse` | the two-armed diamond: `open(ir, cond, CondBranchLabels)`, fill the `then` arm, `otherwise(ir, value)`, fill the `else` arm, then `seal(ir, ty, value, label)` for a value or `close(ir)` for none |
+  | `CondGuard` | the one-armed region — work on the true edge, nothing on the false one, and no empty `else` block to pay for |
+  | `NullGuard` | a one-armed region whose condition is "this pointer is non-null" |
+  | `CountedLoop` | header / body / latch / exit around an induction variable, over a caller-supplied entry slot |
+  | `TagSwitch` | the n-way branch on a tag |
+  | `FastPath` | a hot arm with one named fallback every guard routes to |
+  | `SynthFn` | a function the compiler invents, with a region to open inside it |
+
+  Every one of them ends at the kernel's internal 2-way φ seal, which decides
+  on **which arms reached the merge** and covers all four live/dead shapes
+  (both live → 2-incoming φ, or the bare value when the arms are the identical
+  SSA value; one live → 1-incoming φ; both dead → `unreachable` + a zero of
+  `ty`). Every 2-way join in codegen rides one — the if-expression / ternary /
+  null-coalesce diamonds, `&&` / `||` short-circuit, the arena fast/slow merge,
+  `Shared::try_unwrap`'s recovered/contended join, the await timeout merge, the
+  spawn thunk's boxed/throw join, the nullable string-equality join. A
+  hand-written merge φ is how the both-dead shape gets forgotten site by site;
+  `axle_internal_lint`'s `raw-cond-br-outside-region` is what keeps one from
+  being written.
 
   | `then` branch | `els` branch | Emitted merge |
   |---|---|---|
@@ -137,21 +152,24 @@ kernel never reads the HIR — deciding *what* to emit stays in
   | live | dead (terminated) | 1-incoming `phi` (the live value) |
   | dead | live | 1-incoming `phi` (the live value) |
   | dead | dead | `unreachable` + a zero of `ty` |
-- **General GEPs**: an address computation at a computed index or a
-  byte offset goes through the kernel's `unsafe` GEP family —
-  `element_gep(ElemGep::{Inline,Flat}, ptr, idx, label)` for an element,
-  `byte_gep(ptr, offset, label)` for a byte-granular step (including the
-  `shared_{strong,weak,size}_field` header accessors built on it).
-  `ElemGep` binds the index count to the pointee type, so the
-  `[0, i]`-on-a-scalar / `[i]`-on-an-array mismatch is unrepresentable.
-  Codegen calls neither `gep_in_bounds` nor `gep` directly: dropping
-  `inbounds` costs the address folding it enables, so a site that cannot
-  prove its index stays in the allocation is a site whose bounds fact is
-  missing, not one that spells its GEP differently.
-- **Allocas**: `alloca_in_entry` is the kernel's only alloca op, and
-  codegen reaches it through the one canonical wrapper
-  `ProgramCodegen::build_entry_alloca` (`alloc/stack.rs`) — every stack
-  slot lands in the entry block, where `mem2reg` can promote it.
+- **Element addresses**: `element_addr(shape, ptr, idx, proof, label)` answers
+  an `Addr` — the address *and* the element type it was computed through, so a
+  load or a store at it cannot ask for a width the addressing did not use.
+  `ElemGep::{Inline,Flat}` binds the index count to the pointee type, making
+  the `[0, i]`-on-a-scalar / `[i]`-on-an-array mismatch unrepresentable. The
+  `proof` is the point: `IndexProof::Bounded(InBounds)` carries the evidence
+  the `inbounds` claim rests on — a guard's own output, a constant discharged
+  against a constant length, or a named `InBounds::assume_static` — while
+  `IndexProof::Unbounded { because }` routes to `element_gep_unchecked`, the
+  GEP that makes no claim and says why. A site with no bound is a site whose
+  bounds fact is missing, not one that spells its GEP differently.
+  `byte_gep(ptr, offset, label)` is the byte-granular step, and the header
+  accessors (`header_slot`, and `mem::ObjectHeaders` above it) ride it.
+- **Slots**: `slot_in_entry` is the kernel's only alloca op, and codegen
+  reaches it through the one canonical wrapper `ProgramCodegen::entry_slot`
+  (`alloc/stack.rs`) — every stack slot lands in the entry block, where
+  `mem2reg` can promote it, and each answers an `Addr` carrying the type it
+  holds.
 - **Aggregates**: `insert_field` takes a struct and answers one, so a run
   of inserts building a fat pointer or a tagged nullable chains without a
   downcast between each.
@@ -166,7 +184,7 @@ kernel never reads the HIR — deciding *what* to emit stays in
   `builder/vector.rs`, because a lane-wise compare answers a mask where
   a scalar one answers a `Cond` a branch may test.
 
-Value downcasts are typed too: the free `expect_int` / `expect_float` /
+Value downcasts are typed too: the `downcast::expect_int` / `expect_float` /
 `expect_ptr` / `expect_struct` / `expect_vector` family
 (`axle_codegen_kernel::downcast`) replaces LLVM's panicking narrowing —
 the caller states its operand-kind invariant and a mismatch surfaces as

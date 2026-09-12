@@ -6,7 +6,10 @@
 
 ```
 loops/
-├── mod.rs            — HirLoopBuilder + while / do-while lowering
+├── mod.rs            — HirLoopBuilder's surface + the LoopShape enum
+├── emit.rs           — the phases that surface runs: which blocks exist, what the
+│                       header tests, what an iteration owes at its end, which
+│                       branch carries !llvm.loop
 ├── range/            — for-of-range specialised
 │   ├── mod.rs        — for_of_range: phi-driven induction (header φ)
 │   ├── latch.rs      — induction step (nsw/nuw), back-edge, !llvm.loop at latch
@@ -15,6 +18,13 @@ loops/
 ├── idiom.rs          — ArrayFill / ArrayCopy emission (memset / memcpy)
 └── metadata.rs       — attach !llvm.loop at latch
 ```
+
+A loop codegen writes for itself — an array fill, a spread copy, a free walk —
+does not go through `HirLoopBuilder` at all: it opens the kernel's
+`CountedLoop` region over an entry slot the caller supplies, reads the
+induction variable off `walk.iv()`, and closes it. `CountedLoopLabels` names
+the five blocks and two values the region mints: `header`, `body`, `latch`,
+`exit`, `iv`, `compare`, `next`.
 
 ## Hoisted bounds prechecks — `precheck.rs`
 

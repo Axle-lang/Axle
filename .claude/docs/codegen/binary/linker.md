@@ -143,7 +143,7 @@ the linker to report it.
 
 `configure_unix_linker` receives the effective `Reloc` (threaded
 from `Compiler::reloc_mode()` through `link_to_executable`, since a built
-`TargetMachine` exposes no reloc getter) and emits `-no-pie` **only** in
+`Machine` exposes no reloc getter) and emits `-no-pie` **only** in
 the ELF branch when it is `Reloc::Static`. The decision chain:
 
 - **Final ELF/Linux executable** — the driver stamps

@@ -715,11 +715,6 @@ enumeration of field names. `axle_codegen`'s `BlockCaches` is the consumer, and
 adopting this found a cache the name-walking tests had never asked about — an
 `Option` rather than a map, so no enumeration of maps had ever included it.
 
-## `strength_reduce` — integer division constants
-
-The pure integer-division magic-multiply constants (`signed_magic_64`); the
-number theory a back-end substitutes for a hardware `idiv`, IR-free.
-
 ## Error mapping
 
 `IrError` maps back to `CodegenError` through one `From` on the codegen side

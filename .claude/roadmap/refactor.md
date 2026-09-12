@@ -127,10 +127,30 @@ quatre endroits où la même décision est prise plusieurs fois.
   split by `materialize_temps` into nested 2-part concats, so it still pays the
   prefix recopy. Closing it is a sema-side flattening of the `+`-chain into one
   flat `StringConcat`.
-- `inkwell::types::BasicTypeEnum::ScalableVectorType` match arms
-  — silent dependency on ARM SVE LLVM types. Wait for inkwell to
-  gate behind a feature, or add an
-  `unimplemented_unreachable_branch!` macro.
+- `BasicTypeEnum::ScalableVectorType` / `BasicValueEnum::ScalableVectorValue`
+  match arms — a silent dependency on ARM SVE LLVM types. They live in
+  `axle_codegen_kernel/src/builder/{consts,downcast,call_args}.rs`, the only
+  crate that still names inkwell's enums; `axle_codegen` cannot reach them.
+  Repro: `grep -rn ScalableVector crates/3-codegen/axle_codegen_kernel/src`
+  — every arm is a `None` / `Err(shape)` the kernel must spell because the
+  enum is exhaustive. Wait for inkwell to gate the variants behind a feature,
+  or add an `unimplemented_unreachable_branch!` macro.
+- **Nineteen `error::msg::*` factories in `axle_codegen` have no caller.**
+  `ARRAY_FILL_VALUE_NOT_REPLICABLE`, `CALLOC_RETURNED_NO_VALUE`,
+  `FFI_STRING_FREE_NON_PTR`, `LVALUE_BINDING_HAS_NO_TYPE`,
+  `REALLOC_RETURNED_NO_POINTER`, `REFCOUNT_DEC_VOID_RETURN`,
+  `REFCOUNT_OP_NOT_POINTER`, `arith_coerce_non_numeric_for_float`,
+  `builtin_name_unregistered`, `free_operand_not_pointer`,
+  `index_lvalue_non_indexable`, `no_system_signature`,
+  `sort_key_unsupported_ty`, `spawn_return_type_unsupported`,
+  `struct_pattern_field_idx_oor`, `system_fn_returned_void` and their
+  siblings. `pub` items in `error::msg`, so `dead_code` never reports them.
+  Repro: for each `pub const` / `pub fn` in `src/error/msg/*.rs`, grep
+  `msg::<name>` over `src/` and `tests/` — a zero count is a message no
+  program can ever read. Several are only kept alive by the `assert_ne!`
+  tests that compare two sibling factories, which is a pair of dead
+  factories checking each other. Deleting one means deleting its test; the
+  guard against re-introduction is that same grep, run as a gate.
 - 32-bit hosts unsupported. The `u64` cache keys mitigate the
   immediate issue; full 32-bit support needs a target sweep.
 - Spawn ctor thunk (`concurrency/thunk.rs::emit_ctor_alloc_call`)

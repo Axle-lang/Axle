@@ -11,11 +11,11 @@ module emits — function/parameter **attribute**, instruction
 ```
 optimization/
 ├── attrs/
-│   ├── fn_attrs.rs          # inlinehint on fn decls
-│   ├── inline_hint.rs       # alwaysinline
+│   ├── inline_hint.rs       # alwaysinline / inlinehint, from the stamped InlineHint
 │   ├── call_conv.rs         # fastcc on internal non-address-taken fns (decl + call site)
 │   ├── return_attrs.rs      # return-slot nonnull / noundef / noalias
-│   ├── runtime_attrs.rs     # pre-computed attr bundles for runtime fns
+│   ├── pointee.rs           # the dereferenceable(n) / align(n) both positions read
+│   ├── runtime_attrs/       # per-symbol attr bundles: catalog.rs (the table) + plan.rs (projection + doors)
 │   └── param_attrs/
 │       ├── annotated.rs     # noalias
 │       ├── nullness.rs      # nonnull / noundef
@@ -28,7 +28,6 @@ optimization/
 │   ├── align_md.rs          # align N on loads / stores
 │   ├── branch_weights.rs    # !prof !{!"branch_weights", N1, N2}
 │   ├── dereferenceable_md.rs # !dereferenceable on field-pointer loads
-│   ├── distinct_md.rs       # patch_self_reference — `distinct !{!N, …}` shape
 │   ├── invariant_md.rs      # !invariant.load
 │   ├── nonnull_md.rs        # !nonnull
 │   ├── noundef_md.rs        # !noundef on every typed_load
@@ -89,7 +88,7 @@ Driven by `compiler/pipeline.rs` (LLVM 21 New Pass Manager via
 `Module::run_passes`; the per-pass legacy `PassManager` accessors are
 gone):
 
-| Level | IR passes | Codegen scheduler (`to_inkwell`) |
+| Level | IR passes | Codegen scheduler (`to_machine`) |
 |---|---|---|
 | `-O0` | none (`pass_target_machine` returns `None`; `run_passes` no-ops) | `None` — generic CPU, reproducible output |
 | `-O1` | `default<O1>` | `Less` |
@@ -153,7 +152,7 @@ half — against ~114 ns for the same copy as an opaque call. On
 For each such leaf, `axle_runtime`'s `build.rs` compiles a **self-contained**
 module (`src/mem/shared_obj.rs`,
 `src/ffi/marshal/{string_free,string_len,byte_at}.rs`)
-to **textual** LLVM IR (textual because inkwell's `parseIR` rejects rustc's
+to **textual** LLVM IR (textual because the kernel's `parse_ir` rejects rustc's
 *bitcode* encoding even at a matching LLVM version), and generates the
 `RUNTIME_NATIVE_IR: &[(&str, &[u8])]` array (`src/lib.rs` `include!`s it)
 pairing each leaf's name with its blob — declaring a leaf is a one-line edit
@@ -196,9 +195,9 @@ Axle has a structural advantage: the static ownership system (`HeapOwned<T>`, `H
 
 ## See also
 
-- [`attrs-fn.md`](attrs-fn.md) — function-level attributes (`attrs/fn_attrs.rs`, `attrs/inline_hint.rs`)
+- [`attrs-fn.md`](attrs-fn.md) — function-level attributes (`attrs/inline_hint.rs`, `functions/declare.rs`)
 - [`attrs-param.md`](attrs-param.md) — parameter attributes (`attrs/param_attrs/`)
 - [`metadata.md`](metadata.md) — `!node` metadata catalog (`metadata/*.rs`)
 - [`lifetime-fn.md`](lifetime-fn.md) — `@llvm.lifetime.*` intrinsics (`intrinsics/lifetime.rs`)
-- [`runtime-attrs.md`](runtime-attrs.md) — runtime-fn attribute bundles (`attrs/runtime_attrs.rs`)
+- [`runtime-attrs.md`](runtime-attrs.md) — runtime-fn attribute bundles (`attrs/runtime_attrs/`)
 - [`const-div.md`](const-div.md) — constant-divisor strength reduction + division-guard elision (`ops/const_div.rs`, `ops/arith.rs`)

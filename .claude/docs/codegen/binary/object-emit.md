@@ -1,8 +1,8 @@
-# Object emit — `TargetMachine::write_to_file`
+# Object emit — `machine::verify_and_write`
 
 `crates/3-codegen/axle_codegen/src/binary/object/` — converts the LLVM module
-to an object file (`.o` / `.obj`), assembly, or a full binary via
-`TargetMachine`. Split by step:
+to an object file (`.o` / `.obj`), assembly, or a full binary through the
+kernel's `Machine`. Split by step:
 
 | File | What it owns |
 |---|---|
@@ -28,11 +28,11 @@ pub struct BinaryEmitPlan<'a> { target, output, link, reloc, prof }
 // the linked binary, and each worker of a split build.
 pub(crate) fn write_module(module, output, emit: &ObjectEmit) -> Result<(), CodegenError>
 
-// Where that call's TargetMachine comes from. An enum, not an optional
+// Where that call's Machine comes from. An enum, not an optional
 // machine beside a cpu/opt/reloc trio: in each shape the other fields
 // would mean nothing.
 pub(crate) enum MachineSource<'a> {
-    Shared(&'a TargetMachine),                       // the pass pipeline's
+    Shared(&'a Machine),                             // the pass pipeline's
     Build { cpu: TargetCpu, opt, reloc },            // built for this call
 }
 pub(crate) struct ObjectEmit<'a> { file_type, machine: MachineSource<'a>, prof }
@@ -43,21 +43,21 @@ linker ([`linker.md`](linker.md)). Both go through `objects_to_binary`, which
 owns the scratch dir and links whatever object files were written into it — one
 here, one per unit on the split path ([`codegen-units.md`](codegen-units.md)). `BinaryEmitPlan` groups the five
 values both halves need; `reloc` is the reason it is a plan rather than
-five positionals — a built `TargetMachine` exposes no getter for its
+five positionals — a built `Machine` exposes no getter for its
 relocation model, yet the linker needs it to decide `-no-pie`, so both
 ends must read one field rather than two arguments that can drift.
 
 `module_to_binary_with_machine`
 reuses the pass pipeline's host-tuned machine so the pass run and the
 emit agree on CPU/features. The fresh-machine paths build their
-`TargetMachine` through the one kernel constructor
+`Machine` through the one kernel constructor
 `axle_codegen_kernel::machine::build_machine` (see *Reloc / code model*).
 
 ### The backend is reached through one door, and that door verifies
 
 `machine.rs::write_module` is the only Axle-side caller of
 `axle_codegen_kernel::machine::verify_and_write`, which is the only place in either
-crate that names `TargetMachine::write_to_file`. The kernel function verifies
+crate that reaches LLVM's own `write_to_file`. The kernel function verifies
 the module and *then* writes it, and returns the two durations rather than
 letting a caller run one without the other.
 
@@ -65,7 +65,7 @@ The pairing is the point. `write_to_file` accepts an invalid module: it writes
 an object, the linker accepts that object, the build is green, and the first
 sign is the produced program misbehaving — or, as the kernel's own guard shows,
 LLVM's backend faulting inside the write. A rule spelled "every emit path must
-verify" has nothing to check, because a path that reached inkwell on its own is
+verify" has nothing to check, because a path that reached the backend on its own is
 exactly the path with no `verify` line to find. So the gate is on the call:
 `tools/watchdogs/check_object_emit_is_confined.sh` rejects
 `.write_to_file(` anywhere but the kernel's `emit.rs`, in both the inline and
@@ -85,7 +85,7 @@ emit+link
 ├── obj-emit          LLVM turning the module into machine code
 │   ├── machine       build_machine — skipped on the machine-sharing path
 │   ├── verify        Module::verify at the shared choke point
-│   └── backend       TargetMachine::write_to_file
+│   └── backend       machine::verify_and_write's write half
 └── link              the linker subprocess
 ```
 
@@ -118,7 +118,7 @@ pub enum TargetCpu { Generic, Native }   // default: Generic
 
 - `Generic` — `GENERIC_CPU` + empty feature string. Reproducible
   outputs (CI, the stdlib bitcode build, `-O0`).
-- `Native` — `TargetMachine::get_host_cpu_name()` + host features, so
+- `Native` — `machine::host_cpu()`'s name + features, so
   tight loops light up AVX2 / SSE4 / etc.
 
 An explicit `--target-cpu` / `--target-features`
@@ -150,7 +150,7 @@ opt, reloc)` (SSOT, CONV-005/007). The relocation choice lives in one place:
   explicit `Compiler::with_reloc_mode` override always wins; otherwise a
   final ELF/Linux executable (`Compiler::with_final_exe`, set by the
   driver only when the output is a linked binary) resolves to
-  `RelocMode::Static` (non-PIE), and every other case — macOS, Windows,
+  `Reloc::Static` (non-PIE), and every other case — macOS, Windows,
   the relocatable-artefact paths (`--emit=object|asm`), and the
   reproducible bitcode blobs — keeps `axle_codegen_kernel::machine::DEFAULT_RELOC`
   (`Reloc::Pic`). See [`linker.md`](linker.md) §"Relocation / PIE
@@ -194,7 +194,7 @@ The guard is
 sibling test that checks only the triple stayed green through the whole
 defect, which is why the layout half had to be asserted separately.
 
-> LLVM's machine exposes no `function-sections` setter through inkwell,
+> The kernel's `build_machine` exposes no `function-sections` setter,
 > so the ELF path emulates it manually: on a Linux target
 > `post_link::apply_section_partitioning` puts every defined **function**
 > in its own `.text.<name>` section (invoked from `prepare_user_module`
@@ -220,8 +220,8 @@ set behind for anything to link.
 
 ## File type
 
-- `FileType::Object` → `.o` (ELF / COFF / Mach-O per triple)
-- `FileType::Assembly` → `.s` (assembly text) — used by `--emit=asm`
+- `EmitFormat::Object` → `.o` (ELF / COFF / Mach-O per triple)
+- `EmitFormat::Assembly` → `.s` (assembly text) — used by `--emit=asm`
 
 ## See also
 

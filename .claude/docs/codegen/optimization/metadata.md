@@ -1,6 +1,6 @@
 # LLVM metadata — `!tbaa` + `!range` + `!invariant.load` + `!nonnull` + `!dereferenceable` + `!noundef` + `!align` + `!prof` + `distinct !{}` + fast-math
 
-`hir_codegen/optimization/metadata/{tbaa,range_md,invariant_md,nonnull_md,dereferenceable_md,noundef_md,branch_weights,align_md,distinct_md}.rs` — `!node` metadata attached to LLVM instructions. Fast-math is an *intrinsic flag* (lives in `optimization/intrinsics/fast_math.rs`) but listed here because it ships with the same kind of "stamp on the instruction" feel.
+`hir_codegen/optimization/metadata/{tbaa,range_md,invariant_md,nonnull_md,dereferenceable_md,noundef_md,branch_weights,align_md}.rs` — `!node` metadata attached to LLVM instructions. Fast-math is an *intrinsic flag* (lives in `optimization/intrinsics/fast_math.rs`) but listed here because it ships with the same kind of "stamp on the instruction" feel.
 
 ## SSOT — metadata-kind names + the load probe
 
@@ -22,8 +22,8 @@ inline literals at the attach site. The constants:
 Every module under `optimization/metadata/` names a kind from this table and
 hands it to the kernel's `MdBuilder`, which builds the node and attaches it in
 one call. That carrier is the LLVM context, taken as a receiver instead of a
-`&Context` parameter threaded through every stamper — which is what kept
-`inkwell` named in modules whose whole subject is `!range`. It also removes the
+`&Context` parameter threaded through every stamper, which is how a module
+whose whole subject is `!range` ends up naming no LLVM plumbing. It also removes the
 order the stamp used to spell out: build the operands, build the node, resolve
 the kind, attach, with the kind and the node chosen apart and paired only at the
 end.
@@ -40,10 +40,10 @@ property. `crates/3-codegen/axle_codegen_kernel/src/tests/md_builder.rs` asserts
 each width in the printed IR, which is the only place it becomes visible.
 
 The shared
-`metadata/mod.rs::underlying_load(value) -> Option<InstructionValue>`
-helper unwraps a loaded `BasicValueEnum` to its backing `load`
-instruction (matching every value variant, returning `None` for a
-non-load), so the `!tbaa` / `!range` / `!nonnull` / `!noundef` / `!align`
+`metadata/mod.rs::underlying_load(value) -> Option<Instruction>`
+helper unwraps a loaded `Value` to its backing `load` instruction
+(answering `None` for anything a load did not define), so the
+`!tbaa` / `!range` / `!nonnull` / `!noundef` / `!align`
 attachers share one load-probe instead of re-pattern-matching the value
 shape each.
 
@@ -199,8 +199,8 @@ The vehicle that *would* carry a flow-sensitive bound soundly is LLVM
 19+'s `range(iN lo, iN hi)` **call-site parameter attribute**, which is
 scoped to the one call rather than to the value's definition. It is not
 reachable today: it is a ConstantRange attribute
-(`LLVMCreateConstantRangeAttribute`), and neither inkwell nor
-`axle_codegen_kernel::annotate::AttrKind` exposes one.
+(`LLVMCreateConstantRangeAttribute`), and
+`axle_codegen_kernel::annotate::AttrKind` exposes no such kind.
 
 ## `!invariant.load`
 
@@ -251,7 +251,7 @@ LLVM can hoist these loads out of loops.
 
 ## `distinct !{}` — identity-pinned MDNodes
 
-`optimization/metadata/distinct_md.rs::patch_self_reference` — `!llvm.loop` / `!tbaa` / `!llvm.access.group` consumers identify nodes by *identity*, not by structural equality. inkwell 0.9 has no `metadata_node_distinct` builder, so we patch the self-reference operand in via `LLVMReplaceMDNodeOperandWith` (the only `unsafe` block in `optimization/`). Used by `loops/metadata.rs::attach_loop_metadata`; the same helper backs any other identity-pinned MDNode site (TBAA-struct-hierarchy, access-group) that needs a `distinct` node.
+`MdNode::distinct_self_referential` — `!llvm.loop` / `!tbaa` / `!llvm.access.group` consumers identify nodes by *identity*, not by structural equality. LLVM's C API has no `distinct` node builder, so the kernel mints a node whose slot 0 is a placeholder string and then patches that slot to the node itself; the `unsafe` that does it lives in `axle_codegen_kernel::metadata::distinct`, not in `axle_codegen`. Used by `loops/metadata.rs::attach_loop_metadata`; the same door backs any other identity-pinned MDNode site (TBAA-struct hierarchy, access group) that needs a `distinct` node.
 
 ## Fast-math flags
 

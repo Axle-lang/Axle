@@ -38,7 +38,7 @@ the SDK default (override via `--target` for older deployment targets).
 
 ## Cross-compilation
 
-`Compiler::new(name).with_target(spec)` routes to the `TargetMachine` matching the triple. Codegen generates generally portable IR; the only differences come from:
+`Compiler::new(name).with_target(spec)` routes to the `Machine` matching the triple. Codegen generates generally portable IR; the only differences come from:
 - Per-platform calling conventions
 - Library lookup ([`lib-lookup.md`](lib-lookup.md)) which changes the suffix (`.lib` Windows vs `libfoo.a` Unix)
 - Linker invocation ([`linker.md`](linker.md)) — `lld-link` (Windows) vs the cc-driven `ld.lld` path (Unix)
@@ -50,6 +50,6 @@ to `TargetSpec::host()` (compile-time `cfg!` detection).
 
 ## See also
 
-- [`object-emit.md`](object-emit.md) — TargetMachine emit
+- [`object-emit.md`](object-emit.md) — the machine, and the door that emits through it
 - [`linker.md`](linker.md) — lld subprocess per-platform
 - [`lib-lookup.md`](lib-lookup.md) — stdlib + system lib resolution

@@ -59,6 +59,45 @@ The i32→i64 widening picks `zext` when `HirIndexExpr.idx_signedness` is
 non-negative range, …). Codegen emits the matching cast with no shape
 inspection (CONV-001).
 
+`gep.rs` splits into four named steps, in the order their outputs are needed:
+`widen_index`, `discharge_bounds`, `gep_shape`, `emit_or_reuse_gep`. The order
+is load-bearing at one point — the guard is emitted *before* the GEP-CSE
+lookup, never after, because an `Elided` access could otherwise populate the
+cache and a later `Checked` access to the same GEP would return early and skip
+its trap.
+
+### `inbounds` is carried, not spelled
+
+`discharge_bounds` answers an `IndexProof`, and `element_addr` takes it. There
+is no spelling that reaches `inbounds` without one:
+
+| `(check, len_source)` | Proof |
+|---|---|
+| `Checked`, `Const(n)` | the trap's own `InBounds`, compared against the constant — which is what lets SCEV prove `i < N` and drop the guard in a `for i { buf[i] }` loop |
+| `Checked`, `Header` | the trap's `InBounds`, compared against the loaded length |
+| `Checked`, `Unknown` | `Unbounded { because }` — a scalar `HeapOwned<T>` or a raw `ptr<T>` has no length; the address goes out through `element_gep_unchecked`, labelled for what it is |
+| `Elided`, any | `InBounds::assume_static`, naming the sema proof that removed the guard |
+| `Waived`, any | `InBounds::assume_static`, naming the author's `unsafe` signature |
+
+The shape and the guard read the **same** `len_source`, not two lookups that
+happen to agree: a `Header` guard paired with an `[N x elem]` `inbounds` GEP is
+undefined behaviour rather than a trap (CONV-001).
+
+`element_addr` answers an `Addr` — the address *and* the element type it was
+computed through — so the load or store at it cannot ask for a width the
+addressing did not use.
+
+### Object headers — `mem/object_header.rs`
+
+Every header field a lowering reads sits at a negative offset from the user
+pointer, and the `ObjectHeaders` trait is the only way codegen names one:
+`array_len_field`, `array_cap_field`, `string_len_field`,
+`shared_strong_field`. Each rides the kernel's bounds-checked
+`FnBuilder::header_slot`, which refuses a slot wider than the header it walks
+back through. `mem/alloc_base.rs` owns the other direction — the libc
+allocation base behind a dynamic array's user pointer, the address `free` and
+`realloc` must be handed.
+
 ## GEP base — receiver storage classification
 
 `mem/index/receiver.rs` resolves the pointer the GEP is built on. The whole

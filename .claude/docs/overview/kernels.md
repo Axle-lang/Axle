@@ -14,7 +14,7 @@ choosing widening thresholds, mapping HIR onto the domain). This is rule **R-09*
 | [`kernels/graph.md`](kernels/graph.md) | Control-flow graphs (`StructuredBuilder`, `BuiltCfg` and its three invariants) and the dominance oracle: `DomTree`, `DomFrontier`, `PostDomTree`, `LoopForest` |
 | [`kernels/ownership.md`](kernels/ownership.md) | Exactly-once release: `Backings` (which names reach one storage) and `ReleaseLedger` (that one storage carries one release, filed with its allocation's plan) |
 | [`kernels/domains.md`](kernels/domains.md) | The `interval` lattice (range analysis), the `relational` zone domain, the `bounds` obligation oracle, proof justification via `provenance` |
-| [`kernels/ir-builder.md`](kernels/ir-builder.md) | The codegen kernel: `FnBuilder` with guarded IR construction, `Diamond` φ-join, `AbiLayout`, `attr_plan`, `abi64`, `scoped_cache` |
+| [`kernels/ir-builder.md`](kernels/ir-builder.md) | The codegen kernel: `FnBuilder` with guarded IR construction, the `regions` that open and close a control-flow shape, `bounds` / `IndexProof`, `AbiLayout`, `attr_plan`, `abi64`, `scoped_cache` |
 
 ## Why L0 kernels
 

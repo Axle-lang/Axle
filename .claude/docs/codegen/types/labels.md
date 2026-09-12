@@ -102,8 +102,8 @@ homes rather than inline, on the same anti-drift principle:
 - **`!llvm.loop` metadata strings** — the property names and the
   self-reference placeholder live in `axle_common::abi::loop_hints`
   (`KIND_LLVM_LOOP`, `VECTORIZE_ENABLE`, … and `LOOP_ID_PLACEHOLDER`,
-  the string handed to inkwell for slot 0 of a fresh loop MDTuple before
-  it is patched into a `distinct` self-reference). Kept ABI-side so the
+  the string that fills slot 0 of a fresh loop MDTuple before it is patched
+  into a `distinct` self-reference). Kept ABI-side so the
   strings codegen emits match the ones LLVM's loop passes look for.
 - **Runtime-abort message strings** baked into the binary via
   `axle_panic_msg`:

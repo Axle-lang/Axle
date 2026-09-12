@@ -1,39 +1,53 @@
 # binary/ — LLVM Module → native executable
 
-Final stage of codegen: an in-memory inkwell `Module` (already built by
-`hir_codegen`) is compiled to a native object via LLVM's `TargetMachine` and
-linked into an executable with `lld`. There is **no** shelling out to `llc`, and
-no textual `.ll` round-trip on the production path.
+Final stage of codegen: an in-memory `Module` (already built by `hir_codegen`)
+is compiled to a native object through the kernel's `Machine` and linked into
+an executable with `lld`. There is **no** shelling out to `llc`, and no textual
+`.ll` round-trip on the production path.
 
 ```
-inkwell Module (in-memory IR, layout pinned to the target triple)
+Module (in-memory IR, layout pinned to the target triple)
   ↓  axle_codegen_kernel::machine::verify_and_write(machine, module, EmitFormat::Object, …)
 Object file (.o / .obj, in a per-build scratch dir, RAII-cleaned)
   ↓  link_to_executable  →  LLD in process (Windows target) | cc -fuse-ld=lld (Unix)
 Native executable
 ```
 
-## Entry points (`object.rs`)
+## Entry points (`object/`)
 
-| Function                                                                     | Role                                                                                                                                                 |
-|------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `module_to_binary(context, module, target, output)`                          | Convenience wrapper: `Generic` CPU + `OptimizationLevel::Default`.                                                                                   |
-| `module_to_binary_with_cpu(context, module, target, cpu, opt, output, link)` | The real entry the CLI uses. `cpu` (`Generic` vs host-`Native`) and `opt` (the user's `-O` level) flow straight to the LLVM code-gen scheduler.      |
-| `module_to_binary_with_machine(module, target, machine, reloc, output, link)` | Reuses a `TargetMachine` the caller already built, so `Compiler::compile_hir_to_binary` shares one machine across `run_ir_passes` *and* object emit. `reloc` rides alongside (a built machine has no reloc getter) so the linker can decide `-no-pie`. |
-| `ir_to_binary(ir: &str, target, output)`                                     | Parses a textual IR string into a `Module` and emits it — kept for tests / replays only, **not** the production path.                                |
+The five fields every entry threads — target, output, link config, relocation
+model, profiler — travel as one `BinaryEmitPlan` rather than as positionals:
+`reloc` is the reason, since a built `Machine` exposes no getter for its
+relocation model and the linker stage needs it to decide `-no-pie`, so the
+value has to arrive at both ends unchanged.
+
+| Function | Role |
+|---|---|
+| `module_to_binary(context, module, target, output)` | Convenience wrapper: `Generic` CPU + `OptLevel::Default`, default link config, default reloc. |
+| `module_to_binary_with_cpu(module, cpu, opt, plan)` | The real entry the CLI uses. `cpu` (`Generic` vs host-`Native`) and `opt` (the user's `-O` level) flow straight to the LLVM code-gen scheduler. |
+| `module_to_binary_with_machine(module, machine, plan)` | Reuses a `Machine` the caller already built, so `Compiler::compile_hir_to_binary` shares one machine across the pass pipeline *and* object emit. |
+| `objects_to_binary(plan, write_objs)` | The split-build entry: the closure writes one object per unit into the scratch dir, then the whole set is linked once. |
+| `ir_to_binary(ir, target, output)` | Parses a textual IR string into a `Module` and emits it — kept for tests / replays only, **not** the production path. |
+
+`write_module(module, output, emit)` is the crate's single door onto LLVM's
+backend: every path above, plus `--emit=object` and `--emit=asm`, reaches the
+machine through it, and it verifies before it writes
+(`tools/watchdogs/check_object_emit_is_confined.sh`).
 
 Optimisation is **not** hard-coded to `O0`: `Compiler` runs the LLVM pass
-pipeline (`default<O0/1/2/3>`) according to the configured `OptLevel`, and passes
-the matching `OptimizationLevel` into object emission here.
+pipeline (`default<O0/1/2/3>`) according to the configured `OptLevel`, and
+`OptLevel::to_machine` carries the matching code-gen tier into object emission
+here.
 
 ## Target selection
 
 `TargetSpec { platform, arch }` drives the triple (e.g.
 `x86_64-pc-windows-msvc`, `aarch64-unknown-linux-gnu`), the `.obj` vs `.o`
 extension, and the linker choice. Anything reading `cfg!(windows)` instead of
-`target` would silently ignore a cross-compile request. LLVM targets are
-initialised once per process (`ensure_llvm_targets_initialized`) before any
-`TargetMachine` is created.
+`target` would silently ignore a cross-compile request. The backends a triple
+needs are registered before a machine is built for it — `build_machine` does it
+itself, and `ensure_backends_for` is the door a caller takes to fail early on a
+triple this build has no backend for.
 
 ## Linking
 

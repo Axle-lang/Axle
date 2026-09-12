@@ -6,8 +6,8 @@
 ## Why polling
 
 Strict LLVM-EH requires `invoke` / `landingpad` / `resume` + MSVC SEH
-funclets. `inkwell` doesn't yet expose `build_catch_pad` /
-`build_catch_switch` / `build_cleanup_pad`. The polling MVP is
+funclets. The kernel opens no door onto a catch pad, a catch switch or a
+cleanup pad. The polling MVP is
 simpler and **Windows MSVC-compatible out-of-the-box** (no SEH).
 
 Tracking for the move to strict LLVM-EH:

@@ -8,9 +8,9 @@ entry point for emitting runtime-function calls.
 Emitting a runtime-function call is four steps:
 
 1. `declare` the fn if not yet seen
-2. Look up the `FunctionValue`
+2. Look up the `Function`
 3. Build the call site
-4. Unwrap the `Option<BasicValueEnum>` (or assert it's `None` for void)
+4. Unwrap the `Option<Value>` (or assert it's `None` for void)
 
 `RuntimeCall` consolidates all four behind a fluent API so no site
 open-codes them.
@@ -30,13 +30,13 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
     ) -> Self;
 
     // One argument, whatever its shape
-    pub fn arg(self, value: impl Into<BasicMetadataValueEnum<'ctx>>) -> Self;
+    pub fn arg(self, value: impl Into<Value<'ctx>>) -> Self;
 
     // Terminal builders
     pub fn build(self, label: &str)
-        -> Result<Option<BasicValueEnum<'ctx>>, CodegenError>;
+        -> Result<Option<Value<'ctx>>, CodegenError>;
     pub fn build_basic(self, label: &str)
-        -> Result<BasicValueEnum<'ctx>, CodegenError>;
+        -> Result<Value<'ctx>, CodegenError>;
 }
 ```
 
@@ -147,7 +147,7 @@ Both declaration doors are idempotent and bypass `ModuleCg::declare_function`
 [`../optimization/runtime-attrs.md`](../optimization/runtime-attrs.md) at first
 declaration, and both refuse a second declaration of one symbol under a
 different type (`msg::runtime_signature_conflict`), since dedup is by name and
-the second site would otherwise receive the first's `FunctionValue`.
+the second site would otherwise receive the first's `Function`.
 
 ## Host queries
 
@@ -169,7 +169,7 @@ size test out of the loop it guards; see
 
 ## Centralisation invariant
 
-No site calls `cg.mcg.module.add_function("axle_…", …)` directly.
+No site calls `cg.mcg.module.declare_function("axle_…", …)` directly.
 Every runtime declaration funnels through `RuntimeCall::new(...)` (or
 the two sibling helpers above). `axle_internal_lint`'s `inline-symbol-literal`
 rejects any `"axle_*"` / `"__axle_*"` string literal outside

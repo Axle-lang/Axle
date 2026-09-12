@@ -1,27 +1,27 @@
-# Type mapping — `HirType` → `BasicTypeEnum`
+# Type mapping — `HirType` → `Repr`
 
-`hir_codegen/types.rs::HirTypeMapper` — the only place that turns `HirType` into a `BasicTypeEnum<'ctx>`.
+`hir_codegen/types.rs::HirTypeMapper` — the only place that turns `HirType` into the kernel's `types::Repr<'ctx>`. The mapper is built over `ctx.types()`, the type family of the context the program is emitted into, so a width it names is the width every lowerer names.
 
 ## Mapping
 
-| HirType | LLVM BasicTypeEnum |
+| HirType | `Repr` |
 |---|---|
-| `I8` / `I16` / `I32` / `I64` | `IntType` (8/16/32/64) |
-| `F32` / `F64` | `FloatType` |
-| `Bool` | `IntType(i1)` |
-| `Char` | `IntType(i32)` (codepoint) |
-| `String` | opaque `PointerType` (ptr to a length-prefixed UTF-8 payload — see §"String representation") |
+| `I8` / `I16` / `I32` / `I64` | `IntRepr` (8/16/32/64) |
+| `F32` / `F64` | `FloatRepr` |
+| `Bool` | `IntRepr(i1)` |
+| `Char` | `IntRepr(i32)` (codepoint) |
+| `String` | opaque `PointerRepr` (ptr to a length-prefixed UTF-8 payload — see §"String representation") |
 | `Unit` | `i8` in a value position (local / field / element); LLVM `void` only in the **return** slot (`function_type` special-case) |
-| `HeapOwned<T>` / `HeapShared<T>` / `HeapWeak<T>` / `Borrow<T>` / `ArenaRef<T>` | opaque `PointerType` — **but** `i64` when `T` is an stdlib **handle** class (the `i64`-handle exception, `types.rs`) |
+| `HeapOwned<T>` / `HeapShared<T>` / `HeapWeak<T>` / `Borrow<T>` / `ArenaRef<T>` | opaque `PointerRepr` — **but** `i64` when `T` is an stdlib **handle** class (the `i64`-handle exception, `types.rs`) |
 | `Nullable<T>` | shares `T`'s pointer representation when `T` is pointer-shaped; a **tagged `{ i1 present, T value }` struct** when `T` is not — every value primitive, and every value type (`struct` / `enum`). The rule is `axle_hir::nullable::is_tagged`, answered against the id set `HirProgram::tagged_nullable_user_ids` builds — the mapper carries the set because `map` runs with no program in reach, and sema's `param_abi_attrs` asks the same rule so an ABI attribute can never describe a slot the emitter did not emit. A resource-owning value type is refused by sema (`hir_checks::nullable_repr`) — the tagged form has no teardown |
-| `Ptr(_)` (raw `ptr` / `ptr<T>` — libc/libm) | opaque `PointerType` |
+| `Ptr(_)` (raw `ptr` / `ptr<T>` — libc/libm) | opaque `PointerRepr` |
 | `Array { elem, size: Static(N) }` | `[N x T]` |
-| `Array { elem, size: Dynamic }` | opaque `PointerType` (ptr to header + data) |
-| `Tuple([T1, T2, ...])` | anonymous `StructType` |
-| `User(TypeId)` | registered `StructType` (Pass 1) — class / struct / enum (see §"Enum representation"); a bare stdlib **handle** class maps to `i64` |
-| `Range<T>` | anonymous `{ T start, T end, i1 inclusive }` `StructType` |
-| `Task<T>` | `IntType(i64)` (OS-thread handle ID — `t.join()` consumes it) |
-| `Future<T>` | `IntType(i64)` (coroutine handle ID — `await f` consumes it) |
+| `Array { elem, size: Dynamic }` | opaque `PointerRepr` (ptr to header + data) |
+| `Tuple([T1, T2, ...])` | anonymous `StructRepr` |
+| `User(TypeId)` | registered `StructRepr` (Pass 1) — class / struct / enum (see §"Enum representation"); a bare stdlib **handle** class maps to `i64` |
+| `Range<T>` | anonymous `{ T start, T end, i1 inclusive }` `StructRepr` |
+| `Task<T>` | `IntRepr(i64)` (OS-thread handle ID — `t.join()` consumes it) |
+| `Future<T>` | `IntRepr(i64)` (coroutine handle ID — `await f` consumes it) |
 | `Function(sig)` | **fat pointer** `{ ptr code, ptr env }` (`axle_codegen_kernel::types::fat_pointer_type` via `closure_fat_type`) — a closure carrier, not a bare fn pointer |
 | `Error` | raises `CodegenError::Internal` — sema must replace `Error` placeholders before codegen runs |
 | `Vec { elem, lanes }` | `<lanes x elem>` (SIMD) |
@@ -275,7 +275,7 @@ Two consequences for this file specifically:
 
 ## Caching
 
-`HashMap<HirType, BasicTypeEnum>` cache to avoid re-walking complex types.
+`HashMap<HirType, Repr>` cache to avoid re-walking complex types.
 
 ## See also
 

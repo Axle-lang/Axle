@@ -1,7 +1,7 @@
 # Function attributes — `alwaysinline` / `cold` / `nounwind` / `willreturn` / `memory(...)`
 
-`hir_codegen/optimization/attrs/inline_hint.rs` (`alwaysinline`) +
-`attrs/fn_attrs.rs` (`inlinehint`) + `functions/declare.rs`
+`hir_codegen/optimization/attrs/inline_hint.rs` (`alwaysinline` /
+`inlinehint`) + `functions/declare.rs`
 (`nounwind` / `cold` via `apply_nounwind_if_pure` / `apply_cold_attr`,
 and `willreturn` / `mustprogress` / `memory(...)` / `nofree` / `nosync`
 via `apply_purity_attrs`) — attach LLVM attributes on fn `declare` /

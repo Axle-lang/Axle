@@ -1,6 +1,6 @@
 # Codegen — HIR → LLVM IR → binary
 
-Codegen consumes `HirProgram` (produced by sema) and emits LLVM IR, which becomes an object file via `TargetMachine`, which becomes an executable via `lld`.
+Codegen consumes `HirProgram` (produced by sema) and emits LLVM IR, which becomes an object file through the kernel's `Machine`, which becomes an executable via `lld`.
 
 ## Public surface
 
@@ -39,8 +39,9 @@ Compiler::new(module_name: impl Into<String>) -> Self
 
 `CodegenError` has five variants: `LlvmError`, `EmitError`,
 `Unsupported { feature }`, `Internal`, and `RuntimeLibNotFound`.
-`inkwell::builder::BuilderError` converts into `LlvmError` through a
-`From` impl, so call sites use `?` without naming the inkwell type.
+The kernel's `IrError` converts into them through one `From` impl — LLVM's
+own refusal keeps the `LlvmError` mapping, a shape the kernel refused to
+assemble becomes an `Internal` — so call sites use `?` without naming either.
 Production bitcode merging goes through `with_extra_bitcode`: the CLI
 folds `STDLIB_BITCODE` + `RUNTIME_BITCODE` in, and
 `compiler/pipeline.rs::prepare_user_module` links every blob into the
@@ -113,9 +114,9 @@ bounds-checked table lookup decides nothing.
 7. **All allocations dispatch on the sema-stamped `HirAllocStrategy`** — codegen emits the matching sequence, never re-derives the tier from size/threshold.
 8. **Per-loop metadata attached at the latch branch**, never elsewhere.
 9. **All IR plumbing through `cg.ir()`** — the guarded `axle_codegen_kernel::ir::FnBuilder`; the raw `cg.mcg.builder` is forbidden except the one `unsafe` general GEP (`axle_internal_lint`'s `raw-builder-in-codegen`).
-10. **All value & type downcasts through `expect_*` / `expect_*_type`** — inkwell's panicking `into_*_value()` and `into_*_type()` are banned in production (`axle_internal_lint`'s `panicking-downcast`).
+10. **All value & type downcasts through `downcast::expect_*` / `expect_*_type`** — LLVM's panicking `into_*_value()` / `into_*_type()` are banned in production (`axle_internal_lint`'s `panicking-downcast`).
 11. **The HIR is read only through `hir_codegen/read/`** — a lowerer that cannot reach `cg.hir` cannot re-derive a fact from it (`tools/watchdogs/check_hir_read_is_confined.sh`).
-12. **All allocas in the entry block** — via `ProgramCodegen::build_entry_alloca` over the kernel's `alloca_in_entry` (`tools/watchdogs/check_alloca_in_entry.sh`).
+12. **All allocas in the entry block** — via `ProgramCodegen::entry_slot` over the kernel's `slot_in_entry` (`tools/watchdogs/check_alloca_in_entry.sh`).
 13. **LLVM's backend is invoked through one door, which verifies first** — `axle_codegen_kernel::machine::verify_and_write`, reached from `binary::write_module` (`tools/watchdogs/check_object_emit_is_confined.sh`). A module written without verification produces an object the linker accepts.
 
 ## IR-shape policies
@@ -125,11 +126,11 @@ bounds-checked table lookup decides nothing.
 - **Ternary phi is skipped when both arms produce the same SSA value.** The phi degenerates to the shared value.
 - **Function-signature lowering** — `effective_return_type` returns `Cow<HirType>` (no clone on the cached path); `function_type` takes `&[&HirType]` (no per-call `Vec`).
 - **`BlockCaches`** HashMaps are pre-sized at the entry of each function.
-- **`RuntimeCall::build_basic`** returns `Result<BasicValueEnum>` directly, with no intermediate `match` on call kind.
+- **`RuntimeCall::build_basic`** returns `Result<Value>` directly, with no intermediate `match` on call kind.
 
 ## See also
 
 - [`../overview/pipeline.md`](../overview/pipeline.md) — codegen's place
 - [`../sema/`](../sema/) — the HIR producer
 - [`../memory/runtime/allocator-routing.md`](../memory/runtime/allocator-routing.md) — how codegen routes allocs
-- `crates/3-codegen/axle_codegen_kernel/README.md` — the L0 IR-assembly kernel (`FnBuilder`, `Diamond`, `expect_*`)
+- `crates/3-codegen/axle_codegen_kernel/README.md` — the L0 IR-assembly kernel (`FnBuilder`, `regions`, `downcast::expect_*`)
