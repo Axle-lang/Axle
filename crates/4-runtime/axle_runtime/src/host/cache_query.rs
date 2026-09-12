@@ -10,8 +10,12 @@
 //! An OS with no arm here answers `None`, and the chain falls through to its
 //! unknown sentinel — which is inert, not wrong.
 
+// Both serve the Linux arm's `/sys` walk alone; an unconditional import is an
+// unused one on every other host.
+#[cfg(target_os = "linux")]
 use core::str;
 
+#[cfg(target_os = "linux")]
 use crate::stackfmt::StackStr;
 
 /// Size in bytes of the deepest data-carrying cache the OS reports, or `None`
