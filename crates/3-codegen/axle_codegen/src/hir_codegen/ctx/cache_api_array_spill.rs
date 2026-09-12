@@ -3,6 +3,10 @@
 //! per-file line cap (CONV-017). Same block-scoped invalidation regime
 //! as the rest of the cache family (`rotate_caches_for_current_block`,
 //! see [`super::block_caches::BlockCacheRegistry`]).
+//!
+//! Both accessors go through [`super::cache_api`]'s `cached_in` / `record_in`,
+//! like the value and address halves: the rotation is the door's, so this file
+//! cannot be the one that forgets it.
 
 use axle_codegen_kernel::ir::Pointer;
 
@@ -17,10 +21,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         node: axle_hir::HirNodeId,
     ) -> Option<Pointer<'ctx>> {
-        if self.rotate_caches_for_current_block() {
-            return None;
-        }
-        self.state.caches.array_arg_spill_cache.get(&node).copied()
+        self.cached_in(&node, |c| &c.array_arg_spill_cache)
     }
 
     /// Record a freshly-spilled entry alloca for `node` so a later
@@ -31,8 +32,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         node: axle_hir::HirNodeId,
         ptr: Pointer<'ctx>,
     ) {
-        self.rotate_caches_for_current_block();
-        self.state.caches.array_arg_spill_cache.insert(node, ptr);
+        self.record_in(node, ptr, |c| &mut c.array_arg_spill_cache);
     }
 }
 

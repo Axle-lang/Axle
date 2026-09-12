@@ -213,15 +213,17 @@ fn try_const_total_alloc<'ctx, 'hir>(
         return Ok(None);
     };
 
-    // The huge tier reaches `__axle_runtime_huge_alloc`, which
-    // `mmap(MAP_ANONYMOUS)`s and `madvise(MADV_HUGEPAGE)`s a 2 MiB-aligned
-    // region the kernel promotes to huge pages; it is freed by the matching
-    // `__axle_runtime_huge_free` (munmap).
-    if ops.is_huge() {
-        return emit_const_sized_alloc(cg, ops.allocator, total, align).map(Some);
-    }
-    // Everything else is the libc small-allocation path.
-    if total <= u64::from(u32::MAX) {
+    // Two tiers reach the same one-argument call, so the question is only
+    // whether this one may:
+    //
+    // * the huge tier always may — `__axle_runtime_huge_alloc`
+    //   `mmap(MAP_ANONYMOUS)`s and `madvise(MADV_HUGEPAGE)`s a 2 MiB-aligned
+    //   region the kernel promotes to huge pages, freed by the matching
+    //   `__axle_runtime_huge_free` (munmap);
+    // * the libc tier only for a request the small-allocation path is for.
+    //   Above it the folded total is left behind and the dynamic path sizes
+    //   the request instead.
+    if ops.is_huge() || total <= u64::from(u32::MAX) {
         return emit_const_sized_alloc(cg, ops.allocator, total, align).map(Some);
     }
     Ok(None)

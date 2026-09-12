@@ -43,20 +43,26 @@ pub(super) fn reconcile_store_shape<'ctx, 'hir>(
     if v.repr() == addr.holds() {
         return Ok(StoreShape::Checked(v));
     }
-    let slot = addr.holds();
-    match (v.as_pointer(), slot.as_int(), slot.as_array()) {
-        (Some(p), Some(int_ty), _) => Ok(StoreShape::Checked(
-            cg.ir()
-                .ptr_to_int(p, int_ty, labels::LL_HANDLE_PTR_AS_INT)?
-                .into(),
-        )),
-        (Some(_), _, Some(_)) => Ok(StoreShape::PromotedArrayRebind(v)),
-        // Handed to the checked store *unconverted*, so its refusal is what
-        // reports the mismatch. A shape nobody has named is a shape nobody has
-        // looked at, and the diagnostic belongs where the type is compared —
-        // not in a silent adaptation here.
-        _ => Ok(StoreShape::Checked(v)),
+    // Both named shapes write a pointer, so that is the outer question and the
+    // slot's own shape is the inner one.
+    if let Some(p) = v.as_pointer() {
+        let slot = addr.holds();
+        if let Some(int_ty) = slot.as_int() {
+            return Ok(StoreShape::Checked(
+                cg.ir()
+                    .ptr_to_int(p, int_ty, labels::LL_HANDLE_PTR_AS_INT)?
+                    .into(),
+            ));
+        }
+        if slot.as_array().is_some() {
+            return Ok(StoreShape::PromotedArrayRebind(v));
+        }
     }
+    // Handed to the checked store *unconverted*, so its refusal is what reports
+    // the mismatch. A shape nobody has named is a shape nobody has looked at,
+    // and the diagnostic belongs where the type is compared — not in a silent
+    // adaptation here.
+    Ok(StoreShape::Checked(v))
 }
 
 /// Which store emits the write — the verdict [`reconcile_store_shape`] reaches.
