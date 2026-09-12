@@ -554,14 +554,17 @@ pub fn stack_dtor_no_destructor(class: axle_hir::TypeId) -> String {
 pub const REFCOUNT_DEC_VOID_RETURN: &str =
     "axle_refcount_decrement returned void; expected i32 strong-count signal";
 
-/// `widen_value_to_i64` (spawn thunk return widening) caught a
-/// `(value, fut_ty)` pair that doesn't match any of the explicitly
-/// enumerated cases.
-pub fn spawn_widen_value_unmatched(value_kind: impl Debug, fut_ty: impl Debug) -> String {
+/// `widen_value_to_i64` (spawn thunk return widening) was handed a result type
+/// the uniform `i64` slot carries no encoding for.
+///
+/// The type is the whole of it: the encoding is a projection of `HirType` alone
+/// (`concurrency::abi64_map`), so the lowered value's own shape plays no part in
+/// the refusal and naming it would name the same thing at every site.
+pub fn spawn_widen_value_unmatched(fut_ty: impl Debug) -> String {
     format!(
-        "spawn thunk: widen_value_to_i64 caught an unhandled \
-         (value kind, future type) pair: ({:?}, {:?})",
-        value_kind, fut_ty
+        "spawn thunk: widen_value_to_i64 has no i64 encoding for the result \
+         type {:?}",
+        fut_ty
     )
 }
 
@@ -749,9 +752,9 @@ mod tests {
     }
 
     #[test]
-    fn test_spawn_widen_value_unmatched_orders_value_then_future_type() {
-        let msg = spawn_widen_value_unmatched("IntValue", "Task");
-        assert!(msg.contains("(\"IntValue\", \"Task\")"));
+    fn test_spawn_widen_value_unmatched_embeds_the_result_type() {
+        let msg = spawn_widen_value_unmatched("Task");
+        assert!(msg.contains("\"Task\""));
     }
 
     #[test]

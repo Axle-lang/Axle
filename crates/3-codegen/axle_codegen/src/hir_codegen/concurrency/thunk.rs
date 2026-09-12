@@ -27,8 +27,6 @@
 //! before the return below) is hand-written here precisely because
 //! it can't piggy-back on the outer EmitState.
 
-use std::any;
-
 use axle_common::abi::symbol;
 use axle_common::IntBits;
 use axle_hir::HirType;
@@ -285,10 +283,7 @@ pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
         return Ok(cg.types().int(IntBits::B64).const_zero());
     };
     let Some(encoding) = abi64_encoding_of(cg, result_ty) else {
-        return Err(internal_err(msg::spawn_widen_value_unmatched(
-            any::type_name_of_val(&value),
-            result_ty,
-        )));
+        return Err(internal_err(msg::spawn_widen_value_unmatched(result_ty)));
     };
     if encoding.needs_box() {
         return box_composite_result(cg, value, result_ty);
