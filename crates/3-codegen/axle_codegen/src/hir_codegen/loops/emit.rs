@@ -27,13 +27,31 @@ pub(super) struct LoopBlocks<'ctx> {
     /// Holds the condition — which for a `do-while` is the *post*-body test,
     /// emitted there so the body can `continue` to it.
     pub(super) header: Block<'ctx>,
+    /// Holds one iteration's statements, and the latch that ends it.
     pub(super) body: Block<'ctx>,
     /// A `for`'s dedicated update block, when it has an update expression.
     pub(super) update: Option<Block<'ctx>>,
+    /// Where the loop leaves — the builder's position once the shape is
+    /// closed, and what `break` branches to.
     pub(super) exit: Block<'ctx>,
 }
 
 impl<'ctx> LoopBlocks<'ctx> {
+    /// Append every block the shape needs, before any of them is filled.
+    ///
+    /// All at once because the branches cross: the header tests into the body
+    /// and out to the exit, and a `for`'s latch goes to the update rather than
+    /// back to the header. A block appended when its predecessor wants it puts
+    /// them in emission order instead of source order, which reads as a
+    /// different loop in the dumped IR for no difference in behaviour.
+    ///
+    /// `update` exists only where there is something to put in it — a `for`
+    /// with an update expression. An empty one would cost a branch the latch
+    /// has to take and `simplifycfg` has to remove.
+    ///
+    /// # Errors
+    /// [`CodegenError::Internal`] when there is no enclosing function to append
+    /// to, which is a detached builder and not a shape a program can produce.
     pub(super) fn open(
         cg: &ProgramCodegen<'ctx, '_>,
         shape: LoopShape,
