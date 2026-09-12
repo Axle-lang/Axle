@@ -59,7 +59,7 @@ pub(in crate::hir_codegen) fn heap_array_init<'ctx, 'hir>(
             IndexProof::Bounded(inside),
             &labels::ll_array_elem(i),
         )?;
-        cg.ir().store(slot.ptr(), v)?;
+        cg.ir().store_at(slot, v)?;
     }
     Ok(buffer)
 }

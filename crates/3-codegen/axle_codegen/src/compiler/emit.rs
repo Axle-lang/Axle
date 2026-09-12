@@ -17,9 +17,8 @@ use axle_codegen_kernel::module::Module;
 
 use super::pipeline::{self, HostTuning};
 use super::{parallel, Compiler};
-use crate::binary;
 use crate::binary::{
-    module_to_binary_with_cpu, module_to_binary_with_machine, object_path, objects_to_binary,
+    self, module_to_binary_with_cpu, module_to_binary_with_machine, object_path, objects_to_binary,
     BinaryEmitPlan, MachineSource, ObjectEmit, TargetCpu,
 };
 use crate::error::{llvm_err_vec as codegen_err_vec, msg, CodegenError};
@@ -243,12 +242,11 @@ impl Compiler {
         // verifies through the same shared helper directly.
         pipeline::verify_module(&module)?;
         blob.run_passes(&module, blob.pass_target_machine()?.as_ref())?;
-        // `as_slice()` includes inkwell's trailing nul terminator — that is
-        // the byte layout `MemoryBuffer::create_from_memory_range` expects
-        // back (it strips the nul via `len - 1`). Keep it: these bytes are
-        // fed straight back into inkwell (stdlib fold, `merge_bitcodes`).
+        // `Module::bitcode` includes the trailing nul terminator — the byte
+        // layout the kernel's bitcode reader expects back. Keep it: these bytes
+        // are fed straight into that reader (stdlib fold, `merge_bitcodes`).
         // The strict-reader trim (for a `--emit=bitcode` file) happens at the
-        // CLI write boundary, not here.
+        // CLI write boundary, through `bitcode_bytes_for_file`.
         Ok(module.bitcode())
     }
 

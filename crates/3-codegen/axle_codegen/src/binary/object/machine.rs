@@ -11,8 +11,9 @@
 
 use std::path::Path;
 
-use axle_codegen_kernel::machine;
-use axle_codegen_kernel::machine::{BackendError, Machine, OptLevel, Reloc, TargetMachineError};
+use axle_codegen_kernel::machine::{
+    self, BackendError, Machine, OptLevel, Reloc, TargetMachineError,
+};
 use axle_codegen_kernel::module::Module;
 
 use super::plan::{MachineSource, ObjectEmit, TargetCpu};

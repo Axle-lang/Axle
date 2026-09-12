@@ -10,8 +10,7 @@ use std::path::{Path, PathBuf};
 use axle_common::timed;
 
 use axle_codegen_kernel::ir::Context;
-use axle_codegen_kernel::machine;
-use axle_codegen_kernel::machine::{Machine, OptLevel};
+use axle_codegen_kernel::machine::{self, Machine, OptLevel};
 use axle_codegen_kernel::module::Module;
 
 use super::machine::write_module;

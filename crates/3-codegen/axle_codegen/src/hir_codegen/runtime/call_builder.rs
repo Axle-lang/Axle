@@ -26,6 +26,7 @@ use axle_codegen_kernel::ir::{Cond, Function, Int, Pointer, Value};
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::arena_inline;
+use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 use crate::labels;
 
 /// Fluent builder — see the module doc. Construct via [`RuntimeCall::new`] or
@@ -301,8 +302,6 @@ fn emit_guard_with<'ctx, 'hir>(
     ok_bb_label: &str,
     fill_panic: impl FnOnce(&mut ProgramCodegen<'ctx, 'hir>) -> Result<(), CodegenError>,
 ) -> Result<(), CodegenError> {
-    use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
-
     // The blocks, the branch and the fold of a compare that cannot be true are
     // the kernel's guard skeleton — the same one `guard_index` and the
     // narrowing window ride. A `None` is that fold: nothing was emitted and

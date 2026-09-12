@@ -31,8 +31,7 @@ use axle_common::abi;
 use axle_codegen_kernel::bounds::{GuardAbort, SplitLabels};
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::{IntCmp, OrderRel};
-use axle_codegen_kernel::heap;
-use axle_codegen_kernel::heap::{AllocLabels, AllocRequest};
+use axle_codegen_kernel::heap::{self, AllocLabels, AllocRequest};
 use axle_codegen_kernel::ir::{Function, Int, Pointer};
 
 use crate::error::CodegenError;

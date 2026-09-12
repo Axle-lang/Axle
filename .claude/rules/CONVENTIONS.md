@@ -888,28 +888,39 @@ Derive `Debug` on data types so they print in diagnostics and tests. Do not
 derive `Copy` on a large struct (e.g. an inline `[u8; N]` buffer): an implicit
 stack copy at every move is a silent cost.
 
-### G-6 — Imports in four groups: `std`, third-party, workspace, then local
-A file's `use` block reads as four groups separated by a blank line:
+### G-6 — Imports in groups: `std`, third-party, vocabulary, machinery, local
+A file's `use` block reads as groups separated by a blank line:
 
 1. `std` / `core` / `alloc`;
 2. the **third-party** crates — `inkwell`, `syn`, `tempfile`, …;
-3. the **workspace** crates — `axle_codegen_kernel`, `axle_common`, `axle_hir`, …;
-4. `self` / `super` / `crate`.
+3. the **vocabulary** crates — what the file is *about*: `axle_common`,
+   `axle_hir`, `axle_ast`, `axle_diagnostics`;
+4. the **machinery** crate the file assembles through, where there is one —
+   `axle_codegen_kernel` in the back end, `axle_sema_kernel` in sema;
+5. `self` / `super` / `crate`.
+
+Groups 3 and 4 are one group in a file with no kernel edge; the split is not a
+fifth rule but the same one applied where it has something to separate.
 
 rustfmt sorts inside each group; the blank lines are what it will not invent,
-and they are what the grouping is for. Sorted flat, the four collapse into one
+and they are what the grouping is for. Sorted flat, they collapse into one
 alphabetical list where `axle_codegen_kernel::` lands above `inkwell::` and
 `crate::error` above both — and the question a reader actually has, *is this
 name ours or a dependency's*, has no answer left in the layout.
 
-The line between 2 and 3 is the one that earns its blank line here: `inkwell` is
-the dependency this back end is being weaned off, and a file that names it is a
-file with work left in it. Keeping it in its own group above the workspace
-crates is what makes that visible at a glance instead of by grepping.
+Two lines earn their blank line for different reasons. Between 2 and 3:
+`inkwell` is the dependency a back end is weaned off, and a file under
+`axle_codegen` that names it does not compile — the crate no longer carries the
+dependency, so the group is empty there and full in the kernel. Between 3 and
+4: the base vocabulary a file reasons *in* is not the machinery it emits
+*through*, and a reader scanning for one should not have to sort the other out
+of the same alphabetical run.
 
 One `use` per path prefix: a second line naming a prefix the block already has
 is a merge nobody made — `use core::ptr;` beside `use core::str;` makes a reader
-scan two lines to learn what this file takes from `core`.
+scan two lines to learn what this file takes from `core`, and
+`use k::machine;` beside `use k::machine::{Machine};` is the same line twice
+where `use k::machine::{self, Machine};` is one.
 
 ### G-7 — A path stops where the name starts speaking
 The `use` carries the addressing; the call site keeps the part that says *what

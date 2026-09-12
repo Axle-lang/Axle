@@ -277,8 +277,10 @@ renames, test counts. The git tag annotation may carry that detail.
   site. `use` at the top, the *shallowest* one that reaches it: `use super::{…}`
   inside a module family, crate-absolute `use crate::…` across families, never a
   `super::super::` chain. A type used only in `#[cfg(test)]` is imported *there*.
-  Four groups, blank-line separated: `std`, third-party crates (`inkwell`, …),
-  workspace crates (`axle_*`), then local — one `use` per path prefix (G-6).
+  Groups, blank-line separated: `std`, third-party crates (`inkwell`, …), the
+  vocabulary crates a file reasons in (`axle_common`, `axle_hir`, …), the kernel
+  it assembles through (`axle_codegen_kernel` / `axle_sema_kernel`) where there
+  is one, then local — one `use` per path prefix (G-6).
   A path stops where the name starts speaking: a type bare, a variant with its
   owner, a free function with its module (`mem::take`) — G-7.
 - **Split by responsibility** (rule 8). A file is one responsibility with a `//!`

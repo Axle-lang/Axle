@@ -22,8 +22,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
 
-use axle_codegen_kernel::machine;
-use axle_codegen_kernel::machine::{LldError, LldFlavor, Reloc};
+use axle_codegen_kernel::machine::{self, LldError, LldFlavor, Reloc};
 
 use crate::error::{emit_err, msg, CodegenError};
 use crate::target::TargetSpec;

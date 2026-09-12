@@ -13,10 +13,9 @@ use axle_hir::stdlib_metadata::StdlibMetadata;
 
 use axle_codegen_kernel::ir::Context;
 use axle_codegen_kernel::machine::{
-    Machine, MachineCache, MachineKey, PassPipeline, TargetMachineError,
+    self, Machine, MachineCache, MachineKey, PassPipeline, TargetMachineError,
 };
-use axle_codegen_kernel::module::{Module, ModuleLinkError};
-use axle_codegen_kernel::{machine, module};
+use axle_codegen_kernel::module::{self, Module, ModuleLinkError};
 
 use super::{alloc_stats, Compiler};
 use crate::error::{llvm_err_vec as codegen_err_vec, msg, CodegenError};
@@ -41,7 +40,7 @@ impl Compiler {
     /// Lower HIR to a fresh module with stdlib metadata routed and
     /// per-fn `target-cpu` / `target-features` attrs sourced from the
     /// host — only where an LLVM pass pipeline runs (`-O ≥ 2`) AND the
-    /// effective target is the host (`host_tuned_cpu_attrs`). Below that, and
+    /// effective target is the host ([`Compiler::host_tuning`]). Below that, and
     /// for a cross-compile target, the attrs stay empty (generic CPU) for
     /// portable codegen.
     pub(crate) fn compile_module<'ctx>(
@@ -138,7 +137,7 @@ impl Compiler {
         // ELF only: put each defined symbol in its own section so the
         // linker's `--gc-sections` (passed only for ELF) can drop an
         // unreferenced symbol's whole section — the manual equivalent of
-        // `-ffunction-sections` inkwell 0.9 cannot request on the machine.
+        // `-ffunction-sections` the kernel's `build_machine` does not expose.
         // Runs after internalize/globaldce so it only tags the survivors,
         // and never on the reproducible `stdlib.bc` / `runtime.bc` blobs
         // (they bypass `prepare_user_module` via `compile_hir_to_bitcode`).
