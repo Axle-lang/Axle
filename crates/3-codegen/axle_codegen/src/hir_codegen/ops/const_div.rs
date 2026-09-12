@@ -16,6 +16,7 @@ use axle_hir::ArithOp;
 
 use axle_codegen_kernel::compare::Signedness;
 use axle_codegen_kernel::ir::Int;
+use axle_codegen_kernel::widths::SignFill;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
@@ -67,7 +68,7 @@ pub(in crate::hir_codegen) fn const_int_div_strength_reduce<'ctx, 'hir>(
                 .ir()
                 .right_shift(l, k_c, Signedness::Unsigned, labels::LL_LSHR)?,
             ArithOp::Mod => {
-                let mask = ty.const_bits(u - 1, false);
+                let mask = ty.const_bits(u - 1, SignFill::Zeroed);
                 cg.ir().and(l, mask, labels::LL_AND)?
             }
             _ => return Ok(None),
@@ -146,7 +147,7 @@ fn magic_div_i64<'ctx, 'hir>(
     let ty = l.repr();
     let (magic, s) = strength_reduce::signed_magic_64(c);
     // mulhiₛ(l, M): the shared kernel primitive.
-    let m = ty.const_bits(magic as u64, true);
+    let m = ty.const_bits(magic as u64, SignFill::SignExtended);
     let mut q = cg.ir().mulhi_signed(l, m, labels::LL_MAGIC_MULHI)?;
     // The magic omits a copy of the numerator when its sign disagrees with M.
     // Selected at compile time from the known `(c, magic)` signs — one `add` /
@@ -163,7 +164,7 @@ fn magic_div_i64<'ctx, 'hir>(
     let out = match op {
         ArithOp::Div => quotient,
         ArithOp::Mod => {
-            let d_c = ty.const_bits(c as u64, true);
+            let d_c = ty.const_bits(c as u64, SignFill::SignExtended);
             magic_remainder(cg, l, quotient, d_c)?
         }
         _ => return Ok(None),

@@ -11,6 +11,7 @@ use axle_hir::{CallEffect, HirExpr, HirExprKind, Interval, ProvenRange, POS_INF}
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::{IntCmp, OrderRel};
 use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::widths::SignFill;
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;
@@ -157,7 +158,7 @@ fn announce_arg_range<'ctx>(
     if lo < 0 {
         return Ok(());
     }
-    let lo_const = cg.ir().const_bits(int_ty, lo as u64, false);
+    let lo_const = cg.ir().const_bits(int_ty, lo as u64, SignFill::Zeroed);
     let ge = cg.ir().int_compare(
         IntCmp::signed(OrderRel::Ge),
         iv,
@@ -166,7 +167,7 @@ fn announce_arg_range<'ctx>(
     )?;
     assume::emit_assume(cg, ge)?;
     if hi != POS_INF {
-        let hi_const = cg.ir().const_bits(int_ty, hi as u64, false);
+        let hi_const = cg.ir().const_bits(int_ty, hi as u64, SignFill::Zeroed);
         let le = cg.ir().int_compare(
             IntCmp::signed(OrderRel::Le),
             iv,
@@ -518,7 +519,7 @@ mod tests {
         let hir = HirProgram::default();
         let mut cg = cg_with_entry(&context, &hir);
         let i32_ty = cg.types().int(IntBits::B32);
-        let receiver = Value::from(i32_ty.const_bits(11, false));
+        let receiver = Value::from(i32_ty.const_bits(11, SignFill::Zeroed));
         let args = vec![
             HirExpr::new(
                 HirNodeId::new(1),

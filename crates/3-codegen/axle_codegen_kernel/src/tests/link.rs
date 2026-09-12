@@ -25,6 +25,7 @@ use crate::link::{
     LL_ATTR_TARGET_FEATURES,
 };
 use crate::module::{Linkage, Module};
+use crate::widths::SignFill;
 
 /// A textual leaf: one definition carrying host-CPU tuning (which the import
 /// paths strip) and one declaration (which they must leave alone). Trailing
@@ -56,7 +57,11 @@ fn dest_calling_leaf(ctx: &Context) -> Module<'_> {
     let ir = builder.ir();
     ir.position(ir.append_in(caller, "entry"));
     let call = ir
-        .call(leaf, &CallArgs::new().and(i64t.const_bits(1, false)), "c")
+        .call(
+            leaf,
+            &CallArgs::new().and(i64t.const_bits(1, SignFill::Zeroed)),
+            "c",
+        )
         .expect("a direct call to a declared function builds");
     let v = call_site_basic(call).expect("leaf returns i64, so the call yields a basic value");
     ir.ret(Some(v)).expect("ret builds");
@@ -186,7 +191,7 @@ fn test_link_bitcode_module_accepts_inkwell_written_bitcode() {
     let builder = ctx.open_builder();
     let ir = builder.ir();
     ir.position(ir.append_in(f, "entry"));
-    ir.ret(Some(i64t.const_bits(7, false).into()))
+    ir.ret(Some(i64t.const_bits(7, SignFill::Zeroed).into()))
         .expect("ret 7");
     let blob = source.bitcode();
 
@@ -237,7 +242,7 @@ fn crate_shaped_bitcode(ctx: &Context) -> Vec<u8> {
 
     // A defined global (the shape that collides) and a defined function.
     let g = m.declare_global("crate_global", i64t);
-    g.set_initializer(i64t.const_bits(7, false));
+    g.set_initializer(i64t.const_bits(7, SignFill::Zeroed));
 
     let f = m.declare_function("leaf", FnParams::new().and(i64t).fn_type(i64t), None);
     let builder = ctx.open_builder();

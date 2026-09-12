@@ -11,6 +11,7 @@ use axle_hir::{HirExpr, VectorShape};
 
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::widths::SignFill;
 
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
@@ -58,7 +59,7 @@ pub(super) fn lower_literal_construct<'ctx, 'hir>(
     for (i, arg) in args.iter().enumerate() {
         let val = cg.lower_expr(arg)?;
         let i32_ty = cg.types().int(IntBits::B32);
-        let idx = cg.ir().const_bits(i32_ty, i as u64, false);
+        let idx = cg.ir().const_bits(i32_ty, i as u64, SignFill::Zeroed);
         let next = cg.ir().insert_element(
             downcast::expect_vector(cur, "vector literal accumulator is a vector")?,
             val,

@@ -94,6 +94,7 @@ pub use call_args::{ArgMismatch, CallArgs, FnParams};
 pub use callable::{code_fn_type, CallShape};
 pub use compare::{FloatCmp, IntCmp, OrderRel, Signedness};
 pub use cond::Cond;
+pub use consts::SignFill;
 pub use downcast::{
     call_site_basic, expect_array_type, expect_float, expect_float_type, expect_int,
     expect_int_type, expect_ptr, expect_ptr_type, expect_struct, expect_struct_type, expect_vector,

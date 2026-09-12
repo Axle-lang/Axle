@@ -5,6 +5,7 @@ use axle_common::IntBits;
 
 use crate::caches::{LlvmTypeIdentity, SsaIdentity};
 use crate::ir::Context;
+use crate::widths::SignFill;
 
 /// Two instructions with identical operands are two instructions, and the
 /// whole point of keying a CSE cache on identity is that they do not share a
@@ -75,7 +76,7 @@ fn test_llvm_type_id_is_equal_for_one_interned_type() {
 fn test_a_value_and_a_type_answer_through_different_traits() {
     let ctx = Context::new();
     let i64t = ctx.types().int(IntBits::B64);
-    let konst = i64t.const_bits(7, false);
+    let konst = i64t.const_bits(7, SignFill::Zeroed);
 
     let _value = konst.ssa_id();
     let _ty = i64t.llvm_type_id();

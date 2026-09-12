@@ -13,6 +13,7 @@ use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::{FloatCmp, IntCmp};
 use axle_codegen_kernel::ir::{Cond, Int, Vector};
 use axle_codegen_kernel::types::VectorRepr;
+use axle_codegen_kernel::widths::SignFill;
 use axle_codegen_kernel::{downcast, module};
 
 use super::guard_msg;
@@ -61,7 +62,9 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
             )?;
             let neg_one_lane = elem.const_all_ones();
             let width = elem.bits();
-            let int_min_lane = cg.ir().const_bits(elem, HirType::int_min_u64(width), false);
+            let int_min_lane =
+                cg.ir()
+                    .const_bits(elem, HirType::int_min_u64(width), SignFill::Zeroed);
             let neg_one = splat_int(neg_one_lane, vec_ty);
             let int_min = splat_int(int_min_lane, vec_ty);
 

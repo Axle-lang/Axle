@@ -103,6 +103,7 @@ mod tests {
 
     use super::*;
     use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
+    use axle_codegen_kernel::widths::SignFill;
 
     /// Build a bare `ProgramCodegen` positioned in a fresh `void()`
     /// entry block, with one alloca'd pointer usable as the memset dst.
@@ -136,7 +137,10 @@ mod tests {
         let context = Context::new();
         let hir = HirProgram::default();
         let (mut cg, dst) = cg_with_ptr(&context, &hir);
-        let byte = context.types().int(IntBits::B8).const_bits(0, false);
+        let byte = context
+            .types()
+            .int(IntBits::B8)
+            .const_bits(0, SignFill::Zeroed);
         emit_memset_inline(&mut cg, dst, byte, 8, 8).expect("emit must succeed");
         cg.ir().ret(None).expect("terminate probe");
         let ir = cg.mcg.module.ir_text();

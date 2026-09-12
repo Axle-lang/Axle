@@ -195,6 +195,7 @@ mod tests {
     use axle_codegen_kernel::module::Linkage;
 
     use super::{apply_section_partitioning, internalize_post_link, prune_dead_externals};
+    use axle_codegen_kernel::widths::SignFill;
 
     /// `prune_dead_externals` deletes exactly the bodyless declares with
     /// no remaining uses: a *used* declare is kept (an operand dangle
@@ -263,7 +264,7 @@ mod tests {
         // (c) a defined global — must be LEFT ALONE (data-sections is unsafe:
         // a thread-local would land in `.data.*` with a TLS flag conflict).
         let g = module.declare_global("myvar", i32_ty);
-        g.set_initializer(i32_ty.const_bits(0, false));
+        g.set_initializer(i32_ty.const_bits(0, SignFill::Zeroed));
 
         apply_section_partitioning(&module);
 
@@ -295,7 +296,7 @@ mod tests {
         let ctx = Context::new();
         let module = ctx.open_module("globals_probe");
         let i32_ty = ctx.types().int(IntBits::B32);
-        let zero = i32_ty.const_bits(0, false);
+        let zero = i32_ty.const_bits(0, SignFill::Zeroed);
 
         // (a) External + initializer → a defined, exported global
         // (a stdlib vtable / RTTI / string-pool shape) → demote to Internal.

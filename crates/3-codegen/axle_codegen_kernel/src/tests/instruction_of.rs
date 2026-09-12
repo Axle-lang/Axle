@@ -6,6 +6,7 @@ use axle_common::IntBits;
 use super::i64_fn_fixture;
 use crate::downcast::instruction_of;
 use crate::ir::Context;
+use crate::widths::SignFill;
 
 /// A value produced by an instruction answers with it — the question every
 /// site that annotates a value (an alignment, a `!range`, a fast-math flag)
@@ -31,7 +32,10 @@ fn test_instruction_of_answers_for_an_emitted_instruction() {
 fn test_instruction_of_is_absent_for_a_constant_and_a_parameter() {
     let ctx = Context::new();
     let (_module, _builder, f) = i64_fn_fixture(&ctx);
-    let konst = ctx.types().int(IntBits::B64).const_bits(7, false);
+    let konst = ctx
+        .types()
+        .int(IntBits::B64)
+        .const_bits(7, SignFill::Zeroed);
     let param = f
         .param(0)
         .expect("the fixture takes one i64")

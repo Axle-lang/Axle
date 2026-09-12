@@ -17,6 +17,7 @@ use axle_codegen_kernel::compare::{IntCmp, OrderRel};
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Addr, Function, Int, Pointer};
 use axle_codegen_kernel::regions::{CondBranch, CondBranchElse, CondBranchLabels};
+use axle_codegen_kernel::widths::SignFill;
 
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::alloc::arena_inline::{
@@ -100,8 +101,8 @@ fn emit_bump_check<'ctx, 'hir>(
     let i64_ty = cg.types().int(IntBits::B64);
     // Cursor from the mem2reg-promoted slot, not the thread-local global.
     let cur = cg.ir().load_int_at(slot, labels::LL_ARENA_CUR_LOAD)?;
-    let align_minus_one = i64_ty.const_bits(align - 1, false);
-    let neg_align = i64_ty.const_bits(!(align - 1), false);
+    let align_minus_one = i64_ty.const_bits(align - 1, SignFill::Zeroed);
+    let neg_align = i64_ty.const_bits(!(align - 1), SignFill::Zeroed);
     let cur_plus = cg
         .ir()
         .int_add(cur, align_minus_one, labels::LL_ARENA_CUR_BUMPED)?;

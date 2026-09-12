@@ -20,6 +20,7 @@ use crate::downcast::expect_int;
 use crate::ir::{Context, IrError};
 use crate::types::FloatBits;
 use crate::widths::Abi64Encoding;
+use crate::widths::SignFill;
 
 /// An encoding paired with an `i64` bit pattern it can carry exactly.
 struct RoundTrip {
@@ -90,7 +91,7 @@ fn test_abi64_widen_of_narrow_returns_the_original_slot_for_every_encoding() {
     let i64_ty = ctx.types().int(IntBits::B64);
 
     for case in round_trips() {
-        let raw = i64_ty.const_bits(case.raw, false);
+        let raw = i64_ty.const_bits(case.raw, SignFill::Zeroed);
         let narrowed = fb
             .narrow_from_abi64(raw, case.encoding, "narrow")
             .unwrap_or_else(|e| panic!("narrow of {} must succeed: {e:?}", case.what));
@@ -169,7 +170,10 @@ fn test_abi64_unit_widens_to_zero_and_narrows_back_to_zero() {
 
     let widened = fb
         .widen_to_abi64(
-            ctx.types().int(IntBits::B32).const_bits(7, false).into(),
+            ctx.types()
+                .int(IntBits::B32)
+                .const_bits(7, SignFill::Zeroed)
+                .into(),
             Abi64Encoding::Unit,
             "unit",
         )
@@ -205,7 +209,11 @@ fn test_abi64_widen_with_a_mismatched_value_kind_is_a_shape_error() {
         Err(IrError::Shape { .. })
     ));
 
-    let int = ctx.types().int(IntBits::B32).const_bits(1, false).into();
+    let int = ctx
+        .types()
+        .int(IntBits::B32)
+        .const_bits(1, SignFill::Zeroed)
+        .into();
     assert!(matches!(
         fb.widen_to_abi64(int, Abi64Encoding::FloatBits { bits: 64 }, "bad"),
         Err(IrError::Shape { .. })
@@ -225,7 +233,11 @@ fn test_abi64_widen_with_an_unexpected_int_width_is_a_shape_error() {
     let (_module, builder, _f) = super::i64_fn_fixture(&ctx);
     let fb = builder.ir();
 
-    let i32_value = ctx.types().int(IntBits::B32).const_bits(1, false).into();
+    let i32_value = ctx
+        .types()
+        .int(IntBits::B32)
+        .const_bits(1, SignFill::Zeroed)
+        .into();
     match fb.widen_to_abi64(i32_value, Abi64Encoding::SignedInt { bits: 16 }, "bad") {
         Err(IrError::Shape { invariant: msg, .. }) => assert!(
             msg.contains("width"),
@@ -244,7 +256,10 @@ fn test_abi64_narrow_from_a_non_i64_slot_is_a_shape_error() {
     let (_module, builder, _f) = super::i64_fn_fixture(&ctx);
     let fb = builder.ir();
 
-    let too_narrow = ctx.types().int(IntBits::B32).const_bits(1, false);
+    let too_narrow = ctx
+        .types()
+        .int(IntBits::B32)
+        .const_bits(1, SignFill::Zeroed);
     assert!(matches!(
         fb.narrow_from_abi64(too_narrow, Abi64Encoding::SignedInt { bits: 32 }, "bad"),
         Err(IrError::Shape { .. })
@@ -302,7 +317,7 @@ fn test_abi64_integer_widths_round_trip_up_to_the_slot_and_are_refused_past_it()
     for bits in [1u32, 7, 8, 63, 64] {
         // The all-ones pattern of `bits` bits: the witness that separates a
         // sign-extending widen from a zero-extending one at every width.
-        let raw = i64t.const_bits(u64::MAX >> (64 - bits), false);
+        let raw = i64t.const_bits(u64::MAX >> (64 - bits), SignFill::Zeroed);
         for encoding in [
             Abi64Encoding::SignedInt { bits },
             Abi64Encoding::UnsignedInt { bits },
@@ -361,7 +376,11 @@ fn test_abi64_boxed_widen_refuses_a_non_pointer_value() {
     let (_module, builder, _f) = super::i64_fn_fixture(&ctx);
     let fb = builder.ir();
 
-    let int = ctx.types().int(IntBits::B64).const_bits(1, false).into();
+    let int = ctx
+        .types()
+        .int(IntBits::B64)
+        .const_bits(1, SignFill::Zeroed)
+        .into();
     assert!(
         matches!(
             fb.widen_to_abi64(int, Abi64Encoding::Boxed, "bad"),

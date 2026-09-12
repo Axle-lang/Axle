@@ -28,6 +28,7 @@ use axle_common::IntBits;
 use super::i64_fn_fixture;
 use crate::ir::{Context, ElemGep, IrError};
 use crate::types::{array_type_of, Packing};
+use crate::widths::SignFill;
 
 #[test]
 fn test_gep_in_bounds_on_an_array_emits_an_inbounds_gep() {
@@ -43,12 +44,13 @@ fn test_gep_in_bounds_on_an_array_emits_an_inbounds_gep() {
         fb.gep_in_bounds(
             arr_ty,
             base,
-            &[i64t.const_zero(), i64t.const_bits(2, false)],
+            &[i64t.const_zero(), i64t.const_bits(2, SignFill::Zeroed)],
             "e",
         )
     }
     .unwrap();
-    fb.store(elem, i64t.const_bits(7, false)).unwrap();
+    fb.store(elem, i64t.const_bits(7, SignFill::Zeroed))
+        .unwrap();
     fb.ret(Some(i64t.const_zero().into())).unwrap();
 
     let ir = module.ir_text();
@@ -78,12 +80,13 @@ fn test_gep_without_inbounds_omits_the_inbounds_flag() {
         fb.gep(
             arr_ty,
             base,
-            &[i64t.const_zero(), i64t.const_bits(2, false)],
+            &[i64t.const_zero(), i64t.const_bits(2, SignFill::Zeroed)],
             "e",
         )
     }
     .unwrap();
-    fb.store(elem, i64t.const_bits(7, false)).unwrap();
+    fb.store(elem, i64t.const_bits(7, SignFill::Zeroed))
+        .unwrap();
     fb.ret(Some(i64t.const_zero().into())).unwrap();
 
     let ir = module.ir_text();
@@ -182,9 +185,15 @@ fn test_byte_gep_negative_offset_steps_back_by_bytes_not_elements() {
     let data = fb.struct_gep(obj_ty, obj, 1, "data").unwrap();
     // SAFETY (test): `data` points at field 1 of `obj`, so stepping back 8
     // bytes lands on field 0 — inside the same allocation.
-    let hdr =
-        unsafe { fb.byte_gep(data.ptr(), i64t.const_bits((-8i64) as u64, true), "hdr") }.unwrap();
-    fb.store(hdr, i64t.const_bits(1, false)).unwrap();
+    let hdr = unsafe {
+        fb.byte_gep(
+            data.ptr(),
+            i64t.const_bits((-8i64) as u64, SignFill::SignExtended),
+            "hdr",
+        )
+    }
+    .unwrap();
+    fb.store(hdr, i64t.const_bits(1, SignFill::Zeroed)).unwrap();
     fb.ret(Some(i64t.const_zero().into())).unwrap();
 
     let ir = module.ir_text();
@@ -214,8 +223,8 @@ fn test_byte_gep_positive_offset_lands_mid_element() {
     // 4 is not a multiple of the i64 element size: an element-scaled step
     // could not express this address at all, so it pins byte granularity.
     // SAFETY (test): byte 4 is inside a 32-byte allocation.
-    let mid = unsafe { fb.byte_gep(base, i64t.const_bits(4, false), "mid") }.unwrap();
-    fb.store(mid, i32t.const_bits(1, false)).unwrap();
+    let mid = unsafe { fb.byte_gep(base, i64t.const_bits(4, SignFill::Zeroed), "mid") }.unwrap();
+    fb.store(mid, i32t.const_bits(1, SignFill::Zeroed)).unwrap();
     fb.ret(Some(i64t.const_zero().into())).unwrap();
 
     let ir = module.ir_text();
@@ -289,8 +298,10 @@ fn test_element_gep_inline_emits_two_index_gep_on_the_array_type() {
     let base = fb.alloca_in_entry(arr_ty, "arr").unwrap();
     let shape = ElemGep::Inline(arr_ty);
     // SAFETY (test): `base` is a 4-element allocation; index 2 is inside it.
-    let elem = unsafe { fb.element_gep(shape, base, i64t.const_bits(2, false), "e") }.unwrap();
-    fb.store_at(elem, i64t.const_bits(7, false)).unwrap();
+    let elem =
+        unsafe { fb.element_gep(shape, base, i64t.const_bits(2, SignFill::Zeroed), "e") }.unwrap();
+    fb.store_at(elem, i64t.const_bits(7, SignFill::Zeroed))
+        .unwrap();
     fb.ret(Some(i64t.const_zero().into())).unwrap();
 
     let ir = module.ir_text();
@@ -323,8 +334,9 @@ fn test_element_gep_flat_emits_single_index_gep_on_the_element_type() {
     .unwrap();
     let shape = ElemGep::Flat(i64t.into());
     // SAFETY (test): the address is formed but never dereferenced.
-    let elem = unsafe { fb.element_gep(shape, buf, i64t.const_bits(3, false), "e") }.unwrap();
-    let _ = fb.store_at(elem, i64t.const_bits(7, false));
+    let elem =
+        unsafe { fb.element_gep(shape, buf, i64t.const_bits(3, SignFill::Zeroed), "e") }.unwrap();
+    let _ = fb.store_at(elem, i64t.const_bits(7, SignFill::Zeroed));
     fb.ret(Some(i64t.const_zero().into())).unwrap();
 
     let ir = module.ir_text();

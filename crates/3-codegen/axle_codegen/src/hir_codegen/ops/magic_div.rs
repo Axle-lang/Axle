@@ -40,6 +40,7 @@ use axle_codegen_kernel::compare::{IntCmp, OrderRel, Signedness};
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::Int;
 use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels};
+use axle_codegen_kernel::widths::SignFill;
 
 use super::arith::arith_int;
 use super::const_div::{magic_remainder, shift_and_signbit};
@@ -166,7 +167,7 @@ fn emit_magic<'ctx, 'hir>(
 
     // `aux` packs `shift` in byte 0 and `add + 1` in byte 1 (so `add ∈ {−1,0,1}`
     // survives as an unsigned byte). Unpack both.
-    let byte_mask = i64_ty.const_bits(0xff, false);
+    let byte_mask = i64_ty.const_bits(0xff, SignFill::Zeroed);
     let shift = cg.ir().and(aux, byte_mask, labels::LL_MAGIC_SHIFT)?;
     let eight = cg.ir().const_exact(i64_ty, 8)?;
     let add_hi = cg

@@ -14,6 +14,7 @@ use axle_hir::{ArithOp, HirArithBinary, HirType, Interval, ProvenRange, ScalarSi
 
 use axle_codegen_kernel::compare::{FloatCmp, IntCmp};
 use axle_codegen_kernel::ir::{Float, Int};
+use axle_codegen_kernel::widths::SignFill;
 
 use super::guard_msg;
 use crate::error::CodegenError;
@@ -144,12 +145,12 @@ fn emit_signed_div_guard<'ctx, 'hir>(
     let neg_one = int_ty.const_all_ones();
     let width = int_ty.bits();
     // INT_MIN as a width-correct constant (sign bit set, rest clear).
-    // `const_bits(int_ty, 0x8000…, false)` works for every supported width and
+    // `const_bits(int_ty, 0x8000…, SignFill::Zeroed)` works for every supported width and
     // matches LLVM's IntegerType layout. The bit pattern is the shared
     // `HirType::int_min_u64` so the scalar and vector guards agree.
     let int_min = cg
         .ir()
-        .const_bits(int_ty, HirType::int_min_u64(width), false);
+        .const_bits(int_ty, HirType::int_min_u64(width), SignFill::Zeroed);
 
     let r_is_zero = cg
         .ir()

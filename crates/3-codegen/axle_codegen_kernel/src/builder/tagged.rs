@@ -76,6 +76,7 @@ mod tests {
     use super::*;
     use crate::ir::Context;
     use crate::types::{array_type_of, Packing, Repr};
+    use crate::widths::SignFill;
 
     /// The nominal shape: a payload-free `{ i32 }` takes the selector and
     /// nothing else, and comes back a constant.
@@ -85,8 +86,13 @@ mod tests {
         let st = ctx
             .types()
             .struct_of(&[ctx.types().int(IntBits::B32).into()], Packing::Padded);
-        let v = tag_first_constant(st, ctx.types().int(IntBits::B32).const_bits(7, false))
-            .expect("a { i32 } struct has an integer field 0 at the tag's width");
+        let v = tag_first_constant(
+            st,
+            ctx.types()
+                .int(IntBits::B32)
+                .const_bits(7, SignFill::Zeroed),
+        )
+        .expect("a { i32 } struct has an integer field 0 at the tag's width");
         assert!(v.is_const(), "the aggregate must stay a constant");
         assert_eq!(v.repr().field_count(), 1);
     }
@@ -105,8 +111,13 @@ mod tests {
             &[ctx.types().int(IntBits::B32).into(), payload],
             Packing::Padded,
         );
-        let v = tag_first_constant(st, ctx.types().int(IntBits::B32).const_bits(3, false))
-            .expect("a { i32, [2 x i64] } struct has an integer field 0 at the tag's width");
+        let v = tag_first_constant(
+            st,
+            ctx.types()
+                .int(IntBits::B32)
+                .const_bits(3, SignFill::Zeroed),
+        )
+        .expect("a { i32, [2 x i64] } struct has an integer field 0 at the tag's width");
         assert!(v.is_const());
         assert_eq!(v.repr().field_count(), 2);
     }
@@ -120,7 +131,12 @@ mod tests {
         let st = ctx
             .types()
             .struct_of(&[ctx.types().int(IntBits::B32).into()], Packing::Padded);
-        let err = tag_first_constant(st, ctx.types().int(IntBits::B64).const_bits(1, false));
+        let err = tag_first_constant(
+            st,
+            ctx.types()
+                .int(IntBits::B64)
+                .const_bits(1, SignFill::Zeroed),
+        );
         assert!(
             matches!(err, Err(IrError::Shape { invariant, .. }) if invariant == TAG_WIDTH_MISMATCH),
             "an i64 tag in an i32 tag field must be refused by width",
@@ -133,7 +149,12 @@ mod tests {
     fn test_tag_first_constant_empty_struct_is_refused() {
         let ctx = Context::new();
         let st = ctx.types().struct_of(&[], Packing::Padded);
-        let err = tag_first_constant(st, ctx.types().int(IntBits::B32).const_bits(1, false));
+        let err = tag_first_constant(
+            st,
+            ctx.types()
+                .int(IntBits::B32)
+                .const_bits(1, SignFill::Zeroed),
+        );
         assert!(
             matches!(err, Err(IrError::Shape { invariant, .. }) if invariant == NO_TAG_FIELD),
             "a fieldless struct has no tag slot and must be refused",
@@ -148,7 +169,12 @@ mod tests {
         let st = ctx
             .types()
             .struct_of(&[ctx.types().pointer().into()], Packing::Padded);
-        let err = tag_first_constant(st, ctx.types().int(IntBits::B32).const_bits(1, false));
+        let err = tag_first_constant(
+            st,
+            ctx.types()
+                .int(IntBits::B32)
+                .const_bits(1, SignFill::Zeroed),
+        );
         assert!(
             matches!(err, Err(IrError::Shape { invariant, .. }) if invariant == TAG_NOT_INT),
             "a pointer field 0 is not a tag slot and must be refused",

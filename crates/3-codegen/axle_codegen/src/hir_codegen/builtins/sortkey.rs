@@ -50,6 +50,7 @@ use axle_hir::{HirExpr, HirType, ScalarSignedness};
 use axle_codegen_kernel::compare::{FloatCmp, Signedness};
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Int, Value};
+use axle_codegen_kernel::widths::SignFill;
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;
@@ -169,13 +170,13 @@ fn order_preserving<'ctx, 'hir>(
     sign_pos: u64,
 ) -> Result<Int<'ctx>, CodegenError> {
     let ty = bits.repr();
-    let shift = cg.ir().const_bits(ty, sign_pos, false);
+    let shift = cg.ir().const_bits(ty, sign_pos, SignFill::Zeroed);
     // Arithmetic shift: all-ones when the sign bit is set (negative), all
     // zeros otherwise.
     let spread = cg
         .ir()
         .right_shift(bits, shift, Signedness::Signed, labels::LL_NOOP)?;
-    let sign_bit = cg.ir().const_bits(ty, 1u64 << sign_pos, false);
+    let sign_bit = cg.ir().const_bits(ty, 1u64 << sign_pos, SignFill::Zeroed);
     let mask = cg.ir().or(spread, sign_bit, labels::LL_NOOP)?;
     Ok(cg.ir().xor(bits, mask, labels::LL_NOOP)?)
 }

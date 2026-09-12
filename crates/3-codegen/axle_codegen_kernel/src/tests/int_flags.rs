@@ -10,6 +10,7 @@ use axle_common::IntBits;
 
 use crate::builder::IntWrapFlags;
 use crate::ir::Context;
+use crate::widths::SignFill;
 
 /// Build `fn f(i64 a) -> i64 { ret a + a }` with `flags` on the addition and
 /// hand back the printed module. Two uses of the same parameter keep the
@@ -96,8 +97,8 @@ fn test_int_add_flags_constant_operands_fold_to_the_sum() {
 
     let sum = fb
         .int_add_flags(
-            i64_ty.const_bits(20, false),
-            i64_ty.const_bits(22, false),
+            i64_ty.const_bits(20, SignFill::Zeroed),
+            i64_ty.const_bits(22, SignFill::Zeroed),
             IntWrapFlags::NSW_NUW,
             "folded",
         )

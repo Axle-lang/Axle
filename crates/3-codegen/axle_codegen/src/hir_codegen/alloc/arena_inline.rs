@@ -45,6 +45,7 @@ use axle_codegen_kernel::compare::{IntCmp, Signedness};
 use axle_codegen_kernel::ir::{Addr, Int};
 use axle_codegen_kernel::module;
 use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels};
+use axle_codegen_kernel::widths::SignFill;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
@@ -176,9 +177,9 @@ pub(in crate::hir_codegen) fn emit_arena_mark<'ctx, 'hir>(
     // mark = (chunks << 48) | (bigs << 32) | (cursor & 0xFFFFFFFF).
     // The runtime's `axle_arena_reset_to_mark` unpacks the same layout; the
     // packing/unpacking constants are the two halves of one contract.
-    let sh48 = i64_ty.const_bits(ARENA_MARK_CHUNKS_SHIFT as u64, false);
-    let sh32 = i64_ty.const_bits(ARENA_MARK_BIGS_SHIFT as u64, false);
-    let lo_mask = i64_ty.const_bits(ARENA_MARK_CURSOR_MASK, false);
+    let sh48 = i64_ty.const_bits(ARENA_MARK_CHUNKS_SHIFT as u64, SignFill::Zeroed);
+    let sh32 = i64_ty.const_bits(ARENA_MARK_BIGS_SHIFT as u64, SignFill::Zeroed);
+    let lo_mask = i64_ty.const_bits(ARENA_MARK_CURSOR_MASK, SignFill::Zeroed);
     let chunks_hi = cg.ir().left_shift(chunks, sh48, labels::LL_NOOP)?;
     let bigs_mid = cg.ir().left_shift(bigs, sh32, labels::LL_NOOP)?;
     let cursor_lo = cg.ir().and(cursor, lo_mask, labels::LL_NOOP)?;
@@ -321,10 +322,10 @@ pub(in crate::hir_codegen) fn emit_arena_reset_to_mark<'ctx, 'hir>(
 
     // Unpack the marked state — the exact inverse of the pack in
     // `emit_arena_mark` / the runtime's slow reset.
-    let sh48 = i64_ty.const_bits(ARENA_MARK_CHUNKS_SHIFT as u64, false);
-    let sh32 = i64_ty.const_bits(ARENA_MARK_BIGS_SHIFT as u64, false);
-    let bigs_mask = i64_ty.const_bits(ARENA_MARK_COUNT_MASK, false);
-    let lo_mask = i64_ty.const_bits(ARENA_MARK_CURSOR_MASK, false);
+    let sh48 = i64_ty.const_bits(ARENA_MARK_CHUNKS_SHIFT as u64, SignFill::Zeroed);
+    let sh32 = i64_ty.const_bits(ARENA_MARK_BIGS_SHIFT as u64, SignFill::Zeroed);
+    let bigs_mask = i64_ty.const_bits(ARENA_MARK_COUNT_MASK, SignFill::Zeroed);
+    let lo_mask = i64_ty.const_bits(ARENA_MARK_CURSOR_MASK, SignFill::Zeroed);
     let marked_chunks = cg
         .ir()
         .right_shift(mark, sh48, Signedness::Unsigned, labels::LL_NOOP)?;

@@ -7,6 +7,7 @@ use super::{i64_fn_fixture, is_conditional_branch};
 use crate::builder::{IntCmp, OrderRel};
 use crate::ir::Context;
 use crate::regions::{FastPath, FastPathLabels};
+use crate::widths::SignFill;
 
 fn labels() -> FastPathLabels<'static> {
     FastPathLabels {
@@ -44,7 +45,7 @@ fn test_fast_path_seals_a_verifiable_two_precondition_phi() {
         .int_compare(
             IntCmp::signed(OrderRel::Lt),
             x,
-            i64t.const_bits(64, false),
+            i64t.const_bits(64, SignFill::Zeroed),
             "small",
         )
         .expect("the second condition, safe only past the first");
@@ -202,7 +203,7 @@ fn test_fast_path_lays_the_fallback_and_join_behind_the_hot_blocks() {
         .int_compare(
             IntCmp::signed(OrderRel::Lt),
             x,
-            i64t.const_bits(64, false),
+            i64t.const_bits(64, SignFill::Zeroed),
             "small",
         )
         .expect("the second condition");

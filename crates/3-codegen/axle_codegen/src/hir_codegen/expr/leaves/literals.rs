@@ -10,6 +10,7 @@ use axle_hir::HirType;
 
 use axle_codegen_kernel::ir::Value;
 use axle_codegen_kernel::types::FloatBits;
+use axle_codegen_kernel::widths::SignFill;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -60,7 +61,7 @@ pub(in crate::hir_codegen) fn lower_char<'ctx, 'hir>(
 ) -> Result<Value<'ctx>, CodegenError> {
     Ok(cg
         .ir()
-        .const_bits(cg.types().int(IntBits::B32), value as u64, false)
+        .const_bits(cg.types().int(IntBits::B32), value as u64, SignFill::Zeroed)
         .into())
 }
 

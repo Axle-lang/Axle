@@ -17,6 +17,7 @@ use super::i64_fn_fixture;
 use crate::builder::IntCmp;
 use crate::ir::Context;
 use crate::regions::{TagSwitch, TagSwitchLabels};
+use crate::widths::SignFill;
 
 fn labels() -> TagSwitchLabels<'static> {
     TagSwitchLabels {
@@ -42,8 +43,9 @@ fn test_tag_switch_emits_a_verifiable_switch_over_its_arms() {
     let default_bb = fb.append_in(f, "default");
     let mut sw = TagSwitch::open(&fb, tag, labels()).expect("open in the entry block");
     for k in 0..2u64 {
-        sw.arm(&fb, i64t.const_bits(k, false)).expect("arm");
-        fb.int_add(tag, i64t.const_bits(k, false), "work")
+        sw.arm(&fb, i64t.const_bits(k, SignFill::Zeroed))
+            .expect("arm");
+        fb.int_add(tag, i64t.const_bits(k, SignFill::Zeroed), "work")
             .expect("emit the case's work");
     }
     let cont = sw.cont();
@@ -125,9 +127,9 @@ fn test_tag_switch_leaves_a_self_terminated_case_alone() {
     let default_bb = fb.append_in(f, "default");
     let mut sw = TagSwitch::open(&fb, tag, labels()).expect("open");
     sw.arm(&fb, i64t.const_zero()).expect("arm");
-    fb.ret(Some(i64t.const_bits(7, false).into()))
+    fb.ret(Some(i64t.const_bits(7, SignFill::Zeroed).into()))
         .expect("the case returns on its own");
-    sw.arm(&fb, i64t.const_bits(1, false))
+    sw.arm(&fb, i64t.const_bits(1, SignFill::Zeroed))
         .expect("the next arm opens after a terminated one");
     let cont = sw.cont();
     sw.close(&fb, default_bb).expect("close");

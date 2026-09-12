@@ -31,6 +31,7 @@ use axle_common::IntBits;
 
 use crate::builder::Types;
 use crate::ir_module::Module;
+use crate::widths::SignFill;
 
 /// The relocation models a back end may ask for.
 ///
@@ -365,7 +366,9 @@ pub fn pin_reloc_flags<'ctx>(module: &Module<'ctx>, reloc: Reloc, types: Types<'
     if reloc != Reloc::Pic {
         return;
     }
-    let level = types.int(IntBits::B32).const_bits(PIC_PIE_LEVEL, false);
+    let level = types
+        .int(IntBits::B32)
+        .const_bits(PIC_PIE_LEVEL, SignFill::Zeroed);
     module.set_flag_once(FLAG_PIC_LEVEL, level);
     module.set_flag_once(FLAG_PIE_LEVEL, level);
 }

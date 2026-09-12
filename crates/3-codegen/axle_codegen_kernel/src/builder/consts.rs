@@ -41,6 +41,60 @@ const WIDTH_HAS_NO_WINDOW: &str = "no window for a width past 64 bits";
 /// that `zeroinitializer` whatever the count turns out to be.
 const NO_SCALABLE_VECTOR: &str = "a scalable vector has no statically sized undefined value";
 
+/// What fills the bits above a pattern's own width.
+///
+/// The pattern door takes a `u64`, and a type wider than the pattern has bits
+/// left over. Which value they take is not a property of the number — `0xFF` at
+/// `i32` is `255` zero-filled and `-1` sign-extended — so the site that wrote
+/// the pattern is the only one that can say.
+///
+/// An enum and not a `bool`, because `const_bits(ty, mask, SignFill::Zeroed)` names the
+/// question nowhere: a reader has to find the signature to learn what `false`
+/// refused (CONV-015). It is also the direction that goes wrong silently — a
+/// mask filled with ones where zeroes were meant is a valid constant, and the
+/// `and` that keeps those bits reports nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignFill {
+    /// The pattern's high bit fills the width above it — what a negative
+    /// literal and an all-ones mask need.
+    SignExtended,
+    /// Zeroes fill it — the reading of an unsigned count, an offset, a shift
+    /// amount or a tag.
+    Zeroed,
+}
+
+impl SignFill {
+    /// The fill a value's own sign asks for: sign-extended when it is
+    /// negative, zeroed otherwise.
+    ///
+    /// The bridge for the sites that compute the answer rather than write it —
+    /// [`FnBuilder::const_exact`] and the window guard's bounds, where the
+    /// pattern comes from an `i128` whose sign is the whole of the question.
+    pub fn of_signed(value: i128) -> Self {
+        if value < 0 {
+            Self::SignExtended
+        } else {
+            Self::Zeroed
+        }
+    }
+
+    /// The fill a reading asks for, where the caller already holds the
+    /// signedness as a flag — `IntKind::is_signed`, a sema stamp.
+    pub fn from_signed(signed: bool) -> Self {
+        if signed {
+            Self::SignExtended
+        } else {
+            Self::Zeroed
+        }
+    }
+
+    /// Whether the high bits take the pattern's sign — the shape LLVM's own
+    /// constant door asks for.
+    pub(crate) fn sign_extends(self) -> bool {
+        matches!(self, Self::SignExtended)
+    }
+}
+
 impl<'ctx> FnBuilder<'ctx, '_> {
     /// `value` as a constant of `repr`, refused when the width does not hold
     /// it.
@@ -66,7 +120,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         // `value as u64` is the full two's-complement pattern, so LLVM
         // truncates it to `bits` and the extension flag has nothing left to
         // decide — see the module doc, and the test that pins it.
-        Ok(self.const_bits(repr, value as u64, value < 0))
+        Ok(self.const_bits(repr, value as u64, SignFill::of_signed(value)))
     }
 
     /// `value` as a constant `bits` wide. [`Self::const_exact`] at a width the
@@ -88,7 +142,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
 
     /// Zero, as wide as `of`.
     pub fn zero_like(&self, of: Int<'ctx>) -> Int<'ctx> {
-        self.const_bits(of.repr(), 0, false)
+        self.const_bits(of.repr(), 0, SignFill::Zeroed)
     }
 
     /// Every bit set, as wide as `of` — the mask a caller ANDs or XORs
@@ -96,16 +150,16 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     pub fn ones_like(&self, of: Int<'ctx>) -> Int<'ctx> {
         // Sign-extending `-1` fills the width whatever it is, which is what
         // `const_all_ones` does and spares naming a second door for it.
-        self.const_bits(of.repr(), u64::MAX, true)
+        self.const_bits(of.repr(), u64::MAX, SignFill::SignExtended)
     }
 
-    /// An integer constant of width `repr` holding the bits of `v`; with
-    /// `sign_extend`, `v`'s high bit fills `repr`.
+    /// An integer constant of width `repr` holding the bits of `v`, with
+    /// `fill` deciding what the width above `v` takes.
     ///
     /// The pattern door — see the module doc. It is the primitive the two
     /// below delegate to.
-    pub fn const_bits(&self, repr: IntRepr<'ctx>, v: u64, sign_extend: bool) -> Int<'ctx> {
-        repr.const_bits(v, sign_extend)
+    pub fn const_bits(&self, repr: IntRepr<'ctx>, v: u64, fill: SignFill) -> Int<'ctx> {
+        repr.const_bits(v, fill)
     }
 
     /// The constant of `kind` denoting `value` — where a source literal stops
@@ -122,7 +176,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         self.const_bits(
             self.int_type_of(kind),
             kind.wrap(value) as u64,
-            kind.is_signed(),
+            SignFill::from_signed(kind.is_signed()),
         )
     }
 
@@ -134,23 +188,27 @@ impl<'ctx> FnBuilder<'ctx, '_> {
 
     /// An `i64` constant equal to `v`.
     pub fn const_i64(&self, v: i64) -> Int<'ctx> {
-        self.const_bits(self.int_type(IntBits::B64), v as u64, true)
+        self.const_bits(
+            self.int_type(IntBits::B64),
+            v as u64,
+            SignFill::SignExtended,
+        )
     }
 
     /// An `i64` constant equal to the unsigned `v`.
     pub fn const_u64(&self, v: u64) -> Int<'ctx> {
-        self.const_bits(self.int_type(IntBits::B64), v, false)
+        self.const_bits(self.int_type(IntBits::B64), v, SignFill::Zeroed)
     }
 
     /// An `i8` constant — one byte of a buffer.
     pub fn const_byte(&self, v: u8) -> Int<'ctx> {
-        self.const_bits(self.int_type(IntBits::B8), u64::from(v), false)
+        self.const_bits(self.int_type(IntBits::B8), u64::from(v), SignFill::Zeroed)
     }
 
     /// An `i1` constant.
     pub fn const_bool(&self, value: bool) -> Cond<'ctx> {
         Cond::wrap(
-            self.const_bits(self.bool_type(), u64::from(value), false)
+            self.const_bits(self.bool_type(), u64::from(value), SignFill::Zeroed)
                 .llvm(),
         )
     }

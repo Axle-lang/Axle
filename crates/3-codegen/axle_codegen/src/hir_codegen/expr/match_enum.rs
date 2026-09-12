@@ -12,6 +12,7 @@ use axle_hir::{LocalId, TypeId};
 use axle_codegen_kernel::compare::IntCmp;
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Cond, Value};
+use axle_codegen_kernel::widths::SignFill;
 
 use super::slot;
 use crate::error::{internal_err, msg, CodegenError};
@@ -37,7 +38,9 @@ pub(super) fn match_enum_variant<'ctx, 'hir>(
         aggregates::unwrap_enum_tag(cg, scrutinee)?,
         "enum scrutinee tag is an integer",
     )?;
-    let disc = cg.ir().const_bits(tag.repr(), discriminant as u64, false);
+    let disc = cg
+        .ir()
+        .const_bits(tag.repr(), discriminant as u64, SignFill::Zeroed);
     let matched = cg
         .ir()
         .int_compare(IntCmp::Eq, tag, disc, labels::LL_MATCH_EQ)?;

@@ -23,6 +23,7 @@ use axle_common::IntBits;
 use axle_hir::{HirLayoutQuery, HirType};
 
 use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::widths::SignFill;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -36,7 +37,11 @@ pub(in crate::hir_codegen) fn lower<'ctx>(
         None => size_of(cg, &q.ty)?,
         Some(index) => offset_of(cg, &q.ty, index)?,
     };
-    Ok(cg.types().int(IntBits::B64).const_bits(bytes, false).into())
+    Ok(cg
+        .types()
+        .int(IntBits::B64)
+        .const_bits(bytes, SignFill::Zeroed)
+        .into())
 }
 
 /// Byte size of `ty` on this target.

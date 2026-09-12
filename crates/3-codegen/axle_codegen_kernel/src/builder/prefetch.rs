@@ -33,7 +33,9 @@
 
 use axle_common::IntBits;
 
-use super::{CallArgs, FnBuilder, FnParams, FnRepr, Function, IrError, IrResult, Pointer};
+use super::{
+    CallArgs, FnBuilder, FnParams, FnRepr, Function, IrError, IrResult, Pointer, SignFill,
+};
 
 /// Whether the prefetched line is going to be read or written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,9 +200,9 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         // call is what makes LLVM append `.N` suffixes to an unused value.
         let args = CallArgs::new()
             .and(addr)
-            .and(operand.const_bits(rw, false))
-            .and(operand.const_bits(locality, false))
-            .and(operand.const_bits(cache, false));
+            .and(operand.const_bits(rw, SignFill::Zeroed))
+            .and(operand.const_bits(locality, SignFill::Zeroed))
+            .and(operand.const_bits(cache, SignFill::Zeroed));
         self.call(intrinsic, &args, "")?;
         Ok(())
     }

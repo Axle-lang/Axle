@@ -17,6 +17,7 @@ use crate::regions::{
     CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge, NullGuard,
     NullGuardLabels,
 };
+use crate::widths::SignFill;
 
 fn labels() -> CondBranchLabels<'static> {
     CondBranchLabels {
@@ -446,7 +447,8 @@ fn null_guard_join_reads_the_slot_both_paths_left_written() {
         },
     )
     .unwrap();
-    fb.store_at(slot, i64t.const_bits(42, false)).unwrap();
+    fb.store_at(slot, i64t.const_bits(42, SignFill::Zeroed))
+        .unwrap();
     guard.close(&fb).unwrap();
 
     let merged = fb.load_at(slot, "val").unwrap();
@@ -492,7 +494,11 @@ fn null_guard_seal_joins_the_work_answer_with_the_skip_value() {
         },
     )
     .unwrap();
-    let answer = fb.int_add(i64t.const_bits(1, false), i64t.const_bits(2, false), "sum");
+    let answer = fb.int_add(
+        i64t.const_bits(1, SignFill::Zeroed),
+        i64t.const_bits(2, SignFill::Zeroed),
+        "sum",
+    );
     let answer = answer.unwrap();
     let merged = guard
         .seal(
@@ -548,7 +554,11 @@ fn null_guard_seal_keys_the_phi_on_the_block_the_body_ends_in() {
     let after = fb.append_in(f, "work.after");
     fb.br(after).unwrap();
     fb.position(after);
-    let answer = fb.int_add(i64t.const_bits(1, false), i64t.const_bits(2, false), "sum");
+    let answer = fb.int_add(
+        i64t.const_bits(1, SignFill::Zeroed),
+        i64t.const_bits(2, SignFill::Zeroed),
+        "sum",
+    );
     let merged = guard
         .seal(
             &fb,
@@ -600,12 +610,13 @@ fn null_guard_seal_over_a_self_terminated_body_keeps_only_the_skip_value() {
         },
     )
     .unwrap();
-    fb.ret(Some(i64t.const_bits(7, false).into())).unwrap();
+    fb.ret(Some(i64t.const_bits(7, SignFill::Zeroed).into()))
+        .unwrap();
     let merged = guard
         .seal(
             &fb,
             i64t.into(),
-            i64t.const_bits(9, false).into(),
+            i64t.const_bits(9, SignFill::Zeroed).into(),
             i64t.const_zero().into(),
             "answer",
         )

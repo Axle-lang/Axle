@@ -26,6 +26,7 @@ use axle_common::{limits, IntBits};
 use axle_codegen_kernel::ir::{Global, Pointer, Value};
 use axle_codegen_kernel::module;
 use axle_codegen_kernel::types::Packing;
+use axle_codegen_kernel::widths::SignFill;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -57,7 +58,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     let i64_ty = cg.types().int(IntBits::B64);
     let arr: Vec<Value<'ctx>> = data
         .iter()
-        .map(|b| i8_ty.const_bits(u64::from(*b), false).into())
+        .map(|b| i8_ty.const_bits(u64::from(*b), SignFill::Zeroed).into())
         .collect();
     // `{ i64 byte_len, [N+1 x i8] data }` — the i64 forces 8-byte struct
     // alignment, so the data starts at offset 8 (= the header size) and
@@ -71,7 +72,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         .const_array(i8_ty.into(), &arr)
         .ok_or_else(|| internal_err(msg::STRING_LITERAL_NOT_CONSTANT))?;
     let init = cg.types().const_struct(
-        &[i64_ty.const_bits(tagged_len, false).into(), bytes.into()],
+        &[
+            i64_ty.const_bits(tagged_len, SignFill::Zeroed).into(),
+            bytes.into(),
+        ],
         Packing::Padded,
     );
     let name = labels::ll_string_global(id);

@@ -12,6 +12,7 @@ use axle_common::IntBits;
 use axle_hir::HirConstValue;
 
 use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::widths::SignFill;
 
 use super::{literals, string_literal, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
@@ -33,7 +34,7 @@ pub(in crate::hir_codegen) fn load_global<'ctx, 'hir>(
         HirConstValue::Bool(b) => Ok(cg.const_bool(*b).as_int().into()),
         HirConstValue::Char(c) => Ok(cg
             .ir()
-            .const_bits(cg.types().int(IntBits::B32), *c as u64, false)
+            .const_bits(cg.types().int(IntBits::B32), *c as u64, SignFill::Zeroed)
             .into()),
         HirConstValue::Str(sid) => string_literal::lower(cg, sid.0),
     }

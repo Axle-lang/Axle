@@ -194,7 +194,7 @@ pub mod compare {
 /// wrong operand still type-checks and computes at the narrow width, and a `u32`
 /// sign-extended sets thirty-two high bits an `and` then keeps.
 pub mod widths {
-    pub use crate::builder::{Abi64Encoding, IntWindow, IntWrapFlags};
+    pub use crate::builder::{Abi64Encoding, IntWindow, IntWrapFlags, SignFill};
 }
 
 /// How far an operation synchronises.

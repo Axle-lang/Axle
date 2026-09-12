@@ -11,6 +11,7 @@ use crate::builder::{call_site_basic, FloatCmp, IntCmp, Signedness};
 use crate::calls::{CallArgs, FnParams};
 use crate::ir::{Context, Value};
 use crate::types::FloatBits;
+use crate::widths::SignFill;
 
 #[test]
 fn arithmetic_and_pointer_ops_build_valid_ir() {
@@ -28,12 +29,18 @@ fn arithmetic_and_pointer_ops_build_valid_ir() {
     let widened = fb.int_s_extend(p, i64t, "sext").unwrap();
     let zwidened = fb.int_z_extend(p, i64t, "zext").unwrap();
     let sum = fb.int_add(widened, zwidened, "add").unwrap();
-    let diff = fb.int_sub(sum, i64t.const_bits(1, false), "sub").unwrap();
-    let prod = fb.int_mul(diff, i64t.const_bits(2, false), "mul").unwrap();
-    let bumped = fb
-        .int_nsw_add(prod, i64t.const_bits(1, false), "nsw")
+    let diff = fb
+        .int_sub(sum, i64t.const_bits(1, SignFill::Zeroed), "sub")
         .unwrap();
-    let masked = fb.and(bumped, i64t.const_bits(0xff, false), "and").unwrap();
+    let prod = fb
+        .int_mul(diff, i64t.const_bits(2, SignFill::Zeroed), "mul")
+        .unwrap();
+    let bumped = fb
+        .int_nsw_add(prod, i64t.const_bits(1, SignFill::Zeroed), "nsw")
+        .unwrap();
+    let masked = fb
+        .and(bumped, i64t.const_bits(0xff, SignFill::Zeroed), "and")
+        .unwrap();
 
     let slot = fb.alloca(i64t, "s").unwrap();
     let null_test = fb.is_null(slot, "isn").unwrap();
@@ -65,9 +72,14 @@ fn memory_ops_build_valid_ir() {
     let entry = fb.insert_block().unwrap();
     fb.position(entry);
 
-    fb.memset(dst, 8, i8t.const_zero(), i64t.const_bits(8, false))
-        .unwrap();
-    fb.memcpy(dst, 8, src, 8, i64t.const_bits(8, false))
+    fb.memset(
+        dst,
+        8,
+        i8t.const_zero(),
+        i64t.const_bits(8, SignFill::Zeroed),
+    )
+    .unwrap();
+    fb.memcpy(dst, 8, src, 8, i64t.const_bits(8, SignFill::Zeroed))
         .unwrap();
     let loaded = fb.load(i64t, dst, "ld").unwrap();
     fb.ret(Some(loaded.into())).unwrap();
@@ -83,8 +95,12 @@ fn bitwise_and_cast_ops_build_valid_ir() {
     let fb = builder.ir();
 
     let p = f.param(0).and_then(Value::as_int).unwrap();
-    let x = fb.xor(p, i64t.const_bits(0b1010, false), "xor").unwrap();
-    let o = fb.or(x, i64t.const_bits(1, false), "or").unwrap();
+    let x = fb
+        .xor(p, i64t.const_bits(0b1010, SignFill::Zeroed), "xor")
+        .unwrap();
+    let o = fb
+        .or(x, i64t.const_bits(1, SignFill::Zeroed), "or")
+        .unwrap();
     let n = fb.not(o, "not").unwrap();
     // Already at the target width, so both signednesses take the bit-cast
     // path rather than emitting an extension.
@@ -147,7 +163,12 @@ fn phi_seal_with_mismatched_incoming_type_is_a_shape_error() {
     // `verify()` would otherwise catch. `add_incoming` stays chainable; the
     // mismatch surfaces at `seal`.
     let mut phi = fb.phi_seal(ctx.types().int(IntBits::B64), "bad").unwrap();
-    phi.add_incoming(ctx.types().int(IntBits::B32).const_bits(1, false), entry);
+    phi.add_incoming(
+        ctx.types()
+            .int(IntBits::B32)
+            .const_bits(1, SignFill::Zeroed),
+        entry,
+    );
     assert!(
         matches!(phi.seal(), Err(crate::ir::IrError::Shape { .. })),
         "sealing a φ whose incoming type differs from the φ type must be a Shape error"
@@ -170,8 +191,8 @@ fn switch_and_phi_seal_build_valid_ir() {
         p,
         default,
         &[
-            (i64t.const_bits(1, false), case1),
-            (i64t.const_bits(2, false), case2),
+            (i64t.const_bits(1, SignFill::Zeroed), case1),
+            (i64t.const_bits(2, SignFill::Zeroed), case2),
         ],
     )
     .unwrap();
@@ -185,8 +206,8 @@ fn switch_and_phi_seal_build_valid_ir() {
     // The two-phase φ: built empty, incomings added once the
     // predecessors exist, then sealed (non-empty checked).
     let mut phi = fb.phi_seal(i64t, "sel").unwrap();
-    phi.add_incoming(i64t.const_bits(10, false), case1)
-        .add_incoming(i64t.const_bits(20, false), case2)
+    phi.add_incoming(i64t.const_bits(10, SignFill::Zeroed), case1)
+        .add_incoming(i64t.const_bits(20, SignFill::Zeroed), case2)
         .add_incoming(i64t.const_zero(), default);
     let out = phi.seal().unwrap();
     fb.ret(Some(out)).unwrap();
@@ -230,7 +251,7 @@ fn atomicrmw_add_and_sub_build_valid_ir() {
     // A stack i32 stands in for the refcount field; the two atomicrmw ops
     // mirror the inlined inc (`add … monotonic`) and dec (`sub … release`).
     let slot = fb.alloca_in_entry(i32t, "count").unwrap();
-    let one = i32t.const_bits(1, false);
+    let one = i32t.const_bits(1, SignFill::Zeroed);
     let prev_inc = fb
         .atomicrmw(RmwOp::Add, slot, one, Ordering::Relaxed, "inc")
         .unwrap();

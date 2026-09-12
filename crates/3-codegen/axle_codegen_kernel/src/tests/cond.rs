@@ -8,6 +8,7 @@ use crate::builder::{IntCmp, OrderRel};
 use crate::calls::FnParams;
 use crate::ir::{Cond, Context};
 use crate::types::Packing;
+use crate::widths::SignFill;
 
 /// The combinations stay inside the type and emit the one-bit instructions.
 ///
@@ -40,7 +41,7 @@ fn test_cond_combinations_emit_one_bit_operations() {
         .int_compare(
             IntCmp::signed(OrderRel::Lt),
             x,
-            i64t.const_bits(64, false),
+            i64t.const_bits(64, SignFill::Zeroed),
             "small",
         )
         .expect("another");
@@ -100,7 +101,7 @@ fn test_a_cond_branches_directly_and_stores_through_as_int() {
     let els = fb.append_in(f, "else");
     fb.cond_br(positive, then, els).expect("the branch");
     fb.position(then);
-    fb.ret(Some(i64t.const_bits(1, false).into()))
+    fb.ret(Some(i64t.const_bits(1, SignFill::Zeroed).into()))
         .expect("then");
     fb.position(els);
     fb.ret(Some(i64t.const_zero().into())).expect("else");
@@ -197,7 +198,7 @@ fn test_assume_is_the_only_way_in_from_an_integer() {
     let fb = builder.ir();
     let i64t = ctx.types().int(IntBits::B64);
 
-    let raw = ctx.types().bool().const_bits(1, false);
+    let raw = ctx.types().bool().const_bits(1, SignFill::Zeroed);
     let taken = Cond::assume(raw);
 
     let then = fb.append_in(f, "then");

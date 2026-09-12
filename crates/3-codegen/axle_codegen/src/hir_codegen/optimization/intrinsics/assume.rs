@@ -83,6 +83,7 @@ mod tests {
 
     use super::*;
     use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
+    use axle_codegen_kernel::widths::SignFill;
 
     /// Build a bare `ProgramCodegen` with the builder positioned in a
     /// fresh `void()` function entry block, ready to emit an assume.
@@ -115,7 +116,7 @@ mod tests {
         let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = cg_with_entry(&context, &hir);
-        let one = Cond::assume(context.types().bool().const_bits(1, false));
+        let one = Cond::assume(context.types().bool().const_bits(1, SignFill::Zeroed));
         emit_assume(&mut cg, one).expect("emit_assume must succeed");
         let ir = cg.mcg.module.ir_text();
         assert!(

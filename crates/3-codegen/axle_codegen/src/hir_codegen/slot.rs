@@ -128,6 +128,7 @@ mod tests {
     use super::*;
     use crate::error::CodegenError;
     use crate::labels;
+    use axle_codegen_kernel::widths::SignFill;
 
     /// Writing through a `LocalSlot::Direct` must fail loudly with
     /// `CodegenError::Internal`. Pre-fix, the cascade
@@ -138,7 +139,7 @@ mod tests {
     fn direct_local_rejects_alloca_request() {
         let ctx = Context::new();
         let i32_ty = ctx.types().int(IntBits::B32);
-        let v = i32_ty.const_bits(7, false);
+        let v = i32_ty.const_bits(7, SignFill::Zeroed);
         let slot = LocalSlot::Direct(v.into());
         match slot.as_alloca() {
             Err(CodegenError::Internal { .. }) => {}
@@ -182,7 +183,10 @@ mod tests {
     #[test]
     fn direct_param_rejects_alloca_request() {
         let ctx = Context::new();
-        let v = ctx.types().int(IntBits::B32).const_bits(42, false);
+        let v = ctx
+            .types()
+            .int(IntBits::B32)
+            .const_bits(42, SignFill::Zeroed);
         let slot = ParamSlot::Direct(v.into());
         assert!(matches!(
             slot.as_alloca(),

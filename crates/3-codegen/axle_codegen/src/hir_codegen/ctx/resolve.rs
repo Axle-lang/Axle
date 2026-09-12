@@ -13,6 +13,7 @@ use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Function, Int, Pointer};
 use axle_codegen_kernel::machine::AbiLayout;
 use axle_codegen_kernel::types::{Repr, StructRepr};
+use axle_codegen_kernel::widths::SignFill;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -140,7 +141,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             return None;
         }
         let bytes = self.abi_layout().abi_size(ty);
-        Some(self.types().int(IntBits::B64).const_bits(bytes, false))
+        Some(
+            self.types()
+                .int(IntBits::B64)
+                .const_bits(bytes, SignFill::Zeroed),
+        )
     }
 
     /// Resolve the LLVM struct layout registered for `id` during

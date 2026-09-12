@@ -69,6 +69,7 @@ mod tests {
     use axle_codegen_kernel::ir::{Context, ElemGep};
 
     use super::*;
+    use axle_codegen_kernel::widths::SignFill;
 
     /// `!invariant.load` on a real load must keep the module valid;
     /// a non-load value (here a GEP) is a no-op.
@@ -92,7 +93,7 @@ mod tests {
             .element_addr(
                 ElemGep::Flat(i32_ty.into()),
                 ptr,
-                i32_ty.const_bits(0, false),
+                i32_ty.const_bits(0, SignFill::Zeroed),
                 IndexProof::Unbounded {
                     because: "a test address nothing dereferences",
                 },

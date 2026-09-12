@@ -14,7 +14,7 @@ use inkwell::types::BasicTypeEnum;
 use super::sealed::Wraps;
 use super::{
     Array, ArrayRepr, Float, FloatBits, FloatRepr, Int, IntRepr, Packing, Pointer, PointerRepr,
-    Repr, Struct, StructRepr, Value, Vector, VectorRepr,
+    Repr, SignFill, Struct, StructRepr, Value, Vector, VectorRepr,
 };
 
 impl<'ctx> IntRepr<'ctx> {
@@ -33,11 +33,11 @@ impl<'ctx> IntRepr<'ctx> {
     /// no position, and demanding a builder for one is what sends a caller
     /// looking for the context instead.
     ///
-    /// `sign_extend` says how the high bits of a value narrower than the width
-    /// are filled, which is the half the bits alone cannot answer.
+    /// `fill` says what the bits above `v`'s own width take, which is the half
+    /// the pattern alone cannot answer.
     #[must_use]
-    pub fn const_bits(self, v: u64, sign_extend: bool) -> Int<'ctx> {
-        Int::wrap(self.0.const_int(v, sign_extend))
+    pub fn const_bits(self, v: u64, fill: SignFill) -> Int<'ctx> {
+        Int::wrap(self.0.const_int(v, fill.sign_extends()))
     }
 
     /// The zero of this width.

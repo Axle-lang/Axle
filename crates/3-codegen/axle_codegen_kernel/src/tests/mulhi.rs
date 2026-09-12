@@ -17,6 +17,7 @@ use axle_common::IntBits;
 
 use super::i64_fn_fixture;
 use crate::ir::{Context, IrError};
+use crate::widths::SignFill;
 
 /// `mulhiₛ(l, m)` computed independently, in Rust, at 128 bits.
 fn mulhi_reference(l: i64, m: i64) -> i64 {
@@ -51,8 +52,8 @@ fn test_mulhi_signed_matches_the_i128_reference_for_signed_operands() {
     for &(l, m) in CASES {
         let hi = fb
             .mulhi_signed(
-                i64t.const_bits(l as u64, false),
-                i64t.const_bits(m as u64, false),
+                i64t.const_bits(l as u64, SignFill::Zeroed),
+                i64t.const_bits(m as u64, SignFill::Zeroed),
                 "hi",
             )
             .expect("i64 operands are in the guarded domain");
@@ -83,7 +84,7 @@ fn test_mulhi_signed_emits_a_sign_extending_sequence() {
     let x = f.param(0).expect("f takes one i64").as_int().unwrap();
 
     let hi = fb
-        .mulhi_signed(x, i64t.const_bits(3, false), "hi")
+        .mulhi_signed(x, i64t.const_bits(3, SignFill::Zeroed), "hi")
         .expect("i64 operands are in the guarded domain");
     fb.ret(Some(hi.into())).expect("terminate");
 

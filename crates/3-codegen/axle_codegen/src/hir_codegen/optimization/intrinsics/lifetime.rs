@@ -39,6 +39,7 @@ use axle_codegen_kernel::calls::{CallArgs, FnParams};
 use axle_codegen_kernel::ir::{Context, FnBuilder, Function, IrResult, Pointer};
 use axle_codegen_kernel::module;
 use axle_codegen_kernel::module::Module;
+use axle_codegen_kernel::widths::SignFill;
 
 use crate::labels;
 
@@ -115,7 +116,7 @@ pub(in crate::hir_codegen) fn emit_start<'ctx>(
     let size = context
         .types()
         .int(IntBits::B64)
-        .const_bits(slot.size, false);
+        .const_bits(slot.size, SignFill::Zeroed);
     // Builder error is swallowed by design: lifetime markers are a
     // pure stack-colouring hint to LLVM. A failure to emit one
     // pessimises layout but cannot produce incorrect code, so we
@@ -138,7 +139,7 @@ pub(in crate::hir_codegen) fn emit_end<'ctx>(
     let size = context
         .types()
         .int(IntBits::B64)
-        .const_bits(slot.size, false);
+        .const_bits(slot.size, SignFill::Zeroed);
     // See `emit_start` for why the builder error is swallowed.
     let _ = fb.call(f, &CallArgs::new().and(size).and(slot.ptr), labels::LL_NOOP);
 }

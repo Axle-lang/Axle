@@ -75,6 +75,7 @@ mod tests {
     use axle_codegen_kernel::calls::FnParams;
     use axle_codegen_kernel::ir::{Context, Instruction, Int, Pointer, Value};
     use axle_codegen_kernel::module::Module;
+    use axle_codegen_kernel::widths::SignFill;
 
     use super::*;
     use crate::hir_codegen::ctx::cache_keys::{
@@ -121,14 +122,14 @@ mod tests {
         let ptr = ir
             .alloca_in_entry(i32_ty, labels::LL_TEST_LOCAL)
             .expect("an alloca into a positioned builder");
-        let value = i32_ty.const_bits(7, false);
+        let value = i32_ty.const_bits(7, SignFill::Zeroed);
         let store = ir.store(ptr, value).expect("a store into a fresh alloca");
         SeedValues {
             _module: module,
             ptr,
             value: value.into(),
             store,
-            size: i32_ty.const_bits(64, false),
+            size: i32_ty.const_bits(64, SignFill::Zeroed),
             elem_ty: i32_ty.llvm_type_id(),
         }
     }

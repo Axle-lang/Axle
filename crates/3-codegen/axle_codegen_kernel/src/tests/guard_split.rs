@@ -7,6 +7,7 @@ use super::{i64_fn_fixture, is_conditional_branch};
 use crate::bounds::SplitLabels;
 use crate::builder::{IntCmp, OrderRel};
 use crate::ir::{Cond, Context};
+use crate::widths::SignFill;
 
 fn labels() -> SplitLabels<'static> {
     SplitLabels {
@@ -88,7 +89,7 @@ fn test_guard_split_keeps_a_constant_true_condition() {
     let fb = builder.ir();
     let i64t = ctx.types().int(IntBits::B64);
 
-    let always = ctx.types().bool().const_bits(1, false);
+    let always = ctx.types().bool().const_bits(1, SignFill::Zeroed);
     let split = fb
         .guard_split(Cond::assume(always), &labels())
         .expect("open")

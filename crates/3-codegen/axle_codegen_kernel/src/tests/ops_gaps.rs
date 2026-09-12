@@ -17,6 +17,7 @@ use crate::builder;
 use crate::calls::{CallArgs, FnParams};
 use crate::ir::{Context, IrError};
 use crate::types::{array_type_of, Packing};
+use crate::widths::SignFill;
 
 /// `load_unaligned`'s whole reason to exist is the `align 1` it states: a
 /// plain load of the same type carries the pointee's natural alignment,
@@ -71,7 +72,7 @@ fn test_memmove_emits_the_overlap_tolerant_intrinsic() {
     let buf = fb
         .alloca_in_entry(array_type_of(i64t, 4).unwrap(), "buf")
         .expect("alloca builds");
-    fb.memmove(buf, 8, buf, 8, i64t.const_bits(16, false))
+    fb.memmove(buf, 8, buf, 8, i64t.const_bits(16, SignFill::Zeroed))
         .expect("memmove builds");
     fb.ret(Some(i64t.const_zero().into())).expect("ret builds");
 

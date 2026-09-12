@@ -24,6 +24,7 @@ use crate::builder::{
 };
 use crate::ir::{Context, IrError};
 use crate::types::{array_type_of, FloatBits, IntRepr, Packing, Repr};
+use crate::widths::SignFill;
 
 /// The width a caller names is the width the constant carries, and a negative
 /// value reads back as itself at that width. One test over the three narrow
@@ -110,7 +111,10 @@ fn test_const_all_ones_sets_every_bit() {
 fn test_const_int_of_zero_extends_when_unsigned() {
     let ctx = Context::new();
 
-    let c = ctx.types().int(IntBits::B32).const_bits(200, false);
+    let c = ctx
+        .types()
+        .int(IntBits::B32)
+        .const_bits(200, SignFill::Zeroed);
     assert_eq!(c.bits(), 32);
     assert_eq!(
         c.zero_extended(),
@@ -132,8 +136,8 @@ fn test_const_int_of_sign_extends_when_requested() {
         .types()
         .int_of_width(128)
         .expect("i128 is a legal width");
-    let se = wide.const_bits(u64::MAX, true);
-    let ze = wide.const_bits(u64::MAX, false);
+    let se = wide.const_bits(u64::MAX, SignFill::SignExtended);
+    let ze = wide.const_bits(u64::MAX, SignFill::Zeroed);
     assert_ne!(
         se, ze,
         "sign_extend must fill the high 64 bits; zero_extend must not"
@@ -330,7 +334,7 @@ fn test_const_exact_reproduces_the_raw_constant_for_every_accepted_value() {
         let minted = fb
             .const_exact(ty, value)
             .unwrap_or_else(|e| panic!("i{bits} {value}: {e:?}"));
-        let raw = ty.const_bits(value as u64, value < 0);
+        let raw = ty.const_bits(value as u64, SignFill::of_signed(value));
         assert_eq!(
             minted.zero_extended(),
             raw.zero_extended(),
@@ -360,8 +364,10 @@ fn test_const_exact_ignores_the_extension_flag_at_this_call_shape() {
     ] {
         let ty = int_ty(&ctx, bits);
         assert_eq!(
-            ty.const_bits(value as u64, true).zero_extended(),
-            ty.const_bits(value as u64, false).zero_extended(),
+            ty.const_bits(value as u64, SignFill::SignExtended)
+                .zero_extended(),
+            ty.const_bits(value as u64, SignFill::Zeroed)
+                .zero_extended(),
             "i{bits} {value}: the flag must decide nothing on a full pattern"
         );
     }

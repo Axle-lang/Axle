@@ -8,6 +8,7 @@ use crate::calls::FnParams;
 use crate::ir::Context;
 use crate::module::Linkage;
 use crate::regions::{SynthFn, SynthFnPlan};
+use crate::widths::SignFill;
 
 fn plan<'ctx>(ctx: &'ctx Context, name: &'static str) -> SynthFnPlan<'static, 'ctx> {
     SynthFnPlan {
@@ -38,7 +39,7 @@ fn test_synth_fn_close_returns_the_builder_to_the_caller() {
     let before = fb.int_add(x, x, "caller.before").expect("caller work");
 
     let synth = SynthFn::open(&fb, &module, plan(&ctx, "helper")).expect("open");
-    fb.ret(Some(i64t.const_bits(7, false).into()))
+    fb.ret(Some(i64t.const_bits(7, SignFill::Zeroed).into()))
         .expect("the helper returns");
     synth.close(&fb);
 

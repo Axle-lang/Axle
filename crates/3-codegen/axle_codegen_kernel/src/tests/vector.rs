@@ -19,6 +19,7 @@ use crate::calls::FnParams;
 use crate::ir::{Builder, Context, Function, Value, Vector};
 use crate::module::Module;
 use crate::types::FloatBits;
+use crate::widths::SignFill;
 
 /// `fn f(<4 x i32>, <4 x i32>, <4 x float>, <4 x float>)`, positioned at its
 /// entry block — non-constant operands of both element kinds.
@@ -119,10 +120,10 @@ fn test_insert_element_then_extract_element_round_trips_the_lane() {
     let i32t = ctx.types().int(IntBits::B32);
     let fb = builder.ir();
     let (a, _) = int_params(f);
-    let lane = i32t.const_bits(2, false);
+    let lane = i32t.const_bits(2, SignFill::Zeroed);
 
     let widened = fb
-        .insert_element(a, i32t.const_bits(42, false), lane, "ins")
+        .insert_element(a, i32t.const_bits(42, SignFill::Zeroed), lane, "ins")
         .expect("a scalar of the element type goes into a lane");
     let read_back = fb
         .extract_element(widened, lane, "ext")
@@ -161,8 +162,8 @@ fn test_shuffle_vector_interleaves_lanes_from_both_operands() {
         mask = fb
             .insert_element(
                 mask,
-                i32t.const_bits(pick, false),
-                i32t.const_bits(lane as u64, false),
+                i32t.const_bits(pick, SignFill::Zeroed),
+                i32t.const_bits(lane as u64, SignFill::Zeroed),
                 "mask",
             )
             .expect("a constant i32 into a constant <4 x i32>");

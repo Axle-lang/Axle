@@ -12,6 +12,7 @@ use axle_common::IntBits;
 use crate::calls::{ArgMismatch, CallArgs, FnParams};
 use crate::ir::Context;
 use crate::types::FloatBits;
+use crate::widths::SignFill;
 
 /// The declared parameters are the arguments' own types, in order — not a
 /// second list a caller could get wrong. Read back off the signature, which is
@@ -20,7 +21,11 @@ use crate::types::FloatBits;
 fn test_the_signature_declares_the_arguments_own_types_in_order() {
     let ctx = Context::new();
     let args = CallArgs::new()
-        .and(ctx.types().int(IntBits::B32).const_bits(1, false))
+        .and(
+            ctx.types()
+                .int(IntBits::B32)
+                .const_bits(1, SignFill::Zeroed),
+        )
         .and(ctx.types().pointer().const_null())
         .and(ctx.types().float(FloatBits::B64).const_value(2.0));
 
@@ -49,7 +54,7 @@ fn test_the_signature_declares_the_arguments_own_types_in_order() {
 fn test_fn_type_takes_the_arguments_and_the_stated_return() {
     let ctx = Context::new();
     let i64t = ctx.types().int(IntBits::B64);
-    let args = CallArgs::new().and(i64t.const_bits(7, false));
+    let args = CallArgs::new().and(i64t.const_bits(7, SignFill::Zeroed));
 
     let ty = args.fn_type(i64t).expect("a signature");
     assert_eq!(ty.param_count(), 1);
@@ -71,14 +76,14 @@ fn test_mismatch_against_names_the_argument_and_both_widths() {
     let callee =
         module.declare_function("takes_i64", FnParams::new().and(i64t).fn_type(i64t), None);
 
-    let right = CallArgs::new().and(i64t.const_bits(1, false));
+    let right = CallArgs::new().and(i64t.const_bits(1, SignFill::Zeroed));
     assert_eq!(
         right.mismatch_against(callee).expect("a verdict"),
         None,
         "an argument of the declared width fits"
     );
 
-    let narrow = CallArgs::new().and(i32t.const_bits(1, false));
+    let narrow = CallArgs::new().and(i32t.const_bits(1, SignFill::Zeroed));
     match narrow.mismatch_against(callee).expect("a verdict") {
         Some(ArgMismatch::Type {
             index,
@@ -104,8 +109,8 @@ fn test_mismatch_against_reports_a_wrong_argument_count() {
         module.declare_function("takes_one", FnParams::new().and(i64t).fn_type(i64t), None);
 
     let two = CallArgs::new()
-        .and(i64t.const_bits(1, false))
-        .and(i64t.const_bits(2, false));
+        .and(i64t.const_bits(1, SignFill::Zeroed))
+        .and(i64t.const_bits(2, SignFill::Zeroed));
     assert_eq!(
         two.mismatch_against(callee).expect("a verdict"),
         Some(ArgMismatch::Count {

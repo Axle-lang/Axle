@@ -155,6 +155,7 @@ mod tests {
     use super::*;
     use crate::calls::{CallArgs, FnParams};
     use crate::ir::Context;
+    use crate::widths::SignFill;
 
     /// A module declaring `alloc` and calling it once from `caller`.
     fn module_calling_a_declaration<'ctx>(ctx: &'ctx Context) -> Module<'ctx> {
@@ -167,8 +168,12 @@ mod tests {
         let builder = ctx.open_builder();
         let ir = builder.ir();
         ir.position(ir.append_in(caller, "entry"));
-        ir.call(decl, &CallArgs::new().and(i64t.const_bits(8, false)), "p")
-            .expect("call builds");
+        ir.call(
+            decl,
+            &CallArgs::new().and(i64t.const_bits(8, SignFill::Zeroed)),
+            "p",
+        )
+        .expect("call builds");
         ir.ret(None).expect("ret builds");
         module
     }

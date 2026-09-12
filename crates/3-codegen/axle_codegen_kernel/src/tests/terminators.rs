@@ -16,6 +16,7 @@ use axle_common::IntBits;
 use super::{i64_fn_fixture, is_conditional_branch};
 use crate::builder::IntCmp;
 use crate::ir::{Block, Context, FnBuilder, IrError, Value};
+use crate::widths::SignFill;
 
 /// Cap the entry block with `ret` and hand back a spare block a second
 /// terminator can target.
@@ -108,7 +109,7 @@ fn test_switch_on_a_terminated_block_is_a_shape_error() {
         fb.switch(
             i64t.const_zero(),
             spare,
-            &[(i64t.const_bits(1, false), spare)]
+            &[(i64t.const_bits(1, SignFill::Zeroed), spare)]
         ),
         Err(IrError::Shape {
             invariant: "switch on an already-terminated block",
@@ -152,7 +153,8 @@ fn test_terminator_guard_reads_the_current_block_not_a_sticky_flag() {
         !fb.is_terminated(),
         "a freshly-positioned block carries no terminator"
     );
-    fb.ret(Some(i64t.const_bits(1, false).into())).unwrap();
+    fb.ret(Some(i64t.const_bits(1, SignFill::Zeroed).into()))
+        .unwrap();
 
     assert_valid!(module);
 }
@@ -198,7 +200,8 @@ fn test_cond_br_on_an_open_block_emits_both_edges() {
 
     for (bb, v) in [(then_bb, 1), (else_bb, 2)] {
         fb.position(bb);
-        fb.ret(Some(i64t.const_bits(v, false).into())).unwrap();
+        fb.ret(Some(i64t.const_bits(v, SignFill::Zeroed).into()))
+            .unwrap();
     }
 
     let ir = module.ir_text();

@@ -18,6 +18,7 @@ use axle_hir::HirExpr;
 
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::widths::SignFill;
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;
@@ -140,7 +141,7 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
     // took it from the slot — the door named it, so this site does not.
     let mask = cg
         .ir()
-        .const_bits(raw.repr(), !STRING_STATIC_LEN_TAG, false);
+        .const_bits(raw.repr(), !STRING_STATIC_LEN_TAG, SignFill::Zeroed);
     let len = cg.ir().and(raw, mask, labels::LL_STRLEN_LEN)?;
     Ok(len.into())
 }

@@ -8,6 +8,7 @@ use crate::builder::IntCmp;
 use crate::diamond::{BranchOutcome, Diamond};
 use crate::ir::{Context, IrError, Value};
 use crate::types::FloatBits;
+use crate::widths::SignFill;
 
 #[test]
 fn diamond_both_branches_live_seals_a_two_incoming_phi() {
@@ -26,10 +27,10 @@ fn diamond_both_branches_live_seals_a_two_incoming_phi() {
     fb.cond_br(cond, then_bb, else_bb).unwrap();
 
     fb.position(then_bb);
-    let tv = i64t.const_bits(10, false);
+    let tv = i64t.const_bits(10, SignFill::Zeroed);
     fb.br(merge_bb).unwrap();
     fb.position(else_bb);
-    let ev = i64t.const_bits(20, false);
+    let ev = i64t.const_bits(20, SignFill::Zeroed);
     fb.br(merge_bb).unwrap();
 
     fb.position(merge_bb);
@@ -70,7 +71,7 @@ fn diamond_both_live_identical_value_skips_the_phi() {
 
     // The same SSA value flows out of both arms (a constant is uniqued),
     // so seal must return the bare value and emit no φ.
-    let v = i64t.const_bits(7, false);
+    let v = i64t.const_bits(7, SignFill::Zeroed);
     fb.position(then_bb);
     fb.br(merge_bb).unwrap();
     fb.position(else_bb);
@@ -119,9 +120,10 @@ fn diamond_only_else_live_seals_a_single_incoming_phi() {
 
     // `then` returns early (dead at the merge); only `else` reaches it.
     fb.position(then_bb);
-    fb.ret(Some(i64t.const_bits(1, false).into())).unwrap();
+    fb.ret(Some(i64t.const_bits(1, SignFill::Zeroed).into()))
+        .unwrap();
     fb.position(else_bb);
-    let ev = i64t.const_bits(20, false);
+    let ev = i64t.const_bits(20, SignFill::Zeroed);
     fb.br(merge_bb).unwrap();
 
     fb.position(merge_bb);
@@ -159,10 +161,11 @@ fn diamond_only_then_live_seals_a_single_incoming_phi() {
 
     // Mirror of the else-live shape: `else` returns early, `then` flows.
     fb.position(then_bb);
-    let tv = i64t.const_bits(10, false);
+    let tv = i64t.const_bits(10, SignFill::Zeroed);
     fb.br(merge_bb).unwrap();
     fb.position(else_bb);
-    fb.ret(Some(i64t.const_bits(2, false).into())).unwrap();
+    fb.ret(Some(i64t.const_bits(2, SignFill::Zeroed).into()))
+        .unwrap();
 
     fb.position(merge_bb);
     let out = Diamond::seal(
@@ -199,9 +202,11 @@ fn diamond_both_dead_caps_merge_with_unreachable() {
 
     // Both arms return early — the merge is unreachable.
     fb.position(then_bb);
-    fb.ret(Some(i64t.const_bits(1, false).into())).unwrap();
+    fb.ret(Some(i64t.const_bits(1, SignFill::Zeroed).into()))
+        .unwrap();
     fb.position(else_bb);
-    fb.ret(Some(i64t.const_bits(2, false).into())).unwrap();
+    fb.ret(Some(i64t.const_bits(2, SignFill::Zeroed).into()))
+        .unwrap();
 
     fb.position(merge_bb);
     let out = Diamond::seal(
@@ -232,7 +237,7 @@ fn branch_outcome_refuses_a_value_whose_block_is_gone() {
     let (_module, builder, f) = i64_fn_fixture(&ctx);
     let i64t = ctx.types().int(IntBits::B64);
     let fb = builder.ir();
-    let v = i64t.const_bits(1, false);
+    let v = i64t.const_bits(1, SignFill::Zeroed);
     let join = fb.append_in(f, "join");
     fb.position(join);
 
@@ -264,7 +269,7 @@ fn branch_outcome_reads_a_live_arm_and_a_dead_one() {
     let (_module, builder, f) = i64_fn_fixture(&ctx);
     let i64t = ctx.types().int(IntBits::B64);
     let fb = builder.ir();
-    let v = i64t.const_bits(1, false);
+    let v = i64t.const_bits(1, SignFill::Zeroed);
     let block = fb.append_in(f, "b");
 
     assert!(matches!(

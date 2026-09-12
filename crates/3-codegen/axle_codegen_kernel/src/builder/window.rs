@@ -13,6 +13,7 @@
 //! is what the kernel has no view on: which symbol aborts, what it is told,
 //! and how cold the abort path is.
 
+use super::SignFill;
 use super::{
     FnBuilder, GuardAbort, GuardLabels, Instruction, Int, IntCmp, IrResult, OrderRel, Signedness,
     SplitLabels,
@@ -173,7 +174,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             // `const_int` takes the bound's bits; the sign flag only says how
             // a value narrower than the requested width is filled out, and the
             // cast from `i128` has already produced those bits.
-            let bound = self.const_bits(width, bound as u64, bound < 0);
+            let bound = self.const_bits(width, bound as u64, SignFill::of_signed(bound));
             let bad = self.int_compare(pred, value, bound, compare)?;
             let emitted = self.guard_condition(
                 // The guard is about `value`; the evidence it mints is

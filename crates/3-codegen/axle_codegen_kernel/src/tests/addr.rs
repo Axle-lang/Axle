@@ -20,6 +20,7 @@ use crate::bounds::{GuardAbort, GuardLabels, InBounds, IndexProof, SplitLabels};
 use crate::calls::{CallArgs, FnParams};
 use crate::ir::{Addr, Context, ElemGep, IrError, Value};
 use crate::types::{array_type_of, Packing, StructRepr};
+use crate::widths::SignFill;
 
 /// The names both guard tests emit under.
 const GUARD_LABELS: GuardLabels<'static> = GuardLabels {
@@ -81,7 +82,7 @@ fn test_store_at_refuses_a_payload_where_the_tagged_pair_is_held() {
     let slot = fb.alloca_in_entry(st, "slot").unwrap();
     let pair_addr = Addr::assume(slot, st);
 
-    let bare = ctx.types().int(IntBits::B8).const_bits(7, false);
+    let bare = ctx.types().int(IntBits::B8).const_bits(7, SignFill::Zeroed);
     assert!(matches!(
         fb.store_at(pair_addr, bare),
         Err(IrError::IllegalArgument { .. })
@@ -98,7 +99,10 @@ fn test_store_at_accepts_the_type_the_address_holds() {
 
     let payload = fb.struct_gep(st, slot, 1, "value").unwrap();
     assert!(fb
-        .store_at(payload, ctx.types().int(IntBits::B8).const_bits(7, false))
+        .store_at(
+            payload,
+            ctx.types().int(IntBits::B8).const_bits(7, SignFill::Zeroed)
+        )
         .is_ok());
 }
 
@@ -127,7 +131,10 @@ fn test_element_addr_on_an_inline_array_lands_on_the_element() {
     let fb = b.ir();
     let arr = array_type_of(ctx.types().int(IntBits::B32), 4).expect("the count fits LLVM");
     let slot = fb.alloca_in_entry(arr, "buf").unwrap();
-    let one = ctx.types().int(IntBits::B64).const_bits(1, false);
+    let one = ctx
+        .types()
+        .int(IntBits::B64)
+        .const_bits(1, SignFill::Zeroed);
 
     let proof = IndexProof::Bounded(
         InBounds::from_const_bound(one, 4).expect("1 < 4, and the kernel checks it"),
@@ -137,7 +144,12 @@ fn test_element_addr_on_an_inline_array_lands_on_the_element() {
         .unwrap();
     assert_eq!(elem.holds(), ctx.types().int(IntBits::B32).into());
     assert!(fb
-        .store_at(elem, ctx.types().int(IntBits::B32).const_bits(5, false))
+        .store_at(
+            elem,
+            ctx.types()
+                .int(IntBits::B32)
+                .const_bits(5, SignFill::Zeroed)
+        )
         .is_ok());
 }
 
@@ -148,7 +160,10 @@ fn test_element_addr_on_a_flat_buffer_lands_on_the_element() {
     let fb = b.ir();
     let arr = array_type_of(ctx.types().int(IntBits::B32), 4).expect("the count fits LLVM");
     let slot = fb.alloca_in_entry(arr, "buf").unwrap();
-    let one = ctx.types().int(IntBits::B64).const_bits(1, false);
+    let one = ctx
+        .types()
+        .int(IntBits::B64)
+        .const_bits(1, SignFill::Zeroed);
 
     let proof = IndexProof::Bounded(
         InBounds::from_const_bound(one, 4).expect("1 < 4, and the kernel checks it"),
@@ -178,8 +193,14 @@ fn test_guard_index_folds_away_when_the_compare_cannot_be_true() {
     let fb = b.ir();
     let panic_fn = m.declare_function("abort", FnParams::new().fn_type_void(ctx.types()), None);
 
-    let idx = ctx.types().int(IntBits::B64).const_bits(1, false);
-    let len = ctx.types().int(IntBits::B64).const_bits(4, false);
+    let idx = ctx
+        .types()
+        .int(IntBits::B64)
+        .const_bits(1, SignFill::Zeroed);
+    let len = ctx
+        .types()
+        .int(IntBits::B64)
+        .const_bits(4, SignFill::Zeroed);
     let emitted = fb
         .guard_index(
             idx,
@@ -214,7 +235,10 @@ fn test_guard_index_emits_the_branch_and_leaves_the_builder_on_the_ok_path() {
         .param(0)
         .and_then(Value::as_int)
         .expect("the fixture takes one i64");
-    let len = ctx.types().int(IntBits::B64).const_bits(4, false);
+    let len = ctx
+        .types()
+        .int(IntBits::B64)
+        .const_bits(4, SignFill::Zeroed);
     let emitted = fb
         .guard_index(
             idx,
@@ -289,7 +313,10 @@ fn test_element_addr_without_a_proof_omits_the_inbounds_keyword() {
     let fb = b.ir();
     let arr = array_type_of(ctx.types().int(IntBits::B32), 4).expect("the count fits LLVM");
     let slot = fb.alloca_in_entry(arr, "buf").unwrap();
-    let idx = ctx.types().int(IntBits::B64).const_bits(7, false);
+    let idx = ctx
+        .types()
+        .int(IntBits::B64)
+        .const_bits(7, SignFill::Zeroed);
 
     let elem = fb
         .element_addr(
@@ -322,8 +349,14 @@ fn test_element_addr_refuses_evidence_minted_for_another_index() {
     let fb = b.ir();
     let arr = array_type_of(ctx.types().int(IntBits::B32), 4).expect("the count fits LLVM");
     let slot = fb.alloca_in_entry(arr, "buf").unwrap();
-    let one = ctx.types().int(IntBits::B64).const_bits(1, false);
-    let two = ctx.types().int(IntBits::B64).const_bits(2, false);
+    let one = ctx
+        .types()
+        .int(IntBits::B64)
+        .const_bits(1, SignFill::Zeroed);
+    let two = ctx
+        .types()
+        .int(IntBits::B64)
+        .const_bits(2, SignFill::Zeroed);
 
     let about_one = InBounds::from_const_bound(one, 4).expect("1 < 4");
     assert!(matches!(
@@ -344,8 +377,14 @@ fn test_element_addr_refuses_evidence_minted_for_another_index() {
 #[test]
 fn test_from_const_bound_refuses_an_index_the_length_does_not_cover() {
     let ctx = Context::new();
-    let four = ctx.types().int(IntBits::B64).const_bits(4, false);
-    let three = ctx.types().int(IntBits::B64).const_bits(3, false);
+    let four = ctx
+        .types()
+        .int(IntBits::B64)
+        .const_bits(4, SignFill::Zeroed);
+    let three = ctx
+        .types()
+        .int(IntBits::B64)
+        .const_bits(3, SignFill::Zeroed);
     assert!(InBounds::from_const_bound(four, 4).is_none());
     assert!(InBounds::from_const_bound(three, 4).is_some());
 }
@@ -369,7 +408,7 @@ fn test_slot_in_entry_carries_the_type_it_was_allocated_at() {
         i32t.into(),
         "the slot reports the type it was allocated at"
     );
-    fb.store_at(slot, i32t.const_bits(7, false))
+    fb.store_at(slot, i32t.const_bits(7, SignFill::Zeroed))
         .expect("a store at the slot's own type");
     let read = fb.load_at(slot, "read").expect("a load at the same type");
     assert_eq!(read.repr(), i32t.into());
@@ -419,7 +458,7 @@ fn test_a_typed_load_answers_what_the_address_holds() {
     let i64t = ctx.types().int(IntBits::B64);
 
     let slot = Addr::assume(fb.alloca_in_entry(i64t, "slot").expect("a slot"), i64t);
-    fb.store_at(slot, i64t.const_bits(7, false))
+    fb.store_at(slot, i64t.const_bits(7, SignFill::Zeroed))
         .expect("the slot is written");
 
     let loaded = fb.load_int_at(slot, "v").expect("an integer comes back");

@@ -14,6 +14,7 @@ use axle_codegen_kernel::compare::{IntCmp, OrderRel, Signedness};
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Cond, Int, Value};
 use axle_codegen_kernel::types::IntRepr;
+use axle_codegen_kernel::widths::SignFill;
 
 use super::leaves::string_literal;
 use super::match_enum::match_enum_variant;
@@ -56,9 +57,12 @@ pub(super) fn pattern_matches<'ctx, 'hir>(
             bindings.push((local_id.0, prev));
             Ok(cg.const_bool(true))
         }
-        HirPattern::IntLiteral(n) => match_int_eq(cg, scrutinee, *n as u64, true),
-        HirPattern::BoolLiteral(b) => match_int_eq(cg, scrutinee, *b as u64, false),
-        HirPattern::CharLiteral(c) => match_int_eq(cg, scrutinee, *c as u64, false),
+        // A source integer literal is the one of the three that may be
+        // negative, so it is the one whose high bit fills the scrutinee's
+        // width. A `bool` is one bit and a `char` a Unicode scalar.
+        HirPattern::IntLiteral(n) => match_int_eq(cg, scrutinee, *n as u64, SignFill::SignExtended),
+        HirPattern::BoolLiteral(b) => match_int_eq(cg, scrutinee, *b as u64, SignFill::Zeroed),
+        HirPattern::CharLiteral(c) => match_int_eq(cg, scrutinee, *c as u64, SignFill::Zeroed),
         HirPattern::StringLiteral {
             value,
             scrutinee_nullable,
@@ -180,19 +184,19 @@ fn match_null_literal<'ctx, 'hir>(
 }
 
 /// Emit `icmp eq scrutinee, <const>` for a single literal arm
-/// (int, bool, char). `signed` says whether the literal's high bit fills the
-/// scrutinee's width, so a negative i32 / i64 pattern compares correctly.
+/// (int, bool, char). `fill` says what the width above the literal's own bits
+/// takes, so a negative `i32` / `i64` pattern compares correctly.
 fn match_int_eq<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     scrutinee: Value<'ctx>,
     value: u64,
-    signed: bool,
+    fill: SignFill,
 ) -> Result<Cond<'ctx>, CodegenError> {
     let sv = downcast::expect_int(
         scrutinee,
         "match literal-arm scrutinee lowers to an integer",
     )?;
-    let lit = cg.ir().const_bits(sv.repr(), value, signed);
+    let lit = cg.ir().const_bits(sv.repr(), value, fill);
     cg.ir()
         .int_compare(IntCmp::Eq, sv, lit, labels::LL_MATCH_EQ)
         .map_err(Into::into)

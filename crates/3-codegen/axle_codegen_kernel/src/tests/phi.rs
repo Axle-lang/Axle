@@ -18,6 +18,7 @@ use super::i64_fn_fixture;
 use crate::builder::{IntCmp, PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH};
 use crate::ir::{Context, IrError, Value};
 use crate::types::{FloatBits, Repr};
+use crate::widths::SignFill;
 
 #[test]
 fn test_phi_two_matching_incomings_joins_the_branches() {
@@ -44,8 +45,8 @@ fn test_phi_two_matching_incomings_joins_the_branches() {
         .phi(
             i64t,
             &[
-                (i64t.const_bits(10, false).into(), then_bb),
-                (i64t.const_bits(20, false).into(), else_bb),
+                (i64t.const_bits(10, SignFill::Zeroed).into(), then_bb),
+                (i64t.const_bits(20, SignFill::Zeroed).into(), else_bb),
             ],
             "j",
         )
@@ -134,7 +135,7 @@ fn test_phi_seal_two_matching_incomings_seals_to_the_phi_type() {
 
     let mut phi = fb.phi_seal(i64t, "p").unwrap();
     phi.add_incoming(i64t.const_zero(), entry)
-        .add_incoming(i64t.const_bits(1, false), other);
+        .add_incoming(i64t.const_bits(1, SignFill::Zeroed), other);
     let sealed = phi.seal().unwrap();
 
     let want: Repr = i64t.into();
@@ -155,8 +156,12 @@ fn test_phi_seal_second_incoming_mismatch_is_a_shape_error() {
     // check that only looked at the latest edge, or only at the first, misses
     // one of these two orders.
     let mut phi = fb.phi_seal(i64t, "p").unwrap();
-    phi.add_incoming(i64t.const_zero(), entry)
-        .add_incoming(ctx.types().int(IntBits::B32).const_bits(1, false), other);
+    phi.add_incoming(i64t.const_zero(), entry).add_incoming(
+        ctx.types()
+            .int(IntBits::B32)
+            .const_bits(1, SignFill::Zeroed),
+        other,
+    );
 
     assert!(
         matches!(phi.seal(), Err(IrError::Shape { invariant: m, .. }) if m == PHI_TYPE_MISMATCH)
@@ -175,8 +180,13 @@ fn test_phi_seal_mismatch_then_match_still_seals_as_a_shape_error() {
     // Mirror of the previous order: the bad edge comes first and a good one
     // follows. The latch must not be cleared by a later well-typed edge.
     let mut phi = fb.phi_seal(i64t, "p").unwrap();
-    phi.add_incoming(ctx.types().int(IntBits::B32).const_bits(1, false), entry)
-        .add_incoming(i64t.const_zero(), other);
+    phi.add_incoming(
+        ctx.types()
+            .int(IntBits::B32)
+            .const_bits(1, SignFill::Zeroed),
+        entry,
+    )
+    .add_incoming(i64t.const_zero(), other);
 
     assert!(matches!(phi.seal(), Err(IrError::Shape { .. })));
 }
@@ -228,8 +238,8 @@ fn test_phi_duplicate_predecessor_with_different_values_is_a_shape_error() {
     let r = fb.phi(
         i64t,
         &[
-            (i64t.const_bits(1, false).into(), entry),
-            (i64t.const_bits(2, false).into(), entry),
+            (i64t.const_bits(1, SignFill::Zeroed).into(), entry),
+            (i64t.const_bits(2, SignFill::Zeroed).into(), entry),
         ],
         "dup",
     );
@@ -258,7 +268,7 @@ fn test_phi_duplicate_predecessor_with_equal_values_is_accepted() {
     fb.cond_br(cond, merge, merge).unwrap();
     fb.position(merge);
 
-    let same = i64t.const_bits(7, false);
+    let same = i64t.const_bits(7, SignFill::Zeroed);
     let joined = fb
         .phi(i64t, &[(same.into(), entry), (same.into(), entry)], "j")
         .expect("one value, one predecessor, two edges: valid IR");
@@ -278,8 +288,8 @@ fn test_phi_seal_duplicate_predecessor_with_different_values_is_a_shape_error() 
     let entry = fb.insert_block().unwrap();
 
     let mut phi = fb.phi_seal(i64t, "dup").unwrap();
-    phi.add_incoming(i64t.const_bits(1, false), entry)
-        .add_incoming(i64t.const_bits(2, false), entry);
+    phi.add_incoming(i64t.const_bits(1, SignFill::Zeroed), entry)
+        .add_incoming(i64t.const_bits(2, SignFill::Zeroed), entry);
 
     assert!(
         matches!(phi.seal(), Err(IrError::Shape { invariant: m, .. }) if m == PHI_DUPLICATE_PRED)
@@ -298,9 +308,9 @@ fn test_phi_seal_duplicate_then_distinct_predecessor_still_seals_as_an_error() {
     let other = fb.append("other").unwrap();
 
     let mut phi = fb.phi_seal(i64t, "dup").unwrap();
-    phi.add_incoming(i64t.const_bits(1, false), entry)
-        .add_incoming(i64t.const_bits(2, false), entry)
-        .add_incoming(i64t.const_bits(3, false), other);
+    phi.add_incoming(i64t.const_bits(1, SignFill::Zeroed), entry)
+        .add_incoming(i64t.const_bits(2, SignFill::Zeroed), entry)
+        .add_incoming(i64t.const_bits(3, SignFill::Zeroed), other);
 
     assert!(
         matches!(phi.seal(), Err(IrError::Shape { invariant: m, .. }) if m == PHI_DUPLICATE_PRED)
@@ -317,7 +327,7 @@ fn test_phi_seal_duplicate_predecessor_with_equal_values_seals() {
     let fb = builder.ir();
     let entry = fb.insert_block().unwrap();
 
-    let same = i64t.const_bits(7, false);
+    let same = i64t.const_bits(7, SignFill::Zeroed);
     let mut phi = fb.phi_seal(i64t, "same").unwrap();
     phi.add_incoming(same, entry).add_incoming(same, entry);
 

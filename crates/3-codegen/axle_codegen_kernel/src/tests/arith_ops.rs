@@ -20,6 +20,7 @@ use super::i64_fn_fixture;
 use crate::builder::{FloatCmp, IntCmp, Signedness};
 use crate::ir::{Context, IrError, Vector};
 use crate::types::{FloatBits, IntRepr};
+use crate::widths::SignFill;
 
 /// How many times `needle` occurs in the printed module. Occurrence *counts*
 /// rather than `contains`: an op emitted twice and its sibling not at all
@@ -51,7 +52,7 @@ fn test_int_div_and_rem_emit_the_opcode_their_signedness_names() {
         .expect("the fixture takes one i64")
         .as_int()
         .unwrap();
-    let d = i64t.const_bits(7, false);
+    let d = i64t.const_bits(7, SignFill::Zeroed);
     let sd = fb.int_signed_div(p, d, "a").expect("sdiv builds");
     let ud = fb.int_unsigned_div(p, d, "b").expect("udiv builds");
     let sr = fb.int_signed_rem(p, d, "c").expect("srem builds");
@@ -88,7 +89,7 @@ fn test_right_shift_sign_extend_flag_selects_ashr_over_lshr() {
         .expect("the fixture takes one i64")
         .as_int()
         .unwrap();
-    let three = i64t.const_bits(3, false);
+    let three = i64t.const_bits(3, SignFill::Zeroed);
     // Names are single letters so the SSA names cannot themselves contain the
     // opcode text the assertions count.
     let arith = fb
@@ -289,7 +290,7 @@ fn test_int_signed_div_leaves_the_ub_shapes_to_the_caller() {
     );
     assert!(
         fb.int_signed_div(
-            i64t.const_bits(i64::MIN as u64, true),
+            i64t.const_bits(i64::MIN as u64, SignFill::SignExtended),
             i64t.const_all_ones(),
             "m"
         )

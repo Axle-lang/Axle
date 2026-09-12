@@ -13,6 +13,7 @@ use axle_common::{IntBits, IntKind};
 use crate::annotate::{MdBuilder, MdOperand};
 use crate::calls::FnParams;
 use crate::ir::Context;
+use crate::widths::SignFill;
 
 /// Build a function with one `add`, stamp `kind` with `operands` on it, and
 /// return the printed module.
@@ -25,7 +26,7 @@ fn stamp_on_an_add(ctx: &Context, kind: &str) -> String {
     ir.position(ir.append_in(f, "entry"));
     let a = f.param(0).expect("p0").as_int().unwrap();
     let sum = ir
-        .int_add(a, i32_ty.const_bits(1, false), "sum")
+        .int_add(a, i32_ty.const_bits(1, SignFill::Zeroed), "sum")
         .expect("add");
     let inst = sum.instruction().expect("an add is an instruction");
 

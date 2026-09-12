@@ -27,7 +27,9 @@ use axle_common::IntBits;
 use super::addr::{Addr, ElemGep};
 use super::bounds::IndexProof;
 use super::sealed::Wraps;
-use super::{FnBuilder, Global, Int, IrError, IrResult, Pointer, Repr, Types, TERMINATED_GEP};
+use super::{
+    FnBuilder, Global, Int, IrError, IrResult, Pointer, Repr, SignFill, Types, TERMINATED_GEP,
+};
 use crate::layout::AbiLayout;
 
 /// The in-bounds evidence handed to `element_addr` was minted for a different
@@ -401,7 +403,7 @@ pub fn global_byte_offset<'ctx>(
         return None;
     }
     let byte = types.int(IntBits::B8);
-    let offset = byte.const_bits(bytes, false);
+    let offset = byte.const_bits(bytes, SignFill::Zeroed);
     // SAFETY: the offset was just checked against the size of the storage this
     // global declares, so the computed address is inside its allocation — the
     // one precondition `getelementptr inbounds` has. Striding `i8` makes the

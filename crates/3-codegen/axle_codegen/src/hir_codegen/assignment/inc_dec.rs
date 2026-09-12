@@ -16,6 +16,7 @@
 use axle_hir::{ArithOp, HirLValue, HirType, IncDecOp};
 
 use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::widths::SignFill;
 
 use super::after_store::{after_store, attach_field_tbaa_load, Written};
 use super::assign::apply_arith_op;
@@ -54,7 +55,7 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
         cg.drop_pending_local_store(id.0);
     }
     let one: Value<'ctx> = match (llvm_ty.as_int(), llvm_ty.as_float()) {
-        (Some(it), _) => it.const_bits(1, true).into(),
+        (Some(it), _) => it.const_bits(1, SignFill::SignExtended).into(),
         (_, Some(ft)) => ft.const_value(1.0).into(),
         _ => return Err(internal_err(msg::INC_DEC_NON_NUMERIC)),
     };

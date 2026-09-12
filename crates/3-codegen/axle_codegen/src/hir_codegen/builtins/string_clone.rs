@@ -84,6 +84,7 @@ use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::{IntCmp, OrderRel};
 use axle_codegen_kernel::ir::{Cond, Int, Pointer, Value};
 use axle_codegen_kernel::regions::{FastPath, FastPathLabels};
+use axle_codegen_kernel::widths::SignFill;
 use axle_codegen_kernel::{annotate, downcast};
 
 use super::ProgramCodegen;
@@ -177,7 +178,7 @@ fn read_masked_len<'ctx, 'hir>(
     // `strings::lower_string_byte_len`, which masks the same header.
     let mask = cg
         .ir()
-        .const_bits(raw.repr(), !STRING_STATIC_LEN_TAG, false);
+        .const_bits(raw.repr(), !STRING_STATIC_LEN_TAG, SignFill::Zeroed);
     Ok(cg.ir().and(raw, mask, labels::LL_STR_CLONE_LEN)?)
 }
 
@@ -190,7 +191,7 @@ fn fits_ceiling<'ctx, 'hir>(
     let ceiling = cg
         .types()
         .int(IntBits::B64)
-        .const_bits(STRING_MAX_PAYLOAD_BYTES, false);
+        .const_bits(STRING_MAX_PAYLOAD_BYTES, SignFill::Zeroed);
     Ok(cg.ir().int_compare(
         IntCmp::unsigned(OrderRel::Le),
         len,
@@ -214,7 +215,7 @@ fn alloc_buffer<'ctx, 'hir>(
     // byte agree on the class for most lengths and disagree on exactly those
     // that straddle a boundary — a block returned to a class that promises
     // eight bytes more than it has, on a fraction of the inputs.
-    let overhead = i64_ty.const_bits(STRING_ALLOC_OVERHEAD_BYTES, false);
+    let overhead = i64_ty.const_bits(STRING_ALLOC_OVERHEAD_BYTES, SignFill::Zeroed);
     let total = cg.ir().int_add(len, overhead, labels::LL_STR_CLONE_TOTAL)?;
 
     // The recycler and not `malloc`: this is one of the two ends of every
@@ -255,7 +256,7 @@ fn write_copy<'ctx, 'hir>(
     let header_bytes = cg
         .types()
         .int(IntBits::B64)
-        .const_bits(STRING_HEADER_SIZE, false);
+        .const_bits(STRING_HEADER_SIZE, SignFill::Zeroed);
     // SAFETY: the allocation of `HEADER + len + 1` returned non-null on this
     // edge, so `base + HEADER` and `base + HEADER + len` are both inside that
     // one allocation — `byte_gep`'s in-allocation obligation. Byte-granular

@@ -20,6 +20,7 @@ use super::i64_fn_fixture;
 use crate::calls::FnParams;
 use crate::ir::{Context, IrError, Value};
 use crate::types::Repr;
+use crate::widths::SignFill;
 
 #[test]
 fn test_overflow_result_type_is_the_int_paired_with_an_i1() {
@@ -105,7 +106,14 @@ fn test_call_overflow_intrinsic_sadd_unpacks_the_value_and_the_bit() {
     );
     let p = f.param(0).and_then(Value::as_int).unwrap();
     let (value, overflowed) = fb
-        .call_overflow_intrinsic(intrinsic, p, i64t.const_bits(1, false), "c", "v", "o")
+        .call_overflow_intrinsic(
+            intrinsic,
+            p,
+            i64t.const_bits(1, SignFill::Zeroed),
+            "c",
+            "v",
+            "o",
+        )
         .unwrap();
 
     assert_eq!(value.repr(), i64t, "field 0 is the wrapped iN value");
@@ -147,7 +155,14 @@ fn test_call_overflow_intrinsic_umul_i32_unpacks_at_a_narrower_width() {
     let p = f.param(0).and_then(Value::as_int).unwrap();
     let narrow = fb.int_truncate(p, i32t, "n").unwrap();
     let (value, overflowed) = fb
-        .call_overflow_intrinsic(intrinsic, narrow, i32t.const_bits(4, false), "c", "v", "o")
+        .call_overflow_intrinsic(
+            intrinsic,
+            narrow,
+            i32t.const_bits(4, SignFill::Zeroed),
+            "c",
+            "v",
+            "o",
+        )
         .unwrap();
 
     assert_eq!(value.repr(), i32t);
