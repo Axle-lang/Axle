@@ -68,6 +68,14 @@ const ALLOWLIST: &[(&str, &str)] = &[
         "read::class::inline_fields — CONV-002's declared addressing unpacker",
     ),
     (
+        "decl_conv",
+        "is_fastcc_eligible — the allowlisted predicate above, and nothing else",
+    ),
+    (
+        "attr",
+        "inline_hint — sema's stamp, read through an exhaustive match",
+    ),
+    (
         "promised_layout",
         "abi_attrs.nonnull, plus `ty` — the type a slot's LLVM layout comes \
          from, which CONV-001 draws outside the ban",
