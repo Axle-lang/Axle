@@ -13,6 +13,7 @@
 //! it also means a second ABI needs no new syntax, only a new spelling.
 
 use axle_ast::{AxleType, Block, Declaration, DeclarationKind, ExternAbi, ExternLink, Visibility};
+
 use axle_lexer::Token;
 
 use crate::error::ParseError;

@@ -83,6 +83,7 @@ use axle_hir::{
     HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder, NodeIdAllocator, ParamId,
     ParamRcConvention, PointerNullability,
 };
+
 use axle_hir_facts::ownership::rc::{classify_init, is_inc_balanced_shared, RcInitSource};
 
 /// Prepend a `RefcountInc` before every `VariableDecl` whose init aliases

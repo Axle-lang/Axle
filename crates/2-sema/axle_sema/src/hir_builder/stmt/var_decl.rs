@@ -19,8 +19,7 @@ use axle_hir::{HirExprKind, HirLocal, HirStmt, HirStmtKind, HirType, HirVariable
 use crate::assignability::{self, AssignContext};
 use crate::error::msg::types::decl_label;
 use crate::error::SemanticError;
-use crate::hir_builder::bounds::infer;
-use crate::hir_builder::bounds::{IntRange, PlaceKey};
+use crate::hir_builder::bounds::{infer, IntRange, PlaceKey};
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr;
 use crate::hir_builder::int_eval::{self, limits};

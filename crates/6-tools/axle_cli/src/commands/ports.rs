@@ -22,9 +22,10 @@ use std::path::{Path, PathBuf};
 
 use colored::*;
 
+use axle_common::target::TargetFacts;
+
 use axle_cli::pipeline::PipelineOptions;
 use axle_cli::project;
-use axle_common::target::TargetFacts;
 use axle_project::{CrateNode, PortTable, SeamCoverage};
 
 /// List the ports of the project rooted at `project_dir`.

@@ -46,6 +46,7 @@
 //! is provably non-negative, literal or not.
 
 use axle_hir::{HirExpr, HirExprKind, UnaryOp};
+
 use axle_hir_facts::int::transfers;
 use axle_hir_facts::int::ty_range::{self, int_type_range};
 use axle_sema_kernel::interval::Interval;

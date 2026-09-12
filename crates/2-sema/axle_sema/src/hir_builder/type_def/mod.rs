@@ -26,6 +26,8 @@ mod trait_default;
 mod trait_default_value;
 mod when_methods;
 
+use std::collections::HashSet;
+
 pub(in crate::hir_builder) use alias::alias_def;
 pub(in crate::hir_builder) use class::class_def;
 pub(in crate::hir_builder) use class_methods::{class_methods, Diagnostics};
@@ -42,8 +44,6 @@ pub(in crate::hir_builder) use trait_default_value::{
     reserve_struct_default_grafts,
 };
 pub(in crate::hir_builder) use when_methods::lower_when_methods;
-
-use std::collections::HashSet;
 
 use axle_ast::declaration::StructField;
 use axle_ast::AxleType;

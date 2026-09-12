@@ -8,6 +8,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunction, HirFunctionKind, HirProgram, HirTypeDef};
+
 use axle_lexer::Token;
 
 use super::collector::TokenCollector;

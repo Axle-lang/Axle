@@ -104,6 +104,7 @@ use axle_hir::{
     ArrayElementCleanup, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
     HirStmt, HirStmtKind, HirTypeDef, TypeId,
 };
+
 use axle_hir_facts::call::edge::CallEdge;
 use axle_hir_facts::call::resolve::{resolve_target, CtorIndex};
 use axle_sema_kernel::dataflow;

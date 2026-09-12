@@ -446,19 +446,16 @@ mod tests {
     use std::collections::hash_map::DefaultHasher;
 
     use axle_diagnostics::Span;
+
     use axle_sema_kernel::interval::Interval;
 
     use super::*;
-    use crate::BoundsCheckPolicy;
-    use crate::FunctionId;
-    use crate::HirTypeDef;
-    use crate::IndexSignedness;
-    use crate::InlineHint;
-    use crate::LayoutRepr;
-    use crate::TypeId;
     use crate::{
         ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirIndexExpr, HirLocal, HirNodeId,
         HirStmt, HirStmtKind, HirType, LocalId,
+    };
+    use crate::{
+        BoundsCheckPolicy, FunctionId, HirTypeDef, IndexSignedness, InlineHint, LayoutRepr, TypeId,
     };
 
     fn sp() -> Span {

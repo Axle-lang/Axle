@@ -18,6 +18,7 @@ use std::mem;
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{duplicate_node_ids, HirFunction, HirProgram};
+
 use axle_lexer::tokenize;
 use axle_parser::Parser;
 use axle_sema::{analyze_with_opts, AnalyzeOptions};

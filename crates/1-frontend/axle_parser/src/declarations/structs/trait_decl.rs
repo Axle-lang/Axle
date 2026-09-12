@@ -5,6 +5,7 @@
 //! `{ … }` offered to every implementer. Supertraits are listed after `:`.
 
 use axle_ast::{AxleType, DeclarationKind, ImplSelfBody, ImplSelfBranch, TraitDecl, TraitMethod};
+
 use axle_lexer::Token;
 
 use crate::error::ParseError;
@@ -196,6 +197,7 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use axle_ast::{DeclarationKind, TraitDecl};
+
     use axle_lexer::tokenize;
 
     use crate::Parser;

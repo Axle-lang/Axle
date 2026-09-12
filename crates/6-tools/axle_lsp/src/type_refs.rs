@@ -20,6 +20,7 @@ use axle_hir::{
     walk_hir_expr, walk_hir_program, HirAllocation, HirArenaAllocation, HirCallTarget, HirExpr,
     HirExprKind, HirField, HirProgram, HirTypeDef, HirVisit, TypeId,
 };
+
 use axle_lexer::Token;
 
 /// Source window re-lexed before a function body to recover the signature's

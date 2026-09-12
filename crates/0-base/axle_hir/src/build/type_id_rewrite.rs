@@ -355,23 +355,13 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
-    use crate::expr::Capture;
-    use crate::expr::CaptureMode;
-    use crate::expr::CaptureSource;
-    use crate::expr::EnvTier;
-    use crate::expr::OwnedEnvField;
-    use crate::ids::ArenaId;
-    use crate::ids::BuiltinId;
+    use crate::expr::{Capture, CaptureMode, CaptureSource, EnvTier, OwnedEnvField};
+    use crate::ids::{ArenaId, BuiltinId};
     use crate::ops::CastKind;
-    use crate::ArithOp;
-    use crate::ArrayBulkMode;
-    use crate::CmpOp;
-    use crate::FillByte;
-    use crate::HirAllocStrategy;
-    use crate::MallocRuntimeCheck;
-    use crate::RefcountAtomicity;
-    use crate::ScalarSignedness;
-    use crate::{HirBlock, HirExprKind, HirNodeId, LocalId, MethodId};
+    use crate::{
+        ArithOp, ArrayBulkMode, CmpOp, FillByte, HirAllocStrategy, HirBlock, HirExprKind,
+        HirNodeId, LocalId, MallocRuntimeCheck, MethodId, RefcountAtomicity, ScalarSignedness,
+    };
 
     fn tid(n: u32) -> TypeId {
         TypeId::new(n)

@@ -68,8 +68,10 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
-    use crate::HirAllocStrategy;
-    use crate::{ArenaId, HirArenaAllocation, HirNodeId, HirStmt, HirStmtKind, HirType, TypeId};
+    use crate::{
+        ArenaId, HirAllocStrategy, HirArenaAllocation, HirNodeId, HirStmt, HirStmtKind, HirType,
+        TypeId,
+    };
 
     fn arena_expr() -> HirExpr {
         HirExpr::new(

@@ -11,6 +11,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
+
 use axle_sema_kernel::dataflow;
 
 use super::FieldRef;

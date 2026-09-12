@@ -28,6 +28,7 @@ use axle_hir::{
     ArithOp, CmpOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirLValue,
     HirStmtKind, IncDecOp, LocalId, ParamId,
 };
+
 use axle_hir_facts::place::addr_taken;
 
 /// A scalar binding root — the only lvalues whose whole value a plain

@@ -36,11 +36,11 @@ mod defaults;
 mod queries;
 mod types;
 
-pub use types::*;
-
 use std::collections::HashMap;
 use std::fmt::{self, Display, Formatter};
 use std::sync::OnceLock;
+
+pub use types::*;
 
 /// Failure modes of [`StdlibMetadata::decode_checked`].
 ///

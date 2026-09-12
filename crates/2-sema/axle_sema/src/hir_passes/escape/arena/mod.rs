@@ -50,6 +50,7 @@ mod promote;
 
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::HirProgram;
+
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::owned_util::collect_teardown;
@@ -104,6 +105,7 @@ mod tests {
         HirFunctionKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId,
         TypeId,
     };
+
     use axle_hir_facts::ownership::retention::OwnershipFacts;
 
     use super::*;

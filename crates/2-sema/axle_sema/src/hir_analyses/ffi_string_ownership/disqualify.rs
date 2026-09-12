@@ -17,6 +17,7 @@ use axle_hir::{
     ControlFlowRef, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
     LocalId,
 };
+
 use axle_hir_facts::place::addr_taken;
 
 use super::facts::OwnedStringFacts;

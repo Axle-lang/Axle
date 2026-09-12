@@ -15,6 +15,7 @@
 //! whose sema a build has already agreed with.
 
 use axle_diagnostics::SourceMap;
+
 use axle_sema::AnalyzeOptions;
 
 use super::front::{parse_unit, source_index, FileFrame};

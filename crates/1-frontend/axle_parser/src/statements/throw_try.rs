@@ -1,6 +1,7 @@
 //! Parse `throw` and `try-catch` / `try-with-resources` statements.
 
 use axle_ast::{CatchClause, ResourceDecl, Statement, StatementKind};
+
 use axle_lexer::Token;
 
 use crate::error::ParseError;

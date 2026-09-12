@@ -42,6 +42,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     visitor, HirExpr, HirExprKind, HirFunction, HirLocal, HirStmt, HirStmtKind, LocalId,
 };
+
 use axle_sema::pretty::pretty_type;
 
 use crate::compile::Unit;

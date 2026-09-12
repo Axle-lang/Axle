@@ -46,13 +46,12 @@ pub(crate) mod types;
 // ── Public re-exports (stdlib + tests reach these on the `coro::` path) ──
 
 pub use io::{register_io, register_io_eager, IoPollable, PollInterest, RawSocketHandle};
-pub use offload::{has_pending, pool_is_started, register_offload, OffloadOutcome};
-pub use types::{CoroTask, StashedException, PARK_DEP, RESUMING, THREAD_POLL_TICK};
-
 /// Internal to the runtime (unlike the rest of this re-export block, which is
 /// part of the stdlib-facing surface): `crate::task_table::TaskEntry::Offload`
 /// needs to name this type from outside the `coro` module.
 pub(crate) use offload::OffloadSlot;
+pub use offload::{has_pending, pool_is_started, register_offload, OffloadOutcome};
+pub use types::{CoroTask, StashedException, PARK_DEP, RESUMING, THREAD_POLL_TICK};
 
 /// Re-export from the scheduler so the stdlib reaches it on `coro::register_ready`.
 pub use crate::coro_scheduler::register_ready;
@@ -214,9 +213,8 @@ mod tests {
     use super::*;
     use crate::exception;
     use crate::marshal::AxleString;
-    use crate::refcount;
-    use crate::spawn_args;
     use crate::spawn_args::axle_spawn_args_alloc;
+    use crate::{refcount, spawn_args};
 
     /// Serialises every test that drives the process-global task table.
     /// `cargo test` runs a crate's tests in parallel by default, but the

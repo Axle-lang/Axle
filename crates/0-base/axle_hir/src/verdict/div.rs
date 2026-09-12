@@ -115,8 +115,7 @@ mod tests {
     use axle_sema_kernel::interval::Interval;
 
     use super::*;
-    use crate::stamp::PassId;
-    use crate::stamp::Reason;
+    use crate::stamp::{PassId, Reason};
 
     #[test]
     fn test_div_guard_default_keeps_both_guards_and_the_hardware_instruction() {

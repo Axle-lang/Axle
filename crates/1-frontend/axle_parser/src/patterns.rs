@@ -6,6 +6,7 @@
 //! - `parse_match_arms()` — Parse a match body (after `{` has been consumed)
 
 use axle_ast::{ExpressionKind, MatchArm, Pattern};
+
 use axle_lexer::Token;
 
 use crate::error::ParseError;

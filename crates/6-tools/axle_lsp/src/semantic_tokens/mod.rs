@@ -31,14 +31,13 @@ mod encode;
 mod exprs;
 mod legend;
 
+use collector::TokenCollector;
 pub use legend::{legend, token_modifiers, token_types};
-
 use tower_lsp::lsp_types::{Range, SemanticTokens};
 
 use axle_hir::HirVisit;
 
 use crate::document::Document;
-use collector::TokenCollector;
 
 /// `textDocument/semanticTokens/full` — every classifiable token in the
 /// document.

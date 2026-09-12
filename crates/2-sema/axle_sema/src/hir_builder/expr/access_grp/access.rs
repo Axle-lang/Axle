@@ -374,8 +374,7 @@ mod tests {
     use axle_hir::LocalId;
 
     use super::*;
-    use crate::hir_builder::scope::Symbol;
-    use crate::hir_builder::scope::SymbolKind;
+    use crate::hir_builder::scope::{Symbol, SymbolKind};
 
     fn sp() -> Span {
         Span::new(0, 1)

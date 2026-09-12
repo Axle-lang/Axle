@@ -39,7 +39,6 @@ use std::{env, fs, io};
 use axle_ast::declaration::{StructDecl, VariableDecl};
 use axle_ast::expression::Expression;
 use axle_ast::{AxleType, ExternLink, Mutability};
-use axle_codegen::OptLevel;
 use axle_common::abi::stdlib_symbol;
 use axle_common::lang::next_enum_discriminant;
 use axle_hir::naming;
@@ -47,6 +46,8 @@ use axle_hir::stdlib_metadata::{
     ConstDefault, HirConstExport, HirFunctionExport, HirTraitExport, HirTypeExport, HirTypeRef,
     StdlibMetadata,
 };
+
+use axle_codegen::OptLevel;
 use axle_sema::AnalyzeOptions;
 
 /// Per-module map: HIR-visible function name → declared `throws`

@@ -19,6 +19,7 @@
 use std::collections::HashSet;
 
 use axle_hir::{FunctionId, HirProgram};
+
 use axle_hir_facts::call::from_hir;
 use axle_sema_kernel::dataflow;
 

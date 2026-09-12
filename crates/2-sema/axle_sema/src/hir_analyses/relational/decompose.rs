@@ -9,6 +9,7 @@
 //! cannot turn into a sound `≤` bound contributes nothing — never a wrong edge.
 
 use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, LogicOp, UnaryOp};
+
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
 use crate::hir_analyses::relational::terms::{KeyMap, Place, Rel, Term};

@@ -20,6 +20,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::HirNodeId;
+
 use axle_sema_kernel::dataflow::propagate_bounded;
 
 use super::OriginMap;

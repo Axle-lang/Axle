@@ -92,17 +92,17 @@ mod chunk;
 mod finalizers;
 mod state;
 
-use bump::write_back_counts;
-use chunk::{CHUNK_SIZE, MAX_FREELIST_CHUNKS};
-use finalizers::run_finalizers_above;
-use state::with_state;
-
 pub use bump::{axle_arena_alloc_slow, axle_arena_allocate};
 pub use finalizers::{
     axle_arena_finalizers_len, axle_arena_push_finalizer, axle_arena_run_finalizers_to,
 };
 pub(crate) use state::teardown;
 pub use state::ArenaFinalizer;
+
+use bump::write_back_counts;
+use chunk::{CHUNK_SIZE, MAX_FREELIST_CHUNKS};
+use finalizers::run_finalizers_above;
+use state::with_state;
 
 /// Reset the arena, returning **all** chunks to the freelist.
 ///

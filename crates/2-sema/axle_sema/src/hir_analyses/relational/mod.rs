@@ -83,6 +83,7 @@ mod whole_program;
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::HirProgram;
+
 use axle_sema_kernel::bounds::{Intervals, Stores};
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::relational::Dbc;

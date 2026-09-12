@@ -29,6 +29,7 @@ use axle_ast::Program;
 use axle_common::limits::MAX_INHERITANCE_DEPTH;
 use axle_diagnostics::Span;
 use axle_hir::TypeId;
+
 use axle_sema_kernel::graph::chain::walk_chain;
 
 use crate::error::SemanticError;

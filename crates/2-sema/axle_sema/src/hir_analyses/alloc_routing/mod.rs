@@ -15,11 +15,11 @@ mod strategy;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashSet;
+
 pub(crate) use strategy::{
     array_repeat_freed_when_uninit, classify_array_buffer_init, ArrayBufferDrop,
 };
-
-use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{

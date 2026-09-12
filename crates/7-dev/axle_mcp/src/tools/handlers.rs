@@ -15,9 +15,10 @@ use std::{fs, process};
 
 use serde_json::{json, Value};
 
-use axle_codegen::OptLevel;
 use axle_common::Profiler;
 use axle_hir::decision;
+
+use axle_codegen::OptLevel;
 
 use crate::compile::{
     codegen_fail, compile_input, compile_input_profiled, make_compiler, parse_only, Unit,

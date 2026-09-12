@@ -15,6 +15,7 @@ use axle_ast::Program;
 use axle_diagnostics::{SourceId, SourceMap, Span};
 use axle_hir::span_index::SpanIndex;
 use axle_hir::HirProgram;
+
 use axle_lexer::{tokenize_recovering, LexError};
 use axle_parser::ParseError;
 use axle_project::ProjectModel;

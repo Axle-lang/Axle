@@ -213,6 +213,7 @@ fn lone(interval: Interval, source: SourceTag) -> NonNegFacts {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirNodeId, HirType};
+
     use axle_sema_kernel::interval::{NEG_INF, POS_INF};
 
     use super::*;

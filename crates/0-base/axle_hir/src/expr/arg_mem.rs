@@ -180,9 +180,7 @@ mod tests {
     use super::*;
     use crate::expr::{HirFieldExpr, HirIndexExpr};
     use crate::ty::HirType;
-    use crate::HirLenSource;
-    use crate::TypeId;
-    use crate::{GlobalId, HirNodeId, LocalId, ParamId};
+    use crate::{GlobalId, HirLenSource, HirNodeId, LocalId, ParamId, TypeId};
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I32, kind)

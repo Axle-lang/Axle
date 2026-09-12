@@ -4,9 +4,9 @@
 
 mod finish;
 
-pub(super) use finish::{finish_method_call, MethodCallSite, ReceiverSource};
-
 use std::iter;
+
+pub(super) use finish::{finish_method_call, MethodCallSite, ReceiverSource};
 
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;

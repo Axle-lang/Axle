@@ -9,8 +9,7 @@ use std::path::{Path, PathBuf};
 use axle_sema::pretty;
 
 use super::front::{self, run_analysis_pipeline};
-use super::header;
-use super::{make_compiler, make_profiler, render, PipelineOptions};
+use super::{header, make_compiler, make_profiler, render, PipelineOptions};
 use crate::{errors, profile_map};
 
 /// `--verbose` label for the whole HIR → binary phase (its sub-phases

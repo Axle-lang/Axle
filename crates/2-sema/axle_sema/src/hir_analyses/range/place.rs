@@ -17,6 +17,7 @@
 
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::{BoundsCheckPolicy, HirExpr, HirLValue, HirLenSource, HirNodeId, Reason};
+
 use axle_sema_kernel::interval::Interval;
 
 use crate::hir_analyses::nonneg_facts::{interval_fits_index, SRC_RANGE};

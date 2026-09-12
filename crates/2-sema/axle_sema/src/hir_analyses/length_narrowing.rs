@@ -41,6 +41,7 @@ use axle_hir::{
     CastKind, HirAccessor, HirCastExpr, HirExpr, HirExprKind, HirProgram, HirStmtKind,
     NarrowingFit, PassId, Reason, Stamped,
 };
+
 use axle_hir_facts::int::ty_range::int_type_range;
 
 /// Stamp [`axle_hir::HirCastExpr::narrowing_fit`] on every length accessor's own

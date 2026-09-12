@@ -16,6 +16,7 @@ use axle_hir::{
     refresh_subtree_ids, BoundsCheckPolicy, FunctionId, HirAccessor, HirBlock, HirExpr,
     HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, TypeId,
 };
+
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
 use crate::hir_analyses::relational::fault_lower::recognise::{mentions_local, self_field};

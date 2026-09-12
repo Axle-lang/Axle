@@ -39,6 +39,7 @@
 //! an oversight.
 
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
+
 use axle_hir_facts::place::index::{classify, IndexClass};
 
 /// `true` when `body` contains an indexed read whose index is scattered with

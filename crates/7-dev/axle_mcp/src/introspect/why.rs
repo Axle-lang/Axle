@@ -24,10 +24,11 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::json;
 
-use axle_codegen::attribution::{node_for_value, Lowering};
-use axle_codegen::{attribution, OptLevel};
 use axle_hir::decision::{Blocker, Decision, Outcome, Subject};
 use axle_hir::{FunctionId, HirNodeId};
+
+use axle_codegen::attribution::{node_for_value, Lowering};
+use axle_codegen::{attribution, OptLevel};
 
 use crate::compile::{make_compiler, Unit};
 use crate::envelope::{Envelope, Verdict};

@@ -2,6 +2,7 @@
 
 use axle_ast::declaration::{PathSegment, UseDecl, UseItem, UseTree};
 use axle_ast::DeclarationKind;
+
 use axle_lexer::Token;
 
 use crate::error::ParseError;

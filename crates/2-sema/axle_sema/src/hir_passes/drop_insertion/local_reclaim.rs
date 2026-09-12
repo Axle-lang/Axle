@@ -41,6 +41,7 @@ use axle_hir::{
     ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId, HirStmt,
     HirStmtKind, HirType, LocalId, TypeId,
 };
+
 use axle_hir_facts::ownership::reclaim::{
     arg_is_moved, ctor_alloc_args, is_fresh_owned_alloc, is_huge_tier_alloc,
 };
@@ -441,6 +442,7 @@ mod tests {
         HirCallTarget, HirFunction, HirLocal, HirMallocArray, HirNodeId, HirProgram,
         HirVariableDecl, MallocRuntimeCheck, ParamId, TypeId,
     };
+
     use axle_hir_facts::ownership::retention::OwnershipFacts;
 
     use super::*;

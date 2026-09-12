@@ -24,6 +24,7 @@ pub(crate) mod structs;
 pub(crate) mod use_decl;
 
 use axle_ast::{Declaration, DeclarationKind, Visibility};
+
 use axle_lexer::Token;
 
 use crate::error::ParseError;
@@ -229,6 +230,7 @@ impl Parser {
 #[cfg(test)]
 mod visibility_tests {
     use axle_ast::{ClassMember, DeclarationKind, Visibility};
+
     use axle_lexer::tokenize;
 
     use crate::Parser;

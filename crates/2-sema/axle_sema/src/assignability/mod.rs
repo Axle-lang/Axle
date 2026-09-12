@@ -51,16 +51,15 @@ pub(crate) fn plain_new_into_shared(value: &HirExpr, target: &HirType) -> Option
     }
 }
 
+/// Re-export of [`axle_common::limits::MAX_INHERITANCE_DEPTH`] so call
+/// sites that import `crate::assignability::MAX_INHERITANCE_DEPTH`
+/// resolve. New code should reach for the canonical home.
+pub use axle_common::limits::MAX_INHERITANCE_DEPTH;
 /// Re-export the canonical slice-based trait-implements walker from
 /// `axle_hir` so `assignability` and `HirProgram` share one
 /// implementation (and one depth cap) instead of two drifting copies.
 pub use axle_hir::program::class_implements;
 use axle_hir::program::{base_chain_of, trait_chain_reaches};
-
-/// Re-export of [`axle_common::limits::MAX_INHERITANCE_DEPTH`] so call
-/// sites that import `crate::assignability::MAX_INHERITANCE_DEPTH`
-/// resolve. New code should reach for the canonical home.
-pub use axle_common::limits::MAX_INHERITANCE_DEPTH;
 
 /// The *subtype* relation, despite the name: returns `true` for
 /// identity (`sub == sup`), a (transitive) subclass of a class `sup`,
@@ -299,9 +298,8 @@ pub fn promote_numeric(a: &HirType, b: &HirType) -> Option<HirType> {
 
 #[cfg(test)]
 mod promote_tests {
-    use HirType::*;
-
     use super::*;
+    use HirType::*;
 
     #[test]
     fn wider_wins_for_ints() {
@@ -338,12 +336,11 @@ mod promote_tests {
 
 #[cfg(test)]
 mod tests {
-    use HirType::*;
-
     use axle_diagnostics::Span;
     use axle_hir::{HirAllocStrategy, HirNodeId};
 
     use super::*;
+    use HirType::*;
 
     // ── Identity ─────────────────────────────────────────────────────
 

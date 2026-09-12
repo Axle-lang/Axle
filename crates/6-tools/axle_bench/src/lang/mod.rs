@@ -11,6 +11,10 @@ pub mod axle;
 pub mod cpp;
 pub mod rust;
 
+pub use axle::build_axle_build_command;
+pub use cpp::build_cpp_command;
+pub use rust::build_rust_command;
+
 use std::process::Command;
 use std::str::FromStr;
 
@@ -21,10 +25,6 @@ use crate::consts::{
     LANG_CPP, LANG_RUST,
 };
 use crate::error::{msg, BenchError};
-
-pub use axle::build_axle_build_command;
-pub use cpp::build_cpp_command;
-pub use rust::build_rust_command;
 
 /// Languages eligible for `axle bench --compare ...`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

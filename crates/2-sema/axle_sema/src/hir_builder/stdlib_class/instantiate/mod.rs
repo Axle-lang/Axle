@@ -49,12 +49,11 @@ mod subst;
 mod table_rebuild;
 mod when_materialise;
 
-pub(in crate::hir_builder) use free_fn::monomorphise_call as monomorphise_free_fn_call;
-
 use std::collections::{HashMap, HashSet};
 
+pub(in crate::hir_builder) use free_fn::monomorphise_call as monomorphise_free_fn_call;
+use method_clone::clone_method_for_instance;
 use mint::TemplateShape;
-
 pub(crate) use queries::method_substitution;
 pub(crate) use queries::type_name;
 use queries::wrap_class_or_handle;
@@ -68,7 +67,6 @@ use axle_hir::{HirField, HirType, HirTypeDef, TypeId};
 use super::synthesize;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use method_clone::clone_method_for_instance;
 
 /// Identity key for a concrete type-argument list — keys the
 /// instantiation cache.

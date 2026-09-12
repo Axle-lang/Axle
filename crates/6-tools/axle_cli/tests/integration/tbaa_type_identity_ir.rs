@@ -24,8 +24,9 @@
 
 use std::collections::HashSet;
 
-use axle_codegen::OptLevel;
 use axle_hir::stdlib_metadata::StdlibMetadata;
+
+use axle_codegen::OptLevel;
 
 use super::support::{emit_ir_raw, workspace_root};
 

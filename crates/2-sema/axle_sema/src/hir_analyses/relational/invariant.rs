@@ -26,6 +26,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirFunction, HirFunctionKind, HirProgram, HirTypeDef, TypeId};
+
 use axle_sema_kernel::dataflow::refine_greatest_fixpoint_batch;
 
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;

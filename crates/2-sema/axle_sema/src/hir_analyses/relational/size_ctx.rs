@@ -18,6 +18,7 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::{
     CmpOp, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, LogicOp, UnaryOp,
 };
+
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
 use crate::hir_analyses::relational::cfg_types::{ArgKeys, CsEffect, FieldKeys};
@@ -25,8 +26,10 @@ use crate::hir_analyses::relational::cfg_types::{ArgKeys, CsEffect, FieldKeys};
 /// [`crate::hir_analyses::relational::decompose::peel_widening_int_cast`], so a
 /// size read through a cast and an index read through one are recognised by the
 /// same rule.
-use crate::hir_analyses::relational::decompose::peel_widening_int_cast as peel_value_preserving_int_cast;
-use crate::hir_analyses::relational::decompose::{is_self, operand_affine, operand_term, place_of};
+use crate::hir_analyses::relational::decompose::{
+    is_self, operand_affine, operand_term,
+    peel_widening_int_cast as peel_value_preserving_int_cast, place_of,
+};
 use crate::hir_analyses::relational::grow::MethodTable;
 use crate::hir_analyses::relational::interface;
 use crate::hir_analyses::relational::size_effect::{length_accessor_fids, SizeEffect, SizeEffects};

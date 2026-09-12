@@ -20,6 +20,7 @@ pub use error::ParseError;
 pub use parser::Parser;
 
 use axle_ast::{Program, Span};
+
 use axle_lexer::SpannedToken;
 
 /// Main parsing entry point

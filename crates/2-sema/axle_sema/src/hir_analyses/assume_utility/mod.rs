@@ -126,6 +126,7 @@ mod tests {
         CmpOp, FunctionId, HirBlock, HirCallExpr, HirCmpBinary, HirNodeId, HirParameter, HirStmt,
         HirStmtKind, HirType, LocalId, ParamId, PassId, ProvenRange, Reason, Stamped,
     };
+
     use axle_sema_kernel::interval::Interval;
 
     use super::*;

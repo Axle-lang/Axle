@@ -16,6 +16,7 @@ use axle_hir::{
     build, naming, HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType,
     HirVariableDecl, LocalId,
 };
+
 use axle_hir_facts::cfg::unwind;
 
 use super::{collectors::collect_locals, terminates, CleanupEntry, Walker};
@@ -349,6 +350,7 @@ mod tests {
         AwaitRuntime, CallEffect, FunctionId, HirAllocStrategy, HirAllocation, HirAwait,
         HirCallExpr, HirCallTarget, NodeIdAllocator, TypeId,
     };
+
     use axle_hir_facts::ownership::retention::OwnershipFacts;
     use axle_sema_kernel::ownership::ReleaseLedger;
 
@@ -356,8 +358,7 @@ mod tests {
     use super::super::ScopeSerial;
     use super::*;
     use crate::error::SemanticError;
-    use crate::hir_passes::drop_insertion::CleanupScope;
-    use crate::hir_passes::drop_insertion::ClosureEnvDrop;
+    use crate::hir_passes::drop_insertion::{CleanupScope, ClosureEnvDrop};
     use crate::hir_passes::LocalMinter;
 
     fn sp() -> Span {

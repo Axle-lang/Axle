@@ -287,9 +287,7 @@ mod tests {
     use super::*;
     use crate::expr::HirFieldExpr;
     use crate::ids::TypeId;
-    use crate::HirStmt;
-    use crate::HirStmtKind;
-    use crate::{HirNodeId, HirType};
+    use crate::{HirNodeId, HirStmt, HirStmtKind, HirType};
 
     fn expr(id: u32, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), HirType::I32, kind)

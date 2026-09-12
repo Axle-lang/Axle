@@ -1,6 +1,7 @@
 //! Parser infrastructure tests.
 
 use axle_ast::{BinaryOp, ClassMember, DeclarationKind, ExpressionKind, LambdaBody, Span};
+
 use axle_lexer::token::kw;
 use axle_lexer::{SpannedToken, Token};
 

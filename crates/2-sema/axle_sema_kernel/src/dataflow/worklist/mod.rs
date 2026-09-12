@@ -51,9 +51,9 @@
 
 pub mod sets;
 
-pub use sets::{grow_worklist, propagate_bounded};
-
 use std::collections::VecDeque;
+
+pub use sets::{grow_worklist, propagate_bounded};
 
 use crate::dataflow::lattice::Lattice;
 use crate::error::KernelError;

@@ -23,6 +23,7 @@ use std::collections::HashSet;
 
 use axle_common::limits;
 use axle_hir::LocalId;
+
 use axle_sema_kernel::relational::{query_diff, scale_bound, tighten, Dbc, DiffKey, MaxBound};
 
 use crate::hir_analyses::relational::invariant::InvEdge;

@@ -44,6 +44,7 @@
 //!   elide a guard the value needs.
 
 use axle_hir::{ArithOp, BitOp, HirBitBinary};
+
 use axle_sema_kernel::interval::Interval;
 
 use crate::int::ty_range::fit_or_top;

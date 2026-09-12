@@ -31,12 +31,11 @@ pub mod doc;
 pub mod error;
 pub mod lower;
 
-pub use config::{FmtConfig, FmtOverrides};
-pub use error::FmtError;
-
 use std::collections::HashMap;
 
 use comments::Trivia;
+pub use config::{FmtConfig, FmtOverrides};
+pub use error::FmtError;
 use lower::{lower_program, LowerCtx};
 
 /// Format `source` under `cfg`.

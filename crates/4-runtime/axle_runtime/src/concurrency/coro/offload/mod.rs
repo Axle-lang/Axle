@@ -49,13 +49,12 @@ mod pool;
 use core::time::Duration;
 use std::sync::Arc;
 
-use crate::os_time;
-
 pub use gate::pool_is_started;
 use gate::{pool, started_pool};
 pub use outcome::OffloadOutcome;
 pub(crate) use outcome::OffloadSlot;
 
+use crate::os_time;
 use crate::task_table::TaskEntry;
 use crate::thread::{file_into_tasks, next_handle};
 

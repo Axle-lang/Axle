@@ -1,4 +1,5 @@
 use axle_ast::{AxleType, GenericParam, TypePattern};
+
 use axle_lexer::token::primitive_ty as prim;
 use axle_lexer::Token;
 

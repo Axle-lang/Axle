@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 
 use axle_hir::FunctionId;
+
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::relational::{summarize, tighten, Dbc, DiffKey, MaxBound};
 

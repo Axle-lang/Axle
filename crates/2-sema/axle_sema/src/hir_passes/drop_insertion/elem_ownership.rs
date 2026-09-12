@@ -68,6 +68,7 @@ use axle_hir::{
     ArraySize, HirAssignExpr, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
     HirType, LocalId, TypeId,
 };
+
 use axle_hir_facts::ownership::reclaim::{arg_is_moved, clean_move_in_locals};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::alias::peel_transparent;

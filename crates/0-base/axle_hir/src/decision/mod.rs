@@ -36,10 +36,10 @@ mod blocker;
 pub mod fields;
 mod subject;
 
+use std::cell::RefCell;
+
 pub use blocker::Blocker;
 pub use subject::Subject;
-
-use std::cell::RefCell;
 
 use axle_common::journal::{Guard, Journal, JournalSlot};
 

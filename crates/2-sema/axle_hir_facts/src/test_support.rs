@@ -13,6 +13,7 @@
 //! point.
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
+
 use axle_sema::{analyze_with_opts, AnalyzeOptions, HirProgram, SemanticResult};
 
 /// The embedded stdlib metadata, decoded once per test binary, so a fixture

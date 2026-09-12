@@ -65,15 +65,15 @@
 mod array_elems;
 mod disqualify;
 mod facts;
-pub(crate) use facts::OwnedStringFacts;
-
 use std::collections::HashSet;
+
+use disqualify::disqualified_locals;
+pub(crate) use facts::OwnedStringFacts;
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType,
 };
-use disqualify::disqualified_locals;
 
 pub(crate) fn compute(program: &mut HirProgram) {
     // Attestation is coupled to the work: the bit is flipped here, in the

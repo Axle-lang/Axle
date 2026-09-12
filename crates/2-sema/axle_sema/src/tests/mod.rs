@@ -13,6 +13,7 @@
 //!   don't leak, …).
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
+
 use axle_lexer::tokenize;
 use axle_parser::parse;
 

@@ -4,6 +4,7 @@
 //! `match type T { i32 => …, _ => unsupported "msg" }`.
 
 use axle_ast::{Expression, ExpressionKind, MatchTypeArm, MatchTypeBody, Span};
+
 use axle_lexer::Token;
 
 use crate::error::ParseError;
@@ -69,6 +70,7 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use axle_ast::{Expression, ExpressionKind, MatchTypeBody, TypePattern};
+
     use axle_lexer::tokenize;
 
     use crate::Parser;

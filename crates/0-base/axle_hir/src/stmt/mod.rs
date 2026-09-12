@@ -24,8 +24,6 @@ mod trip_count;
 
 pub use element_cleanup::{ArrayElementCleanup, ElementOwnership, SlotOwnership};
 pub use loop_unroll::LoopUnrollDirective;
-pub use trip_count::HirTripCount;
-
 pub use payloads::{
     ArrayBulkMode, ColdArm, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt,
     HirBoundsPrecheck, HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt,
@@ -33,12 +31,12 @@ pub use payloads::{
     HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,
     HirWhileStmt, NestedItemRef,
 };
+pub use trip_count::HirTripCount;
 
 use axle_diagnostics::Span;
 
 use crate::expr::{EnvTier, HirExpr, OwnedEnvField};
-use crate::ids::FunctionId;
-use crate::ids::{LocalId, TypeId};
+use crate::ids::{FunctionId, LocalId, TypeId};
 use crate::ty::HirType;
 use crate::visitor::{self, HirVisit};
 

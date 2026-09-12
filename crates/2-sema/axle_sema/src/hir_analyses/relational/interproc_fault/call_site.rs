@@ -18,6 +18,7 @@ use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
     visitor, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram,
 };
+
 use axle_sema_kernel::relational::{tighten, Dbc, DiffKey};
 
 use crate::hir_analyses::relational::grow::MethodTable;

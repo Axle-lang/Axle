@@ -35,6 +35,7 @@ use axle_hir::visitor::{
 use axle_hir::{
     CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
 };
+
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
 pub(super) fn run(program: &mut HirProgram) {

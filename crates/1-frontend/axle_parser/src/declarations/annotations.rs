@@ -1,6 +1,7 @@
 //! Annotation parsing.
 
 use axle_ast::{Annotation, AnnotationArg};
+
 use axle_lexer::Token;
 
 use crate::error::ParseError;

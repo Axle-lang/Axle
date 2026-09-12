@@ -12,6 +12,7 @@
 //! every assignability check reads.
 
 use axle_ast::AxleType;
+
 use axle_lexer::Token;
 
 use crate::error::ParseError;

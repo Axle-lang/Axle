@@ -200,14 +200,11 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
-    use crate::declaration::TypeAliasDecl;
-    use crate::declaration::UseDecl;
-    use crate::declaration::UseTree;
-    use crate::declaration::VariableDecl;
     use crate::declaration::{
         AnnotationArg, ClassMember, ConstructorDecl, EnumVariant, GenericParam, ImplSelfBody,
         ImplSelfBranch, Mutability, Parameter, StructField, TraitMethod, Visibility, WhenBlock,
     };
+    use crate::declaration::{TypeAliasDecl, UseDecl, UseTree, VariableDecl};
     use crate::expression::{Expression, ExpressionKind};
     use crate::pattern::Pattern;
     use crate::statement::{Block, Statement, StatementKind};

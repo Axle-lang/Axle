@@ -19,11 +19,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
 
-use axle_codegen::OptLevel;
 use axle_common::abi::runtime_symbol;
 use axle_hir::query::borrowed_return::returns_receiver_field;
 use axle_hir::stdlib_metadata::HirTypeRef;
 use axle_hir::{naming, ArraySize, HirFunctionKind, HirType, HirTypeDef};
+
+use axle_codegen::OptLevel;
 use axle_sema::AnalyzeOptions;
 
 /// Self-contained native hot leaves compiled to inlinable LLVM IR, as

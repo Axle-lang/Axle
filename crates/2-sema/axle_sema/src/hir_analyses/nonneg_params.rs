@@ -69,6 +69,7 @@ use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
     HirReturnBound, ParamId,
 };
+
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 use axle_sema_kernel::interval::Interval;
 

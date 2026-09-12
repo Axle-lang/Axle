@@ -25,21 +25,22 @@ mod workspace;
 pub use workspace::{check_workspace, compile_workspace_emit};
 mod profiling;
 
+use std::mem;
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
 pub use emit::{
     compile_emit_unit, compile_emit_with_opts, compile_to_binary, compile_to_binary_with_opts,
     EmitKind,
 };
 pub(crate) use profiling::{make_profiler, render};
 
-use std::mem;
-use std::path::PathBuf;
-use std::sync::OnceLock;
-
-use axle_codegen::{Compiler, OptLevel, Reloc, TargetSpec};
 use axle_common::target::TargetFacts;
 use axle_common::Profiler;
 use axle_diagnostics::SourceMap;
 use axle_hir::stdlib_metadata::StdlibMetadata;
+
+use axle_codegen::{Compiler, OptLevel, Reloc, TargetSpec};
 use axle_lexer::tokenize_with_source;
 use axle_sema::AnalyzeOptions;
 

@@ -18,6 +18,7 @@ mod trait_decl;
 mod type_alias;
 
 use axle_ast::{DeclarationKind, Mutability, Visibility};
+
 use axle_lexer::Token;
 
 use crate::declarations::functions::FnModifiers;

@@ -34,6 +34,7 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType,
     SlotOwnership, TypeId,
 };
+
 use axle_hir_facts::ownership::reclaim::{
     arg_is_moved, clean_move_in_locals, ctor_alloc_args, is_safe_move_in,
 };

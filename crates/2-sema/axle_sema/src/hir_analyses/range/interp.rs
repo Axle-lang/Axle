@@ -23,6 +23,7 @@ use axle_hir::{
     CmpOp, HirBlock, HirElse, HirExpr, HirExprKind, HirForPattern, HirFunction, HirStmt,
     HirStmtKind, LocalId, LogicOp,
 };
+
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
 

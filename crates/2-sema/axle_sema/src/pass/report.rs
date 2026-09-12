@@ -7,6 +7,7 @@
 //! are decided here once instead of at each site.
 
 use axle_diagnostics::Span;
+
 use axle_sema_kernel::error::KernelError;
 
 use crate::hir_passes::transform::MandatoryTransform;

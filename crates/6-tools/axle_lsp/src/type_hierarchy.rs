@@ -18,6 +18,7 @@ use tower_lsp::lsp_types::{Position, SymbolKind, TypeHierarchyItem, Url};
 use axle_diagnostics::{SourceMap, Span};
 use axle_hir::span_index::SpanIndex;
 use axle_hir::{HirProgram, HirTypeDef, TypeId};
+
 use axle_lexer::Token;
 
 use crate::conversions::{position_to_offset, to_tower_range, uri_for_source};

@@ -21,6 +21,8 @@ mod variable;
 #[cfg(test)]
 mod tests;
 
+use std::fmt::{self, Display, Formatter};
+
 pub use annotation::{has_marker, Annotation, AnnotationArg, PACKED};
 pub use class::{ClassDecl, ClassMember, ConstructorDecl, WhenBlock};
 pub use enum_decl::{EnumDecl, EnumVariant};
@@ -31,8 +33,6 @@ pub use trait_decl::{ImplSelfBody, ImplSelfBranch, TraitDecl, TraitMethod, TypeP
 pub use type_alias::TypeAliasDecl;
 pub use use_decl::{PathSegment, UseDecl, UseItem, UseTree};
 pub use variable::{DestructureBinding, DestructureDecl, Mutability, OwnershipKind, VariableDecl};
-
-use std::fmt::{self, Display, Formatter};
 
 use axle_common::NodeId;
 use axle_diagnostics::Span;

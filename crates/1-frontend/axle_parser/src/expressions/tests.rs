@@ -4,6 +4,7 @@
 #[allow(clippy::module_inception)]
 mod tests {
     use axle_ast::{Expression, ExpressionKind};
+
     use axle_lexer::tokenize;
 
     use crate::messages;

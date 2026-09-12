@@ -67,6 +67,7 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
 };
+
 use axle_sema_kernel::dataflow;
 
 /// Every function in `program` proven slot-preserving.

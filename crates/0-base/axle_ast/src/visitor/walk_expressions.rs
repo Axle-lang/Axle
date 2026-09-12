@@ -277,18 +277,11 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
-    use crate::declaration::ClassDecl;
-    use crate::declaration::StructDecl;
-    use crate::declaration::TypePattern;
-    use crate::declaration::{Declaration, FunctionDecl};
-    use crate::expression::BinaryOp;
-    use crate::expression::FieldInit;
-    use crate::expression::MatchTypeArm;
-    use crate::expression::UnaryOp;
+    use crate::declaration::{ClassDecl, Declaration, FunctionDecl, StructDecl, TypePattern};
+    use crate::expression::{BinaryOp, FieldInit, MatchTypeArm, UnaryOp};
     use crate::pattern::Pattern;
     use crate::program::Program;
-    use crate::statement::MatchArm;
-    use crate::statement::{Block, Statement, StatementKind};
+    use crate::statement::{Block, MatchArm, Statement, StatementKind};
 
     struct CountingVisitor {
         expression_count: usize,

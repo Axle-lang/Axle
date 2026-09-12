@@ -13,6 +13,7 @@ use tower_lsp::lsp_types::{
 
 use axle_diagnostics::source::LspRange;
 use axle_diagnostics::{SourceId, Span};
+
 use axle_parser::ParseError;
 use axle_sema::{SemanticError, SemanticErrorData};
 

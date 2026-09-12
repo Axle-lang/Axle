@@ -2,6 +2,7 @@
 //! ternary, cast (`as`), type-check (`is` / `!is`).
 
 use axle_ast::{Expression, ExpressionKind, Span, UnaryOp};
+
 use axle_lexer::Token;
 
 use crate::error::ParseError;

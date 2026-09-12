@@ -58,6 +58,7 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use axle_ast::{ClassMember, DeclarationKind};
+
     use axle_lexer::tokenize;
 
     use crate::Parser;

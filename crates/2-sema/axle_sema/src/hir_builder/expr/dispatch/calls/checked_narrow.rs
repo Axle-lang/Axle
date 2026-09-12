@@ -32,6 +32,7 @@
 use axle_ast::{AxleType, Expression as AstExpression};
 use axle_diagnostics::Span;
 use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, ScalarSignedness};
+
 use axle_sema_kernel::interval::Interval;
 
 use crate::error::msg::types;

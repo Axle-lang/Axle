@@ -1,6 +1,7 @@
 //! `enum Name { variants }` declarations.
 
 use axle_ast::{AxleType, DeclarationKind, EnumDecl, EnumVariant, FunctionDecl};
+
 use axle_lexer::Token;
 
 use crate::declarations::structs::MemberProbe;

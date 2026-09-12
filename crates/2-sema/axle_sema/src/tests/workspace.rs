@@ -3,6 +3,7 @@
 //! crates that declare the same bare name.
 
 use axle_hir::CrateId;
+
 use axle_lexer::tokenize;
 use axle_parser::parse;
 

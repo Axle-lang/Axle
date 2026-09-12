@@ -224,11 +224,9 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
-    use crate::expr::HirAllocation;
-    use crate::expr::HirArenaAllocation;
+    use crate::expr::{HirAllocation, HirArenaAllocation};
     use crate::ids::ArenaId;
-    use crate::HirAllocStrategy;
-    use crate::{HirNodeId, TypeId};
+    use crate::{HirAllocStrategy, HirNodeId, TypeId};
 
     fn dummy_alloc(kind_ctor: impl Fn(HirAllocation) -> HirExprKind) -> HirExpr {
         HirExpr::new(

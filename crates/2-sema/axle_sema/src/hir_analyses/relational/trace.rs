@@ -52,6 +52,7 @@ macro_rules! rel_trace {
 pub(super) use rel_trace;
 
 use axle_hir::HirNodeId;
+
 use axle_sema_kernel::bounds::{Obligation, Verdict};
 use axle_sema_kernel::relational::ScaleOutcome;
 

@@ -24,6 +24,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram};
+
 use axle_sema_kernel::dataflow::transitive::accumulate_transitive;
 
 use super::inline_decision;

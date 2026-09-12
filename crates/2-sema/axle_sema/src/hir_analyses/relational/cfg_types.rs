@@ -6,6 +6,7 @@
 //! into the solver's transfer function — with no walk logic of its own.
 
 use axle_hir::HirNodeId;
+
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
 use crate::hir_analyses::relational::grow::GrowRec;

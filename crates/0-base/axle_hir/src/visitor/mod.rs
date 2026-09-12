@@ -37,16 +37,13 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
-    use crate::expr::HirArithBinary;
-    use crate::expr::HirAwaitTimeout;
-    use crate::expr::HirNullCoalesce;
-    use crate::expr::ScalarSignedness;
-    use crate::expr::{HirExpr, HirExprKind};
+    use crate::expr::{
+        HirArithBinary, HirAwaitTimeout, HirExpr, HirExprKind, HirNullCoalesce, ScalarSignedness,
+    };
     use crate::ids::HirNodeId;
     use crate::ops::ArithOp;
     use crate::ty::HirType;
-    use crate::HirAllocStrategy;
-    use crate::HirLenSource;
+    use crate::{HirAllocStrategy, HirLenSource};
 
     /// Counts IntLiteral nodes to exercise the read-only walker.
     #[derive(Default)]

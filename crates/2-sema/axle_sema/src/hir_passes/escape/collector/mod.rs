@@ -11,6 +11,7 @@
 //! reassignment edges both promotion stages record.
 
 use axle_hir::HirType;
+
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::seal::{seal, ReassignSource, SealPlan};

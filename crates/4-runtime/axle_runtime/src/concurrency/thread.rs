@@ -34,15 +34,6 @@
 //! [`crate::os_thread::JoinHandle::join`] answers `Err(Panicked)` and
 //! `axle_thread_await` raises it as an `IllegalStateException` at the join.
 
-use std::sync::atomic::{AtomicI64, Ordering};
-
-use axle_common::lang::exception_name;
-
-use crate::lazy_slot::LazySlot;
-use crate::os_thread::JoinHandle;
-use crate::task_table::{TaskTable, ThreadOutcome};
-use crate::{coro_scheduler, exception, halt, marshal, os_thread, thread_teardown};
-
 /// The single-threaded latch lives in [`crate::spawn_latch`]; the stdlib
 /// reads it through this module, so the names resolve here unchanged.
 pub use crate::spawn_latch::{
@@ -51,6 +42,15 @@ pub use crate::spawn_latch::{
 /// Re-export so all existing import sites (`coro.rs`, `coro_scheduler.rs`)
 /// continue to resolve `crate::thread::TaskEntry` without change.
 pub(crate) use crate::task_table::TaskEntry;
+
+use std::sync::atomic::{AtomicI64, Ordering};
+
+use axle_common::lang::exception_name;
+
+use crate::lazy_slot::LazySlot;
+use crate::os_thread::JoinHandle;
+use crate::task_table::{TaskTable, ThreadOutcome};
+use crate::{coro_scheduler, exception, halt, marshal, os_thread, thread_teardown};
 
 /// What a debugger and a profiler show for a thread a user program
 /// `spawn`ed. One name for all of them: they run whatever the program

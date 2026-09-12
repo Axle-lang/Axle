@@ -11,6 +11,7 @@
 //! computed once per node rather than per operand.
 
 use axle_hir::HirType;
+
 use axle_sema_kernel::interval::Interval;
 
 /// Keep `v` only when it wholly fits the result type's range `ty_range`; a

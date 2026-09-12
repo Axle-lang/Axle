@@ -16,6 +16,7 @@
 use std::collections::HashMap;
 
 use axle_ast::declaration::{ClassDecl, TraitDecl};
+
 use axle_sema_kernel::dataflow::{walk_ordered, Order};
 
 use super::as_named;

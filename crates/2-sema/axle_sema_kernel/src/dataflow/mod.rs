@@ -51,6 +51,8 @@ pub mod ordered;
 pub mod transitive;
 pub mod worklist;
 
+use std::collections::{HashSet, VecDeque};
+
 pub use forward::{
     back_edge_targets, forward_dataflow, forward_dataflow_converged, forward_dataflow_widened,
     in_state, in_state_from, meet_all, EdgeKind,
@@ -61,8 +63,6 @@ pub use ordered::{walk_ordered, Order};
 pub use worklist::{
     arriving_at, grow_worklist, propagate_bounded, solve_forward, FixpointSpec, ForwardPlan, Solved,
 };
-
-use std::collections::{HashSet, VecDeque};
 
 /// Least fixpoint of a monotone set-membership relation over `u32` node
 /// ids: start from the empty set and, each round, add every `candidate`

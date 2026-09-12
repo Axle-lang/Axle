@@ -18,6 +18,7 @@
 use std::collections::HashMap;
 
 use axle_hir::{HirProgram, HirTypeDef, TypeId};
+
 use axle_sema_kernel::dataflow;
 
 /// Fill `program.subclass_closure` with one entry per class TypeId.

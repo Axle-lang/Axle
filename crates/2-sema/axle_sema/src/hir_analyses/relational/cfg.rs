@@ -51,6 +51,7 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 
 use axle_hir::{HirBlock, HirExpr, HirExprKind};
+
 use axle_sema_kernel::graph::build::{BuiltCfg, Frontier, Shape, StructuredBuilder};
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 

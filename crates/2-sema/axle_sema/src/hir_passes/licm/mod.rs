@@ -84,6 +84,7 @@ use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
 use axle_hir::{
     HirBlock, HirForLoopStmt, HirForPattern, HirProgram, HirStmt, HirStmtKind, NodeIdAllocator,
 };
+
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 
 use crate::hir_analyses::{may_throw, purity};

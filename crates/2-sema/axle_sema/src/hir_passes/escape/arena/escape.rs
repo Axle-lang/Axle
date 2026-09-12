@@ -36,6 +36,7 @@ use axle_hir::{
     HirArraySegment, HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind,
     HirType,
 };
+
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::dataflow;
 

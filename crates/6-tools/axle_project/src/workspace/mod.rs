@@ -19,9 +19,9 @@
 mod builder;
 mod model;
 
-pub use model::{CrateNode, Workspace, WorkspaceError};
-
 use std::path::Path;
+
+pub use model::{CrateNode, Workspace, WorkspaceError};
 
 /// Load the crate dependency graph rooted at `root_dir` (the directory
 /// holding the entry crate's `axle.toml`).

@@ -4,6 +4,7 @@
 
 use axle_common::abi::symbol_dispatch;
 use axle_diagnostics::Span;
+
 use axle_sema_kernel::dataflow::{walk_ordered, Order};
 
 use super::HirProgram;

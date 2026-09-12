@@ -437,13 +437,9 @@ mod tests {
     use crate::expr::{
         HirConditional, HirExpr, HirExprKind, HirMatch, HirMatchArm, HirNullCoalesce,
     };
-    use crate::ids::HirNodeId;
-    use crate::ids::LocalId;
-    use crate::ids::TypeId;
+    use crate::ids::{HirNodeId, LocalId, TypeId};
     use crate::pattern::HirPattern;
-    use crate::stmt::HirCatchClause;
-    use crate::stmt::HirTryCatchStmt;
-    use crate::stmt::HirWhileStmt;
+    use crate::stmt::{HirCatchClause, HirTryCatchStmt, HirWhileStmt};
     use crate::ty::HirType;
 
     fn lit(v: i128) -> HirExpr {

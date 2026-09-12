@@ -32,6 +32,8 @@ mod throws;
 mod trait_methods;
 mod upsert_role;
 
+use builder::{HirFunctionBuilder, KindTemplate};
+use throws::resolve_throws;
 pub(crate) use trait_methods::{
     convert_default_method, convert_default_method_value, convert_impl_self_method,
 };
@@ -48,8 +50,6 @@ use axle_hir::{naming, HirFunction, HirType, TypeId};
 use super::ctx::LowerCtx;
 use super::types::resolve_type;
 use crate::error::SemanticError;
-use builder::{HirFunctionBuilder, KindTemplate};
-use throws::resolve_throws;
 
 /// Outcome of scanning a declaration's attributes for a
 /// `@link_name(...)` annotation.

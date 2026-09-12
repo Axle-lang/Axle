@@ -38,6 +38,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use axle_common::limits::ASYNC_READ_MAX_BYTES;
+
 use axle_runtime::coro::{
     register_io, register_io_eager, register_offload, register_ready, IoPollable, OffloadOutcome,
     PollInterest, RawSocketHandle,
@@ -46,8 +47,7 @@ use axle_runtime::marshal::{AxleException, AxleString};
 use axle_stdlib_macros::axle_native;
 
 use super::addr::SocketAddr;
-use super::socket::Socket;
-use super::socket::{LockedServerSocket, LockedSocket, SERVER_SOCKET_CLASS};
+use super::socket::{LockedServerSocket, LockedSocket, Socket, SERVER_SOCKET_CLASS};
 use super::sys::{self, Lookup, Sock};
 use super::{connect, timeout};
 use crate::native::handles;

@@ -16,6 +16,7 @@ use axle_hir::{
     HirFunctionKind, HirNodeId, HirProgram, HirTypeDef, HirVisit, LocalId, MethodId, ParamId,
     TypeId,
 };
+
 use axle_lexer::Token;
 
 use crate::conversions::{position_to_offset, to_tower_range};

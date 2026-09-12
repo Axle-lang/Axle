@@ -21,6 +21,7 @@ use std::collections::HashMap;
 
 use axle_ast::Mutability;
 use axle_hir::{HirType, LocalId, ParamId};
+
 use axle_sema_kernel::scope::ScopeStack;
 
 /// What a name resolves to in the current scope.

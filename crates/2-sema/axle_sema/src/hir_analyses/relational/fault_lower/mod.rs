@@ -45,17 +45,18 @@ use axle_hir::{
     refresh_subtree_ids, FunctionId, HirBlock, HirExpr, HirExprKind, HirProgram, LocalId,
     NodeIdAllocator, TypeId,
 };
+
+use kill::{assigned_bindings, invalidates_all_guards};
+use recognise::{bounded_reads, length_accessor_fields, BoundedRead, LenAccessor};
+pub(super) use recognise::{length_return, non_fault_return, oob_guard_shape};
+use splice::{binding, call_fid, substitute};
+pub(super) use write::single_index_store;
+
 use axle_sema_kernel::relational::Dbc;
 
 use crate::hir_analyses::relational::grow::{method_table, MethodTable};
 use crate::hir_analyses::relational::interproc_fault::{entry_facts, receiver_meta, RecvMeta};
 use crate::hir_analyses::relational::nonneg::nonneg_locals;
-use kill::{assigned_bindings, invalidates_all_guards};
-use recognise::{bounded_reads, length_accessor_fields, BoundedRead, LenAccessor};
-
-pub(super) use recognise::{length_return, non_fault_return, oob_guard_shape};
-use splice::{binding, call_fid, substitute};
-pub(super) use write::single_index_store;
 use write::{bounded_writes, BoundedWrite};
 
 /// The names of the functions the **write** channel recognises as bounded-write

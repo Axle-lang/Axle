@@ -20,6 +20,7 @@ use axle_diagnostics::Span;
 use axle_hir::{
     CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, HirTypeCheck, ScalarSignedness,
 };
+
 use axle_sema_kernel::interval::Interval;
 
 use super::cast_classify::{

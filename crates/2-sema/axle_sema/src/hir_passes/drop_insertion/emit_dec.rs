@@ -227,6 +227,7 @@ mod tests {
         HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirFunction, HirLocal, HirNodeId,
         HirProgram, HirVariableDecl, NodeIdAllocator, TypeId,
     };
+
     use axle_hir_facts::ownership::retention::OwnershipFacts;
     use axle_sema_kernel::ownership::ReleaseLedger;
 

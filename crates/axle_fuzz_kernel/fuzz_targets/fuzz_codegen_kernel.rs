@@ -29,8 +29,9 @@ use std::collections::BTreeMap;
 
 use libfuzzer_sys::fuzz_target;
 
-use axle_codegen_kernel::caches::DenseMap;
 use axle_common::strength_reduce;
+
+use axle_codegen_kernel::caches::DenseMap;
 
 fuzz_target!(|data: &[u8]| {
     let mut f = Feed::new(data);

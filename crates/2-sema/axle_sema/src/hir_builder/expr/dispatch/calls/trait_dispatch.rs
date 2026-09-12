@@ -20,6 +20,7 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
 use axle_hir::{HirCallTarget, HirExpr, HirTraitMethod, HirType, HirTypeDef, TypeId};
+
 use axle_sema_kernel::dataflow::{walk_ordered, Order};
 
 use crate::assignability::AssignContext;

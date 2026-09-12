@@ -8,6 +8,7 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirFunction};
+
 use axle_hir_facts::place::root::{root_binding_of_lvalue, RootBinding};
 
 use crate::error::SemanticError;

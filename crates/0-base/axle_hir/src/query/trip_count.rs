@@ -64,8 +64,7 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
-    use crate::ids::HirNodeId;
-    use crate::ids::LocalId;
+    use crate::ids::{HirNodeId, LocalId};
     use crate::ty::HirType;
 
     fn lit(v: i128) -> HirExpr {

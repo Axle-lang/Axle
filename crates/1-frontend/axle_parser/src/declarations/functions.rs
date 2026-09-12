@@ -4,6 +4,7 @@ use axle_ast::{
     AxleType, Block, DeclarationKind, ExternAbi, ExternLink, FunctionDecl, OwnershipKind,
     Parameter, Visibility,
 };
+
 use axle_lexer::Token;
 
 use crate::error::ParseError;

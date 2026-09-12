@@ -243,6 +243,7 @@ impl Walker<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirExprKind, HirLValue, HirNodeId, HirType, LocalId};
+
     use axle_sema_kernel::ownership::Origin;
 
     use super::super::release::{Backed, ReleasePlan};

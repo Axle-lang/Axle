@@ -29,6 +29,7 @@
 //! is what turns that from a rewrite into a wiring change.
 
 use axle_hir::{HirLValue, HirNodeId};
+
 use axle_hir_facts::place::receiver::{lvalue_field_key, PlaceRoot};
 use axle_sema_kernel::ownership::{Claim, Origin, ReleaseLedger};
 

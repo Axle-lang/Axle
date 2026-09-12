@@ -9,6 +9,7 @@ use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
 
 use axle_hir::naming;
 use axle_hir::stdlib_metadata::{HirFunctionExport, StdlibModule, Visibility};
+
 use axle_project::layout;
 
 use super::type_ref::format_type_ref;

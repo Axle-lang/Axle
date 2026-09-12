@@ -115,23 +115,29 @@ mod terminates;
 mod test_support;
 mod walker_ops;
 
+use std::collections::{HashMap, HashSet};
+use std::mem;
+
+use collectors::{
+    collect_explicit_freed, collect_locals, collect_moved_out, collect_owning_enums,
+    collect_transition_consumed, PlaceRoot, TeardownFacts,
+};
+use release::{Backed, FieldReaders, ReleasePlan, Withheld};
+use returns_fresh::ReturnedStorage;
 /// Re-exported for `hir_passes::async_lowering`: the exact node-id
 /// predicate `stamp_throwing_calls` uses to key `call_site_unwind_cleanups`,
 /// needed there to scope a later rewrite of that side table to one
 /// function's own entries (see `walker_ops::collect_throwing_site_ids`).
 pub(crate) use walker_ops::collect_throwing_site_ids;
 
-use std::collections::{HashMap, HashSet};
-use std::mem;
-
 use axle_diagnostics::Span;
-use axle_hir::visitor::{self, HirVisitMut};
-use axle_hir::visitor::{HirStmtRewrite, HirVisit};
+use axle_hir::visitor::{self, HirStmtRewrite, HirVisit, HirVisitMut};
 use axle_hir::{EnvTier, HirTypeDef, NodeBuilder, PassId, Reason, Stamped};
 use axle_hir::{
     FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirNodeId,
     HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, TypeId, TypeIndices,
 };
+
 use axle_hir_facts::cfg::unwind;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::writes;
@@ -140,12 +146,6 @@ use axle_sema_kernel::ownership::ReleaseLedger;
 use crate::error::SemanticError;
 use crate::hir_analyses::alloc_routing::classify_array_buffer_init;
 use crate::hir_passes::LocalMinter;
-use collectors::{
-    collect_explicit_freed, collect_locals, collect_moved_out, collect_owning_enums,
-    collect_transition_consumed, PlaceRoot, TeardownFacts,
-};
-use release::{Backed, FieldReaders, ReleasePlan, Withheld};
-use returns_fresh::ReturnedStorage;
 
 /// The environment-teardown layout a caller's `DropClosureEnv` needs: the
 /// full env-struct field types (so codegen builds the struct type to GEP)

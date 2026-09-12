@@ -56,10 +56,9 @@ pub use built::BuiltCfg;
 pub use frontier::Frontier;
 
 use crate::error::KernelError;
-use crate::graph::structured::{LoopFrame, StructuredCfg};
-
 /// Re-exported so a caller naming a [`Shape::Jump`] imports one module, not two.
 pub use crate::graph::structured::Jump;
+use crate::graph::structured::{LoopFrame, StructuredCfg};
 
 /// A construct the driver can wire in a single call.
 ///

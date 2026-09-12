@@ -38,6 +38,7 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     FunctionId, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, LocalId, ParamId,
 };
+
 use axle_sema_kernel::dataflow::propagate;
 
 use crate::call::edge::CallEdge;

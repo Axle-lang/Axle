@@ -11,14 +11,14 @@
 mod json;
 pub mod text;
 
+pub use text::{format_footer, format_header, format_variant_row};
+
 use serde::Serialize;
 
 use crate::error::BenchError;
 use crate::lang::Lang;
 use crate::meta::Snapshot;
 use crate::stats::Stats;
-
-pub use text::{format_footer, format_header, format_variant_row};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct LangReport {

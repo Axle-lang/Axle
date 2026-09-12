@@ -5,6 +5,7 @@
 //! - TypeScript-like shorthand: `let name [: type] [= value]`
 
 use axle_ast::{DestructureBinding, DestructureDecl, Mutability, Span, VariableDecl};
+
 use axle_lexer::Token;
 
 use crate::error::ParseError;

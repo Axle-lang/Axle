@@ -14,7 +14,16 @@
 //!
 //! Each is a small `HirVisit` pass over the function body.
 
-use super::release::Backed;
+use std::collections::HashSet;
+
+use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{
+    HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
+    HirType, HirTypeDef, LocalId, ParamId, TypeId,
+};
+
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::place::alias;
 /// The place vocabulary this module addresses field storage by, from the
 /// shared fact layer: `field_reclaim` keys on the same one, and two passes
 /// that disagreed about what a receiver is would see two places where the
@@ -23,15 +32,7 @@ pub(crate) use axle_hir_facts::place::receiver::{
     lvalue_field_key, projection_field_key, PlaceRoot,
 };
 
-use std::collections::HashSet;
-
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    HirType, HirTypeDef, LocalId, ParamId, TypeId,
-};
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::place::alias;
+use super::release::Backed;
 
 /// Enum `TypeId`s with ≥1 resource-owning payload field (`string` or an
 /// owning object `HeapOwned<User>`) — a local of one gets a scope-exit
@@ -667,6 +668,7 @@ mod exit_escape_tests {
 #[cfg(test)]
 mod ctor_arg_tests {
     use axle_hir::TypeIndices;
+
     use axle_hir_facts::place::writes;
 
     use super::*;

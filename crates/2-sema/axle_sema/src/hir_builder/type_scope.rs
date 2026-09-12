@@ -20,6 +20,7 @@
 //! subclass type instead of a "known non-null" flag).
 
 use axle_hir::{HirType, LocalId, ParamId};
+
 use axle_sema_kernel::scope::ScopeStack;
 
 /// Stable identity for a binding the narrowing can mention. Locals and

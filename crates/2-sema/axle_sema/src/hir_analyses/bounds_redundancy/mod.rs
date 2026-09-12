@@ -76,6 +76,7 @@ mod spine;
 use std::collections::HashSet;
 
 use axle_hir::{collect_binding_writes, HirProgram, LocalId};
+
 use axle_sema_kernel::graph::dominators::{BlockId, DomTree};
 
 use access::Access;

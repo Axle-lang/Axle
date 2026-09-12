@@ -27,6 +27,7 @@
 //! "known non-null" keys instead of per-id `IntRange` entries).
 
 use axle_hir::{HirExpr, HirExprKind, LocalId, ParamId};
+
 use axle_sema_kernel::scope::ScopeStack;
 
 use crate::hir_builder::ctx::LowerCtx;

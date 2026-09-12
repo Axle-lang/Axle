@@ -6,6 +6,7 @@
 //! carries the other's bulk.
 
 use axle_common::limits;
+
 use axle_sema_kernel::graph::chain::{walk_chain, Chain};
 
 use super::HirProgram;

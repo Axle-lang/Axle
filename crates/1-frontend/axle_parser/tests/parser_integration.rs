@@ -1,6 +1,7 @@
 //! Integration tests for Axle parser.
 
 use axle_ast::ExternLink;
+
 use axle_parser::parse;
 
 #[test]

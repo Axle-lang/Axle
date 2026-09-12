@@ -32,6 +32,7 @@ use axle_hir::{
     BoundsCheckPolicy, HirBlock, HirExpr, HirExprKind, HirLValue, HirLenSource, HirStmt,
     HirStmtKind, LocalId,
 };
+
 use axle_hir_facts::cfg::descent::{descend, Descend, Part};
 use axle_sema_kernel::graph::dominance::{BlockId, PostDomTree};
 

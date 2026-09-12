@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 
 use axle_hir::HirFunction;
+
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::interval;
 use axle_sema_kernel::relational::{query_diff, Dbc, DiffKey, MaxBound};

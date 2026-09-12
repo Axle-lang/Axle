@@ -4,6 +4,7 @@ use axle_ast::{
     Annotation, Block, ClassDecl, ClassMember, ConstructorDecl, DeclarationKind, StructField,
     Visibility, WhenBlock,
 };
+
 use axle_lexer::Token;
 
 use crate::declarations::structs::MemberProbe;
@@ -265,6 +266,7 @@ impl Parser {
 #[cfg(test)]
 mod destructor_tests {
     use axle_ast::{ClassMember, DeclarationKind};
+
     use axle_lexer::tokenize;
 
     use crate::Parser;
@@ -353,6 +355,7 @@ mod destructor_tests {
 #[cfg(test)]
 mod visibility_tests {
     use axle_ast::{ClassDecl, ClassMember, DeclarationKind, Visibility};
+
     use axle_lexer::tokenize;
 
     use crate::Parser;

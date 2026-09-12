@@ -20,6 +20,7 @@
 
 use axle_common::Profiler;
 use axle_hir::HirProgram;
+
 use axle_sema_kernel::error::KernelError;
 use axle_sema_kernel::pass::{
     always, no_hook, Changed, FnPass, OrderSpec, PassTier, Pipeline, PipelineEntry, RewritePass,

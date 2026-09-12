@@ -24,12 +24,11 @@ mod error;
 mod handles;
 mod stream;
 
-pub use error::last_error_into;
-
 use std::ffi::CStr;
 use std::os::raw::c_char;
 use std::slice;
 
+pub use error::last_error_into;
 use error::{clear_error, set_error};
 
 /// Answered by every entry point that cannot do its work. Distinct from a

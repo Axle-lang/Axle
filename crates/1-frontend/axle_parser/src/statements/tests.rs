@@ -6,6 +6,7 @@ mod tests {
     #[test]
     fn test_parse_if_statement() {
         use axle_ast::StatementKind;
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -33,6 +34,7 @@ mod tests {
     #[test]
     fn test_parse_for_loop() {
         use axle_ast::StatementKind;
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -94,6 +96,7 @@ mod tests {
     #[test]
     fn test_parse_for_of_simple() {
         use axle_ast::StatementKind;
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -113,6 +116,7 @@ mod tests {
     #[test]
     fn test_parse_for_of_destructure() {
         use axle_ast::StatementKind;
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -132,6 +136,7 @@ mod tests {
     #[test]
     fn test_parse_for_loops_integration() {
         use axle_ast::StatementKind;
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -173,6 +178,7 @@ mod tests {
     #[test]
     fn test_parse_while_loop() {
         use axle_ast::StatementKind;
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -192,6 +198,7 @@ mod tests {
     #[test]
     fn test_parse_return_statement() {
         use axle_ast::StatementKind;
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -211,6 +218,7 @@ mod tests {
     #[test]
     fn test_parse_break_statement() {
         use axle_ast::StatementKind;
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -230,6 +238,7 @@ mod tests {
     #[test]
     fn test_parse_continue_statement() {
         use axle_ast::StatementKind;
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -249,6 +258,7 @@ mod tests {
     #[test]
     fn test_parse_defer_statement() {
         use axle_ast::StatementKind;
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -268,6 +278,7 @@ mod tests {
     #[test]
     fn test_parse_try_catch_name_first() {
         use axle_ast::StatementKind;
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -308,6 +319,7 @@ mod tests {
     #[test]
     fn test_parse_try_catch_multi_catch() {
         use axle_ast::StatementKind;
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -331,6 +343,7 @@ mod tests {
     #[test]
     fn test_parse_throw_statement() {
         use axle_ast::StatementKind;
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -350,6 +363,7 @@ mod tests {
     #[test]
     fn test_parse_atomic_i32_variable() {
         use axle_ast::StatementKind;
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -369,6 +383,7 @@ mod tests {
     #[test]
     fn test_parse_atomic_i64_variable() {
         use axle_ast::StatementKind;
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -388,6 +403,7 @@ mod tests {
     #[test]
     fn test_parse_atomic_boolean_variable() {
         use axle_ast::StatementKind;
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -407,6 +423,7 @@ mod tests {
     #[test]
     fn test_parse_multiple_atomic_variables() {
         use axle_ast::StatementKind;
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -447,6 +464,7 @@ mod tests {
     #[test]
     fn test_parse_const_with_atomic_type() {
         use axle_ast::StatementKind;
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -466,6 +484,7 @@ mod tests {
     #[test]
     fn test_parse_multiple_atomic_types() {
         use axle_ast::StatementKind;
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -497,6 +516,7 @@ mod tests {
     #[test]
     fn test_vectorize_for_of_parses_with_enable_hint() {
         use axle_ast::{StatementKind, VectorizeHint};
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -514,6 +534,7 @@ mod tests {
     #[test]
     fn test_vectorize_disable_for_loop_parses_with_disable_hint() {
         use axle_ast::{StatementKind, VectorizeHint};
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -531,6 +552,7 @@ mod tests {
     #[test]
     fn test_vectorize_width_parses_to_width_variant() {
         use axle_ast::{StatementKind, VectorizeHint};
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -550,6 +572,7 @@ mod tests {
     #[test]
     fn test_unroll_parses_to_unroll_variant() {
         use axle_ast::{StatementKind, VectorizeHint};
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
@@ -616,6 +639,7 @@ mod tests {
     #[test]
     fn test_parse_block_missing_semicolon_keeps_following_statements() {
         use axle_ast::DeclarationKind;
+
         use axle_lexer::tokenize;
 
         use crate::parse_recovering;
@@ -653,6 +677,7 @@ mod tests {
     #[test]
     fn test_parse_missing_semicolon_preserves_later_declarations() {
         use axle_ast::DeclarationKind;
+
         use axle_lexer::tokenize;
 
         use crate::parse_recovering;

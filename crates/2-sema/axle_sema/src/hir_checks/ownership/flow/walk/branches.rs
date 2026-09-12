@@ -8,6 +8,7 @@
 use std::env;
 
 use axle_hir::{HirBlock, HirStmt, HirStmtKind};
+
 use axle_sema_kernel::dataflow;
 
 use super::walk_block;

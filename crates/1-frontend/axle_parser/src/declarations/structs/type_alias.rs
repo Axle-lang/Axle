@@ -1,6 +1,7 @@
 //! `type Alias = ExistingType;` declarations.
 
 use axle_ast::{DeclarationKind, TypeAliasDecl};
+
 use axle_lexer::Token;
 
 use crate::error::ParseError;

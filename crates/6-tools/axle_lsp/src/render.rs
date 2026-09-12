@@ -9,6 +9,7 @@
 //! spelled once).
 
 use axle_hir::{naming, HirFunction, HirFunctionKind, HirProgram, HirType, TypeId};
+
 use axle_sema::pretty;
 
 /// Render a resolved [`HirType`] to its Axle surface spelling.

@@ -65,6 +65,7 @@ use axle_hir::{
     visitor, ArraySize, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram,
     HirStmt, HirStmtKind, HirType,
 };
+
 use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::alias::peel_transparent;

@@ -28,6 +28,7 @@ use axle_hir::{
     ArithOp, CastKind, CompoundOp, HirArraySegment, HirCallTarget, HirExpr, HirExprKind, HirLValue,
     IncDecOp, UnaryOp,
 };
+
 use axle_hir_facts::int::transfers;
 use axle_hir_facts::int::ty_range::{fit_or_top, int_type_range};
 use axle_sema_kernel::interval::Interval;
@@ -432,6 +433,7 @@ mod tests {
         ArraySize, BitOp, BoundsCheckPolicy, FunctionId, HirArithBinary, HirLenSource, HirNodeId,
         HirType, IndexSignedness, LocalId, ScalarSignedness,
     };
+
     use axle_sema_kernel::interval;
 
     use super::*;

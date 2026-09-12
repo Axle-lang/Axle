@@ -33,14 +33,13 @@ pub mod types;
 pub(crate) mod util;
 pub(crate) mod visibility;
 
-pub(crate) use ctx::LowerCtx;
-
 use std::borrow::Cow;
 
 use axle_ast::Program;
 use axle_common::target::TargetFacts;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{CrateId, HirProgram};
+pub(crate) use ctx::LowerCtx;
 
 use crate::{SemanticError, Transform};
 use pipeline::{CrateFront, SemaPipeline};

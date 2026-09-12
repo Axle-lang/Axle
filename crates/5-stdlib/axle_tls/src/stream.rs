@@ -11,8 +11,7 @@
 //! connects on one host connects on all of them, which is the property a
 //! cross-platform language owes its users.
 
-use std::io::{self, ErrorKind};
-use std::io::{Read, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Arc;
 use std::time::Duration;

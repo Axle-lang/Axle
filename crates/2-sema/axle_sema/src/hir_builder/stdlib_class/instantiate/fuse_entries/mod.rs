@@ -52,9 +52,8 @@
 mod rewrite;
 mod verify;
 
-pub(super) use rewrite::rewrite;
-
 use axle_hir::{ArraySize, FunctionId, HirField, HirType, HirTypeDef, TypeId, Visibility};
+pub(super) use rewrite::rewrite;
 
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
 use crate::hir_builder::module_key::ModuleKey;

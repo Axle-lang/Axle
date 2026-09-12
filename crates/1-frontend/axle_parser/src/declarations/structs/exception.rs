@@ -13,6 +13,7 @@
 
 use axle_ast::{AxleType, ClassDecl, DeclarationKind};
 use axle_common::lang::exception_name;
+
 use axle_lexer::Token;
 
 use crate::error::ParseError;
@@ -81,6 +82,7 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use axle_ast::{AxleType, ClassMember, DeclarationKind};
+
     use axle_lexer::tokenize;
 
     use crate::Parser;

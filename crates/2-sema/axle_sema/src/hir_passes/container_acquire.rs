@@ -51,6 +51,7 @@ use axle_hir::{
     HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder,
     NodeIdAllocator,
 };
+
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 

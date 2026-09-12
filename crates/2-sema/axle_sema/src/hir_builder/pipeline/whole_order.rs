@@ -92,6 +92,7 @@ mod tests {
     use std::collections::HashSet;
 
     use axle_ast::Span;
+
     use axle_sema_kernel::pass::PassTier;
 
     use super::*;

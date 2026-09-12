@@ -52,12 +52,11 @@ mod invalidation;
 mod pass;
 mod reason;
 
+use std::ops::Deref;
+
 pub use invalidation::{invalidate, Invalidates};
 pub use pass::PassId;
 pub use reason::Reason;
-
-use std::ops::Deref;
-
 use serde::{Deserialize, Serialize};
 
 /// A fact, the pass that proved it, and the rule it proved it under.

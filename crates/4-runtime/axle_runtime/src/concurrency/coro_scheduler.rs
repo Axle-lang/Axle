@@ -15,8 +15,7 @@ use std::panic::{self, AssertUnwindSafe};
 use axle_common::lang::exception_name;
 
 use crate::coro::types::ResultDrop;
-use crate::coro::{offload, IoPollable};
-use crate::coro::{StashedException, THREAD_POLL_TICK};
+use crate::coro::{offload, IoPollable, StashedException, THREAD_POLL_TICK};
 use crate::io_poller::{disarm, forget_dropped, rearm, Armed};
 use crate::lazy_slot::LazySlot;
 use crate::os_time::{self, Monotonic};

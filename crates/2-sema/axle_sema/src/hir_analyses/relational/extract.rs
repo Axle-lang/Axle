@@ -13,6 +13,7 @@ use axle_hir::{
     ArithOp, ExprWrite, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt,
     HirStmtKind,
 };
+
 use axle_sema_kernel::dataflow::propagate;
 
 use crate::hir_analyses::relational::decompose::{

@@ -1,6 +1,7 @@
 //! `struct Name { … }` declarations.
 
 use axle_ast::{DeclarationKind, FunctionDecl, StructDecl, StructField};
+
 use axle_lexer::Token;
 
 use crate::declarations::structs::MemberProbe;
@@ -101,6 +102,7 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use axle_ast::DeclarationKind;
+
     use axle_lexer::tokenize;
 
     fn parse_struct(src: &str) -> DeclarationKind {

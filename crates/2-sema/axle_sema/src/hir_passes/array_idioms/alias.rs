@@ -16,6 +16,7 @@ use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
+
 use axle_hir_facts::place::addr_taken;
 
 /// Per-array-local buffer-provenance map used to prove two

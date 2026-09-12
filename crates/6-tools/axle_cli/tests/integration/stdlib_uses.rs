@@ -6,9 +6,10 @@
 
 use std::{fs, process};
 
+use axle_common::target::TargetFacts;
+
 use axle_cli::pipeline::{run_check_pipeline, EmitKind, PipelineOptions};
 use axle_cli::{pipeline, project};
-use axle_common::target::TargetFacts;
 
 use crate::support::workspace_root;
 

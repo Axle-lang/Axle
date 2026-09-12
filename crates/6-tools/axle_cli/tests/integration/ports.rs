@@ -18,10 +18,11 @@
 use std::path::{Path, PathBuf};
 use std::{env, fs, process};
 
+use axle_common::target::TargetFacts;
+
 use axle_cli::pipeline::{compile_emit_with_opts, EmitKind, PipelineOptions};
 use axle_cli::{pipeline, port_audit};
 use axle_codegen::{Arch, Platform, TargetSpec};
-use axle_common::target::TargetFacts;
 use axle_project::{ActivePorts, Manifest, PortResolveError, PortTable, ResolveError};
 
 /// The marker each port returns, distinct per port so a merged unit says

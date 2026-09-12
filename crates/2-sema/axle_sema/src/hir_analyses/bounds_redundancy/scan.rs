@@ -41,6 +41,7 @@ use std::collections::HashSet;
 use std::mem;
 
 use axle_hir::{HirBlock, HirElse, HirStmtKind, LocalId, ParamId};
+
 use axle_sema_kernel::graph::build::{
     BuiltCfg, Frontier, Jump, LoopOpening, LoopPlan, Shape, StructuredBuilder,
 };

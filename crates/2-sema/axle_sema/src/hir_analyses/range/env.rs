@@ -14,6 +14,7 @@
 //! termination guarantee).
 
 use axle_hir::LocalId;
+
 use axle_sema_kernel::interval::{Interval, POS_INF};
 use axle_sema_kernel::MapLattice;
 
@@ -121,6 +122,7 @@ mod tests {
     use std::collections::{HashMap, HashSet};
 
     use axle_hir::HirType;
+
     use axle_hir_facts::int::ty_range;
     use axle_sema_kernel::interval::{Interval, NEG_INF};
 

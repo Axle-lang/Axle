@@ -22,12 +22,13 @@ use std::{env, fs, process};
 
 use colored::*;
 
+use axle_common::abi::{crate_symbol, runtime_symbol, stdlib_symbol};
+
 use axle_bench::profile::flamegraph;
 use axle_bench::{Ended, Sampler};
 use axle_cli::profile_dump::{self, Measure, Profile};
 use axle_cli::profile_map::{self, MappedFn};
 use axle_cli::project;
-use axle_common::abi::{crate_symbol, runtime_symbol, stdlib_symbol};
 use axle_project::Manifest;
 
 /// Everything the dispatch resolved for one profiling run.

@@ -40,6 +40,7 @@ use axle_hir::{
     visitor, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram,
     TypeId,
 };
+
 use axle_sema_kernel::relational::{forget_keys, intersect, Dbc};
 
 use crate::hir_analyses::relational::grow::method_table;

@@ -1,6 +1,7 @@
 //! Allocation expressions: `new ClassName(args)`, `malloc<T>(count)`.
 
 use axle_ast::{AxleType, Expression, ExpressionKind};
+
 use axle_lexer::Token;
 
 use crate::error::ParseError;

@@ -333,8 +333,7 @@ mod tests {
     use std::process::Command;
 
     use super::*;
-    use crate::halt;
-    use crate::refcount;
+    use crate::{halt, refcount};
 
     #[test]
     fn test_layout_for_includes_header_and_matches_alignment() {

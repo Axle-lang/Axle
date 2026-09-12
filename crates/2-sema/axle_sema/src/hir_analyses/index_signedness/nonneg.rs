@@ -12,6 +12,7 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExprKind, HirForPattern, HirStmt, HirStmtKind, LocalId};
+
 use axle_sema_kernel::interval::{Interval, POS_INF};
 
 use super::literal_nonneg;

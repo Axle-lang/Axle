@@ -15,6 +15,7 @@
 use std::mem;
 
 use axle_hir::HirExpr;
+
 use axle_sema_kernel::graph::build::{Frontier, LoopOpening, LoopPlan, Shape};
 
 use crate::hir_analyses::relational::cfg::shape::Mode;

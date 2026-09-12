@@ -78,6 +78,7 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirLenSource, HirProgram, LocalId, Reason};
+
 use axle_hir_facts::place::writes::written_locals;
 
 /// Entry point — complete the length-source stamp across every user function.

@@ -28,6 +28,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirFunction, HirNodeId};
+
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::dataflow::lattice::{Lattice, MapLattice};
 use axle_sema_kernel::dataflow::{arriving_at, solve_forward, FixpointSpec, ForwardPlan};

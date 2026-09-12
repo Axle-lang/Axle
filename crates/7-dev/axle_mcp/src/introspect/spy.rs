@@ -21,6 +21,7 @@ use axle_hir::{
     walk_hir_expr, GlobalId, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirVisit,
     LocalId, ParamId,
 };
+
 use axle_sema::pretty::pretty_type;
 
 use crate::compile::diag::line_col;

@@ -26,8 +26,11 @@
 //! reaching one can only get that verdict.
 
 use axle_common::Mutability;
-use axle_hir::{naming, NodeBuilder};
-use axle_hir::{HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, HirVariableDecl, ParamId};
+use axle_hir::{
+    naming, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, HirVariableDecl, NodeBuilder,
+    ParamId,
+};
+
 use axle_hir_facts::ownership::param::capture::{self, CapturePolicy};
 use axle_sema_kernel::ownership::Origin;
 

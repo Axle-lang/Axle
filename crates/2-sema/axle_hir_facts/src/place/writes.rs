@@ -19,8 +19,7 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{self, HirVisit};
-use axle_hir::{ExprWrite, HirLValue};
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::{ExprWrite, HirExpr, HirExprKind, HirLValue};
 
 /// Every local the function **writes**, by any means — the complement of the set
 /// a `let` binding may be propagated from.

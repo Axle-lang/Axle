@@ -27,6 +27,7 @@ use tower_lsp::lsp_types::{
 };
 
 use axle_hir::{naming, HirProgram};
+
 use axle_lexer::token::kw;
 use axle_sema::{ErrorCode, SemanticErrorData};
 

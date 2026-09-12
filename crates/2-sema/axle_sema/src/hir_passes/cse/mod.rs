@@ -61,6 +61,7 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl,
     LocalId, MutationRef, NodeIdAllocator,
 };
+
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 
 use key::{build_key, Key, KeyCache};

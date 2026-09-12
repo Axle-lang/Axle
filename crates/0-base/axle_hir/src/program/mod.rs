@@ -33,6 +33,8 @@ mod queries;
 mod type_def;
 mod value_type;
 
+use std::collections::{HashMap, HashSet};
+
 pub use accessor::HirAccessor;
 pub use alloc_strategy::{HirAllocStrategy, MallocRuntimeCheck};
 pub use analyses_run::AnalysesRun;
@@ -55,9 +57,8 @@ pub use type_def::{
     DeclaredKind, HirConstValue, HirEnumVariant, HirField, HirGlobal, HirTraitMethod, HirTypeDef,
 };
 
-use std::collections::{HashMap, HashSet};
-
 use axle_diagnostics::Span;
+
 use axle_sema_kernel::interval::Interval;
 use axle_sema_kernel::relational::Dbc;
 

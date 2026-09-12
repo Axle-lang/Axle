@@ -22,6 +22,7 @@
 use axle_hir::{
     HirArithBinary, HirCallExpr, HirCastExpr, NarrowingFit, PassId, ProvenRange, Reason, Stamped,
 };
+
 use axle_sema_kernel::interval::Interval;
 
 use crate::hir_analyses::nonneg_facts::{

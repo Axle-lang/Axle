@@ -11,6 +11,7 @@
 use std::iter;
 
 use axle_common::limits;
+
 use axle_sema_kernel::relational::KeyIntern;
 
 /// A tracked term — the subject of a difference relation. Kept deliberately

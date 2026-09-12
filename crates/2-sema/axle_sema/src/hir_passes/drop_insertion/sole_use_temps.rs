@@ -35,6 +35,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType};
+
 use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc, FreshTemps};
 
 /// The `string` locals of one function that a literal may take the value of.
