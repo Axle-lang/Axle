@@ -31,15 +31,6 @@ pub const DOWNCAST_NEEDS_RTTI: &str = "downcast (parent -> child) requires a run
      is not yet implemented. Use a sema-side `is`-check fallback or a tagged enum \
      until the RTTI feature lands.";
 
-/// Numeric coercion's source value isn't an int/float when
-/// the target is float — internal type-mapper bug.
-pub fn arith_coerce_non_numeric_for_float(llvm_ty: impl Debug) -> String {
-    format!(
-        "arith coerce: non-numeric LLVM operand for float target: {:?}",
-        llvm_ty
-    )
-}
-
 /// Callee returned `void` while the HIR result type was non-Unit.
 pub fn callee_void_but_non_unit(result_ty: impl Debug) -> String {
     format!(

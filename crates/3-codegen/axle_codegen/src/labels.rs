@@ -10,9 +10,7 @@
 use axle_common::abi::llvm_md;
 
 // ── Allocation ──────────────────────────────────────────────────────────────
-pub const LL_HEAP_ALLOC: &str = "heap.alloc";
 pub const LL_STACK_ALLOC: &str = "stack.alloc";
-pub const LL_ARENA_ALLOC: &str = "arena.alloc";
 /// The `axle_arena_push_finalizer` call handing one arena object's destructor
 /// to the allocator. Void, so the name is on the call site rather than a value.
 pub const LL_ARENA_PUSH_FINALIZER: &str = "arena.push.finalizer";
@@ -159,7 +157,6 @@ pub const LL_PROF_DEPTH_SLOT: &str = "prof.depth";
 pub const LL_PROF_ENTER: &str = "prof.enter";
 pub const LL_PROF_EXIT: &str = "prof.exit";
 pub const LL_CALL: &str = "call";
-pub const LL_MCALL: &str = "mcall";
 
 // ── Function values (fat pointer `{ ptr code, ptr env }`) ────────────────────
 // A first-class function value lowers to a two-pointer struct; the
@@ -202,12 +199,6 @@ pub const LL_ARRAY_ALLOCA: &str = "arr";
 
 // ── Synchronized ─────────────────────────────────────────────────────────────
 pub const LL_SYNC_LOCK: &str = "sync.lock";
-
-// ── Loop prefixes (used by HirLoopBuilder) ──────────────────────────────────
-pub const LOOP_PREFIX_WHILE: &str = "while";
-pub const LOOP_PREFIX_DO: &str = "do";
-pub const LOOP_PREFIX_FOR: &str = "for";
-pub const LOOP_PREFIX_INFINITE: &str = "loop";
 
 // ── Field / receiver ─────────────────────────────────────────────────────────
 pub const LL_RECV_TMP: &str = "recv.tmp";
@@ -348,12 +339,9 @@ pub const LL_FOR_UPDATE: &str = "for.update";
 /// function entry and gets DCE'd at -O1+.
 pub const LL_FOR_UPDATE_DEAD: &str = "for.update.dead";
 pub const LL_FOR_EXIT: &str = "for.exit";
-pub const LL_FOR_BIND: &str = "for.bind";
 pub const LL_LOOP_IND_LOAD: &str = "loop.i.load";
 pub const LL_LOOP_IND_CMP: &str = "loop.i.cmp";
 pub const LL_LOOP_IND_INC: &str = "loop.i.inc";
-pub const LL_LOOP_BODY: &str = "loop.body";
-pub const LL_LOOP_EXIT: &str = "loop.exit";
 /// `__string_byte_len`'s length-header read — the pointer stepped
 /// back onto the header, the raw `i64` load, and the length left
 /// once the static-literal tag is masked off.
@@ -403,7 +391,6 @@ pub const LL_PREFETCH_BIG: &str = "prefetch.big";
 pub const LL_PREFETCH_HINT_BB: &str = "prefetch.hint";
 /// Where both sides of the size test rejoin.
 pub const LL_PREFETCH_CONT_BB: &str = "prefetch.cont";
-pub const LL_ALLOC_SIZE: &str = "alloc.size";
 
 /// The ABI size of one array element, as the `i64` a bulk memory op multiplies
 /// its count by.
@@ -459,13 +446,10 @@ pub fn ll_try_handler(i: usize) -> String {
 pub fn ll_try_dispatch_next(i: usize) -> String {
     format!("try.dispatch.next.{}", i)
 }
-pub fn ll_try_dispatch_cmp(i: usize) -> String {
-    format!("try.dispatch.cmp.{}", i)
-}
 /// Sub-indexed compare for the `j`-th id in catch `i`'s id set
-/// (subclasses of the declared catch type). Distinct from
-/// `ll_try_dispatch_cmp` so a chain of `icmp eq` + `or` doesn't
-/// share a base SSA name across instructions in the same BB.
+/// (subclasses of the declared catch type). Both indices are in the name so a
+/// chain of `icmp eq` + `or` does not share a base SSA name across
+/// instructions in the same block.
 pub fn ll_try_dispatch_cmp_sub(i: usize, j: usize) -> String {
     format!("try.dispatch.cmp.{}.{}", i, j)
 }
@@ -503,7 +487,6 @@ pub const LL_REFCOUNT_IS_LAST_PHI: &str = "rc.dec.is_last";
 
 // ── own ↔ Shared<T> transitions (alloc/transitions.rs) ───────────────────────
 pub const LL_SHARE_WRAP_FREE: &str = "share.wrap.free";
-pub const LL_TRY_UNWRAP_IS_UNIQUE: &str = "unwrap.is_unique";
 pub const LL_TRY_UNWRAP_UNIQUE_BB: &str = "unwrap.unique";
 pub const LL_TRY_UNWRAP_SHARED_BB: &str = "unwrap.shared";
 pub const LL_TRY_UNWRAP_END_BB: &str = "unwrap.end";
@@ -628,8 +611,6 @@ pub const LL_ARR_FILL_BYTES: &str = "arr.fill.bytes";
 // buffer, and the base-pointer recovery the free paths use to
 // release the real libc allocation (`user_ptr + ARRAY_CAP_OFFSET`).
 pub const LL_ARR_COUNT_I64: &str = "arr.count.i64";
-pub const LL_ARR_DATA_BYTES: &str = "arr.data.bytes";
-pub const LL_ARR_TOTAL_BYTES: &str = "arr.total.bytes";
 pub const LL_ARR_HDR_CAP_GEP: &str = "arr.hdr.cap.gep";
 pub const LL_ARR_HDR_LEN_GEP: &str = "arr.hdr.len.gep";
 pub const LL_ARR_HDR_LEN_LOAD: &str = "arr.hdr.len.load";
@@ -985,15 +966,12 @@ pub const LL_ZEXT: &str = "zext";
 pub const LL_TRUNC: &str = "trunc";
 pub const LL_SITOFP: &str = "sitofp";
 pub const LL_UITOFP: &str = "uitofp";
-pub const LL_FPTOSI: &str = "fptosi";
 pub const LL_FPTOSI_SAT: &str = "fptosi.sat";
 pub const LL_FPEXT: &str = "fpext";
 pub const LL_FPTRUNC: &str = "fptrunc";
 pub const LL_BITCAST: &str = "bitcast";
 
 // ── Compound assignment / inc-dec / deref ────────────────────────────────────
-pub const LL_CPD: &str = "cpd";
-pub const LL_ID: &str = "id";
 pub const LL_DEREF: &str = "deref";
 
 // ── Super / ctor dispatch ────────────────────────────────────────────────────
@@ -1087,7 +1065,6 @@ pub const LL_JOIN_RESUME_BEGIN_BB: &str = "join_resume.begin";
 pub const LL_JOIN_RESUME_BEGIN_CALL: &str = "join_resume.begin.call";
 pub const LL_JOIN_RESUME_STEP_BB: &str = "join_resume.step";
 pub const LL_JOIN_RESUME_STEP_CALL: &str = "join_resume.step.call";
-pub const LL_JOIN_RESUME_STATUS: &str = "join_resume.status";
 pub const LL_JOIN_RESUME_IS_PENDING: &str = "join_resume.is_pending";
 pub const LL_JOIN_RESUME_SETTLED_BB: &str = "join_resume.settled";
 pub const LL_JOIN_RESUME_IS_THREW: &str = "join_resume.is_threw";
@@ -1158,10 +1135,6 @@ pub fn ll_thunk_arg(i: usize) -> String {
     format!("thunk_arg_{}", i)
 }
 
-pub fn ll_system_call(short_name: &str) -> String {
-    format!("call.{}", short_name)
-}
-
 pub fn ll_field_lvalue_gep(i: u32) -> String {
     format!("lv.f.{}", i)
 }
@@ -1230,22 +1203,8 @@ mod tests {
     }
 
     #[test]
-    fn test_ll_try_dispatch_cmp_formats_index() {
-        assert_eq!(ll_try_dispatch_cmp(1), "try.dispatch.cmp.1");
-    }
-
-    #[test]
     fn test_ll_try_dispatch_cmp_sub_formats_both_indices() {
         assert_eq!(ll_try_dispatch_cmp_sub(1, 2), "try.dispatch.cmp.1.2");
-    }
-
-    /// `ll_try_dispatch_cmp` (one index) and `ll_try_dispatch_cmp_sub`
-    /// (two indices) must never collide for the same `i` — a collision
-    /// would let the per-block GEP/SSA-name cache alias two unrelated
-    /// compares.
-    #[test]
-    fn test_ll_try_dispatch_cmp_and_cmp_sub_do_not_collide() {
-        assert_ne!(ll_try_dispatch_cmp(1), ll_try_dispatch_cmp_sub(1, 0));
     }
 
     #[test]
@@ -1491,11 +1450,6 @@ mod tests {
             ll_reduce_iadd_intrinsic(4, "i32"),
             "llvm.vector.reduce.add.v4i32"
         );
-    }
-
-    #[test]
-    fn test_ll_system_call_wraps_short_name() {
-        assert_eq!(ll_system_call("free"), "call.free");
     }
 
     #[test]

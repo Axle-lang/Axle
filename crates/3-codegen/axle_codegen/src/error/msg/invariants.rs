@@ -29,11 +29,6 @@ pub fn duplicate_local_id(fn_name: &str, id: u32, first: u32, second: u32) -> St
     )
 }
 
-/// Index lvalue whose receiver isn't a pointer / array.
-pub fn index_lvalue_non_indexable(other: impl Debug) -> String {
-    format!("Index lvalue over non-indexable type: {:?}", other)
-}
-
 /// Index receiver that isn't a pointer / array at all — shared
 /// by the read and write paths through
 /// [`crate::hir_codegen::mem::compute_index_gep`].
@@ -251,8 +246,6 @@ pub const SELF_PARAM_MISSING: &str =
 pub const EXIT_CODE_NOT_I32: &str =
     "main's exit value reached __axle_exit as a non-i32 — sema types main's \
      effective return as i32";
-pub const FFI_STRING_FREE_NON_PTR: &str =
-    "owned_ffi_strings alloca loaded a non-pointer value — sema flagged a non-String local";
 // "Leaked past sema" markers + `super` / `spawn` lowering preconditions
 // live in the sibling [`super::gate_violations`] module (re-exported).
 
@@ -311,7 +304,6 @@ pub const FILL_HEAP_BUFFER_UNSIZED_ELEMENT: &str =
 // ── Allocation / runtime-call invariants ─────────────────────────────────
 
 pub const MALLOC_RETURNED_NO_VALUE: &str = "malloc returned no value";
-pub const CALLOC_RETURNED_NO_VALUE: &str = "calloc returned no value";
 pub const FPTOSI_SAT_NO_VALUE: &str = "fptosi.sat intrinsic returned no value";
 pub const MALLOC_ARRAY_UNSIZED_ELEMENT: &str =
     "malloc_array: element storage type has no static size for the header byte count";
@@ -338,7 +330,6 @@ pub const MALLOC_ARRAY_BUFFER_HUGE_DYNAMIC: &str =
 pub const MALLOC_ARRAY_SUPERSEDED_NOT_A_POINTER: &str =
     "malloc_array: the superseded buffer of a stamped realloc is the pointer a T[] place holds, \
      so lowering it must yield a pointer";
-pub const REALLOC_RETURNED_NO_POINTER: &str = "realloc returns the grown block pointer";
 pub const ARENA_INLINE_SLOW_VOID: &str =
     "axle_arena_alloc_slow callsite produced no basic value (signature mismatch in slow-path declaration)";
 
@@ -348,15 +339,6 @@ pub const SELF_OUTSIDE_METHOD: &str =
     "`self` used outside a method (no self parameter in current function)";
 pub const HIR_LVALUE_ERROR_REACHED_CODEGEN: &str =
     "HirLValue::Error reached codegen — sema should have stopped compilation";
-/// A binding named as an lvalue that the current function does not declare.
-///
-/// The write needs the type the binding's slot was created at, and only the
-/// declaration holds it. A missing one is a sema↔codegen drift: the id came
-/// from the HIR the same function was lowered from.
-pub const LVALUE_BINDING_HAS_NO_TYPE: &str =
-    "lvalue names a binding the current function does not declare, so the \
-     type its slot holds cannot be read";
-
 pub const DEREF_LVALUE_OPERAND_NOT_POINTER: &str =
     "HirLValue::Deref operand lowered to a non-pointer LLVM value — \
      sema's deref_non_pointer gate should have rejected `*<non-pointer> = …`";
@@ -443,8 +425,6 @@ pub const MEMSET_IDIOM_UNSIZED: &str = "memset idiom: element type has no static
 pub const MEMCPY_IDIOM_UNSIZED: &str = "memcpy idiom: element type has no static size";
 pub const MEMSET_MEMCPY_RECV_NOT_PTR: &str =
     "memset/memcpy idiom: receiver did not lower to a pointer";
-pub const ARRAY_FILL_VALUE_NOT_REPLICABLE: &str =
-    "ArrayFill: value is not byte-replicable for elem_ty — sema's transforms::array_idioms must guarantee this";
 pub const ARRAY_COPY_NON_POINTER_RECEIVER: &str =
     "ArrayCopy: dst or src is not pointer-like — sema's transforms::array_idioms must guarantee this before synthesising the variant";
 pub const ARRAY_MOVE_NON_POINTER_RECEIVER: &str =
@@ -514,12 +494,6 @@ pub const CMP_POINTERS_ORDERED_UNSUPPORTED: &str =
     "ordered comparison on pointers reached codegen — sema's \
      `is_ordered` should reject this";
 
-/// `RefcountInc` / `RefcountDec` lowered with a non-pointer SSA
-/// value. The HIR contract guarantees a pointer-typed operand;
-/// anything else is a sema/HIR drift.
-pub const REFCOUNT_OP_NOT_POINTER: &str = "refcount inc/dec lowered with a non-pointer operand \
-     (sema invariant violated)";
-
 /// Generic "expected a pointer value at this codegen site, got
 /// something else" diagnostic. `site` names the call site (e.g.
 /// `"refcount_dec"`, `"free"`, `"ffi_string_free"`) ; `ty` is the
@@ -549,11 +523,6 @@ pub fn stack_dtor_no_destructor(class: axle_hir::TypeId) -> String {
     )
 }
 
-/// `axle_refcount_decrement` returned `Void` to the RuntimeCall
-/// builder, but its ABI declares an `i32` strong-count signal.
-pub const REFCOUNT_DEC_VOID_RETURN: &str =
-    "axle_refcount_decrement returned void; expected i32 strong-count signal";
-
 /// `widen_value_to_i64` (spawn thunk return widening) was handed a result type
 /// the uniform `i64` slot carries no encoding for.
 ///
@@ -566,13 +535,6 @@ pub fn spawn_widen_value_unmatched(fut_ty: impl Debug) -> String {
          type {:?}",
         fut_ty
     )
-}
-
-/// `struct pattern: field index N out of range` — the lowered
-/// pattern referenced a field index past the receiver class's
-/// declared layout. Indicates a sema/codegen drift.
-pub fn struct_pattern_field_idx_oor(idx: u32) -> String {
-    format!("struct pattern: field index {} out of range", idx)
 }
 
 // ── RTTI invariants — `hir_codegen::rtti` ────────────────────────────────
@@ -655,20 +617,12 @@ mod tests {
 
     use super::*;
 
-    /// [`index_lvalue_non_indexable`] (the write/lvalue path) and
-    /// [`index_receiver_not_indexable`] (the shared read+write receiver
-    /// resolver) diagnose two different call sites over the same
-    /// underlying shape (`Debug` of the offending type) — they must not
-    /// collapse to identical wording, or a bug report can't tell which
-    /// path actually failed.
+    /// The receiver refusal names the shape it was handed, so a report says
+    /// which type the read or the write path could not address.
     #[test]
-    fn test_index_lvalue_and_receiver_messages_are_distinct() {
-        let lvalue_msg = index_lvalue_non_indexable("I32");
-        let receiver_msg = index_receiver_not_indexable("I32");
-        assert_ne!(lvalue_msg, receiver_msg);
-        assert_eq!(lvalue_msg, "Index lvalue over non-indexable type: \"I32\"");
+    fn test_index_receiver_not_indexable_embeds_the_type() {
         assert_eq!(
-            receiver_msg,
+            index_receiver_not_indexable("I32"),
             "Index receiver is not a pointer or array: \"I32\""
         );
     }
@@ -758,14 +712,6 @@ mod tests {
     }
 
     #[test]
-    fn test_struct_pattern_field_idx_oor_embeds_index() {
-        assert_eq!(
-            struct_pattern_field_idx_oor(4),
-            "struct pattern: field index 4 out of range"
-        );
-    }
-
-    #[test]
     fn test_is_check_receiver_not_class_embeds_debug_type() {
         assert_eq!(
             is_check_receiver_not_class("F64"),
@@ -810,7 +756,7 @@ mod tests {
             BREAK_OUTSIDE_LOOP,
             CONTINUE_OUTSIDE_LOOP,
             MALLOC_RETURNED_NO_VALUE,
-            CALLOC_RETURNED_NO_VALUE,
+            FPTOSI_SAT_NO_VALUE,
         ];
         for i in 0..consts.len() {
             for j in (i + 1)..consts.len() {

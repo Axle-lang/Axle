@@ -14,14 +14,6 @@ pub fn throw_operand_not_pointer(ty: impl Debug) -> String {
     )
 }
 
-/// `free` operand evaluated to a non-pointer LLVM value.
-pub fn free_operand_not_pointer(ty: impl Debug) -> String {
-    format!(
-        "free operand is not a pointer — got {:?}; sema should have rejected this",
-        ty
-    )
-}
-
 /// A `catch x : T` clause's exception type is not a class — sema
 /// should have rejected this before codegen. Surfaced loudly
 /// because silently skipping the clause would leave its handler
@@ -115,21 +107,12 @@ mod tests {
 
     use super::*;
 
-    /// [`throw_operand_not_pointer`] and [`free_operand_not_pointer`]
-    /// are near-identical factories (same body shape, one word
-    /// different) — exactly the copy-paste hazard where fixing one
-    /// operator's message and forgetting the other leaves a stale
-    /// "throw" mention inside a `free` diagnostic. Lock both texts and
-    /// that they stay distinct.
+    /// The text a `throw` operand refusal carries, pinned so a rewording
+    /// cannot quietly stop naming the operator that rejected the value.
     #[test]
-    fn test_throw_and_free_operand_not_pointer_are_distinct() {
-        let throw_msg = throw_operand_not_pointer("i32");
-        let free_msg = free_operand_not_pointer("i32");
-        assert!(throw_msg.contains("throw operand"));
-        assert!(free_msg.contains("free operand"));
-        assert_ne!(throw_msg, free_msg);
+    fn test_throw_operand_not_pointer_names_the_operator() {
         assert_eq!(
-            throw_msg,
+            throw_operand_not_pointer("i32"),
             "throw operand is not a pointer — got \"i32\"; sema should have rejected this"
         );
     }

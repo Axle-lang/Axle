@@ -4,29 +4,9 @@ use std::fmt::{Debug, Display};
 
 use axle_codegen_kernel::dispatch::Arity;
 
-/// Builtin name has no entry in the system-call signature
-/// table — codegen reached a builtin that sema accepted but
-/// the codegen lowering doesn't know.
-pub fn no_system_signature(name: impl Display) -> String {
-    format!("no system signature for `{}`", name)
-}
-
-/// A stdlib system call (`now`, `cwd`, …) was expected to return
-/// a typed scalar but the LLVM call site yielded no SSA value.
-pub fn system_fn_returned_void(name: impl Display) -> String {
-    format!("stdlib system fn `{}` returned void unexpectedly", name)
-}
-
 /// BuiltinId indexed past the `axle_hir::builtins::BUILTINS` table.
 pub fn builtin_id_out_of_range(id: impl Display) -> String {
     format!("BuiltinId({}) not in the BUILTINS table", id)
-}
-
-/// A builtin the codegen dispatcher registers by name has no entry in
-/// the `axle_hir::builtins::BUILTINS` table — a construction bug (the
-/// reserved name and the L1 table drifted).
-pub fn builtin_name_unregistered(name: impl Display) -> String {
-    format!("builtin `{}` has no entry in the BUILTINS table", name)
 }
 
 /// A builtin call reached codegen with an argument count its registered
@@ -57,12 +37,6 @@ pub fn match_arm_pattern_unsupported(what: impl Display) -> String {
     format!("match arm pattern — {}", what)
 }
 
-/// `spawn` future return type is not yet handled by the
-/// thread-runtime widener.
-pub fn spawn_return_type_unsupported(fut_ty: impl Debug) -> String {
-    format!("spawn return type not yet supported: {:?}", fut_ty)
-}
-
 /// `await` produced a result kind the narrower can't unpack.
 pub fn await_cannot_produce(other: impl Debug) -> String {
     format!("await cannot yet produce {:?}", other)
@@ -84,14 +58,6 @@ pub const HASH_KEY_NATIVE_NO_VALUE: &str = "hash_key: stdlib native returned voi
 /// order (e.g. a user class, tuple, or array — no total order defined).
 pub fn compare_unsupported_ty(ty: impl Debug) -> String {
     format!("compare: unsupported operand type {:?}", ty)
-}
-
-/// `sortKey(x)` with an operand type that has no order-preserving radix
-/// key (string / user class / tuple / array). The radix dispatch only
-/// routes integer / float element types here, so a non-eligible operand
-/// signals a sema↔codegen drift rather than a user error.
-pub fn sort_key_unsupported_ty(ty: impl Debug) -> String {
-    format!("sortKey: unsupported operand type {:?}", ty)
 }
 
 /// `compare` lowering called the pure-Axle `__stringCompare` but the
@@ -239,31 +205,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_no_system_signature_embeds_the_builtin_name() {
-        assert_eq!(no_system_signature("now"), "no system signature for `now`");
-    }
-
-    #[test]
-    fn test_system_fn_returned_void_embeds_the_builtin_name() {
-        assert_eq!(
-            system_fn_returned_void("cwd"),
-            "stdlib system fn `cwd` returned void unexpectedly"
-        );
-    }
-
-    #[test]
     fn test_builtin_id_out_of_range_embeds_the_id() {
         assert_eq!(
             builtin_id_out_of_range(42),
             "BuiltinId(42) not in the BUILTINS table"
-        );
-    }
-
-    #[test]
-    fn test_builtin_name_unregistered_embeds_the_name() {
-        assert_eq!(
-            builtin_name_unregistered("frobnicate"),
-            "builtin `frobnicate` has no entry in the BUILTINS table"
         );
     }
 
@@ -292,14 +237,6 @@ mod tests {
     }
 
     #[test]
-    fn test_spawn_return_type_unsupported_embeds_debug_form() {
-        assert_eq!(
-            spawn_return_type_unsupported(HirType::Bool),
-            "spawn return type not yet supported: Bool"
-        );
-    }
-
-    #[test]
     fn test_await_cannot_produce_embeds_debug_form() {
         assert_eq!(
             await_cannot_produce(HirType::Bool),
@@ -320,27 +257,6 @@ mod tests {
         assert_eq!(
             compare_unsupported_ty(HirType::Bool),
             "compare: unsupported operand type Bool"
-        );
-    }
-
-    #[test]
-    fn test_sort_key_unsupported_ty_embeds_debug_form() {
-        assert_eq!(
-            sort_key_unsupported_ty(HirType::String),
-            "sortKey: unsupported operand type String"
-        );
-    }
-
-    /// [`compare_unsupported_ty`] and [`sort_key_unsupported_ty`] both
-    /// describe "unsupported operand type" at two different call sites
-    /// (three-way compare vs radix sort key) — a search-and-replace on
-    /// one must not silently make the other say the same thing, which
-    /// would blur which dispatcher actually rejected the type.
-    #[test]
-    fn test_compare_and_sort_key_messages_are_distinct() {
-        assert_ne!(
-            compare_unsupported_ty(HirType::Bool),
-            sort_key_unsupported_ty(HirType::Bool)
         );
     }
 
