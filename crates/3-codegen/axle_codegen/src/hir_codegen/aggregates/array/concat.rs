@@ -170,7 +170,8 @@ fn total_length<'ctx, 'hir>(
 /// rather than mutating the cursor inside the loop. The `j` counter is one
 /// entry-block slot shared by every spread — an entry alloca is promoted by
 /// mem2reg, while a body-positioned one re-allocates per surrounding-loop
-/// iteration.
+/// iteration. It is opened on the first spread rather than up front, so a
+/// literal of plain elements allocates nothing.
 fn copy_into<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     prepared: Vec<Prepared<'ctx>>,
@@ -181,13 +182,7 @@ fn copy_into<'ctx, 'hir>(
     let i64_ty = cg.types().int(IntBits::B64);
     let elem_storage = cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?;
 
-    let has_spread = prepared
-        .iter()
-        .any(|p| matches!(p, Prepared::Spread { .. }));
-    let j_slot = has_spread
-        .then(|| cg.entry_slot(i64_ty.into(), labels::LL_CONCAT_J_SLOT))
-        .transpose()?;
-
+    let mut j_slot: Option<Addr<'ctx>> = None;
     let mut cursor = cg.ir().const_exact(i64_ty, 0)?;
     for p in prepared {
         match p {
@@ -205,7 +200,14 @@ fn copy_into<'ctx, 'hir>(
                 cursor = cg.ir().int_add(cursor, one, labels::LL_CONCAT_CURSOR_ADD)?;
             }
             Prepared::Spread { src_ptr, len } => {
-                let slot = j_slot.ok_or_else(|| internal_err(msg::CONCAT_NO_INSERT_BLOCK))?;
+                let slot = match j_slot {
+                    Some(slot) => slot,
+                    None => {
+                        let slot = cg.entry_slot(i64_ty.into(), labels::LL_CONCAT_J_SLOT)?;
+                        j_slot = Some(slot);
+                        slot
+                    }
+                };
                 copy_spread(
                     cg,
                     SpreadCopy {

@@ -232,10 +232,6 @@ pub fn float_intrinsic_no_value(intrinsic: impl Display) -> String {
     format!("{}: LLVM intrinsic returned void unexpectedly", intrinsic)
 }
 
-/// `timeout` lowering needed the current basic block for its phi
-/// incoming edge but the builder had no insertion point.
-pub const AWAIT_TIMEOUT_NO_INSERT_BLOCK: &str = "timeout: builder has no active insert block";
-
 #[cfg(test)]
 mod tests {
     use axle_hir::HirType;
@@ -393,14 +389,6 @@ mod tests {
         assert_eq!(
             float_intrinsic_no_value("llvm.sqrt.f64"),
             "llvm.sqrt.f64: LLVM intrinsic returned void unexpectedly"
-        );
-    }
-
-    #[test]
-    fn test_await_timeout_no_insert_block_const_text() {
-        assert_eq!(
-            AWAIT_TIMEOUT_NO_INSERT_BLOCK,
-            "timeout: builder has no active insert block"
         );
     }
 

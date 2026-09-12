@@ -253,9 +253,6 @@ pub const EXIT_CODE_NOT_I32: &str =
      effective return as i32";
 pub const FFI_STRING_FREE_NON_PTR: &str =
     "owned_ffi_strings alloca loaded a non-pointer value — sema flagged a non-String local";
-pub const FLOAT_BITS_NON_F32_F64: &str =
-    "float_bits: Axle's HIR only emits F32 / F64 — an unexpected float type \
-     (f16 / f128 / bfloat) reached codegen, which means a sema invariant broke";
 // "Leaked past sema" markers + `super` / `spawn` lowering preconditions
 // live in the sibling [`super::gate_violations`] module (re-exported).
 
@@ -285,11 +282,6 @@ pub const GLOBAL_ID_OUT_OF_RANGE: &str =
 pub const UNSUPPORTED_FOR_OVER_NON_RANGE: &str =
     "for-of/for-in over a non-Range iterable — iterator protocol \
      lowering is pending; only `for (x of lo..hi)` is currently supported";
-
-/// `aggregates::array::concat` — the spread copy loop needs the enclosing
-/// function to append its loop blocks; a detached builder is an invariant
-/// break upstream.
-pub const CONCAT_NO_INSERT_BLOCK: &str = "array_concat: no insert block";
 
 /// `guard_split` folds a guard whose condition is the constant `false`. The
 /// join step's status is the return of a runtime call, so its
@@ -347,10 +339,6 @@ pub const MALLOC_ARRAY_SUPERSEDED_NOT_A_POINTER: &str =
     "malloc_array: the superseded buffer of a stamped realloc is the pointer a T[] place holds, \
      so lowering it must yield a pointer";
 pub const REALLOC_RETURNED_NO_POINTER: &str = "realloc returns the grown block pointer";
-pub const REALLOC_OLD_BASE_NOT_A_POINTER: &str =
-    "emit_buffer_realloc: the old allocation base is a select between two pointers — the null the \
-     C standard turns into a plain malloc, and the header walk-back — so it is a pointer on both \
-     arms";
 pub const ARENA_INLINE_SLOW_VOID: &str =
     "axle_arena_alloc_slow callsite produced no basic value (signature mismatch in slow-path declaration)";
 
