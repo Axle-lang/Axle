@@ -346,8 +346,13 @@ class id from the Rust side.
 
 ## Sharing an unwind epilogue — the three constraints
 
-`post_call_check.rs` mints two fresh blocks per instrumented call and fills the
-unwind one in place, so two sites discharging the same thing carry two copies.
+`post_call_check.rs` takes the kernel's `guard_split` — two blocks, the branch,
+and the builder left inside the cold one — and fills the unwind arm in place,
+so two sites discharging the same thing carry two copies. It is `guard_split`
+rather than a `CondGuard` because the arm is anything but one call and its
+terminator is the unwind edge, not a rejoin; a `None` from the split is a
+condition folded to a constant, which cannot happen here because it is a
+runtime call's return, and is refused (`msg::POST_CALL_GUARD_FOLDED`).
 Factoring them is possible, and three constraints govern it — each verified in
 the code, none negotiable:
 

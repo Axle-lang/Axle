@@ -65,11 +65,21 @@ array, or an existing `Dynamic` variable are all handled uniformly.
 `elem_result` is `T`, stamped by sema so codegen's eventual narrow doesn't
 have to re-derive it (CONV-001).
 
-`JoinCreate`'s codegen (`hir_codegen::concurrency::join_create`) synthesises
-a per-call-site **join-resume function** — the same "emit a fresh internal
-LLVM function" precedent the spawn thunk (`thunk::build_thunk`) already
-uses — and registers it via `axle_coro_create` exactly like any async fn
-call: a tiny 3-word frame (`{ state, children_ptr, count }`, no `__pend`
+`JoinCreate`'s codegen is three files, one phase each:
+
+| File | Phase |
+|---|---|
+| `concurrency/join_create.rs` | the entry lowering and the frame build |
+| `concurrency/join_resume.rs` | the state machine — `build_join_resume` |
+| `concurrency/join_narrow.rs` | the result-conversion walk (below) |
+
+`join_create` synthesises a per-call-site **join-resume function** through the
+kernel's `SynthFn` region — the same door the spawn thunk
+(`thunk::build_thunk`) and a closure's code pointer (`expr::fn_value`) take,
+which declares the function `Internal` and restores the caller's insertion
+point on close (`axle_internal_lint`'s `synth-fn-outside-region` is what keeps
+a fourth site from opening one by hand). It registers it via `axle_coro_create`
+exactly like any async fn call: a tiny 3-word frame (`{ state, children_ptr, count }`, no `__pend`
 slots, no locals), `axle_coro_create(join_resume_ptr, frame, size, …)`.
 **Nothing is driven yet.** `JoinCreate` never touches the child futures'
 readiness; it snapshots the materialised buffer's pointer and length into
@@ -112,6 +122,29 @@ function, whose body:
    buffer, boxes the array pointer through the same composite convention
    any `Future<Array<_>>`-returning coroutine already uses
    (`thunk::widen_value_to_i64`), stores `__state = DONE` and returns.
+
+Steps 2, 3 and 4 are three arms off one status, and the machine reads them
+through `CondGuard` regions rather than blocks it appends itself: each takes
+the guarded edge and leaves the builder in the continuation, so the arm that
+does nothing costs no empty block. A status that folded to a constant would
+mean the step stopped being a runtime call, and is refused
+(`msg::JOIN_STEP_GUARD_FOLDED`).
+
+The narrowing in step 4 is `join_narrow.rs`, split out because it is the one
+phase about *converting values* rather than about which state the machine is
+in. `axle_join_take_raw` answers an `i64[count]` scratch buffer — every child
+result boxed through the uniform 64-bit coroutine slot — and the walk is a
+kernel `CountedLoop` over it, narrowing each element to `T` and widening it
+to the destination array's storage shape. The per-element conversion is
+`await_op::narrow_i64_to_hir_type`, the same one a plain `await` uses, so a
+joined child and an awaited one cannot disagree about what an `i64` slot held.
+
+Which encoding that slot carries is `concurrency/abi64_map.rs`'s: the single
+projection from `HirType` onto the kernel's `Abi64Encoding`, from which
+`widen_to_abi64` and `narrow_from_abi64` are two readings. Written as two
+independent matches the failure mode is a value silently corrupted across a
+thread boundary, so the type decides once and the kernel derives both
+directions.
 
 **Consequence**: the join is a genuine suspending state machine. It parks
 on one pending child at a time (its `PARK_DEP`), reusing the existing

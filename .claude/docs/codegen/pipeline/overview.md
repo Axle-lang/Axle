@@ -123,15 +123,15 @@ kernel never reads the HIR — deciding *what* to emit stays in
   close it. Each is `#[must_use]`, so a region left open is a compile error
   rather than a block without a terminator.
 
-  | Region | Shape |
-  |---|---|
-  | `CondBranch` → `CondBranchElse` | the two-armed diamond: `open(ir, cond, CondBranchLabels)`, fill the `then` arm, `otherwise(ir, value)`, fill the `else` arm, then `seal(ir, ty, value, label)` for a value or `close(ir)` for none |
-  | `CondGuard` | the one-armed region — work on the true edge, nothing on the false one, and no empty `else` block to pay for |
-  | `NullGuard` | a one-armed region whose condition is "this pointer is non-null" |
-  | `CountedLoop` | header / body / latch / exit around an induction variable, over a caller-supplied entry slot |
-  | `TagSwitch` | the n-way branch on a tag |
-  | `FastPath` | a hot arm with one named fallback every guard routes to |
-  | `SynthFn` | a function the compiler invents, with a region to open inside it |
+  | Region | Shape | Who takes it |
+  |---|---|---|
+  | `CondBranch` → `CondBranchElse` | the two-armed diamond: `open(ir, cond, CondBranchLabels)`, fill the `then` arm, `otherwise(ir, value)`, fill the `else` arm, then `seal(ir, ty, value, label)` for a value or `close(ir)` for none | `expr/control.rs`, `stmt/if_stmt.rs`, `alloc/{arena_alloc,arena_inline,transitions}.rs`, `concurrency/{await_op,thunk}.rs`, `ops/magic_div.rs` |
+  | `CondGuard` | the one-armed region — work on the true edge, nothing on the false one, and no empty `else` block to pay for | `alloc/refcount/`, `expr/{control,logic}.rs`, `stmt/if_stmt.rs`, `mem/prefetch.rs`, `ops/cmp/strings.rs`, `concurrency/join_resume.rs` |
+  | `NullGuard` | a one-armed region whose condition is "this pointer is non-null" | `alloc/{free,array_free}.rs`, `alloc/refcount/`, `mem/{field,reclaim_slot}.rs` |
+  | `CountedLoop` | header / body / latch / exit around an induction variable, over a caller-supplied entry slot | `aggregates/array/{concat,fill}.rs`, `alloc/array_free.rs`, `concurrency/join_narrow.rs` |
+  | `TagSwitch` | the n-way branch on a tag | `expr/trait_dispatch.rs` (the vtable dispatch), `stmt/drop_enum.rs` (the per-variant teardown) |
+  | `FastPath` | a hot arm with one named fallback every guard routes to | `builtins/string_clone.rs` — three preconditions, one shared slow call |
+  | `SynthFn` | a function the compiler invents, with a region to open inside it | `concurrency/thunk.rs` (the spawn thunk), `concurrency/join_resume.rs` (the join state machine), `expr/fn_value.rs` (a closure's code pointer) |
 
   Every one of them ends at the kernel's internal 2-way φ seal, which decides
   on **which arms reached the merge** and covers all four live/dead shapes
