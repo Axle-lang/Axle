@@ -18,18 +18,19 @@
 //! A missing archive fails here, loudly, naming what carries it — the
 //! alternative is a page of unresolved C++ symbols at the final link, which
 //! names the mangled `lld::lldMain` and not the thing to install.
+//!
+//! No libxml2 is linked, on any platform, and nobody installs one. The shim
+//! defines LLVM's manifest merger the way LLVM does when built without it; the
+//! one file the Windows LLVM release still asks for by name is written here.
 
 use std::env;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The environment variable `llvm-sys` already reads to find LLVM; this crate
 /// reads the same one so the shim and the rest of the compiler can never be
 /// built against two different LLVM trees.
 const PREFIX_ENV: &str = "LLVM_SYS_211_PREFIX";
-
-/// Where a static libxml2 lives, for the platforms whose LLVM release does not
-/// bundle one. See [`require_libxml2`].
-const LIBXML2_ENV: &str = "AXLE_LIBXML2_LIB_DIR";
 
 /// LLD's own archives. `lldCommon` carries the driver-independent half —
 /// diagnostics, memory, the `lldMain` entry itself — and `lldCOFF` the Windows
@@ -47,7 +48,6 @@ const LLVM_EXTRA_LIBS: &[&str] = &["LLVMWindowsDriver", "LLVMDebugInfoPDB", "LLV
 fn main() {
     println!("cargo:rerun-if-changed=lld_shim.cpp");
     println!("cargo:rerun-if-env-changed={PREFIX_ENV}");
-    println!("cargo:rerun-if-env-changed={LIBXML2_ENV}");
 
     let prefix = PathBuf::from(env::var(PREFIX_ENV).unwrap_or_else(|_| {
         panic!(
@@ -97,85 +97,36 @@ fn main() {
     for lib in system_libs(&target_os) {
         println!("cargo:rustc-link-lib=dylib={lib}");
     }
-    link_libxml2(&target_os);
-}
-
-/// Put libxml2 on the line, because linking LLD is what makes it necessary.
-///
-/// `lldCOFF` names `WindowsManifestMerger` — the machinery behind `lld-link
-/// /manifest` — whose implementation `llvm-sys` already carries and which is
-/// built against libxml2. Nothing referenced it before, so its absence never
-/// showed: `SETUP-WINDOWS.md` has the reader create a **zero-member**
-/// `libxml2s.lib`, which satisfies `llvm-config --system-libs`' existence check
-/// and defines nothing. Referencing the merger turns that stub from harmless
-/// into sixteen undefined `xml*` symbols.
-///
-/// Only the Windows release has that gap. Elsewhere libxml2 is a system
-/// library the LLVM packages depend on, and `llvm-config --system-libs` already
-/// puts it on the line through `llvm-sys` — so there is nothing to add and
-/// nothing to ask for.
-///
-/// The path is named through a variable rather than searched for: a build that
-/// silently found some other libxml2 would answer a manifest question with a
-/// different library's parser.
-///
-/// # What is checked, and why it is the archive and not the variable
-///
-/// `.cargo/config.toml` sets [`LIBXML2_ENV`] for every build in this
-/// repository, so "is the variable set" is a question that always answers yes
-/// and a guard asking it can never fire. What varies between machines is
-/// whether the archive is *at* the path the variable names — vcpkg installed
-/// somewhere else, or not installed at all.
-///
-/// Left as a variable test, the build emits a link-search for a directory that
-/// does not exist and rustc reports `could not find native static library
-/// 'libxml2', perhaps an -L flag is missing?` — a message that names neither
-/// the variable, nor the path it tried, nor the step that produces the file.
-/// The refusal below names all three, which is the whole reason a build script
-/// checks this at all rather than leaving it to the linker.
-fn link_libxml2(target_os: &str) {
-    if target_os != "windows" {
-        return;
-    }
-    let dir = env::var(LIBXML2_ENV).unwrap_or_default();
-    let archive = Path::new(&dir).join(LIBXML2_ARCHIVE);
-    if !archive.is_file() {
-        panic!(
-            "Linking LLD pulls LLVM's manifest merger, which is built against \
-             libxml2, and the Windows LLVM release ships none — only the \
-             zero-member `libxml2s.lib` stub, which defines nothing.\n\n\
-             {LIBXML2_ENV} = {dir:?}\n\
-             looked for  = {archive}\n\n\
-             Install one — `vcpkg install libxml2:x64-windows-static` — and \
-             point {LIBXML2_ENV} at its `lib` directory. \
-             `.cargo/config.toml` sets it for this repository; see \
-             SETUP-WINDOWS.md §3.",
-            dir = dir,
-            archive = archive.display(),
-        );
-    }
-    println!("cargo:rustc-link-search=native={dir}");
-    println!("cargo:rustc-link-lib=static=libxml2");
-    // A *static* libxml2 carries none of its own dependencies: whoever links it
-    // must name them too. Which ones exist depends on the features it was built
-    // with, so each is linked only when it is actually there — naming an absent
-    // one fails the link over a library nothing needed.
-    for companion in LIBXML2_COMPANIONS {
-        if Path::new(&dir).join(format!("{companion}.lib")).is_file() {
-            println!("cargo:rustc-link-lib=static={companion}");
-        }
+    if target_os == "windows" {
+        provide_libxml2s_stub();
     }
 }
 
-/// The file [`link_libxml2`] requires at [`LIBXML2_ENV`], under the name vcpkg
-/// gives it. It is the archive `cargo:rustc-link-lib=static=libxml2` resolves
-/// to on MSVC, so checking for this name is checking for the thing the linker
-/// will look for and not for a proxy.
-const LIBXML2_ARCHIVE: &str = "libxml2.lib";
+/// The library the Windows LLVM release names and does not ship.
+///
+/// That release was built with libxml2, so `llvm-config --system-libs` reports
+/// `libxml2s.lib` and `llvm-sys` puts it on every link line — but the archive
+/// is not in the tarball, and the link then stops at `could not open
+/// 'libxml2s.lib'`. Nothing on the line needs a symbol from it: the one LLVM
+/// component built against libxml2, the manifest merger, is defined by the
+/// shim instead (see `lld_shim.cpp`). What the linker needs is a file by that
+/// name, so one is written here — a zero-member archive, eight bytes — rather
+/// than left for each machine to create by hand.
+fn provide_libxml2s_stub() {
+    let out_dir =
+        PathBuf::from(env::var("OUT_DIR").expect("cargo sets OUT_DIR for every build script"));
+    let stub = out_dir.join(LIBXML2S_STUB);
+    fs::write(&stub, EMPTY_AR_ARCHIVE)
+        .unwrap_or_else(|e| panic!("cannot write {}: {e}", stub.display()));
+    println!("cargo:rustc-link-search=native={}", out_dir.display());
+}
 
-/// The archives a static libxml2 leans on, under the names vcpkg gives them:
-/// character-set conversion and the zlib it reads compressed input through.
-const LIBXML2_COMPANIONS: &[&str] = &["iconv", "charset", "zs"];
+/// The file name `llvm-config --system-libs` asks the link for.
+const LIBXML2S_STUB: &str = "libxml2s.lib";
+
+/// An `ar` archive with no member — the magic line and nothing after it. The
+/// linker accepts it and resolves nothing from it.
+const EMPTY_AR_ARCHIVE: &[u8] = b"!<arch>\n";
 
 /// The OS libraries LLD reaches for, beyond what the compiler already links.
 ///

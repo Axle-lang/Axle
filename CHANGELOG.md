@@ -14,6 +14,15 @@ under **Breaking**.
 
 ## [0.13.2] - 2026-09-13
 
+### Changed
+
+- **Building the compiler on Windows needs no libxml2.** The LLVM Windows
+  release names a libxml2 it does not ship, which made a source build require
+  a `vcpkg` install and a hand-made `libxml2s.lib` stub. The build now supplies
+  both halves itself: LLD is linked with LLVM's own no-libxml2 manifest merger
+  (the compiler never merges manifests), and the stub is written by the build.
+  The `AXLE_LIBXML2_LIB_DIR` variable is gone.
+
 ### Fixed
 
 - **A `match` used as a statement no longer takes the type of one arm.** A
