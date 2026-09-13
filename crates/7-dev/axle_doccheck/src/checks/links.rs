@@ -44,7 +44,7 @@ pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
                 continue;
             }
             let resolved = resolve(page.dir(), path_part);
-            if !resolved.exists() {
+            if !scan.exists(&resolved) {
                 if scan.exceptions.permits(Rule::DeadLink, &page.rel, &target) {
                     continue;
                 }

@@ -79,6 +79,23 @@ rule = "dead-link"
 value = "../stdlib/reference/*"
 why = "Same route, written relative from a subsection."
 
+# The same output directory, named where its producer and its source are
+# documented: `axle_doc` writes the reference JSON there, and `web/.gitignore`
+# keeps it out of the tree. It exists after `axle_doc` runs and in no checkout,
+# so a reference to it can never resolve — the READMEs cite it as the default
+# `--out` and as where the stdlib surface is rendered, not as a file to open.
+
+[[allow]]
+rule = "dead-path"
+value = "web/apps/docs/src/content/reference/"
+why = "axle_doc's generated output directory, gitignored (see the note above)."
+
+[[allow]]
+rule = "dead-path"
+value = "web/apps/docs/src/content/reference"
+file = "crates/7-dev/axle_doc/README.md"
+why = "The same directory, written without the trailing slash in axle_doc's flag table."
+
 # ── JSON-RPC method names that read as repository paths ──
 #
 # The MCP protocol names its two calls `tools/list` and `tools/call`. This

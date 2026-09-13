@@ -249,6 +249,41 @@ fn test_dead_path_accepts_a_path_with_a_symbol_suffix() {
     );
 }
 
+/// Turn the fixture into a git checkout ignoring `pattern`. A path that exists
+/// on disk and matches it is one a fresh checkout does not have.
+fn ignore_in_git(root: &Path, pattern: &str) {
+    write(root, ".gitignore", &format!("{pattern}\n"));
+    let status = std::process::Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["init", "-q"])
+        .status()
+        .expect("git is on the PATH of the test runner");
+    assert!(status.success(), "git init must succeed in the fixture");
+}
+
+#[test]
+fn test_dead_path_rejects_a_path_git_ignores_even_when_it_exists() {
+    let f = Fixture::with_page("Generated into `docs/generated/index.json`.\n");
+    write(f.dir.path(), "docs/generated/index.json", "{}\n");
+    ignore_in_git(f.dir.path(), "docs/generated/");
+    assert!(
+        f.rejects(Rule::DeadPath),
+        "an ignored file exists only on the machine that generated it, so a reference to it must fail here as it fails in CI"
+    );
+}
+
+#[test]
+fn test_dead_path_accepts_an_untracked_path_git_does_not_ignore() {
+    let f = Fixture::with_page("Written to `docs/generated/index.json`.\n");
+    write(f.dir.path(), "docs/generated/index.json", "{}\n");
+    ignore_in_git(f.dir.path(), "target/");
+    assert!(
+        !f.rejects(Rule::DeadPath),
+        "a file not yet committed but not ignored is one the author is about to commit, and must resolve"
+    );
+}
+
 // ── dead-line-ref ───────────────────────────────────────────────────
 
 #[test]

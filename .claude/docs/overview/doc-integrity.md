@@ -47,11 +47,20 @@ script that was never written.
 
 | Check | The claim it decides | The closed set that decides it |
 |---|---|---|
-| `dead-link` | the link lands | the filesystem |
+| `dead-link` | the link lands | the files a checkout has |
 | `dead-anchor` | `page.md#heading` exists | the target page's headings |
 | `dead-line-ref` | `file.rs:120` has 120 lines | the file's length |
 | `dead-path` | a backticked path exists | the roots `crates/ tools/ tests/ docs/ web/ .claude/ .github/` |
 | `unknown-symbol` | a name exists | `E0xxx`, `CONV-XXX`, a `.sh` under `tools/` or `crates/`, `Hir*Kind::Variant` |
+
+**"Exists" means in a checkout, not on this disk.** A path git ignores counts
+as absent even when the file is there, and a page in an ignored file is not
+scanned (`crates/7-dev/axle_doccheck/src/ignored.rs`). Generated output —
+`axle_doc`'s reference JSON under `web/`, a build's `target/` — is present after
+a local build and missing from a CI checkout, so a reference to it resolved here
+and failed there, and the run a contributor saw green was a statement about
+their machine. Asking git makes the two runs the same run. A file created and
+not yet committed still resolves: git ignores it only if a `.gitignore` says so.
 
 **Every check decides against a closed set, and nothing else is checked.** A
 backticked Rust function name belongs to an open set, and 87% of the tree's

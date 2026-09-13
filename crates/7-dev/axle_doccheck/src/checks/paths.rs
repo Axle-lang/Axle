@@ -42,7 +42,7 @@ const ROOTS: [&str; 7] = [
 /// and only for a page that lives in one.
 fn resolve(scan: &Scan, page: &Page, path: &str) -> PathBuf {
     let repo_relative = scan.repo.join(path);
-    if repo_relative.exists() {
+    if scan.exists(&repo_relative) {
         return repo_relative;
     }
     match crate_dir_of(&page.rel) {
@@ -79,7 +79,7 @@ pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
             let line = page.line_of(*offset);
             let (path, wanted_line) = split_line_ref(candidate);
             let full = resolve(scan, page, path);
-            if !full.exists() {
+            if !scan.exists(&full) {
                 if scan.exceptions.permits(Rule::DeadPath, &page.rel, span) {
                     continue;
                 }

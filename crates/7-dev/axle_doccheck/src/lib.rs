@@ -27,15 +27,17 @@ pub mod checks;
 pub mod corpus;
 pub mod coverage;
 pub mod exceptions;
+pub mod ignored;
 pub mod mesh;
 pub mod report;
 pub mod rust_comments;
 pub mod universe;
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use corpus::Page;
 use exceptions::Exceptions;
+use ignored::Ignored;
 use report::Report;
 use universe::Universe;
 
@@ -104,11 +106,14 @@ pub struct Scan {
     pub exceptions: Exceptions,
     /// Repository-relative prefix of the tree the readings describe.
     pub primary_root: String,
+    /// What git ignores — absent from every checkout but this one.
+    pub ignored: Ignored,
 }
 
 impl Scan {
     /// Load the corpus and the namespaces for `cfg`.
     pub fn load(cfg: &Config) -> Self {
+        let ignored = Ignored::load(&cfg.repo);
         let mut pages = Vec::new();
         for root in &cfg.roots {
             pages.extend(corpus::load_root(&cfg.repo, &cfg.repo.join(root)));
@@ -120,12 +125,28 @@ impl Scan {
         for root in &cfg.rust_roots {
             pages.extend(rust_comments::load_tree(&cfg.repo, &cfg.repo.join(root)));
         }
+        // An ignored page is generated or local, and a CI checkout has none of
+        // them: scanning one here would report what no other run can see.
+        pages.retain(|p| !ignored.covers(&p.rel));
         Self {
             universe: Universe::scan(&cfg.repo),
             exceptions: Exceptions::load(&cfg.repo.join(&cfg.exceptions)),
             primary_root: cfg.roots.first().cloned().unwrap_or_default(),
             repo: cfg.repo.clone(),
             pages,
+            ignored,
+        }
+    }
+
+    /// Whether `path` exists in the repository as any checkout of it has it:
+    /// on disk, and not ignored by git. See [`ignored`].
+    pub fn exists(&self, path: &Path) -> bool {
+        if !path.exists() {
+            return false;
+        }
+        match path.strip_prefix(&self.repo) {
+            Ok(rel) => !self.ignored.covers(&slash_separated(rel)),
+            Err(_) => true,
         }
     }
 
@@ -169,6 +190,18 @@ pub fn run(cfg: &Config) -> Report {
     }
     report.stale_exceptions = scan.exceptions.stale();
     report
+}
+
+/// `rel` with `/` between its components, the spelling git reports paths in on
+/// every platform.
+fn slash_separated(rel: &Path) -> String {
+    rel.components()
+        .filter_map(|c| match c {
+            Component::Normal(part) => part.to_str(),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// The entry page of a tree — its `README.md`, by convention.
