@@ -12,6 +12,8 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.13.2] - 2026-09-13
+
 ### Fixed
 
 - **A `match` used as a statement no longer takes the type of one arm.** A
@@ -22,7 +24,37 @@ under **Breaking**.
   refused outright when the target was a `bool`, which stopped such a program
   compiling at all, and stored silently when it was an `i32`. A match with an
   arm that yields nothing now yields nothing itself, and the value an arm
-  computes on its way out is discarded.
+  computes on its way out is discarded. A program that *uses* the value of
+  such a match — `let x = match k { 1 => 42, _ => {} }` — is now refused at
+  the use instead of reading back whatever the slot held.
+
+- **`axle fmt` no longer deletes what it does not print back.** The formatter
+  rewrites the file in place, and six constructs did not survive a pass:
+  `static` on a class field, `dyn` on a type, a call's explicit type
+  arguments, an enum's methods, a class's `when T : Bound { … }` group, and
+  `extern "C"` on a class. The output still parsed, so nothing warned — a
+  class constant silently became a per-instance field and a trait-object
+  parameter a class of that name. A line break could also land inside a
+  `${…}` hole, editing the string literal, and a trailing comment's alignment
+  moved on every run, so `axle fmt --check` never settled.
+
+- **`axle fmt` keeps the shorthand you wrote.** `Vec3 { x, y }` was expanded
+  to `Vec3 { x: x, y: y }`, and every `fn f()` was given an explicit
+  `: void`. Both are now printed as written, and the long forms stay long.
+
+- **A diagnostic inside a `${…}` hole points at the hole.** An interpolated
+  expression was parsed in coordinates counted from the start of the hole, so
+  `Undefined variable: nope` in `print("hello ${nope}")` underlined whatever
+  sat at that offset near the top of the file. The same wrong offsets made
+  `axle fmt` panic on a file whose first lines held a non-ASCII character.
+  After an escape earlier in the literal the diagnostic underlines the whole
+  literal rather than a guessed position.
+
+- **An enum payload is widened to its field's width.** An `i32` argument
+  passed to an `i64` payload field kept its own width, so four bytes were
+  written into an eight-byte slot; the value read back correctly only because
+  the payload is zeroed first on a little-endian machine. The argument is now
+  converted exactly as it is for a function parameter.
 
 - **A guard chain narrows the index the chain itself guards.** Two facts the
   bounds analysis could not use. A comparison over a *parameter* recorded
