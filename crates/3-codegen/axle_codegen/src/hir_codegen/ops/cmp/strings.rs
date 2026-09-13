@@ -41,8 +41,8 @@ pub(super) fn cmp_strings<'ctx, 'hir>(
 ) -> Result<Value<'ctx>, CodegenError> {
     let eq = string_equals(cg, l_raw, r_raw)?;
     match op {
-        CmpOp::Eq => Ok(eq.as_int().into()),
-        CmpOp::NotEq => Ok(cg.ir().cond_not(eq, labels::LL_LNOT)?.as_int().into()),
+        CmpOp::Eq => Ok(eq.into()),
+        CmpOp::NotEq => Ok(cg.ir().cond_not(eq, labels::LL_LNOT)?.into()),
         // Ordering on strings is rejected by sema (`is_ordered`).
         CmpOp::Less | CmpOp::LessEq | CmpOp::Greater | CmpOp::GreaterEq => {
             Err(internal_err(msg::CMP_STRINGS_ORDERED_UNSUPPORTED))
@@ -68,7 +68,7 @@ pub(in crate::hir_codegen) fn string_equals<'ctx, 'hir>(
     let func = cg.declare_shaped_fn(&symbol, signature)?;
     let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
     Ok(Cond::assume(downcast::expect_int(
-        cg.call_basic_value(site, msg::STRING_EQ_NATIVE_NO_VALUE.to_string())?,
+        cg.call_basic_value(site, msg::STRING_EQ_NATIVE_NO_VALUE)?,
         "__stringEquals returns bool",
     )?))
 }
@@ -182,5 +182,5 @@ pub(super) fn cmp_string_nullable<'ctx, 'hir>(
         CmpOp::Eq => equal,
         _ => cg.ir().cond_not(equal, labels::LL_LNOT)?,
     };
-    Ok(Some(res.as_int().into()))
+    Ok(Some(res.into()))
 }

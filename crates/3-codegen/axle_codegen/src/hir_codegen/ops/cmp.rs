@@ -166,7 +166,7 @@ fn scalar_cmp<'ctx, 'hir>(
         if let Some(inst) = cmp_result.as_int().instruction() {
             fast_math::apply_to_instruction(inst, cg.state.bindings.current_fp_mode);
         }
-        Ok(cmp_result.as_int().into())
+        Ok(cmp_result.into())
     } else {
         // Equality is signedness-invariant; the ordering predicates split
         // signed (`S*`) vs unsigned (`U*`) per the sema stamp. Every

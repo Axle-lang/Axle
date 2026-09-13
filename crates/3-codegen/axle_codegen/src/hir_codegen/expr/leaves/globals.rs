@@ -31,7 +31,7 @@ pub(in crate::hir_codegen) fn load_global<'ctx, 'hir>(
     match &global.init {
         HirConstValue::Int(v) => literals::lower_int(cg, *v, &global.ty),
         HirConstValue::Float(v) => literals::lower_float(cg, *v, &global.ty),
-        HirConstValue::Bool(b) => Ok(cg.const_bool(*b).as_int().into()),
+        HirConstValue::Bool(b) => Ok(cg.const_bool(*b).into()),
         HirConstValue::Char(c) => Ok(cg
             .ir()
             .const_bits(cg.types().int(IntBits::B32), *c as u64, SignFill::Zeroed)

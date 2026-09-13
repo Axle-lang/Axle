@@ -29,7 +29,6 @@ pub(super) use inc_dec::inc_dec;
 
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
-use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::Value;
 
 use super::mem::IndexAccess;
@@ -153,14 +152,12 @@ pub(super) fn deref<'ctx, 'hir>(
     operand: &HirExpr,
     result_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let v = cg.lower_expr(operand)?;
     // sema's `pointer_ops::dereference` gate guarantees a `*p` operand is
-    // a pointer; a non-pointer value here is sema↔codegen drift, surfaced
-    // as a typed error rather than a panic inside a narrowing to a pointer.
-    if v.as_pointer().is_none() {
-        return Err(internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER));
-    }
-    let ptr = downcast::expect_ptr(v, "deref operand is a pointer")?;
+    // a pointer; a non-pointer value here is sema↔codegen drift.
+    let ptr = cg
+        .lower_expr(operand)?
+        .as_pointer()
+        .ok_or_else(|| internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER))?;
     let ty = cg.mcg.type_mapper.map(result_ty)?;
     cg.ir().load(ty, ptr, labels::LL_DEREF).map_err(Into::into)
 }

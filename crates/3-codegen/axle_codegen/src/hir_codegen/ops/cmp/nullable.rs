@@ -57,13 +57,10 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
     let Some(present) = nullable::present_flag(cg, nv)? else {
         return Ok(None);
     };
-    let bool_ty = cg.ir().bool_type();
     // The constant an absent operand contributes: `!= null` / a one-sided
     // mismatch is `true` only for `NotEq`; `==`-of-equals and every
     // ordering yield `false` when absent.
-    let absent = cg
-        .ir()
-        .const_exact(bool_ty, i128::from(matches!(op, CmpOp::NotEq)))?;
+    let absent = cg.const_bool(matches!(op, CmpOp::NotEq)).as_int();
 
     // Bare `null` literal on the other side (a null pointer): no payload to
     // compare — the result is the present flag (`!= null`) or its negation
@@ -101,9 +98,7 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
             labels::LL_NULLABLE_NEITHER,
         )?;
         // both absent → `op == Eq`; exactly one present → `op == NotEq`.
-        let both_absent = cg
-            .ir()
-            .const_exact(bool_ty, i128::from(matches!(op, CmpOp::Eq)))?;
+        let both_absent = cg.const_bool(matches!(op, CmpOp::Eq)).as_int();
         let one_sided = cg
             .ir()
             .select(neither, both_absent, absent, labels::LL_NULLABLE_SELECT)?;

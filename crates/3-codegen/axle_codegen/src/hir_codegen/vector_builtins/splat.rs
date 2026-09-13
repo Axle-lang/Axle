@@ -6,7 +6,7 @@
 //! `shufflevector zero-mask` pair; `LiteralConstruct` chains
 //! `insertelement` calls over each user-provided lane value.
 
-use axle_common::{IntBits, IntKind};
+use axle_common::IntBits;
 use axle_hir::{HirExpr, VectorShape};
 
 use axle_codegen_kernel::downcast;
@@ -29,13 +29,14 @@ pub(super) fn lower_splat<'ctx, 'hir>(
     let scalar = cg.lower_expr(&args[0])?;
     let vec_ty = vec_llvm_ty(cg, shape)?;
     let undef = vec_ty.undef();
-    let zero_i32 = cg.ir().const_of_kind(IntKind::I32, 0);
+    let i32_ty = cg.types().int(IntBits::B32);
+    let lane_zero = cg.ir().const_bits(i32_ty, 0, SignFill::Zeroed);
     let single = cg
         .ir()
-        .insert_element(undef, scalar, zero_i32, labels::LL_VEC_SPLAT)?;
+        .insert_element(undef, scalar, lane_zero, labels::LL_VEC_SPLAT)?;
     let mask = cg
         .types()
-        .vector(cg.types().int(IntBits::B32), shape.lanes)
+        .vector(i32_ty, shape.lanes)
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))?
         .const_zero();
     let splatted = cg
@@ -55,10 +56,10 @@ pub(super) fn lower_literal_construct<'ctx, 'hir>(
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
     let vec_ty = vec_llvm_ty(cg, shape)?;
+    let i32_ty = cg.types().int(IntBits::B32);
     let mut cur: Value<'ctx> = vec_ty.undef().into();
     for (i, arg) in args.iter().enumerate() {
         let val = cg.lower_expr(arg)?;
-        let i32_ty = cg.types().int(IntBits::B32);
         let idx = cg.ir().const_bits(i32_ty, i as u64, SignFill::Zeroed);
         let next = cg.ir().insert_element(
             downcast::expect_vector(cur, "vector literal accumulator is a vector")?,

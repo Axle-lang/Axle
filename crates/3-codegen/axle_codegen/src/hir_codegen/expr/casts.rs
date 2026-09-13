@@ -231,14 +231,14 @@ fn float_to_int<'ctx, 'hir>(
 ) -> Result<Value<'ctx>, CodegenError> {
     let fv = downcast::expect_float(v, "FloatToInt cast source lowers to a float")?;
     let int_ty = downcast::expect_int_type(target_ty, "FloatToInt cast target is an integer type")?;
-    let source = fv.repr().bits();
+    let float_bits = fv.repr().bits().bits();
     // The saturating intrinsic the *target* signedness names: `fptoui.sat`
     // clamps a negative input to `0`, where `fptosi.sat` would clamp it to
     // `INT_MIN` and hand an unsigned slot the largest value there is.
     let name = if signedness.is_signed() {
-        labels::ll_fptosi_sat_intrinsic(int_ty.bits(), source.bits())
+        labels::ll_fptosi_sat_intrinsic(int_ty.bits(), float_bits)
     } else {
-        labels::ll_fptoui_sat_intrinsic(int_ty.bits(), source.bits())
+        labels::ll_fptoui_sat_intrinsic(int_ty.bits(), float_bits)
     };
 
     let args = CallArgs::new().and(fv);

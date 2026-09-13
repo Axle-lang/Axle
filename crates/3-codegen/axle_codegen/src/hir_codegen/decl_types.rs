@@ -49,9 +49,10 @@ pub(super) fn declare_all<'ctx, 'hir>(
         // everything goes, and this says whether it may insert bytes between
         // them. Read off the stamped repr — a type that promised nothing pads
         // as LLVM sees fit, which is what it has always done.
-        let packing = match read::class::layout_repr(cg, id).is_some_and(|r| r.is_packed()) {
-            true => Packing::Packed,
-            false => Packing::Padded,
+        let packing = if read::class::layout_repr(cg, id).is_some_and(|r| r.is_packed()) {
+            Packing::Packed
+        } else {
+            Packing::Padded
         };
         let st = cg
             .mcg

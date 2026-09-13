@@ -13,11 +13,11 @@ use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorShape};
 
 use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Value, Vector};
 use axle_codegen_kernel::types::VectorRepr;
-use axle_codegen_kernel::{downcast, module};
 
-use super::{has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
+use super::{call_intrinsic, has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::fast_math;
 use crate::labels;
@@ -85,10 +85,13 @@ fn emit_llvm_fma<'ctx, 'hir>(
 ) -> Result<Value<'ctx>, CodegenError> {
     let intrinsic = labels::ll_fma_intrinsic(inputs.shape.lanes, inputs.shape.elem.bit_tag());
     let args = CallArgs::new().and(inputs.a).and(inputs.b).and(inputs.c);
-    let signature = args.fn_type(inputs.vec_ty)?;
-    let func = module::get_or_declare_fn(&cg.mcg.module, &intrinsic, signature)?;
-
-    let site = cg.ir().call(func, &args, labels::LL_VEC_FMA)?;
+    let site = call_intrinsic(
+        cg,
+        &intrinsic,
+        &args,
+        inputs.vec_ty.into(),
+        labels::LL_VEC_FMA,
+    )?;
     let product = downcast::call_site_basic(site)
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
 

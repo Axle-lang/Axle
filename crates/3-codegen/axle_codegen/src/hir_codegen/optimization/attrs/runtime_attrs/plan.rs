@@ -27,6 +27,7 @@ use axle_codegen_kernel::types::Types;
 use super::catalog::{RuntimeAttrSet, CATALOG};
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::attr;
+use crate::hir_codegen::optimization::attrs;
 
 /// Apply the catalogued attribute set for `symbol`. No-op when the
 /// symbol is absent from [`CATALOG`].
@@ -35,7 +36,7 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
     symbol: &str,
     fn_val: Function<'ctx>,
 ) -> Result<(), CodegenError> {
-    let Some(set) = CATALOG.iter().find(|(s, _)| *s == symbol).map(|(_, a)| *a) else {
+    let Some(set) = row(symbol) else {
         return Ok(());
     };
     apply_set(types, symbol, fn_val, set)
@@ -67,7 +68,7 @@ pub(in crate::hir_codegen) fn apply_if_readonly_query<'ctx>(
     symbol: &str,
     fn_val: Function<'ctx>,
 ) -> Result<(), CodegenError> {
-    let Some(set) = CATALOG.iter().find(|(s, _)| *s == symbol).map(|(_, a)| *a) else {
+    let Some(set) = row(symbol) else {
         return Ok(());
     };
     if set.memory != MemoryEffect::ReadOnly {
@@ -94,13 +95,18 @@ pub(in crate::hir_codegen) fn apply_if_native_producer<'ctx>(
     symbol: &str,
     fn_val: Function<'ctx>,
 ) -> Result<(), CodegenError> {
-    let Some(set) = CATALOG.iter().find(|(s, _)| *s == symbol).map(|(_, a)| *a) else {
+    let Some(set) = row(symbol) else {
         return Ok(());
     };
     if !set.native_producer {
         return Ok(());
     }
     apply_set(types, symbol, fn_val, set)
+}
+
+/// The catalogued row for `symbol`, when it has one.
+fn row(symbol: &str) -> Option<RuntimeAttrSet> {
+    CATALOG.iter().find(|(s, _)| *s == symbol).map(|(_, a)| *a)
 }
 
 fn apply_set<'ctx>(
@@ -137,13 +143,10 @@ impl RuntimeAttrSet {
         }
     }
 
-    /// The zero-payload function attributes the row states.
-    ///
-    /// Written as a table of `(condition, attribute)` pairs rather than a
-    /// chain of `if`s: a column added to the struct is a row added here, so
-    /// the two lists stay the same length by construction.
+    /// The zero-payload function attributes the row states — a column added
+    /// to the struct is a row added here.
     fn fn_attrs(self, symbol: &str) -> Vec<AttrKind> {
-        [
+        attrs::holding([
             (self.nounwind, AttrKind::Nounwind),
             (never_returns(symbol), AttrKind::Noreturn),
             (self.nofree, AttrKind::Nofree),
@@ -152,10 +155,7 @@ impl RuntimeAttrSet {
             (self.cold, AttrKind::Cold),
             (self.speculatable, AttrKind::Speculatable),
             (self.noinline, AttrKind::Noinline),
-        ]
-        .into_iter()
-        .filter(|(holds, _)| *holds)
-        .map(|(_, kind)| kind)
+        ])
         .collect()
     }
 

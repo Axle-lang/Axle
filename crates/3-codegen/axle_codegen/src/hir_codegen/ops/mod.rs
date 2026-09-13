@@ -238,7 +238,7 @@ fn lower_logical_not<'ctx, 'hir>(
         if let Some(trunc) = int_v.instruction() {
             trunc.erase_if_unused();
         }
-        return Ok(cmp.as_int().into());
+        return Ok(cmp.into());
     }
     Ok(cg.ir().not(int_v, labels::LL_LNOT)?.into())
 }

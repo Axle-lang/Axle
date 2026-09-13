@@ -208,5 +208,5 @@ fn call_string_compare<'ctx, 'hir>(
     let signature = args.fn_type(i32_ty)?;
     let func = cg.declare_shaped_fn(&symbol, signature)?;
     let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
-    cg.call_basic_value(site, msg::COMPARE_STRING_NATIVE_NO_VALUE.to_string())
+    cg.call_basic_value(site, msg::COMPARE_STRING_NATIVE_NO_VALUE)
 }

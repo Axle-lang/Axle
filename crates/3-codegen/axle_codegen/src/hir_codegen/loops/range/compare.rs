@@ -52,7 +52,9 @@ pub(super) struct RangeCompare<'ctx, 'a> {
     pub(super) inclusive: bool,
     pub(super) body_bb: Block<'ctx>,
     pub(super) exit_bb: Block<'ctx>,
-    pub(super) both_bounds_nonneg: bool,
+    /// How the induction and the bound are compared: unsigned only when sema
+    /// proved both bounds non-negative.
+    pub(super) signedness: Signedness,
     /// The sema-stamped bound on this loop's iteration count — the
     /// back-edge `!prof` weight reads it rather than deriving a count
     /// from `hi_expr`.
@@ -65,17 +67,14 @@ pub(super) fn emit_range_compare<'ctx, 'hir, 'a>(
 ) -> Result<(), CodegenError> {
     let hi_val = cg.lower_expr(cmp.hi_expr)?;
     let hi_val = numeric::coerce_numeric(cg, hi_val, cmp.elem_ty)?;
-    // Two facts, and a 2x2 table of predicates is what it took to spell them as
-    // one LLVM token: the bound's inclusivity is the relation, and whether both
-    // ends are proven non-negative is the reading.
+    // The bound's inclusivity is the relation; the signedness is the reading.
     let rel = if cmp.inclusive {
         OrderRel::Le
     } else {
         OrderRel::Lt
     };
-    let of = Signedness::from_signed(!cmp.both_bounds_nonneg);
     let cond = cg.ir().int_compare(
-        IntCmp::ordered(rel, of),
+        IntCmp::ordered(rel, cmp.signedness),
         downcast::expect_int(cmp.i_value, "range induction value is an integer")?,
         downcast::expect_int(hi_val, "range upper bound is an integer")?,
         labels::LL_LOOP_IND_CMP,

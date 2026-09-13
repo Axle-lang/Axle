@@ -233,7 +233,7 @@ pub(in crate::hir_codegen) fn emit_hash_seed_init(
     let func = cg.declare_shaped_fn(&symbol, signature)?;
     for name in [LL_HASH_SEED_LO, LL_HASH_SEED_HI] {
         let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
-        let word = cg.call_basic_value(site, msg::HASH_KEY_NATIVE_NO_VALUE.to_string())?;
+        let word = cg.call_basic_value(site, msg::HASH_KEY_NATIVE_NO_VALUE)?;
         let g = hash_seed_global(cg, name)?;
         cg.ir().store_at(g, word)?;
     }
@@ -307,7 +307,7 @@ fn call_hash_string<'ctx, 'hir>(
     let signature = args.fn_type(i64_ty)?;
     let func = cg.declare_shaped_fn(&symbol, signature)?;
     let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
-    cg.call_basic_value(site, msg::HASH_KEY_NATIVE_NO_VALUE.to_string())
+    cg.call_basic_value(site, msg::HASH_KEY_NATIVE_NO_VALUE)
 }
 
 fn widen_int_to_i64<'ctx, 'hir>(

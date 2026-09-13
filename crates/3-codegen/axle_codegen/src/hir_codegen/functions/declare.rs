@@ -13,7 +13,7 @@ use axle_codegen_kernel::{annotate, module};
 use super::return_policy::effective_return_type;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::attr;
-use crate::hir_codegen::optimization::attrs::call_conv;
+use crate::hir_codegen::optimization::attrs::{self, call_conv};
 use crate::hir_codegen::optimization::{inline_hint, param_attrs, return_attrs, runtime_attrs};
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::units::BodyRole;
@@ -224,15 +224,10 @@ impl DeclaredAttrs for FnAttrPlan {
         let Some(info) = read::function::purity(cg, f.id) else {
             return self;
         };
-        self.fn_attrs.extend(
-            [
-                (info.no_free, AttrKind::Nofree),
-                (info.no_sync, AttrKind::Nosync),
-            ]
-            .into_iter()
-            .filter(|(holds, _)| *holds)
-            .map(|(_, kind)| kind),
-        );
+        self.fn_attrs.extend(attrs::holding([
+            (info.no_free, AttrKind::Nofree),
+            (info.no_sync, AttrKind::Nosync),
+        ]));
         // Project the typed `memory(...)` summary onto LLVM 18's
         // structured `memory` attribute. The legacy `readnone` /
         // `readonly` / `writeonly` fn-level enums were rejected by the
@@ -246,15 +241,10 @@ impl DeclaredAttrs for FnAttrPlan {
         // Termination flags drive `willreturn` / `mustprogress`. Filled
         // by `analysis::termination`.
         if let Some(term) = read::function::termination(cg, f.id) {
-            self.fn_attrs.extend(
-                [
-                    (term.will_return, AttrKind::Willreturn),
-                    (term.must_progress, AttrKind::Mustprogress),
-                ]
-                .into_iter()
-                .filter(|(holds, _)| *holds)
-                .map(|(_, kind)| kind),
-            );
+            self.fn_attrs.extend(attrs::holding([
+                (term.will_return, AttrKind::Willreturn),
+                (term.must_progress, AttrKind::Mustprogress),
+            ]));
         }
         self
     }

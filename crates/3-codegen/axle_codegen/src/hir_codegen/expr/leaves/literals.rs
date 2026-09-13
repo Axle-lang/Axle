@@ -51,7 +51,7 @@ pub(in crate::hir_codegen) fn lower_bool<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     value: bool,
 ) -> Result<Value<'ctx>, CodegenError> {
-    Ok(cg.const_bool(value).as_int().into())
+    Ok(cg.const_bool(value).into())
 }
 
 /// `CharLiteral` → an `i32` constant (Axle `char` is a Unicode scalar).

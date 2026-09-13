@@ -61,9 +61,10 @@ mod splat;
 use axle_common::limits::SIMD_DISPATCH_SHAPES;
 use axle_hir::{HirExpr, HirNodeId, HirType, VectorOp, VectorShape};
 
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Value;
-use axle_codegen_kernel::types::VectorRepr;
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::ir::{CallSite, Value};
+use axle_codegen_kernel::types::{Repr, VectorRepr};
+use axle_codegen_kernel::{downcast, module};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -116,6 +117,23 @@ pub(super) fn has_runtime_kernel(shape: VectorShape) -> bool {
     SIMD_DISPATCH_SHAPES
         .iter()
         .any(|(tag, lanes)| shape.elem.name() == *tag && shape.lanes == *lanes)
+}
+
+/// Declare the `llvm.*` intrinsic `intrinsic` at the signature its arguments
+/// and `answers` imply, and call it.
+///
+/// Shared by the FMA and reduction lowerings: the steps between naming an
+/// intrinsic and calling it are the same at each, and written out per site they
+/// are one place per site for the declared return to drift off the lane type.
+fn call_intrinsic<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    intrinsic: &str,
+    args: &CallArgs<'ctx>,
+    answers: Repr<'ctx>,
+    label: &str,
+) -> Result<CallSite<'ctx>, CodegenError> {
+    let func = module::get_or_declare_fn(&cg.mcg.module, intrinsic, args.fn_type(answers)?)?;
+    Ok(cg.ir().call(func, args, label)?)
 }
 
 /// Materialise the `<lanes x elem>` LLVM type via the canonical

@@ -54,10 +54,12 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
     if let Some(id) = target.as_local() {
         cg.drop_pending_local_store(id.0);
     }
-    let one: Value<'ctx> = match (llvm_ty.as_int(), llvm_ty.as_float()) {
-        (Some(it), _) => it.const_bits(1, SignFill::SignExtended).into(),
-        (_, Some(ft)) => ft.const_value(1.0).into(),
-        _ => return Err(internal_err(msg::INC_DEC_NON_NUMERIC)),
+    let one: Value<'ctx> = if let Some(it) = llvm_ty.as_int() {
+        it.const_bits(1, SignFill::SignExtended).into()
+    } else if let Some(ft) = llvm_ty.as_float() {
+        ft.const_value(1.0).into()
+    } else {
+        return Err(internal_err(msg::INC_DEC_NON_NUMERIC));
     };
     let arith_op = match op {
         IncDecOp::PreInc | IncDecOp::PostInc => ArithOp::Add,

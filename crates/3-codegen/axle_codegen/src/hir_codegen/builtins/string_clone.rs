@@ -134,17 +134,12 @@ pub(super) fn lower_string_clone<'ctx, 'hir>(
     let from_shim = call_shim(cg, src)?;
 
     let ptr_ty = cg.pointer_type();
-    let joined = path.seal(
+    Ok(path.seal(
         &cg.ir(),
         ptr_ty.into(),
         Some(from_shim.into()),
         labels::LL_STR_CLONE_PHI,
-    )?;
-    let merged = downcast::expect_ptr(
-        joined,
-        "__string_clone inline/shim merge phi joins two pointers",
-    )?;
-    Ok(merged.into())
+    )?)
 }
 
 /// One precondition of the hot path: `cond` must hold to continue in `next`,

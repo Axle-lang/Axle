@@ -15,7 +15,6 @@
 
 use axle_hir::{HirExpr, HirLValue, TypeId};
 
-use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::Addr;
 
 use crate::error::{internal_err, msg, CodegenError};
@@ -138,11 +137,10 @@ fn deref_place_addr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
 ) -> Result<Addr<'ctx>, CodegenError> {
-    let v = cg.lower_expr(expr)?;
-    if v.as_pointer().is_none() {
-        return Err(internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER));
-    }
-    let ptr = downcast::expect_ptr(v, "deref lvalue operand is a pointer")?;
+    let ptr = cg
+        .lower_expr(expr)?
+        .as_pointer()
+        .ok_or_else(|| internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER))?;
     let pointee = expr
         .ty
         .peel_pointer()

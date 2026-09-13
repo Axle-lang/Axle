@@ -164,7 +164,7 @@ fn host_cache_size<'ctx, 'hir>(
     let site = cg
         .ir()
         .call_at_top_of(entry, func, &CallArgs::new(), labels::LL_PREFETCH_LLC)?;
-    let value = cg.call_basic_value(site, msg::PREFETCH_HOST_QUERY_NO_VALUE.to_string())?;
+    let value = cg.call_basic_value(site, msg::PREFETCH_HOST_QUERY_NO_VALUE)?;
     let value = downcast::expect_int(value, "__axle_llc_bytes answers an i64 byte count")?;
     *cg.state.caches.llc_bytes = Some(value);
     Ok(value)

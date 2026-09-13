@@ -63,7 +63,6 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         "an RTTI tag slot holds an integer",
     )?;
 
-    let current_fn = cg.current_function()?;
     // The blocks, the per-case branch to the merge and the `switch` are the
     // kernel's; the default arm is this site's, because what a tag outside the
     // implementor set means is a decision only this dispatch can make.
@@ -75,9 +74,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             cont: labels::LL_TRAIT_DISPATCH_MERGE,
         },
     )?;
-    let default_bb = cg
-        .ir()
-        .append_in(current_fn, labels::LL_TRAIT_DISPATCH_DEFAULT);
+    let default_bb = cg.ir().append(labels::LL_TRAIT_DISPATCH_DEFAULT)?;
     let merge_bb = switch.cont();
 
     // A non-Unit result is funnelled through a slot the cases store into

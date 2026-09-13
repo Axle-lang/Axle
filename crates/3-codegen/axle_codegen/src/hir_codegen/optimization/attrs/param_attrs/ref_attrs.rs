@@ -26,6 +26,7 @@ use axle_hir::HirParameter;
 use axle_codegen_kernel::annotate::AttrKind;
 
 use super::SlotShape;
+use crate::hir_codegen::optimization::attrs;
 
 /// The reference-discipline attributes one parameter earns: `readonly` /
 /// `writeonly` / `nocapture`, all pointer-only.
@@ -35,14 +36,11 @@ pub(in crate::hir_codegen) fn attrs(p: &HirParameter, shape: SlotShape) -> Vec<A
     }
     // `readonly` and `writeonly` are mutually exclusive in sema, so at most
     // one of the first two rows holds.
-    [
+    attrs::holding([
         (p.abi_attrs.readonly, AttrKind::ReadonlyParam),
         (p.abi_attrs.writeonly, AttrKind::WriteonlyParam),
         (p.abi_attrs.nocapture, AttrKind::CapturesNone),
-    ]
-    .into_iter()
-    .filter(|(holds, _)| *holds)
-    .map(|(_, kind)| kind)
+    ])
     .collect()
 }
 

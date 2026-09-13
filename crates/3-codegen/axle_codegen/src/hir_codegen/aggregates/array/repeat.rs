@@ -5,7 +5,6 @@
 //! sema by `axle_sema::hir_analyses::alloc_routing`; codegen matches the
 //! stamped variant and emits the corresponding LLVM IR sequence.
 
-use axle_common::IntBits;
 use axle_hir::{HirAllocStrategy, HirExpr, MallocRuntimeCheck};
 
 use axle_codegen_kernel::ir::Value;
@@ -70,15 +69,9 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
     let v_raw = cg.lower_expr(value)?;
     let v = array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
 
-    // Materialise the sema-stamped fill byte (if any) as an `i8`
-    // constant. `StackAlloca` and the memset arm of the malloc path
-    // consume it; the loop arm consumes `v` when it is `None`.
-    let fill_byte_v = fill_byte
-        .map(|b| {
-            cg.ir()
-                .const_exact(cg.types().int(IntBits::B8), i128::from(b))
-        })
-        .transpose()?;
+    // `StackAlloca` and the memset arm of the malloc path consume the
+    // sema-stamped fill byte; the loop arm consumes `v` when it is `None`.
+    let fill_byte_v = fill_byte.map(|b| cg.ir().const_byte(b));
 
     match strategy {
         HirAllocStrategy::StackAlloca => {
@@ -178,12 +171,7 @@ fn array_repeat_headered<'ctx, 'hir>(
     let count_v = cg.ir().load_int_at(len_slot, labels::LL_ARR_HDR_LEN_LOAD)?;
     let v_raw = cg.lower_expr(value)?;
     let v = array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
-    let fill_byte_v = fill_byte
-        .map(|b| {
-            cg.ir()
-                .const_exact(cg.types().int(IntBits::B8), i128::from(b))
-        })
-        .transpose()?;
+    let fill_byte_v = fill_byte.map(|b| cg.ir().const_byte(b));
     fill_heap_buffer_with(cg, buffer_ptr, &value.ty, count_v, v, fill_byte_v)?;
     Ok(buffer)
 }

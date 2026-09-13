@@ -43,7 +43,7 @@ pub(super) enum InductionNuw {
 /// is the layer that would reject a literal inclusive range reaching
 /// the type's max; for non-literal bounds the case is statically
 /// undecidable and the precondition is the caller's contract.
-/// **`nuw` is gated on `both_bounds_nonneg`**: the comparison predicate
+/// **`nuw` is gated on the range's `RangeSignedness` stamp**: the comparison predicate
 /// (`emit_range_compare`) already drops to signed `SLT`/`SLE` for a
 /// range that can start negative, so the increment must match — a
 /// `nuw` on `-1 + 1` poisons the phi and the header branch reads

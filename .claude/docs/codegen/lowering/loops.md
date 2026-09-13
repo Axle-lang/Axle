@@ -73,19 +73,21 @@ the shape `mem2reg` produces at every level. The post-increment
   `RangeSignedness::BothNonNeg` (`InductionNuw::Allowed`). A range that
   can start negative (`for i of -5..5`) steps through `-1 → 0`
   (`add 0xFFFF_FFFF, 1`), an unsigned wrap that `nuw` would poison; the
-  header then branches on that poison — immediate UB. `nsw_add` is
-  emitted first, then `LLVMSetNUW` patches the flag on when allowed.
+  header then branches on that poison — immediate UB. The step is one
+  `int_add_flags` carrying `IntWrapFlags::NSW_NUW` or `IntWrapFlags::NSW`.
 
-The comparison predicate (`compare.rs::emit_range_compare`) mirrors the
-same gate — a `(inclusive, both_bounds_nonneg)` table picks the LLVM
-predicate:
+The comparison predicate (`compare.rs::emit_range_compare`) reads the same
+stamp. `range/mod.rs` turns it into the two answers once each —
+`compare_signedness` (a `Signedness` carried on `RangeCompare`) and
+`induction_nuw` — and the compare is `IntCmp::ordered(rel, signedness)`,
+the relation coming from the bound's inclusivity:
 
-| inclusive | both_bounds_nonneg | predicate |
+| inclusive | `RangeSignedness` | predicate |
 |---|---|---|
-| `false` | `true`  | `ULT` |
-| `false` | `false` | `SLT` |
-| `true`  | `true`  | `ULE` |
-| `true`  | `false` | `SLE` |
+| `false` | `BothNonNeg`  | `ULT` |
+| `false` | `MixedSigned` | `SLT` |
+| `true`  | `BothNonNeg`  | `ULE` |
+| `true`  | `MixedSigned` | `SLE` |
 
 So the step's signedness and the header test's signedness stay in
 lock-step: a negative-capable range uses signed compare **and** drops

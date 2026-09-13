@@ -12,11 +12,11 @@ use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
 
 use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{CallSite, Value, Vector};
-use axle_codegen_kernel::types::{Repr, VectorRepr};
-use axle_codegen_kernel::{downcast, module};
+use axle_codegen_kernel::types::VectorRepr;
 
-use super::{has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
+use super::{call_intrinsic, has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::fast_math;
 use crate::labels;
@@ -34,22 +34,6 @@ fn finish_reduce<'ctx>(
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
     fast_math::apply_to_value(basic, cg.state.bindings.current_fp_mode);
     Ok(basic)
-}
-
-/// Declare `intrinsic` at the signature its arguments imply, and call it.
-///
-/// The three reduce paths differ in which intrinsic they name and what they
-/// pass; the steps between are the same at each, and writing them out three
-/// times is three places for the declared return to drift off the lane type.
-fn call_reduce_intrinsic<'ctx>(
-    cg: &ProgramCodegen<'ctx, '_>,
-    intrinsic: &str,
-    args: &CallArgs<'ctx>,
-    answers: Repr<'ctx>,
-    label: &str,
-) -> Result<CallSite<'ctx>, CodegenError> {
-    let func = module::get_or_declare_fn(&cg.mcg.module, intrinsic, args.fn_type(answers)?)?;
-    Ok(cg.ir().call(func, args, label)?)
 }
 
 /// `v.sum()` — float lanes use `fadd` reduce (needs a `0.0` start
@@ -98,7 +82,7 @@ pub(super) fn lower_sum<'ctx, 'hir>(
         )
     };
 
-    let site = call_reduce_intrinsic(cg, &intrinsic, &call_args, elem_ll, label)?;
+    let site = call_intrinsic(cg, &intrinsic, &call_args, elem_ll, label)?;
     finish_reduce(cg, site)
 }
 
@@ -155,7 +139,7 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
     };
 
     let call_args = CallArgs::new().and(v);
-    let site = call_reduce_intrinsic(cg, &intrinsic, &call_args, elem_ll, label)?;
+    let site = call_intrinsic(cg, &intrinsic, &call_args, elem_ll, label)?;
     finish_reduce(cg, site)
 }
 

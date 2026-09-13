@@ -1,9 +1,9 @@
 //! `match value { arm... }` — the site's control flow and its result slot.
 //!
 //! One arm per test, chained: a failed test falls to the next arm's block and
-//! the last failure reaches a tail that aborts, because sema's exhaustiveness
-//! check is still queued. Every arm that completes stores into one entry-block
-//! slot and branches to the merge, where the result is read once.
+//! the last failure reaches a tail that aborts. Every arm that completes stores
+//! into one entry-block slot and branches to the merge, where the result is
+//! read once.
 //!
 //! Deciding *whether* an arm is taken is [`super::match_pattern`]'s; this
 //! module owns only the blocks that decision routes between.
@@ -21,7 +21,7 @@ use crate::labels;
 /// The blocks and the slot every arm of one `match` site writes through.
 ///
 /// They travel together from the site's opening to its last arm, so they are
-/// one named group rather than four positionals of which two are blocks
+/// one named group rather than positionals threaded through every arm
 /// (CONV-014).
 struct MatchLayout<'ctx, 'a> {
     /// Reached by every arm that completes, and where the result is read.
@@ -86,10 +86,11 @@ fn lower_arm<'ctx, 'hir>(
     // before the body runs, so the matched case routes through a block of its
     // own. The bindings are already in `cg.state.bindings.locals`, which is how
     // the guard expression resolves them.
-    let guard_bb = match arm.guard {
-        Some(_) => Some(cg.ir().append(&labels::ll_match_guard(index))?),
-        None => None,
-    };
+    let guard_bb = arm
+        .guard
+        .as_ref()
+        .map(|_| cg.ir().append(&labels::ll_match_guard(index)))
+        .transpose()?;
     let on_match_bb = guard_bb.unwrap_or(arm_body_bb);
     cg.ir().cond_br(matches, on_match_bb, next_bb)?;
 
@@ -164,8 +165,7 @@ fn restore_bindings<'ctx>(
 /// Routed through `axle_panic_msg`, which prints the diagnostic and aborts.
 /// Falling through to the merge instead would load whatever the uninitialised
 /// slot held, and a bare `unreachable` lowers to `ud2` at `-O0` and `undef`
-/// above it — neither tells the user what went wrong. Sema's exhaustiveness
-/// check is queued; landing it would make this tail dead.
+/// above it — neither tells the user what went wrong.
 fn emit_nonexhaustive_abort<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<(), CodegenError> {

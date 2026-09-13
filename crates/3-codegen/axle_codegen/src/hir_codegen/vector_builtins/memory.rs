@@ -50,7 +50,6 @@
 //! Reading `BoundsCheckPolicy::Elided` here therefore transcribes the
 //! caller's verified precondition rather than deciding it.
 
-use axle_common::IntKind;
 use axle_hir::{HirExpr, VectorShape};
 
 use axle_codegen_kernel::ir::Value;
@@ -126,7 +125,6 @@ pub(super) fn lower_store<'ctx, 'hir>(
     if !inst.set_alignment(lane_align(cg, shape)) {
         return Err(internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED));
     }
-    // Store returns `Unit` — represented as the `i8` constant zero
-    // so value-flow stays uniform with scalar statements.
-    Ok(cg.ir().const_of_kind(IntKind::I8, 0).into())
+    // Store returns `Unit`, so value-flow stays uniform with scalar statements.
+    Ok(cg.unit_placeholder())
 }

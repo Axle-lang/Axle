@@ -78,7 +78,7 @@ pub(in crate::hir_codegen) fn emit_mark<'ctx, 'hir>(
     let site = cg
         .ir()
         .call(f, &CallArgs::new(), labels::LL_ARENA_FINALIZER_MARK)?;
-    let v = cg.call_basic_value(site, msg::ARENA_FINALIZERS_LEN_NO_VALUE.to_string())?;
+    let v = cg.call_basic_value(site, msg::ARENA_FINALIZERS_LEN_NO_VALUE)?;
     downcast::expect_int(v, "axle_arena_finalizers_len answers an i64 count")
         .map_err(CodegenError::from)
 }

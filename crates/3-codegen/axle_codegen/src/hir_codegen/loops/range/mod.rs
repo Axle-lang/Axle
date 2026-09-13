@@ -11,6 +11,7 @@
 
 use axle_hir::{HirBlock, HirExpr, RangeSignedness};
 
+use axle_codegen_kernel::compare::Signedness;
 use axle_codegen_kernel::ir::{Block, PhiSeal, Value};
 
 use super::{metadata, precheck};
@@ -131,7 +132,6 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         return Err(internal_err(msg::FOR_OF_RANGE_ELEM_NOT_INTEGER));
     }
     let ll_elem = cg.mcg.type_mapper.map(elem_ty)?;
-    let order = RangeOrder::of(range);
 
     let (lo_val, preheader_bb) = seed_preheader(cg, range, elem_ty, bounds_prechecks)?;
     let blocks = RangeBlocks::open(cg, body_has_outer_continue)?;
@@ -157,7 +157,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
             inclusive: range.inclusive,
             body_bb: blocks.body,
             exit_bb: blocks.exit,
-            both_bounds_nonneg: order.unsigned(),
+            signedness: compare_signedness(range.signedness),
             trip_count,
         },
     )?;
@@ -177,8 +177,13 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         arena_finalizers_per_iteration,
     )?;
 
-    let (next_value, increment_bb) =
-        emit_increment(cg, &blocks, i_value, vectorize_hint, order.induction_nuw())?;
+    let (next_value, increment_bb) = emit_increment(
+        cg,
+        &blocks,
+        i_value,
+        vectorize_hint,
+        induction_nuw(range.signedness),
+    )?;
 
     // Both predecessors terminate by this point — the preheader with its
     // branch into the header, the increment block with its back-edge — which
@@ -190,39 +195,26 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     Ok(())
 }
 
-/// Whether the loop's bounds let it be walked unsigned.
-///
-/// One fact, read once off sema's stamp, that decides two things: the header's
-/// comparison predicate and whether the induction step may carry `nuw`. They
-/// are the same question — a range that can start negative steps through
-/// `-1 → 0`, where a `nuw` add poisons the φ and the header then branches on
-/// that poison, which is UB.
-#[derive(Clone, Copy)]
-enum RangeOrder {
-    /// Sema's `index_signedness` proved both `lo` and `hi` are ≥ 0.
-    BothNonNeg,
-    /// One of them may be negative.
-    MaySignExtend,
+// Sema's `RangeSignedness` stamp decides two things, the header's comparison
+// predicate and whether the induction step may carry `nuw`, and they are one
+// question: a range that can start negative steps through `-1 → 0`, where a
+// `nuw` add poisons the φ and the header then branches on that poison (UB).
+
+/// The header compare's reading: unsigned only when both bounds are proven
+/// non-negative.
+fn compare_signedness(stamp: RangeSignedness) -> Signedness {
+    match stamp {
+        RangeSignedness::BothNonNeg => Signedness::Unsigned,
+        RangeSignedness::MixedSigned => Signedness::Signed,
+    }
 }
 
-impl RangeOrder {
-    fn of(range: &axle_hir::HirRangeBinary) -> Self {
-        match range.signedness {
-            RangeSignedness::BothNonNeg => Self::BothNonNeg,
-            RangeSignedness::MixedSigned => Self::MaySignExtend,
-        }
-    }
-
-    /// `true` when the unsigned predicate (`ULT` / `ULE`) is sound.
-    fn unsigned(self) -> bool {
-        matches!(self, Self::BothNonNeg)
-    }
-
-    fn induction_nuw(self) -> InductionNuw {
-        match self {
-            Self::BothNonNeg => InductionNuw::Allowed,
-            Self::MaySignExtend => InductionNuw::Forbidden,
-        }
+/// Whether the induction step may carry `nuw` — the same stamp, the same
+/// answer as [`compare_signedness`].
+fn induction_nuw(stamp: RangeSignedness) -> InductionNuw {
+    match stamp {
+        RangeSignedness::BothNonNeg => InductionNuw::Allowed,
+        RangeSignedness::MixedSigned => InductionNuw::Forbidden,
     }
 }
 

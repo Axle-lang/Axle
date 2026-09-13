@@ -202,11 +202,7 @@ fn copy_into<'ctx, 'hir>(
             Prepared::Spread { src_ptr, len } => {
                 let slot = match j_slot {
                     Some(slot) => slot,
-                    None => {
-                        let slot = cg.entry_slot(i64_ty.into(), labels::LL_CONCAT_J_SLOT)?;
-                        j_slot = Some(slot);
-                        slot
-                    }
+                    None => *j_slot.insert(cg.entry_slot(i64_ty.into(), labels::LL_CONCAT_J_SLOT)?),
                 };
                 copy_spread(
                     cg,
@@ -263,11 +259,7 @@ fn spread_len<'ctx, 'hir>(
     let len_gep = cg
         .ir()
         .array_len_field(src_ptr, labels::LL_CONCAT_LEN_GEP)?;
-    let len = cg.ir().load_at(len_gep, labels::LL_CONCAT_SPREAD_LEN)?;
-    Ok(downcast::expect_int(
-        len,
-        "dynamic array length loads as an i64",
-    )?)
+    Ok(cg.ir().load_int_at(len_gep, labels::LL_CONCAT_SPREAD_LEN)?)
 }
 
 /// Store `v` at `buffer[idx]` through a flat single-index GEP off the user

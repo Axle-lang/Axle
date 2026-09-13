@@ -1,9 +1,8 @@
 //! Short-circuit logical operators `&&` and `||`.
 //!
-//! LLVM pattern — build three blocks (`rhs`, `merge`), evaluate
-//! `lhs` in the current block, branch on the lhs bool, evaluate
-//! `rhs` only on the branch that needs it, then phi the two
-//! incoming bools in `merge`.
+//! LLVM pattern — evaluate `lhs` in the current block, branch on it into a
+//! `rhs` block only on the edge that needs the right operand, then phi the
+//! two incoming bools in `merge`.
 
 use axle_hir::{HirExpr, LogicOp};
 
@@ -42,13 +41,13 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
     // The rhs may itself diverge (`flag && { return }` / `x || throw`), in
     // which case it never reaches the merge and owes no φ incoming. The region
     // reads that from the builder; the value below is simply dropped with it.
-    let r = cg.lower_int(rhs)?;
+    let r = cg.lower_cond(rhs)?;
     let bool_ty = cg.ir().bool_type().into();
     Ok(guard.seal(
         &cg.ir(),
         bool_ty,
         r.into(),
-        Value::from(shortcircuit.as_int()),
+        shortcircuit.into(),
         labels::LL_LOGIC_PHI,
     )?)
 }

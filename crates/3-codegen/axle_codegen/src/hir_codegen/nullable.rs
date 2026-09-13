@@ -94,7 +94,7 @@ pub(in crate::hir_codegen) fn coerce_nullable_boundary<'ctx>(
     // Non-null `T` widening: present = true, payload = v.
     let agg = cg.ir().insert_field(
         struct_ty.undef(),
-        cg.ir().const_exact(cg.ir().bool_type(), 1)?,
+        cg.const_bool(true),
         0,
         labels::LL_NULLABLE_PRESENT,
     )?;
