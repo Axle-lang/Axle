@@ -21,6 +21,22 @@ if.merge:
   <continuation>
 ```
 
+`stmt/if_stmt.rs` assembles neither shape itself. Which one is emitted is the
+`else` arm's presence:
+
+- a bare `if` is a one-armed kernel `CondGuard` (`GuardedEdge::WhenTrue`): the
+  false edge branches straight to the merge, so no empty `if.else` block is
+  appended;
+- an `if` with an arm (`HirElseRef::Block` or `HirElseRef::ElseIf`) is a
+  two-way `CondBranch`, the arm lowered after `otherwise`.
+
+What stays in codegen is what the kernel has no view on: the branch-weight
+profile when sema stamped an arm cold (`ColdArm` → `branch_weights::attach` /
+`attach_flipped` on the region's branch), and `seal_merge`, which terminates
+the merge with `unreachable` when every arm returned. The merge is the site's
+own block, never shared with a sibling `if`, so that `unreachable` cannot cut
+a live edge.
+
 Labels via `LL_IF_THEN` / `LL_IF_ELSE` / `LL_IF_MERGE` (see [`../types/labels.md`](../types/labels.md)).
 
 ## `while` / `do-while`
@@ -45,7 +61,7 @@ while.exit:
 
 ## `for-of-range`
 
-Lowering of `for (i of 0..N)` via `HirLoopBuilder` (`loops/`). Shared infra with `while`; the loop payload carries a sema-stamped `LoopUnrollDirective` ([`../../sema/analyses/lowering-stamps/loops-and-calls.md#loop_unroll`](../../sema/analyses/lowering-stamps/loops-and-calls.md#loop_unroll)) that codegen reads at the latch to attach `!llvm.loop.vectorize.enable` / `!llvm.loop.unroll.count` metadata.
+Lowering of `for (i of 0..N)` in `loops/range/`, which builds its own blocks around a header φ rather than riding `HirLoopBuilder`, and shares the loop-context and precheck infrastructure with `while`; the loop payload carries a sema-stamped `LoopUnrollDirective` ([`../../sema/analyses/lowering-stamps/loops-and-calls.md#loop_unroll`](../../sema/analyses/lowering-stamps/loops-and-calls.md#loop_unroll)) that codegen reads at the latch to attach `!llvm.loop.vectorize.enable` / `!llvm.loop.unroll.count` metadata.
 
 ## Value-position `if` / ternary / `??`
 
@@ -99,8 +115,7 @@ patterns are unsupported (open work tracked in
 aborts. The two alternatives both lose the program: falling through to the
 merge loads whatever the uninitialised result slot held, and a bare
 `unreachable` lowers to `ud2` at `-O0` and `undef` above it — neither tells the
-user what went wrong. Sema's exhaustiveness check is what would make this tail
-dead; until it lands, the abort is the honest shape.
+user what went wrong.
 
 ## `narrowChecked<T>(x)` — a cast that is control flow
 
@@ -128,8 +143,8 @@ with those same constants.
 
 ## `break` / `continue` / `return`
 
-- `break`: jump to `LL_LOOP_EXIT` of the top of `EmitState::loop_stack`
-- `continue`: jump to the loop header
+- `break`: jump to the `break_block` of the top `LoopContext` on `EmitState::loop_stack`
+- `continue`: jump to its `continue_block` — the header, or the dedicated update block when the loop has one
 - `return`: the full function-exit chain below
 
 Both `break` and `continue` first emit everything registered *inside*
@@ -177,9 +192,8 @@ pushed them (`lower_synchronized` for cleanups).
 
 ## `termination` / `exit`
 
-- `termination.rs` — the block-termination probes (`branch_if_live` —
-  a guarded fall-through `br` — and `current_function()`). It owns
-  `current_block_is_terminated()` — the kernel `FnBuilder`'s
+- `termination.rs` — the block-termination probes: `current_function()`
+  and `current_block_is_terminated()` — the kernel `FnBuilder`'s
   insert-block terminator probe, read through `cg.ir()` — the guard
   every exit / cleanup site checks before emitting more IR.
   An abrupt transfer inside a `finally` body leaves the current block

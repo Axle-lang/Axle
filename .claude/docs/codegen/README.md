@@ -110,7 +110,7 @@ bounds-checked table lookup decides nothing.
 3. **No silent fallback.** Variants without lowering → `CodegenError::Unsupported`.
 4. **All LLVM labels from `labels.rs`.**
 5. **All runtime symbols from `axle_common::abi`.**
-6. **All runtime calls through `RuntimeCall`.**
+6. **All runtime declarations through `declare_runtime` / `declare_shaped_fn`** — which refuse each other's symbols — usually by way of `RuntimeCall`; `llvm.*` intrinsics through the kernel's `module::get_or_declare_fn`.
 7. **All allocations dispatch on the sema-stamped `HirAllocStrategy`** — codegen emits the matching sequence, never re-derives the tier from size/threshold.
 8. **Per-loop metadata attached at the latch branch**, never elsewhere.
 9. **All IR plumbing through `cg.ir()`** — the guarded `axle_codegen_kernel::ir::FnBuilder`; the raw `cg.mcg.builder` is forbidden except the one `unsafe` general GEP (`axle_internal_lint`'s `raw-builder-in-codegen`).

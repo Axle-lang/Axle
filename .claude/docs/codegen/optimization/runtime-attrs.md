@@ -9,7 +9,8 @@
 - `apply_if_readonly_query(ctx, symbol, fn_val)` — stamps onto a native `@link_name` FFI declaration **only** when its row has `memory: Some(MemoryEffect::ReadOnly)`. Lifts read-purity without touching allocator/mutating rows (whose `allocsize`/`alloc_family`/return-`noalias` are only meaningful where codegen controls the ABI).
 - `apply_if_native_producer(ctx, symbol, fn_val)` — the allocating-side counterpart; stamps return-`noalias` / `nofree` / `willreturn` on native `native_producer` rows (e.g. `__stringRepeat` / `__txtFormatDecimal`).
 
-Each of the three projects the row onto the kernel's `FnAttrPlan` through
+All three look the row up through `plan::row(symbol)`, the one place the table
+is searched. Each projects the row onto the kernel's `FnAttrPlan` through
 `RuntimeAttrSet::plan(symbol)` and hands it to `apply_fn_plan`, the single
 site that reaches LLVM's attribute API. Two things follow. A row is testable as a
 **value** — `set.plan(sym) == FnAttrPlan { … }` needs no LLVM context and no
@@ -68,10 +69,9 @@ Symbol literals come from `axle_common::abi::symbol::*` — never hand-typed at 
 
 `memory` is not an `Option`, and that is the point. An absent summary and a
 deliberate refusal to bound a callee emit **the same IR**, so a row nobody
-classified reads exactly like one somebody thought about. Thirty-eight of the
-fifty rows were in the first state, and each one made LLVM treat the call as a
-read-write clobber of every location: every hoisted load dead at the call, no
-vectorisation across it, no CSE.
+classified reads exactly like one somebody thought about. An unclassified row
+makes LLVM treat the call as a read-write clobber of every location: every
+hoisted load dead at the call, no vectorisation across it, no CSE.
 
 For `malloc` / `calloc` / `free` `TargetLibraryInfo` supplies the summary at
 `-O ≥ 2`. For a name LLVM has never heard of — every `axle_*` symbol here —
@@ -79,7 +79,7 @@ this table is the only description there is, and at `-O0` no inference pass runs
 for anyone.
 
 `MemoryEffect::Unknown` is therefore the **written** refusal: it emits nothing,
-exactly as an absent summary did, but it must be typed out, justified above its
+as an absent summary would, but it must be typed out, justified above its
 row, **and named in `every_row_states_a_memory_verdict_and_every_refusal_is_named`**.
 A row that keeps `Unknown` without joining that list fails the build. The same
 discipline as `Transform::tier`, whose exhaustive match forbids adding a
@@ -147,8 +147,7 @@ themselves in `catalog.rs`.
 | `__axle_now` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | `inaccessiblemem: read` |
 | `__axle_exit` | ✓ | ✓ | — | — | — | — | — | — | — | — | **unbounded** |
 
-The row set here is a reading aid and has drifted before (`HUGE_FREE` was
-absent from it while carrying a summary in the code). The authority is
+The row set here is a reading aid, not the authority: that is
 `catalog_matches_golden_attribute_matrix_exactly`, which mirrors every row
 once and fails when the two disagree.
 
@@ -157,7 +156,7 @@ once and fails when the two disagree.
 - **`nofree` OFF** on `axle_refcount_decrement` (last drop → dtor + free), `axle_arena_reset` / `axle_arena_reset_to_mark` (recycle chunks) — LLVM keeps them on the alias/free graph. ON for non-freeing helpers like `axle_arena_mark`.
 - **`nosync` OFF everywhere** — refcount inc/dec and mutex ops ARE synchronisation; they can't claim `nosync` even for caller-unobservable state.
 - **`willreturn` OFF** on `axle_mutex_lock` (can block forever) and `__axle_exit` (never returns, also `noreturn`).
-- **`axle_arena_allocate`** mirrors `axle_arena_alloc_slow` on nounwind/nofree/willreturn but omits allocsize/allockind/alloc_family (legacy slow path has no shape).
+- **`axle_arena_allocate`** mirrors `axle_arena_alloc_slow` on nounwind/nofree/willreturn but omits allocsize/allockind/alloc_family: it is not the allocator the inlined fast path models.
 - **`axle_arena_mark` is `memory(inaccessiblemem: read)`** — receives no caller pointer, only reads thread-local allocator state. Cannot touch the `@axle_arena_cursor` global (internal, only inlined fast path names it). Plain `read` would permit caller-visible memory reads, forcing cursor reloads; inaccessiblemem bounds it correctly. The mutating helpers (`reset`, `reset_to_mark`, `alloc_slow`) write through passed pointers, so they cannot inherit this narrower summary.
 - **`axle_coro_create` is `memory(argmem: readwrite, inaccessiblemem: readwrite)`** — reads the passed frame, writes the private task table, runs no user code (test-locked: `coro_create_bounds_memory_await_does_not`). **`axle_coro_await` carries no summary** — drives the event loop with access to any caller memory, so bounding it would let LLVM forward a stale load across a suspension (miscompile).
 - **Native string producers** (`__stringRepeat` / `__txtFormatDecimal`) are bodyless `extern "C"` fns, so only `nounwind` is stamped upstream. Their catalog rows carry `native_producer: true`; `apply_if_native_producer` stamps noalias/nofree/willreturn for DSE of dead temporaries. Gate fires only on producer rows, never re-shaping allocators or mutating rows on foreign bindings.
@@ -182,7 +181,7 @@ Memory effects are emitted as the typed `memory(...)` attribute. The catalog's `
 To add a new runtime fn:
 
 1. Add a row to `CATALOG` keyed by the `axle_common::abi::symbol::*` constant.
-2. Attributes are automatically applied at declaration time by `ProgramCodegen::declare_shaped_fn`.
+2. Attributes are applied at declaration time by `declare_named`, the half `declare_runtime` and `declare_shaped_fn` share — whichever door declares the symbol.
 3. Lock the invariant with a regression test in `runtime_attrs::tests` (one test per family: allocator allocsize, alloc-family, exception-path cold, exception-poller readonly, arena-mark `inaccessiblemem: read` vs mutators, `free` is NOT `nofree`).
 
 ## See also

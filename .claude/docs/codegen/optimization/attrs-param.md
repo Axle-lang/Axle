@@ -125,7 +125,7 @@ never inspects HIR shape:
 | `nonnull` | `is_nonnull_pointer(effective_return_type)` **and** `!may_throw` — the return is one of the five non-null pointer wrappers, on a function that cannot throw | `HirType::is_nonnull_pointer` (same SSOT as the param `nonnull`) + `hir_analyses::may_throw` |
 | `noundef` | same predicate, same `!may_throw` gate | as above |
 | `noalias` | `HirFunction.returns_fresh_alloc` — every return path (and the body tail) provably yields a freshly-minted `new T()` owned object | sema `hir_passes::drop_insertion` (from the `returns_fresh` proof) |
-| `dereferenceable(N)` | `apply_dereferenceable` — the return is `own` / `shared` / `borrow` / `arenaref` of a resolvable user class, on a function that cannot throw | `HirType::peel_class_id` + `AbiLayout::abi_size` (kernel layout oracle) |
+| `dereferenceable(N)` | the `nonnull` predicate holds **and** `attrs::pointee::layout_of` resolves the pointee to a user class — the same derivation the parameter slots use | `pointee::layout_of` over the kernel layout oracle |
 
 `dereferenceable` on the return is the result-slot half of the same
 projection the parameter slots make, resting on the same filter:
@@ -137,10 +137,9 @@ object. What it buys is at the *caller*: a factory's result becomes a
 pointer LLVM may speculate loads through, so a field read after a `new`
 can be hoisted out of the branch or loop that guards it.
 
-The `align` counterpart is **not** stamped on the return slot:
-`axle_codegen_kernel` exposes `apply_param_align` /
-`apply_call_param_align` but no `apply_return_align`, and
-`ReturnAttrPlan` carries no alignment field.
+The `align` counterpart is **not** stamped on the return slot: the kernel's
+parameter plan carries `align`, and `ReturnAttrPlan` carries no alignment
+field (only `attrs` and `dereferenceable`).
 
 `noalias` on the return is the malloc-style contract: the returned
 pointer is based on no pre-existing pointer and is not otherwise reachable

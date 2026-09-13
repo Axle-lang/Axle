@@ -20,7 +20,7 @@ them as string literals.
 
 | Constant | Symbol | Role |
 |---|---|---|
-| `symbol::THROW` | `__axle_throw` | The single throw entry point: stashes `(ptr, class_id)` into the thread-local slot and returns normally. `fn_name::AXLE_THROW = "axle_throw"` is an `AbiResolver` alias that maps to this symbol — not a separate runtime façade. |
+| `symbol::THROW` | `__axle_throw` | The single throw entry point: stashes `(ptr, class_id)` into the thread-local slot and returns normally. `fn_name::THROW = "throw"` is the ABI key `abi::resolve_symbol` maps to this symbol (and `InternalRole::Throw` its overridable role) — not a separate runtime façade. |
 | `symbol::NATIVE_THROW` | `axle_native_throw` | Pure `(class_name_ptr, message_ptr)` shape — called from `#[axle_native]` Rust code; the runtime resolves `class_name → class_id` and hands off to `__axle_throw`. |
 | `symbol::HAS_EXCEPTION` | `axle_has_exception` | `i1` poll, emitted after every call inside a may-throw function. |
 | `symbol::TAKE_EXCEPTION` | `axle_take_exception` | Consume the thread-local exception slot; returns the `ptr` payload (clears both `ptr` and `class_id`). |

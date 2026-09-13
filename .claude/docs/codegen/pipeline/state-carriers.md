@@ -161,9 +161,9 @@ reset).
   break/continue past the try). `LoopContext` and `TryScope` snapshot
   its depth so each exit runs exactly the finallies above its own
   frame.
-- `owned_ffi_strings: Vec<Pointer<'ctx>>` — allocas of locals sema
-  flagged `owns_ffi_string`; every function-exit path emits
-  `axle_string_free` against each. Kept outside `cleanup_stack` so the
+- `owned_ffi_strings: Vec<Addr<'ctx>>` — entry-block slots of locals sema
+  flagged `owns_ffi_string`; every function-exit path loads each with
+  `load_ptr_at`, emits `axle_string_free` against it and nulls the slot. Kept outside `cleanup_stack` so the
   try-scope depth math (`emit_cleanups_above_depth`) isn't perturbed —
   these are function-scoped, not block-scoped.
 - `lifetime_slots: Vec<LifetimeSlot<'ctx>>` — stack allocas
@@ -179,13 +179,12 @@ those declarations, and `ctx/block_caches.rs`'s two entry points ask that set:
 `rotate_for_new_block` empties the block-scoped half, `clear_for_alias_leaking_call`
 both halves.
 
-A hand-kept list is what that replaces, and the failure it had was silent: a
-field added to the struct and forgotten in the list is a stale entry served
-into a dominator-disjoint block — a miscompile with no diagnostic, and nothing
-red, because a list can only be read and found wanting. The single registration
-is instead **countable**: `ScopedCacheSet::live_entries` says how many entries
-are held, so a cache left out of it is still full after an invalidation and the
-test fails on a number. `ScopedCacheSet::registered` pins the other half — that
+The failure a hand-kept list of caches invites is silent: a field added to the
+struct and forgotten in the list is a stale entry served into a
+dominator-disjoint block — a miscompile with no diagnostic. The single
+registration is **countable** instead: `ScopedCacheSet::live_entries` says how
+many entries are held, so a cache left out of it is still full after an
+invalidation and the test fails on a number. `ScopedCacheSet::registered` pins the other half — that
 the seeding in the tests fills exactly what the registration carries.
 
 - `local_load_cache: BlockScoped<HashMap<u32, Value<'ctx>>>` — `Local` reads.
@@ -233,7 +232,7 @@ the seeding in the tests fills exactly what the registration carries.
 
 ## Block-scoped cache invalidation
 
-The block-scoped caches must be cleared on each `position_at_end(new_bb)`.
+The block-scoped caches must be cleared whenever the builder moves to a new block.
 Otherwise cached reads would survive across a BB boundary that makes them
 invalid. `load_cache_block` tracks the current BB, and
 `ctx::block_caches::BlockCacheRegistry::rotate_for_new_block()` is the one
@@ -265,11 +264,13 @@ changes what memory holds, so the value caches go and the address ones stay.
 | `ctx/cache_api_addresses.rs` | the address caches — a GEP, the value stored through one, a field load, the heap-buffer pointer behind a slot |
 | `ctx/cache_api_array_spill.rs` | the array-argument spill |
 
-Three accessors in the address half carry a body of their own and say why:
+Five accessors in the address half carry a body of their own and say why:
 `record_gep_value` invalidates every other entry (a store through one SSA GEP
 may alias another), `invalidate_all_gep_values` drops the whole forwarding pair
-on a `Field` / `Deref` write, and `cached_heap_ptr` consults the fn-scoped
-cache *before* any rotation, since its entries dominate every block.
+on a `Field` / `Deref` write, `cached_heap_ptr` consults the fn-scoped cache
+*before* any rotation, since its entries dominate every block, and
+`record_heap_ptr_dominator_stable` / `invalidate_heap_ptr` write both scopes at
+once.
 
 ## Function return-type promotion — no whole-function clone
 

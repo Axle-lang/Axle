@@ -428,7 +428,7 @@ rides instead of a `HashMap` (direct indexing for ids minted in order).
 
 Module-global definition (`get_or_define_tls_global`), the linkage / storage-class
 plumbing a back-end would otherwise open-code against inkwell. Get-or-define,
-like the sibling `get_or_create_internal_global`: a second call for one name
+like the sibling `intrinsics::get_or_create_global`: a second call for one name
 returns the first global instead of letting LLVM rename it `name.1` — two
 thread-local slots where the caller means one is valid IR nothing else would catch.
 
@@ -677,11 +677,11 @@ and that is the half a hand-rolled copy gets wrong:
 | an arm that `return`ed is still given a φ incoming | a φ operand with no reaching edge |
 
 None of the three is visible at the arm. No region here asks the caller for a
-block: one `seal_arm_at` reads the builder's position when the arm is sealed,
-which is by construction the block the arm ends in, and an arm that terminated
-itself contributes `(None, None)` — the join's spelling for a dead
-branch. All three regions call it, so they cannot answer that question
-differently.
+block: one `FnBuilder::branch_to_with` reads the builder's position when the
+arm is sealed, which is by construction the block the arm ends in, and answers
+a `BranchOutcome` — an arm that terminated itself reads as the dead outcome,
+with no edge and no value. All three regions call it, so they cannot answer
+that question differently.
 
 The condition, the values and the branch stay the caller's. The branch is
 handed back by `CondBranch::branch` for a caller with a weight profile to

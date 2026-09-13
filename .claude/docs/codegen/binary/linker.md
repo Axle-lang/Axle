@@ -141,7 +141,7 @@ the build is static and treats every other answer as position-independent, so a
 third value would mean PIC flags over non-PIC code with nothing between LLVM and
 the linker to report it.
 
-`configure_unix_linker` receives the effective `Reloc` (threaded
+`binary::linker::argv::unix` receives the effective `Reloc` (threaded
 from `Compiler::reloc_mode()` through `link_to_executable`, since a built
 `Machine` exposes no reloc getter) and emits `-no-pie` **only** in
 the ELF branch when it is `Reloc::Static`. The decision chain:
@@ -161,7 +161,8 @@ the ELF branch when it is `Reloc::Static`. The decision chain:
   which wins over the final-exe intent, so a hardened-distro user gets a
   PIE binary back (ASLR re-enabled) and no `-no-pie`.
 
-`lib::pin_reloc_flags` stamps the `PIC Level` / `PIE Level` module flags
+`axle_codegen_kernel::machine::pin_reloc_flags` (called from
+`prepare_user_module`) stamps the `PIC Level` / `PIE Level` module flags
 **only** under `Reloc::Pic`, so a static build carries neither —
 coherent with the absolute relocations and the `-no-pie` link.
 

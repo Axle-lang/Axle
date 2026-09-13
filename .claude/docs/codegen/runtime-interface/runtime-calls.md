@@ -43,9 +43,9 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
 Typical call — no shape stated anywhere:
 
 ```rust
-RuntimeCall::new(cg, symbol::ARENA_ALLOCATE)
-    .arg(size_value)
-    .build_basic(labels::LL_ARENA_ALLOC)?;
+RuntimeCall::new(cg, alloc_sym)          // `runtime_symbol(fn_name::SHARED_ALLOC)?`
+    .arg(size_i64)
+    .build_basic(labels::LL_SHARED_ALLOC)?;
 
 RuntimeCall::new(cg, symbol::PANIC_MSG)
     .arg(msg_ptr)
@@ -65,18 +65,17 @@ one `ReturnTy` can spell and a symbol with one wants a row.
 
 `arg` takes the value and nothing else. The parameter type the declaration
 needs is the value's own — every LLVM value carries it — so the builder holds
-one list where it used to hold the values beside a restatement of their types,
-and there is nothing left for the two to disagree about. One door rather than
-one per operand kind: a pointer, an integer and a struct answer the same
-question, and three spellings of the same push only made a caller pick.
+one list, the kernel's `CallArgs`, and no restatement of the types beside it
+for the two to disagree about. A pointer, an integer and a struct go through
+the same door.
 
 ## Sibling helpers in the same module
 
 | Helper | Purpose |
 |---|---|
 | `emit_panic_msg(cg, msg, label)` | `axle_panic_msg(c_string); unreachable;` — used by codegen-synthesised guards (array-size, signed-div overflow) where no user exception is in flight |
-| `emit_runtime_guard(cg, bad_i1, panic_label, ok_label, abort_label, msg)` | `if bad { axle_panic_msg(msg); unreachable; }` + reposition builder at the OK continuation. |
-| `emit_oob_guard(cg, bad_i1, index, len, panic_label, ok_label, call_label)` | `if bad { axle_panic_oob(index, len); unreachable; }` + reposition builder at the OK continuation — the `arr[i]` array-bounds trap, naming the offending index + length. |
+| `emit_runtime_guard(cg, bad: Cond, panic_bb_label, ok_bb_label, abort_label, panic_msg)` | `if bad { axle_panic_msg(msg); unreachable; }` + reposition builder at the OK continuation. |
+| `emit_oob_guard(cg, bad: Cond, index, len, panic_bb_label, ok_bb_label, call_label)` | `if bad { axle_panic_oob(index, len); unreachable; }` + reposition builder at the OK continuation — the `arr[i]` array-bounds trap, naming the offending index + length. |
 
 The checked narrowing's trap is **not** in this table: `axle_panic_narrow`
 is declared and called from `expr/casts.rs`, not from this module. It names
@@ -143,8 +142,9 @@ arguments, so no back-end site assembles an LLVM type to say it.
 
 Both declaration doors are idempotent and bypass `ModuleCg::declare_function`
 (and its freeze assert) by design — runtime externs are addressed by symbol name, never by
-`FunctionId`. Both attach `apply_runtime_purity_attrs` from
-[`../optimization/runtime-attrs.md`](../optimization/runtime-attrs.md) at first
+`FunctionId`. Both run through `declare_named`, which attaches the catalogue row
+(`runtime_attrs::apply`, see
+[`../optimization/runtime-attrs.md`](../optimization/runtime-attrs.md)) at first
 declaration, and both refuse a second declaration of one symbol under a
 different type (`msg::runtime_signature_conflict`), since dedup is by name and
 the second site would otherwise receive the first's `Function`.
@@ -169,12 +169,16 @@ size test out of the loop it guards; see
 
 ## Centralisation invariant
 
-No site calls `cg.mcg.module.declare_function("axle_…", …)` directly.
-Every runtime declaration funnels through `RuntimeCall::new(...)` (or
-the two sibling helpers above). `axle_internal_lint`'s `inline-symbol-literal`
-rejects any `"axle_*"` / `"__axle_*"` string literal outside
-`axle_common::abi::symbol`, which forces every site to import the
-typed constant.
+No site calls `cg.mcg.module.declare_function("axle_…", …)` directly. A
+runtime symbol is declared through `declare_runtime` (catalogued) or
+`declare_shaped_fn` (shaped at the site) — usually by way of `RuntimeCall`, and
+directly where a site builds its own call (`alloc/arena_alloc.rs`'s slow path,
+the SIMD trampolines). An LLVM intrinsic (`llvm.*`) is neither: it is declared
+through the kernel's `module::get_or_declare_fn`, since no runtime row can
+describe it and no runtime attribute set applies. `axle_internal_lint`'s
+`inline-symbol-literal` rejects any `"axle_*"` / `"__axle_*"` string literal
+outside `axle_common::abi::symbol`, which forces every site to import the typed
+constant.
 
 ## See also
 

@@ -245,11 +245,14 @@ raises the matching `RefcountInc` at the `EnumCtor` and the source keeps its
 own dec, so a `let b = a` alias / by-value pass / move-from-local frees each
 resource exactly once.
 
-The owning set is one predicate, `HirType::enum_payload_owns_resource` (read by
-the declaration gate `hir_builder::type_def::enum_::is_supported_payload`, the
-drop-insertion collector, and the codegen variant collector, so they cannot
-drift): `String`, `HeapOwned<User>`, `HeapShared`, `HeapWeak`, and a
-**dynamic** `Array`.
+The owning set is one classification, `HirType::enum_payload_drop`, which names
+the release shape of each field (`StringFree`, `Object(class)`, `SharedDec`,
+`WeakDec`, `DynArray`, or `None`). `HirType::enum_payload_owns_resource` is its
+projection — "not `None`" — and is what the declaration gate
+(`HirProgram::is_supported_enum_payload`) and the drop-insertion collector read;
+codegen's `stmt/drop_enum.rs` reads the shape itself and matches it with no
+wildcard. The owning shapes are `String`, `HeapOwned<User>`, `HeapShared`,
+`HeapWeak`, and a **dynamic** `Array`.
 
 ### Weak reference operations
 
