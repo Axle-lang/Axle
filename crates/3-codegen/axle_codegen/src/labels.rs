@@ -747,61 +747,43 @@ pub fn ll_fma_intrinsic(lanes: u32, scalar: &str) -> String {
     format!("llvm.fma.v{}{}", lanes, scalar)
 }
 
-/// LLVM count-trailing-zeros intrinsic for a scalar integer of
-/// `bits` width — e.g. `llvm.cttz.i32`. Lowered by the bit-counting
-/// builtins (`builtins::bits`).
-pub fn ll_cttz_intrinsic(bits: u32) -> String {
-    format!("llvm.cttz.i{}", bits)
-}
+// ── Integer-overloaded `llvm.*` intrinsic stems ──────────────────────────
+//
+// A stem, not a symbol: the width belongs to the call site, and LLVM's own
+// mangling joins the two — `axle_codegen_kernel::intrinsics::overloaded_int`.
+// Naming the stem here and the rule there is what keeps a symbol from being
+// built at one width while its signature is built at another.
 
-/// LLVM count-leading-zeros intrinsic for a scalar integer of `bits`
-/// width — e.g. `llvm.ctlz.i64`.
-pub fn ll_ctlz_intrinsic(bits: u32) -> String {
-    format!("llvm.ctlz.i{}", bits)
-}
+/// LLVM count-trailing-zeros — `llvm.cttz.i32` at 32 bits. Lowered by the
+/// bit-counting builtins (`builtins::bits`).
+pub const LL_INTR_CTTZ: &str = "llvm.cttz";
 
-/// LLVM population-count intrinsic for a scalar integer of `bits`
-/// width — e.g. `llvm.ctpop.i32`.
-pub fn ll_ctpop_intrinsic(bits: u32) -> String {
-    format!("llvm.ctpop.i{}", bits)
-}
+/// LLVM count-leading-zeros — `llvm.ctlz.i64` at 64 bits.
+pub const LL_INTR_CTLZ: &str = "llvm.ctlz";
 
-/// LLVM absolute-value intrinsic for a scalar integer of `bits`
-/// width — e.g. `llvm.abs.i32`. Lowered by the `abs` builtin
-/// synthesised from sema's `srem` peephole.
-pub fn ll_abs_intrinsic(bits: u32) -> String {
-    format!("llvm.abs.i{}", bits)
-}
+/// LLVM population count — `llvm.ctpop.i32` at 32 bits.
+pub const LL_INTR_CTPOP: &str = "llvm.ctpop";
 
-/// LLVM bit-reverse intrinsic for a scalar integer of `bits` width —
-/// e.g. `llvm.bitreverse.i64`. Lowered by the `bitreverse_i64`
-/// builtin the stdlib's `bitReverse64` wrapper calls through.
-pub fn ll_bitreverse_intrinsic(bits: u32) -> String {
-    format!("llvm.bitreverse.i{}", bits)
-}
+/// LLVM absolute value — `llvm.abs.i32` at 32 bits. Lowered by the `abs`
+/// builtin synthesised from sema's `srem` peephole.
+pub const LL_INTR_ABS: &str = "llvm.abs";
 
-/// LLVM byte-swap intrinsic for a scalar integer of `bits` width —
-/// e.g. `llvm.bswap.i64`. Lowered by the `bswap_i64` builtin the
-/// stdlib's `byteSwap64` wrapper calls through.
-pub fn ll_bswap_intrinsic(bits: u32) -> String {
-    format!("llvm.bswap.i{}", bits)
-}
+/// LLVM bit reverse — `llvm.bitreverse.i64` at 64 bits. Lowered by the
+/// `bitreverse_i64` builtin the stdlib's `bitReverse64` wrapper calls through.
+pub const LL_INTR_BITREVERSE: &str = "llvm.bitreverse";
 
-/// LLVM funnel-shift-left intrinsic for a scalar integer of `bits`
-/// width — e.g. `llvm.fshl.i64`. A rotate-left by `n` is
-/// `fshl(x, x, n)`; the shift amount is taken modulo `bits`, matching
+/// LLVM byte swap — `llvm.bswap.i64` at 64 bits. Lowered by the `bswap_i64`
+/// builtin the stdlib's `byteSwap64` wrapper calls through.
+pub const LL_INTR_BSWAP: &str = "llvm.bswap";
+
+/// LLVM funnel shift left — `llvm.fshl.i64` at 64 bits. A rotate-left by `n`
+/// is `fshl(x, x, n)`; the shift amount is taken modulo the width, matching
 /// the stdlib's `rotateLeft64` contract.
-pub fn ll_fshl_intrinsic(bits: u32) -> String {
-    format!("llvm.fshl.i{}", bits)
-}
+pub const LL_INTR_FSHL: &str = "llvm.fshl";
 
-/// LLVM funnel-shift-right intrinsic for a scalar integer of `bits`
-/// width — e.g. `llvm.fshr.i64`. A rotate-right by `n` is
-/// `fshr(x, x, n)`; the shift amount is taken modulo `bits`, matching
-/// the stdlib's `rotateRight64` contract.
-pub fn ll_fshr_intrinsic(bits: u32) -> String {
-    format!("llvm.fshr.i{}", bits)
-}
+/// LLVM funnel shift right — `llvm.fshr.i64` at 64 bits. A rotate-right by
+/// `n` is `fshr(x, x, n)`; same modulo rule, matching `rotateRight64`.
+pub const LL_INTR_FSHR: &str = "llvm.fshr";
 
 /// LLVM unary `f64` math intrinsic — e.g. `llvm.sqrt.f64`. `op` is the
 /// intrinsic stem (`"sqrt"` / `"fabs"` / `"floor"` / `"ceil"` /
@@ -1322,71 +1304,76 @@ mod tests {
         assert_ne!(ll_tbaa_struct_node("Point"), ll_tbaa_struct_node("Line"));
     }
 
-    // ── Intrinsic-name factories — exact text + pairwise distinctness ──
+    // ── Integer-intrinsic stems — exact text + pairwise distinctness ──
     //
-    // `cttz`/`ctlz` and `fshl`/`fshr` are one-letter-apart intrinsic
-    // stems; a copy-paste of one factory into the other is exactly the
-    // silent bug this pins (both compile, both run, one rotates/counts
-    // the wrong direction).
+    // `cttz`/`ctlz` and `fshl`/`fshr` are one-letter-apart stems; a
+    // copy-paste of one const into the other is exactly the silent bug this
+    // pins (both compile, both run, one rotates/counts the wrong direction).
 
+    /// Each stem is the intrinsic's name **without** a width: the suffix is
+    /// the kernel's to append, and a stem carrying one here would be mangled
+    /// twice.
     #[test]
-    fn test_ll_cttz_intrinsic_formats_bits() {
-        assert_eq!(ll_cttz_intrinsic(32), "llvm.cttz.i32");
+    fn test_int_intrinsic_stems_carry_no_width() {
+        for stem in [
+            LL_INTR_CTTZ,
+            LL_INTR_CTLZ,
+            LL_INTR_CTPOP,
+            LL_INTR_ABS,
+            LL_INTR_BITREVERSE,
+            LL_INTR_BSWAP,
+            LL_INTR_FSHL,
+            LL_INTR_FSHR,
+        ] {
+            assert!(stem.starts_with("llvm."), "{stem} must be an llvm.* stem");
+            assert!(
+                !stem.contains(".i"),
+                "{stem} already carries a width suffix"
+            );
+        }
     }
 
+    /// The composed symbol, through the door the lowerings take.
     #[test]
-    fn test_ll_ctlz_intrinsic_formats_bits() {
-        assert_eq!(ll_ctlz_intrinsic(32), "llvm.ctlz.i32");
+    fn test_int_intrinsic_stems_compose_to_the_llvm_symbol() {
+        use axle_codegen_kernel::module::int_intrinsic_symbol;
+
+        assert_eq!(
+            int_intrinsic_symbol(LL_INTR_CTTZ, 32),
+            "llvm.cttz.i32",
+            "count-trailing-zeros at 32 bits"
+        );
+        assert_eq!(int_intrinsic_symbol(LL_INTR_CTLZ, 32), "llvm.ctlz.i32");
+        assert_eq!(int_intrinsic_symbol(LL_INTR_CTPOP, 32), "llvm.ctpop.i32");
+        assert_eq!(int_intrinsic_symbol(LL_INTR_ABS, 32), "llvm.abs.i32");
+        assert_eq!(
+            int_intrinsic_symbol(LL_INTR_BITREVERSE, 64),
+            "llvm.bitreverse.i64"
+        );
+        assert_eq!(int_intrinsic_symbol(LL_INTR_BSWAP, 64), "llvm.bswap.i64");
+        assert_eq!(int_intrinsic_symbol(LL_INTR_FSHL, 64), "llvm.fshl.i64");
+        assert_eq!(int_intrinsic_symbol(LL_INTR_FSHR, 64), "llvm.fshr.i64");
     }
 
+    /// No two stems collide — the near-twins included, since a collision
+    /// would make one builtin lower as another with nothing red.
     #[test]
-    fn test_ll_ctpop_intrinsic_formats_bits() {
-        assert_eq!(ll_ctpop_intrinsic(32), "llvm.ctpop.i32");
-    }
-
-    #[test]
-    fn test_ll_cttz_ctlz_ctpop_are_pairwise_distinct() {
-        let cttz = ll_cttz_intrinsic(64);
-        let ctlz = ll_ctlz_intrinsic(64);
-        let ctpop = ll_ctpop_intrinsic(64);
-        assert_ne!(cttz, ctlz);
-        assert_ne!(cttz, ctpop);
-        assert_ne!(ctlz, ctpop);
-    }
-
-    #[test]
-    fn test_ll_abs_intrinsic_formats_bits() {
-        assert_eq!(ll_abs_intrinsic(32), "llvm.abs.i32");
-    }
-
-    #[test]
-    fn test_ll_bitreverse_intrinsic_formats_bits() {
-        assert_eq!(ll_bitreverse_intrinsic(64), "llvm.bitreverse.i64");
-    }
-
-    #[test]
-    fn test_ll_bswap_intrinsic_formats_bits() {
-        assert_eq!(ll_bswap_intrinsic(64), "llvm.bswap.i64");
-    }
-
-    #[test]
-    fn test_ll_bitreverse_and_bswap_are_distinct() {
-        assert_ne!(ll_bitreverse_intrinsic(64), ll_bswap_intrinsic(64));
-    }
-
-    #[test]
-    fn test_ll_fshl_intrinsic_formats_bits() {
-        assert_eq!(ll_fshl_intrinsic(64), "llvm.fshl.i64");
-    }
-
-    #[test]
-    fn test_ll_fshr_intrinsic_formats_bits() {
-        assert_eq!(ll_fshr_intrinsic(64), "llvm.fshr.i64");
-    }
-
-    #[test]
-    fn test_ll_fshl_and_fshr_are_distinct() {
-        assert_ne!(ll_fshl_intrinsic(64), ll_fshr_intrinsic(64));
+    fn test_int_intrinsic_stems_are_pairwise_distinct() {
+        let stems = [
+            LL_INTR_CTTZ,
+            LL_INTR_CTLZ,
+            LL_INTR_CTPOP,
+            LL_INTR_ABS,
+            LL_INTR_BITREVERSE,
+            LL_INTR_BSWAP,
+            LL_INTR_FSHL,
+            LL_INTR_FSHR,
+        ];
+        for (i, a) in stems.iter().enumerate() {
+            for b in stems.iter().skip(i + 1) {
+                assert_ne!(a, b, "two stems collided on {a}");
+            }
+        }
     }
 
     #[test]

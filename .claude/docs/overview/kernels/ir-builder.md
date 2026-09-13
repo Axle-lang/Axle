@@ -439,6 +439,23 @@ needs all four and a subset is reported nowhere — the binary is simply larger,
 wrong. `FnBuilder::global_string_ptr` marks its own global the same way, which is
 how one interned-string site got the attributes and the other did not.
 
+### The symbol a declaration is keyed on
+
+Both doors key on a symbol *name*, so the name is the thing that must not be
+built two ways. `get_or_declare_fn` / `get_or_create_global` guard the second
+half — a name already declared at a different shape is a typed refusal rather
+than a silent second spelling — and `int_intrinsic_symbol` owns the first, for
+the one family where the name is computed: an `llvm.*` intrinsic overloaded on a
+single integer type mangles as *stem* `.iN`.
+
+That rule is LLVM's, not a back end's, which is why it lives here. A site that
+formats the suffix itself can put a different width in the name than in the
+signature it declares the intrinsic with, and LLVM reports that only at
+`module.verify()` — far from the site that asked. The stems stay the back end's
+(`axle_codegen::labels`, CONV-006); the join is the kernel's. An intrinsic
+overloaded on two types (`llvm.fptosi.sat.i32.f64`) or on a vector
+(`llvm.vector.reduce.fadd.v8f32`) mangles differently and keeps its own factory.
+
 ## `passes` — running the pass manager
 
 `run_pipeline(module, machine, PassPipeline { spec, merge_functions })`.

@@ -129,6 +129,24 @@ pub fn get_or_create_global<'ctx>(
     Ok(g)
 }
 
+/// The mangled name of an `llvm.*` intrinsic overloaded on **one integer
+/// type**: its stem, plus the type suffix LLVM appends.
+///
+/// `llvm.cttz` at 32 bits *is* `llvm.cttz.i32` — that is LLVM's own overload
+/// rule, not a spelling a back end gets to choose, so it is written once here
+/// beside the declaration door rather than at each family. A caller that
+/// formats the suffix itself is a caller that can put a different width there
+/// than the one it built the signature at, and an intrinsic whose name and
+/// signature disagree is one LLVM reports only at `module.verify()` — far from
+/// the site that asked.
+///
+/// Only the single-integer-overload shape. An intrinsic overloaded on two
+/// types (`llvm.fptosi.sat.i32.f64`) or on a vector (`llvm.vector.reduce.fadd.v8f32`)
+/// mangles differently and keeps its own factory.
+pub fn int_intrinsic_symbol(stem: &str, bits: u32) -> String {
+    format!("{stem}.i{bits}")
+}
+
 #[cfg(test)]
 mod tests {
     use axle_common::IntBits;

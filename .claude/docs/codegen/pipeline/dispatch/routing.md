@@ -184,6 +184,35 @@ wrappers call through:
 | `bswap_i64` | `@llvm.bswap.i64` | `bswap` | `byteSwap64` |
 | `rotl_i64` / `rotr_i64` | `@llvm.fshl.i64` / `@llvm.fshr.i64` | `rol` / `ror` / `rorx` | `rotateLeft64` / `rotateRight64` |
 
+**One lowering, parameterised by the row.** The ten builtins above do not each
+own a function: the dispatcher rows read
+`bits::lower_bit_intrinsic::<FAMILY, BITS>`, and `BitIntrinsicRow::of` resolves
+that pair into the LLVM symbol, the integer type the signature is built at, and
+the operand shape — *one* decision, so the symbol cannot name one width while
+the signature is built at another.
+
+The symbol itself is a **stem plus a width**, joined by the kernel's
+`module::int_intrinsic_symbol`: `labels` names `llvm.cttz` once (CONV-006) and
+LLVM's overload-mangling rule appends `.i32`. `BitIntrinsicRow::family_of` is
+then the single place a family constant is named at all — the row lookup reads
+it, and so does the refusal below, which is why the two cannot come to disagree
+about what `FSHR` is.
+
+Const generics rather than data because a dispatcher row is a plain `fn`
+pointer with nowhere to carry a value: `lower_bit_intrinsic::<CTTZ, 32>` is one,
+a closure over `(CTTZ, 32)` is not. The cost is a `u8` where an enum belongs
+(`adt_const_params` is unstable), and `family`'s named constants are what a row
+spells instead of a number.
+
+**Both matches are total.** An unnamed width and an unnamed family leave with no
+row rather than falling into a default — the bug that shape invites, and the one
+the two `_ => None` arms exist for: a `_ => i64_type()` width default mints
+`llvm.cttz.i16` against a 64-bit signature, an intrinsic LLVM reports only at
+`module.verify()`, far from the row that asked for it. The refusal names the
+family by its LLVM stem (`llvm.cttz`) when the constant is one the table
+declares, and reports the constant itself when it is not — those are the two
+different faults.
+
 The rotates lower through the funnel-shift intrinsics with the value repeated
 on both operands (`rotl(x, n) = fshl(x, x, n)`); the `i32` rotate count is
 zero-extended to the `i64` value width, and the intrinsic's mod-width reduction

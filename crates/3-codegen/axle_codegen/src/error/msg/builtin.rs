@@ -171,8 +171,17 @@ pub fn bit_intrinsic_width_mismatch(
 /// them by default — declaring `llvm.cttz.i16` against an `i64` signature, an
 /// intrinsic LLVM only rejects at `module.verify()`, far from the row that
 /// asked for it. The refusal names the pair instead.
-pub fn bit_intrinsic_unknown_row(family: u8, bits: u32) -> String {
-    format!("bit intrinsic: no lowering for family {family} at width i{bits}")
+///
+/// `stem` is the family's LLVM name where the caller has one — the common
+/// failure is a *known* family at a width the table does not carry, and
+/// `llvm.cttz` is what the reader already recognises. `None` says the family
+/// constant is itself the thing no row declares, and the bare number is then
+/// the whole of what there is to report.
+pub fn bit_intrinsic_unknown_row(stem: Option<&str>, family: u8, bits: u32) -> String {
+    match stem {
+        Some(stem) => format!("bit intrinsic: no lowering for {stem} at width i{bits}"),
+        None => format!("bit intrinsic: no family named {family}, asked at width i{bits}"),
+    }
 }
 
 /// A faithful-libm intrinsic call (`@llvm.sqrt.f64`, …) reached
@@ -276,11 +285,24 @@ mod tests {
         );
     }
 
+    /// A family the caller could name is reported by its LLVM stem: the common
+    /// failure is a known family at a width no row carries, and the number
+    /// alone would send the reader to count constants in `builtins::bits`.
     #[test]
-    fn test_bit_intrinsic_unknown_row_embeds_the_family_and_the_width() {
+    fn test_bit_intrinsic_unknown_row_names_the_family_it_could_not_lower() {
         assert_eq!(
-            bit_intrinsic_unknown_row(9, 16),
-            "bit intrinsic: no lowering for family 9 at width i16"
+            bit_intrinsic_unknown_row(Some("llvm.cttz"), 0, 16),
+            "bit intrinsic: no lowering for llvm.cttz at width i16"
+        );
+    }
+
+    /// A family constant no row declares has no stem to print, and the refusal
+    /// is about that constant rather than about a width.
+    #[test]
+    fn test_bit_intrinsic_unknown_row_reports_an_unnamed_family_as_the_fault() {
+        assert_eq!(
+            bit_intrinsic_unknown_row(None, 9, 16),
+            "bit intrinsic: no family named 9, asked at width i16"
         );
     }
 

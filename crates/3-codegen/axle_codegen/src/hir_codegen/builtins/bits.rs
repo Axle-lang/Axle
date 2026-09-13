@@ -27,6 +27,7 @@ use axle_hir::HirExpr;
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Context, Int, Value};
+use axle_codegen_kernel::module;
 use axle_codegen_kernel::types::IntRepr;
 
 use super::ProgramCodegen;
@@ -54,7 +55,7 @@ pub(super) fn lower_abs<'ctx, 'hir>(
     if !matches!(bits, 8 | 16 | 32 | 64) {
         return Err(internal_err(msg::SREM_ABS_UNSUPPORTED_TY));
     }
-    let intrinsic_name = labels::ll_abs_intrinsic(bits);
+    let intrinsic_name = module::int_intrinsic_symbol(labels::LL_INTR_ABS, bits);
     let bool_ty = cg.ir().bool_type();
     let is_int_min_poison = bool_ty.const_zero();
     let call_args = CallArgs::new().and(int_v).and(is_int_min_poison);
@@ -112,6 +113,26 @@ struct BitIntrinsicRow<'ctx> {
 }
 
 impl<'ctx> BitIntrinsicRow<'ctx> {
+    /// What a family constant stands for: the intrinsic's stem and the operand
+    /// list it carries. `None` for a number no [`family`] constant declares.
+    ///
+    /// The **one** place a family is named. Two questions read it — "resolve
+    /// this pair into a row" and "which family could not be lowered" — and a
+    /// second table for the second question is a second answer waiting to
+    /// disagree with the first.
+    fn family_of(family: u8) -> Option<(&'static str, OperandShape)> {
+        Some(match family {
+            family::CTTZ => (labels::LL_INTR_CTTZ, OperandShape::UnaryPoisonFlagged),
+            family::CTLZ => (labels::LL_INTR_CTLZ, OperandShape::UnaryPoisonFlagged),
+            family::CTPOP => (labels::LL_INTR_CTPOP, OperandShape::Unary),
+            family::BITREVERSE => (labels::LL_INTR_BITREVERSE, OperandShape::Unary),
+            family::BSWAP => (labels::LL_INTR_BSWAP, OperandShape::Unary),
+            family::FSHL => (labels::LL_INTR_FSHL, OperandShape::FunnelRotate),
+            family::FSHR => (labels::LL_INTR_FSHR, OperandShape::FunnelRotate),
+            _ => return None,
+        })
+    }
+
     /// The row for `(family, bits)`, or `None` when the table names no such
     /// pair.
     ///
@@ -120,30 +141,20 @@ impl<'ctx> BitIntrinsicRow<'ctx> {
     /// this shape invites — `i64` for an unnamed width mints `llvm.cttz.i16`
     /// against a 64-bit signature, which LLVM reports only at `module.verify()`,
     /// far from the row that asked for it.
+    ///
+    /// The stem and the width meet exactly once, in the kernel's
+    /// [`int_intrinsic_symbol`](axle_codegen_kernel::module::int_intrinsic_symbol) —
+    /// LLVM's own overload-mangling rule — and the same `bits` builds the
+    /// signature two lines up, so the two cannot name different widths.
     fn of(context: &'ctx Context, family: u8, bits: u32) -> Option<Self> {
         let int_ty = match bits {
             32 => context.types().int(IntBits::B32),
             64 => context.types().int(IntBits::B64),
             _ => return None,
         };
-        let (symbol, shape) = match family {
-            family::CTTZ => (
-                labels::ll_cttz_intrinsic(bits),
-                OperandShape::UnaryPoisonFlagged,
-            ),
-            family::CTLZ => (
-                labels::ll_ctlz_intrinsic(bits),
-                OperandShape::UnaryPoisonFlagged,
-            ),
-            family::CTPOP => (labels::ll_ctpop_intrinsic(bits), OperandShape::Unary),
-            family::BITREVERSE => (labels::ll_bitreverse_intrinsic(bits), OperandShape::Unary),
-            family::BSWAP => (labels::ll_bswap_intrinsic(bits), OperandShape::Unary),
-            family::FSHL => (labels::ll_fshl_intrinsic(bits), OperandShape::FunnelRotate),
-            family::FSHR => (labels::ll_fshr_intrinsic(bits), OperandShape::FunnelRotate),
-            _ => return None,
-        };
+        let (stem, shape) = Self::family_of(family)?;
         Some(Self {
-            symbol,
+            symbol: module::int_intrinsic_symbol(stem, bits),
             int_ty,
             shape,
         })
@@ -169,8 +180,13 @@ pub(super) fn lower_bit_intrinsic<'ctx, 'hir, const FAMILY: u8, const BITS: u32>
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
-    let row = BitIntrinsicRow::of(cg.context, FAMILY, BITS)
-        .ok_or_else(|| internal_err(msg::bit_intrinsic_unknown_row(FAMILY, BITS)))?;
+    let row = BitIntrinsicRow::of(cg.context, FAMILY, BITS).ok_or_else(|| {
+        // The same family table answers which half is at fault: a stem means
+        // the family is named and the width is not, no stem means the family
+        // constant itself is one no row declares.
+        let stem = BitIntrinsicRow::family_of(FAMILY).map(|(stem, _)| stem);
+        internal_err(msg::bit_intrinsic_unknown_row(stem, FAMILY, BITS))
+    })?;
     match row.shape {
         // A rotate is a funnel shift over the value twice, with the count as
         // the third operand — a different arity, so a different body.
