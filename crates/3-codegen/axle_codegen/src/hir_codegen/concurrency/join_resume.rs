@@ -42,7 +42,7 @@ use super::join_narrow::{narrow_children_into, NarrowWalk};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::tier_resolver::emit_buffer_free;
 use crate::hir_codegen::concurrency::thunk::widen_value_to_i64;
-use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::mem::{dynamic_array_alloc_base, malloc_array_core};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;

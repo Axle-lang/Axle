@@ -13,6 +13,10 @@
 //! Each accessor is **safe** for that reason, and takes its width from the
 //! same `limits` block the offset came from, so the two cannot be stated
 //! apart.
+//!
+//! One reading is not a slot: [`dynamic_array_alloc_base`] wants the capacity
+//! field's *address*, the byte `free` and `realloc` take, and asking for it as
+//! a slot would hand a deallocator a width it has no use for.
 
 use axle_common::limits::{
     ARRAY_CAP_OFFSET, ARRAY_HEADER_KIND, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET, SHARED_COUNT_KIND,
@@ -23,12 +27,15 @@ use axle_common::IntKind;
 
 use axle_codegen_kernel::ir::{Addr, FnBuilder, IrResult, Pointer};
 
+use crate::error::CodegenError;
+use crate::hir_codegen::ProgramCodegen;
+use crate::labels;
+
 /// The header fields of the three Axle object shapes that carry one.
 ///
 /// An extension trait rather than free functions so a site reads
 /// `cg.ir().array_len_field(p, label)` — the same shape as every other address
-/// the builder hands back, and the same shape these had while they lived in the
-/// kernel.
+/// the builder hands back.
 pub(in crate::hir_codegen) trait ObjectHeaders<'ctx> {
     /// The **strong** count of the `Shared<T>` object whose payload is
     /// `user_ptr` (refcount-header offset 0).
@@ -97,6 +104,25 @@ impl<'ctx> ObjectHeaders<'ctx> for FnBuilder<'ctx, '_> {
             name,
         )
     }
+}
+
+/// The libc allocation base of a dynamic-array buffer, from its user-visible
+/// pointer — the byte `free` and `realloc` take.
+///
+/// The capacity slot's address *is* that base: the two coincide in the
+/// arithmetic and not in what they are for, which is why the [`Addr`]'s width
+/// is dropped here rather than carried into a deallocator's argument.
+///
+/// # Errors
+/// Propagates the kernel door's, which the layout constants make unreachable.
+pub(in crate::hir_codegen) fn dynamic_array_alloc_base<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    user_ptr: Pointer<'ctx>,
+) -> Result<Pointer<'ctx>, CodegenError> {
+    let base = cg
+        .ir()
+        .array_cap_field(user_ptr, labels::LL_ARR_HDR_BASE_GEP)?;
+    Ok(base.ptr())
 }
 
 /// The one place a `Shared<T>` refcount-header offset becomes an address.

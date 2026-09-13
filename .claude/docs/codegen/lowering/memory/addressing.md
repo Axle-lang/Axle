@@ -94,9 +94,14 @@ pointer, and the `ObjectHeaders` trait is the only way codegen names one:
 `array_len_field`, `array_cap_field`, `string_len_field`,
 `shared_strong_field`. Each rides the kernel's bounds-checked
 `FnBuilder::header_slot`, which refuses a slot wider than the header it walks
-back through. `mem/alloc_base.rs` owns the other direction — the libc
-allocation base behind a dynamic array's user pointer, the address `free` and
-`realloc` must be handed.
+back through. The same file owns the one reading that is not a slot:
+`dynamic_array_alloc_base`, the libc allocation base behind a dynamic array's
+user pointer — the capacity slot's address, handed to `free` and `realloc`
+without the width a slot would carry.
+
+The accessors sit on the codegen side rather than in the kernel because every
+offset names a field of an *Axle* object (R-09); the kernel keeps the half that
+holds for any language, the refusal of a slot outside its header.
 
 ## GEP base — receiver storage classification
 

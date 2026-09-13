@@ -16,8 +16,11 @@
 //! * [`malloc_array`] — `malloc<T>(count)` typed array allocation.
 //! * [`array_size`] — the `header + count * sizeof(T)` byte arithmetic
 //!   both heap-array paths share, and its overflow policy.
-//! * [`alloc_base`] — the libc allocation base behind a dynamic array's
-//!   user-visible pointer.
+//! * [`object_header`] — the header slots behind an object's user-visible
+//!   pointer (refcount, array capacity/length, string length), and the libc
+//!   allocation base of a dynamic array.
+//! * [`prefetch`] — the software prefetch hint on a gather loop.
+//! * [`reclaim_slot`] — releasing the element an overwrite displaces.
 //!
 //! The re-exports below expose every helper at the short
 //! `super::mem::*` path so call sites in `expr.rs` and
@@ -25,7 +28,6 @@
 //! `crate::hir_codegen::mem::index::*` etc. is equally valid when
 //! one specific helper is needed.
 
-mod alloc_base;
 mod array_alloc_guards;
 mod array_size;
 mod field;
@@ -36,7 +38,6 @@ pub(in crate::hir_codegen) mod prefetch;
 pub(in crate::hir_codegen) mod reclaim_slot;
 mod struct_init;
 
-pub(in crate::hir_codegen) use alloc_base::dynamic_array_alloc_base;
 pub(in crate::hir_codegen) use array_size::{
     array_total_bytes, emit_checked_total_bytes, ArraySize, CountBound,
 };
@@ -48,7 +49,7 @@ pub(super) use index::{
 pub(in crate::hir_codegen) use index::{place_base_ptr, receiver_base_ptr};
 pub(super) use malloc_array::malloc_array;
 pub(in crate::hir_codegen) use malloc_array::malloc_array_core;
-pub(in crate::hir_codegen) use object_header::ObjectHeaders;
+pub(in crate::hir_codegen) use object_header::{dynamic_array_alloc_base, ObjectHeaders};
 pub(super) use struct_init::struct_init;
 
 #[cfg(test)]

@@ -64,7 +64,7 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
     let size = cg
         .ir()
         .type_size_i64(frame_st, labels::LL_CORO_FRAME_SIZE)
-        .map_err(|_| internal_err(msg::SPAWN_ARGS_NO_SIZE))?;
+        .map_err(|_| internal_err(msg::CORO_FRAME_NO_SIZE))?;
 
     let i64_ty = cg.types().int(IntBits::B64);
     let ptr_ty = cg.pointer_type();

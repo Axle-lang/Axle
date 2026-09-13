@@ -54,7 +54,7 @@ pub(in crate::hir_codegen) fn attach_to_load_value<'ctx>(
     md: MdBuilder<'ctx>,
     value: Value<'ctx>,
 ) -> Result<(), CodegenError> {
-    let Some(inst) = super::underlying_load(value) else {
+    let Some(inst) = value.defining_load() else {
         return Ok(());
     };
     attach(md, inst)

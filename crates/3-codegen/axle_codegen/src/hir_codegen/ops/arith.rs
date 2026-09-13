@@ -158,7 +158,7 @@ pub(in crate::hir_codegen) fn arith_vector<'ctx, 'hir>(
     // abort before the op so vector `/` `%` behaves like its scalar
     // counterpart instead of silently producing poison.
     if matches!(op, ArithOp::Div | ArithOp::Mod) {
-        emit_vector_div_guard(cg, lv, rv, signed)?;
+        emit_vector_div_guard(cg, lv, rv, signedness)?;
     }
     if lv.repr().element().as_float().is_some() {
         let out = build_float_op(cg.ir(), op, lv, rv)?;

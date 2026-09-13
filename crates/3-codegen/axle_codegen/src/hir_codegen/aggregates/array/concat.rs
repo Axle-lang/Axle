@@ -32,7 +32,7 @@ use axle_codegen_kernel::types::Repr;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::refcount::{self, PointerNullability};
-use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::mem::ObjectHeaders;
 use crate::hir_codegen::{array_storage, mem, ProgramCodegen};
 use crate::labels;

@@ -44,7 +44,7 @@ use super::runtime_call::RuntimeCall;
 use super::{refcount, ProgramCodegen};
 use crate::abi_resolver::runtime_symbol;
 use crate::error::{unsupported, CodegenError};
-use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::labels;
 
 /// `Shared::wrap(own x)` — move the single-owner payload at `inner`

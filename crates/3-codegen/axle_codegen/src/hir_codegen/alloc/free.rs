@@ -8,7 +8,7 @@ use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
 use super::tier_resolver::emit_buffer_free;
 use super::{array_free, ProgramCodegen};
 use crate::error::CodegenError;
-use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::mem::dynamic_array_alloc_base;
 use crate::hir_codegen::read;
 use crate::labels;

@@ -15,7 +15,7 @@ use axle_codegen_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_kernel::ir::{ElemGep, Value};
 
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::{array_storage, mem, ProgramCodegen};
 use crate::labels;
 

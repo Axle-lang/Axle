@@ -1,7 +1,8 @@
-//! Small LLVM-shape helpers on `ProgramCodegen` — the per-type constants
-//! (i1, i32 zero, unit placeholder, opaque pointer) in the spelling a lowerer
-//! holding a carrier reaches for, so an emit path names what it wants rather
-//! than how LLVM builds it.
+//! Small LLVM-shape helpers on `ProgramCodegen` — the `i1` constant, the unit
+//! placeholder, the address representation, and the typed load / store that
+//! stamp what an HIR type implies — in the spelling a lowerer holding a
+//! carrier reaches for, so an emit path names what it wants rather than how
+//! LLVM builds it.
 
 use axle_common::abi;
 
@@ -14,17 +15,17 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::{align_md, noundef_md, range_md};
 
-/// Pointer-shape downcast for `Value`. Replaces the
-/// open-coded `match v { Pointer(p) => p, _ => Err(...) }`
-/// pattern that recurred at refcount / free / FFI-string sites.
-/// The `site` argument is folded into the diagnostic so the
-/// invariant-violation surfaces the exact origin of the
-/// non-pointer load.
-pub(in crate::hir_codegen) trait BasicValueExt<'ctx> {
+/// A value read as a pointer, refused with a diagnostic naming the `site` and
+/// the representation actually found.
+///
+/// Beside `downcast::expect_ptr`, whose refusal carries only the invariant
+/// string: a refcount / free / FFI-string site handed a non-pointer wants the
+/// type it got, which is what tells a sema↔codegen drift from a lowering bug.
+pub(in crate::hir_codegen) trait ExpectPointer<'ctx> {
     fn expect_pointer(self, site: &'static str) -> Result<Pointer<'ctx>, CodegenError>;
 }
 
-impl<'ctx> BasicValueExt<'ctx> for Value<'ctx> {
+impl<'ctx> ExpectPointer<'ctx> for Value<'ctx> {
     fn expect_pointer(self, site: &'static str) -> Result<Pointer<'ctx>, CodegenError> {
         self.as_pointer()
             .ok_or_else(|| internal_err(msg::expected_pointer_at(site, self.repr())))

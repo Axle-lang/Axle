@@ -39,13 +39,12 @@ node, the module verifies, and a consumer reads another number or skips the
 property. `crates/3-codegen/axle_codegen_kernel/src/tests/md_builder.rs` asserts
 each width in the printed IR, which is the only place it becomes visible.
 
-The shared
-`metadata/mod.rs::underlying_load(value) -> Option<Instruction>`
-helper unwraps a loaded `Value` to its backing `load` instruction
-(answering `None` for anything a load did not define), so the
-`!tbaa` / `!range` / `!nonnull` / `!noundef` / `!align`
-attachers share one load-probe instead of re-pattern-matching the value
-shape each.
+The attachers that take a `Value` rather than an instruction reach the load
+through the kernel's `Value::defining_load() -> Option<Instruction>`, which
+answers `None` for anything a `load` did not define — a constant, a GEP, an
+already-narrowed value. A `!tbaa` / `!range` / `!invariant.load` node is valid
+only on the load it describes, so that `None` is a skipped stamp, never a
+misplaced one.
 
 ## `!tbaa` (Type-Based Alias Analysis)
 

@@ -56,7 +56,7 @@ use super::runtime_call::{emit_runtime_guard, RuntimeCall};
 use super::{dtor, ProgramCodegen};
 use crate::abi_resolver::runtime_symbol;
 use crate::error::CodegenError;
-use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::mem::ObjectHeaders;
 use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::read;

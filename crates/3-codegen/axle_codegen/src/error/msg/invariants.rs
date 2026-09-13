@@ -389,6 +389,7 @@ pub const AWAIT_HANDLE_NOT_INT: &str =
      concurrency handles are i64 by ABI contract; sema ↔ codegen type drift";
 pub const AWAIT_COMPOSITE_NO_SIZEOF: &str = "await composite result has no computable size_of";
 pub const SPAWN_ARGS_NO_SIZE: &str = "spawn args struct has no computable size";
+pub const CORO_FRAME_NO_SIZE: &str = "coroutine frame struct has no computable size";
 pub const SPAWN_RETURN_NO_SIZEOF: &str = "spawn return composite has no computable size_of";
 /// The spawn thunk's composite box path found `result == None` — the
 /// target returned void, yet the HIR result type is composite. Distinct

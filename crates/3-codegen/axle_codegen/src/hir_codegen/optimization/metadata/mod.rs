@@ -12,19 +12,3 @@ pub mod nonnull_md;
 pub mod noundef_md;
 pub mod range_md;
 pub mod tbaa;
-
-use axle_codegen_kernel::ir::{Instruction, Value};
-
-/// `Some(inst)` when `value` is the direct result of an LLVM `load`,
-/// else `None`. The single guard shared by every load-metadata
-/// attacher in this module: a `!range` / `!tbaa` / `!invariant.load`
-/// node is only valid on the load it describes, never on a constant,
-/// a GEP, or an already-narrowed value.
-///
-/// The dispatch to the instruction is the kernel's `downcast::instruction_of`, whose
-/// match is exhaustive — so a new `Value` variant breaks the build
-/// there (CONV-003) rather than silently routing a new value shape past this
-/// guard.
-pub(super) fn underlying_load(value: Value<'_>) -> Option<Instruction<'_>> {
-    value.defining_load()
-}

@@ -13,7 +13,7 @@ use axle_hir::{CallEffect, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, Hir
 
 use crate::error::CodegenError;
 use crate::hir_codegen::alloc::dtor;
-use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;

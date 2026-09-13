@@ -17,7 +17,6 @@ use axle_codegen_kernel::ir::{Instruction, Value};
 
 use super::class::{leaf_label, FieldDesc};
 use crate::error::CodegenError;
-use crate::hir_codegen::optimization::metadata;
 use crate::labels;
 
 /// The layout facts needed to stamp a path-aware `!tbaa` on one field
@@ -213,7 +212,7 @@ impl<'ctx> TbaaTree<'ctx> {
         if matches!(key, AliasClass::Unknown) {
             return Ok(());
         }
-        let Some(inst) = metadata::underlying_load(value) else {
+        let Some(inst) = value.defining_load() else {
             return Ok(());
         };
         let tag = self.tag(key);
@@ -253,7 +252,7 @@ impl<'ctx> TbaaTree<'ctx> {
         value: Value<'ctx>,
         plan: &FieldTbaaPlan,
     ) -> Result<(), CodegenError> {
-        let Some(inst) = metadata::underlying_load(value) else {
+        let Some(inst) = value.defining_load() else {
             return Ok(());
         };
         let Some(tag) = self.field_tag_for(plan) else {

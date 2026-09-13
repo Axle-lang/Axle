@@ -37,11 +37,10 @@ use axle_codegen_kernel::ir::{Int, Pointer, Value};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::elem_align_bytes;
 use crate::hir_codegen::alloc::tier_resolver::{resolve_tier, TierOps};
-use crate::hir_codegen::mem::alloc_base::dynamic_array_alloc_base;
 use crate::hir_codegen::mem::array_size::{
     array_total_bytes, widen_count_to_i64, ArraySize, CountBound,
 };
-use crate::hir_codegen::mem::{array_alloc_guards, ObjectHeaders};
+use crate::hir_codegen::mem::{array_alloc_guards, dynamic_array_alloc_base, ObjectHeaders};
 use crate::hir_codegen::read::program::proven_count_ceiling;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;

@@ -84,7 +84,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// being idempotent. A loop re-entry re-initialises the slot via the
     /// decl's zero-init before the next assignment.
     fn free_owned_ffi_slot(&mut self, alloca: Addr<'ctx>) -> Result<(), CodegenError> {
-        use super::llvm_helpers::BasicValueExt;
+        use super::llvm_helpers::ExpectPointer;
 
         let opaque_ptr_ty = self.pointer_type();
         let buf = self.ir().load_at(alloca, labels::LL_FFI_STR_PTR)?;

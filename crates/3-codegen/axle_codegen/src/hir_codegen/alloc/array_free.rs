@@ -46,7 +46,7 @@ use super::tier_resolver::emit_buffer_free;
 use super::{dtor, transitions, ProgramCodegen};
 use crate::abi_resolver::runtime_symbol;
 use crate::error::CodegenError;
-use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::mem::{
     array_total_bytes, dynamic_array_alloc_base, ArraySize, CountBound, ObjectHeaders,
 };

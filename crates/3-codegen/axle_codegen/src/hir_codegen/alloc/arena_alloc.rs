@@ -36,16 +36,6 @@ struct Bump<'ctx> {
     new_cur: Int<'ctx>,
 }
 
-/// Declare-or-fetch the `axle_arena_alloc_slow` external function.
-/// Signature: `ptr (i64 size, ptr cursor, ptr base, ptr end,
-/// ptr chunks_len, ptr bigs_len)` — the last two are written back with the
-/// live counts so the inlined mark/reset read them without a call.
-fn slow_path_fn<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-) -> Result<Function<'ctx>, CodegenError> {
-    cg.declare_runtime(symbol::ARENA_ALLOC_SLOW)
-}
-
 /// Emit the inlined arena fast-path + slow-path branch for one
 /// allocation. Returns the resulting `ptr` (phi merge of the two
 /// paths). `align` is the object's ABI alignment; the bump rounds the
@@ -57,7 +47,9 @@ pub(in crate::hir_codegen) fn emit_arena_alloc<'ctx, 'hir>(
     align: u32,
 ) -> Result<Pointer<'ctx>, CodegenError> {
     let globals = arena_globals(cg)?;
-    let slow_fn = slow_path_fn(cg)?;
+    // `axle_arena_alloc_slow` writes the live chunk and big-allocation counts
+    // back, so the inlined mark/reset read them without a call.
+    let slow_fn = cg.declare_runtime(symbol::ARENA_ALLOC_SLOW)?;
     let slot = cursor_slot(cg)?;
     // The chunk base is aligned to `ARENA_ALIGN`, so an offset aligned to
     // any power of two ≤ that yields a correctly-aligned pointer; clamp the
